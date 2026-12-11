@@ -1,0 +1,3314 @@
+{
+ "note": "Reviewed by hand: which registry servers enter the Bird connector library, under what name, category and our own FR/EN description. Read by scripts/connectors_harvest.py.",
+ "reviewed": "2026-12-11",
+ "categories": [
+  {
+   "id": "development",
+   "fr": "Développement",
+   "en": "Development"
+  },
+  {
+   "id": "documentation",
+   "fr": "Documentation",
+   "en": "Documentation"
+  },
+  {
+   "id": "france",
+   "fr": "France",
+   "en": "France"
+  },
+  {
+   "id": "public-data",
+   "fr": "Données publiques",
+   "en": "Public data"
+  },
+  {
+   "id": "research",
+   "fr": "Science et recherche",
+   "en": "Science and research"
+  },
+  {
+   "id": "ai",
+   "fr": "IA et modèles",
+   "en": "AI and models"
+  },
+  {
+   "id": "productivity",
+   "fr": "Productivité",
+   "en": "Productivity"
+  },
+  {
+   "id": "project-management",
+   "fr": "Gestion de projet",
+   "en": "Project management"
+  },
+  {
+   "id": "automation",
+   "fr": "Automatisation",
+   "en": "Automation"
+  },
+  {
+   "id": "documents",
+   "fr": "Documents et signature",
+   "en": "Documents and e-signature"
+  },
+  {
+   "id": "crm-sales",
+   "fr": "CRM et ventes",
+   "en": "CRM and sales"
+  },
+  {
+   "id": "marketing",
+   "fr": "Marketing",
+   "en": "Marketing"
+  },
+  {
+   "id": "communication",
+   "fr": "Communication",
+   "en": "Communication"
+  },
+  {
+   "id": "payments",
+   "fr": "Paiements et finance",
+   "en": "Payments and finance"
+  },
+  {
+   "id": "markets",
+   "fr": "Marchés et crypto",
+   "en": "Markets and crypto"
+  },
+  {
+   "id": "ecommerce",
+   "fr": "E-commerce et livraison",
+   "en": "E-commerce and shipping"
+  },
+  {
+   "id": "design",
+   "fr": "Design et médias",
+   "en": "Design and media"
+  },
+  {
+   "id": "cloud",
+   "fr": "Cloud et infrastructure",
+   "en": "Cloud and infrastructure"
+  },
+  {
+   "id": "databases",
+   "fr": "Bases de données",
+   "en": "Databases"
+  },
+  {
+   "id": "observability",
+   "fr": "Observabilité",
+   "en": "Observability"
+  },
+  {
+   "id": "security",
+   "fr": "Sécurité",
+   "en": "Security"
+  },
+  {
+   "id": "web-search",
+   "fr": "Recherche web",
+   "en": "Web search"
+  },
+  {
+   "id": "hr",
+   "fr": "Emploi et RH",
+   "en": "Jobs and HR"
+  }
+ ],
+ "registry": {
+  "ai.cartesia/mcp": {
+   "id": "cartesia",
+   "name": "Cartesia",
+   "publisher": "Cartesia",
+   "category": "ai",
+   "domain": "cartesia.ai",
+   "description": {
+    "fr": "Synthèse et reconnaissance vocales, clonage et gestion de voix.",
+    "en": "Text-to-speech, speech-to-text, voice cloning and voice management."
+   }
+  },
+  "ai.exa/exa": {
+   "id": "exa",
+   "name": "Exa",
+   "publisher": "Exa",
+   "category": "web-search",
+   "domain": "exa.ai",
+   "description": {
+    "fr": "Recherche web pensée pour l'IA, lecture de pages et recherches en plusieurs étapes.",
+    "en": "Web search built for AI, page fetching and multi-step research."
+   }
+  },
+  "ai.extend/extend": {
+   "id": "extend",
+   "name": "Extend",
+   "publisher": "Extend",
+   "category": "documents",
+   "domain": "extend.ai",
+   "description": {
+    "fr": "Transformer des documents en données : analyser, extraire, classer, découper, remplir des PDF.",
+    "en": "Turn documents into data: parse, extract, classify, split and fill PDF forms."
+   }
+  },
+  "ai.fiber/mcp": {
+   "id": "fiber",
+   "name": "Fiber AI",
+   "publisher": "Fiber AI",
+   "category": "crm-sales",
+   "domain": "fiber.ai",
+   "description": {
+    "fr": "Rechercher des entreprises et enrichir des contacts professionnels.",
+    "en": "Search companies and enrich business contacts."
+   }
+  },
+  "ai.fireflies/fireflies": {
+   "id": "fireflies",
+   "name": "Fireflies",
+   "publisher": "Fireflies.ai",
+   "category": "productivity",
+   "domain": "fireflies.ai",
+   "description": {
+    "fr": "Retrouver, résumer et exploiter vos réunions enregistrées par Fireflies.",
+    "en": "Search, summarise and act on your meetings recorded by Fireflies."
+   }
+  },
+  "ai.gleap/mcp": {
+   "id": "gleap",
+   "name": "Gleap",
+   "publisher": "Gleap",
+   "category": "communication",
+   "domain": "gleap.io",
+   "description": {
+    "fr": "Tickets, contacts, base d'aide et statistiques du support client Gleap.",
+    "en": "Gleap customer support: tickets, contacts, help centre and stats."
+   }
+  },
+  "ai.leonardo/leonardo-mcp": {
+   "id": "leonardo",
+   "name": "Leonardo.Ai",
+   "publisher": "Leonardo.Ai",
+   "category": "design",
+   "domain": "leonardo.ai",
+   "description": {
+    "fr": "Créer des images et des projets créatifs avec Leonardo.Ai.",
+    "en": "Create images and creative projects with Leonardo.Ai."
+   }
+  },
+  "ai.ludo/game-assets": {
+   "id": "ludo",
+   "name": "Ludo.ai",
+   "publisher": "Ludo.ai",
+   "category": "design",
+   "domain": "ludo.ai",
+   "description": {
+    "fr": "Générer des ressources de jeu vidéo : sprites, animations, modèles 3D, sons.",
+    "en": "Generate game assets: sprites, animations, 3D models, sound."
+   }
+  },
+  "ai.parallel/search-mcp": {
+   "id": "parallel-search",
+   "name": "Parallel Search",
+   "publisher": "Parallel Web Systems",
+   "category": "web-search",
+   "domain": "parallel.ai",
+   "description": {
+    "fr": "Recherche web pour agents, avec extraits sourcés.",
+    "en": "Web search for agents, with sourced excerpts."
+   }
+  },
+  "ai.parallel/task-mcp": {
+   "id": "parallel-task",
+   "name": "Parallel Task",
+   "publisher": "Parallel Web Systems",
+   "category": "web-search",
+   "domain": "parallel.ai",
+   "description": {
+    "fr": "Recherches approfondies et lots de tâches menés sur le web.",
+    "en": "Deep research and batches of tasks run across the web."
+   }
+  },
+  "ai.sim/sim": {
+   "id": "sim",
+   "name": "Sim",
+   "publisher": "Sim",
+   "category": "automation",
+   "domain": "sim.ai",
+   "description": {
+    "fr": "Construire, déployer et suivre des agents IA et leurs workflows dans Sim.",
+    "en": "Build, deploy and monitor AI agents and their workflows in Sim."
+   }
+  },
+  "ai.smartlead/smartlead": {
+   "id": "smartlead",
+   "name": "Smartlead",
+   "publisher": "Smartlead",
+   "category": "marketing",
+   "domain": "smartlead.ai",
+   "description": {
+    "fr": "Campagnes d'e-mails de prospection, prospects, boîtes d'envoi et statistiques.",
+    "en": "Outreach email campaigns, leads, mailboxes and analytics."
+   }
+  },
+  "ai.windsor/windsor-mcp": {
+   "id": "windsor",
+   "name": "Windsor.ai",
+   "publisher": "Windsor.ai",
+   "category": "marketing",
+   "domain": "windsor.ai",
+   "description": {
+    "fr": "Analyser vos données marketing et commerciales issues de plus de 300 plateformes.",
+    "en": "Analyse your marketing and sales data from 300+ platforms."
+   }
+  },
+  "app.himalayas/mcp": {
+   "id": "himalayas",
+   "name": "Himalayas",
+   "publisher": "Himalayas",
+   "category": "hr",
+   "domain": "himalayas.app",
+   "description": {
+    "fr": "Offres d'emploi à distance, données de salaires et suivi des candidatures.",
+    "en": "Remote jobs, salary data and application tracking."
+   }
+  },
+  "app.linear/linear": {
+   "id": "linear",
+   "name": "Linear",
+   "publisher": "Linear",
+   "category": "project-management",
+   "domain": "linear.app",
+   "description": {
+    "fr": "Tickets, projets et documents de votre espace Linear.",
+    "en": "Issues, projects and documents of your Linear workspace."
+   }
+  },
+  "co.axiom/mcp": {
+   "id": "axiom",
+   "name": "Axiom",
+   "publisher": "Axiom",
+   "category": "observability",
+   "domain": "axiom.co",
+   "description": {
+    "fr": "Interroger vos journaux et jeux de données Axiom en APL.",
+    "en": "Query your Axiom logs and datasets with APL."
+   }
+  },
+  "co.huggingface/hf-mcp-server": {
+   "id": "huggingface",
+   "name": "Hugging Face",
+   "publisher": "Hugging Face",
+   "category": "ai",
+   "domain": "huggingface.co",
+   "description": {
+    "fr": "Le Hub Hugging Face : modèles, jeux de données, Spaces et articles.",
+    "en": "The Hugging Face Hub: models, datasets, Spaces and papers."
+   }
+  },
+  "co.rocketreach/mcp": {
+   "id": "rocketreach",
+   "name": "RocketReach",
+   "publisher": "RocketReach",
+   "category": "crm-sales",
+   "domain": "rocketreach.co",
+   "description": {
+    "fr": "Trouver les coordonnées professionnelles vérifiées d'un contact.",
+    "en": "Find a contact's verified work email and phone."
+   }
+  },
+  "com.abstractapi/mcp": {
+   "id": "abstractapi",
+   "name": "Abstract API",
+   "publisher": "Abstract API",
+   "category": "development",
+   "domain": "abstractapi.com",
+   "description": {
+    "fr": "Vérifier adresses e-mail, numéros de téléphone et adresses IP.",
+    "en": "Validate email addresses, phone numbers and IP addresses."
+   }
+  },
+  "com.agilitycms/mcp-server": {
+   "id": "agility-cms",
+   "name": "Agility CMS",
+   "publisher": "Agility CMS",
+   "category": "design",
+   "domain": "agilitycms.com",
+   "description": {
+    "fr": "Gérer les contenus et modèles de votre CMS Agility.",
+    "en": "Manage the content and models of your Agility CMS."
+   }
+  },
+  "com.ahrefs/mcp": {
+   "id": "ahrefs",
+   "name": "Ahrefs",
+   "publisher": "Ahrefs",
+   "category": "marketing",
+   "domain": "ahrefs.com",
+   "description": {
+    "fr": "Données SEO : liens entrants, mots-clés et analyse des concurrents.",
+    "en": "SEO data: backlinks, keywords and competitor research."
+   }
+  },
+  "com.airtable/mcp": {
+   "id": "airtable",
+   "name": "Airtable",
+   "publisher": "Airtable",
+   "category": "databases",
+   "domain": "airtable.com",
+   "description": {
+    "fr": "Lire et modifier les bases, tables et enregistrements Airtable.",
+    "en": "Read and edit Airtable bases, tables and records."
+   }
+  },
+  "com.alchemy/mcp": {
+   "id": "alchemy",
+   "name": "Alchemy",
+   "publisher": "Alchemy",
+   "category": "markets",
+   "domain": "alchemy.com",
+   "description": {
+    "fr": "Données blockchain sur plus de 100 réseaux : jetons, NFT, transferts.",
+    "en": "Blockchain data across 100+ chains: tokens, NFTs, transfers."
+   }
+  },
+  "com.amplitude/mcp-server": {
+   "id": "amplitude",
+   "name": "Amplitude",
+   "publisher": "Amplitude",
+   "category": "marketing",
+   "domain": "amplitude.com",
+   "description": {
+    "fr": "Explorer et analyser vos données d'usage produit Amplitude.",
+    "en": "Explore and analyse your Amplitude product analytics."
+   }
+  },
+  "com.apexcharts/mcp": {
+   "id": "apexcharts",
+   "name": "ApexCharts",
+   "publisher": "ApexCharts",
+   "category": "development",
+   "domain": "apexcharts.com",
+   "description": {
+    "fr": "Générer et valider des configurations de graphiques ApexCharts.",
+    "en": "Generate and validate ApexCharts chart configurations."
+   }
+  },
+  "com.apify/apify-mcp-server": {
+   "id": "apify",
+   "name": "Apify",
+   "publisher": "Apify",
+   "category": "web-search",
+   "domain": "apify.com",
+   "description": {
+    "fr": "Extraire des données du web avec des milliers de robots Apify.",
+    "en": "Extract web data with thousands of Apify scrapers."
+   }
+  },
+  "com.appfigures/mcp": {
+   "id": "appfigures",
+   "name": "Appfigures",
+   "publisher": "Appfigures",
+   "category": "marketing",
+   "domain": "appfigures.com",
+   "description": {
+    "fr": "Statistiques d'applications mobiles, ASO et veille du marché des apps.",
+    "en": "Mobile app analytics, ASO and app market intelligence."
+   }
+  },
+  "com.assemblyai/mcp": {
+   "id": "assemblyai",
+   "name": "AssemblyAI",
+   "publisher": "AssemblyAI",
+   "category": "ai",
+   "domain": "assemblyai.com",
+   "description": {
+    "fr": "Transcrire, résumer et analyser de l'audio.",
+    "en": "Transcribe, summarise and analyse audio."
+   }
+  },
+  "com.atlassian/atlassian-mcp-server": {
+   "id": "atlassian",
+   "name": "Atlassian (Jira, Confluence)",
+   "publisher": "Atlassian",
+   "category": "project-management",
+   "domain": "atlassian.com",
+   "description": {
+    "fr": "Chercher, créer et gérer vos tickets Jira et pages Confluence.",
+    "en": "Search, create and manage Jira issues and Confluence pages."
+   }
+  },
+  "com.basecamp/mcp": {
+   "id": "basecamp",
+   "name": "Basecamp",
+   "publisher": "37signals",
+   "category": "project-management",
+   "domain": "basecamp.com",
+   "description": {
+    "fr": "Projets, tâches, messages, documents et calendriers Basecamp.",
+    "en": "Basecamp projects, to-dos, messages, docs and schedules."
+   }
+  },
+  "com.beehiiv/beehiiv": {
+   "id": "beehiiv",
+   "name": "beehiiv",
+   "publisher": "beehiiv",
+   "category": "marketing",
+   "domain": "beehiiv.com",
+   "description": {
+    "fr": "Lettres d'information, abonnés, publications et statistiques beehiiv.",
+    "en": "beehiiv newsletters, subscribers, posts and analytics."
+   }
+  },
+  "com.bgpkit/bgpkit-api": {
+   "id": "bgpkit",
+   "name": "BGPKIT",
+   "publisher": "BGPKIT",
+   "category": "cloud",
+   "domain": "bgpkit.com",
+   "description": {
+    "fr": "Archives BGP publiques, recherche d'adresses IP et de numéros d'AS.",
+    "en": "Public BGP archives, IP address and ASN lookups."
+   }
+  },
+  "com.bigdata/bigdata-mcp": {
+   "id": "bigdata",
+   "name": "Bigdata.com",
+   "publisher": "RavenPack",
+   "category": "markets",
+   "domain": "bigdata.com",
+   "description": {
+    "fr": "Données financières sourcées : actualités, dépôts, transcriptions, analyses.",
+    "en": "Cited financial data: news, filings, transcripts, research."
+   }
+  },
+  "com.bird/mcp": {
+   "id": "bird-com",
+   "name": "Bird (messagerie)",
+   "publisher": "Bird",
+   "category": "communication",
+   "domain": "bird.com",
+   "description": {
+    "fr": "Envoyer et recevoir e-mails, SMS, WhatsApp et appels via Bird.com.",
+    "en": "Send and receive email, SMS, WhatsApp and voice via Bird.com."
+   }
+  },
+  "com.bitly/mcp": {
+   "id": "bitly",
+   "name": "Bitly",
+   "publisher": "Bitly",
+   "category": "marketing",
+   "domain": "bitly.com",
+   "description": {
+    "fr": "Raccourcir des liens, créer des QR codes et suivre leurs statistiques.",
+    "en": "Shorten links, create QR codes and track their performance."
+   }
+  },
+  "com.blockscout/mcp-server": {
+   "id": "blockscout",
+   "name": "Blockscout",
+   "publisher": "Blockscout",
+   "category": "markets",
+   "domain": "blockscout.com",
+   "description": {
+    "fr": "Explorer les blocs, transactions et contrats des réseaux EVM.",
+    "en": "Explore blocks, transactions and contracts on EVM chains."
+   }
+  },
+  "com.buffer/mcp": {
+   "id": "buffer",
+   "name": "Buffer",
+   "publisher": "Buffer",
+   "category": "marketing",
+   "domain": "buffer.com",
+   "description": {
+    "fr": "Planifier, publier et analyser vos publications sur les réseaux sociaux.",
+    "en": "Plan, schedule and analyse your social media posts."
+   }
+  },
+  "com.canva.mcp/mcp": {
+   "id": "canva",
+   "name": "Canva",
+   "publisher": "Canva",
+   "category": "design",
+   "domain": "canva.com",
+   "description": {
+    "fr": "Créer, chercher, modifier et exporter des designs Canva.",
+    "en": "Create, search, edit and export Canva designs."
+   }
+  },
+  "com.chainstack/chainstack": {
+   "id": "chainstack",
+   "name": "Chainstack",
+   "publisher": "Chainstack",
+   "category": "cloud",
+   "domain": "chainstack.com",
+   "description": {
+    "fr": "Déployer et gérer des nœuds blockchain sur plus de 70 protocoles.",
+    "en": "Deploy and manage blockchain nodes across 70+ protocols."
+   }
+  },
+  "com.circleci/mcp": {
+   "id": "circleci",
+   "name": "CircleCI",
+   "publisher": "CircleCI",
+   "category": "development",
+   "domain": "circleci.com",
+   "description": {
+    "fr": "Projets, exécutions, tâches, journaux et tests de votre CI CircleCI.",
+    "en": "Projects, runs, jobs, logs and tests of your CircleCI pipelines."
+   }
+  },
+  "com.clerk/mcp": {
+   "id": "clerk",
+   "name": "Clerk",
+   "publisher": "Clerk",
+   "category": "security",
+   "domain": "clerk.com",
+   "description": {
+    "fr": "Gérer applications, utilisateurs et domaines d'authentification Clerk.",
+    "en": "Manage Clerk applications, users and auth domains."
+   }
+  },
+  "com.close/close-mcp": {
+   "id": "close",
+   "name": "Close",
+   "publisher": "Close",
+   "category": "crm-sales",
+   "domain": "close.com",
+   "description": {
+    "fr": "Gérer votre pipeline commercial dans le CRM Close.",
+    "en": "Manage your sales pipeline in the Close CRM."
+   }
+  },
+  "com.cloudflare.mcp/mcp": {
+   "id": "cloudflare-docs",
+   "name": "Cloudflare Docs",
+   "publisher": "Cloudflare",
+   "category": "documentation",
+   "domain": "cloudflare.com",
+   "description": {
+    "fr": "Chercher dans la documentation de Cloudflare.",
+    "en": "Search the Cloudflare documentation."
+   }
+  },
+  "com.cloudinary/analysis-mcp": {
+   "id": "cloudinary-analysis",
+   "name": "Cloudinary Analyse",
+   "publisher": "Cloudinary",
+   "category": "design",
+   "domain": "cloudinary.com",
+   "description": {
+    "fr": "Analyser des images : modération, légendes, étiquettes.",
+    "en": "Analyse images: moderation, captions, tagging."
+   }
+  },
+  "com.cloudinary/asset-management-mcp": {
+   "id": "cloudinary-assets",
+   "name": "Cloudinary Médias",
+   "publisher": "Cloudinary",
+   "category": "design",
+   "domain": "cloudinary.com",
+   "description": {
+    "fr": "Téléverser, organiser, chercher et transformer images et vidéos.",
+    "en": "Upload, organise, search and transform images and videos."
+   }
+  },
+  "com.cloudinary/environment-config-mcp": {
+   "id": "cloudinary-config",
+   "name": "Cloudinary Configuration",
+   "publisher": "Cloudinary",
+   "category": "design",
+   "domain": "cloudinary.com",
+   "description": {
+    "fr": "Préréglages d'envoi, transformations nommées et déclencheurs Cloudinary.",
+    "en": "Cloudinary upload presets, named transformations and triggers."
+   }
+  },
+  "com.cloudinary/structured-metadata-mcp": {
+   "id": "cloudinary-metadata",
+   "name": "Cloudinary Métadonnées",
+   "publisher": "Cloudinary",
+   "category": "design",
+   "domain": "cloudinary.com",
+   "description": {
+    "fr": "Créer et gérer les champs de métadonnées structurées de vos médias.",
+    "en": "Create and manage structured metadata fields for your media."
+   }
+  },
+  "com.cloudinary/video-mcp": {
+   "id": "cloudinary-video",
+   "name": "Cloudinary Vidéo",
+   "publisher": "Cloudinary",
+   "category": "design",
+   "domain": "cloudinary.com",
+   "description": {
+    "fr": "Diffusion vidéo, vidéos générées depuis des images, transcriptions visuelles.",
+    "en": "Video streaming, video from images, visual transcripts."
+   }
+  },
+  "com.coinmarketcap/coinmarketcap": {
+   "id": "coinmarketcap",
+   "name": "CoinMarketCap",
+   "publisher": "CoinMarketCap",
+   "category": "markets",
+   "domain": "coinmarketcap.com",
+   "description": {
+    "fr": "Cours des cryptomonnaies, capitalisations, classements et plateformes.",
+    "en": "Crypto prices, market caps, rankings and exchanges."
+   }
+  },
+  "com.coinpaprika/coinpaprika": {
+   "id": "coinpaprika",
+   "name": "Coinpaprika",
+   "publisher": "Coinpaprika",
+   "category": "markets",
+   "domain": "coinpaprika.com",
+   "description": {
+    "fr": "Marché des cryptomonnaies : cours, plateformes, chandeliers.",
+    "en": "Crypto market data: prices, exchanges, candles."
+   }
+  },
+  "com.coresignal/mcp": {
+   "id": "coresignal",
+   "name": "Coresignal",
+   "publisher": "Coresignal",
+   "category": "crm-sales",
+   "domain": "coresignal.com",
+   "description": {
+    "fr": "Données à jour sur les entreprises, salariés et offres d'emploi.",
+    "en": "Fresh company, employee and job records."
+   }
+  },
+  "com.cryptoquant/mcp-server": {
+   "id": "cryptoquant",
+   "name": "CryptoQuant",
+   "publisher": "CryptoQuant",
+   "category": "markets",
+   "domain": "cryptoquant.com",
+   "description": {
+    "fr": "Données on-chain et de marché des cryptomonnaies, analyses.",
+    "en": "On-chain and market crypto data, research."
+   }
+  },
+  "com.ctrader/mcp": {
+   "id": "ctrader",
+   "name": "cTrader",
+   "publisher": "Spotware",
+   "category": "markets",
+   "domain": "ctrader.com",
+   "description": {
+    "fr": "Votre compte et les données de marché cTrader, en lecture seule.",
+    "en": "Your cTrader account and market data, read-only."
+   }
+  },
+  "com.deepl/deepl": {
+   "id": "deepl",
+   "name": "DeepL",
+   "publisher": "DeepL",
+   "category": "ai",
+   "domain": "deepl.com",
+   "description": {
+    "fr": "Traduire, reformuler et corriger des textes avec DeepL.",
+    "en": "Translate, rephrase and correct text with DeepL."
+   }
+  },
+  "com.deliverect/deliverect": {
+   "id": "deliverect",
+   "name": "Deliverect",
+   "publisher": "Deliverect",
+   "category": "ecommerce",
+   "domain": "deliverect.com",
+   "description": {
+    "fr": "Ventes, commandes, menus et horaires de votre restaurant.",
+    "en": "Your restaurant's sales, orders, menus and opening hours."
+   }
+  },
+  "com.devcycle/mcp": {
+   "id": "devcycle",
+   "name": "DevCycle",
+   "publisher": "DevCycle",
+   "category": "development",
+   "domain": "devcycle.com",
+   "description": {
+    "fr": "Gérer vos drapeaux de fonctionnalités DevCycle.",
+    "en": "Manage your DevCycle feature flags."
+   }
+  },
+  "com.dexpaprika/dexpaprika": {
+   "id": "dexpaprika",
+   "name": "DexPaprika",
+   "publisher": "Coinpaprika",
+   "category": "markets",
+   "domain": "dexpaprika.com",
+   "description": {
+    "fr": "Données des plateformes décentralisées : pools, cours, échanges.",
+    "en": "Decentralised exchange data: pools, prices, swaps."
+   }
+  },
+  "com.digitalocean/mcp": {
+   "id": "digitalocean",
+   "name": "DigitalOcean",
+   "publisher": "DigitalOcean",
+   "category": "cloud",
+   "domain": "digitalocean.com",
+   "description": {
+    "fr": "Déployer, gérer et dépanner applications et infrastructure DigitalOcean.",
+    "en": "Deploy, manage and troubleshoot DigitalOcean apps and infrastructure."
+   }
+  },
+  "com.docspring/mcp": {
+   "id": "docspring",
+   "name": "DocSpring",
+   "publisher": "DocSpring",
+   "category": "documents",
+   "domain": "docspring.com",
+   "description": {
+    "fr": "Remplir des modèles PDF et Word, générer des documents, faire signer.",
+    "en": "Fill PDF and Word templates, generate documents, collect signatures."
+   }
+  },
+  "com.dynadot/mcp": {
+   "id": "dynadot",
+   "name": "Dynadot",
+   "publisher": "Dynadot",
+   "category": "cloud",
+   "domain": "dynadot.com",
+   "description": {
+    "fr": "Vérifier, enregistrer et gérer des noms de domaine et leur DNS.",
+    "en": "Check, register and manage domain names and DNS."
+   }
+  },
+  "com.easyship/mcp": {
+   "id": "easyship",
+   "name": "Easyship",
+   "publisher": "Easyship",
+   "category": "ecommerce",
+   "domain": "easyship.com",
+   "description": {
+    "fr": "Comparer les tarifs, créer des envois, acheter des étiquettes, suivre les colis.",
+    "en": "Compare rates, create shipments, buy labels, track parcels."
+   }
+  },
+  "com.edgegap/mcp": {
+   "id": "edgegap",
+   "name": "Edgegap",
+   "publisher": "Edgegap",
+   "category": "cloud",
+   "domain": "edgegap.com",
+   "description": {
+    "fr": "Déployer et exploiter des serveurs de jeux multijoueurs.",
+    "en": "Deploy and run multiplayer game servers."
+   }
+  },
+  "com.egnyte/mcp-server": {
+   "id": "egnyte",
+   "name": "Egnyte",
+   "publisher": "Egnyte",
+   "category": "productivity",
+   "domain": "egnyte.com",
+   "description": {
+    "fr": "Chercher, déposer et gérer les fichiers de votre compte Egnyte.",
+    "en": "Search, upload and manage files in your Egnyte account."
+   }
+  },
+  "com.elasticemail/mcp": {
+   "id": "elastic-email",
+   "name": "Elastic Email",
+   "publisher": "Elastic Email",
+   "category": "marketing",
+   "domain": "elasticemail.com",
+   "description": {
+    "fr": "Envoyer des e-mails, gérer contacts, listes, modèles et campagnes.",
+    "en": "Send email, manage contacts, lists, templates and campaigns."
+   }
+  },
+  "com.evernote/mcp": {
+   "id": "evernote",
+   "name": "Evernote",
+   "publisher": "Evernote",
+   "category": "productivity",
+   "domain": "evernote.com",
+   "description": {
+    "fr": "Chercher et modifier vos notes, pièces jointes et tâches Evernote.",
+    "en": "Search and edit your Evernote notes, attachments and tasks."
+   }
+  },
+  "com.everstake/mcp": {
+   "id": "everstake",
+   "name": "Everstake",
+   "publisher": "Everstake",
+   "category": "markets",
+   "domain": "everstake.com",
+   "description": {
+    "fr": "Données de staking non dépositaire sur plus de 130 réseaux.",
+    "en": "Non-custodial staking data across 130+ networks."
+   }
+  },
+  "com.figma.mcp/mcp": {
+   "id": "figma",
+   "name": "Figma",
+   "publisher": "Figma",
+   "category": "design",
+   "domain": "figma.com",
+   "description": {
+    "fr": "Le contexte de vos maquettes Figma dans vos échanges avec l'IA.",
+    "en": "Your Figma design context in your AI conversations."
+   }
+  },
+  "com.geekflare/mcp": {
+   "id": "geekflare",
+   "name": "Geekflare API",
+   "publisher": "Geekflare",
+   "category": "web-search",
+   "domain": "geekflare.com",
+   "description": {
+    "fr": "Extraction de pages, recherche, captures d'écran et tests de sites.",
+    "en": "Page scraping, search, screenshots and website checks."
+   }
+  },
+  "com.geonode/mcp": {
+   "id": "geonode",
+   "name": "Geonode",
+   "publisher": "Geonode",
+   "category": "web-search",
+   "domain": "geonode.com",
+   "description": {
+    "fr": "Extraire et explorer des pages web, chercher sur le web.",
+    "en": "Extract and crawl web pages, search the web."
+   }
+  },
+  "com.getguru/mcp-server": {
+   "id": "guru",
+   "name": "Guru",
+   "publisher": "Guru",
+   "category": "productivity",
+   "domain": "getguru.com",
+   "description": {
+    "fr": "Interroger la base de connaissances Guru de votre équipe.",
+    "en": "Query your team's Guru knowledge base."
+   }
+  },
+  "com.gitlab/mcp": {
+   "id": "gitlab",
+   "name": "GitLab",
+   "publisher": "GitLab",
+   "category": "development",
+   "domain": "gitlab.com",
+   "description": {
+    "fr": "Projets, tickets, merge requests et pipelines GitLab.",
+    "en": "GitLab projects, issues, merge requests and pipelines."
+   }
+  },
+  "com.gocardless/gc-mcp": {
+   "id": "gocardless",
+   "name": "GoCardless",
+   "publisher": "GoCardless",
+   "category": "payments",
+   "domain": "gocardless.com",
+   "description": {
+    "fr": "Prélèvements, mandats, abonnements, remboursements et versements.",
+    "en": "Direct debits, mandates, subscriptions, refunds and payouts."
+   }
+  },
+  "com.googleapis.androidmanagement/mcp": {
+   "id": "google-android-management",
+   "name": "Android Management",
+   "publisher": "Google",
+   "category": "security",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gestion à distance des appareils et applications Android de l'entreprise.",
+    "en": "Remote management of company Android devices and apps."
+   }
+  },
+  "com.googleapis.bigtableadmin/mcp": {
+   "id": "google-bigtable",
+   "name": "Google Bigtable",
+   "publisher": "Google",
+   "category": "databases",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gérer vos ressources Bigtable en langage naturel.",
+    "en": "Manage your Bigtable resources in plain language."
+   }
+  },
+  "com.googleapis.composer/mcp": {
+   "id": "google-composer",
+   "name": "Cloud Composer",
+   "publisher": "Google",
+   "category": "cloud",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gérer vos environnements Cloud Composer (Airflow).",
+    "en": "Manage your Cloud Composer (Airflow) environments."
+   }
+  },
+  "com.googleapis.compute/mcp": {
+   "id": "google-compute",
+   "name": "Compute Engine",
+   "publisher": "Google",
+   "category": "cloud",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gérer l'infrastructure Compute Engine de Google Cloud.",
+    "en": "Manage Google Cloud Compute Engine infrastructure."
+   }
+  },
+  "com.googleapis.container/mcp": {
+   "id": "google-gke",
+   "name": "Google Kubernetes Engine",
+   "publisher": "Google",
+   "category": "cloud",
+   "domain": "google.com",
+   "description": {
+    "fr": "Lire vos ressources GKE et Kubernetes.",
+    "en": "Read your GKE and Kubernetes resources."
+   }
+  },
+  "com.googleapis.datastream/mcp": {
+   "id": "google-datastream",
+   "name": "Datastream",
+   "publisher": "Google",
+   "category": "databases",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gérer vos flux de réplication Datastream.",
+    "en": "Manage your Datastream replication streams."
+   }
+  },
+  "com.googleapis.design/mcp": {
+   "id": "google-design",
+   "name": "Google Design",
+   "publisher": "Google",
+   "category": "design",
+   "domain": "google.com",
+   "description": {
+    "fr": "Aides à la conception d'interfaces pour les systèmes d'IA.",
+    "en": "UX design capabilities for AI systems."
+   }
+  },
+  "com.googleapis.developerknowledge/mcp": {
+   "id": "google-developer-knowledge",
+   "name": "Google Developer Knowledge",
+   "publisher": "Google",
+   "category": "documentation",
+   "domain": "google.com",
+   "description": {
+    "fr": "La documentation publique des développeurs Google.",
+    "en": "Google's public developer documentation."
+   }
+  },
+  "com.googleapis.firestore/mcp": {
+   "id": "google-firestore",
+   "name": "Firestore",
+   "publisher": "Google",
+   "category": "databases",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gérer vos bases Firestore en langage naturel.",
+    "en": "Manage your Firestore databases in plain language."
+   }
+  },
+  "com.googleapis.mapstools/mcp": {
+   "id": "google-maps",
+   "name": "Google Maps",
+   "publisher": "Google",
+   "category": "public-data",
+   "domain": "google.com",
+   "description": {
+    "fr": "Données géographiques fiables de Google Maps.",
+    "en": "Trusted geospatial data from Google Maps."
+   }
+  },
+  "com.googleapis.memorystore/mcp": {
+   "id": "google-memorystore",
+   "name": "Memorystore",
+   "publisher": "Google",
+   "category": "databases",
+   "domain": "google.com",
+   "description": {
+    "fr": "Gérer instances et sauvegardes Memorystore pour Valkey.",
+    "en": "Manage Memorystore for Valkey instances and backups."
+   }
+  },
+  "com.googleapis.monitoring/mcp": {
+   "id": "google-monitoring",
+   "name": "Cloud Monitoring",
+   "publisher": "Google",
+   "category": "observability",
+   "domain": "google.com",
+   "description": {
+    "fr": "Performances, disponibilité et santé de vos applications Google Cloud.",
+    "en": "Performance, availability and health of your Google Cloud apps."
+   }
+  },
+  "com.googleapis.run/mcp": {
+   "id": "google-cloud-run",
+   "name": "Cloud Run",
+   "publisher": "Google",
+   "category": "cloud",
+   "domain": "google.com",
+   "description": {
+    "fr": "Déployer des applications sur Cloud Run.",
+    "en": "Deploy applications to Cloud Run."
+   }
+  },
+  "com.googleapis.sqladmin/mcp": {
+   "id": "google-cloud-sql",
+   "name": "Cloud SQL",
+   "publisher": "Google",
+   "category": "databases",
+   "domain": "google.com",
+   "description": {
+    "fr": "Créer, gérer et interroger vos bases Cloud SQL.",
+    "en": "Create, manage and query your Cloud SQL databases."
+   }
+  },
+  "com.googleapis.stitch/mcp": {
+   "id": "google-stitch",
+   "name": "Stitch",
+   "publisher": "Google",
+   "category": "design",
+   "domain": "google.com",
+   "description": {
+    "fr": "Générer des interfaces avec Stitch en langage naturel.",
+    "en": "Generate interfaces with Stitch in plain language."
+   }
+  },
+  "com.green-api/whatsapp": {
+   "id": "green-api",
+   "name": "GREEN-API (WhatsApp)",
+   "publisher": "GREEN-API",
+   "category": "communication",
+   "domain": "green-api.com",
+   "description": {
+    "fr": "Messages, contacts et groupes WhatsApp via GREEN-API.",
+    "en": "WhatsApp messages, contacts and groups via GREEN-API."
+   }
+  },
+  "com.growsurf/growsurf": {
+   "id": "growsurf",
+   "name": "GrowSurf",
+   "publisher": "GrowSurf",
+   "category": "marketing",
+   "domain": "growsurf.com",
+   "description": {
+    "fr": "Programmes de parrainage et d'affiliation GrowSurf.",
+    "en": "GrowSurf referral and affiliate programmes."
+   }
+  },
+  "com.heygen/hyperframes": {
+   "id": "heygen",
+   "name": "HeyGen HyperFrames",
+   "publisher": "HeyGen",
+   "category": "design",
+   "domain": "heygen.com",
+   "description": {
+    "fr": "Montage vidéo par l'IA : sous-titres, animations graphiques, exports.",
+    "en": "AI video editing: captions, motion graphics, exports."
+   }
+  },
+  "com.hypeauditor/hypeauditor": {
+   "id": "hypeauditor",
+   "name": "HypeAuditor",
+   "publisher": "HypeAuditor",
+   "category": "marketing",
+   "domain": "hypeauditor.com",
+   "description": {
+    "fr": "Trouver et évaluer des créateurs sur Instagram, YouTube et TikTok.",
+    "en": "Find and vet creators on Instagram, YouTube and TikTok."
+   }
+  },
+  "com.icons8/icons8": {
+   "id": "icons8",
+   "name": "Icons8",
+   "publisher": "Icons8",
+   "category": "design",
+   "domain": "icons8.com",
+   "description": {
+    "fr": "Chercher des icônes et illustrations Icons8 en SVG ou PNG.",
+    "en": "Search Icons8 icons and illustrations as SVG or PNG."
+   }
+  },
+  "com.infobip/mcp": {
+   "id": "infobip",
+   "name": "Infobip SMS",
+   "publisher": "Infobip",
+   "category": "communication",
+   "domain": "infobip.com",
+   "description": {
+    "fr": "Envoyer des SMS et messages multicanaux avec Infobip.",
+    "en": "Send SMS and omnichannel messages with Infobip."
+   }
+  },
+  "com.instasent/platform": {
+   "id": "instasent",
+   "name": "Instasent",
+   "publisher": "Instasent",
+   "category": "marketing",
+   "domain": "instasent.com",
+   "description": {
+    "fr": "Audiences, segments et campagnes SMS et RCS.",
+    "en": "SMS and RCS audiences, segments and campaigns."
+   }
+  },
+  "com.jotform/mcp": {
+   "id": "jotform",
+   "name": "Jotform",
+   "publisher": "Jotform",
+   "category": "productivity",
+   "domain": "jotform.com",
+   "description": {
+    "fr": "Créer des formulaires Jotform et consulter les réponses.",
+    "en": "Create Jotform forms and read submissions."
+   }
+  },
+  "com.jumpseller/admin-mcp": {
+   "id": "jumpseller",
+   "name": "Jumpseller",
+   "publisher": "Jumpseller",
+   "category": "ecommerce",
+   "domain": "jumpseller.com",
+   "description": {
+    "fr": "Produits, commandes et clients de votre boutique Jumpseller.",
+    "en": "Products, orders and customers of your Jumpseller store."
+   }
+  },
+  "com.keboola/mcp": {
+   "id": "keboola",
+   "name": "Keboola",
+   "publisher": "Keboola",
+   "category": "databases",
+   "domain": "keboola.com",
+   "description": {
+    "fr": "Vos données, transformations et requêtes SQL Keboola.",
+    "en": "Your Keboola data, transformations and SQL queries."
+   }
+  },
+  "com.langfuse/docs": {
+   "id": "langfuse-docs",
+   "name": "Langfuse Docs",
+   "publisher": "Langfuse",
+   "category": "documentation",
+   "domain": "langfuse.com",
+   "description": {
+    "fr": "Chercher dans la documentation de Langfuse.",
+    "en": "Search the Langfuse documentation."
+   }
+  },
+  "com.listennotes/mcp": {
+   "id": "listennotes",
+   "name": "Listen Notes",
+   "publisher": "Listen Notes",
+   "category": "web-search",
+   "domain": "listennotes.com",
+   "description": {
+    "fr": "Recherche de podcasts, veille média et transcriptions.",
+    "en": "Podcast search, media monitoring and transcripts."
+   }
+  },
+  "com.longbridge/mcp": {
+   "id": "longbridge",
+   "name": "Longbridge",
+   "publisher": "Longbridge",
+   "category": "markets",
+   "domain": "longbridge.com",
+   "description": {
+    "fr": "Marchés américains et hongkongais : cotations, options, fondamentaux.",
+    "en": "US and Hong Kong markets: quotes, options, fundamentals."
+   }
+  },
+  "com.lusha.mcp/mcp": {
+   "id": "lusha",
+   "name": "Lusha",
+   "publisher": "Lusha",
+   "category": "crm-sales",
+   "domain": "lusha.com",
+   "description": {
+    "fr": "Profils d'entreprises et signaux d'achat Lusha.",
+    "en": "Lusha company profiles and buying signals."
+   }
+  },
+  "com.mabl/mcp": {
+   "id": "mabl",
+   "name": "mabl",
+   "publisher": "mabl",
+   "category": "development",
+   "domain": "mabl.com",
+   "description": {
+    "fr": "Lancer des tests automatisés et analyser leurs échecs.",
+    "en": "Run automated tests and analyse failures."
+   }
+  },
+  "com.make/mcp-server": {
+   "id": "make",
+   "name": "Make",
+   "publisher": "Make",
+   "category": "automation",
+   "domain": "make.com",
+   "description": {
+    "fr": "Construire, lancer et déboguer des scénarios d'automatisation Make.",
+    "en": "Build, run and debug Make automation scenarios."
+   }
+  },
+  "com.medusajs/cloud": {
+   "id": "medusa-cloud",
+   "name": "Medusa Cloud",
+   "publisher": "Medusa",
+   "category": "ecommerce",
+   "domain": "medusajs.com",
+   "description": {
+    "fr": "Les données et API de vos projets Medusa Cloud.",
+    "en": "Data and APIs of your Medusa Cloud projects."
+   }
+  },
+  "com.medusajs/medusa-mcp": {
+   "id": "medusa-docs",
+   "name": "Medusa Docs",
+   "publisher": "Medusa",
+   "category": "documentation",
+   "domain": "medusajs.com",
+   "description": {
+    "fr": "Chercher dans la documentation de Medusa.",
+    "en": "Search the Medusa documentation."
+   }
+  },
+  "com.mermaidchart/mermaid-mcp": {
+   "id": "mermaid-chart",
+   "name": "Mermaid Chart",
+   "publisher": "Mermaid Chart",
+   "category": "design",
+   "domain": "mermaidchart.com",
+   "description": {
+    "fr": "Valider et afficher des diagrammes Mermaid.",
+    "en": "Validate and render Mermaid diagrams."
+   }
+  },
+  "com.meteosource/weather": {
+   "id": "meteosource",
+   "name": "Meteosource",
+   "publisher": "Meteosource",
+   "category": "public-data",
+   "domain": "meteosource.com",
+   "description": {
+    "fr": "Prévisions, alertes, qualité de l'air et historique météo.",
+    "en": "Forecasts, alerts, air quality and weather history."
+   }
+  },
+  "com.microsoft/microsoft-learn-mcp": {
+   "id": "microsoft-learn",
+   "name": "Microsoft Learn",
+   "publisher": "Microsoft",
+   "category": "documentation",
+   "domain": "microsoft.com",
+   "description": {
+    "fr": "La documentation officielle et les exemples de code de Microsoft.",
+    "en": "Microsoft's official documentation and code samples."
+   }
+  },
+  "com.microsoft/perception": {
+   "id": "microsoft-perception",
+   "name": "Microsoft Perception",
+   "publisher": "Microsoft",
+   "category": "security",
+   "domain": "microsoft.com",
+   "description": {
+    "fr": "Scénarios de sécurité Perception et activité des agents.",
+    "en": "Perception security playbooks and agent activity."
+   }
+  },
+  "com.microsoft/sentinel-data-exploration": {
+   "id": "microsoft-sentinel",
+   "name": "Microsoft Sentinel",
+   "publisher": "Microsoft",
+   "category": "security",
+   "domain": "microsoft.com",
+   "description": {
+    "fr": "Explorer les données de sécurité du lac de données Sentinel.",
+    "en": "Explore security data in the Sentinel data lake."
+   }
+  },
+  "com.moderationapi/moderation-api": {
+   "id": "moderation-api",
+   "name": "Moderation API",
+   "publisher": "Moderation API",
+   "category": "security",
+   "domain": "moderationapi.com",
+   "description": {
+    "fr": "Files de modération, auteurs, règles et listes de mots.",
+    "en": "Moderation queues, authors, policies and wordlists."
+   }
+  },
+  "com.monday/monday.com": {
+   "id": "monday",
+   "name": "monday.com",
+   "publisher": "monday.com",
+   "category": "project-management",
+   "domain": "monday.com",
+   "description": {
+    "fr": "Tableaux, éléments et mises à jour de votre espace monday.com.",
+    "en": "Boards, items and updates of your monday.com workspace."
+   }
+  },
+  "com.mothership/mothership": {
+   "id": "mothership",
+   "name": "Mothership",
+   "publisher": "Mothership",
+   "category": "ecommerce",
+   "domain": "mothership.com",
+   "description": {
+    "fr": "Devis et suivi de fret routier.",
+    "en": "Road freight quotes and tracking."
+   }
+  },
+  "com.mux/mcp": {
+   "id": "mux",
+   "name": "Mux",
+   "publisher": "Mux",
+   "category": "design",
+   "domain": "mux.com",
+   "description": {
+    "fr": "Vidéos, diffusions en direct et statistiques de l'API Mux.",
+    "en": "Mux API videos, live streams and analytics."
+   }
+  },
+  "com.neon/mcp": {
+   "id": "neon",
+   "name": "Neon",
+   "publisher": "Neon",
+   "category": "databases",
+   "domain": "neon.com",
+   "description": {
+    "fr": "Gérer vos projets et bases Postgres Neon.",
+    "en": "Manage your Neon projects and Postgres databases."
+   }
+  },
+  "com.newrelic/mcp-server": {
+   "id": "newrelic",
+   "name": "New Relic",
+   "publisher": "New Relic",
+   "category": "observability",
+   "domain": "newrelic.com",
+   "description": {
+    "fr": "Métriques, journaux, traces et entités New Relic.",
+    "en": "New Relic metrics, logs, traces and entities."
+   }
+  },
+  "com.newscatcherapi/newscatcher-mcp": {
+   "id": "newscatcher",
+   "name": "NewsCatcher",
+   "publisher": "NewsCatcher",
+   "category": "web-search",
+   "domain": "newscatcherapi.com",
+   "description": {
+    "fr": "Chercher l'actualité dans toutes les langues et suivre sa couverture.",
+    "en": "Search news in any language and track coverage."
+   }
+  },
+  "com.ngrok/mcp": {
+   "id": "ngrok",
+   "name": "ngrok",
+   "publisher": "ngrok",
+   "category": "cloud",
+   "domain": "ngrok.com",
+   "description": {
+    "fr": "Points d'accès, domaines et règles de trafic ngrok.",
+    "en": "ngrok endpoints, domains and traffic policy."
+   }
+  },
+  "com.niftypm/mcp-server": {
+   "id": "nifty",
+   "name": "Nifty",
+   "publisher": "Nifty",
+   "category": "project-management",
+   "domain": "niftypm.com",
+   "description": {
+    "fr": "Tâches, projets, messages et fichiers Nifty.",
+    "en": "Nifty tasks, projects, messages and files."
+   }
+  },
+  "com.notion/mcp": {
+   "id": "notion",
+   "name": "Notion",
+   "publisher": "Notion",
+   "category": "productivity",
+   "domain": "notion.com",
+   "description": {
+    "fr": "Chercher, lire et mettre à jour les pages et bases de votre espace Notion.",
+    "en": "Search, read and update the pages and databases of your Notion workspace."
+   }
+  },
+  "com.octoparse/octoparse-mcp": {
+   "id": "octoparse",
+   "name": "Octoparse",
+   "publisher": "Octoparse",
+   "category": "web-search",
+   "domain": "octoparse.com",
+   "description": {
+    "fr": "Modèles d'extraction, tâches dans le cloud et export de données.",
+    "en": "Scraping templates, cloud tasks and data export."
+   }
+  },
+  "com.onkernel/kernel-mcp-server": {
+   "id": "kernel",
+   "name": "Kernel",
+   "publisher": "Kernel",
+   "category": "web-search",
+   "domain": "onkernel.com",
+   "description": {
+    "fr": "Navigateurs dans le cloud pour agir sur des sites web.",
+    "en": "Cloud browsers to act on websites."
+   }
+  },
+  "com.openagenda/mcp": {
+   "id": "openagenda",
+   "name": "OpenAgenda",
+   "publisher": "OpenAgenda",
+   "category": "france",
+   "domain": "openagenda.com",
+   "description": {
+    "fr": "Chercher, analyser et gérer des événements publiés sur OpenAgenda.",
+    "en": "Search, analyse and manage events published on OpenAgenda."
+   }
+  },
+  "com.openlayer/mcp": {
+   "id": "openlayer",
+   "name": "Openlayer",
+   "publisher": "Openlayer",
+   "category": "ai",
+   "domain": "openlayer.com",
+   "description": {
+    "fr": "Projets IA, traces, tests et règles de gouvernance Openlayer.",
+    "en": "Openlayer AI projects, traces, tests and governance rules."
+   }
+  },
+  "com.opslevel/mcp": {
+   "id": "opslevel",
+   "name": "OpsLevel",
+   "publisher": "OpsLevel",
+   "category": "development",
+   "domain": "opslevel.com",
+   "description": {
+    "fr": "Catalogue de services, maturité et documentation technique.",
+    "en": "Service catalogue, maturity and tech docs."
+   }
+  },
+  "com.orangescrum/orangescrum-mcp-server": {
+   "id": "orangescrum",
+   "name": "Orangescrum",
+   "publisher": "Orangescrum",
+   "category": "project-management",
+   "domain": "orangescrum.com",
+   "description": {
+    "fr": "Projets, tâches, sprints et livraisons Orangescrum.",
+    "en": "Orangescrum projects, tasks, sprints and releases."
+   }
+  },
+  "com.paddle/mcp": {
+   "id": "paddle",
+   "name": "Paddle",
+   "publisher": "Paddle",
+   "category": "payments",
+   "domain": "paddle.com",
+   "description": {
+    "fr": "Tarifs, abonnements, paiements et rapports de revenus Paddle.",
+    "en": "Paddle pricing, subscriptions, payments and revenue reports."
+   }
+  },
+  "com.padlet/padlet": {
+   "id": "padlet",
+   "name": "Padlet",
+   "publisher": "Padlet",
+   "category": "productivity",
+   "domain": "padlet.com",
+   "description": {
+    "fr": "Lire, chercher et modifier vos murs Padlet.",
+    "en": "Read, search and edit your Padlet boards."
+   }
+  },
+  "com.pandadoc.mcp/mcp": {
+   "id": "pandadoc",
+   "name": "PandaDoc",
+   "publisher": "PandaDoc",
+   "category": "documents",
+   "domain": "pandadoc.com",
+   "description": {
+    "fr": "Créer, envoyer, faire signer et suivre des documents PandaDoc.",
+    "en": "Create, send, sign and track PandaDoc documents."
+   }
+  },
+  "com.paypal.mcp/mcp": {
+   "id": "paypal",
+   "name": "PayPal",
+   "publisher": "PayPal",
+   "category": "payments",
+   "domain": "paypal.com",
+   "description": {
+    "fr": "Factures, commandes, paiements et litiges PayPal.",
+    "en": "PayPal invoices, orders, payments and disputes."
+   }
+  },
+  "com.pentest-tools/mcp-server": {
+   "id": "pentest-tools",
+   "name": "Pentest-Tools.com",
+   "publisher": "Pentest-Tools.com",
+   "category": "security",
+   "domain": "pentest-tools.com",
+   "description": {
+    "fr": "Lancer des analyses de sécurité, gérer constats et rapports.",
+    "en": "Run security scans, manage findings and reports."
+   }
+  },
+  "com.piloterr/mcp": {
+   "id": "piloterr",
+   "name": "Piloterr",
+   "publisher": "Piloterr",
+   "category": "web-search",
+   "domain": "piloterr.com",
+   "description": {
+    "fr": "Données structurées de plus de 300 sites web.",
+    "en": "Structured data from 300+ websites."
+   }
+  },
+  "com.porkbun/mcp": {
+   "id": "porkbun",
+   "name": "Porkbun",
+   "publisher": "Porkbun",
+   "category": "cloud",
+   "domain": "porkbun.com",
+   "description": {
+    "fr": "Domaines, DNS, certificats et hébergement Porkbun.",
+    "en": "Porkbun domains, DNS, certificates and hosting."
+   }
+  },
+  "com.posthog/mcp": {
+   "id": "posthog",
+   "name": "PostHog",
+   "publisher": "PostHog",
+   "category": "observability",
+   "domain": "posthog.com",
+   "description": {
+    "fr": "Analyses, drapeaux de fonctionnalités, expériences et erreurs PostHog.",
+    "en": "PostHog analytics, feature flags, experiments and errors."
+   }
+  },
+  "com.postman/postman-mcp-server": {
+   "id": "postman",
+   "name": "Postman",
+   "publisher": "Postman",
+   "category": "development",
+   "domain": "postman.com",
+   "description": {
+    "fr": "Collections, environnements et API de votre espace Postman.",
+    "en": "Collections, environments and APIs of your Postman workspace."
+   }
+  },
+  "com.productboard/productboard": {
+   "id": "productboard",
+   "name": "Productboard",
+   "publisher": "Productboard",
+   "category": "project-management",
+   "domain": "productboard.com",
+   "description": {
+    "fr": "Retours clients, feuille de route et gestion produit.",
+    "en": "Customer feedback, roadmap and product ops."
+   }
+  },
+  "com.producthunt/mcp": {
+   "id": "producthunt",
+   "name": "Product Hunt",
+   "publisher": "Product Hunt",
+   "category": "web-search",
+   "domain": "producthunt.com",
+   "description": {
+    "fr": "Découvrir et comparer applications et outils d'IA.",
+    "en": "Discover and compare apps and AI tools."
+   }
+  },
+  "com.puter/mcp-server": {
+   "id": "puter",
+   "name": "Puter",
+   "publisher": "Puter",
+   "category": "cloud",
+   "domain": "puter.com",
+   "description": {
+    "fr": "Fichiers, sites et workers de votre espace Puter.",
+    "en": "Files, websites and workers of your Puter space."
+   }
+  },
+  "com.railway/mcp": {
+   "id": "railway",
+   "name": "Railway",
+   "publisher": "Railway",
+   "category": "cloud",
+   "domain": "railway.com",
+   "description": {
+    "fr": "Développer, gérer et déboguer projets et déploiements Railway.",
+    "en": "Develop, manage and debug Railway projects and deployments."
+   }
+  },
+  "com.resend/mcp": {
+   "id": "resend",
+   "name": "Resend",
+   "publisher": "Resend",
+   "category": "communication",
+   "domain": "resend.com",
+   "description": {
+    "fr": "Envoyer et recevoir des e-mails, gérer contacts et domaines.",
+    "en": "Send and receive email, manage contacts and domains."
+   }
+  },
+  "com.rootly/mcp-server": {
+   "id": "rootly",
+   "name": "Rootly",
+   "publisher": "Rootly",
+   "category": "observability",
+   "domain": "rootly.com",
+   "description": {
+    "fr": "Gestion des incidents et des astreintes Rootly.",
+    "en": "Rootly incident management and on-call."
+   }
+  },
+  "com.runwayml/mcp": {
+   "id": "runway",
+   "name": "Runway",
+   "publisher": "Runway",
+   "category": "design",
+   "domain": "runwayml.com",
+   "description": {
+    "fr": "Générer et modifier vidéos, images et sons avec Runway.",
+    "en": "Generate and edit video, images and audio with Runway."
+   }
+  },
+  "com.schooldigger/mcp": {
+   "id": "schooldigger",
+   "name": "SchoolDigger",
+   "publisher": "SchoolDigger",
+   "category": "public-data",
+   "domain": "schooldigger.com",
+   "description": {
+    "fr": "Données des écoles américaines : classements, résultats, effectifs.",
+    "en": "US school data: rankings, test scores, demographics."
+   }
+  },
+  "com.scrapingbee/mcp": {
+   "id": "scrapingbee",
+   "name": "ScrapingBee",
+   "publisher": "ScrapingBee",
+   "category": "web-search",
+   "domain": "scrapingbee.com",
+   "description": {
+    "fr": "Extraire des pages web et des résultats de recherche.",
+    "en": "Scrape web pages and search results."
+   }
+  },
+  "com.senzing/mcp": {
+   "id": "senzing",
+   "name": "Senzing",
+   "publisher": "Senzing",
+   "category": "databases",
+   "domain": "senzing.com",
+   "description": {
+    "fr": "Résolution d'entités : correspondance de données et documentation.",
+    "en": "Entity resolution: data mapping and documentation."
+   }
+  },
+  "com.sherweb/platform": {
+   "id": "sherweb",
+   "name": "Sherweb",
+   "publisher": "Sherweb",
+   "category": "cloud",
+   "domain": "sherweb.com",
+   "description": {
+    "fr": "Abonnements et commandes de la plateforme Sherweb.",
+    "en": "Sherweb platform subscriptions and orders."
+   }
+  },
+  "com.shippo/shippo-mcp": {
+   "id": "shippo",
+   "name": "Shippo",
+   "publisher": "Shippo",
+   "category": "ecommerce",
+   "domain": "goshippo.com",
+   "description": {
+    "fr": "Comparer les transporteurs, acheter des étiquettes, suivre les colis.",
+    "en": "Compare carriers, buy labels, track parcels."
+   }
+  },
+  "com.slides/slides": {
+   "id": "slides-com",
+   "name": "Slides.com",
+   "publisher": "Slides",
+   "category": "productivity",
+   "domain": "slides.com",
+   "description": {
+    "fr": "Créer, modifier et partager des présentations Slides.com.",
+    "en": "Create, edit and share Slides.com presentations."
+   }
+  },
+  "com.smartling/smartling-mcp-server": {
+   "id": "smartling",
+   "name": "Smartling",
+   "publisher": "Smartling",
+   "category": "ai",
+   "domain": "smartling.com",
+   "description": {
+    "fr": "Traductions et projets de localisation Smartling.",
+    "en": "Smartling translations and localisation projects."
+   }
+  },
+  "com.socialchamp/socialchamp-mcp": {
+   "id": "social-champ",
+   "name": "Social Champ",
+   "publisher": "Social Champ",
+   "category": "marketing",
+   "domain": "socialchamp.com",
+   "description": {
+    "fr": "Comptes, publications et file d'attente des réseaux sociaux.",
+    "en": "Social media channels, posts and queue."
+   }
+  },
+  "com.sonatype/dependency-management-mcp-server": {
+   "id": "sonatype",
+   "name": "Sonatype Guide",
+   "publisher": "Sonatype",
+   "category": "security",
+   "domain": "sonatype.com",
+   "description": {
+    "fr": "Versions, failles connues et fiabilité des dépendances logicielles.",
+    "en": "Versions, known flaws and trust scores of software dependencies."
+   }
+  },
+  "com.stackoverflow.mcp/mcp": {
+   "id": "stackoverflow",
+   "name": "Stack Overflow",
+   "publisher": "Stack Overflow",
+   "category": "documentation",
+   "domain": "stackoverflow.com",
+   "description": {
+    "fr": "Les questions et réponses techniques vérifiées de Stack Overflow.",
+    "en": "Stack Overflow's verified technical questions and answers."
+   }
+  },
+  "com.statsig/statsig-mcp-server": {
+   "id": "statsig",
+   "name": "Statsig",
+   "publisher": "Statsig",
+   "category": "development",
+   "domain": "statsig.com",
+   "description": {
+    "fr": "Drapeaux de fonctionnalités, expériences et analyses Statsig.",
+    "en": "Statsig feature flags, experiments and analytics."
+   }
+  },
+  "com.storydoc/mcp": {
+   "id": "storydoc",
+   "name": "Storydoc",
+   "publisher": "Storydoc",
+   "category": "productivity",
+   "domain": "storydoc.com",
+   "description": {
+    "fr": "Générer et gérer des présentations Storydoc.",
+    "en": "Generate and manage Storydoc presentations."
+   }
+  },
+  "com.streamkap/tools": {
+   "id": "streamkap",
+   "name": "Streamkap",
+   "publisher": "Streamkap",
+   "category": "databases",
+   "domain": "streamkap.com",
+   "description": {
+    "fr": "Pipelines de capture de changements : sources, destinations.",
+    "en": "Change-data-capture pipelines: sources, destinations."
+   }
+  },
+  "com.stripe/mcp": {
+   "id": "stripe",
+   "name": "Stripe",
+   "publisher": "Stripe",
+   "category": "payments",
+   "domain": "stripe.com",
+   "description": {
+    "fr": "Clients, produits, paiements et factures de votre compte Stripe.",
+    "en": "Customers, products, payments and invoices of your Stripe account."
+   }
+  },
+  "com.supabase/mcp": {
+   "id": "supabase",
+   "name": "Supabase",
+   "publisher": "Supabase",
+   "category": "databases",
+   "domain": "supabase.com",
+   "description": {
+    "fr": "Projets, bases Postgres et fonctions de la plateforme Supabase.",
+    "en": "Supabase projects, Postgres databases and functions."
+   }
+  },
+  "com.suprsend/mcp": {
+   "id": "suprsend",
+   "name": "SuprSend",
+   "publisher": "SuprSend",
+   "category": "communication",
+   "domain": "suprsend.com",
+   "description": {
+    "fr": "Utilisateurs, workflows et modèles de notifications SuprSend.",
+    "en": "SuprSend users, workflows and notification templates."
+   }
+  },
+  "com.svgator/mcp": {
+   "id": "svgator",
+   "name": "SVGator",
+   "publisher": "SVGator",
+   "category": "design",
+   "domain": "svgator.com",
+   "description": {
+    "fr": "Créer, modifier et exporter des animations SVG.",
+    "en": "Create, edit and export SVG animations."
+   }
+  },
+  "com.talkjs/talkjs": {
+   "id": "talkjs",
+   "name": "TalkJS",
+   "publisher": "TalkJS",
+   "category": "communication",
+   "domain": "talkjs.com",
+   "description": {
+    "fr": "Configurer et gérer la messagerie TalkJS de votre application.",
+    "en": "Configure and manage TalkJS chat in your app."
+   }
+  },
+  "com.tallyfy/mcp-server": {
+   "id": "tallyfy",
+   "name": "Tallyfy",
+   "publisher": "Tallyfy",
+   "category": "automation",
+   "domain": "tallyfy.com",
+   "description": {
+    "fr": "Automatiser tâches, processus et validations.",
+    "en": "Automate tasks, processes and approvals."
+   }
+  },
+  "com.teamwork/mcp": {
+   "id": "teamwork",
+   "name": "Teamwork.com",
+   "publisher": "Teamwork.com",
+   "category": "project-management",
+   "domain": "teamwork.com",
+   "description": {
+    "fr": "Gérer les projets clients de votre équipe.",
+    "en": "Manage your team's client projects."
+   }
+  },
+  "com.twelvedata/mcp": {
+   "id": "twelvedata",
+   "name": "Twelve Data",
+   "publisher": "Twelve Data",
+   "category": "markets",
+   "domain": "twelvedata.com",
+   "description": {
+    "fr": "Cours en temps réel et historiques : actions, devises, crypto, indicateurs.",
+    "en": "Real-time and historical prices: stocks, forex, crypto, indicators."
+   }
+  },
+  "com.typeform/typeform": {
+   "id": "typeform",
+   "name": "Typeform",
+   "publisher": "Typeform",
+   "category": "productivity",
+   "domain": "typeform.com",
+   "description": {
+    "fr": "Créer des formulaires et analyser les réponses.",
+    "en": "Build forms and analyse responses."
+   }
+  },
+  "com.uptimerobot/uptimerobot": {
+   "id": "uptimerobot",
+   "name": "UptimeRobot",
+   "publisher": "UptimeRobot",
+   "category": "observability",
+   "domain": "uptimerobot.com",
+   "description": {
+    "fr": "Surveiller sites, API et serveurs, suivre les incidents.",
+    "en": "Monitor websites, APIs and servers, track incidents."
+   }
+  },
+  "com.vaadin/docs-mcp": {
+   "id": "vaadin-docs",
+   "name": "Vaadin Docs",
+   "publisher": "Vaadin",
+   "category": "documentation",
+   "domain": "vaadin.com",
+   "description": {
+    "fr": "La documentation de Vaadin et de l'aide au développement.",
+    "en": "Vaadin documentation and development help."
+   }
+  },
+  "com.vercel/vercel-mcp": {
+   "id": "vercel",
+   "name": "Vercel",
+   "publisher": "Vercel",
+   "category": "cloud",
+   "domain": "vercel.com",
+   "description": {
+    "fr": "Projets, déploiements et journaux Vercel.",
+    "en": "Vercel projects, deployments and logs."
+   }
+  },
+  "com.vincario/vehicle-data": {
+   "id": "vincario",
+   "name": "Vincario",
+   "publisher": "Vincario",
+   "category": "public-data",
+   "domain": "vincario.com",
+   "description": {
+    "fr": "Décodage de numéros VIN, fiches techniques et valeur des véhicules.",
+    "en": "VIN decoding, vehicle specs and valuation."
+   }
+  },
+  "com.webflow/mcp": {
+   "id": "webflow",
+   "name": "Webflow",
+   "publisher": "Webflow",
+   "category": "design",
+   "domain": "webflow.com",
+   "description": {
+    "fr": "Concevoir et gérer vos sites Webflow.",
+    "en": "Design and manage your Webflow sites."
+   }
+  },
+  "com.whimsical/mcp": {
+   "id": "whimsical",
+   "name": "Whimsical",
+   "publisher": "Whimsical",
+   "category": "design",
+   "domain": "whimsical.com",
+   "description": {
+    "fr": "Organigrammes, cartes mentales, maquettes et documents Whimsical.",
+    "en": "Whimsical flowcharts, mind maps, wireframes and docs."
+   }
+  },
+  "com.whop/mcp": {
+   "id": "whop",
+   "name": "Whop",
+   "publisher": "Whop",
+   "category": "ecommerce",
+   "domain": "whop.com",
+   "description": {
+    "fr": "Produits, paiements, membres et cours de votre activité Whop.",
+    "en": "Products, payments, members and courses of your Whop business."
+   }
+  },
+  "com.wix/mcp": {
+   "id": "wix",
+   "name": "Wix",
+   "publisher": "Wix",
+   "category": "design",
+   "domain": "wix.com",
+   "description": {
+    "fr": "Les outils d'IA de Wix pour vos sites.",
+    "en": "Wix AI tools for your websites."
+   }
+  },
+  "com.wix/wixel": {
+   "id": "wixel",
+   "name": "Wixel",
+   "publisher": "Wix",
+   "category": "design",
+   "domain": "wix.com",
+   "description": {
+    "fr": "Créer images, logos, diapos, vidéos et documents avec Wixel.",
+    "en": "Create images, logos, decks, videos and documents with Wixel."
+   }
+  },
+  "com.workos/mcp": {
+   "id": "workos",
+   "name": "WorkOS",
+   "publisher": "WorkOS",
+   "category": "security",
+   "domain": "workos.com",
+   "description": {
+    "fr": "Organisations, utilisateurs, SSO et annuaires WorkOS.",
+    "en": "WorkOS organisations, users, SSO and directories."
+   }
+  },
+  "com.xweather/weather": {
+   "id": "xweather",
+   "name": "Xweather",
+   "publisher": "Vaisala",
+   "category": "public-data",
+   "domain": "xweather.com",
+   "description": {
+    "fr": "Conditions, prévisions et alertes météo Xweather.",
+    "en": "Xweather conditions, forecasts and alerts."
+   }
+  },
+  "com.zapier/mcp": {
+   "id": "zapier",
+   "name": "Zapier",
+   "publisher": "Zapier",
+   "category": "automation",
+   "domain": "zapier.com",
+   "description": {
+    "fr": "Lancer des actions dans plus de 8 000 applications via Zapier.",
+    "en": "Run actions across 8,000+ apps through Zapier."
+   }
+  },
+  "com.zigpoll/zigpoll-mcp": {
+   "id": "zigpoll",
+   "name": "Zigpoll",
+   "publisher": "Zigpoll",
+   "category": "marketing",
+   "domain": "zigpoll.com",
+   "description": {
+    "fr": "Analyser les réponses aux sondages Zigpoll.",
+    "en": "Analyse Zigpoll survey responses."
+   }
+  },
+  "dev.currents/mcp": {
+   "id": "currents",
+   "name": "Currents",
+   "publisher": "Currents",
+   "category": "development",
+   "domain": "currents.dev",
+   "description": {
+    "fr": "Résultats de tests en CI et réparation des tests instables.",
+    "en": "CI test results and flaky-test repair."
+   }
+  },
+  "dev.jam/jam": {
+   "id": "jam",
+   "name": "Jam",
+   "publisher": "Jam",
+   "category": "development",
+   "domain": "jam.dev",
+   "description": {
+    "fr": "Enregistrements de bugs Jam (vidéo, console, réseau) comme contexte.",
+    "en": "Jam bug recordings (video, console, network) as context."
+   }
+  },
+  "dev.lovable/mcp": {
+   "id": "lovable",
+   "name": "Lovable",
+   "publisher": "Lovable",
+   "category": "development",
+   "domain": "lovable.dev",
+   "description": {
+    "fr": "Le constructeur d'applications Lovable.",
+    "en": "The Lovable app builder."
+   }
+  },
+  "dev.steel/mcp-server": {
+   "id": "steel",
+   "name": "Steel",
+   "publisher": "Steel",
+   "category": "web-search",
+   "domain": "steel.dev",
+   "description": {
+    "fr": "Navigateurs dans le cloud, à suivre en direct.",
+    "en": "Cloud browsers you can watch live."
+   }
+  },
+  "dev.svelte/mcp": {
+   "id": "svelte",
+   "name": "Svelte",
+   "publisher": "Svelte",
+   "category": "documentation",
+   "domain": "svelte.dev",
+   "description": {
+    "fr": "Documentation de Svelte et correction automatique de code.",
+    "en": "Svelte documentation and code autofix."
+   }
+  },
+  "do.craft.mcp/server": {
+   "id": "craft",
+   "name": "Craft",
+   "publisher": "Craft",
+   "category": "productivity",
+   "domain": "craft.do",
+   "description": {
+    "fr": "Lire et modifier vos documents Craft.",
+    "en": "Read and edit your Craft documents."
+   }
+  },
+  "io.anchorbrowser/anchor-browser": {
+   "id": "anchor-browser",
+   "name": "Anchor Browser",
+   "publisher": "Anchor",
+   "category": "web-search",
+   "domain": "anchorbrowser.io",
+   "description": {
+    "fr": "Navigateurs dans le cloud pour mener des tâches web.",
+    "en": "Cloud browsers to run web tasks."
+   }
+  },
+  "io.balldontlie/mcp": {
+   "id": "balldontlie",
+   "name": "BALLDONTLIE",
+   "publisher": "BALLDONTLIE",
+   "category": "public-data",
+   "domain": "balldontlie.io",
+   "description": {
+    "fr": "Données sportives en direct et statistiques.",
+    "en": "Live sports data and statistics."
+   }
+  },
+  "io.bitquery/mcp": {
+   "id": "bitquery",
+   "name": "Bitquery",
+   "publisher": "Bitquery",
+   "category": "markets",
+   "domain": "bitquery.io",
+   "description": {
+    "fr": "Données on-chain : échanges décentralisés, cours, portefeuilles.",
+    "en": "On-chain data: DEX trades, prices, wallets."
+   }
+  },
+  "io.brandfetch/brandfetch": {
+   "id": "brandfetch",
+   "name": "Brandfetch",
+   "publisher": "Brandfetch",
+   "category": "marketing",
+   "domain": "brandfetch.com",
+   "description": {
+    "fr": "Logos, couleurs et données des marques.",
+    "en": "Brand logos, colours and company data."
+   }
+  },
+  "io.browserless/mcp": {
+   "id": "browserless",
+   "name": "Browserless",
+   "publisher": "Browserless",
+   "category": "web-search",
+   "domain": "browserless.io",
+   "description": {
+    "fr": "Automatisation de navigateur, captures d'écran et PDF.",
+    "en": "Browser automation, screenshots and PDFs."
+   }
+  },
+  "io.carbone/carbone-mcp": {
+   "id": "carbone",
+   "name": "Carbone",
+   "publisher": "Carbone",
+   "category": "documents",
+   "domain": "carbone.io",
+   "description": {
+    "fr": "Générer des documents depuis des modèles et les convertir (PDF, Office).",
+    "en": "Generate documents from templates and convert them (PDF, Office)."
+   }
+  },
+  "io.customerly/mcp": {
+   "id": "customerly",
+   "name": "Customerly",
+   "publisher": "Customerly",
+   "category": "communication",
+   "domain": "customerly.io",
+   "description": {
+    "fr": "Contacts, conversations et base de connaissances Customerly.",
+    "en": "Customerly contacts, conversations and knowledge base."
+   }
+  },
+  "io.draw/mcp": {
+   "id": "drawio",
+   "name": "draw.io",
+   "publisher": "draw.io",
+   "category": "design",
+   "domain": "drawio.com",
+   "description": {
+    "fr": "Créer des diagrammes draw.io modifiables depuis Mermaid ou CSV.",
+    "en": "Create editable draw.io diagrams from Mermaid or CSV."
+   }
+  },
+  "io.elevenlabs/mcp": {
+   "id": "elevenlabs",
+   "name": "ElevenLabs",
+   "publisher": "ElevenLabs",
+   "category": "ai",
+   "domain": "elevenlabs.io",
+   "description": {
+    "fr": "Voix, agents vocaux, musique et effets sonores ElevenLabs.",
+    "en": "ElevenLabs voices, voice agents, music and sound effects."
+   }
+  },
+  "io.fly/fly-mcp": {
+   "id": "fly",
+   "name": "Fly.io",
+   "publisher": "Fly.io",
+   "category": "cloud",
+   "domain": "fly.io",
+   "description": {
+    "fr": "Applications, machines, volumes et bases Postgres Fly.io.",
+    "en": "Fly.io apps, Machines, volumes and Postgres."
+   }
+  },
+  "io.getstream/stream": {
+   "id": "stream",
+   "name": "Stream",
+   "publisher": "Stream",
+   "category": "communication",
+   "domain": "getstream.io",
+   "description": {
+    "fr": "Applications de messagerie, vidéo et fils d'activité Stream.",
+    "en": "Stream chat, video and activity feed apps."
+   }
+  },
+  "io.github.PagerDuty/pagerduty-mcp": {
+   "id": "pagerduty",
+   "name": "PagerDuty",
+   "publisher": "PagerDuty",
+   "category": "observability",
+   "domain": "pagerduty.com",
+   "description": {
+    "fr": "Incidents, astreintes, services et plannings PagerDuty.",
+    "en": "PagerDuty incidents, on-call, services and schedules."
+   }
+  },
+  "io.github.ZenRows/zenrows-mcp": {
+   "id": "zenrows",
+   "name": "ZenRows",
+   "publisher": "ZenRows",
+   "category": "web-search",
+   "domain": "zenrows.com",
+   "description": {
+    "fr": "Récupérer et extraire des pages web, sessions de navigateur.",
+    "en": "Fetch and extract web pages, browser sessions."
+   }
+  },
+  "io.github.airbytehq/airbyte": {
+   "id": "airbyte",
+   "name": "Airbyte",
+   "publisher": "Airbyte",
+   "category": "databases",
+   "domain": "airbyte.com",
+   "description": {
+    "fr": "Construire et gérer des pipelines de données.",
+    "en": "Build and manage data pipelines."
+   }
+  },
+  "io.github.algolia/algolia-docsearch": {
+   "id": "algolia-docsearch",
+   "name": "Algolia DocSearch",
+   "publisher": "Algolia",
+   "category": "documentation",
+   "domain": "algolia.com",
+   "description": {
+    "fr": "Chercher dans la documentation publique des développeurs, avec liens sources.",
+    "en": "Search public developer documentation, with source links."
+   }
+  },
+  "io.github.algolia/algolia-productivity": {
+   "id": "algolia",
+   "name": "Algolia",
+   "publisher": "Algolia",
+   "category": "development",
+   "domain": "algolia.com",
+   "description": {
+    "fr": "Votre compte Algolia : index, recherches et réglages.",
+    "en": "Your Algolia account: indices, searches and settings."
+   }
+  },
+  "io.github.appwrite/mcp": {
+   "id": "appwrite",
+   "name": "Appwrite",
+   "publisher": "Appwrite",
+   "category": "databases",
+   "domain": "appwrite.io",
+   "description": {
+    "fr": "Authentification, bases, stockage et fonctions Appwrite.",
+    "en": "Appwrite auth, databases, storage and functions."
+   }
+  },
+  "io.github.buildkite/buildkite-mcp-server": {
+   "id": "buildkite",
+   "name": "Buildkite",
+   "publisher": "Buildkite",
+   "category": "development",
+   "domain": "buildkite.com",
+   "description": {
+    "fr": "Pipelines, builds, tâches et tests Buildkite.",
+    "en": "Buildkite pipelines, builds, jobs and tests."
+   }
+  },
+  "io.github.comet-ml/opik-mcp": {
+   "id": "opik",
+   "name": "Opik",
+   "publisher": "Comet",
+   "category": "ai",
+   "domain": "comet.com",
+   "description": {
+    "fr": "Traces, expériences, jeux de données et prompts Opik.",
+    "en": "Opik traces, experiments, datasets and prompts."
+   }
+  },
+  "io.github.diffbot/diffbot-mcp": {
+   "id": "diffbot",
+   "name": "Diffbot",
+   "publisher": "Diffbot",
+   "category": "web-search",
+   "domain": "diffbot.com",
+   "description": {
+    "fr": "Extraire la connaissance des pages web.",
+    "en": "Extract knowledge from web pages."
+   }
+  },
+  "io.github.firecrawl/firecrawl-mcp-server": {
+   "id": "firecrawl",
+   "name": "Firecrawl",
+   "publisher": "Firecrawl",
+   "category": "web-search",
+   "domain": "firecrawl.dev",
+   "description": {
+    "fr": "Chercher, extraire et parcourir des sites web.",
+    "en": "Search, scrape and crawl websites."
+   }
+  },
+  "io.github.getsentry/sentry-mcp": {
+   "id": "sentry",
+   "name": "Sentry",
+   "publisher": "Sentry",
+   "category": "observability",
+   "domain": "sentry.io",
+   "description": {
+    "fr": "Erreurs, tickets et performances de vos applications suivies par Sentry.",
+    "en": "Errors, issues and performance of your apps monitored by Sentry."
+   }
+  },
+  "io.github.github/github-mcp-server": {
+   "id": "github",
+   "name": "GitHub",
+   "publisher": "GitHub",
+   "category": "development",
+   "domain": "github.com",
+   "description": {
+    "fr": "Dépôts, tickets, pull requests et workflows GitHub.",
+    "en": "GitHub repositories, issues, pull requests and workflows."
+   }
+  },
+  "io.github.grafana/mcp-grafana": {
+   "id": "grafana",
+   "name": "Grafana Cloud",
+   "publisher": "Grafana Labs",
+   "category": "observability",
+   "domain": "grafana.com",
+   "description": {
+    "fr": "Tableaux de bord, données et alertes Grafana.",
+    "en": "Grafana dashboards, data and alerts."
+   }
+  },
+  "io.github.mapbox/mcp-devkit-server": {
+   "id": "mapbox-devkit",
+   "name": "Mapbox DevKit",
+   "publisher": "Mapbox",
+   "category": "development",
+   "domain": "mapbox.com",
+   "description": {
+    "fr": "Les API de développement et la documentation de Mapbox.",
+    "en": "Mapbox developer APIs and documentation."
+   }
+  },
+  "io.github.mapbox/mcp-docs-server": {
+   "id": "mapbox-docs",
+   "name": "Mapbox Docs",
+   "publisher": "Mapbox",
+   "category": "documentation",
+   "domain": "mapbox.com",
+   "description": {
+    "fr": "Documentation, références d'API et guides de Mapbox.",
+    "en": "Mapbox docs, API references and guides."
+   }
+  },
+  "io.github.mapbox/mcp-server": {
+   "id": "mapbox",
+   "name": "Mapbox",
+   "publisher": "Mapbox",
+   "category": "public-data",
+   "domain": "mapbox.com",
+   "description": {
+    "fr": "Géocodage, lieux, itinéraires et isochrones Mapbox.",
+    "en": "Mapbox geocoding, places, directions and isochrones."
+   }
+  },
+  "io.github.mem0ai/mem0": {
+   "id": "mem0",
+   "name": "Mem0",
+   "publisher": "Mem0",
+   "category": "ai",
+   "domain": "mem0.ai",
+   "description": {
+    "fr": "Une mémoire durable pour les agents : ajouter, chercher, oublier.",
+    "en": "Lasting memory for agents: add, search, forget."
+   }
+  },
+  "io.github.microsoft/EnterpriseMCP": {
+   "id": "microsoft-entra",
+   "name": "Microsoft Entra",
+   "publisher": "Microsoft",
+   "category": "security",
+   "domain": "microsoft.com",
+   "description": {
+    "fr": "Interroger les données d'identité Microsoft Entra.",
+    "en": "Query Microsoft Entra identity data."
+   }
+  },
+  "io.github.miroapp/mcp-server": {
+   "id": "miro",
+   "name": "Miro",
+   "publisher": "Miro",
+   "category": "design",
+   "domain": "miro.com",
+   "description": {
+    "fr": "Tableaux blancs Miro : diagrammes, documents, tableaux.",
+    "en": "Miro boards: diagrams, docs, tables."
+   }
+  },
+  "io.github.motherduckdb/motherduck": {
+   "id": "motherduck",
+   "name": "MotherDuck",
+   "publisher": "MotherDuck",
+   "category": "databases",
+   "domain": "motherduck.com",
+   "description": {
+    "fr": "Explorer vos données et lancer du SQL DuckDB.",
+    "en": "Explore your data and run DuckDB SQL."
+   }
+  },
+  "io.github.planetscale/mcp-server": {
+   "id": "planetscale",
+   "name": "PlanetScale",
+   "publisher": "PlanetScale",
+   "category": "databases",
+   "domain": "planetscale.com",
+   "description": {
+    "fr": "Bases, branches, schémas et requêtes PlanetScale.",
+    "en": "PlanetScale databases, branches, schema and queries."
+   }
+  },
+  "io.github.serpapi/serpapi-mcp": {
+   "id": "serpapi",
+   "name": "SerpApi",
+   "publisher": "SerpApi",
+   "category": "web-search",
+   "domain": "serpapi.com",
+   "description": {
+    "fr": "Résultats de Google, Bing et d'autres moteurs de recherche.",
+    "en": "Results from Google, Bing and other search engines."
+   }
+  },
+  "io.github.timescale/pg-aiguide": {
+   "id": "tiger-pg-docs",
+   "name": "Tiger Data Postgres Docs",
+   "publisher": "Tiger Data",
+   "category": "documentation",
+   "domain": "tigerdata.com",
+   "description": {
+    "fr": "Documentation et bonnes pratiques PostgreSQL.",
+    "en": "PostgreSQL documentation and best practices."
+   }
+  },
+  "io.github.upstash/context7": {
+   "id": "context7",
+   "name": "Context7",
+   "publisher": "Upstash",
+   "category": "documentation",
+   "domain": "context7.com",
+   "description": {
+    "fr": "La documentation à jour des bibliothèques, SDK et API, pour les questions de code.",
+    "en": "Up-to-date documentation of libraries, SDKs and APIs, for coding questions."
+   }
+  },
+  "io.github.upstash/upstash-mcp-server": {
+   "id": "upstash",
+   "name": "Upstash",
+   "publisher": "Upstash",
+   "category": "databases",
+   "domain": "upstash.com",
+   "description": {
+    "fr": "Redis, QStash, Vector et Search hébergés par Upstash.",
+    "en": "Upstash-hosted Redis, QStash, Vector and Search."
+   }
+  },
+  "io.github.windmill-labs/windmill": {
+   "id": "windmill",
+   "name": "Windmill",
+   "publisher": "Windmill",
+   "category": "automation",
+   "domain": "windmill.dev",
+   "description": {
+    "fr": "Lancer scripts et flux, gérer tâches et planifications Windmill.",
+    "en": "Run scripts and flows, manage Windmill jobs and schedules."
+   }
+  },
+  "io.github.xataio/mcp": {
+   "id": "xata",
+   "name": "Xata",
+   "publisher": "Xata",
+   "category": "databases",
+   "domain": "xata.io",
+   "description": {
+    "fr": "Projets et branches de bases Postgres Xata.",
+    "en": "Xata projects and Postgres database branches."
+   }
+  },
+  "io.github.zoom/zoom-admin": {
+   "id": "zoom-admin",
+   "name": "Zoom Admin",
+   "publisher": "Zoom",
+   "category": "communication",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Réglages du compte, utilisateurs, groupes et droits Zoom.",
+    "en": "Zoom account settings, users, groups and permissions."
+   }
+  },
+  "io.github.zoom/zoom-canvas": {
+   "id": "zoom-canvas",
+   "name": "Zoom Canvas",
+   "publisher": "Zoom",
+   "category": "productivity",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Documents, commentaires et tableaux Zoom Canvas.",
+    "en": "Zoom Canvas documents, comments and tables."
+   }
+  },
+  "io.github.zoom/zoom-docs": {
+   "id": "zoom-docs",
+   "name": "Zoom Docs",
+   "publisher": "Zoom",
+   "category": "productivity",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Créer et retrouver des documents et notes Zoom.",
+    "en": "Create and find Zoom documents and notes."
+   }
+  },
+  "io.github.zoom/zoom-meetings": {
+   "id": "zoom-meetings",
+   "name": "Zoom Meetings",
+   "publisher": "Zoom",
+   "category": "communication",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Réunions, enregistrements et ressources Zoom.",
+    "en": "Zoom meetings, recordings and assets."
+   }
+  },
+  "io.github.zoom/zoom-phone": {
+   "id": "zoom-phone",
+   "name": "Zoom Phone",
+   "publisher": "Zoom",
+   "category": "communication",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Administrer sites, utilisateurs, files et numéros Zoom Phone.",
+    "en": "Administer Zoom Phone sites, users, queues and numbers."
+   }
+  },
+  "io.github.zoom/zoom-productivity": {
+   "id": "zoom-productivity",
+   "name": "Zoom Productivité",
+   "publisher": "Zoom",
+   "category": "productivity",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Feuilles, notes et diapos Zoom.",
+    "en": "Zoom Sheets, Paper and Slides."
+   }
+  },
+  "io.github.zoom/zoom-revenue-accelerator": {
+   "id": "zoom-revenue",
+   "name": "Zoom Revenue Accelerator",
+   "publisher": "Zoom",
+   "category": "crm-sales",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Analyses des conversations et des affaires commerciales.",
+    "en": "Sales conversation and deal insights."
+   }
+  },
+  "io.github.zoom/zoom-rooms": {
+   "id": "zoom-rooms",
+   "name": "Zoom Rooms",
+   "publisher": "Zoom",
+   "category": "communication",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Salles, appareils et emplacements Zoom Rooms.",
+    "en": "Zoom Rooms, devices and locations."
+   }
+  },
+  "io.github.zoom/zoom-tasks": {
+   "id": "zoom-tasks",
+   "name": "Zoom Tasks",
+   "publisher": "Zoom",
+   "category": "project-management",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Créer, attribuer et suivre des tâches Zoom.",
+    "en": "Create, assign and track Zoom tasks."
+   }
+  },
+  "io.github.zoom/zoom-team-chat": {
+   "id": "zoom-chat",
+   "name": "Zoom Team Chat",
+   "publisher": "Zoom",
+   "category": "communication",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Canaux, messages, contacts et fichiers Zoom Chat.",
+    "en": "Zoom Chat channels, messages, contacts and files."
+   }
+  },
+  "io.github.zoom/zoom-whiteboard": {
+   "id": "zoom-whiteboard",
+   "name": "Zoom Whiteboard",
+   "publisher": "Zoom",
+   "category": "design",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Créer des tableaux blancs et diagrammes Zoom.",
+    "en": "Create Zoom whiteboards and diagrams."
+   }
+  },
+  "io.github.zoom/zoom-workflows": {
+   "id": "zoom-workflows",
+   "name": "Zoom Workflows",
+   "publisher": "Zoom",
+   "category": "automation",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Déployer et suivre les automatisations Zoom.",
+    "en": "Deploy and monitor Zoom automations."
+   }
+  },
+  "io.github.zoom/zoom-workspace": {
+   "id": "zoom",
+   "name": "Zoom",
+   "publisher": "Zoom",
+   "category": "communication",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Réunions, enregistrements, documents et recherche Zoom.",
+    "en": "Zoom meetings, recordings, docs and search."
+   }
+  },
+  "io.github.zoom/zoom-workspaces": {
+   "id": "zoom-workspaces",
+   "name": "Zoom Workspaces",
+   "publisher": "Zoom",
+   "category": "productivity",
+   "domain": "zoom.com",
+   "description": {
+    "fr": "Réserver bureaux et espaces de travail Zoom.",
+    "en": "Book Zoom desks and workspaces."
+   }
+  },
+  "io.globalping/mcp": {
+   "id": "globalping",
+   "name": "Globalping",
+   "publisher": "jsDelivr",
+   "category": "cloud",
+   "domain": "globalping.io",
+   "description": {
+    "fr": "Lancer ping, traceroute et DNS depuis des sondes du monde entier.",
+    "en": "Run ping, traceroute and DNS from probes worldwide."
+   }
+  },
+  "io.honeycomb/mcp": {
+   "id": "honeycomb",
+   "name": "Honeycomb",
+   "publisher": "Honeycomb",
+   "category": "observability",
+   "domain": "honeycomb.io",
+   "description": {
+    "fr": "Traces, événements, métriques et SLO Honeycomb.",
+    "en": "Honeycomb traces, events, metrics and SLOs."
+   }
+  },
+  "io.imagekit/admin": {
+   "id": "imagekit-admin",
+   "name": "ImageKit Admin",
+   "publisher": "ImageKit",
+   "category": "design",
+   "domain": "imagekit.io",
+   "description": {
+    "fr": "Origines, points d'accès et consommation ImageKit.",
+    "en": "ImageKit origins, URL endpoints and usage."
+   }
+  },
+  "io.imagekit/dam": {
+   "id": "imagekit-dam",
+   "name": "ImageKit Médiathèque",
+   "publisher": "ImageKit",
+   "category": "design",
+   "domain": "imagekit.io",
+   "description": {
+    "fr": "Chercher, envoyer, organiser et partager vos médias ImageKit.",
+    "en": "Search, upload, organise and share your ImageKit media."
+   }
+  },
+  "io.imagekit/devtools": {
+   "id": "imagekit-devtools",
+   "name": "ImageKit DevTools",
+   "publisher": "ImageKit",
+   "category": "documentation",
+   "domain": "imagekit.io",
+   "description": {
+    "fr": "Documentation d'ImageKit et construction d'URL de transformation.",
+    "en": "ImageKit docs and transformation URL building."
+   }
+  },
+  "io.leadmagic/server": {
+   "id": "leadmagic",
+   "name": "LeadMagic",
+   "publisher": "LeadMagic",
+   "category": "crm-sales",
+   "domain": "leadmagic.io",
+   "description": {
+    "fr": "Rechercher des comptes B2B et enrichir des contacts.",
+    "en": "Research B2B accounts and enrich contacts."
+   }
+  },
+  "io.leadmagic/sheets": {
+   "id": "leadmagic-sheets",
+   "name": "LeadMagic Sheets",
+   "publisher": "LeadMagic",
+   "category": "crm-sales",
+   "domain": "leadmagic.io",
+   "description": {
+    "fr": "Tableur d'enrichissement de contacts et d'entreprises.",
+    "en": "Spreadsheet for contact and company enrichment."
+   }
+  },
+  "io.oxylabs/oxylabs-mcp": {
+   "id": "oxylabs",
+   "name": "Oxylabs",
+   "publisher": "Oxylabs",
+   "category": "web-search",
+   "domain": "oxylabs.io",
+   "description": {
+    "fr": "Récupérer et traiter le contenu de pages web.",
+    "en": "Fetch and process web page content."
+   }
+  },
+  "io.oxylabs/web-api-mcp": {
+   "id": "oxylabs-web-api",
+   "name": "Oxylabs Web API",
+   "publisher": "Oxylabs",
+   "category": "web-search",
+   "domain": "oxylabs.io",
+   "description": {
+    "fr": "Chercher sur le web, trouver des entreprises, lire des pages.",
+    "en": "Search the web, look up companies, read pages."
+   }
+  },
+  "io.port/Port": {
+   "id": "port",
+   "name": "Port",
+   "publisher": "Port",
+   "category": "development",
+   "domain": "port.io",
+   "description": {
+    "fr": "Le portail développeur Port : contexte de l'organisation et actions.",
+    "en": "The Port developer portal: organisation context and actions."
+   }
+  },
+  "io.prisma/mcp": {
+   "id": "prisma",
+   "name": "Prisma",
+   "publisher": "Prisma",
+   "category": "databases",
+   "domain": "prisma.io",
+   "description": {
+    "fr": "Gérer vos bases Prisma Postgres.",
+    "en": "Manage your Prisma Postgres databases."
+   }
+  },
+  "io.prospeo/prospeo-mcp-server": {
+   "id": "prospeo",
+   "name": "Prospeo",
+   "publisher": "Prospeo",
+   "category": "crm-sales",
+   "domain": "prospeo.io",
+   "description": {
+    "fr": "Trouver et enrichir personnes et entreprises.",
+    "en": "Find and enrich people and companies."
+   }
+  },
+  "io.qase/mcp-server": {
+   "id": "qase",
+   "name": "Qase",
+   "publisher": "Qase",
+   "category": "development",
+   "domain": "qase.io",
+   "description": {
+    "fr": "Cas de test, campagnes et anomalies Qase.",
+    "en": "Qase test cases, runs and defects."
+   }
+  },
+  "io.raindrop/mcp": {
+   "id": "raindrop",
+   "name": "Raindrop.io",
+   "publisher": "Raindrop.io",
+   "category": "productivity",
+   "domain": "raindrop.io",
+   "description": {
+    "fr": "Chercher, enregistrer et ranger vos signets.",
+    "en": "Search, save and organise your bookmarks."
+   }
+  },
+  "io.sanity.www/mcp": {
+   "id": "sanity",
+   "name": "Sanity",
+   "publisher": "Sanity",
+   "category": "design",
+   "domain": "sanity.io",
+   "description": {
+    "fr": "Vos projets et contenus Sanity.",
+    "en": "Your Sanity projects and content."
+   }
+  },
+  "io.scispot/mcp": {
+   "id": "scispot",
+   "name": "Scispot",
+   "publisher": "Scispot",
+   "category": "research",
+   "domain": "scispot.io",
+   "description": {
+    "fr": "Échantillons, expériences et données de laboratoire.",
+    "en": "Lab samples, experiments and data."
+   }
+  },
+  "io.scorecard/mcp": {
+   "id": "scorecard",
+   "name": "Scorecard",
+   "publisher": "Scorecard",
+   "category": "ai",
+   "domain": "scorecard.io",
+   "description": {
+    "fr": "Évaluer et améliorer des systèmes à base de modèles de langage.",
+    "en": "Evaluate and improve language-model systems."
+   }
+  },
+  "io.trunk/mcp-server": {
+   "id": "trunk",
+   "name": "Trunk",
+   "publisher": "Trunk",
+   "category": "development",
+   "domain": "trunk.io",
+   "description": {
+    "fr": "Détection des tests instables et pistes de correction.",
+    "en": "Flaky test detection and fix suggestions."
+   }
+  },
+  "io.unione/mcp": {
+   "id": "unione",
+   "name": "UniOne",
+   "publisher": "UniOne",
+   "category": "communication",
+   "domain": "unione.io",
+   "description": {
+    "fr": "E-mails transactionnels, domaines et modèles UniOne.",
+    "en": "UniOne transactional email, domains and templates."
+   }
+  },
+  "io.unstructured/transform": {
+   "id": "unstructured",
+   "name": "Unstructured",
+   "publisher": "Unstructured",
+   "category": "documents",
+   "domain": "unstructured.io",
+   "description": {
+    "fr": "Transformer des documents en données prêtes pour l'IA.",
+    "en": "Turn documents into AI-ready data."
+   }
+  },
+  "io.videodb/videodb": {
+   "id": "videodb",
+   "name": "VideoDB",
+   "publisher": "VideoDB",
+   "category": "ai",
+   "domain": "videodb.io",
+   "description": {
+    "fr": "Regarder, chercher et découper des vidéos.",
+    "en": "Watch, search and clip videos."
+   }
+  },
+  "io.wordlift/mcp-server": {
+   "id": "wordlift",
+   "name": "WordLift",
+   "publisher": "WordLift",
+   "category": "marketing",
+   "domain": "wordlift.io",
+   "description": {
+    "fr": "Graphe de connaissances et outils SEO sémantique.",
+    "en": "Knowledge graph and semantic SEO tools."
+   }
+  },
+  "net.zerobounce/mcp": {
+   "id": "zerobounce",
+   "name": "ZeroBounce",
+   "publisher": "ZeroBounce",
+   "category": "marketing",
+   "domain": "zerobounce.net",
+   "description": {
+    "fr": "Valider des adresses e-mail et nettoyer des listes.",
+    "en": "Validate email addresses and clean lists."
+   }
+  },
+  "org.openalex/openalex": {
+   "id": "openalex",
+   "name": "OpenAlex",
+   "publisher": "OurResearch",
+   "category": "research",
+   "domain": "openalex.org",
+   "description": {
+    "fr": "Chercher parmi 250 millions d'articles scientifiques, citations et auteurs.",
+    "en": "Search 250M research papers, citations and authors."
+   }
+  },
+  "org.openweathermap/agents": {
+   "id": "openweather",
+   "name": "OpenWeather",
+   "publisher": "OpenWeather",
+   "category": "public-data",
+   "domain": "openweathermap.org",
+   "description": {
+    "fr": "Données météo OpenWeather pour les agents.",
+    "en": "OpenWeather weather data for agents."
+   }
+  },
+  "org.string-db/string-mcp": {
+   "id": "string-db",
+   "name": "STRING",
+   "publisher": "STRING Consortium",
+   "category": "research",
+   "domain": "string-db.org",
+   "description": {
+    "fr": "Interactions entre protéines, enrichissements et réseaux.",
+    "en": "Protein interactions, enrichment and networks."
+   }
+  },
+  "org.typesense/typesense-cloud": {
+   "id": "typesense",
+   "name": "Typesense Cloud",
+   "publisher": "Typesense",
+   "category": "development",
+   "domain": "typesense.org",
+   "description": {
+    "fr": "Recherche rapide tolérante aux fautes et ses clusters.",
+    "en": "Fast typo-tolerant search and its clusters."
+   }
+  },
+  "so.evidence/mcp": {
+   "id": "evidence",
+   "name": "Evidence",
+   "publisher": "Evidence",
+   "category": "public-data",
+   "domain": "evidence.so",
+   "description": {
+    "fr": "Données officielles sur les entreprises, la santé, l'emploi et l'économie.",
+    "en": "Official data on companies, health, jobs and the economy."
+   }
+  },
+  "so.linkup.mcp/linkup-mcp-server": {
+   "id": "linkup",
+   "name": "Linkup",
+   "publisher": "Linkup",
+   "category": "web-search",
+   "domain": "linkup.so",
+   "description": {
+    "fr": "Recherche web en temps réel avec réponses sourcées.",
+    "en": "Real-time web search with sourced answers."
+   }
+  }
+ },
+ "vendor_docs": [
+  {
+   "id": "deepwiki",
+   "name": "DeepWiki",
+   "publisher": "DeepWiki (Devin)",
+   "category": "documentation",
+   "domain": "deepwiki.com",
+   "url": "https://mcp.deepwiki.com/mcp",
+   "auth": "none",
+   "docs_url": "https://mcp.deepwiki.com/",
+   "description": {
+    "fr": "Lire la documentation d'un dépôt GitHub public et lui poser des questions.",
+    "en": "Read the documentation of a public GitHub repository and ask it questions."
+   }
+  },
+  {
+   "id": "datagouv",
+   "name": "data.gouv.fr",
+   "publisher": "data.gouv.fr (Etalab)",
+   "category": "france",
+   "domain": "data.gouv.fr",
+   "url": "https://mcp.data.gouv.fr/mcp",
+   "auth": "none",
+   "docs_url": "https://www.data.gouv.fr/posts/experimentation-autour-dun-serveur-mcp-pour-datagouv",
+   "description": {
+    "fr": "Explorer en lecture les jeux de données publics français de data.gouv.fr.",
+    "en": "Explore, read-only, the French public datasets of data.gouv.fr."
+   }
+  },
+  {
+   "id": "asana",
+   "name": "Asana",
+   "publisher": "Asana",
+   "category": "project-management",
+   "domain": "asana.com",
+   "url": "https://mcp.asana.com/v2/mcp",
+   "auth": "oauth",
+   "docs_url": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+   "description": {
+    "fr": "Tâches, projets et portefeuilles de votre espace Asana.",
+    "en": "Tasks, projects and portfolios of your Asana workspace."
+   }
+  },
+  {
+   "id": "intercom",
+   "name": "Intercom",
+   "publisher": "Intercom",
+   "category": "communication",
+   "domain": "intercom.com",
+   "url": "https://mcp.intercom.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://developers.intercom.com/docs/guides/mcp",
+   "description": {
+    "fr": "Conversations, contacts et tickets de votre espace Intercom.",
+    "en": "Conversations, contacts and tickets of your Intercom workspace."
+   }
+  },
+  {
+   "id": "hubspot",
+   "name": "HubSpot",
+   "publisher": "HubSpot",
+   "category": "crm-sales",
+   "domain": "hubspot.com",
+   "url": "https://mcp.hubspot.com/",
+   "auth": "oauth",
+   "docs_url": "https://developers.hubspot.com/docs/build-with-ai/remote-mcp-server",
+   "description": {
+    "fr": "Contacts, entreprises, affaires et activités de votre CRM HubSpot.",
+    "en": "Contacts, companies, deals and activities of your HubSpot CRM."
+   }
+  },
+  {
+   "id": "square",
+   "name": "Square",
+   "publisher": "Block",
+   "category": "payments",
+   "domain": "squareup.com",
+   "url": "https://mcp.squareup.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://developer.squareup.com/docs/mcp",
+   "description": {
+    "fr": "Paiements, commandes, catalogue et clients de votre compte Square.",
+    "en": "Payments, orders, catalogue and customers of your Square account."
+   }
+  },
+  {
+   "id": "plaid",
+   "name": "Plaid Dashboard",
+   "publisher": "Plaid",
+   "category": "payments",
+   "domain": "plaid.com",
+   "url": "https://api.dashboard.plaid.com/mcp/",
+   "auth": "oauth",
+   "docs_url": "https://plaid.com/docs/resources/mcp/",
+   "description": {
+    "fr": "Diagnostiquer et suivre votre intégration Plaid.",
+    "en": "Diagnose and monitor your Plaid integration."
+   }
+  },
+  {
+   "id": "box",
+   "name": "Box",
+   "publisher": "Box",
+   "category": "productivity",
+   "domain": "box.com",
+   "url": "https://mcp.box.com/",
+   "auth": "oauth",
+   "docs_url": "https://developer.box.com/guides/box-mcp/remote/",
+   "description": {
+    "fr": "Chercher, lire et organiser les fichiers de votre compte Box.",
+    "en": "Search, read and organise the files of your Box account."
+   }
+  },
+  {
+   "id": "netlify",
+   "name": "Netlify",
+   "publisher": "Netlify",
+   "category": "cloud",
+   "domain": "netlify.com",
+   "url": "https://mcp.netlify.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/",
+   "description": {
+    "fr": "Créer, déployer et gérer vos sites Netlify.",
+    "en": "Create, deploy and manage your Netlify sites."
+   }
+  },
+  {
+   "id": "tavily",
+   "name": "Tavily",
+   "publisher": "Tavily",
+   "category": "web-search",
+   "domain": "tavily.com",
+   "url": "https://mcp.tavily.com/mcp/",
+   "auth": "oauth",
+   "docs_url": "https://docs.tavily.com/documentation/mcp",
+   "description": {
+    "fr": "Recherche web, extraction et exploration de sites pensées pour l'IA.",
+    "en": "Web search, extraction and crawling built for AI."
+   }
+  },
+  {
+   "id": "mercadopago",
+   "name": "Mercado Pago",
+   "publisher": "Mercado Pago",
+   "category": "payments",
+   "domain": "mercadopago.com",
+   "url": "https://mcp.mercadopago.com/mcp",
+   "auth": "bearer",
+   "docs_url": "https://www.mercadopago.com.br/developers/es/docs/mcp-server/overview",
+   "description": {
+    "fr": "La documentation et les outils d'intégration de Mercado Pago.",
+    "en": "Mercado Pago documentation and integration tools."
+   }
+  },
+  {
+   "id": "aws-knowledge",
+   "name": "AWS Knowledge",
+   "publisher": "Amazon Web Services",
+   "category": "documentation",
+   "domain": "aws.amazon.com",
+   "url": "https://knowledge-mcp.global.api.aws",
+   "auth": "none",
+   "docs_url": "https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server",
+   "description": {
+    "fr": "La documentation, les guides et les nouveautés d'AWS.",
+    "en": "AWS documentation, guides and announcements."
+   }
+  },
+  {
+   "id": "semgrep",
+   "name": "Semgrep",
+   "publisher": "Semgrep",
+   "category": "security",
+   "domain": "semgrep.dev",
+   "url": "https://mcp.semgrep.ai/mcp",
+   "auth": "none",
+   "docs_url": "https://semgrep.dev/docs/mcp",
+   "description": {
+    "fr": "Analyser du code à la recherche de failles avec Semgrep.",
+    "en": "Scan code for vulnerabilities with Semgrep."
+   }
+  },
+  {
+   "id": "cloudflare-observability",
+   "name": "Cloudflare Observability",
+   "publisher": "Cloudflare",
+   "category": "observability",
+   "domain": "cloudflare.com",
+   "url": "https://observability.mcp.cloudflare.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare",
+   "description": {
+    "fr": "Journaux et statistiques de vos applications Cloudflare.",
+    "en": "Logs and analytics of your Cloudflare applications."
+   }
+  },
+  {
+   "id": "cloudflare-browser",
+   "name": "Cloudflare Browser",
+   "publisher": "Cloudflare",
+   "category": "web-search",
+   "domain": "cloudflare.com",
+   "url": "https://browser.mcp.cloudflare.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare",
+   "description": {
+    "fr": "Lire des pages web en Markdown et en faire des captures.",
+    "en": "Read web pages as Markdown and take screenshots."
+   }
+  },
+  {
+   "id": "attio",
+   "name": "Attio",
+   "publisher": "Attio",
+   "category": "crm-sales",
+   "domain": "attio.com",
+   "url": "https://mcp.attio.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://docs.attio.com/mcp/overview",
+   "description": {
+    "fr": "Fiches, listes et notes de votre CRM Attio.",
+    "en": "Records, lists and notes of your Attio CRM."
+   }
+  },
+  {
+   "id": "granola",
+   "name": "Granola",
+   "publisher": "Granola",
+   "category": "productivity",
+   "domain": "granola.ai",
+   "url": "https://mcp.granola.ai/mcp",
+   "auth": "oauth",
+   "docs_url": "https://docs.granola.ai/help-center/sharing/integrations/mcp",
+   "description": {
+    "fr": "Retrouver et interroger vos notes de réunion Granola.",
+    "en": "Find and query your Granola meeting notes."
+   }
+  },
+  {
+   "id": "gamma",
+   "name": "Gamma",
+   "publisher": "Gamma",
+   "category": "productivity",
+   "domain": "gamma.app",
+   "url": "https://mcp.gamma.app/mcp",
+   "auth": "oauth",
+   "docs_url": "https://developers.gamma.app/mcp/gamma-mcp-server",
+   "description": {
+    "fr": "Créer présentations, documents et pages web avec Gamma.",
+    "en": "Create presentations, documents and web pages with Gamma."
+   }
+  },
+  {
+   "id": "dropbox",
+   "name": "Dropbox",
+   "publisher": "Dropbox",
+   "category": "productivity",
+   "domain": "dropbox.com",
+   "url": "https://mcp.dropbox.com/mcp",
+   "auth": "oauth",
+   "docs_url": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+   "description": {
+    "fr": "Chercher, lire et organiser les fichiers de votre Dropbox.",
+    "en": "Search, read and organise the files in your Dropbox."
+   }
+  },
+  {
+   "id": "dropbox-dash",
+   "name": "Dropbox Dash",
+   "publisher": "Dropbox",
+   "category": "productivity",
+   "domain": "dropbox.com",
+   "url": "https://mcp.dropbox.com/dash",
+   "auth": "oauth",
+   "docs_url": "https://help.dropbox.com/integrations/set-up-MCP-server",
+   "description": {
+    "fr": "Chercher dans toutes les applications reliées à Dropbox Dash.",
+    "en": "Search across all apps connected to Dropbox Dash."
+   }
+  }
+ ],
+ "excluded": {
+  "com.docfork/docfork-mcp": "deprecated by its publisher",
+  "com.paddle/mcp-sandbox": "sandbox (test) twin of com.paddle/mcp",
+  "com.docspring/mcp-eu": "regional twin of com.docspring/mcp"
+ }
+}

@@ -244,3 +244,7 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - Documents natifs `wf_582009b8-f03` relancé et ÉTENDU : diapos en code natif, puis Word / Excel / PDF par le même moteur (avant/après mesurés), revues.
 - Atelier `wf_00b07c5b-04d` relancé et ÉTENDU : préparation (réserve chaude, inscrits) → exécuteur « façon Qwen Code » (outils, shell, tâches de fond, aperçu, /work ↔ git) → branchement au chat → mesures des parcours → revue finale + étapes de déploiement.
 - Academy relancée en v2 `wf_0192eb16-1f2` : 8 parcours très complets, examen final, certificat vérifiable, illustrations laine (90 existantes dans scratchpad/wool + ≤16 nouvelles Higgsfield, budget crédits ~34).
+
+## 23:35 UTC — deux lots ajoutés sur retours du propriétaire
+- `wf_7aee209b-aef` qualité du document en chat (cas Saint-Cloud vu en prod : 93 mots, graphique hors du document, faux sommaire, sources en ligne, axe trompeur).
+- `wf_1a13fc84-46c` audit de l'agent face à Qwen Code (source réelle) et Unsloth (réglages d'échantillonnage, format d'appel d'outils) sur 10 parcours réels, corrections mesurées.

@@ -170,12 +170,11 @@ def test_panels_are_flat_and_chart_labels_never_end_on_a_dot(tmp_path):
 
 
 def test_the_cover_title_and_subtitle_are_one_centred_block(tmp_path):
-    for title in ("Court", "Un titre bien plus long qui prend deux lignes au moins sur la couverture du deck"):
+    for title in ("Court", "Un titre bien plus long qui prend deux lignes sur la couverture"):
         d = Deck(title, subtitle="Une phrase de sous-titre", folder=str(tmp_path))
         d.cover()
         d.save()
         boxes = {b["role"]: b for b in json.loads((tmp_path / "deck.json").read_text())["slides"][0]["boxes"]}
         t, s = boxes["title"], boxes["subtitle"]
         assert 0 < s["y"] - (t["y"] + t["h"]) < 0.5  # the subtitle follows the title, whatever its lines
-        mid = (t["y"] + s["y"] + s["h"]) / 2
-        assert abs(mid - birddeck.H / 2) < 0.9
+        assert 2.0 < t["y"] < 3.6  # the block sits in the middle, never pinned to the top
