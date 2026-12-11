@@ -347,6 +347,11 @@ BIRD_35B_FAST = replace(
     env_model="BIRD_MODEL_35B_FAST",
     env_key="BIRD_MODEL_35B_FAST_API_KEY",
     env_route="BIRD_MODEL_35B_FAST_ROUTE",
+    # the chat route by default (11/12/2026, measured live): on /v1/completions a llama.cpp server does not print
+    # the special token « </think> », so every thinking generation read as reasoning only and its answer (a whole
+    # page, a patch) was discarded for a weaker second generation. /v1/chat/completions returns the reasoning and
+    # the answer apart, and the tool calls parsed by the server's own template
+    route="chat",
     env_context="BIRD_MODEL_35B_FAST_CONTEXT",
     description={"fr": "Notre grand modèle, en version rapide", "en": "Our large model, in its fast build"},
     local=False,  # Bird local offers the 35B itself (its GGUF files): this entry is the hosted fast endpoint
@@ -452,10 +457,37 @@ def close_reasoning(tok, think: str) -> str:
 
 class Rendered(str):
     """A rendered prompt (the text the raw route sends) that also carries what the chat route sends instead: the
-    messages, the tools, the turn's images and the template's keyword arguments. A prompt extended by the harness
-    (``head + closed``) is a plain ``str`` again: it can only go the raw route."""
+    messages, the tools, the turn's images and the template's keyword arguments.
+
+    Extending it keeps that payload in the two cases where the chat route can say the same thing (11/12/2026: every
+    step went ``prompt + opener``, a plain ``str``, so a model set to the chat route still answered on the raw one,
+    where a llama.cpp server does not print « </think> » and the whole answer was filed as reasoning):
+
+    - ``prompt + ""``: the same prompt;
+    - ``prompt + "<thought></think>"`` (the harness closed the reasoning, budget forcing): the same messages with
+      the reasoning switched off, so the server answers from its first character.
+
+    Any other extension (a reasoning opener, an answer to continue from its last word) is a plain ``str`` again: it
+    can only go the raw route."""
 
     chat: dict | None = None
+
+    def __add__(self, other):
+        text = str.__add__(self, other)
+        if self.chat is None or not isinstance(other, str):
+            return text
+        if other == "":
+            return self
+        if not other.rstrip().endswith("</think>"):
+            return text
+        kwargs = dict(self.chat.get("kwargs") or {})
+        kwargs["enable_thinking"] = False
+        if "reasoning_effort" in kwargs:
+            kwargs["reasoning_effort"] = "off"
+        kwargs.pop("preserve_thinking", None)
+        out = Rendered(text)
+        out.chat = {**self.chat, "kwargs": kwargs}
+        return out
 
 
 class ModelTemplate:
