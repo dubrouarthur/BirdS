@@ -98,7 +98,7 @@ def main() -> int:
                   "tail": (r.get("stdout") or r.get("stderr") or r.get("message") or "")[-160:]}  # fmt: skip
 
     t = time.monotonic()
-    r = sh(f"npm install --silent {NPM_PACKAGE} 2>&1 | tail -3; node -e \"console.log('required', require('{NPM_PACKAGE}')(3))\"")
+    r = sh(f"npm install --loglevel error --fetch-retries 1 {NPM_PACKAGE} 2>&1 | tail -3; node -e \"console.log('required', require('{NPM_PACKAGE}')(3))\"")
     out["npm"] = {"status": r["status"], "exit": r.get("exit_code"), "ok": "required true" in (r.get("stdout") or ""),
                   "gate": r.get("packages"), "egress": r.get("egress"), "ms": int((time.monotonic() - t) * 1000),
                   "tail": (r.get("stdout") or r.get("stderr") or r.get("message") or "")[-160:]}  # fmt: skip

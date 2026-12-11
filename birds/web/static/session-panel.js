@@ -363,10 +363,8 @@ function applyMode() {
     panel.removeAttribute("aria-modal");
   }
   backdrop.hidden = !modal;
-  // a drawer beside the canvas stops at the canvas's left edge (CSSOM: allowed by the CSP)
-  const cv = m === "drawer" && ui.open ? canvasBeside() : null;
-  const end = cv ? `${Math.max(0, Math.round(window.innerWidth - cv.getBoundingClientRect().left))}px` : "";
-  if (panel.style.getPropertyValue("--sp-end") !== end) end ? panel.style.setProperty("--sp-end", end) : panel.style.removeProperty("--sp-end");
+  // a drawer beside the canvas stands over the chat, against the canvas's left edge (session-panel.css « data-cv »)
+  panel.toggleAttribute("data-cv", m === "drawer" && !!canvasBeside());
   document.documentElement.classList.toggle("sp-rail-open", ui.open && m === "rail");
 }
 
@@ -451,18 +449,12 @@ export function mountSessionPanel({ headers } = {}) {
   // has no event for it, its own DOM says it
   const conv = $("conversation");
   let seen = { id: state.conv?.id, cv: cvOpen() };
-  let watched = null;
   const changed = () => {
     if (seen.id !== state.conv?.id) Object.assign(ui, { earlier: false, finished: false, sheetOpen: "", lastFact: "" });
     // the canvas has just opened: a panel that opened by itself steps aside (closed by default beside the canvas;
     // one the person opened stays and shares the width)
     const cvNow = cvOpen();
     if (cvNow && !seen.cv && ui.open && ui.byAuto) close({ quiet: true });
-    const cv = cvNow && $("canvas");
-    if (cv && cv !== watched && typeof ResizeObserver === "function") {
-      watched = cv; // the divider dragged, « Agrandir »: the drawer follows the canvas's edge
-      new ResizeObserver(() => ui.open && applyMode()).observe(cv);
-    }
     seen = { id: state.conv?.id, cv: cvNow };
     applyMode();
     soon();

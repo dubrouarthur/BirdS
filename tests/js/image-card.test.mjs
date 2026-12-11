@@ -136,6 +136,14 @@ test("the card: the picture from the answer's own file, alt text, caption, actio
   assert.match(texts(el.querySelector(".image-details")), /1344 × 768 px · Graine 11/);
 });
 
+test("a first version has no versions button, and nothing reads « null »", () => {
+  const first = { ...W, version: 1, file: "bird-image-0a1b2c3d-v1.jpg", history: [] };
+  const el = renderImage(first, turnOf(first.file));
+  assert.deepEqual(acts(el).filter((a) => !/chip|copy/.test(a)), ["image-download", "image-regen", "image-vary", "image-zoom"]);
+  assert.doesNotMatch(texts(el), /null|undefined/);
+  assert.doesNotMatch(texts(el), /Version 1/);
+});
+
 test("findFile: this turn first, then the newest earlier one; never a file without data", () => {
   const a = turnOf("a.jpg");
   const b = turnOf("a.jpg");

@@ -368,11 +368,13 @@ export function renderImage(w, turn) {
     if (img.complete && img.naturalWidth) ready();
     const chips = imageAsks(w);
     actions.replaceChildren(
+      ...[
       button("btn-outline btn-small", "download", it("download"), () => download(fileName(w), "image/jpeg", made.blob), { "data-act": "image-download" }),
       button("btn-outline btn-small", "retry", it("regen"), () => ask(it("regen.ask")), { "data-act": "image-regen" }),
       button("btn-outline btn-small", "spark", it("vary"), () => ask(it("vary.ask")), { "data-act": "image-vary" }),
       button("btn-ghost btn-small", "expand", it("zoom"), () => zoom(made, w), { "data-act": "image-zoom" }),
       toggle,
+      ].filter(Boolean),
     );
     more.replaceChildren(
       ...[
