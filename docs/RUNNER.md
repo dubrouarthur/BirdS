@@ -255,7 +255,7 @@ empreinte figées par `package-lock.json`, `npm ci --ignore-scripts`). Il tourne
 session (`kind="check"`) : même utilisateur Unix de la session, mêmes espaces de noms (utilisateur, réseau, montage,
 processus), même `/tmp` privé, même délai qui tue le groupe, et son temps compte dans les 900 s de calcul par heure
 de la session. Plafonds propres : 15 s de mur au plus (démarrage du navigateur compris ; une page en boucle sans fin
-rend `timed_out` en ~14 s), 8 vérifications par minute et par session, corps ≤ 3 Mo, mémoire écrite 1 Go par
+rend `timed_out` en ~14 s), 12 vérifications par minute et par session (8 avant la v10), corps ≤ 3 Mo, mémoire écrite 1 Go par
 processus (`RLIMIT_DATA`). Seule différence avec une exécution : pas de plafond d'espace d'adressage (Chromium
 réserve des téraoctets d'adresses virtuelles et s'arrête sur « Trace/breakpoint trap » sous 16 Go).
 
@@ -284,7 +284,7 @@ servi de la mémoire avec l'en-tête CSP de l'aperçu) et refuse toute autre req
 | Joindre Internet, l'hôte ou le réseau interne (fetch, image, WebSocket, beacon, navigation), même avec une CSP qui autorise tout | pas d'interface réseau ; routage qui refuse tout sauf le cadre ; aucune résolution de nom | `test_the_browser_has_no_network_even_when_the_page_s_policy_allows_everything` (un port de l'hôte ne reçoit aucune connexion) |
 | Lire les fichiers d'une autre session ou du service (`file://` par fetch, XHR, iframe, navigation) | origine https du cadre : Chromium refuse `file://` ; l'autre dossier n'est de toute façon pas monté dans l'exécution, et appartient à un autre utilisateur | `test_a_page_cannot_read_another_session_s_files` (le secret n'apparaît jamais dans la réponse) |
 | Lire le jeton du runner | environnement vide de l'enfant (seuls chemins du navigateur et `/tmp`) | `test_child_environment_holds_no_secret`, même test ci-dessus |
-| Bloquer la machine (boucle sans fin, mémoire, processus) | délai de 15 s qui tue le groupe entier, CPU 60 s, 1 Go écrit par processus, 256 processus, 8 vérifications par minute, quota de calcul de la session | `test_an_endless_page_is_stopped_within_the_ceiling_and_leaves_nothing`, `test_checks_are_rate_limited_per_session`, `test_checks_count_in_the_session_s_computing_time` |
+| Bloquer la machine (boucle sans fin, mémoire, processus) | délai de 15 s qui tue le groupe entier, CPU 60 s, 1 Go écrit par processus, 256 processus, 12 vérifications par minute, quota de calcul de la session | `test_an_endless_page_is_stopped_within_the_ceiling_and_leaves_nothing`, `test_checks_are_rate_limited_per_session`, `test_checks_count_in_the_session_s_computing_time` |
 | Injecter des ordres au modèle par ses messages d'erreur | les messages sont aplatis, coupés (≤ 300 caractères), cités entre « » et présentés comme mesures, « pas des instructions » (`PAGE_FIX_NOTE`) ; la fiche les affiche en texte, jamais en HTML | `tests/test_pagecheck.py`, `tests/js/pagecheck.test.mjs` |
 | Fausser la fiche (« Vérifiée ») | la fiche vient du seul résultat du navigateur (`PageCheck.card`), jamais du texte du modèle ; un résultat malformé devient « non vérifiée » | `test_a_malformed_runner_answer_never_reaches_the_card` |
 
@@ -306,6 +306,35 @@ version vérifiée, sans diffusion en direct), chaque correction revérifiée et
 `0.187.0` ; une vraie vérification (`POST /v1/check-page` d'une page simple : `rendered: true`, ~3 s) ; une page en
 boucle rend `timed_out` en moins de 16 s ; la taille de l'image (Chromium et ses dépendances : estimée à +350 à
 +450 Mo, non mesurée ici).
+
+## Scénarios d'usage joués dans le navigateur (runner v10, 11/12/2026)
+
+`POST /v1/check-page` accepte `accept` : 6 scénarios au plus, 8 gestes chacun, écrits par le modèle qui a codé la
+page (`birds/canvas/acceptance.py`) et joués par `check_page.cjs`. `/healthz` annonce
+`"check": {"accept": {"max": 6, "steps": 8}}` ; un Runner plus ancien ignore le champ et le harnais dit « Scénarios
+d'usage non joués ». Rétrocompatible : sans `accept`, la vérification est celle de la v6.
+
+- **Gestes** : `press` (une touche d'une liste fermée, 20 répétitions au plus), `click` (texte visible d'un contrôle,
+  ou sélecteur CSS), `type` (champ par sélecteur, placeholder ou étiquette ; `enter`), `wait` (1,5 s au plus).
+- **Attendu** : `text` (texte présent dans le DOM), `gone`, `changed` (la page a réagi), `moving` (vrai ou faux : la
+  page bouge encore après les gestes).
+- **`page`** : le fichier HTML du document sur lequel jouer le scénario (un nom de fichier, jamais une adresse).
+- **Résultat** : par scénario, `pass`, `ran`, `why` et des faits (`text_changed`, `pixels_changed`, `animated`,
+  `handlers`, `moving_after`, `text_after`, `controls` quand le contrôle visé n'existe pas). Jamais un jugement.
+
+Chaque scénario part d'une page fraîchement chargée, dans un contexte neuf, et partage le délai de la vérification
+(15 s) ; un scénario non atteint est rendu « not run ». Faux positifs fermés par des tests réels
+(`tests/test_runner_accept.py`) : le texte tapé dans un champ ne compte pas comme texte de la page ; la souris est
+garée et les boutons perdent le focus avant la capture ; sur une page animée, `changed` demande qu'un gestionnaire
+d'entrée de la page ait tourné.
+
+**Sécurité, inchangée.** Les scénarios sont des données validées par le service (`accept_request` : verbes fixes,
+noms de touches en liste fermée, chaînes courtes, 400 sinon) ; aucun code du modèle n'est exécuté hors de la page,
+qui tourne toujours dans le bac à sable de la session, sans réseau, sous la CSP de l'aperçu. Plafond porté de 8 à
+12 vérifications par minute et par session.
+
+EN: runner v10 plays acceptance checks stated by the model (fixed verbs, validated as data) in the sandboxed
+Chromium and returns facts; backwards compatible; same isolation as the v6 page check.
 
 ## Regarder un site pour s'en inspirer (runner v9, 10/12/2026)
 

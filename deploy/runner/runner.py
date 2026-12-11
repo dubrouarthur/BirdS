@@ -1228,6 +1228,9 @@ _KEY = re.compile(r"[A-Za-z0-9]|F[0-9]{1,2}|Arrow(?:Up|Down|Left|Right)|Enter|Sp
                   r"PageUp|PageDown|Shift|Control|Alt|Key[A-Z]|Digit[0-9]|[-+=,./;'\[\]]")
 
 
+_PAGE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}\.html?")  # a page of the document a check plays on (a file name, never an address)
+
+
 def accept_request(raw) -> list[dict]:
     """``accept`` of a check request, every field checked (ValueError: refused)."""
     if raw is None:
@@ -1236,7 +1239,10 @@ def accept_request(raw) -> list[dict]:
         raise ValueError
     out = []
     for c in raw:
-        if not isinstance(c, dict) or set(c) - {"name", "steps", "expect"}:
+        if not isinstance(c, dict) or set(c) - {"name", "steps", "expect", "page"}:
+            raise ValueError
+        page = c.get("page", "")
+        if not isinstance(page, str) or (page and not _PAGE.fullmatch(page)) or ".." in page:
             raise ValueError
         steps = c.get("steps") or []
         if not isinstance(steps, list) or len(steps) > ACCEPT_STEPS:
@@ -1276,7 +1282,7 @@ def accept_request(raw) -> list[dict]:
             expect["changed"] = True
         if "moving" in ex:
             expect["moving"] = ex["moving"]
-        out.append({"name": _text(c.get("name", ""), 80), "steps": clean, "expect": expect})
+        out.append({"name": _text(c.get("name", ""), 80), "steps": clean, "expect": expect, **({"page": page} if page else {})})
     return out
 
 

@@ -169,6 +169,81 @@ Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute u
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
 styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
 
+### Le chemin du code : la boucle pour toute demande de code (11/12/2026)
+
+*Demande : « l'agent doit coder des sites et des jeux complexes, tour après tour ». Mesures :
+`docs/measures/code-path-2026-12-11.md`.*
+
+Sur un modèle qui travaille en boucle (Bird 35B / 35B Fast), **toute** nouvelle demande de code (page, application,
+jeu, site, script) est construite par la boucle (`canvas_work.run_new`), plus seulement celles que l'appel du kit
+jugeait `project`. Le matin du 11/12, 5 créations sur 6 partaient en « page » : écrites d'un coup, sans liste de
+tâches, sans navigateur, sans porte de fin. C'est la consigne (`canvas_work.BUILD`) qui laisse le modèle choisir la
+structure : un seul `index.html` pour un petit jeu, plusieurs fichiers quand le programme le demande. Aucun
+classifieur ne décide de la taille.
+
+- **Images et recherche n'excluent plus la boucle.** Le harnais prépare d'abord les images libres et la fiche de
+  recherche (`canvas_web.loop_brief`), les donne au modèle comme données, et le garde des images tourne après la
+  boucle (`canvas_work._guarded`).
+- **La page écrite d'un coup** reste le repli (aucun projet ne peut être ouvert) et le chemin de Bird S 4B, inchangé.
+- **Une modification sans projet lié** travaille dans un projet créé à partir des fichiers du canevas
+  (`source: canvas, seeded`) ; la page y est liée ensuite, là où les projets sont gardés.
+
+**Vérification réelle.** `check_page` et la porte de fin valent pour tout projet qui a une page HTML, quelle que soit
+sa source. Si le modèle ne l'appelle pas, le harnais le fait après la dernière modification.
+
+**Scénarios d'usage, écrits par le modèle, joués par le harnais** (`birds/canvas/acceptance.py`, Bird Runner v10).
+Le modèle donne à `check_page` 3 à 5 scénarios tirés de la demande : des gestes (`press`, `click`, `type`, `wait`) et
+ce qu'on doit voir ensuite (`text`, `gone`, `changed`, `moving`). Bird Runner les joue dans Chromium, chacun sur une
+page fraîchement chargée, et rend des faits ; un échec revient au modèle comme résultat d'outil, et la porte de fin le
+renvoie tant qu'il reste (borné). Rien n'est écrit à la main par type de jeu. Les scénarios sont gardés dans le projet
+(`page_checks` de `bird.json`) et rejoués au tour suivant. Un site de plusieurs pages nomme la page du scénario
+(`"page": "commande.html"`) ; les liens entre pages ne sont pas suivis pendant un scénario.
+
+Ce que le navigateur sait distinguer : le texte tapé dans un champ ne prouve pas l'ajout ; un survol ou un anneau de
+focus n'est pas un changement ; sur une page animée, des pixels qui bougent ne prouvent rien sans gestionnaire
+d'entrée déclenché ; `moving` dit si la page bouge encore après les gestes (pause, reprise, fin de partie).
+
+**Un tour sans fichier est un échec traité.** Projet vide à la fin : la vérification de la porte répond par le contrat
+de fichier, sinon le harnais redemande une fois (`FILE_CONTRACT`). Toujours rien : « Je n'ai écrit aucun fichier… »
+et une puce pour relancer (`NO_FILE`). Une description n'est jamais montrée comme résultat.
+
+**Un tour = une version.** Les commits du tour sont des brouillons dans le canevas ; une seule version à la fin, un
+seul événement `project`. La réponse dit « n étapes dans l'historique du projet », plus « versions ».
+
+**La réponse dit ce qui a été vérifié et ce qui ne l'a pas été** (`verified_lines`, écrit par le harnais) :
+
+- « Commande lancée : `…`, terminée sans erreur » (plus « Vérifié : … passe » pour toute commande sortie à 0) ;
+- « Page vérifiée dans un navigateur (360 et 1280 px) », ou le nombre de problèmes restants ;
+- « Scénarios joués dans le navigateur : 4/5 réussis ; en échec : « … » », ou « Scénarios d'usage non joués » ;
+- « Non vérifié dans le navigateur (raison) » quand rien n'a pu l'être.
+
+La carte « Vérifications faites n/n chiffres » n'apparaît plus sous un tour de code ; les puces de tests ne sont
+proposées qu'à un projet qui a des tests.
+
+**Sans magasin persistant (instance serverless).** La boucle tourne quand même : le projet vit dans un dossier
+temporaire de l'instance, le temps du tour. Limites, dites telles quelles :
+
+- la page n'est pas liée à un projet (pas d'onglet Projet, pas d'historique git) ; le canevas garde les fichiers et
+  ses propres versions ;
+- le tour suivant repart des fichiers du canevas (nouveau projet temporaire) : les scénarios gardés et l'historique
+  des commits du tour précédent sont perdus ;
+- une suite de segment (`continue`) ou une confirmation peut arriver sur une autre instance : l'état signé emporte
+  les fichiers texte du projet (`_snapshot`, 320 000 caractères au plus) et le projet est refait (`_restore`) ;
+  au-delà, la reprise répond « Le travail en cours n'a pas pu être repris… » (`LOST`) et la dernière page affichée
+  reste dans le canevas ;
+- les fichiers binaires ne voyagent pas dans l'état.
+
+Avec `BIRD_CODE_DIR` (ou le stockage Supabase) rien de cela ne s'applique.
+
+**À déployer.** Les scénarios demandent Bird Runner v10 (`deploy/runner`). Avec un Runner plus ancien, la page est
+vérifiée comme avant et la réponse dit « Scénarios d'usage non joués dans le navigateur ».
+
+EN: on a loop model every new code request is built by the work loop; the model chooses the structure. The page is
+checked in a real browser and the model's own 3-5 acceptance checks (steps + what must be seen) are played by Bird
+Runner v10, failures going back as tool results. A turn with no file is re-asked once, then said plainly. One turn
+is one canvas version. The answer states what was verified and what was not. Without a persistent store the loop
+still runs on a project of the turn; continuations restore it from the signed state or say it was lost.
+
 ### Un projet neuf (Bird 35B / 35B Fast)
 
 *10/12/2026. Demande : « l'agent a tendance à tout coder dans le index.html […] il doit créer un vrai projet ».*
@@ -202,11 +277,12 @@ Les règles de la consigne (`work.NEW_PROJECT`) :
 - aucune ressource en ligne ;
 - 12 fichiers HTML, CSS et JS au plus.
 
-Ce qui garde la page écrite d'un coup :
+Ce qui garde la page écrite d'un coup (depuis le 11/12/2026, voir « Le chemin du code ») :
 
-- une demande que le modèle juge petite (`page`) ;
-- une demande avec images ou avec un sujet à rechercher ;
-- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé).
+- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé) ;
+- le repli, quand aucun projet ne peut être ouvert.
+
+Le `scope` de l'appel du kit ne décide plus du chemin ; la consigne de construction est `canvas_work.BUILD`.
 
 Les idées de consigne de Kimi Code (MIT) sont reprises et réécrites : voir `docs/THIRD_PARTY.md`.
 

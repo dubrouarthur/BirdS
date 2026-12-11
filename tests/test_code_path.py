@@ -84,6 +84,9 @@ def test_the_models_checks_are_cleaned_never_trusted():
     assert got[0]["steps"] == [{"do": "press", "key": "Space", "times": 20}, {"do": "press", "key": "a", "times": 1},
                                {"do": "wait", "ms": 1500}]  # fmt: skip
     assert len(got[1]["steps"][0]["text"]) == 200 and got[1]["steps"][0]["enter"] is False
+    site = acceptance.clean([{**CHECKS[0], "page": "./commande.html", "expect": {"moving": False}},
+                             {**CHECKS[0], "page": "https://x.example/a.html"}, {**CHECKS[0], "page": "../a.html"}])  # fmt: skip
+    assert [c.get("page") for c in site] == ["commande.html", None, None] and site[0]["expect"] == {"moving": False}
     assert acceptance.clean(None) == [] and acceptance.clean("x") == [] and acceptance.clean([{}]) == []
     assert len(acceptance.clean([CHECKS[0]] * 30)) == acceptance.MAX + 1
 
@@ -179,7 +182,8 @@ def test_a_runner_that_plays_no_scenario_is_said_and_never_owed(store, tmp_path,
     run = new(agent_for(tmp_path, [WRITE, "C'est prêt."]))
     assert "Scénarios d'usage non joués dans le navigateur." in run.answer
     assert not any(canvas_work.NO_CHECKS in str(m["content"]) for m in run.messages)
-    assert (run.project if hasattr(run, "project") else {}) is not None
+    # the scripted model's closing words never came (reasoning only): the answer opens on the harness's own lead
+    assert run.answer.startswith(canvas_work.NO_WORDS["fr"] + "\n\n- Projet créé")
 
 
 # ------------------------------------------------------------------ a code turn with no file

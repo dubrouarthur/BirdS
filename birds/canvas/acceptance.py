@@ -39,6 +39,7 @@ SCHEMA = {
         "type": "object", "additionalProperties": False, "required": ["name", "steps", "expect"],
         "properties": {
             "name": {"type": "string", "minLength": 1, "maxLength": 80},
+            "page": {"type": "string", "maxLength": 80},
             "steps": {"type": "array", "maxItems": STEPS, "items": {
                 "type": "object", "additionalProperties": False, "required": ["do"],
                 "properties": {
@@ -52,7 +53,8 @@ SCHEMA = {
             "expect": {"type": "object", "additionalProperties": False, "properties": {
                 "text": {"type": "string", "maxLength": 120},
                 "gone": {"type": "string", "maxLength": 120},
-                "changed": {"type": "boolean"}}}}},
+                "changed": {"type": "boolean"},
+                "moving": {"type": "boolean"}}}}},
 }  # fmt: skip
 
 HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, steps, expect}. steps, in order: "
@@ -65,7 +67,13 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
        "{\"moving\":false} (after the steps the page keeps moving by itself, or is at rest: a game running, paused, "
        "over; a timer counting or stopped). Each check starts from a fresh load of the page. Cover the main actions "
        "of the request (keyboard and buttons), not the layout; when an action switches a state (pause, a mode, a "
-       "filter), check the way back too (paused: at rest; resumed: moving again).")  # fmt: skip
+       "filter), check the way back too (paused: at rest; resumed: moving again). A site of several pages: a check "
+       "plays on the entry page unless it names another one, {\"page\":\"order.html\", \"name\":…, \"steps\":…, "
+       "\"expect\":…}; links between pages are not followed during a check, so state one check per page that has "
+       "something to do.")  # fmt: skip
+
+
+_PAGE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}\.html?")  # the runner's own rule (runner.py ``_PAGE``)
 
 
 def clean(raw) -> list[dict]:
@@ -105,8 +113,10 @@ def clean(raw) -> list[dict]:
             expect["moving"] = ex["moving"]
         if not steps[:STEPS] or not expect:
             continue
+        page = str(c.get("page") or "").strip().removeprefix("./")
+        page = page if _PAGE.fullmatch(page) and ".." not in page else ""
         out.append({"name": " ".join(str(c.get("name") or "").split())[:80] or f"check {len(out) + 1}",
-                    "steps": steps[:STEPS], "expect": expect})
+                    "steps": steps[:STEPS], "expect": expect, **({"page": page} if page else {})})
         if len(out) > MAX:
             break
     return out

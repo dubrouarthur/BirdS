@@ -555,7 +555,21 @@ async function collected(page) {
       continue;
     }
     const until = Math.min(deadline, Date.now() + Math.max(1800, left / (accept.length - i)) + 400);
-    out.accept.push(await acceptOne(browser, input, html, libs, cc, check, until));
+    // a site of several pages: a check may name the page it plays on (« commande.html »); only an HTML file the
+    // document holds (the bundler's own linkedPage), built as the preview builds it when a link is followed
+    let pageHtml = html;
+    if (typeof check.page === "string" && check.page) {
+      const name = cc.linkedPage(input.doc, check.page);
+      const other = name ? cc.bundle(input.doc, { page: name }) : null;
+      if (!other?.html) {
+        const pages = (input.doc?.code?.files || []).map((f) => String(f.name)).filter((n) => /\.html?$/i.test(n)).slice(0, 8);
+        out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false,
+          why: `no HTML page « ${check.page.slice(0, 60)} » in the project (its pages: ${pages.join(", ")})`, facts: {} });
+        continue;
+      }
+      pageHtml = withProbe(other.html, COLLECT + PROBE);
+    }
+    out.accept.push(await acceptOne(browser, input, pageHtml, libs, cc, check, until));
   }
   const rows = input.widths.map((w) => out.widths[w]).filter(Boolean);
   out.rendered = rows.length === input.widths.length && rows.every((r) => r.rendered);

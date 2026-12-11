@@ -122,3 +122,29 @@ def test_the_checks_are_data_checked_by_the_service(service):
         r = check(url, body(page(TODO), "acc-bad", widths=[1280], shot=0, accept=accept_))
         assert r.status_code == 400, (accept_, r.text)
     assert check(url, body(page(TODO), "acc-bad", widths=[1280], shot=0, accept=[ok])).status_code == 200
+
+
+SITE = {"index.html": "<!doctype html><html><head><title>Boulangerie</title></head><body><h1>Accueil</h1>"
+                      "<a href='commande.html'>Commander</a></body></html>",
+        "commande.html": "<!doctype html><html><head><title>Commande</title></head><body><h1>Commande</h1>"
+                         "<input id=q type=number value=0><p>Total : <span id=t>0,00</span> €</p>"
+                         "<script src=script.js></script></body></html>",
+        "script.js": "q.oninput = () => { t.textContent = (q.value * 1.2).toFixed(2).replace('.', ','); };"}  # fmt: skip
+
+
+@needs_browser
+def test_a_check_plays_on_the_page_it_names_in_a_site_of_several_pages(service):
+    # live 11/12/2026 (bakery): the order form is on commande.html; 15 check_page calls could not reach it from
+    # index.html and the model could not say whether the total was right
+    url, _ = service
+    total = {"steps": [{"do": "type", "target": "#q", "text": "3"}], "expect": {"text": "3,60"}}
+    r = check(url, body(SITE, "acc-site", widths=[1280], shot=0, clicks=False, accept=[
+        {"name": "total", "page": "commande.html", **total}, {"name": "sans page", **total},
+        {"name": "absente", "page": "panier.html", **total}]))  # fmt: skip
+    assert r.status_code == 200, r.text
+    got = {row["name"]: row for row in r.json()["accept"]}
+    assert got["total"]["pass"], got["total"]
+    assert not got["sans page"]["pass"]  # the entry page has no such field
+    assert not got["absente"]["pass"] and "commande.html" in got["absente"]["why"] and not got["absente"]["ran"]
+    for bad in ("https://evil.example/x.html", "../x.html", "x.js", 3):
+        assert check(url, body(SITE, "acc-site", widths=[1280], shot=0, accept=[{"name": "x", "page": bad, **total}])).status_code == 400

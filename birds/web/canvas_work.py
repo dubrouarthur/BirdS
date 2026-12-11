@@ -636,6 +636,8 @@ NO_FILE = {
     "en": "I wrote no file for this request, even after a second try: nothing was created. Send the request again, "
           "or say what the program must do.",
 }  # fmt: skip
+NO_WORDS = {"fr": "C'est écrit ; voici ce qui a été fait et vérifié :",
+            "en": "It is written; here is what was done and checked:"}
 LOST = {
     "fr": "Le travail en cours n'a pas pu être repris : cette instance ne garde pas le dépôt du projet. La dernière "
           "page affichée dans le canevas reste disponible ; relancez la demande pour continuer.",
@@ -1250,6 +1252,10 @@ def finish(run, loop, ctx, lang: str):
         run.chips = [canvas_web.retry_chip(str(extra.get("words") or ""), lang)]
         run.answer = text
     else:
+        if not text and head and base != head:
+            # the model's closing sentence did not come (live 11/12/2026, pomodoro: the endpoint's queue timed out on
+            # the last generation and the answer opened on a bare list): the harness's own lead, then its facts
+            text = NO_WORDS[lang]
         run.answer = (text + "\n\n" if text else "") + summary(repo, project, run, lang, page,
                                                                 bool(extra.get("page")))  # fmt: skip
         run.chips = chips(project, lang, repo)
