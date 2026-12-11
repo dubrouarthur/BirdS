@@ -224,6 +224,11 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                 None)  # fmt: skip
     if path is None:
         return None
+    # the agent loop works on the same workbook, with the same patch log, when the turn ends up its own
+    # (agenttool.py: edit_workbook keeps the element, its identity and its versions)
+    from birds.harness.workbook import agenttool
+
+    agenttool.note_state(workspace, names, patches)
     name = path.name
     new = fresh is None or name in {Path(n).name for n in fresh}
     try:

@@ -182,12 +182,18 @@ def office_on(ctx, cfg) -> dict | None:
     file keeps its catalogue byte for byte."""
     from birds.harness import officetools, runner
 
+    from birds.harness.workbook import agenttool
+
+    # the table open in Bird's spreadsheet (a CSV made from an answer's table, the person's workbook): the loop can
+    # change it in place (workbook/agenttool.py), whatever office file the conversation holds or not
+    wb = agenttool.on(ctx)
     try:
-        if not officetools.has_office(ctx.workspace):
-            return None
+        files = officetools.has_office(ctx.workspace)
     except Exception:  # noqa: BLE001 - a workspace that cannot be listed: no office tools, the turn goes on
+        files = False
+    if not files and not wb:
         return None
-    return {"runner": runner.configured(cfg)}
+    return {"runner": runner.configured(cfg), "files": bool(files), **({"workbook": wb} if wb else {})}
 
 
 def schemas(deferred: list[dict], canvas: bool, office: dict | None = None) -> list[dict]:
@@ -244,19 +250,23 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None) -> l
                        {"kind": {"type": "string", "enum": ["deck", "doc", "sheet", "code"]},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
                        ["kind", "request"]))  # fmt: skip
-    if office:
+    if office and office.get("files", True):
         from birds.harness import officetools
 
         out.extend(officetools.schemas(bool(office.get("runner"))))
+    if office and office.get("workbook"):
+        from birds.harness.workbook import agenttool
+
+        out.append(agenttool.schema())
     return out
 
 
 META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate",
-        "edit_office_file", "run_office_script")  # fmt: skip
+        "edit_office_file", "run_office_script", "edit_workbook")  # fmt: skip
 # their results carry text Bird did not write (file names, connector labels and tool descriptions, a draft's
 # subject, the words of the person's file in an edit report): always marked as outside data for the model
 # (guard.wrap_untrusted)
-UNTRUSTED_RESULTS = ("list_environment", "search_tools", "edit_office_file", "run_office_script")
+UNTRUSTED_RESULTS = ("list_environment", "search_tools", "edit_office_file", "run_office_script", "edit_workbook")
 
 
 def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
@@ -690,6 +700,12 @@ def _canvas(agent, args: dict, run, ctx) -> str:
 
     if not getattr(agent, "_canvas_ok", False):
         raise guard.ToolError("the canvas is not available here: use make_document, make_slides or make_sheet")
+    if str(args["kind"]) == "sheet":
+        # a table is already open in Bird's spreadsheet: a change of it is edit_workbook, never a second element
+        # of another kind (owner's report 11/12/2026, workbook/agenttool.py); sent back once, then the model's call
+        from birds.harness.workbook import agenttool
+
+        agenttool.no_new_table(ctx, "create_in_canvas")
     run.canvas_ask = {"kind": str(args["kind"]), "request": str(args["request"])[:12_000]}
     return "The canvas opens and builds it now."
 
@@ -898,9 +914,15 @@ def context_note(ctx, lang: str) -> str:
     if getattr(ctx, "office", None):
         from birds.harness import officetools
 
-        line = officetools.context_line(ctx, lg)
+        line = officetools.context_line(ctx, lg) if ctx.office.get("files", True) else ""
         if line:
             parts.append(line)
+        if ctx.office.get("workbook"):
+            from birds.harness.workbook import agenttool
+
+            line = agenttool.context_line(ctx, lg)
+            if line:
+                parts.append(line)
     return (c["head"] + " ; ".join(parts) + ".)") if parts else ""
 
 
@@ -934,6 +956,12 @@ def facts_restore(ctx, facts) -> None:
     ctx.active_draft = f["draft"] if isinstance(f.get("draft"), dict) else getattr(ctx, "active_draft", None)
 
 
+def _workbook(agent, args: dict, run, ctx) -> str:
+    from birds.harness.workbook import agenttool
+
+    return agenttool.run(agent, args, run, ctx)
+
+
 def _office(name: str):
     def run_tool(agent, args: dict, run, ctx) -> str:
         from birds.harness import officetools
@@ -945,4 +973,5 @@ def _office(name: str):
 
 _RUN = {"todo_write": _todo, "list_environment": _environment, "write_file": _write, "edit_file": _edit,
         "search_tools": _search, "create_in_canvas": _canvas, "calculate": _calculate,
-        "edit_office_file": _office("edit_office_file"), "run_office_script": _office("run_office_script")}  # fmt: skip
+        "edit_office_file": _office("edit_office_file"), "run_office_script": _office("run_office_script"),
+        "edit_workbook": _workbook}  # fmt: skip
