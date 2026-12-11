@@ -235,3 +235,6 @@
   margin-block-start: 12px;
   max-inline-size: 380px;
 }
+.image-signin .acct-legal {
+  margin-block-start: 10px;
+}

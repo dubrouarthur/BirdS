@@ -176,7 +176,7 @@ test("refusal and quota cards: plain words, no picture, no prompt echoed", () =>
   assert.doesNotMatch(texts(d), /compte gratuit/);
   // a tier closed by the owner (its daily number is 0): said as such, never « vos 0 images »
   const c = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "anon", resets: 0 }, turnOf());
-  assert.match(texts(c), /Connectez-vous à un compte Bird pour créer des images/);
+  assert.match(texts(c), /Connectez-vous pour créer des images/);
   assert.doesNotMatch(texts(c), /0 images/);
   state.prefs.lang = "en";
   const ce = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "free", resets: 0 }, turnOf());
