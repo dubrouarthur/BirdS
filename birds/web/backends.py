@@ -4120,6 +4120,9 @@ class HarnessBackend:
                 from birds.web.studio import runner as studio_runner
 
                 studio = studio_runner.for_request(request.studio)
+                # the turn's bases (the agent's sources sent from the device, or one attached with « # »): the agent
+                # keeps search_knowledge whenever there is one (studio.allowed), and names its sources as data
+                studio.library = getattr(request, "knowledge", None)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
             # ---- the person's MCP connectors (birds/web/studio/chat_connectors.py, docs/MCP.md): listed now, a few
             # of their tools offered to this turn (the model chooses when they do not all fit); a tool waiting for

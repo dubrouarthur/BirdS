@@ -1,7 +1,9 @@
 """The shapes of Bird AI Studio, validated on the server for every save, import and run.
 
 An **agent**: a name, a short description, instructions, starter prompts, a default reasoning level, a choice of
-Bird's built-in tools, skills (by id) and MCP servers (by id, with the tools enabled on each).
+Bird's built-in tools, skills (by id), MCP servers (by id, with the tools enabled on each) and documentary sources
+(``knowledge``: references {id, name} to knowledge bases, docs/KNOWLEDGE.md). The documents themselves never leave
+the person's device: the agent holds only which bases it searches, the page sends their passages with each turn.
 A **skill**: a SKILL.md file (``skills.py``). An **MCP server**: a URL, how it authenticates, the tools it listed.
 Nothing the browser sends is trusted as is: every field is checked, cut or refused here.
 """
@@ -29,6 +31,9 @@ MAX_STARTERS, MAX_STARTER = 4, 160
 MAX_SERVERS_PER_AGENT = 4
 MAX_ENABLED_TOOLS = 8  # MCP tools enabled on one agent (birds.harness.extras.MAX_EXTRA_TOOLS)
 MAX_AGENTS, MAX_SKILLS, MAX_SERVERS = 50, 100, 20  # per person (also enforced by the SQL functions)
+MAX_SOURCES = 3  # knowledge bases one agent carries as its sources (« Sources » in the editor)
+SOURCE_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a base's id, as birds/web/knowledge_api checks it
+MAX_SOURCE_NAME = 60
 MAX_PAYLOAD = 200_000  # characters of one Studio payload sent with a chat request
 AUTH_KINDS = ("none", "bearer", "header")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -95,6 +100,7 @@ def clean_agent(raw) -> dict:
         raise SpecError("too_many", "mcp.tools")
     reflexion = raw.get("reflexion") or "auto"
     color = raw.get("color") or "cobalt"
+    sources = clean_sources(raw.get("knowledge"))
     return {
         "id": check_id(raw.get("id")),
         "name": _text(raw.get("name"), MAX_NAME, "name", required=True),
@@ -106,7 +112,29 @@ def clean_agent(raw) -> dict:
         "tools": [t for t in BUILTIN if t in set(tools)],
         "skills": list(dict.fromkeys(check_id(s, "skills") for s in skill_ids)),
         "mcp": mcp_out,
+        "knowledge": sources,
     }
+
+
+def clean_sources(raw) -> list[dict]:
+    """The agent's documentary sources: [{id, name}] (3 at most, one per base), references only, never a document's
+    text. A name is the person's own label: one line, no control character, no template marker."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_SOURCES:
+        raise SpecError("too_many" if isinstance(raw, list) else "type", "knowledge")
+    out, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise SpecError("type", "knowledge")
+        bid = item.get("id")
+        if not isinstance(bid, str) or not SOURCE_ID.match(bid):
+            raise SpecError("bad_id", "knowledge.id")
+        name = _text(item.get("name"), MAX_SOURCE_NAME, "knowledge.name", required=True)
+        if bid not in seen:
+            seen.add(bid)
+            out.append({"id": bid, "name": name})
+    return out
 
 
 def clean_skill(raw) -> dict:

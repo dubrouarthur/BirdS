@@ -2109,6 +2109,9 @@ def create_app(
         if body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
             studio_in = await studio_api.resolve_chat(request, body.studio, studio_cfg)
             body.agent = "off"
+            # the agent's own reasoning level, from its validated payload: the Studio's « Tester » and the chat run
+            # the same turn whatever the page sent (audit 11/12/2026: the chat added the level, the Tester did not)
+            body.reflexion = studio_in["payload"]["agent"]["reflexion"]
         connectors_in = None  # a Studio agent answers with its own tools only; Bird with the person's connectors
         if body.connectors is not None and studio_in is None:
             connectors_in = await connectors_api.resolve_chat(request, body.connectors, connectors_cfg)

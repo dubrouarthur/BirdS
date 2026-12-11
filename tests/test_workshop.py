@@ -889,9 +889,14 @@ def railway_rig(answers=None):
             if q.startswith("query sandbox"):
                 return httpx.Response(200, json={"data": {"sandbox": {"id": "sbx_1", "status": "RUNNING", "domains": [
                     {"port": 8080, "domain": "Bird-abc-8080.up.railway.app"}]}}})  # fmt: skip
-            return httpx.Response(200, json={"data": {"sandboxDestroy": True}})
+            if "sandboxExec" in q:
+                return httpx.Response(200, json={"data": {"sandboxExec": {"exitCode": 0, "stdout": "{}", "stderr": "",
+                                                                          "timedOut": False, "truncated": False}}})  # fmt: skip
+            if "sandboxHeartbeat" in q:
+                return httpx.Response(200, json={"data": {"sandboxHeartbeat": {"id": "sbx_1", "status": "RUNNING"}}})
+            return httpx.Response(200, json={"data": {"sandboxDestroy": {"id": "sbx_1", "status": "RUNNING"}}})
         if url == railway.SESSIONS_URL:
-            return httpx.Response(200, json={"token": "session-token", "url": "https://gateway.invalid/s/1"})
+            return httpx.Response(200, json={"token": "session-token", "baseUrl": "https://gateway.invalid:2226"})
         return httpx.Response(200, json={"exitCode": 0})
 
     drv = railway.RailwayDriver("rw-project-token", ENV_ID, checkpoint="bird-toolchain-10",
@@ -903,7 +908,7 @@ def spec_of(token="machine-token-0123456789"):
     return lifecycle.MachineSpec("bird-abcdef012345", {"PORT": "8080", "RUNNER_TOKEN": token}, idle_min=30, packages=True)
 
 
-def test_railway_driver_calls_follow_the_documentation():
+def test_railway_driver_calls_follow_the_confirmed_api():
     drv, seen = railway_rig()
     info = drv.create(spec_of())
     assert (info.id, info.status, info.url) == ("sbx_1", "creating", None)
@@ -912,22 +917,21 @@ def test_railway_driver_calls_follow_the_documentation():
     assert "authorization" not in headers and "sandboxCreate($input: SandboxCreateInput!)" in body["query"]
     assert body["variables"]["input"] == {
         "environmentId": ENV_ID, "publicDomains": [{"port": 8080}], "networkIsolation": "PRIVATE",
-        "idleTimeoutMinutes": 30, "resources": {"cpu": 2, "memoryGB": 4},
-        "env": {"PORT": "8080", "RUNNER_TOKEN": "machine-token-0123456789"}, "checkpoint": "bird-toolchain-10"}  # fmt: skip
+        "idleTimeoutMinutes": 30, "resources": {"cpu": 2, "memoryGB": 2},
+        "variables": {"PORT": "8080", "RUNNER_TOKEN": "machine-token-0123456789"},
+        "template": {"name": "bird-toolchain-10"}}  # fmt: skip
     st = drv.status("sbx_1")
     assert (st.status, st.url) == ("running", "https://bird-abc-8080.up.railway.app")
     assert seen[1][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
     drv.start("sbx_1", spec_of())
-    (s_url, s_headers, s_body), (x_url, x_headers, x_body) = seen[2], seen[3]
-    assert s_url == "https://backboard.railway.com/api/v1/shell-sessions" and s_headers["authorization"] == "Bearer rw-project-token"
-    assert s_body == {"environmentId": ENV_ID, "instanceId": "sbx_1", "kind": "sandbox", "scope": "shell"}
-    assert x_url == "https://gateway.invalid/s/1/http/exec" and x_headers["authorization"] == "Bearer session-token"
-    assert x_body["wait"] is True and "> /var/log/bird-runner.log 2>&1 &" in x_body["command"]
-    assert "machine-token" not in x_body["command"]  # the command carries no value
+    x_url, x_headers, x_body = seen[2]
+    assert x_url == railway.GRAPHQL_URL and x_headers["project-access-token"] == "rw-project-token"
+    assert "sandboxExec(" in x_body["query"] and x_body["variables"]["command"] == "/opt/bird-atelier/start.sh"
+    assert "machine-token" not in json.dumps(x_body)  # the command carries no value
     drv.keepalive("sbx_1")
-    assert seen[5][2] == {"command": "true", "wait": True}
+    assert "sandboxHeartbeat(" in seen[3][2]["query"] and seen[3][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
     drv.destroy("sbx_1")
-    assert "sandboxDestroy" in seen[6][2]["query"] and seen[6][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
+    assert "sandboxDestroy" in seen[4][2]["query"] and seen[4][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
     assert "rw-project-token" not in repr(drv)
 
 
@@ -975,9 +979,14 @@ def test_railway_driver_errors_are_codes_and_never_carry_a_token():
     gone.destroy("sbx_9")  # already gone: a success
     odd, _ = railway_rig(gql({"data": {"sandbox": {"status": "RUNNING", "domains": [{"domain": "evil.example.com/x?y"}]}}}))
     assert odd.status("sbx_1").url is None  # an answer never supplies a path
-    bad_session, _ = railway_rig({railway.SESSIONS_URL: lambda body: httpx.Response(200, json={"token": "t", "url": "http://x"})})
+    bad_session, _ = railway_rig({railway.SESSIONS_URL: lambda body: httpx.Response(200, json={"token": "t", "baseUrl": "http://x"})})
+    bad_session.exec_via = "http"
     with pytest.raises(lifecycle.DriverError):
-        bad_session.keepalive("sbx_1")
+        bad_session.exec("sbx_1", "true")
+    failed, _ = railway_rig(gql({"data": {"sandboxExec": {"exitCode": 1, "stdout": "runner-not-ready", "stderr": ""}}}))
+    with pytest.raises(lifecycle.DriverError) as e:
+        failed.start("sbx_1", spec_of())
+    assert e.value.code == "refused" and "runner-not-ready" in str(e.value)
 
 
 def test_the_manager_drives_the_railway_driver_end_to_end_on_the_mock():
@@ -989,7 +998,7 @@ def test_the_manager_drives_the_railway_driver_end_to_end_on_the_mock():
                                            if url == "https://bird-abc-8080.up.railway.app" else None))  # fmt: skip
     got = m.ensure(alice, "p", atelier())
     assert got.ready and got.url == "https://bird-abc-8080.up.railway.app"
-    sent = seen[0][2]["variables"]["input"]["env"]
+    sent = seen[0][2]["variables"]["input"]["variables"]
     assert sent["RUNNER_TOKEN"] == got.token and sent["RUNNER_PACKAGES"] == "pypi,npm" and sent["PORT"] == "8080"
     assert not [k for k in sent if k.startswith("BIRD_") or "SUPABASE" in k or "RAILWAY" in k]  # no secret of Bird's
 

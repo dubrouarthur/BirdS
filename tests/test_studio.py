@@ -426,7 +426,9 @@ def test_model_picks_skills_from_the_index_and_bodies_load_for_the_turn():
     assert "compte-rendu : Rédige" in llm.prompts[0] and "# Compte rendu" not in llm.prompts[0]  # index only
     st.chosen = chosen
     system = st.system("BASE", "fr")
-    assert system.startswith("BASE") and "Réponds en puces courtes." in system and "# Compte rendu" in system
+    # the agent's role first, then Bird's common frame (audit 11/12/2026), then the skill chosen
+    assert system.startswith("Tu es « Assistant réunions »") and "Cadre commun de Bird" in system
+    assert system.index("Réponds en puces courtes.") < system.index("BASE") < system.index("# Compte rendu")
     st.chosen = []
     assert "# Compte rendu" not in st.system("BASE", "fr") and "compte-rendu" in st.system("BASE", "fr")
 
@@ -578,8 +580,9 @@ def test_harness_chat_with_an_agent(tmp_path):
                       "Selon le carnet, l'enveloppe numérique augmente de 8 %."])  # fmt: skip
     backend = HarnessBackend(llm, _Tok(), kind="completions", model="bird-test", config={})
     with TestClient(create_app(settings(), server_backend=backend)) as c:
+        # Colibri: no reasoning pass (the agent's level decides the turn's level since 11/12/2026)
         body = {"messages": [{"role": "user", "content": "Compte rendu : que dit le carnet sur le budget ?"}],
-                "studio": {"agent": agent(), "skills": [{"id": "skill-0001", "text": SKILL}],
+                "studio": {"agent": agent(reflexion="colibri"), "skills": [{"id": "skill-0001", "text": SKILL}],
                            "servers": [server_rec(auth={"kind": "bearer", "sealed": sealed})]}}  # fmt: skip
         events = parse_sse(c.post("/api/chat", json=body).text)
     studio_evs = [e for e in events if e["type"] == "studio"]
@@ -806,21 +809,26 @@ def test_draft_neutralises_injection_and_limits_input_and_rate():
     assert lim.allow("a", 0) and lim.allow("a", 1) and not lim.allow("a", 2) and lim.allow("a", 61)
 
 
-def test_refine_in_the_demo_keeps_the_agent_and_adds_the_request():
+def test_refine_in_the_demo_keeps_the_agent_and_applies_the_request():
     """« Améliorer » without a model (the demo) changes the agent, never replaces it: name, description, starters and
-    instructions kept, the request one more rule, the tool family its words name added."""
+    instructions kept; the tone rule its words ask for, written for the agent (never the request pasted in as a rule:
+    audit 11/12/2026), and the tool family its words name. A request the script cannot apply is said, not « done »."""
     current = agent(tools=["draft_email"], starters=["Relance le client Dupont"], name="Rédacteur mail",
                     instructions="Tu rédiges des mails clairs.\n- Une idée par paragraphe.")  # fmt: skip
     with TestClient(create_app(settings())) as c:
         got = c.post("/api/studio/draft", json={"description": "plus formel et ajoute la météo", "current": current,
                                                 "lang": "fr"}).json()  # fmt: skip
+        none = c.post("/api/studio/draft", json={"description": "fais mieux", "current": current, "lang": "fr"})
     a = got["agent"]
-    assert got["source"] == "script"
+    assert got["source"] == "script" and set(got["changed"]) == {"instructions", "tools"}
     assert a["name"] == "Rédacteur mail" and a["description"] == current["description"]
     assert a["starters"] == ["Relance le client Dupont"]
-    assert a["instructions"].startswith(current["instructions"]) and a["instructions"].endswith(
-        "- Plus formel et ajoute la météo.")
+    assert a["instructions"].startswith(current["instructions"])
+    assert "Vouvoie la personne et garde un ton formel" in a["instructions"]
+    assert "plus formel et ajoute la météo" not in a["instructions"].lower()
     assert "draft_email" in a["tools"] and "get_weather" in a["tools"]
+    assert none.status_code == 422 and none.json()["detail"]["code"] == "draft_unchanged"
+    assert len(none.json()["detail"]["suggestions"]) == 3
 
 
 def test_refine_never_replaces_the_agent_when_the_model_fails():

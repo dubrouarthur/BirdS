@@ -4089,7 +4089,8 @@ async function runTurn(turn, extra = {}) {
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
-      ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
+      // Bird AI Studio: the agent, and its « Sources » joined to the bases the turn carries
+      ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion), inKb.knowledge),
       ...(await connectorsPayload().catch(() => ({}))), // the person's MCP connectors (sealed values only, or « the account's »)
       ...sentRepo,
       ...extra,

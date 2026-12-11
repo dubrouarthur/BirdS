@@ -162,7 +162,7 @@ class RailwayDriver:
         if out.get("errors"):
             msg = _message(out)
             low = msg.lower()
-            if "not found" in low:
+            if "not found" in low or "is destroyed" in low:  # « Sandbox is destroyed, cannot exec » (seen 11/12/2026)
                 raise DriverError("gone", msg)
             raise DriverError("quota" if ("limit" in low or "maximum" in low or "quota" in low) else "refused", msg)
         data = out.get("data")

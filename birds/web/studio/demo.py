@@ -46,9 +46,14 @@ def run(drun, request) -> None:
             return _resume(drun, request, st, lang)
         last = next((m["content"] for m in reversed(request.messages) if m["role"] == "user"), "")
         words = own_words(last)
+        st.library = getattr(request, "knowledge", None)
         st.chosen = runner._hint(words, st.skills)
         st.pick = {"source": "demo"}
         drun.ctx.emit(st.event())
+        from birds.web import knowledge_demo
+
+        if knowledge_demo.match(request, words):  # the agent's sources (or a « # » base): the real search, cited
+            return knowledge_demo.run(drun, words)
         drun.pause(0.1)
         tool = None
         if st.extras:

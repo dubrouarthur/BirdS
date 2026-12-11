@@ -26,11 +26,16 @@ export function agentPlaceholder(conv = state.conv) {
   return agent ? t("studio.pick.placeholder", { name: agent.name }) : "";
 }
 
-/** The ``studio`` field of /api/chat (and the agent's default reasoning when the person left « Auto »). */
-export function studioPayload(conv, reflexion) {
+/** The ``studio`` field of /api/chat (and the agent's default reasoning when the person left « Auto »). ``kb``: the
+ *  ``knowledge`` field the turn already carries (bases attached with « # » or by the project): the agent's own
+ *  « Sources », read before the turn left (studioReady), join it; a turn with documents lets the agent search them. */
+export function studioPayload(conv, reflexion, kb = null) {
   const agent = currentAgent(conv);
   if (!agent) return {};
-  const out = { studio: L.payload(agent) };
+  const own = pick.sources?.conv === conv && pick.sources.agent === agent.id ? pick.sources.knowledge : null;
+  const knowledge = D.mergeKnowledge(kb, own);
+  const out = { studio: D.withSearch(L.payload(agent), knowledge) };
+  if (knowledge && knowledge !== kb) out.knowledge = knowledge;
   if (agent.reflexion && agent.reflexion !== "auto" && (reflexion || "auto") === "auto") out.reflexion = agent.reflexion;
   return out;
 }
@@ -250,8 +255,17 @@ export function syncPick() {
 /** Before a turn leaves: a conversation's agent that is not known yet (an account's library still loading) is
  *  waited for, so the turn never silently goes to plain Bird. At most one round trip, shared with the idle load. */
 export async function studioReady(conv) {
-  if (!conv?.studio || currentAgent(conv) || L.lib.loaded) return;
-  await L.load().catch(() => null);
+  pick.sources = null;
+  if (!conv?.studio) return;
+  if (!currentAgent(conv) && !L.lib.loaded) await L.load().catch(() => null);
+  // the agent's « Sources »: the passages that best match this message, read on this device (studio-sources.js)
+  const agent = currentAgent(conv);
+  if (!agent?.knowledge?.length) return;
+  const users = (conv.turns || []).filter((x) => x.role === "user");
+  const knowledge = await import("./studio-sources.js")
+    .then((m) => m.agentKnowledge(agent, users.at(-1)?.content, users.at(-2)?.content))
+    .catch(() => null);
+  pick.sources = { conv, agent: agent.id, knowledge };
 }
 
 export function initStudioPick() {

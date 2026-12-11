@@ -38,7 +38,7 @@ export async function agentKnowledge(agent, words, previous = "") {
 const kindLabel = (kind) => ({ pdf: "PDF", docx: "Word", xlsx: "Excel", csv: "CSV", md: "MD", txt: "TXT" })[kind] || "DOC";
 
 /** The « Sources » section of the editor. ``ctx``: {draft(), touch(), note(text, kind), busy(btn, work),
- *  popover(trigger, build, opts), menuItem(icon, label, fn, close, extra)}. Returns {el, redraw}. */
+ *  popover(trigger, build, opts)}. Returns {el, redraw, paint}. */
 export function sourcesSection(ctx) {
   const run = { busy: null, report: null, drag: 0 };
   const title = h("h3", { class: "sd-sec-title", id: "sd-s-sources" });
@@ -196,17 +196,20 @@ export function sourcesSection(ctx) {
     const a = ctx.draft();
     bases = (await kb()).deviceBases();
     const taken = new Set(D.cleanSources(a.knowledge).map((r) => r.id));
-    const free = bases.filter((b) => !taken.has(b.id) && !(ownedBy(b.id) && ownedBy(b.id) !== a.id && !b.docs.length));
+    const free = bases.filter((b) => !taken.has(b.id) && b.docs.length); // an empty base would answer nothing
+    const pick = (b, close) => () => {
+      close(false);
+      a.knowledge = [...D.cleanSources(a.knowledge), { id: b.id, name: b.name }];
+      ctx.touch();
+      paint();
+      announce(t("studio.src.attached", { name: b.name }));
+      (rows.querySelector(`[data-base="${b.id}"] [data-src-remove]`) || attachBtn)?.focus({ preventScroll: true });
+    };
     ctx.popover(trigger, (close) => h("div", { class: "sd-src-menu" },
       free.length
-        ? free.map((b) => ctx.menuItem("read_file", h("span", { class: "sd-src-opt" }, h("span", { class: "sd-src-opt-name", text: b.name }),
-            h("span", { class: "sd-src-opt-meta num", text: t(b.docs.length === 1 ? "studio.src.docs.one" : "studio.src.docs", { n: fmt(b.docs.length) }) })), () => {
-            a.knowledge = [...D.cleanSources(a.knowledge), { id: b.id, name: b.name }];
-            ctx.touch();
-            paint();
-            announce(t("studio.src.attached", { name: b.name }));
-            rows.querySelector(`[data-base="${b.id}"] [data-src-remove]`)?.focus({ preventScroll: true });
-          }, close, { "data-attach-base": b.id }))
+        ? free.map((b) => h("button", { class: "sd-pop-item sd-src-opt", type: "button", role: "menuitem", tabindex: "-1", "data-attach-base": b.id, onclick: pick(b, close) },
+            icon("read_file"), h("span", { class: "sd-src-opt-name", text: b.name }),
+            h("span", { class: "sd-src-opt-meta num", text: t(b.docs.length === 1 ? "studio.src.docs.one" : "studio.src.docs", { n: fmt(b.docs.length) }) })))
         : h("p", { class: "sd-pop-hint", role: "none", text: t("studio.src.attach.none") })), { cls: "sd-pop-src", label: t("studio.src.attach") });
   }
 

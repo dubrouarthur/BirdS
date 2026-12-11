@@ -102,7 +102,16 @@ DRAFT_MESSAGES = {
                       "en": "This request does not describe an agent: say what it should do, for whom, with which tools."},
     "draft_failed": {"fr": "Bird n'a pas pu modifier l'agent cette fois : il est resté tel quel. Réessayez.",
                      "en": "Bird could not change the agent this time: it is unchanged. Try again."},
+    "draft_unchanged": {"fr": "Bird n'a rien changé : la demande ne dit pas assez quoi modifier. Précisez le ton, un "
+                              "outil ou le format, par exemple :",
+                        "en": "Bird changed nothing: the request does not say clearly enough what to change. Name a "
+                              "tone, a tool or a format, for example:"},
 }  # fmt: skip
+# what « Améliorer » can do, offered when a request changed nothing (the page shows them as clickable chips)
+UNCHANGED_IDEAS = {
+    "fr": ["Vouvoie la personne et garde un ton formel", "Réponds en 5 puces au plus", "Ajoute la météo"],
+    "en": ["Use a formal, courteous tone", "Answer in 5 bullets at most", "Add the weather"],
+}
 
 
 def lang_of(v: str | None) -> str:
@@ -235,6 +244,11 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             if undo is not None:  # the model failed (down, invalid JSON): the draft costs nothing, as a chat turn
                 await asyncio.to_thread(undo)
             raise fail(502, "draft_failed", DRAFT_MESSAGES["draft_failed"][lang]) from None
+        except draft_mod.DraftUnchanged:
+            if undo is not None:  # nothing changed: nothing counted
+                await asyncio.to_thread(undo)
+            raise HTTPException(422, {"code": "draft_unchanged", "message": DRAFT_MESSAGES["draft_unchanged"][lang],
+                                      "suggestions": UNCHANGED_IDEAS[lang]}) from None
         return JSONResponse(got, headers=headers or None)
 
     @app.post("/api/studio/mcp/connect")

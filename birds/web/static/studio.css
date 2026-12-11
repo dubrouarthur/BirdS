@@ -2147,3 +2147,315 @@ textarea.sd-input {
 #sd-srv-header[aria-invalid="true"] {
   border-color: var(--danger-line);
 }
+
+/* ------------------------------------------------------------ « Sources »: the agent's documents (studio-sources.js) */
+.sd-sources {
+  position: relative;
+  border-radius: var(--radius);
+  transition: box-shadow var(--dur-1) var(--ease);
+}
+.sd-sources.is-drop {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 8px var(--accent-soft);
+}
+.sd-src-list {
+  display: grid;
+  gap: var(--sp-2);
+}
+.sd-src-list:empty {
+  display: none;
+}
+.sd-src {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.sd-src.is-missing {
+  border-style: dashed;
+  background: var(--surface-2);
+}
+.sd-src.is-missing .sd-row-icon {
+  background: var(--warn-bg);
+  color: var(--warn-ink, var(--ink-2));
+}
+.sd-src-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-inline-size: 0;
+}
+.sd-src-x {
+  flex: none;
+}
+.sd-src-why {
+  padding-inline-start: calc(32px + var(--sp-3));
+}
+.sd-src-docs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid var(--line);
+}
+.sd-src-doc {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: 36px;
+  padding-block: 2px;
+  border-block-end: 1px solid var(--line);
+  font-size: var(--fs-s);
+}
+.sd-src-doc:last-child {
+  border-block-end: 0;
+}
+.sd-src-kind {
+  flex: none;
+  min-inline-size: 3.2em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 600 var(--fs-xs) / 1.5 var(--mono);
+  text-align: center;
+}
+.sd-src-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-src-size {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sd-src-docx {
+  flex: none;
+  margin-inline-end: calc(-1 * var(--sp-1));
+}
+.sd-src-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sd-src-limits {
+  font-size: var(--fs-xs);
+}
+.sd-src-progress {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.sd-src-progress:empty {
+  display: none;
+}
+.sd-src-progress::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.8em;
+  block-size: 0.8em;
+  margin-inline-end: var(--sp-2);
+  border: 2px solid var(--line-strong);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: sd-spin 0.8s linear infinite;
+}
+@keyframes sd-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.sd-src-report {
+  display: grid;
+  gap: var(--sp-1);
+}
+.sd-src-report:empty {
+  display: none;
+}
+.sd-src-sum {
+  align-items: center;
+}
+.sd-src-sum > span {
+  flex: 1;
+}
+.sd-src-bad {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: calc(14px + var(--sp-2));
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+.sd-pop-src {
+  min-inline-size: min(20rem, calc(100vw - 32px));
+}
+.sd-src-opt {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.sd-src-opt-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-src-opt-meta {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+/* the Tester's documents: the chat's « Dans vos documents » card (knowledge.css) and the passages cited */
+.sd-msg-cards {
+  display: grid;
+  gap: var(--sp-2);
+}
+.sd-msg-cards:empty {
+  display: none;
+}
+.sd-msg-cards .kb-card {
+  margin: 0;
+}
+.sd-cited {
+  display: grid;
+  gap: var(--sp-1);
+}
+.sd-cited-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.sd-cited-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sd-cited-list li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+  font-size: var(--fs-s);
+}
+.sd-cited-n {
+  flex: none;
+  min-inline-size: 1.5em;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: end;
+}
+.sd-cited-open {
+  min-inline-size: 0;
+  overflow: hidden;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sd-cited-open:hover {
+  text-decoration: underline;
+}
+
+/* « Améliorer » that changed nothing: why, and requests to try (one tap each) */
+.sd-banner.is-same {
+  align-items: flex-start;
+}
+.sd-banner.is-same > .icon {
+  margin-block-start: 2px;
+}
+.sd-same {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.sd-same-why {
+  margin: 0;
+}
+.sd-same-tries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sd-try {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: 32px;
+  padding: 4px var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.sd-try:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.sd-try .icon {
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--accent);
+}
+.sd-ai-block {
+  display: grid;
+  gap: var(--sp-1);
+  margin-block-start: var(--sp-3);
+}
+.sd-ai-field {
+  margin: 0;
+  font: 600 var(--fs-s) / 1.3 var(--display);
+}
+.sd-ai-block .sd-diff {
+  max-block-size: 18rem;
+}
+
+/* a phone: the workspace bar on two lines, the name and its status whole, « Utiliser dans le chat » in words */
+@media (max-width: 480px) {
+  .sd-top {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .sd-top-titles {
+    flex: 1 1 calc(100% - 48px);
+  }
+  .sd-top-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    padding-block-end: var(--sp-1);
+  }
+  #sd-use {
+    inline-size: auto;
+    padding-inline: var(--sp-3);
+  }
+  #sd-use .btn-label {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .sd-src-why {
+    padding-inline-start: 0;
+  }
+}
