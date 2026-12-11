@@ -768,3 +768,167 @@ Access follows the project's rule today (possession of the project token, `state
 (FR and EN strings side by side), `session-panel.css`; `static/env-settings.js` + `-data` + `-i18n` + `.css` for
 the sheet. Existing pieces are reused, not copied: repository and branch pickers, the diff view, the console
 card, the connector sheet.
+
+---
+
+## 6. API and data
+
+### 6.1 Services and their contracts
+
+| Caller → callee | Transport | Auth | Routes |
+|---|---|---|---|
+| Vercel app / `bird-agent` → `bird-broker` | HTTPS JSON, NDJSON streams | a **capability** per call: `HMAC(BIRD_ENV_KEY, workspace ‖ verb ‖ expiry ≤ 60 s)`. No static bearer that opens every workspace (today's `RUNNER_TOKEN` weakness, `bird-today.md` § 2). | `POST /v1/workspaces` (ensure: project, environment policy, head) · `GET /v1/workspaces/{id}` · `DELETE` · `POST …/exec` · `…/tasks` (start, read, stop, list) · `…/sync/up` (bundle in) · `…/sync/down` (delta out) · `…/files` (get/put, sub-paths allowed) · `…/check-page` · `…/look-site` · `…/preview` (sign a link) · `GET /healthz` (capabilities, as today) |
+| `birdd` (in the VM) → `bird-broker` | one WebSocket, multiplexed | one-time enrolment token, then a session key; bound to the sandbox id the broker created | exec, files, tasks, egress, preview streams |
+| Browser → preview | HTTPS on `*.<preview domain>` | signed link, then `__Host-` cookie | proxied to the task's port |
+| `bird-broker` → Railway | GraphQL (`sandboxCreate`, poll, destroy) + HTTP exec for boot | Railway token held **only** by the broker | — |
+| Vercel app → `bird-agent` | HTTPS, SSE | HMAC capability | `POST /v1/runs` · `GET /v1/runs/{id}/stream?after=` · `POST /v1/runs/{id}/stop|steer|consent|extend` |
+| `bird-agent` → Vercel app | HTTPS | HMAC capability | `POST /api/internal/tool` (connector calls, publish: anything that needs a sealed secret) |
+
+The shared runner keeps its present routes; `SharedRunner` and `BrokerWorkspace` are two implementations of
+`birds/envs/backend.py`, selected by the environment's `kind`. `birds/harness/runner.py` keeps its function names
+(`execute`, `put_file`, `get_file`, `background`, `health`) as thin calls into the backend, so the tools in
+`birds/harness/tools/actions.py` and `birds/web/codegit_tools.py` change little.
+
+### 6.2 Tables (Supabase, conventions of the existing migrations: RLS on, no policy, `revoke all` from client
+roles, one `security definer` entry point per feature callable by `service_role` only, bodies sealed by the server)
+
+| Migration | Tables | Entry point |
+|---|---|---|
+| `0020_environments.sql` | `bird.environments (id, owner, name, kind, body_sealed, rev, created_at, updated_at, deleted_at)` — `body_sealed` holds network, variables, setup, limits · `bird.env_secrets (env_id, name, host, header, value_sealed, rev, set_at)` | `public.bird_envs(op, uid, args)`: `list, get, put, delete, secret_put, secret_delete, wipe` |
+| `0021_workspaces.sql` | `bird.workspaces (id, owner, project_id, env_id, state, sandbox_ref, image, head, created_at, last_used_at, stores_at)` · `bird.ws_tasks (id, workspace_id, conversation, name_sealed, command_sealed, kind, status, started_at, ended_at, exit_code, port, pinned, tail_sealed)` · `bird.ws_outputs (id, owner, project_id, conversation, name_sealed, kind, version, size, object_key, state, created_at, expires_at)` · `bird.ws_usage (owner, day, active_s, down_bytes, up_bytes, workspaces)` | `public.bird_ws(op, uid, args)` |
+| `0022_work_runs.sql` | `bird.work_runs (id, owner, conversation, project_id, state, step, spent_s, budget_s, state_sealed, lease_until, created_at, ended_at)` · `bird.work_events (run_id, n, frame_sealed, at)` with a 7-day prune function | `public.bird_runs(op, uid, args)`: `create, claim, checkpoint, append, read, finish, prune` |
+| `0023_code_project_links.sql` | adds to the code-project record (`0015_code_projects.sql`): `environment_id`, `published_head`, and a table `bird.code_prs (project_id, number, url, title_sealed, state, draft, branch, checks, refreshed_at)` | extends the existing code-project entry point |
+| all | `public.bird_forget` is redefined once more to erase the new tables (the pattern of `0013_projects.sql`) | — |
+
+Each migration is idempotent, ships a smoke file under `deploy/supabase/smoke/`, is checked on a throw-away local
+Postgres, listed in `docs/MIGRATIONS_PENDING.md`, and applied to production **by the owner**.
+
+Without an account there is no row anywhere: the workspace mapping lives in the broker's memory, keyed by the
+HMAC of the project token; outputs are those of the current browser, as today.
+
+### 6.3 Environment variables
+
+| Where | Variable | Purpose |
+|---|---|---|
+| Vercel app | `BIRD_ENVS` = `0` / `owner` / `1` | feature switch, same convention as `BIRD_SYNC` (`birds/web/settings.py:167`) |
+| | `BIRD_ENV_BROKER_URL`, `BIRD_ENV_KEY` | broker address and capability key |
+| | `BIRD_AGENT_URL`, `BIRD_AGENT_KEY` | worker address and key (step 5) |
+| | `BIRD_PREVIEW_DOMAIN` | adds the one `frame-src` source to `csp_for` (step 6); unset = no live preview, CSP unchanged |
+| | `BIRD_SESSION_PANEL` = `0` / `owner` / `1` | the panel alone (step 1 needs nothing else) |
+| | existing `BIRD_RUNNER_URL`, `BIRD_RUNNER_TOKEN` | the shared runner, unchanged |
+| `bird-broker` | `RAILWAY_TOKEN`, `RAILWAY_SANDBOX_ENV_ID`, `BROKER_ENV_KEY`, `BROKER_IMAGE`, `BROKER_PREVIEW_DOMAIN`, `BROKER_MAX_WORKSPACES`, `BROKER_BUCKET_*`, `BROKER_SEAL_KEY` (its own key for caches and outputs; **not** `BIRD_DATA_KEY`), `BROKER_PACKAGES=pypi,npm` | |
+| `bird-agent` | model endpoint settings (the same names the app uses), `BIRD_ENV_BROKER_URL`, `BIRD_ENV_KEY`, `BIRD_AGENT_KEY`, `BIRD_SUPABASE_URL` + a key limited to `bird_runs`, `BIRD_APP_URL` | no `BIRD_DATA_KEY`, no GitHub or connector secret |
+| workspace VM | `BIRDD_BROKER`, `BIRDD_ENROL` (one-time), then the environment's non-secret variables for user commands only | nothing else |
+
+### 6.4 New code, by place
+
+| Path | Content |
+|---|---|
+| `birds/envs/model.py` | `Environment`, `Network`, `Limits`, the four built-ins, validation (host names, variable names, script size) |
+| `birds/envs/backend.py`, `shared.py`, `broker.py`, `local.py`, `secure.py` | the protocol and its four implementations |
+| `birds/envs/session.py` | builds the snapshot of § 5.9 from: backend state, git store, usage, connectors, outputs |
+| `birds/web/session_web.py`, `birds/web/envs_web.py` | routes of § 5.9 and the settings sheet |
+| `birds/agent/main.py`, `runs.py` | the worker: claims runs, calls the loop step function, checkpoints, streams |
+| `deploy/workspace/` | `Dockerfile` (from `deploy/runner/Dockerfile` + the toolchain of § 3.2), `birdd.py` (from `deploy/runner/runner.py` + tunnel client + delta sync) |
+| `deploy/broker/` | `broker.py` (workspaces, tunnels, egress gateway with package cache, preview gateway), `railway.py` (GraphQL client), `railway.json` |
+| `deploy/agent/` | `Dockerfile`, `railway.json` |
+| `docs/ENVIRONMENTS.md`, `docs/SESSION_PANEL.md` | the written contract, FR; `docs/RUNNER.md` updated |
+| catalogue, training examples, evaluation cases | for each tool whose description changes (`project_run` with `name` and auto-background, `preview_open`, `task_*`) — CLAUDE.md: one catalogue entry + examples + eval cases, no case-by-case rule |
+
+---
+
+## 7. Migration plan — shippable steps
+
+Rules for every step: behind a switch (`owner` first); tests (`pytest -q`, `ruff check birds tests scripts`); the
+trigger bench must not regress (`scripts/trigger_bench.py`); a fixed live measure noted before and after in
+`docs/measures/`; screenshots looked at in light and dark, 360 px and desktop, FR and EN; production Railway
+services untouched until the step's measure is read and the owner says go.
+
+| # | Step (what the person gains) | Main changes | Tests | Live measure | Railway resources |
+|---|---|---|---|---|---|
+| 0 | **Safe ground.** Nothing visible. | Decide the plan (§ 8). One branch feeds Vercel and Railway. Session id = HMAC with a server secret and the account (`session_of`). Runner v10 deployed on a **test** service first. Memory limit of the runner raised above what one build + one page check can use. | unit tests for the new derivation; the runner's existing suite | `/healthz` of the test service read and noted (version 10, `network`, `sessions`, `user` — today unverified); 5 parallel builds without a 429 or a kill | new project `bird-agent`, environment `test`, service `bird-runner` (copy). Production runner unchanged. |
+| 1 | **The Session panel, on what exists.** Chip + six blocks from today's data: environment name and policy (Calcul), repository/branch, context breakdown, connectors with per-conversation switch, outputs with state, changes with totals and the tracked PR + « Marquer prête », tasks of the current turn with a stop button each. « Livrables » dialog and status dot retired. `null` / `false` bugs fixed. | `birds/envs/model.py` (built-ins only), `birds/envs/session.py`, `birds/web/session_web.py`, `static/session-panel*`, `0023` migration, PR tracking in `codegit_github.py`, loop emits `session` events and per-category usage | data-module unit tests (chip text, summaries, `isRunning`); route tests with a fake backend; snapshot schema test; axe checks; visual captures 360/1440 × light/dark × FR/EN | panel opens < 150 ms from cache, snapshot p95 < 300 ms; a fixed 8-conversation journey set: every block matches the turn's events (0 mismatch) | none new |
+| 2 | **Projects that build.** `npm install` works (asked once per project), command-made changes appear in Modifications, files in sub-folders come back, limits raised. Still the shared runner. | package gate on; two-way git sync (`sync_up` / `sync_down`) replacing the zip of `codegit_tools.py:877-892`; `/v1/file` with sub-paths; toolchain added to the image; counters in Supabase | sync round-trip tests (rename, delete, binary, symlink refused, oversize listed); gateway tests already written for `Gate` | journey « React + Vite site from zero »: builds or not, time to first build, bytes re-sent per command (today: whole tree; target: delta only) | test `bird-runner` with `RUNNER_PACKAGES=pypi,npm`; production runner switched only after the measure |
+| 3 | **A dedicated environment per project (Atelier).** State words in the panel, rebuild from history, no more shared-kernel neighbours, long commands. Owner-only first. | **Spike first** (2–3 days, test environment): create a sandbox from the image, start `birdd`, tunnel, exec, destroy; measure boot, hydrate, cache restore; confirm EU region, sizes, token type, idle behaviour, traffic metrics. Then `deploy/broker`, `deploy/workspace`, `BrokerWorkspace`, `0020` + `0021` migrations, admission queue, reaper | broker tests against a fake Railway; tunnel reconnect tests; isolation suite run **inside** a real sandbox (no route out, no secret in env, nftables rule holds); chaos: kill the sandbox mid-command → state `rebuilt`, no loss beyond the command | time « rangé → prêt » p50/p95 (target p50 < 20 s; if not met, the panel's preparing state and the Calcul fallback carry it); cost per session measured against the § 8 estimate; 20 concurrent workspaces | `bird-agent/test`: `bird-broker`, bucket `bird-ws`, sandboxes. Needs a paid plan (Trial: 10 sandboxes, 5-min idle). Image registry (GHCR). |
+| 4 | **Tasks that stay, previews of real builds.** Dev servers and long builds live between turns with per-task stop; level-2 built preview with the virtual file system (Vite sites, three.js games with assets); browser checks in the VM at 60 s. | tasks moved from turn to workspace (`0021` `ws_tasks`), `bg_end` rule replaced; frame VFS in `canvas_web.py` / `static/canvas.js`; `FRAME_CSP` + `worker-src blob:` and `'wasm-unsafe-eval'` | frame tests: a build with GLB, textures, audio, a worker, wasm loads with **zero** network request (Playwright request log empty); CSP regression tests | journeys « 3D game in 10 turns » and « 6-page site »: preview equals the agent's screenshot at 360/768/1280; share of turns where the person sees the updated result (continuity rule) = 100 % | same as step 3 |
+| 5 | **Close the laptop.** Runs with a visible budget, continue with the tab closed, resume on any device, in-app and email notice. | `birds/agent`, `0022` migration, `/api/work/*`, loop state serialisable (contract with the loop rewrite), `/api/internal/tool`, budget replaces turn caps for runs | kill the worker mid-run → resumes from the last step, no step replayed; reader reconnect every 270 s loses no frame; consent while away waits; quota exhaustion pauses | a fixed 45-minute task (site + tests + fixes) completes with the tab closed; resume gap after a worker restart < 30 s; share of runs ending `done` vs today's 20-minute cap | `bird-agent/test`: service `bird-agent` (always on). Then `production` environment created with the three services. |
+| 6 | **Live previews** for servers (API, SSR, multiplayer). | preview gateway in the broker, signed links, `BIRD_PREVIEW_DOMAIN` in `csp_for`, response CSP | cookie isolation tests (preview page cannot read or set anything for the app's domain), expired or foreign link refused, WebSocket through the tunnel | time to first byte through the gateway; a Flask API + front journey seen by the person | wildcard custom domain on `bird-broker` (owner buys the domain, sets DNS) |
+| 7 | **Custom environments.** Duplicate, allowed sites, variables, setup script with cached result, then secrets through the egress gateway; second repository (`＋`). | `static/env-settings*`, `envs_web.py`, setup snapshots, egress policy per environment, TLS termination for secret hosts | policy tests (host not listed refused, IP refused, wildcard refused), setup cache invalidation, secret never present in the VM (memory and disk scan in the isolation suite) | a project calling one allowed API end to end; setup script cold vs cached time | none new |
+| 8 | **Bird local and secure mode.** The same panel and tools: relay to Atelier for Bird local, « Cet ordinateur », « Hors ligne ». | `birds/envs/local.py`, `secure.py`, relay routes in `birds/web/server.py` next to the search relay, installer changes | the backend conformance suite (one test set run against all four implementations); secure mode: zero socket (seccomp audit) | the 3D-game journey completed in each mode | none |
+| 9 | **Retire the old path.** Production runner moved into `bird-agent/production` as « Calcul »; `prolific-happiness` keeps search only. | cut-over with both runners live for a week, switch by variable | — | error rate and p95 unchanged for a week | delete the old `bird-runner` service — **owner's action** |
+
+Step 1 is worth shipping even if nothing after it happens: it is the direct answer to « reprendre ça », and it
+exposes honestly the three weak points (outputs that do not come back, tasks that die with the turn, the silent
+30-minute wipe) that steps 2–5 then fix.
+
+---
+
+## 8. Costs, risks, decisions
+
+### 8.1 Costs (Railway rates from `railway.md`; usage profiles are assumptions, to be replaced by step 3's measure)
+
+| Item | Assumption | Per month |
+|---|---|---|
+| Shared runner « Calcul » | 0.5 vCPU, 2 GB average | ≈ 30 USD |
+| `bird-broker` | 0.25 vCPU, 0.5 GB | ≈ 10 USD |
+| `bird-agent` | 0.5 vCPU, 1 GB | ≈ 20 USD |
+| Bucket | 50 GB of caches and outputs | ≈ 1 USD |
+| One Atelier hour, light (1 GB, 20 % of a vCPU) / heavy build (2 GB, 50 %) / idle | | ≈ 0.04 / 0.08 / 0.015 USD per hour |
+| One project session (30 min work + 30 min idle) | | ≈ 3–5 cents |
+| A daily user, 2 h a day, 22 days, heavy | | ≈ 4 USD |
+| 1 000 sessions | | ≈ 30–50 USD |
+| The cap reached (100 workspaces busy around the clock, Pro) | | ≈ 2 800 USD |
+
+Fixed floor ≈ 60 USD a month, then roughly linear with hours of real work. The idle timer is the main dial: 30 →
+15 minutes cuts the idle share in half. Not estimated: Vercel function time for the stream proxy (270 s
+connections, mostly waiting), Supabase storage for run events, outbound traffic (0.05 USD per GB; previews and
+outputs), checkpoint storage if used, the Pro subscription price.
+
+### 8.2 Risks
+
+| Risk | Effect | Answer |
+|---|---|---|
+| **The Railway workspace is on a Trial plan whose period ends tonight (2026-12-11 23:59 UTC), 3.98 USD of credit.** What happens to services afterwards was not verified. | The current runner and search may stop. | Decision 1 below, today. |
+| Railway Sandboxes look recent; facts come from snippets; nothing was run. | Boot time, sizes, disk, EU region, token types, traffic metrics may differ. | Step 3 starts with a spike; the `Backend` protocol keeps the shared runner as fallback; steps 1–2 do not depend on it. |
+| Sandboxes may not run in an EU region (docs: preferred region if it can host them, else US West). | Project files processed in the United States, against a French, privacy-first promise. | Measure in the spike. If no EU region: owner's decision between disclosing it in the panel's Environment block and the privacy page, limiting Atelier to opt-in, or another host for workspaces behind the same broker contract. The current runner is already in US East. |
+| No platform egress control. | An in-VM escape reaches the internet. | No secret in the VM, double in-VM rule, traffic watch, short lifetime, one tenant per VM (§ 3.7). |
+| Cap of 50 / 100 live sandboxes per Railway environment; API rate limit 1 000 / 10 000 requests per hour. | Queueing at peak. | Admission queue with the state « en attente d'une place », Calcul fallback, a second Railway environment; the tunnel keeps per-command traffic off Railway's API. |
+| The loop is being rewritten now. | This design's step 5 needs a serialisable step state; step 1 needs `session` events and per-category usage. | Agree the three contracts with that work before it lands: step state, events, usage categories. |
+| A second host for the harness (`bird-agent`). | Version drift; more secrets to guard. | Same commit deploys both; `bird-agent` holds no data key; secret-bearing tools run on Vercel through one signed route. |
+| Preview domain. | A wrong setup (sub-domain of `askbird.io`) would let previewed pages set cookies for the app. | Separate registrable domain, `__Host-` cookies, tests in step 6. Level 2 needs no domain at all. |
+| Work that continues unseen spends energy and money. | Surprise. | Visible budget, one explicit question the first time, per-day quotas, the stall rule. |
+| Panel clutter. | Against CLAUDE.md's "peu d'éléments à l'écran". | One chip, absent in plain chat; empty blocks not drawn; never reopens by itself after being closed. Measured in step 1 with the journey captures. |
+| Git store limits (25 MB per version, 50 MB sealed archive) against real repositories and Office files. | Projects refused. | Raise with chunked archives or the bucket (decision 6). |
+
+### 8.3 What the owner must decide or provide
+
+1. **Railway plan, today.** Move the workspace to a paid plan (Hobby is enough for steps 0–2 and a first Atelier
+   test: 50 sandboxes, 1 000 API requests an hour; Pro when the cap or the rate limit is reached), and set a
+   usage limit. Without it, steps 3+ cannot be tested (Trial: 10 sandboxes, 5-minute idle).
+2. **Region and privacy statement** for workspaces, once the spike says where sandboxes can run.
+3. **One deploy branch** for Vercel, the runner and the new services.
+4. **The loop on Railway (step 5)**: yes or no to an always-on `bird-agent` holding the model endpoint's
+   credentials. If no, long work stays tied to an open tab.
+5. **A preview domain** separate from `askbird.io` (step 6), and the DNS records for the wildcard.
+6. **Limits and plan table** (§ 2.6): free vs paid minutes, number of workspaces, project size; whether large
+   projects go to the bucket.
+7. **npm lifecycle scripts on in Atelier** (recommended) and **installs asked once per project** (recommended)
+   rather than every time.
+8. **Email notices** (opt-in) now, Web Push later or never.
+9. **Names**: « Calcul », « Atelier », « Cet ordinateur », « Hors ligne »; « Session » for the panel;
+   « Modifications » (matches the canvas's existing word) vs « Changements »; « Livrables » (existing word) vs
+   « Sorties ». This design keeps the words Bird already uses.
+10. **Apply the migrations** `0020`–`0023` to production when each step is validated (the owner's action, as for
+    `docs/MIGRATIONS_PENDING.md`), and delete the old runner service at step 9.
+11. A **registry account** for the workspace image (GHCR) and a Railway token for the broker, scoped as narrowly as
+    Railway allows (project token if it can create sandboxes — not verified).
+
+### 8.4 What this design does not settle
+
+- Railway behaviours listed as not verified in `railway.md` § 9 (all inherited here).
+- The exact shape of the rewritten loop; only the three contracts it must offer.
+- A publish destination for documents (Drive, SharePoint): the Changes block is ready for it, the connector is not.
+- Publishing a finished site at a lasting public address (a Railway service or a static host per site):
+  left out on purpose; « Publier » here means GitHub and export.
+- Auto-fix of a pull request without the person sending a message (a watcher on CI and reviews): the panel shows
+  the checks and offers a prepared message; an automatic watcher is a later decision.
