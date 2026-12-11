@@ -11,7 +11,7 @@ test("strings: French and English have the same keys and placeholders, none empt
   assert.deepEqual(fr, Object.keys(CHATUX_STRINGS.en).sort());
   const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
   for (const k of fr) {
-    assert.match(k, /^(qu|rs|ss)\./, k);
+    assert.match(k, /^(qu|rs|ss|ra)\./, k); // ra: « Bird Runner › Demander avant chaque exécution » (11/12/2026)
     assert.ok(CHATUX_STRINGS.fr[k].trim() && CHATUX_STRINGS.en[k].trim(), k);
     assert.equal(vars(CHATUX_STRINGS.fr[k]), vars(CHATUX_STRINGS.en[k]), k);
   }

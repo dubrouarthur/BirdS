@@ -223,6 +223,18 @@ def _pptx(p: Path, cap: int | None = None) -> str:
 
 READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".xlsm": _xlsx, ".pptx": _pptx}  # .xlsm: macros never run
 
+
+def _more_readers() -> None:
+    """OpenDocument, .rtf, .epub, .eml, a .zip's listing and more code / text files (tools/morefiles.py, audit of
+    11/12/2026: read_file answered « unsupported file type » for all of them)."""
+    from birds.harness.tools import morefiles
+
+    READERS.update(morefiles.READERS)
+    TEXT_SUFFIXES.update(morefiles.MORE_TEXT)
+
+
+_more_readers()
+
 # Page windows (Bird Documents API, docs/API.md): ``pages="3-5,9"`` keeps those PDF pages, pptx slides or xlsx sheets
 # (by their order) and ends with a marker saying what was read and where to go on, so a long document is read in
 # windows and never silently cut. The labels are the readers' own ([page i], [slide i], [sheet X]).
@@ -320,7 +332,52 @@ def _workspace_names(ctx, limit: int = 8) -> list[str]:
     return [str(f.relative_to(root)) for f in _near_files(root)][:limit]
 
 
+def _no_rebuild(ctx, tool: str) -> None:
+    """Refused when a file of this kind was edited in place in this turn (officetools.no_rebuild says why)."""
+    if getattr(ctx, "office_reports", None):
+        from birds.harness import officetools
+
+        officetools.no_rebuild(ctx, tool)
+    if tool == "make_sheet" and getattr(ctx, "agent_first", False):
+        # a table already open in Bird's spreadsheet is changed with edit_workbook (workbook/agenttool.py)
+        from birds.harness.workbook import agenttool
+
+        agenttool.no_new_table(ctx, tool)
+
+
+def _own(ctx, p: Path) -> bool:
+    """``p`` is a file the person attached to this conversation (the top of a request's folder, or the attachments
+    folder of a kept workspace): never the open deliverable's files (canvas/), which Bird wrote, possibly from web
+    pages. ``Agent._read_untrusted`` reads this (ctx.read_own) to tell the person's own file from third-party text."""
+    root = ctx.workspace.resolve()
+    return p.resolve().parent in (root, root / "pieces-jointes")
+
+
+def _office_map(args: dict, ctx) -> str | None:
+    """An office file read by the agent (Bird 35B, « l'agent a la main »): its structural map with ids, the newest
+    version of the file, by pages (officetools.read_map). None: not an office file of the conversation, or a turn
+    that keeps the plain readers (the 4B's trained path, the Documents API's page windows)."""
+    if not getattr(ctx, "agent_first", False) or args.get("pages"):
+        return None
+    from birds.harness import officetools
+
+    got = officetools.resolve(ctx.workspace, str(args.get("path") or ""))
+    start, ctx.read_start = int(getattr(ctx, "read_start", 0) or 0), 0
+    if got is None:
+        return None
+    path, version, fam = got
+    if path.stat().st_size > ctx.config.max_file_bytes:
+        raise ToolError(f"file too large ({path.stat().st_size} bytes; limit {ctx.config.max_file_bytes})")
+    # the person's file, or a version Bird made from it: theirs (see _own)
+    ctx.read_own = any(_own(ctx, f) for f in fam.values())
+    return officetools.read_map(ctx, path, version, fam, start)
+
+
 def read_file(args: dict, ctx) -> str:
+    ctx.read_own = False
+    mapped = _office_map(args, ctx)
+    if mapped is not None:
+        return mapped
     try:
         p = safe_path(ctx.workspace, args["path"])
     except Blocked:
@@ -338,6 +395,7 @@ def read_file(args: dict, ctx) -> str:
         raise ToolError(f"file not found in the workspace: {args['path']}"
                         + (f" (files here: {', '.join(names)})" if names else ""))  # fmt: skip
     size, suffix = p.stat().st_size, p.suffix.lower()
+    ctx.read_own = _own(ctx, p)
     if size > ctx.config.max_file_bytes:
         raise ToolError(f"file too large ({size} bytes; limit {ctx.config.max_file_bytes})")
     if suffix in READERS:
@@ -575,7 +633,24 @@ def named_pictures(sections: list[dict], ctx) -> tuple[list[dict], list]:
     return out, media
 
 
+def _deck_theme(deck: dict, asked: str | None, request: str, title: str) -> tuple[str | None, str]:
+    """(the theme name ``build`` takes, the base theme when an accent made a one-off theme, else ''). An accent
+    colour is the base theme's palette with that accent (birds/canvas/tokens.resolve: contrast kept), registered
+    under a one-off name for the time of the build (office.THEMES is read by name), then removed."""
+    from birds.canvas import tokens
+    from birds.harness import office as _office
+
+    base = deck.get("theme") or asked
+    if not deck.get("accent"):
+        return base, ""
+    base = base if base in tokens.PRESETS else _office.pick_theme(request + " " + title, None)
+    name = f"{base}-{deck['accent']}-{time.monotonic_ns()}"
+    _office.THEMES[name] = tokens.office_c(tokens.resolve({"base": base, "accent": "#" + deck["accent"]})[0])
+    return name, base
+
+
 def make_slides(args: dict, ctx) -> str:
+    _no_rebuild(ctx, "make_slides")
     args, grounded = _ground("make_slides", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_slides", args, ctx)
@@ -583,6 +658,17 @@ def make_slides(args: dict, ctx) -> str:
     from birds.harness.office import KEY_FIGURES, figure_bullets, missing_figures, plain
     from birds.harness.office_deck import build
 
+    deck_note = ""
+    if getattr(ctx, "agent_first", False):
+        # the agent's deck is checked before it is built, its defects go back for a fix round (tools/deckcheck.py;
+        # owner's report 11/12/2026: 3 slides, a « … » subtitle, two thin slides, shipped as they were)
+        from birds.harness.tools import deckcheck
+
+        try:
+            args, deck_note = deckcheck.review(args, ctx, (getattr(ctx, "deck_options", None) or {}).get("total"))
+        except ToolError:
+            ctx.deck_options = None  # this call's look and count: the corrected call gives its own
+            raise
     slides = [dict(s) for s in args["slides"]]
     # A small model drops figures the user gave ("CA 1,2 M€ (+8 %), marge 31 %") and then says they are in the
     # deck. Every figure of the request that is nowhere in the slides goes on a key-figures slide, first.
@@ -599,22 +685,58 @@ def make_slides(args: dict, ctx) -> str:
     media = args.pop("_media", None)
     if media is None:
         media = file_media(ctx, topic)
+    # the look and the exact number of slides the model asked for (agentfirst.take_extra; live 11/12/2026: « thème
+    # bleu » refused by the schema, « 8 diapos » built as 11 with a cover, an agenda and a closing slide)
+    deck, ctx.deck_options = dict(getattr(ctx, "deck_options", None) or {}), None
+    options = _options(args, ctx)
+    total = deck.get("total")
+    if total:
+        if len(slides) + 1 > total:
+            raise ToolError(f"total is {total} but {len(slides)} slides were given: with the title slide the deck "
+                            f"would have {len(slides) + 1}. Give {total - 1} slides (the title slide is made from "
+                            "`title`), merging or dropping the least useful ones.")  # fmt: skip
+        options.update(agenda=False, closing=False)  # nothing added beyond the number asked
     p = _new_path(ctx, args["title"], ".pptx")
     preview: dict = {}
-    out = build(p, args["title"], slides, args.get("subtitle") or "", lang, preview, media=media,
-                theme=args.get("theme"), sources=args.get("sources") or read_sources(ctx),
-                request=getattr(ctx, "request", "") or "", options=_options(args, ctx))  # fmt: skip
+    theme, custom = _deck_theme(deck, args.get("theme"), getattr(ctx, "request", "") or "", args["title"])
+    try:
+        out = build(p, args["title"], slides, args.get("subtitle") or "", lang, preview, media=media,
+                    theme=theme, sources=args.get("sources") or read_sources(ctx),
+                    request=getattr(ctx, "request", "") or "", options=options)  # fmt: skip
+    finally:
+        if custom:
+            from birds.harness import office as _office
+
+            _office.THEMES.pop(theme, None)
+    if custom:
+        out["theme"] = custom
+        if isinstance(out.get("plan"), dict) and "theme" in out["plan"]:
+            out["plan"]["theme"] = custom  # a later edit of the plan rebuilds with a theme that exists
+        preview["theme"] = custom  # the preview names a theme the page knows (the base), with the accent's colours
     _show(ctx, preview)
+    ctx.deck_built = True
     n = out["total"]
     titles = "; ".join(f"{i}. {plain(str(s.get('title') or ''))[:60]}" for i, s in enumerate(slides, 2))
     extra = f", {n - 1} in all after splitting and additions" if n - 1 != len(slides) else ""
+    if total:
+        extra += (f". The file holds exactly the {total} slides asked" if n == total else
+                  f". The file holds {n} slides, not the {total} asked (" +
+                  (", ".join(out["added"]) + " added" if out["added"] else "a long slide was split"
+                   if n > total else "fewer slides were given") + "): say so")  # fmt: skip
+    if deck.get("theme") or deck.get("accent"):
+        extra += ". Look: theme " + str(custom or theme) + (f", accent {deck['accent']}" if deck.get("accent") else "")
     return _done(ctx, p, f"title slide + {len(slides)} slides{extra}") + (
         f"\nSlides: {titles}.{added}{_added_note(out['added'], media, lang)}\n"
         "Describe the deck from this list only: do not claim content that is not in it."
-    ) + grounded
+    ) + deck_note + grounded
 
 
 def make_document(args: dict, ctx) -> str:
+    _no_rebuild(ctx, "make_document")
+    if getattr(ctx, "agent_first", False):
+        from birds.harness.tools import deckcheck
+
+        deckcheck.no_other_file(ctx, "make_document")  # a deck sent back for a fix is not swapped for a document
     args, grounded = _ground("make_document", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_document", args, ctx)
@@ -686,6 +808,7 @@ def blank_sheet_asked(request: str) -> bool:
 
 
 def make_sheet(args: dict, ctx) -> str:
+    _no_rebuild(ctx, "make_sheet")
     if sheet_rows_empty(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
         # the harness refuses the empty deliverable; the model retries with its rows or a Markdown table
         raise ToolError(EMPTY_SHEET)

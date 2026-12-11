@@ -19,6 +19,7 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
 | Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat dit alors « Bird est en bêta » avec « Nous écrire » (formulaire, jamais l'adresse du propriétaire en clair). Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
+| Modèles → Système d'agent par modèle | pour chaque modèle du registre : le système d'agent qu'il fait tourner (Guidé / Agent / Agent + boucle de travail), celui du registre marqué « par défaut », les systèmes qu'il ne peut pas faire tourner grisés avec la raison ; une ligne « État actuel » en lecture seule (route, contexte utilisé, boucle d'agent, boucle de travail, routeur). Voir « Système d'agent par modèle » plus bas |
 | Services appelés | sur 7 ou 30 jours : appels du serveur vers l'extérieur **par service** (modèle, Supabase, SearXNG, Wikipédia, Wikidata, Wikimedia, Openverse, Brave, pages web lues, icônes…), part, erreurs, médiane et 95e centile, classe de coût (GPU, service de Bird, quota payant, API publique, web), appels par jour ; et les **outils** utilisés dans les conversations (appels, erreurs). Compteurs seulement (`bird.outbound_daily`, migration `0008`) : jamais d'URL, d'hôte, de requête ni de personne |
 | Réglages sécurisés | coller les clés que Bird connaît (application GitHub…) : scellées par le serveur (AES-256-GCM, `BIRD_DATA_KEY`), jamais renvoyées au navigateur, jamais journalisées ; **Remplacer**, **Supprimer**, **Tester** (voir « Réglages sécurisés » plus bas) |
 | Annonces | avec `BIRD_ADS=1` (`docs/ADS.md`) : les campagnes Bird Ads, **Valider** / **Mettre en pause** / **Refuser**, **Attribuer** des crédits, créer et modifier ; par campagne : affichages, clics, crédits dépensés, solde. Compteurs seulement : aucun message, aucune adresse, aucune personne |
@@ -170,6 +171,43 @@ synchronisation est prête) **et `BIRD_PUBLIC_URL`** (l'adresse publique en http
 requête peut être l'hôte interne en `http://` ; « Tester » le signale par « URL de rappel en https »), redéployer,
 puis ouvrir `/admin` → « Réglages sécurisés », coller l'identifiant et le secret de l'application GitHub, « Tester »,
 et déclarer l'URL de rappel affichée dans l'application GitHub.
+
+## Système d'agent par modèle (11/12/2026)
+
+Demande du propriétaire : « dans l'admin, laisse-nous choisir le système d'agent utilisé pour chaque modèle pour
+éviter les confusions ». Dans l'onglet **Modèles**, sous les interrupteurs, une carte par modèle (ordre de priorité) :
+
+| Système | Nom technique | En une phrase | Demande au modèle |
+|---|---|---|---|
+| Guidé | `guided` | Le harnais décide du tour avant le modèle (routeur, règles en indices, appels structurés validés) ; une page du canevas s'écrit en une génération. | Tout modèle. |
+| Agent | `agent` | Le modèle choisit lui-même ses outils, en boucle, avec sa liste de tâches ; il ouvre un livrable dans le canevas, écrit en une génération. | Appels d'outils natifs en boucle, contexte de 32 768 jetons ou plus. |
+| Agent + boucle de travail | `agent_loop` | Comme « Agent », et le travail sur un projet de code se fait en plusieurs étapes vérifiées (lire, modifier, exécuter, corriger, contrôle final). | Comme « Agent ». |
+
+- **Le choix** : un bouton radio par système, avec sa phrase et ce qu'il demande ; « par défaut » marque le réglage du
+  registre (Bird 35B et Bird 35B Fast : `agent_loop` ; Bird S 4B : `guided`). Un système que le modèle ne peut pas
+  faire tourner est grisé, avec la raison (Bird S 4B : « Agent » et « Agent + boucle de travail »), et le serveur le
+  refuse de toute façon (`422 incompatible`). « Revenir au réglage par défaut » reprend le choix.
+- **D'où vient le réglage** (une ligne sous le choix) : « Choisi dans cette console », « Fixé par la variable … du
+  déploiement » ou « Réglage par défaut du modèle ». Ordre : console > variable d'environnement du modèle
+  (`BIRD_AGENT_SYSTEM`, `BIRD_MODEL_35B_AGENT_SYSTEM`, `BIRD_MODEL_35B_FAST_AGENT_SYSTEM`) > registre.
+- **État actuel** (lecture seule) : route `chat` / `raw` / `auto`, contexte servi (ou celui du modèle quand le
+  déploiement ne le dit pas), boucle d'agent active ou coupée, boucle de travail active ou coupée, mode du routeur.
+  Quand un réglage de test du déploiement (`BIRD_AGENT_FIRST`, `BIRD_WORK_LOOP`) passe après le choix, une note le
+  nomme et l'état en tient compte : la ligne dit ce qui tourne vraiment.
+- **Effet** : dès le tour suivant sur cette instance, en 30 secondes au plus sur les autres ; aucun redémarrage.
+- **Plusieurs instances** : la console relit la base à chaque affichage (jamais la copie d'une instance, qui peut
+  dater de 30 secondes) ; un tour de chat lit la copie de son instance, relue au plus toutes les 30 secondes. Si la
+  base ne répond pas, la section le dit (« La base n'a pas répondu… », champ `reachable` de la réponse) et montre la
+  dernière copie connue.
+- **Stockage et audit** : `bird.app_settings`, clé `agent_systems`, par `public.bird_agent_systems`
+  (`deploy/supabase/migrations/0020_agent_systems.sql`, **à appliquer sur le projet Bird** : tant qu'elle ne l'est
+  pas, la console affiche la section, l'enregistrement répond « La base n'a pas répondu » et rien ne change ; les
+  variables d'environnement fonctionnent sans elle). Clés du registre et noms de systèmes seulement, jamais une
+  personne. Une ligne d'audit par écriture : `{"event": "admin", "action": "agent_system", "model", "system", "ok"}`.
+- Routes : `GET /api/admin/agent-systems`, `POST /api/admin/agent-systems {"model", "system" | null}` (session de la
+  console ; écriture : même origine et en-tête `X-Bird-Admin`). Console fermée : 404.
+- Code : `birds/harness/agentsystem.py` (les systèmes, leurs interrupteurs, le résolveur), `birds/web/agent_choice.py`
+  (stockage, routes, état), `docs/MODELS.md` § 3 bis ; tests `tests/test_agent_system.py`, `tests/js/admin.test.mjs`.
 
 ## Base (`0007_admin.sql`, appliquée le 02/12/2026 sur le projet Bird)
 

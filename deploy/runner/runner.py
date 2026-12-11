@@ -96,7 +96,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 9  # 9: the look at a site (POST /v1/look-site: a fetched page drawn offline, its design facts). 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
+VERSION = 10  # 10: acceptance checks in the page check ("accept": steps a person would do and the change expected, stated by the model, observed by the browser; backwards compatible). 9: the look at a site (POST /v1/look-site: a fetched page drawn offline, its design facts). 8: background tasks (POST /v1/bg; "join" on /v1/exec; backwards compatible). 7: screenshots for the model in the page check ("shots", "dark"; backwards compatible). 6: the page check (POST /v1/check-page, headless Chromium in the session's sandbox). 5: a working computer: loopback, private /tmp, files in subfolders, one uid per session, quotas,
 # the package registries through a filtered gate (opt-in). 4: "stream": true on /v1/exec
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 ROOT = Path(os.environ.get("RUNNER_WORK", "/work"))
@@ -152,7 +152,7 @@ PLAYWRIGHT = os.environ.get("RUNNER_PLAYWRIGHT", str(HERE / "node_modules" / "pl
 WEB = Path(os.environ.get("RUNNER_WEB", str(HERE / "web")))  # Bird's vendored libraries (vendor/three/), read-only
 NODE = shutil.which("node") or ""
 CHECK_S = min(15.0, float(os.environ.get("RUNNER_CHECK_S", "15")))  # a check's wall time, browser start included
-CHECK_RATE = int(os.environ.get("RUNNER_CHECKS_PER_MIN", "8"))  # checks per session per minute
+CHECK_RATE = int(os.environ.get("RUNNER_CHECKS_PER_MIN", "12"))  # checks per session per minute (12 since v10: a page check and its acceptance run are two)
 CHECK_MEM_BYTES = int(os.environ.get("RUNNER_CHECK_MEM_MB", "1024")) * 1024 * 1024  # written memory, per process
 MAX_CHECK_BODY = 3_000_000  # bytes of a check request: the page's files, the bundler, the frame
 CHECK_WIDTHS = (360, 768, 1280)
@@ -1219,6 +1219,73 @@ def _text(v, cap: int) -> str:
     return v
 
 
+# v10: acceptance checks (check_page.cjs ``acceptOne``). The model that wrote the page states them; here they are
+# data with a fixed shape: a verb out of four, a key name, short strings. Nothing in them is run as code: a target is
+# looked up in the page (a CSS selector or a visible name), inside the session's sandbox like the page itself.
+ACCEPT_MAX = 6
+ACCEPT_STEPS = 8
+_KEY = re.compile(r"[A-Za-z0-9]|F[0-9]{1,2}|Arrow(?:Up|Down|Left|Right)|Enter|Space|Escape|Tab|Backspace|Delete|Home|End|"
+                  r"PageUp|PageDown|Shift|Control|Alt|Key[A-Z]|Digit[0-9]|[-+=,./;'\[\]]")
+
+
+_PAGE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}\.html?")  # a page of the document a check plays on (a file name, never an address)
+
+
+def accept_request(raw) -> list[dict]:
+    """``accept`` of a check request, every field checked (ValueError: refused)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > ACCEPT_MAX:
+        raise ValueError
+    out = []
+    for c in raw:
+        if not isinstance(c, dict) or set(c) - {"name", "steps", "expect", "page"}:
+            raise ValueError
+        page = c.get("page", "")
+        if not isinstance(page, str) or (page and not _PAGE.fullmatch(page)) or ".." in page:
+            raise ValueError
+        steps = c.get("steps") or []
+        if not isinstance(steps, list) or len(steps) > ACCEPT_STEPS:
+            raise ValueError
+        clean = []
+        for st in steps:
+            if not isinstance(st, dict) or st.get("do") not in ("press", "click", "type", "wait"):
+                raise ValueError
+            if st["do"] == "press":
+                key = "Space" if st.get("key") == " " else st.get("key")
+                times = st.get("times", 1)
+                if not isinstance(key, str) or not _KEY.fullmatch(key) or isinstance(times, bool) \
+                        or not isinstance(times, int) or not 1 <= times <= 20:  # fmt: skip
+                    raise ValueError
+                clean.append({"do": "press", "key": key, "times": times})
+            elif st["do"] == "wait":
+                ms = st.get("ms", 300)
+                if isinstance(ms, bool) or not isinstance(ms, int) or not 0 <= ms <= 1500:
+                    raise ValueError
+                clean.append({"do": "wait", "ms": ms})
+            else:
+                step = {"do": st["do"], "target": _text(st.get("target", ""), 120)}
+                if st["do"] == "type":
+                    step["text"] = _text(st.get("text", ""), 200)
+                    if not isinstance(st.get("enter", False), bool):
+                        raise ValueError
+                    step["enter"] = bool(st.get("enter", False))
+                elif not step["target"].strip():
+                    raise ValueError
+                clean.append(step)
+        ex = c.get("expect") or {}
+        if not isinstance(ex, dict) or set(ex) - {"text", "gone", "changed", "moving"} \
+                or not isinstance(ex.get("changed", False), bool) or not isinstance(ex.get("moving", False), bool):
+            raise ValueError
+        expect = {k: _text(ex[k], 120) for k in ("text", "gone") if ex.get(k)}
+        if ex.get("changed"):
+            expect["changed"] = True
+        if "moving" in ex:
+            expect["moving"] = ex["moving"]
+        out.append({"name": _text(c.get("name", ""), 80), "steps": clean, "expect": expect, **({"page": page} if page else {})})
+    return out
+
+
 def check_request(req: dict) -> dict:
     """The checker's input from a request, every field checked (ValueError: refused). The page's files are data: the
     bundler that reads them and the frame that runs them are Bird's own, sent with each check, so the page is built
@@ -1263,6 +1330,7 @@ def check_request(req: dict) -> dict:
             "frame": {"html": _text(frame.get("html"), 100_000), "csp": _text(frame.get("csp"), 4_000)},
             "widths": [int(w) for w in widths], "shot": int(shot), "clicks": req.get("clicks") is not False,
             "shots": sorted({int(w) for w in shots}), "dark": dark and bool(shots),
+            "accept": accept_request(req.get("accept")),
             "budget_s": max(3.0, timeout - 1.0)}  # fmt: skip
 
 
@@ -1501,6 +1569,7 @@ class Handler(BaseHTTPRequestHandler):
                                             "keep_kb": BG_KEEP >> 10},
                              "browser": BROWSER, "look": LOOK, **({"check": {"max_s": CHECK_S, "three": THREE_VERSION,
                                                                "widths": list(CHECK_WIDTHS), "shots": True,
+                                                               "accept": {"max": ACCEPT_MAX, "steps": ACCEPT_STEPS},
                                                                "chromium": CHROMIUM_VERSION}} if BROWSER else {}),
                              "limits": {"timeout_s": MAX_TIMEOUT, "cpu_s": CPU_S, "mem_mb": MEM_BYTES >> 20,
                                         "session_mb": SESSION_BYTES >> 20, "transfer_mb": MAX_FILE >> 20,

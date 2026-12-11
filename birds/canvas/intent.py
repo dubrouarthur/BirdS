@@ -837,6 +837,16 @@ _SPLIT = re.compile(r"\s*(?:;|\bpuis\b|\bthen\b|(?:,\s*(?:et\s+|and\s+)?|\s(?:et
                     r"rename)\b))\s*", re.I)  # fmt: skip
 
 
+# the operations of a code step that the model's edit turn (turn.PATCH: @delete, @move, @title) writes as well
+_MODEL_OPS = ("delete", "move", "retitle")
+_ALL_STEPS = {
+    "fr": "La demande contient plusieurs changements : écris une opération pour CHACUN (aucun n'est déjà fait), "
+          "dans l'ordre demandé.",
+    "en": "The request holds several changes: write one operation for EACH of them (none is done yet), in the "
+          "order asked.",
+}
+
+
 def steps(words: str) -> list[str]:
     """« violet #6D28D9, mets la diapo 3 en deux colonnes et ajoute une jauge » -> three steps (at most 3). A colour
     list (« violet et or ») stays one step: only a new verb starts a step."""
@@ -873,6 +883,7 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
     cur = doc
     ops: list[dict] = []
     labels, said, notes, chips, intents, hints = [], [], [], [], [], []
+    undone: list[str] = []  # the steps code could not do (``other``: the model writes them)
     source = "rules"
     last_target = pointed
     for k, step in enumerate(steps(words)):
@@ -904,6 +915,7 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
             if r.notes and r.chips and not ops:  # a layout the section cannot take: said, never a silent no-op
                 said_no = "; ".join(n["en" if en else "fr"] for n in r.notes)
                 return Edit([], "", said_no[:1].upper() + said_no[1:] + ".", notes, r.chips, intents, source=source)
+            undone.append(step)
             continue
         if not r.label and r.ops and r.ops[0].get("op") in ("delete", "move", "retitle"):
             from .turn import direct_plan
@@ -921,8 +933,21 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
                 chips.append(c)
     if not ops:
         return Edit([], "", "", notes, [], intents, " ".join(hints), source) if hints else None
+    if undone and all(o.get("op") in _MODEL_OPS for o in ops):
+        # a compound ask with a step only the model can write (« supprime la dernière diapo et mets le tableau à
+        # jour avec 3 lignes de plus »): before 11/12/2026 the code's step was applied and the other one dropped
+        # without a word (live, Bird 35B: 1 change of 2 made, the answer said « supprimée » only). The steps code did
+        # here are ones the model's own edit turn writes too (@delete, @move, @title): the WHOLE request goes to it,
+        # in one version, with a line saying that every change is to be made.
+        return Edit([], "", "", notes, [], intents, " ".join([*hints, _ALL_STEPS["en" if en else "fr"]]), source)
     label = " · ".join(dict.fromkeys(labels))[:120]
     text = " ".join(s for s in said if s)
+    if undone:
+        # the code's steps are ones the model's edit turn cannot write (colours, a layout, a component): they are
+        # applied, and what is left is SAID, with one chip per step left that asks for it alone (never a silent drop)
+        left = " ; ".join(f"« {u} »" for u in undone)
+        text += ("\n\nNot done yet in this version: " if en else "\n\nPas encore fait dans cette version : ") + left + "."
+        chips = [*[_chip(u[:60], u) for u in undone], *chips]
     if notes:
         text += ("\n\nAutomatic adjustments: " if en else "\n\nAjustements automatiques : ") + "; ".join(
             n["en" if en else "fr"] for n in notes) + "."  # fmt: skip

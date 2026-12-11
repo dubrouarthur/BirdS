@@ -99,15 +99,49 @@ Garde-fous (`WorkPolicy`) : budgets d'étapes, d'appels, d'écritures, de comman
 relancer les tests après une modification est permis, la vraie répétition (même appel, même version, même résultat)
 est refusée ; la même erreur trois fois rend la main avec un résumé honnête. Le tour ne se dit pas terminé tant que
 la dernière commande a échoué : le harnais relance lui-même la dernière vérification si le projet a changé depuis.
-Une commande demande confirmation une fois par préfixe (`npm test`, `python -m pytest`, `bash run_tests.sh`…) ; un
-code donné en ligne (`python -c`, `node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'est autorisé que tel quel, une
-installation demande toujours (lue aussi sans ses guillemets ni ses barres obliques), et un texte suspect lu dans le
-projet — y compris dans l'aperçu du premier message, traité comme une donnée externe, secrets masqués, `.env` jamais
-montré — fait redemander. Cette confirmation est un consentement, pas un bac à sable : le modèle peut modifier les
-scripts du projet (package.json, conftest.py, Makefile) qu'une commande déjà autorisée lance ; la barrière est
-l'isolement de Bird Runner (conteneur à part, réseau coupé par défaut, docs/RUNNER.md). Un segment s'arrête avant la
+**Bird Runner par défaut, sans question (11/12/2026).** Demande : « laisse bird utiliser le birdrunner par défaut, ne
+demande que si la personne a mis dans les paramètres de demander à chaque fois ». Une commande, des tests ou une
+vérification de page lancés dans Bird Runner ne font plus apparaître de carte de confirmation. Le raisonnement de
+sécurité : Bird Runner est un conteneur à part, sans interface réseau, qui ne reçoit qu'une copie du projet et aucune
+donnée de la personne ; une commande n'y peut rien envoyer dehors ni rien abîmer que la personne garde, et toute
+modification du projet passe par les outils d'écriture, dont chaque version se restaure. La carte ne protégeait
+rien et apprenait à cliquer « Autoriser » (parcours réel du 11/12 : deux cartes pour 44 lignes changées).
+Ce qui demande encore, quel que soit le réglage : une installation (elle joint un registre de paquets : lue aussi
+sans ses guillemets ni ses barres obliques), toute commande après un texte qui ressemblait à des instructions
+injectées (lu dans le projet, dans l'aperçu du premier message, dans une fiche de recherche), une suppression de
+plus de cinq fichiers, et les écritures des connecteurs et de GitHub, inchangées.
+La préférence de la personne **« Demander avant chaque exécution »** (désactivée par défaut) rétablit la carte : une
+fois par préfixe de commande et par tour (`npm test`, `python -m pytest`…), un code donné en ligne (`python -c`,
+`node -e`, `bash -c`) ou une chaîne (`;`, `&&`, `|`) n'étant autorisé que tel quel. Elle voyage avec la requête comme
+les autres préférences du chat : booléen `runner_ask` du corps de `/api/chat` → `ChatRequest.runner_ask` →
+`canvas_work.asks_runs` → `WorkPolicy.ask_runs` (boucle), `Config.runner_ask` → `extras.needs_confirm` (outils du
+projet hors boucle) et `guard.gate` (`run_python`, `run_command`). Défaut d'un déploiement : `BIRD_RUNNER_ASK=1`. Un segment s'arrête avant la
 fin de la requête — avant une génération comme avant une commande qui ne finirait pas à temps — et reprend seul
 (`work_continue`, état signé, utilisable une seule fois). Le reçu du tour (jetons, énergie) compte tous ses segments.
+
+**Travail qui tourne en rond (11/12/2026).** Trois gardes vus en réel puis couverts par `tests/test_code_loops.py` :
+
+- *Deux versions d'un fichier écrites tour à tour* (51 `project_edit` sur un portfolio) : l'arbre git de chaque
+  version du tour est gardé ; le projet revenu trois fois au même état est signalé, quatre fois reçoit un arrêt,
+  cinq fois termine le tour (« le travail n'avançait plus »). La garde par arguments identiques (`REDO_AT`) reste.
+- *Des commandes toutes différentes sans modification entre elles* (25 `node -e`) : après 5 commandes ou
+  vérifications de page depuis la dernière écriture, le résultat porte une consigne (corriger ou conclure) ; à
+  partir de 8, la commande est refusée jusqu'à ce qu'un fichier change. Les relances de la porte de fin ne
+  comptent pas.
+- *Signature d'erreur* : deux sorties de `node --test` qui ne diffèrent que par `duration_ms` sont la même erreur.
+
+**Repris de qwen-code `v1.0.0-preview`** (Apache-2.0 ; étude : `docs/audit/2026-12-11/qwen-v1-preview.md`) :
+
+- le code de sortie 1 de `grep`, `rg`, `diff`, `cmp`, `test` est une réponse (« aucune correspondance »), pas un
+  échec : il ne nourrit plus la porte de fin ni « la même erreur trois fois » (commande simple uniquement) ;
+- après une compaction avec passation, les deux derniers fichiers modifiés sont relus dans le dépôt et donnés au
+  modèle comme données (ils comptent comme lus), en plus de la liste de tâches et de la dernière vérification ;
+- le budget d'étapes est dit au modèle (à la moitié, puis à 3 étapes de la fin), et un travail qui modifie encore
+  des fichiers reçoit une seule prolongation bornée (12 étapes) ;
+- une écriture qui contient un marqueur d'omission (« // rest of code ... », « <!-- unchanged --> », « # … reste du
+  code inchangé … ») est refusée, avec la consigne d'écrire le vrai contenu ou de modifier par `project_edit` ;
+- au plus deux reprises d'une réponse coupée, une seule relance d'un appel d'outil illisible (son texte n'est
+  jamais montré comme réponse).
 Dans le chat hors boucle (Bird S 4B compris), les outils du projet sont inchangés (pas de console pour
 `project_run`) ; seule la boucle ouvre la console de Bird Runner dès le début d'une commande.
 
@@ -169,6 +203,84 @@ Mesure live (10/12/2026, Bird 35B Fast, projet panier de 5 fichiers, « ajoute u
 test qui échoue ») : 11 étapes en 17 s — tests lancés (1 échec), correction de `cart.py`, tests verts, bouton et
 styles sombres, tests relancés, liste de tâches tenue à jour ; 3 versions enregistrées, 1 260 jetons produits.
 
+### Le chemin du code : la boucle pour toute demande de code (11/12/2026)
+
+*Demande : « l'agent doit coder des sites et des jeux complexes, tour après tour ». Mesures :
+`docs/measures/code-path-2026-12-11.md`.*
+
+Sur un modèle qui travaille en boucle (Bird 35B / 35B Fast), **toute** nouvelle demande de code (page, application,
+jeu, site, script) est construite par la boucle (`canvas_work.run_new`), plus seulement celles que l'appel du kit
+jugeait `project`. Le matin du 11/12, 5 créations sur 6 partaient en « page » : écrites d'un coup, sans liste de
+tâches, sans navigateur, sans porte de fin. Une seule consigne de création (`work.NEW_PROJECT`, que
+`canvas_work.BUILD` désigne) laisse le modèle choisir la structure d'après la demande : un seul `index.html` pour
+une page simple ou un petit jeu ; pour une application (un état qui dure, plusieurs fonctions) ou un site, un projet
+découpé, avec la logique dans un module sans DOM, testable sans navigateur, et ses tests que le harnais lance.
+Aucun classifieur ne décide de la taille. (Entre le matin et l'après-midi du 11/12, deux consignes coexistaient et
+celle du projet découpé n'était plus lue : kanban et budget sortaient en un fichier sans tests.)
+
+- **Images et recherche n'excluent plus la boucle.** Le harnais prépare d'abord les images libres et la fiche de
+  recherche (`canvas_web.loop_brief`), les donne au modèle comme données, et le garde des images tourne après la
+  boucle (`canvas_work._guarded`).
+- **La page écrite d'un coup** reste le repli (aucun projet ne peut être ouvert) et le chemin de Bird S 4B, inchangé.
+- **Une modification sans projet lié** travaille dans un projet créé à partir des fichiers du canevas
+  (`source: canvas, seeded`) ; la page y est liée ensuite, là où les projets sont gardés.
+
+**Vérification réelle.** `check_page` et la porte de fin valent pour tout projet qui a une page HTML, quelle que soit
+sa source. Si le modèle ne l'appelle pas, le harnais le fait après la dernière modification.
+
+**Scénarios d'usage, écrits par le modèle, joués par le harnais** (`birds/canvas/acceptance.py`, Bird Runner v10).
+Le modèle donne à `check_page` 3 à 5 scénarios tirés de la demande : des gestes (`press`, `click`, `type`, `wait`) et
+ce qu'on doit voir ensuite (`text`, `gone`, `changed`, `moving`). Bird Runner les joue dans Chromium, chacun sur une
+page fraîchement chargée, et rend des faits ; un échec revient au modèle comme résultat d'outil, et la porte de fin le
+renvoie tant qu'il reste (borné). Rien n'est écrit à la main par type de jeu. Les scénarios sont gardés dans le projet
+(`page_checks` de `bird.json`) et rejoués au tour suivant. Un site de plusieurs pages nomme la page du scénario
+(`"page": "commande.html"`) ; les liens entre pages ne sont pas suivis pendant un scénario.
+
+Ce que le navigateur sait distinguer : le texte tapé dans un champ ne prouve pas l'ajout ; un survol ou un anneau de
+focus n'est pas un changement ; sur une page animée, des pixels qui bougent ne prouvent rien sans gestionnaire
+d'entrée déclenché ; `moving` dit si la page bouge encore après les gestes (pause, reprise, fin de partie).
+
+**Un tour sans fichier est un échec traité.** Projet vide à la fin : la vérification de la porte répond par le contrat
+de fichier, sinon le harnais redemande une fois (`FILE_CONTRACT`). Toujours rien : « Je n'ai écrit aucun fichier… »
+et une puce pour relancer (`NO_FILE`). Une description n'est jamais montrée comme résultat.
+
+**Un tour = une version.** Les commits du tour sont des brouillons dans le canevas ; une seule version à la fin, un
+seul événement `project`. La réponse dit « n étapes dans l'historique du projet », plus « versions ».
+
+**La réponse dit ce qui a été vérifié et ce qui ne l'a pas été** (`verified_lines`, écrit par le harnais) :
+
+- « Commande lancée : `…`, terminée sans erreur » (plus « Vérifié : … passe » pour toute commande sortie à 0) ;
+- « Page vérifiée dans un navigateur (360 et 1280 px) », ou le nombre de problèmes restants ;
+- « Scénarios joués dans le navigateur : 4/5 réussis ; en échec : « … » », ou « Scénarios d'usage non joués » ;
+- « Non vérifié dans le navigateur (raison) » quand rien n'a pu l'être.
+
+La carte « Vérifications faites n/n chiffres » n'apparaît plus sous un tour de code ; les puces de tests ne sont
+proposées qu'à un projet qui a des tests.
+
+**Sans magasin persistant (instance serverless).** La boucle tourne quand même : le projet vit dans un dossier
+temporaire de l'instance, le temps du tour. Limites, dites telles quelles :
+
+- la page n'est pas liée à un projet (pas d'onglet Projet, pas d'historique git) ; le canevas garde les fichiers et
+  ses propres versions ;
+- le tour suivant repart des fichiers du canevas (nouveau projet temporaire) : les scénarios gardés et l'historique
+  des commits du tour précédent sont perdus ;
+- une suite de segment (`continue`) ou une confirmation peut arriver sur une autre instance : l'état signé emporte
+  les fichiers texte du projet (`_snapshot`, 320 000 caractères au plus) et le projet est refait (`_restore`) ;
+  au-delà, la reprise répond « Le travail en cours n'a pas pu être repris… » (`LOST`) et la dernière page affichée
+  reste dans le canevas ;
+- les fichiers binaires ne voyagent pas dans l'état.
+
+Avec `BIRD_CODE_DIR` (ou le stockage Supabase) rien de cela ne s'applique.
+
+**À déployer.** Les scénarios demandent Bird Runner v10 (`deploy/runner`). Avec un Runner plus ancien, la page est
+vérifiée comme avant et la réponse dit « Scénarios d'usage non joués dans le navigateur ».
+
+EN: on a loop model every new code request is built by the work loop; the model chooses the structure. The page is
+checked in a real browser and the model's own 3-5 acceptance checks (steps + what must be seen) are played by Bird
+Runner v10, failures going back as tool results. A turn with no file is re-asked once, then said plainly. One turn
+is one canvas version. The answer states what was verified and what was not. Without a persistent store the loop
+still runs on a project of the turn; continuations restore it from the signed state or say it was lost.
+
 ### Un projet neuf (Bird 35B / 35B Fast)
 
 *10/12/2026. Demande : « l'agent a tendance à tout coder dans le index.html […] il doit créer un vrai projet ».*
@@ -202,11 +314,12 @@ Les règles de la consigne (`work.NEW_PROJECT`) :
 - aucune ressource en ligne ;
 - 12 fichiers HTML, CSS et JS au plus.
 
-Ce qui garde la page écrite d'un coup :
+Ce qui garde la page écrite d'un coup (depuis le 11/12/2026, voir « Le chemin du code ») :
 
-- une demande que le modèle juge petite (`page`) ;
-- une demande avec images ou avec un sujet à rechercher ;
-- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé).
+- Bird S 4B et les modèles sans boucle (`canvas_4b_fingerprint.py --check` inchangé) ;
+- le repli, quand aucun projet ne peut être ouvert.
+
+Le `scope` de l'appel du kit ne décide plus du chemin ; la consigne de construction est `canvas_work.BUILD`.
 
 Les idées de consigne de Kimi Code (MIT) sont reprises et réécrites : voir `docs/THIRD_PARTY.md`.
 
@@ -298,7 +411,9 @@ codegit_web.py (Store : un dossier par projet, nommé HMAC(secret, jeton) ; verr
 ```
 
 - **Aucun binaire `git` sur le serveur**, aucun hook, aucun sous-module ni LFS téléchargé (signalés à l'import),
-  aucun code du projet exécuté sur le serveur web : seulement sur Bird Runner, avec ses limites, après confirmation.
+  aucun code du projet exécuté sur le serveur web : seulement sur Bird Runner, avec ses limites (sans carte de
+  confirmation depuis le 11/12/2026, sauf préférence « Demander avant chaque exécution », installation ou contenu
+  suspect).
 - **Capacité** : un projet = un jeton `cp_` + 32 hex, connu du seul navigateur qui l'a créé ; le dossier porte un
   HMAC du jeton (un jeton deviné ou forgé → 404).
 - **Propriétaire** : un projet créé par une personne connectée (`user:<id>`) n'ouvre que pour elle, même avec le
@@ -442,7 +557,7 @@ The code canvas is now a real git project. Every canvas version becomes a commit
 history with per-commit diffs, branches, **Restore** (a new commit), and export as .zip or git bundle. Projects are
 **imported** from a public Git URL (smart-HTTP shallow clone through the egress guard, size/file limits, no hooks,
 submodules or LFS) or a .zip/.bundle upload. The model gets project tools (list, read, search, exact patch + commit,
-and `project_run` on the isolated Bird Runner after confirmation). **Publish to GitHub** goes only through the
+and `project_run` on the isolated Bird Runner). **Publish to GitHub** goes only through the
 person's own GitHub connection (OAuth app or fine-grained token, sealed server-side, never sent to the browser or the
 model) via GitHub's MCP server: new repo, branch, pull request, after a signed confirmation card that lists files and
 flags secrets and executables (explicit acknowledgement required). GitHub MCP results show as readable cards with
@@ -462,7 +577,20 @@ diff, undo its own versions, a to-do list, and commands on Bird Runner with the 
 Budgets, a repetition guard that still allows re-running tests after an edit, a stuck stop after the same error
 three times, an end gate (never "done" while the last run failed) and automatic continuation of long turns (a
 segment stops before the request's end, before a generation or a run that could not finish in time; each continue
-token runs once). Command confirmation is consent, not a sandbox: Bird Runner's isolation is the barrier. The
+token runs once). **Bird Runner by default, no question (11/12/2026)**: a command, tests or a page check in Bird
+Runner no longer raises a confirmation card, because the runner has no network interface and none of the person's
+data (only a copy of the project), and every change to the project is a restorable version. Still asked: an install
+(it reaches a package registry), any run after content that looked like injected instructions, a delete of more than
+five files, connector and GitHub writes. The person's preference "Ask before each execution" (off by default; request
+body boolean `runner_ask`; deployment default `BIRD_RUNNER_ASK=1`) brings the card back, once per command prefix per
+turn. **Loops that go nowhere**: the project's tree is kept per version (a state reached 3 times is named, 4 times
+gets a stop, 5 times ends the turn); 5 runs with no file change get a directive, from 8 the run is refused; two
+`node --test` outputs that differ only by `duration_ms` are the same error. **From qwen-code v1.0.0-preview**
+(Apache-2.0): exit status 1 of grep/rg/diff/test is an answer; the last two changed files are re-read after a
+handoff; the step budget is told to the model with one bounded extension; writes holding omission placeholders are
+refused; at most 2 continuations of a cut answer and 1 retry of a malformed call. One creation prompt
+(`work.NEW_PROJECT`): the model picks one file for a small page or game, a split project with a DOM-free logic module
+and tests for an application. The
 project overview of the first message is treated as untrusted data (secrets redacted, `.env` never shown). The
 turn's receipt counts every segment's tokens and energy. In the chat outside the loop, `project_run` now shows its
 console card like any Bird Runner run.

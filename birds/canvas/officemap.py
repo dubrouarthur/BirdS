@@ -1,41 +1,88 @@
-"""One object model of a real office file for the model: a compact, readable outline of a .docx, .pptx or .xlsx with
-an id on everything it may change, and edit operations addressed by those ids, validated, applied in place so the
-file keeps its own styles, layouts and formulas (docs/CANVAS.md § 21).
+"""One object model of a real office file for the model: a faithful, readable map of a .docx, .pptx or .xlsx with
+an id on everything it may change, edit operations addressed by those ids, validated, applied in place so the file
+keeps its own styles, layouts and formulas (docs/CANVAS.md § 21), and a change report the HARNESS builds by opening
+the result again.
 
-    outline(data, name)  ->  {"kind", "text", "items": [{"id", "type", "text", ...}]}
-    apply(data, name, ops) -> (new bytes, [what was done or refused])
+    outline(data, name, start=0, limit=MAX_LINES)  ->  {"kind", "text", "items", "lines", "next"}
+    apply(data, name, ops)                         ->  (new bytes | None, log)
+    report(before, after, name, log)               ->  {"applied", "refused", "changes", "preserved", ...}
 
-Ids, stable for a given file:
+What the map shows (live 11/12/2026: the text reader gave 468 characters for a 6-slide deck, no table, no notes,
+no group, and the model rebuilt a new file from them):
 
-- .docx: ``p<n>`` a body paragraph (n counts body paragraphs from 1), ``t<k>.r<i>.c<j>`` a table cell (from 1);
-- .pptx: ``s<k>.<shape id>`` a shape's text frame on slide k (the shape id is PowerPoint's own), ``s<k>.notes``;
-- .xlsx: ``<sheet>!<A1>`` a cell.
+- .pptx: the deck line (size, layouts, theme colours), each slide with its layout, every shape in drawing order
+  (titles and placeholders, text boxes, tables IN PLACE row by row, pictures with their alt text, charts, groups
+  with their members), the speaker notes;
+- .docx: the body in its true order (paragraphs with their style and list marker, tables in place, page breaks,
+  pictures), then the headers and footers of each section;
+- .xlsx: each sheet with its range, merged cells, number formats and charts, its rows with formulas in A1 next to
+  their cached value, and the workbook's defined names.
 
-Operations (a list, each a dict, checked against ``OP_SCHEMA``): ``{"op": "set_text", "id", "text"}`` (a paragraph,
-a cell, a shape, notes: the text of its first run is replaced and its formatting kept, the other runs emptied),
-``{"op": "set_value", "id", "value"}`` (a spreadsheet cell: a number, a text, or a formula starting with « = »),
-``{"op": "insert_after", "id", "text"}`` (a .docx paragraph: a new paragraph with the same style after it),
-``{"op": "delete", "id"}`` (a .docx paragraph). An unknown id or a wrong operation is refused by name, never guessed;
-the result must open again or nothing is returned. Pure, no network: the reading side of a file the person attached,
-and the writing side the model's operations, in the harness (never code the model wrote)."""
+Ids, stable for a given file (they always name the file AS READ, whatever is inserted or deleted meanwhile):
+
+- .docx: ``p<n>`` a body paragraph (n counts body paragraphs from 1), ``t<k>`` a table, ``t<k>.r<i>`` a row,
+  ``t<k>.r<i>.c<j>`` a cell, ``hdr<s>.p<n>`` / ``ftr<s>.p<n>`` a header / footer paragraph of section s;
+- .pptx: ``s<k>`` a slide, ``s<k>.<shape id>`` a shape (PowerPoint's own id, also inside a group),
+  ``s<k>.<shape id>.r<i>.c<j>`` a table cell, ``s<k>.notes``;
+- .xlsx: ``<sheet>!<A1>`` a cell, ``<sheet>!<A1>:<B9>`` a range, ``<sheet>!`` the sheet.
+
+Operations (``OP_SCHEMA``): set_text, set_value (a cell, or a range filled down from a formula), insert_after,
+delete, replace_text (everywhere or under an id, run by run: the formatting stays), add_slide, add_rows, set_theme,
+add_chart, add_sheet. An unknown id or a wrong operation is refused by name, never guessed; the result must open
+again or nothing is returned. Pure, no network: the reading side of a file the person attached, and the writing
+side of the model's operations, in the harness (never code the model wrote: that is officecode.py)."""
 
 from __future__ import annotations
 
 import copy
+import difflib
 import io
 import re
+import zipfile
 
-MAX_ITEMS = 600
+MAX_ITEMS = 6000  # items of one file kept in memory (a 5 000-row sheet is read by pages, never whole in a prompt)
+MAX_LINES = 400  # lines of one page of the map
+MAX_PAGE_CHARS = 16_000  # and its characters (about 5 000 tokens: one page fits a 32 k context with room to work)
 MAX_TEXT = 4000
+MAX_ROWS = 200  # rows one add_rows may add
+MAX_FILL = 5000  # cells one range set_value may fill
+ZIP_MAX_BYTES = 50_000_000
+ZIP_MAX_RATIO = 100
 CELL_RE = re.compile(r"^(?P<sheet>[^!]{1,31})!(?P<cell>[A-Z]{1,3}[1-9][0-9]{0,6})$")
+RANGE_RE = re.compile(r"^(?P<sheet>[^!]{1,31})!(?P<a>[A-Z]{1,3}[1-9][0-9]{0,6}):(?P<b>[A-Z]{1,3}[1-9][0-9]{0,6})$")
+HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
+THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
+               "hlink", "folHlink")  # fmt: skip
+OPS = ("set_text", "set_value", "insert_after", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
+       "add_chart", "add_sheet")  # fmt: skip
+_CELL_VALUE = {"type": ["string", "number", "boolean", "null"]}
 OP_SCHEMA = {
-    "type": "array", "maxItems": 200,
-    "items": {"type": "object", "additionalProperties": False, "required": ["op", "id"],
-              "properties": {"op": {"enum": ["set_text", "set_value", "insert_after", "delete"]},
-                             "id": {"type": "string", "maxLength": 80},
-                             "text": {"type": "string", "maxLength": MAX_TEXT},
-                             "value": {"type": ["string", "number", "boolean", "null"]}}},
+    "type": "array", "minItems": 1, "maxItems": 200,
+    "items": {"type": "object", "additionalProperties": False, "required": ["op"],
+              "properties": {
+                  "op": {"enum": list(OPS)},
+                  "id": {"type": "string", "maxLength": 80},
+                  "text": {"type": "string", "maxLength": MAX_TEXT},
+                  "value": _CELL_VALUE,
+                  "find": {"type": "string", "minLength": 1, "maxLength": 400},
+                  "replace": {"type": "string", "maxLength": MAX_TEXT},
+                  "style": {"type": "string", "maxLength": 80},
+                  "layout": {"type": "string", "maxLength": 80},
+                  "title": {"type": "string", "maxLength": 300},
+                  "bullets": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 600}},
+                  "notes": {"type": "string", "maxLength": MAX_TEXT},
+                  "rows": {"type": "array", "minItems": 1, "maxItems": MAX_ROWS,
+                           "items": {"type": "array", "maxItems": 60, "items": _CELL_VALUE}},
+                  "colors": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 7}},
+                  "background": {"type": "string", "maxLength": 7},
+                  "chart": {"enum": ["bar", "line", "pie"]},
+                  "categories": {"type": "string", "maxLength": 80},
+                  "values": {"type": "string", "maxLength": 80}}},
 }  # fmt: skip
+# what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
+_NEEDS = {"set_text": ("id", "text"), "set_value": ("id",), "insert_after": ("id", "text"), "delete": ("id",),
+          "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
+          "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",)}  # fmt: skip
 
 
 def kind_of(name: str) -> str | None:
@@ -48,87 +95,359 @@ def _short(text: str, n: int = 160) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-# ------------------------------------------------------------------ reading
+def check_zip(data: bytes) -> None:
+    """An office file is a zip: refused before any parser opens it when it unpacks to too much (the same limits as
+    read_file's, birds/harness/tools/files.py). Raises ValueError."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+    except (zipfile.BadZipFile, OSError):
+        raise ValueError("not a real Office file (BadZipFile)") from None
+    total = sum(i.file_size for i in infos)
+    packed = max(1, sum(i.compress_size for i in infos))
+    if total > ZIP_MAX_BYTES or (total > 2_000_000 and total / packed > ZIP_MAX_RATIO):
+        raise ValueError("file too large once decompressed")
+
+
+# ------------------------------------------------------------------ reading: .docx
+
+
+def _docx_body(d):
+    """The body's blocks in their true order: ("p", n, Paragraph) and ("t", k, Table)."""
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    n = k = 0
+    for child in d.element.body.iterchildren():
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            n += 1
+            yield "p", n, Paragraph(child, d)
+        elif tag == "tbl":
+            k += 1
+            yield "t", k, Table(child, d)
+
+
+def _docx_marker(p) -> str:
+    style = (p.style.name if p.style is not None else "") or ""
+    if style.startswith("List Bullet"):
+        return "• "
+    if style.startswith("List Number"):
+        return "1. "
+    ppr = p._p.pPr
+    return "- " if ppr is not None and ppr.numPr is not None else ""
+
+
+def _docx_pictures(p) -> list[str]:
+    out = []
+    for el in p._p.iter():
+        if el.tag.endswith("}docPr") and any(x.tag.endswith("}drawing") for x in el.iterancestors()):
+            out.append(el.get("descr") or el.get("name") or "")
+    return out
+
+
+def _has_page_break(p) -> bool:
+    return any(el.tag.endswith("}br") and (el.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+                                                  "type") == "page") for el in p._p.iter())  # fmt: skip
 
 
 def _docx_items(data: bytes) -> list[dict]:
     from docx import Document
 
     d = Document(io.BytesIO(data))
-    items = [{"id": f"p{n}", "type": "paragraph", "style": p.style.name if p.style is not None else "",
-              "text": p.text} for n, p in enumerate(d.paragraphs, 1)]  # fmt: skip
-    for k, t in enumerate(d.tables, 1):
-        for i, row in enumerate(t.rows, 1):
-            for j, c in enumerate(row.cells, 1):
-                items.append({"id": f"t{k}.r{i}.c{j}", "type": "cell", "text": c.text})
+    items: list[dict] = []
+    for what, n, obj in _docx_body(d):
+        if what == "p":
+            pics = _docx_pictures(obj)
+            items.append({"id": f"p{n}", "type": "paragraph", "style": obj.style.name if obj.style is not None else "",
+                          "text": obj.text, "marker": _docx_marker(obj), "pictures": pics,
+                          "page_break": _has_page_break(obj)})  # fmt: skip
+        else:
+            rows = list(obj.rows)
+            style = obj.style.name if obj.style is not None else ""
+            items.append({"id": f"t{n}", "type": "table", "style": style, "text": "",
+                          "rows": len(rows), "cols": len(obj.columns)})  # fmt: skip
+            for i, row in enumerate(rows, 1):
+                cells = [c.text for c in row.cells]
+                items.append({"id": f"t{n}.r{i}", "type": "row", "text": " | ".join(cells), "cells": cells})
+    for si, sec in enumerate(d.sections, 1):
+        for tag, part in (("hdr", sec.header), ("ftr", sec.footer)):
+            if part.is_linked_to_previous:
+                continue
+            for n, p in enumerate(part.paragraphs, 1):
+                if p.text.strip():
+                    items.append({"id": f"{tag}{si}.p{n}", "type": "header" if tag == "hdr" else "footer",
+                                  "text": p.text})  # fmt: skip
     return items
+
+
+# ------------------------------------------------------------------ reading: .pptx
+
+
+def _walk(shapes):
+    """Every shape in drawing order, the members of a group after it (depth first): (shape, depth)."""
+    stack = [(sh, 0) for sh in reversed(list(shapes))]
+    while stack:
+        sh, depth = stack.pop()
+        yield sh, depth
+        if sh.shape_type is not None and "GROUP" in str(sh.shape_type):
+            stack.extend((x, depth + 1) for x in reversed(list(sh.shapes)))
+
+
+_TITLES = ("title", "center_title", "vertical_title")
+
+
+def _ph(shape) -> str:
+    """A placeholder's kind in lower case: « title », « center_title », « subtitle », « body », « object »…"""
+    return str(shape.placeholder_format.type).split(".")[-1].split(" ")[0].lower()
+
+
+def _alt(sh) -> str:
+    try:
+        return sh._element._nvXxPr.cNvPr.get("descr") or ""
+    except AttributeError:
+        return ""
+
+
+def _theme_of(theme_xml: bytes | None) -> dict:
+    """{"name", "colors": {slot: RRGGBB}} of a theme part (pptx, docx and xlsx share the format)."""
+    if not theme_xml:
+        return {}
+    from lxml import etree
+
+    try:
+        root = etree.fromstring(theme_xml)
+    except etree.XMLSyntaxError:
+        return {}
+    a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    colors = {}
+    scheme = root.find(f".//{a}clrScheme")
+    for slot in THEME_SLOTS if scheme is not None else ():
+        el = scheme.find(f"{a}{slot}")
+        child = el[0] if el is not None and len(el) else None
+        if child is not None:
+            colors[slot] = (child.get("val") if child.tag.endswith("srgbClr") else child.get("lastClr") or "").upper()
+    return {"name": root.get("name") or "", "colors": colors}
+
+
+def _pptx_theme_part(prs):
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    try:
+        return prs.slide_master.part.part_related_by(RT.THEME)
+    except KeyError:
+        return None
+
+
+def _master_bg(prs) -> str:
+    """The first master's background when it is a plain colour (RRGGBB), else ''."""
+    try:
+        fill = prs.slide_master.background.fill
+        return str(fill.fore_color.rgb) if fill.type is not None and "SOLID" in str(fill.type) else ""
+    except Exception:  # noqa: BLE001 - a theme colour, a picture, a gradient: not a plain colour
+        return ""
 
 
 def _pptx_items(data: bytes) -> list[dict]:
     from pptx import Presentation
 
     prs = Presentation(io.BytesIO(data))
-    items = []
-    for k, s in enumerate(prs.slides, 1):
+    part = _pptx_theme_part(prs)
+    theme = _theme_of(part.blob if part is not None else None)
+    slides = list(prs.slides)
+    items: list[dict] = [{
+        "id": "deck", "type": "deck", "text": "", "slides": len(slides),
+        "size": f"{prs.slide_width / 914400:.2f} × {prs.slide_height / 914400:.2f} in",
+        "layouts": [lay.name for lay in prs.slide_layouts], "masters": len(prs.slide_masters), "theme": theme,
+        "background": _master_bg(prs)}]
+    for k, s in enumerate(slides, 1):
         items.append({"id": f"s{k}", "type": "slide", "layout": s.slide_layout.name, "text": ""})
-        for sh in s.shapes:
-            if sh.has_text_frame:
-                kind = "title" if sh.is_placeholder and "title" in str(sh.placeholder_format.type).lower() else "text"
-                items.append({"id": f"s{k}.{sh.shape_id}", "type": kind, "name": sh.name, "text": sh.text_frame.text})
-            elif getattr(sh, "has_table", False) and sh.has_table:
-                items.append({"id": f"s{k}.{sh.shape_id}", "type": "table", "name": sh.name,
-                              "text": " | ".join(c.text for c in sh.table.rows[0].cells)})  # fmt: skip
-            elif sh.shape_type is not None and "PICTURE" in str(sh.shape_type):
-                items.append({"id": f"s{k}.{sh.shape_id}", "type": "picture", "name": sh.name, "text": ""})
+        for sh, depth in _walk(s.shapes):
+            base = {"id": f"s{k}.{sh.shape_id}", "name": sh.name, "depth": depth}
+            stype = str(sh.shape_type or "")
+            if getattr(sh, "has_table", False) and sh.has_table:
+                rows = [[c.text for c in r.cells] for r in sh.table.rows]
+                items.append({**base, "type": "table", "text": "", "rows": len(rows),
+                              "cols": len(rows[0]) if rows else 0})  # fmt: skip
+                for i, cells in enumerate(rows, 1):
+                    items.append({"id": f"{base['id']}.r{i}", "type": "row", "text": " | ".join(cells),
+                                  "cells": cells, "depth": depth + 1})  # fmt: skip
+            elif "GROUP" in stype:
+                items.append({**base, "type": "group", "text": "", "members": len(list(sh.shapes))})
+            elif "PICTURE" in stype:
+                items.append({**base, "type": "picture", "text": "", "alt": _alt(sh)})
+            elif getattr(sh, "has_chart", False) and sh.has_chart:
+                ch = sh.chart
+                title = ch.chart_title.text_frame.text if ch.has_title and ch.chart_title.has_text_frame else ""
+                items.append({**base, "type": "chart", "text": title})
+            elif sh.has_text_frame:
+                ph = _ph(sh) if sh.is_placeholder else ""
+                kind = "title" if ph in _TITLES else "text"
+                items.append({**base, "type": kind, "text": sh.text_frame.text, "placeholder": ph})
+            else:
+                items.append({**base, "type": "shape", "text": ""})
         # always listed, even empty: « écris dans les notes » needs an id to write to (live 10/12/2026)
-        notes = s.notes_slide.notes_text_frame.text if s.has_notes_slide else ""
+        notes = s.notes_slide.notes_text_frame.text if s.has_notes_slide and s.notes_slide.notes_text_frame else ""
         items.append({"id": f"s{k}.notes", "type": "notes", "text": notes})
     return items
 
 
+# ------------------------------------------------------------------ reading: .xlsx
+
+
 def _xlsx_items(data: bytes) -> list[dict]:
     from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
 
-    wb = load_workbook(io.BytesIO(data))  # formulas as written, never their cached values
-    items = []
+    wb = load_workbook(io.BytesIO(data))  # formulas as written (A1), never only their cached values
+    try:
+        cached = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+    except Exception:  # noqa: BLE001 - the cached values are a comfort: the formulas alone still read
+        cached = None
+    names = []
+    for key in list(getattr(wb, "defined_names", {}) or {}):
+        dn = wb.defined_names[key]
+        names.append(f"{key} = {getattr(dn, 'attr_text', '') or getattr(dn, 'value', '')}")
+    items: list[dict] = [{"id": "workbook", "type": "workbook", "text": "", "sheets": wb.sheetnames, "names": names,
+                          "theme": _theme_of(getattr(wb, "loaded_theme", None))}]  # fmt: skip
     for ws in wb.worksheets:
-        items.append({"id": f"{ws.title}!", "type": "sheet", "text": "", "range": ws.dimensions})
+        formats: dict[str, list[str]] = {}
+        rows: list[dict] = []
+        values = {}
+        if cached is not None and ws.title in cached.sheetnames:
+            for r, row in enumerate(cached[ws.title].iter_rows(values_only=True), 1):
+                for c, v in enumerate(row, 1):
+                    if v is not None:
+                        values[(r, c)] = v
+        formulas = 0
         for row in ws.iter_rows():
+            cells, first, last = [], None, None
             for c in row:
-                if c.value is not None:
-                    items.append({"id": f"{ws.title}!{c.coordinate}", "type": "formula" if str(c.value).startswith("=")
-                                  else "cell", "text": str(c.value)})  # fmt: skip
+                if c.value is None:
+                    cells.append("")
+                    continue
+                first = first or c.coordinate
+                last = c.coordinate
+                text = str(c.value)
+                if text.startswith("="):
+                    formulas += 1
+                    v = values.get((c.row, c.column))
+                    text = f"{text} (= {v})" if v is not None else text
+                if c.number_format and c.number_format != "General":
+                    formats.setdefault(c.number_format, []).append(c.column_letter)
+                cells.append(text)
+            if first is None:
+                continue
+            a = row[0].row
+            lo = next(i for i, x in enumerate(cells) if x)
+            hi = max(i for i, x in enumerate(cells) if x)
+            rows.append({"id": f"{ws.title}!{get_column_letter(lo + 1)}{a}:{get_column_letter(hi + 1)}{a}",
+                         "type": "row", "text": " | ".join(cells[lo : hi + 1]), "first": first, "last": last})  # fmt: skip
+            if len(items) + len(rows) > MAX_ITEMS:
+                break
+        charts = []
+        for ch in getattr(ws, "_charts", []) or []:
+            charts.append(type(ch).__name__)
+        fmt = "; ".join(f"{', '.join(sorted(set(cols), key=lambda x: (len(x), x))[:8])}: {f}"
+                        for f, cols in list(formats.items())[:6])  # fmt: skip
+        items.append({"id": f"{ws.title}!", "type": "sheet", "text": "", "range": ws.dimensions,
+                      "merged": [str(m) for m in ws.merged_cells.ranges][:20], "formats": fmt, "charts": charts,
+                      "formulas": formulas, "rows": ws.max_row, "cols": ws.max_column,
+                      "frozen": ws.freeze_panes or ""})  # fmt: skip
+        items.extend(rows)
+    if cached is not None:
+        cached.close()
     return items
 
 
-def outline(data: bytes, name: str) -> dict:
-    """The file as the model reads it: one line per item, its id first. Raises ValueError on an unreadable file."""
+# ------------------------------------------------------------------ the map as text
+
+
+def _line(it: dict) -> str | None:
+    """One item as the model reads it: its id first. None: nothing to read (an empty paragraph is spacing)."""
+    t, i = it["type"], it["id"]
+    pad = "  " * int(it.get("depth") or 0)
+    if t == "deck":
+        th = it.get("theme") or {}
+        cols = ", ".join(f"{k}={v}" for k, v in (th.get("colors") or {}).items() if k.startswith(("accent", "dk2",
+                                                                                                  "lt2")))  # fmt: skip
+        return (f"[deck] {it['slides']} slides, {it['size']}, {it['masters']} master(s); layouts: "
+                f"{', '.join(it['layouts'])}" + (f"; theme « {th.get('name')} »: {cols}" if th else "")
+                + (f"; master background={it['background']}" if it.get("background") else ""))
+    if t == "workbook":
+        return (f"[workbook] sheets: {', '.join(it['sheets'])}"
+                + (f"; names: {'; '.join(it['names'][:12])}" if it.get("names") else ""))
+    if t == "slide":
+        return f"[{i}] slide {it['layout']}".rstrip()
+    if t == "sheet":
+        extra = "".join([f"; merged: {', '.join(it['merged'])}" if it.get("merged") else "",
+                         f"; formats: {it['formats']}" if it.get("formats") else "",
+                         f"; charts: {', '.join(it['charts'])}" if it.get("charts") else "",
+                         f"; frozen at {it['frozen']}" if it.get("frozen") else ""])
+        return f"[{i}] sheet {it['range']}, {it.get('formulas', 0)} formula(s){extra}"
+    if t == "paragraph":
+        pics = "".join(f" [picture: {_short(a, 60) or 'no alt text'}]" for a in it.get("pictures") or [])
+        if not it["text"].strip() and not pics:
+            return f"[{i}] page break" if it.get("page_break") else None
+        style = f" ({it['style']})" if it.get("style") else ""
+        return f"[{i}] paragraph{style}: {it.get('marker') or ''}{_short(it['text'], 600)}{pics}"
+    if t == "table":
+        style = f" « {it['style']} »" if it.get("style") else f" « {it['name']} »" if it.get("name") else ""
+        return f"{pad}[{i}] table{style}, {it['rows']} rows × {it['cols']} columns (cell ids: {i}.r<row>.c<column>)"
+    if t == "row":
+        return f"{pad}[{i}] {' | '.join(_short(c, 80) or '(empty)' for c in it['cells'])}" if "cells" in it else \
+            f"[{i}] {_short(it['text'], 600)}"  # fmt: skip
+    if t == "notes":
+        return f"[{i}] notes: {_short(it['text'], 400) if it['text'].strip() else '(vides)'}"
+    if t == "group":
+        return f"{pad}[{i}] group « {it.get('name')} », {it['members']} shapes:"
+    if t == "picture":
+        return f"{pad}[{i}] picture « {it.get('name')} » (alt: {_short(it.get('alt'), 80) or 'none'})"
+    if t in ("header", "footer"):
+        return f"[{i}] {t}: {_short(it['text'], 300)}"
+    if t == "shape":
+        return f"{pad}[{i}] shape « {it.get('name')} » (no text)"
+    extra = it.get("placeholder") if t == "text" and it.get("placeholder") else it.get("name") if t != "title" else ""
+    text = " ⏎ ".join(x for x in str(it["text"]).split("\n")) if t in ("text", "title") else it["text"]
+    return f"{pad}[{i}] {t}{f' ({extra})' if extra else ''}: {_short(text, 600) or '(empty)'}"
+
+
+def items_of(data: bytes, name: str) -> tuple[str, list[dict]]:
+    """(kind, every item of the file). Raises ValueError on a file that is not one of the three or does not open."""
     kind = kind_of(name)
     if kind is None:
         raise ValueError("not a .docx, .pptx or .xlsx file")
     try:
+        check_zip(data)
         items = {"docx": _docx_items, "pptx": _pptx_items, "xlsx": _xlsx_items}[kind](data)
+    except ValueError as exc:
+        raise ValueError(f"unreadable {kind} file: {exc}") from exc
     except Exception as exc:  # noqa: BLE001 - a broken file is said so, never half read
         raise ValueError(f"unreadable {kind} file: {type(exc).__name__}") from exc
-    cut = len(items) > MAX_ITEMS
-    items = items[:MAX_ITEMS]
-    lines = []
-    for it in items:
-        extra = it.get("style") or it.get("layout") or it.get("range") or it.get("name") or ""
-        if it["type"] in ("slide", "sheet"):
-            lines.append(f"[{it['id']}] {it['type']} {extra}".rstrip())
-        elif it["type"] == "paragraph" and not it["text"].strip():
-            continue  # an empty paragraph: spacing, nothing to read
-        elif it["type"] == "notes" and not it["text"].strip():
-            lines.append(f"[{it['id']}] notes: (vides)")
-        else:
-            lines.append(f"[{it['id']}] {it['type']}{f' ({extra})' if extra else ''}: {_short(it['text'])}")
-    if cut:
-        lines.append(f"… ({MAX_ITEMS} first items)")
-    return {"kind": kind, "text": "\n".join(lines), "items": items}
+    return kind, items[:MAX_ITEMS]
 
 
-# ------------------------------------------------------------------ writing
+def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES) -> dict:
+    """The file as the model reads it: one line per item, its id first; ``start`` (a line offset) and ``limit`` page
+    a big file, and the last line then says how to read on. Raises ValueError on an unreadable file."""
+    kind, items = items_of(data, name)
+    lines = [ln for ln in (_line(it) for it in items) if ln is not None]
+    start = max(0, min(int(start or 0), len(lines)))
+    page, size = [], 0
+    for ln in lines[start : start + max(1, int(limit or MAX_LINES))]:
+        if page and size + len(ln) > MAX_PAGE_CHARS:
+            break
+        page.append(ln)
+        size += len(ln) + 1
+    nxt = start + len(page)
+    if nxt < len(lines) or start:
+        more = f"; next page: start={nxt}" if nxt < len(lines) else "; end of the file"
+        page.append(f"… (lines {start + 1}-{nxt} of {len(lines)}{more})")
+    return {"kind": kind, "text": "\n".join(page), "items": items, "lines": len(lines),
+            "next": nxt if nxt < len(lines) else None}  # fmt: skip
+
+
+# ------------------------------------------------------------------ writing: shared helpers
 
 
 def _set_runs(paragraphs, text: str) -> None:
@@ -147,61 +466,344 @@ def _set_runs(paragraphs, text: str) -> None:
             r.text = ""
 
 
+def _set_frame(tf, text: str) -> None:
+    """A slide's text frame rewritten: one paragraph per line of ``text``, each with the formatting (level, bullet,
+    first run) of the paragraph it replaces, the extra lines with the last one's; paragraphs left over are removed."""
+    lines = str(text).split("\n") or [""]
+    paras = list(tf.paragraphs)
+    for i, line in enumerate(lines):
+        if i < len(paras):
+            p = paras[i]
+        else:
+            new = copy.deepcopy(paras[-1]._p)
+            paras[-1]._p.addnext(new)
+            p = type(paras[-1])(new, paras[-1]._parent)
+            paras.append(p)
+        _set_runs([p], line)
+    for p in paras[len(lines):]:
+        p._p.getparent().remove(p._p)
+
+
+def _replace_runs(runs, find: str, repl: str) -> int:
+    """``find`` replaced by ``repl`` in the text these runs spell together, run by run: the replacement takes the
+    formatting of the run where the match starts, the other runs keep theirs. A run that holds a picture is never
+    rewritten. Returns the number of replacements."""
+    runs = [r for r in runs if not any(el.tag.endswith(("}drawing", "}pict")) for el in r._r.iter())]
+    count, pos = 0, 0
+    while True:
+        texts = [r.text for r in runs]
+        full = "".join(texts)
+        i = full.find(find, pos)
+        if i < 0:
+            return count
+        j, acc, first = i + len(find), 0, True
+        for r, t in zip(runs, texts, strict=True):
+            lo, hi = acc, acc + len(t)
+            acc = hi
+            if hi <= i or lo >= j:
+                continue
+            a, b = max(i, lo) - lo, min(j, hi) - lo
+            r.text = t[:a] + (repl if first else "") + t[b:]
+            first = False
+        count += 1
+        pos = i + len(repl)
+
+
+def _hex(value) -> str | None:
+    m = HEX_RE.match(str(value or "").strip())
+    return m.group(1).upper() if m else None
+
+
+def _set_theme_xml(theme_xml: bytes, colors: dict, log: list[str]) -> bytes:
+    from lxml import etree
+
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    root = etree.fromstring(theme_xml)
+    scheme = root.find(f".//{{{a}}}clrScheme")
+    for slot, value in colors.items():
+        hexa = _hex(value)
+        el = scheme.find(f"{{{a}}}{slot}") if scheme is not None and slot in THEME_SLOTS else None
+        if el is None or hexa is None:
+            log.append(f"refused set_theme {slot}={value}: a slot among {', '.join(THEME_SLOTS)} and a colour "
+                       "as RRGGBB")  # fmt: skip
+            continue
+        old = _theme_of(theme_xml)["colors"].get(slot, "")
+        for child in list(el):
+            el.remove(child)
+        etree.SubElement(el, f"{{{a}}}srgbClr").set("val", hexa)
+        log.append(f"set_theme {slot}: {old} -> {hexa}")
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
 def check_ops(ops) -> list[str]:
     """Why these operations are malformed ([] = they are well formed); ids are checked against the file by apply."""
     if not isinstance(ops, list) or len(ops) > OP_SCHEMA["maxItems"]:
         return ["operations must be a list of at most 200"]
     bad = []
-    allowed = set(OP_SCHEMA["items"]["properties"])
+    props = OP_SCHEMA["items"]["properties"]
     for i, op in enumerate(ops):
-        if not isinstance(op, dict) or op.get("op") not in OP_SCHEMA["items"]["properties"]["op"]["enum"]:
+        if not isinstance(op, dict) or op.get("op") not in OPS:
             bad.append(f"operation {i + 1}: unknown op")
-        elif not isinstance(op.get("id"), str) or set(op) - allowed:
-            bad.append(f"operation {i + 1}: an id and only op / id / text / value")
+            continue
+        missing = [k for k in _NEEDS[op["op"]] if k not in op]
+        if set(op) - set(props) or ("id" in op and not isinstance(op["id"], str)):
+            bad.append(f"operation {i + 1}: only op / id / text / value and the fields of {op['op']}")
+        elif missing:
+            bad.append(f"operation {i + 1}: {op['op']} needs {' and '.join(missing)}")
         elif op["op"] in ("set_text", "insert_after") and not isinstance(op.get("text"), str):
             bad.append(f"operation {i + 1}: {op['op']} needs a text")
-        elif isinstance(op.get("text"), str) and len(op["text"]) > MAX_TEXT:
+        elif any(isinstance(op.get(k), str) and len(op[k]) > MAX_TEXT for k in ("text", "replace", "notes")):
             bad.append(f"operation {i + 1}: text longer than {MAX_TEXT}")
+        elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")):
+            bad.append(f"operation {i + 1}: set_theme needs colors and / or background")
+        elif op["op"] == "add_rows" and not (isinstance(op.get("rows"), list) and op["rows"]
+                                             and all(isinstance(r, list) for r in op["rows"])):  # fmt: skip
+            bad.append(f"operation {i + 1}: add_rows needs rows, a list of lists of cells")
     return bad
+
+
+def _wrong(op: dict, kind: str, log: list[str]) -> None:
+    log.append(f"refused {op['op']} on {op.get('id') or 'the file'}: no such item in this file"
+               if op["op"] in _FOR[kind] else f"refused {op['op']}: not an operation for a .{kind} file")  # fmt: skip
+
+
+_FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme"},
+        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme"},
+        "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet"}}  # fmt: skip
+
+
+# ------------------------------------------------------------------ writing: .docx
+
+
+def _docx_all_runs(p):
+    from docx.text.run import Run
+
+    return [Run(r, p) for r in p._p.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r")]
+
+
+def _docx_paragraphs(d):
+    """Every paragraph of the document a replacement may reach: body, table cells (nested too), headers, footers."""
+    from docx.text.paragraph import Paragraph
+
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
+    for p in d.element.body.iter(w):
+        yield Paragraph(p, d)
+    for sec in d.sections:
+        for part in (sec.header, sec.footer):
+            if not part.is_linked_to_previous:
+                for p in part._element.iter(w):
+                    yield Paragraph(p, part)
 
 
 def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from docx import Document
+    from docx.table import _Row
+    from docx.text.paragraph import Paragraph
 
     d = Document(io.BytesIO(data))
-    paras = list(d.paragraphs)  # ids refer to the file as read, whatever is inserted or deleted meanwhile
+    paras, tables = {}, {}
+    for what, n, obj in _docx_body(d):  # ids refer to the file as read, whatever is inserted or deleted meanwhile
+        (paras if what == "p" else tables)[n] = obj
+    tails: dict[str, object] = {}  # where the next insert_after of an id goes: several land in the order given
     for op in ops:
-        m = re.fullmatch(r"p(\d+)", op["id"])
-        c = re.fullmatch(r"t(\d+)\.r(\d+)\.c(\d+)", op["id"])
-        if m and 1 <= int(m.group(1)) <= len(paras):
-            p = paras[int(m.group(1)) - 1]
-            if op["op"] == "set_text":
+        name, oid = op["op"], str(op.get("id") or "")
+        m = re.fullmatch(r"p(\d+)", oid)
+        c = re.fullmatch(r"t(\d+)(?:\.r(\d+)(?:\.c(\d+))?)?", oid)
+        hf = re.fullmatch(r"(hdr|ftr)(\d+)\.p(\d+)", oid)
+        if name == "set_theme":
+            _docx_theme(d, op, log)
+        elif name == "replace_text":
+            scope = None
+            if m and int(m.group(1)) in paras:
+                scope = [paras[int(m.group(1))]]
+            elif c and int(c.group(1)) in tables:
+                w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
+                scope = [Paragraph(x, d) for x in tables[int(c.group(1))]._tbl.iter(w)]
+            elif oid:
+                _wrong(op, "docx", log)
+                continue
+            n = sum(_replace_runs(_docx_all_runs(p), op["find"], op["replace"]) for p in scope or _docx_paragraphs(d))
+            log.append(f"replace_text « {_short(op['find'], 40)} » -> « {_short(op['replace'], 40)} »: {n} "
+                       f"replacement(s){f' in {oid}' if oid else ''}" if n else
+                       f"refused replace_text « {_short(op['find'], 40)} »: this text is not in "
+                       f"{oid or 'the file'}")  # fmt: skip
+        elif m and int(m.group(1)) in paras and name in ("set_text", "insert_after", "delete"):
+            p = paras[int(m.group(1))]
+            if p._p.getparent() is None:
+                log.append(f"refused {name} on {oid}: this paragraph was deleted by an earlier operation")
+                continue
+            if name == "set_text":
+                if _docx_pictures(p):
+                    log.append(f"refused set_text on {oid}: this paragraph holds a picture (use replace_text)")
+                    continue
                 _set_runs([p], op["text"])
-            elif op["op"] == "insert_after":
+            elif name == "insert_after":
                 new = copy.deepcopy(p._p)
-                p._p.addnext(new)
-                from docx.text.paragraph import Paragraph
-
-                _set_runs([Paragraph(new, p._parent)], op["text"])
-            elif op["op"] == "delete":
-                p._p.getparent().remove(p._p)
+                for el in list(new.iter()):  # the copy is a text paragraph: no picture, no page break of the model
+                    if el.tag.endswith(("}drawing", "}pict", "}br", "}lastRenderedPageBreak")):
+                        el.getparent().remove(el)
+                tails.get(oid, p._p).addnext(new)
+                tails[oid] = new
+                q = Paragraph(new, p._parent)
+                _set_runs([q], op["text"])
+                if not _uniform_runs(p):
+                    # a lead-in in bold red (« Important : ») is not the new paragraph's look: the style's own
+                    for r in q.runs[:1]:
+                        if r._r.rPr is not None:
+                            r._r.remove(r._r.rPr)
+                if op.get("style"):
+                    try:
+                        q.style = d.styles[op["style"]]
+                    except KeyError:
+                        log.append(f"insert_after {oid}: style « {op['style']} » is not in this file, the "
+                                   f"paragraph keeps « {p.style.name} »")  # fmt: skip
             else:
-                log.append(f"refused {op['op']} on {op['id']}: not for a paragraph")
-                continue
-            log.append(f"{op['op']} {op['id']}")
-        elif c and op["op"] == "set_text":
+                p._p.getparent().remove(p._p)
+            log.append(f"{name} {oid}")
+        elif c and int(c.group(1)) in tables:
+            t = tables[int(c.group(1))]
+            rows = list(t.rows)
+            ri, ci = (int(c.group(2)) if c.group(2) else None), (int(c.group(3)) if c.group(3) else None)
+            if name == "add_rows" and ci is None:
+                after = rows[ri - 1] if ri and 1 <= ri <= len(rows) else rows[-1]
+                model, anchor = after._tr, after._tr
+                for values in op["rows"]:
+                    new = copy.deepcopy(model)
+                    anchor.addnext(new)
+                    anchor = new
+                    cells = _Row(new, t).cells
+                    for j, cell in enumerate(cells):
+                        _set_runs(cell.paragraphs, "" if j >= len(values) or values[j] is None else str(values[j]))
+                log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added after row {rows.index(after) + 1}")
+            elif name == "delete" and ri and ci is None and 1 <= ri <= len(rows):
+                rows[ri - 1]._tr.getparent().remove(rows[ri - 1]._tr)
+                log.append(f"delete {oid}")
+            elif name == "insert_after" and ri is None:
+                new = d.add_paragraph(op["text"])._p  # made at the end, then moved under the table
+                tails.get(oid, t._tbl).addnext(new)
+                tails[oid] = new
+                if op.get("style") and op["style"] in [s.name for s in d.styles]:
+                    Paragraph(new, d).style = d.styles[op["style"]]
+                log.append(f"insert_after {oid}")
+            elif name == "set_text" and ri and ci:
+                try:
+                    cell = rows[ri - 1].cells[ci - 1]
+                except IndexError:
+                    log.append(f"refused: no {oid} in this file")
+                    continue
+                _set_runs(cell.paragraphs, op["text"])
+                log.append(f"set_text {oid}")
+            else:
+                _wrong(op, "docx", log)
+        elif hf and name == "set_text":
             try:
-                cell = d.tables[int(c.group(1)) - 1].rows[int(c.group(2)) - 1].cells[int(c.group(3)) - 1]
+                sec = d.sections[int(hf.group(2)) - 1]
+                p = (sec.header if hf.group(1) == "hdr" else sec.footer).paragraphs[int(hf.group(3)) - 1]
             except IndexError:
-                log.append(f"refused: no {op['id']} in this file")
+                _wrong(op, "docx", log)
                 continue
-            _set_runs(cell.paragraphs, op["text"])
-            log.append(f"set_text {op['id']}")
+            _set_runs([p], op["text"])
+            log.append(f"set_text {oid}")
         else:
-            log.append(f"refused {op['op']} on {op['id']}: no such item in this file")
+            _wrong(op, "docx", log)
     out = io.BytesIO()
     d.save(out)
     return out.getvalue()
+
+
+def _uniform_runs(p) -> bool:
+    """Every run of the paragraph that holds text has the same character formatting."""
+    from lxml import etree
+
+    looks = {etree.tostring(r._r.rPr) if r._r.rPr is not None else b"" for r in p.runs if r.text.strip()}
+    return len(looks) <= 1
+
+
+def _docx_theme(d, op: dict, log: list[str]) -> None:
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    if op.get("background"):
+        log.append("refused set_theme background: a Word document has no theme background")
+    if not isinstance(op.get("colors"), dict):
+        return
+    try:
+        part = d.part.part_related_by(RT.THEME)
+    except KeyError:
+        log.append("refused set_theme: this document has no theme part")
+        return
+    part._blob = _set_theme_xml(part.blob, op["colors"], log)
+
+
+# ------------------------------------------------------------------ writing: .pptx
+
+
+def _find_shape(slide, shape_id: int):
+    return next((sh for sh, _ in _walk(slide.shapes) if sh.shape_id == shape_id), None)
+
+
+def _pptx_frames(slide):
+    """Every text holder of a slide a replacement may reach: frames (in groups too), table cells, the notes."""
+    for sh, _ in _walk(slide.shapes):
+        if getattr(sh, "has_table", False) and sh.has_table:
+            for row in sh.table.rows:
+                for cell in row.cells:
+                    yield cell.text_frame
+        elif sh.has_text_frame:
+            yield sh.text_frame
+    if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+        yield slide.notes_slide.notes_text_frame
+
+
+def _add_slide(prs, slides, by_id, op: dict, log: list[str]) -> None:
+    oid = str(op.get("id") or "")
+    m = re.fullmatch(r"s(\d+)", oid)
+    if oid and not (m and 1 <= int(m.group(1)) <= len(slides)):
+        log.append(f"refused add_slide after {oid}: no such slide in this file")
+        return
+    after = slides[int(m.group(1)) - 1] if m else slides[-1] if slides else None
+    layouts = list(prs.slide_layouts)
+    want = str(op.get("layout") or "").strip().lower()
+    layout = next((x for x in layouts if x.name.lower() == want), None)
+    note = ""
+    if layout is None:
+        # a title with a body: the file's own « Title and Content » kind of layout (a title and a body placeholder),
+        # never a layout invented; a layout name that is not in the file is said
+        def fits(lay) -> bool:
+            kinds = [_ph(p) for p in lay.placeholders]
+            return "title" in kinds and sum(k in ("body", "object") for k in kinds) == 1
+
+        layout = next((x for x in layouts if fits(x)), None) \
+            or (after.slide_layout if after is not None else layouts[0])  # fmt: skip
+        if want:
+            note = f" (layout « {op['layout']} » is not in this file: « {layout.name} » used)"
+    new = prs.slides.add_slide(layout)
+    lst = prs.slides._sldIdLst
+    el = lst[-1]
+    if after is not None:
+        lst.remove(el)
+        lst.insert(list(lst).index(by_id[id(after)]) + 1, el)
+    if new.shapes.title is not None:
+        new.shapes.title.text_frame.text = str(op["title"])
+    bullets = [str(b) for b in op.get("bullets") or [] if str(b).strip()] or \
+        ([str(op["text"])] if op.get("text") else [])  # fmt: skip
+    body = next((p for p in new.placeholders if p.has_text_frame and p != new.shapes.title
+                 and _ph(p) in ("body", "object", "subtitle")), None)  # fmt: skip
+    if bullets and body is None:
+        from pptx.util import Emu
+
+        w, h = prs.slide_width, prs.slide_height
+        body = new.shapes.add_textbox(Emu(int(w * 0.08)), Emu(int(h * 0.3)), Emu(int(w * 0.84)), Emu(int(h * 0.55)))
+        body.text_frame.word_wrap = True
+    if bullets:
+        tf = body.text_frame
+        tf.text = bullets[0]
+        for b in bullets[1:]:
+            tf.add_paragraph().text = b
+    if op.get("notes"):
+        new.notes_slide.notes_text_frame.text = str(op["notes"])
+    where = f"after slide {slides.index(after) + 1}" if after is not None else "first"
+    log.append(f"add_slide « {_short(op['title'], 60)} » {where}, layout « {layout.name} », "
+               f"{len(bullets)} line(s){note}")  # fmt: skip
 
 
 def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
@@ -209,49 +811,256 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
 
     prs = Presentation(io.BytesIO(data))
     slides = list(prs.slides)
+    by_id = {id(s): el for s, el in zip(slides, list(prs.slides._sldIdLst), strict=True)}
+    gone: set[int] = set()
     for op in ops:
-        m = re.fullmatch(r"s(\d+)\.(\d+|notes)", op["id"])
-        if not m or op["op"] != "set_text" or not 1 <= int(m.group(1)) <= len(slides):
-            log.append(f"refused {op['op']} on {op['id']}: no such text in this file")
+        name, oid = op["op"], str(op.get("id") or "")
+        m = re.fullmatch(r"s(\d+)(?:\.(\d+|notes)(?:\.r(\d+)(?:\.c(\d+))?)?)?", oid)
+        k = int(m.group(1)) if m else 0
+        if name == "set_theme":
+            _pptx_theme(prs, op, log)
             continue
-        s = slides[int(m.group(1)) - 1]
-        if m.group(2) == "notes":
-            _set_runs(s.notes_slide.notes_text_frame.paragraphs, op["text"])
-        else:
-            sh = next((x for x in s.shapes if x.shape_id == int(m.group(2)) and x.has_text_frame), None)
-            if sh is None:
-                log.append(f"refused set_text on {op['id']}: no text frame with this id")
+        if name == "add_slide":
+            _add_slide(prs, slides, by_id, op, log)
+            continue
+        if name == "replace_text" and not oid:
+            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for s in slides if id(s) not in gone
+                    for tf in _pptx_frames(s) for p in tf.paragraphs)  # fmt: skip
+            log.append(f"replace_text « {_short(op['find'], 40)} » -> « {_short(op['replace'], 40)} »: {n} "
+                       "replacement(s)" if n else
+                       f"refused replace_text « {_short(op['find'], 40)} »: this text is not in the file")  # fmt: skip
+            continue
+        if not m or not 1 <= k <= len(slides) or id(slides[k - 1]) in gone:
+            _wrong(op, "pptx", log)
+            continue
+        s = slides[k - 1]
+        part, ri, ci = m.group(2), m.group(3), m.group(4)
+        if name == "delete" and part is None:
+            el = by_id[id(s)]
+            prs.part.drop_rel(el.rId)
+            prs.slides._sldIdLst.remove(el)
+            gone.add(id(s))
+            log.append(f"delete {oid} (slide {k})")
+            continue
+        if name == "replace_text" and part is None:
+            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for tf in _pptx_frames(s) for p in tf.paragraphs)
+            log.append(f"replace_text « {_short(op['find'], 40)} » in {oid}: {n} replacement(s)" if n else
+                       f"refused replace_text « {_short(op['find'], 40)} »: this text is not in {oid}")  # fmt: skip
+            continue
+        if part == "notes":
+            if name != "set_text":
+                _wrong(op, "pptx", log)
                 continue
-            _set_runs(sh.text_frame.paragraphs, op["text"])
-        log.append(f"set_text {op['id']}")
+            _set_frame(s.notes_slide.notes_text_frame, op["text"])
+            log.append(f"set_text {oid}")
+            continue
+        sh = _find_shape(s, int(part)) if part else None
+        if sh is None:
+            _wrong(op, "pptx", log)
+            continue
+        table = sh.table if getattr(sh, "has_table", False) and sh.has_table else None
+        if name == "delete" and ri is None:
+            sh._element.getparent().remove(sh._element)
+            log.append(f"delete {oid} (« {sh.name} »)")
+        elif table is not None and name == "add_rows" and ci is None:
+            trs = list(table._tbl.tr_lst)
+            at = int(ri) if ri and 1 <= int(ri) <= len(trs) else len(trs)
+            model = anchor = trs[at - 1]
+            added = 0
+            for values in op["rows"]:
+                new = copy.deepcopy(model)
+                for ext in new.findall("{http://schemas.openxmlformats.org/drawingml/2006/main}extLst"):
+                    new.remove(ext)  # the row's own id (a16:rowId) must stay unique in the table
+                anchor.addnext(new)
+                anchor = new
+                added += 1
+                row = next(r for r in table.rows if r._tr is new)
+                for j, cell in enumerate(row.cells):
+                    _set_runs(cell.text_frame.paragraphs,
+                              "" if j >= len(values) or values[j] is None else str(values[j]))  # fmt: skip
+                sh.height = int(sh.height + model.h)
+            log.append(f"add_rows {oid}: {added} row(s) added after row {at}")
+        elif table is not None and name == "delete" and ri and ci is None and 1 <= int(ri) <= len(table.rows):
+            tr = list(table._tbl.tr_lst)[int(ri) - 1]
+            sh.height = int(max(0, sh.height - tr.h))
+            tr.getparent().remove(tr)
+            log.append(f"delete {oid}")
+        elif table is not None and name == "set_text" and ri and ci:
+            try:
+                cell = table.rows[int(ri) - 1].cells[int(ci) - 1]
+            except IndexError:
+                _wrong(op, "pptx", log)
+                continue
+            _set_runs(cell.text_frame.paragraphs, op["text"])
+            log.append(f"set_text {oid}")
+        elif name == "set_text" and ri is None and sh.has_text_frame:
+            _set_frame(sh.text_frame, op["text"])
+            log.append(f"set_text {oid}")
+        elif name == "replace_text" and ri is None:
+            frames = [c.text_frame for r in table.rows for c in r.cells] if table is not None else \
+                [sh.text_frame] if sh.has_text_frame else []  # fmt: skip
+            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for tf in frames for p in tf.paragraphs)
+            log.append(f"replace_text « {_short(op['find'], 40)} » in {oid}: {n} replacement(s)" if n else
+                       f"refused replace_text « {_short(op['find'], 40)} »: this text is not in {oid}")  # fmt: skip
+        else:
+            _wrong(op, "pptx", log)
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()
 
 
+def _pptx_theme(prs, op: dict, log: list[str]) -> None:
+    if isinstance(op.get("colors"), dict):
+        part = _pptx_theme_part(prs)
+        if part is None:
+            log.append("refused set_theme: this deck has no theme part")
+        else:
+            part._blob = _set_theme_xml(part.blob, op["colors"], log)
+    if op.get("background"):
+        hexa = _hex(op["background"])
+        if hexa is None:
+            log.append(f"refused set_theme background={op['background']}: a colour as RRGGBB")
+            return
+        from pptx.dml.color import RGBColor
+
+        for m in prs.slide_masters:
+            fill = m.background.fill
+            fill.solid()
+            fill.fore_color.rgb = RGBColor.from_string(hexa)
+        log.append(f"set_theme background of {len(prs.slide_masters)} master(s) -> {hexa}")
+
+
+# ------------------------------------------------------------------ writing: .xlsx
+
+
+def _copy_style(src, dst) -> None:
+    if src is not None and src.has_style and not dst.has_style:
+        dst._style = copy.copy(src._style)
+
+
 def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from openpyxl import load_workbook
+    from openpyxl.formula.translate import Translator
+    from openpyxl.utils import range_boundaries
 
     wb = load_workbook(io.BytesIO(data))
     for op in ops:
-        m = CELL_RE.match(op["id"])
-        if not m or m.group("sheet") not in wb.sheetnames or op["op"] not in ("set_value", "set_text"):
-            log.append(f"refused {op['op']} on {op['id']}: no such cell in this file")
+        name, oid = op["op"], str(op.get("id") or "")
+        m, rg = CELL_RE.match(oid), RANGE_RE.match(oid)
+        sheet = (m or rg).group("sheet") if (m or rg) else oid[:-1] if oid.endswith("!") else ""
+        if name == "set_theme":
+            if op.get("background"):
+                log.append("refused set_theme background: a workbook has no theme background")
+            if isinstance(op.get("colors"), dict) and getattr(wb, "loaded_theme", None):
+                wb.loaded_theme = _set_theme_xml(wb.loaded_theme, op["colors"], log)
+            elif isinstance(op.get("colors"), dict):
+                log.append("refused set_theme: this workbook has no theme part")
             continue
-        value = op.get("value") if op["op"] == "set_value" else op.get("text")
-        if isinstance(value, str) and len(value) > MAX_TEXT:
-            log.append(f"refused {op['id']}: value too long")
+        if name == "add_sheet":
+            # « Synthèse! » as the id says, « Synthèse » or « Synthèse! » with a stray space (live 11/12/2026: the
+            # sheet was created as « Synthèse!  » and every cell written to « Synthèse!A1 » was then refused)
+            title = (sheet or oid).strip().rstrip("!").strip().strip("'")
+            if not title or len(title) > 31 or title in wb.sheetnames or re.search(r"[\[\]:*?/\\]", title):
+                log.append(f"refused add_sheet « {title} »: a new name of 1 to 31 characters, without []:*?/\\")
+            else:
+                wb.create_sheet(title)
+                log.append(f"add_sheet « {title} »")
             continue
-        wb[m.group("sheet")][m.group("cell")].value = value  # its number format, font and fill stay
-        log.append(f"{op['op']} {op['id']}")
+        if name == "replace_text":
+            if sheet and sheet not in wb.sheetnames:
+                _wrong(op, "xlsx", log)
+                continue
+            n = 0
+            for ws in ([wb[sheet]] if sheet else wb.worksheets):
+                for row in ws.iter_rows():
+                    for c in row:  # a text cell only: a formula is changed by set_value, never by a text search
+                        if isinstance(c.value, str) and not c.value.startswith("=") and op["find"] in c.value:
+                            n += c.value.count(op["find"])
+                            c.value = c.value.replace(op["find"], op["replace"])
+            log.append(f"replace_text « {_short(op['find'], 40)} »: {n} replacement(s)" if n else
+                       f"refused replace_text « {_short(op['find'], 40)} »: this text is in no text cell")  # fmt: skip
+            continue
+        if sheet not in wb.sheetnames:
+            log.append(f"refused {name} on {oid}: no sheet « {sheet} » in this file (sheets: "
+                       f"{', '.join(wb.sheetnames)})" if sheet else f"refused {name} on {oid}: no such cell in "
+                       "this file")  # fmt: skip
+            continue
+        ws = wb[sheet]
+        if name in ("set_value", "set_text") and m:
+            value = op.get("value") if name == "set_value" else op.get("text")
+            if isinstance(value, str) and len(value) > MAX_TEXT:
+                log.append(f"refused {oid}: value too long")
+                continue
+            cell = ws[m.group("cell")]
+            cell.value = value  # its number format, font and fill stay
+            if cell.column > 1:
+                _copy_style(ws.cell(row=cell.row, column=cell.column - 1), cell)
+            log.append(f"{name} {oid}")
+        elif name == "set_value" and rg:
+            c1, r1, c2, r2 = range_boundaries(f"{rg.group('a')}:{rg.group('b')}")
+            value = op.get("value")
+            if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_FILL:
+                log.append(f"refused set_value on {oid}: more than {MAX_FILL} cells")
+                continue
+            origin = ws.cell(row=r1, column=c1).coordinate
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    cell = ws.cell(row=r, column=c)
+                    # a formula is written for the first cell and filled down / across like a spreadsheet does
+                    cell.value = Translator(value, origin=origin).translate_formula(cell.coordinate) \
+                        if isinstance(value, str) and value.startswith("=") else value  # fmt: skip
+                    if c > 1:
+                        _copy_style(ws.cell(row=r, column=c - 1), cell)
+            log.append(f"set_value {oid}: {(c2 - c1 + 1) * (r2 - r1 + 1)} cell(s)"
+                       + (" (formula filled from the first cell)" if isinstance(value, str)
+                          and value.startswith("=") else ""))  # fmt: skip
+        elif name == "add_rows" and oid.endswith("!"):
+            last = ws.max_row
+            for i, values in enumerate(op["rows"], 1):
+                for j, v in enumerate(values, 1):
+                    cell = ws.cell(row=last + i, column=j)
+                    cell.value = v
+                    _copy_style(ws.cell(row=last, column=j), cell)
+            log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added from row {last + 1}")
+        elif name == "add_chart" and m:
+            _xlsx_chart(wb, ws, m.group("cell"), op, log)
+        else:
+            _wrong(op, "xlsx", log)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
+def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+    from openpyxl.utils import range_boundaries
+
+    def ref(spec: str):
+        r = RANGE_RE.match(str(spec or ""))
+        if not r or r.group("sheet") not in wb.sheetnames:
+            return None
+        c1, r1, c2, r2 = range_boundaries(f"{r.group('a')}:{r.group('b')}")
+        return Reference(wb[r.group("sheet")], min_col=c1, min_row=r1, max_col=c2, max_row=r2)
+
+    values, cats = ref(op.get("values")), ref(op.get("categories")) if op.get("categories") else None
+    if values is None or (op.get("categories") and cats is None):
+        log.append(f"refused add_chart at {op['id']}: values (and categories) are ranges « Sheet!A1:B9 » of "
+                   "this file")  # fmt: skip
+        return
+    chart = {"bar": BarChart, "line": LineChart, "pie": PieChart}[op.get("chart") or "bar"]()
+    chart.title = str(op.get("title") or "") or None
+    chart.add_data(values, titles_from_data=True)  # the first cell of each values column names its series
+    if cats is not None:
+        chart.set_categories(cats)
+    chart.width, chart.height = 18, 9
+    ws.add_chart(chart, anchor)
+    log.append(f"add_chart {op.get('chart') or 'bar'} at {op['id']}: values {op['values']}"
+               + (f", categories {op['categories']}" if cats is not None else ""))  # fmt: skip
+
+
 def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
     """The file with ``ops`` applied (None and the reasons when the operations are malformed or the result does not
-    open again). Every refused operation is named in the log; the others are applied."""
+    open again). Every refused operation is named in the log (« refused … »); the others are applied."""
     kind = kind_of(name)
     if kind is None:
         return None, ["not a .docx, .pptx or .xlsx file"]
@@ -260,8 +1069,164 @@ def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
         return None, bad
     log: list[str] = []
     try:
+        check_zip(data)
         out = {"docx": _apply_docx, "pptx": _apply_pptx, "xlsx": _apply_xlsx}[kind](data, ops, log)
-        outline(out, name)  # the result must open again: else nothing is given back
+        items_of(out, name)  # the result must open again: else nothing is given back
     except Exception as exc:  # noqa: BLE001
         return None, log + [f"the edited file does not open: {type(exc).__name__}"]
     return out, log
+
+
+# ------------------------------------------------------------------ the harness's change report
+
+
+def _theme_colors(data: bytes, counted: dict) -> dict:
+    """{slot: RRGGBB} of the file's first theme part, plus « background » (a deck's master background)."""
+    out: dict = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            part = next((n for n in ("ppt/theme/theme1.xml", "word/theme/theme1.xml", "xl/theme/theme1.xml")
+                         if n in z.namelist()), None)  # fmt: skip
+            if part and z.getinfo(part).file_size <= 2_000_000:
+                out.update(_theme_of(z.read(part)).get("colors") or {})
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        pass
+    if counted.get("background"):
+        out["background"] = counted["background"]
+    return out
+
+
+def facts(data: bytes, name: str) -> dict:
+    """What a file holds, counted by opening it (never from what a tool or the model said): the numbers the report
+    compares before / after to say what was preserved."""
+    kind, items = items_of(data, name)
+    types = [it["type"] for it in items]
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = z.namelist()
+    media = sum(n.startswith(("ppt/media/", "word/media/", "xl/media/")) for n in names)
+    if kind == "pptx":
+        deck = items[0]
+        return {"slides": deck["slides"], "masters": deck["masters"], "layouts": len(deck["layouts"]),
+                "background": deck.get("background", ""),
+                "pictures": types.count("picture"), "tables": types.count("table"), "groups": types.count("group"),
+                "charts": types.count("chart"), "media": media,
+                "notes": sum(1 for it in items if it["type"] == "notes" and it["text"].strip()),
+                "theme": (deck.get("theme") or {}).get("name", "")}  # fmt: skip
+    if kind == "docx":
+        from docx import Document
+
+        d = Document(io.BytesIO(data))
+        return {"paragraphs": sum(1 for it in items if it["type"] == "paragraph" and it["text"].strip()),
+                "tables": types.count("table"), "pictures": sum(len(it.get("pictures") or []) for it in items),
+                "headers": types.count("header"), "footers": types.count("footer"), "media": media,
+                "sections": len(d.sections), "styles": len(d.styles),
+                "headings": sum(1 for it in items if it["type"] == "paragraph" and
+                                str(it.get("style") or "").startswith(("Heading", "Titre", "Title")))}  # fmt: skip
+    sheets = [it for it in items if it["type"] == "sheet"]
+    return {"sheets": len(sheets), "formulas": sum(s["formulas"] for s in sheets),
+            "charts": sum(len(s["charts"]) for s in sheets), "merged": sum(len(s["merged"]) for s in sheets),
+            "names": len(items[0].get("names") or []), "media": media,
+            "rows": sum(1 for it in items if it["type"] == "row")}  # fmt: skip
+
+
+_ADDED_OK = {"slides", "paragraphs", "rows", "formulas", "charts", "sheets", "tables", "headings", "notes", "media",
+             "pictures", "styles", "names"}  # fmt: skip
+
+
+def _sig(it: dict) -> str:
+    extra = it.get("layout") or it.get("style") or ""
+    return f"{it['type']}|{extra}|{it.get('text') or ''}|{it.get('alt') or ''}"
+
+
+def _where(kind: str, items: list[dict], index: int) -> str:
+    """Where an item sits, in the person's words: « slide 3 », « sheet Ventes », « table 1 »."""
+    it = items[index]
+    if kind == "pptx":
+        m = re.match(r"s(\d+)", it["id"])
+        return f"slide {m.group(1)}" if m else "deck"
+    if kind == "xlsx":
+        return f"sheet {it['id'].split('!')[0]}" if "!" in it["id"] else "workbook"
+    m = re.match(r"t(\d+)", it["id"])
+    return f"table {m.group(1)}" if m else {"header": "header", "footer": "footer"}.get(it["type"], "body")
+
+
+def report(before: bytes, after: bytes, name: str, log: list[str] | None = None, max_changes: int = 40) -> dict:
+    """What really changed between two versions of a file, found by opening both: {"kind", "applied", "refused"
+    (from the operations' log), "changes" ([{"what": changed | added | removed, "id", "where", "before", "after"}],
+    the first ``max_changes``), "counts" ({changed, added, removed}), "preserved" ([{"what", "before", "after",
+    "kept"}]), "same" (nothing changed)}. The answer to the person is built from this, never from what was claimed."""
+    kind, a = items_of(before, name)
+    _, b = items_of(after, name)
+    sa, sb = [_sig(x) for x in a], [_sig(x) for x in b]
+    changes: list[dict] = []
+    counts = {"changed": 0, "added": 0, "removed": 0}
+
+    def note(what: str, items, idx, old="", new=""):
+        if what != "changed" and items[idx]["type"] == "notes" and not str(items[idx].get("text") or "").strip():
+            return  # the empty notes page of a slide that came or went: nothing the person wrote
+        counts[what] += 1
+        if len(changes) < max_changes:
+            it = items[idx]
+            changes.append({"what": what, "id": it["id"], "type": it["type"], "where": _where(kind, items, idx),
+                            "before": _short(old, 200), "after": _short(new, 200)})  # fmt: skip
+
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, sa, sb, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        pairs = min(i2 - i1, j2 - j1) if tag == "replace" else 0
+        for k in range(pairs):
+            x, y = a[i1 + k], b[j1 + k]
+            if x["type"] == y["type"]:
+                old = x.get("text") or x.get("layout") or ""
+                new = y.get("text") or y.get("layout") or ""
+                if x["type"] in ("deck", "workbook", "sheet", "table", "group"):
+                    old, new = _line(x) or "", _line(y) or ""
+                note("changed", b, j1 + k, old, new)
+            else:
+                note("removed", a, i1 + k, x.get("text") or x["type"])
+                note("added", b, j1 + k, "", y.get("text") or y["type"])
+        for k in range(i1 + pairs, i2):
+            note("removed", a, k, a[k].get("text") or a[k].get("layout") or a[k]["type"])
+        for k in range(j1 + pairs, j2):
+            note("added", b, k, "", b[k].get("text") or b[k].get("layout") or b[k]["type"])
+    # the same item found removed here and added there (a header after a body that grew): one change, not two
+    gone = {(c["id"], c["type"]): c for c in changes if c["what"] == "removed"}
+    for c in [c for c in changes if c["what"] == "added" and (c["id"], c["type"]) in gone]:
+        old = gone.pop((c["id"], c["type"]))
+        changes.remove(old)
+        c.update(what="changed", before=old["before"])
+        counts["added"] -= 1
+        counts["removed"] -= 1
+        counts["changed"] += 1
+    fa, fb = facts(before, name), facts(after, name)
+    # the theme's colours and the masters' background are not items of the map's diff: compared on their own. Live
+    # 11/12/2026: « set_theme accent1 » was applied and the report showed nothing, so the model, reading no theme
+    # change, rebuilt the whole deck with make_slides to « make it blue ».
+    ta, tb = _theme_colors(before, fa), _theme_colors(after, fb)
+    if ta != tb:
+        slots = [k for k in tb if ta.get(k) != tb[k]] + [k for k in ta if k not in tb]
+        counts["changed"] += 1
+        changes.insert(0, {"what": "changed", "id": "theme", "type": "theme", "where": "",
+                           "before": ", ".join(f"{k}={ta.get(k, '')}" for k in slots),
+                           "after": ", ".join(f"{k}={tb.get(k, '')}" for k in slots)})  # fmt: skip
+        fa = {k: v for k, v in fa.items() if k != "background"}  # a change that was made, not something lost
+    # a workbook's charts are not items of its map either: a chart added (or gone) is a change of its own. Live
+    # 11/12/2026: two add_chart operations were applied (1 chart → 3) and the report said « nothing changed », so no
+    # version was delivered and the model called the same operations again
+    ca, cb = fa.get("charts"), fb.get("charts")
+    if kind == "xlsx" and isinstance(ca, int) and isinstance(cb, int) and ca != cb:
+        what, n = ("added", cb - ca) if cb > ca else ("removed", ca - cb)
+        said = [x.split(":", 1)[0].removeprefix("add_chart ").strip() for x in (log or []) if x.startswith("add_chart ")]
+        for i in range(n):
+            counts[what] += 1
+            text = said[i] if what == "added" and i < len(said) else "chart"
+            changes.append({"what": what, "id": f"chart{i + 1}", "type": "chart", "where": "",
+                            "before": "" if what == "added" else text, "after": text if what == "added" else ""})
+    preserved = [{"what": k, "before": fa[k], "after": fb.get(k),
+                  "kept": fa[k] == fb.get(k) or (k in _ADDED_OK and isinstance(fa[k], int)
+                                                 and isinstance(fb.get(k), int) and fb[k] >= fa[k])}
+                 for k in fa]  # fmt: skip
+    log = list(log or [])
+    return {"kind": kind, "applied": [x for x in log if not x.startswith("refused")],
+            "refused": [x for x in log if x.startswith("refused")], "changes": changes, "counts": counts,
+            "preserved": preserved, "facts": fb, "same": before == after or not any(counts.values())}  # fmt: skip

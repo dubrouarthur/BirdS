@@ -1,0 +1,349 @@
+/* The work view of a code / document turn (work-view.js): the to-do list with its ticks, the steps one line each,
+   the end state; and the pill of the results a running turn holds until its answer lands (activity.js). Colours are
+   the theme's tokens only (light and dark follow); nothing moves under `prefers-reduced-motion`. */
+.wk-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.wk-count {
+  font-weight: 500;
+}
+.wk-todos {
+  margin: 6px 0 8px 22px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.wk-todo-list,
+.wk-rows,
+.wk-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-todo {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding-block: 3px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink-2, var(--ink));
+}
+.wk-tick {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  border: 1.5px solid var(--control-line);
+  border-radius: 50%;
+}
+.wk-tick > .icon {
+  inline-size: 11px;
+  block-size: 11px;
+}
+.wk-todo-done .wk-tick {
+  border-color: var(--eco);
+  background: var(--eco);
+  color: var(--surface);
+}
+.wk-todo-done .wk-todo-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+.wk-todo-in_progress .wk-tick {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wk-todo-in_progress .wk-todo-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+.wk-rows {
+  margin: 4px 0 6px 22px;
+}
+.wk-row {
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.wk-earlier {
+  padding: 2px 0 2px 26px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.wk-row-box > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 28px;
+  padding: 2px 6px 2px 0;
+  border-radius: 8px;
+  color: var(--ink-2, var(--ink));
+  cursor: pointer;
+  list-style: none;
+}
+.wk-row-box > summary::-webkit-details-marker {
+  display: none;
+}
+.wk-row-box > summary:hover {
+  background: var(--user-bg);
+}
+.wk-row-box > summary > .chev {
+  flex: none;
+  inline-size: 12px;
+  block-size: 12px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  opacity: 0;
+  transition: transform 0.15s ease;
+}
+.wk-row-box > summary:hover > .chev,
+.wk-row-box > summary:focus-visible > .chev,
+.wk-row-box[open] > summary > .chev {
+  opacity: 1;
+}
+.wk-row-box[open] > summary > .chev {
+  transform: rotate(90deg);
+}
+.wk-ico {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  color: var(--muted);
+}
+.wk-ico > .icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+.wk-spin {
+  inline-size: 11px;
+  block-size: 11px;
+  border: 1.5px solid var(--line-strong);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+  animation: wk-spin 0.9s linear infinite;
+}
+@keyframes wk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.wk-s-running .wk-text {
+  color: var(--ink);
+  font-weight: 500;
+}
+.wk-text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-mono {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.84em;
+}
+.wk-stat {
+  flex: none;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wk-plus {
+  color: var(--series-out);
+}
+.wk-minus {
+  color: var(--danger-ink);
+}
+.wk-verdict {
+  flex: none;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wk-verdict.is-good {
+  border-color: transparent;
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.wk-verdict.is-bad {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.wk-why {
+  margin: 0 0 4px 26px;
+  padding: 4px 10px;
+  border-inline-start: 2px solid var(--danger-line);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--ink-2, var(--ink));
+  overflow-wrap: anywhere;
+}
+.wk-row-body {
+  margin: 2px 0 6px 26px;
+}
+.wk-row-body > .timeline {
+  margin: 0;
+  padding: 0;
+}
+
+/* ---- the end state of a finished work turn */
+.wk-end {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.wk-end > .wk-why {
+  margin: 0;
+}
+.wk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.wk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.wk-chip > .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.wk-chip.is-good {
+  border-color: transparent;
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.wk-chip.is-bad {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.wk-files > .wk-h {
+  justify-content: space-between;
+}
+.wk-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 2px;
+  font-size: 0.86rem;
+}
+.wk-file > .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--muted);
+}
+.wk-file-name {
+  min-inline-size: 0;
+  margin-inline-end: auto;
+  overflow: hidden;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-file-more {
+  color: var(--muted);
+}
+
+/* ---- results a running turn holds until its answer lands (activity.js) */
+.act-held-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--link);
+  cursor: pointer;
+}
+.act-held-pill[hidden] {
+  display: none;
+}
+.act-held-pill:hover .act-held-n {
+  text-decoration: underline;
+}
+:not(:empty):not([hidden]) ~ .act-held-pill:not([hidden])::before {
+  content: "·";
+  margin-inline-end: 4px;
+  color: var(--muted);
+}
+.act-held-pill > .chev {
+  inline-size: 11px;
+  block-size: 11px;
+}
+.act-held-hint {
+  margin: 0 0 6px 19px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.act-held {
+  margin-inline-start: 19px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line);
+}
+@media (pointer: coarse) {
+  .wk-row-box > summary {
+    min-block-size: 40px;
+  }
+  .act-held-pill {
+    min-block-size: 32px;
+  }
+  .wk-row-box > summary > .chev {
+    opacity: 1;
+  }
+}
+@media (max-width: 480px) {
+  .wk-todos {
+    margin-inline-start: 0;
+  }
+  .wk-rows {
+    margin-inline-start: 0;
+  }
+  .act-held,
+  .act-held-hint {
+    margin-inline-start: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk-spin {
+    animation: none;
+    border-block-start-color: var(--line-strong);
+    background: var(--accent);
+  }
+  .wk-row-box > summary > .chev {
+    transition: none;
+  }
+}

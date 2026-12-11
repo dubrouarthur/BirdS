@@ -1,0 +1,188 @@
+/* The « Fichier modifié » card (officeedit.js): an office file Bird edited in place, as the harness's comparison
+   found it. Colours by tokens only (light and dark); every state is said in words too (never by colour alone);
+   one column from 360 px, nothing scrolls sideways. */
+.mod-officeedit {
+  display: grid;
+  gap: 10px;
+}
+.mod-officeedit > * {
+  margin: 0;
+  min-inline-size: 0;
+}
+.mod-officeedit > h3 .icon {
+  color: var(--eco);
+}
+.oe-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.oe-file .icon {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  color: var(--muted);
+}
+.oe-name {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.oe-version {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.oe-counts {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.oe-changes {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.oe-change {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  min-inline-size: 0;
+}
+.oe-change p {
+  margin: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.oe-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.oe-tag {
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.oe-tag.oe-added {
+  color: var(--eco);
+}
+.oe-tag.oe-removed {
+  color: var(--warn-ink);
+}
+.oe-where {
+  font-weight: 600;
+}
+.oe-before del {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.oe-after ins {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 500;
+}
+.oe-text,
+.oe-none {
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.oe-is-more {
+  border-style: dashed;
+  background: none;
+}
+.oe-refused {
+  padding: 9px 11px;
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.oe-refused-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+.oe-refused ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 3px;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.oe-kept,
+.oe-lost {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.oe-kept .icon,
+.oe-lost .icon,
+.oe-refused-h .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+}
+.oe-kept .icon {
+  color: var(--eco);
+}
+.oe-lost {
+  color: var(--warn-ink);
+}
+.oe-back {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.oe-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.oe-chip .icon {
+  inline-size: 15px;
+  block-size: 15px;
+  color: var(--muted);
+}
+.oe-chip:hover {
+  border-color: var(--accent);
+}
+.oe-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .oe-chip {
+    min-block-size: 44px;
+  }
+}

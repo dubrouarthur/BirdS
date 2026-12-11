@@ -21,7 +21,7 @@ from . import (
 
 # cards the harness computes itself (birds.harness.calc, birds.harness.research), kept from ``extra`` as they are
 HARNESS_CARDS = ("calc", "research", "graph", "timeline", "matrix", "checklist", "report", "figures", "proscons",
-                 "glossary", "sourcecards", "pagecheck")
+                 "glossary", "sourcecards", "pagecheck", "officeedit", "workbook")
 MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)
@@ -277,16 +277,24 @@ def ask_user_card(w: dict, lang: str) -> dict | None:
     return clarify.card(w, w.get("lang") or lang, str(w.get("ask") or ""))
 
 
+DELIVERABLE_TOOLS = frozenset({"make_slides", "make_document", "make_sheet", "create_in_canvas"})
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
     out: list[dict] = []
     seen: set[str] = set()
     runs = 0  # the runs on Bird Runner that ended, in order: the page finds each card's step by this rank
+    # the turn made a deliverable (a deck, a document, a sheet): the encyclopedia card it read on the way is its
+    # material, cited in the sources, not a second answer in the chat (owner's report, 11/12/2026)
+    made = any(getattr(s, "tool", "") in DELIVERABLE_TOOLS and not getattr(s, "error", None) for s in steps)
     for s in steps:
         info = getattr(s, "info", None) or {}
         w = info.get("widget")
         if getattr(s, "error", None) or not isinstance(w, dict):
+            continue
+        if made and w.get("type") == "entity":
             continue
         w = json.loads(json.dumps(w))  # a copy, plain JSON
         if info.get("auto"):
@@ -358,6 +366,9 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_QR_BYTES if w.get("type") == "qr" else cap  # a QR code (qrmake.py: at most 600 characters)
         cap = MAX_TERMINAL_BYTES if w.get("type") == "terminal" else cap
         cap = MAX_SITE_BYTES if w.get("type") == "sitelook" else cap
+        # the workbook card of a change the agent applied (workbook/agenttool.py): its patch is what the page appends
+        # to the file's history, so it is never cut (the same card is uncapped on a workbook turn, backends.py)
+        cap = MAX_DRAW_BYTES if w.get("type") == "workbook" else cap
         n = _size(w)
         while w.get("type") == "sitelook" and w.get("shots") and (n > cap or total + n > MAX_TOTAL_BYTES):
             w["shots"].pop("mobile" if "mobile" in w["shots"] else "desktop")  # the facts stay, the pictures go

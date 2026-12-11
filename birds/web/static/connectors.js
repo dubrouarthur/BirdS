@@ -342,7 +342,8 @@ export function connectorsPanel() {
     const rows = list.map((r) => ({ id: r.id, label: r.label, host: D.hostOf(r.url), auth: r.auth.kind, tools: r.tools }));
     section.replaceChildren(...head,
       rows.length ? mineEl(rows) : h("p", { class: "cn-empty" }, h("span", { text: t("cn.mine.none") }), " ", h("span", { class: "muted", text: t("cn.mine.try") })),
-      rows.length > 0 && h("p", { class: "hint cn-where" }, icon("shield"), h("span", { text: t(where) })));
+      // (replaceChildren writes `false` as the text « false »: audit 11/12/2026 defect 5)
+      ...(rows.length > 0 ? [h("p", { class: "hint cn-where" }, icon("shield"), h("span", { text: t(where) }))] : []));
   };
   draw();
   document.addEventListener("bird:connectors", () => section.isConnected && draw());

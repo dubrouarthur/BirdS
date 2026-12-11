@@ -27,6 +27,9 @@ class Config:
     # bytes of one file a run wrote that the front end can hand to the person (the web's inline limit); a larger
     # one is not brought back and the model is told so. 0: the harness's own ceiling only (actions.RUNNER_BACK_BYTES)
     runner_file_bytes: int = 0
+    # « ask before each execution »: True shows the confirmation card before a run in Bird Runner (the person's
+    # preference in the chat, else the deployment's BIRD_RUNNER_ASK); None: not decided for this turn (no card)
+    runner_ask: bool | None = None
     # Bird Browser (deploy/browser): a guarded Chromium that read_page asks for a page plain fetching cannot read
     # (JavaScript, a cookie banner, a 403/429). Both unset: read_page as before (birds/harness/browser.py)
     browser_url: str | None = None

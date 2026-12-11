@@ -367,6 +367,44 @@ def r1c1(formula: str, row: int, col: int) -> str:
     return "".join(out)
 
 
+_R1C1_REF = re.compile(r"(?<![A-Za-z0-9_.$])R(\[-?\d{1,7}\]|\d{1,7})?C(\[-?\d{1,5}\]|\d{1,5})?(?![A-Za-z0-9_(\[])")
+
+
+def has_r1c1(formula: str) -> bool:
+    """A formula written in R1C1 (« =RC[-2]*RC[-1] »), which no A1 workbook accepts. « RC » alone is a valid column
+    name in A1 (RC1), so a reference counts only without a row number after it: RC[-1], R[1]C, R2C3, RC."""
+    return isinstance(formula, str) and any(_is_r1c1(m) for m in _R1C1_REF.finditer(_outside_strings(formula)))
+
+
+def _is_r1c1(m) -> bool:
+    rs, cs = m.group(1), m.group(2)
+    if rs is None and cs is not None and not cs.startswith("["):
+        return False  # « RC12 »: the cell of column RC, row 12, in A1
+    return rs is not None or cs is not None or m.group(0) == "RC"
+
+
+def from_r1c1(formula: str, row: int, col: int) -> str:
+    """The A1 formula of an R1C1 one written for the cell (row, col): « =RC[-2]-RC[-1] » in F2 → « =D2-E2 »,
+    « R2C1:R4C2 » → « $A$2:$B$4 ». The inverse of ``r1c1``; text inside quotes is kept. Raises ValueError when a
+    reference leaves the sheet."""
+    def one(m):
+        rs, cs = m.group(1), m.group(2)
+        if not _is_r1c1(m):
+            return m.group(0)
+        r_abs, c_abs = bool(rs) and not rs.startswith("["), bool(cs) and not cs.startswith("[")
+        r = int(rs) if r_abs else row + (int(rs[1:-1]) if rs else 0)
+        c = int(cs) if c_abs else col + (int(cs[1:-1]) if cs else 0)
+        if r < 1 or c < 1:
+            raise ValueError("reference outside the sheet")
+        return ("$" if c_abs else "") + col_letter(c) + ("$" if r_abs else "") + str(r)
+
+    out, quoted = [], False
+    for part in re.split(r'("[^"]*")', formula):
+        quoted = part.startswith('"') and part.endswith('"') and len(part) >= 2
+        out.append(part if quoted else _R1C1_REF.sub(one, part))
+    return "".join(out)
+
+
 def translate(formula: str, origin: str, dest: str) -> str:
     """The formula of ``origin`` (« E4 ») copied to ``dest`` (« E9 »): relative references move (fill-down)."""
     from openpyxl.formula.translate import Translator

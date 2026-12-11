@@ -1450,6 +1450,70 @@ def resolve_data_charts(p: turn.Plan, agent, lang: str) -> str:
     return ""
 
 
+LOOP_BRIEF = {
+    "pics": {"fr": "Bird ajoute lui-même les crédits (auteur, licence, source) en bas de la page : ne les écris pas.",
+             "en": "Bird itself adds the credits (author, licence, source) at the bottom of the page: do not write "
+                   "them."},
+    "research": {"fr": "N'affirme sur ce sujet que ce que cette fiche établit ; Bird ajoute lui-même le pied de page "
+                       "« Sources ».",
+                 "en": "State about this subject only what this sheet establishes; Bird itself adds the \"Sources\" "
+                       "footer."},
+}  # fmt: skip
+
+
+def loop_brief(agent, p: turn.Plan, ctx, words: str, lang: str, mode: str, history=None):
+    """What the harness prepares before the work loop builds a new page (canvas_work.run_new), so pictures and a real
+    subject do not exclude the loop: the free-licence pictures of the page (``plan_code_pictures``, when the kit call
+    chose pictures) and the research sheet of its subject (``agent._ground``, when it named one), exactly the steps
+    of a page written at once. The loop writes the page with them; ``canvas_work._guarded`` then runs the same guard
+    (credits, « Sources » footer, invented addresses). None when the kit asked for neither. Never raises."""
+    from . import canvas_work
+
+    kit = p.kit or {}
+    if not (kit.get("images") or kit.get("subject")):
+        return None
+    lg = "en" if lang == "en" else "fr"
+    out = canvas_work.Brief()
+    notes: list[str] = []
+    if kit.get("images"):
+        try:
+            pics = plan_code_pictures(ctx, p, agent, words, lang, mode, agent.hooks, subject=str(kit.get("subject") or ""))
+            out.steps += list(pics.steps)
+            out.media = dict(pics.media)
+            out.pics = [[n, dict(e)] for n, e in pics.found]
+            if pics.note:
+                notes.append(pics.note + (" " + LOOP_BRIEF["pics"][lg] if pics.found else ""))
+        except Exception:  # noqa: BLE001 - no picture, no invention
+            _LOG.warning("loop brief: pictures failed", exc_info=True)
+    if kit.get("subject"):
+        try:
+            from birds.harness import grounding
+            from birds.harness.agent import Run
+            from birds.harness.config import Context
+
+            model = kit.get("source") == "model"
+            choice = grounding.Choice(str(kit["subject"])[:80], "entity", "model" if model else "hint",
+                                      hint_only=not model)  # fmt: skip
+            hooks = dataclasses.replace(agent.hooks, **shifted(agent.hooks, len(out.steps)))
+            a2 = turn.derive_agent(agent, hooks, turn.sink_for([]), kind="code", keep_only=set(turn.CODE_TOOLS),
+                                   mode="create", research=choice)  # fmt: skip
+            run = Run(lang=lg)
+            hctx = Context(config=a2.cfg, http=agent.http, search=agent.search, lang=lg)
+            note = a2._ground(words, False, None, run, hctx, time.monotonic() + max(35.0, min(90.0, _seconds_left(ctx))),
+                              history)  # fmt: skip
+            out.steps += list(run.steps)
+            out.grounding = run.grounding if isinstance(run.grounding, dict) else None
+            research = getattr(run, "research", None)
+            if isinstance(research, dict):
+                out.research = {**research, "corpus": str(research.get("corpus") or "")[:20_000]}
+            if note.strip():
+                notes.append(note.strip() + ("\n" + LOOP_BRIEF["research"][lg] if out.research else ""))
+        except Exception:  # noqa: BLE001 - the page is built without the sheet, and the answer does not claim one
+            _LOG.warning("loop brief: research failed", exc_info=True)
+    out.note = "\n\n".join(notes)
+    return out
+
+
 def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     """A change the user's words fully describe: applied without any model call."""
     from birds.harness import meter
@@ -1605,10 +1669,13 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     from . import canvas_work
 
     if canvas_work.wanted(agent, p, request):
-        # a code page backed by a project, on a model that works in a loop (Bird 35B): read, edit, run, fix, run
-        # again, checked before the turn ends (birds/canvas/work.py); every other canvas turn runs as before
-        return canvas_work.run_work(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
-                                    history=history, lang=lang)  # fmt: skip
+        # a code page on a model that works in a loop (Bird 35B): read, edit, run, fix, run again, checked before
+        # the turn ends (birds/canvas/work.py), in its project or in one seeded from the canvas's files; every other
+        # canvas turn runs as before
+        worked = canvas_work.run_work(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
+                                      history=history, lang=lang)  # fmt: skip
+        if worked is not None:  # None: no project could be opened or seeded (quota, store down): edited at once
+            return worked
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"
@@ -1626,10 +1693,12 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     if p.mode == "create" and p.kind == "code":
         p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
         if canvas_work.new_wanted(agent, p, request):
-            # Bird called it a project (the same structured call): built file by file in the work loop, checked,
-            # bound to its repository (canvas_work.run_new); a page stays written at once
+            # a model that works in a loop builds every new code request in the loop (canvas_work « Every new code
+            # request »): written file by file, opened in a browser with the model's own acceptance checks, fixed,
+            # gated. Pictures and a real subject are prepared first by the harness and handed to it (loop_brief)
+            brief = loop_brief(agent, p, ctx, words, lang, mode, history)
             built = canvas_work.run_new(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
-                                        history=history, lang=lang)  # fmt: skip
+                                        history=history, lang=lang, brief=brief)  # fmt: skip
             if built is not None:  # None: no project could be made (quota, store down), the page is written at once
                 return built
     # « ajoute des images » on a code page: the harness plans and searches the pictures first (steps shown), the
@@ -1843,13 +1912,13 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     code_create = p.mode == "create" and p.kind == "code"
     no_file = ""
     if (doc is None and code_create and not captured and not p.variants and free_coder(agent)
-            and run.stop_reason in ("answer", "repetition") and not real_prose(text)):  # fmt: skip
-        # a new page by the 35B whose answer wrote no file and said nothing either (« ``` ``` » once in 15 live
-        # cases, a tool call's markup, nothing): the turn owes at least one file, so the model is asked once more,
-        # told what came out (code review 10/12/2026: the empty fence was shown in the chat as the answer). Read from
-        # the answer's structure, never its words. An answer in words (a clarifying question, the model's reason) is
-        # the model's decision and stands; the small model's turns are unchanged
-        no_file = empty_answer_why(text)
+            and run.stop_reason in ("answer", "repetition")):  # fmt: skip
+        # a new page by the 35B whose answer wrote no file: the turn owes at least one file, so the model is asked
+        # once more, told what came out (« ``` ``` » once in 15 live cases, a tool call's markup, nothing: code
+        # review 10/12/2026). Since 11/12/2026 an answer in words is asked again too: live, « build me a pomodoro
+        # timer » came back as a paragraph describing a timer, shown as the result with no code (s5). Read from the
+        # answer's structure, never its words; the small model's turns are unchanged
+        no_file = empty_answer_why(text) if not real_prose(text) else "the answer described the page in words and wrote no file"
         _LOG.info(json.dumps({"event": "canvas_retry", "kind": "code_create", "phase": "asked", "why": no_file}))
         run, text2, doc = retry_rejected_patch(
             agent, p, run, text, [no_file], ctx, request, user_sent=user_sent, words=words, system=system,
@@ -1866,9 +1935,9 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
-        if no_file and not real_prose(text):
-            # still no file after the second try, and nothing the model said instead: said plainly, with the
-            # request one click away; never an empty fence or a tool call's fragment as the answer
+        if no_file:
+            # still no file after the second try: said plainly, with the request one click away; never an empty
+            # fence, a tool call's fragment or a description of the page as the answer
             run.answer = _t(lang, CODE_CREATE_FAILED["fr"], CODE_CREATE_FAILED["en"])
             run.chips = [retry_chip(words, lang)]
             run.stop_reason = "answer"
@@ -1986,7 +2055,9 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
                                 version=version, changes=changes, change=change)  # fmt: skip
     # the harness wrote this sentence from the document (« Section 4 … complétée (3 → 4 points) »): no claim of the
     # model's to check against sources (the « Vérifications faites » card counted « 4 points » unverified)
-    run.harness_answer = p.mode != "create"
+    # (a page the 35B wrote: its lines are the harness's too, files and checks; no « chiffres retrouvés » card under a
+    # code turn, live 11/12/2026. The small model's turns are unchanged)
+    run.harness_answer = p.mode != "create" or (kind == "code" and free_coder(agent))
     if p.redo:
         run.answer = redo_line(doc, lang, version) + "\n\n" + run.answer
     if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
@@ -2862,6 +2933,23 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
                           "repairs": ["page written in the chat, opened in the canvas"]}  # fmt: skip
             run.answer = turn.chat_text("code", doc, lang, verb="create", version=1)
             return
+    if not docs:
+        site = _site_written(run, lang)
+        if site is not None:
+            # a whole web page handed over as a download (write_file index.html) on an ordinary turn (live
+            # 11/12/2026, « fais le site de ce restaurant à partir de ce document »: read_file, then write_file, a
+            # 7 kB file card and nothing to look at): a page belongs in the canvas with its live preview. The
+            # model's own answer stays; the canvas card replaces the file card (one deliverable, one card)
+            base = open_canvas if isinstance(open_canvas, dict) and (open_canvas.get("doc") or {}).get("kind") == "code" \
+                else None  # fmt: skip
+            run.canvas = {"aid": turn.new_aid(), "version": 1, "doc": site[0], "adopted": True, "files": site[1],
+                          "repairs": ["page written as a file, opened in the canvas"]}  # fmt: skip
+            if base is not None and base.get("aid"):
+                doc = turn.code_doc({"files": codefiles_of(site[0])}, lang, (base.get("doc") or {}).get("title") or
+                                    site[0]["title"], base=base.get("doc")) or site[0]  # fmt: skip
+                run.canvas.update(aid=str(base["aid"]), version=int(base.get("version") or 1) + 1, doc=doc,
+                                  base=int(base.get("version") or 1))
+            return
     # « crée un minisite » answered with a prose document, then index.html: the site is the deliverable, not the
     # draft text around it (code first, then the turn's order)
     docs.sort(key=lambda d: d["kind"] != "code")
@@ -2986,6 +3074,34 @@ def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:
 
 
 _WHOLE_PAGE = re.compile(r"(?is)```(?:html?|[\w.-]*\.html?)?[ \t]*\n\s*(?:<!doctype html|<html)")
+
+
+_WEB_FILE = re.compile(r"(?i)\.(?:html?|css|m?js|svg|json)$")
+
+
+def _site_written(run, lang: str):
+    """The web page the turn wrote with ``write_file`` (a whole HTML page of 15 lines or more, with the stylesheets
+    and scripts written beside it): (code document, the file names it replaces), or None. The last write of a
+    name wins; a text, CSV or Markdown file is not a page and stays a file."""
+    from birds.canvas import code as codefiles
+
+    written: dict[str, str] = {}
+    for s in getattr(run, "steps", []) or []:
+        a = s.arguments if isinstance(getattr(s, "arguments", None), dict) else {}
+        name = codefiles.safe_name(a.get("name")) if getattr(s, "tool", "") == "write_file" and not s.error else None
+        if name and _WEB_FILE.search(name) and isinstance(a.get("content"), str) and len(a["content"]) <= codefiles.MAX_FILE:
+            written.pop(name, None)
+            written[name] = a["content"]
+    pages = [n for n, t in written.items() if codefiles.name_lang(n) == "html" and t.count("\n") >= 14
+             and re.search(r"(?is)^\s*(?:<!doctype html|<html)", t)]  # fmt: skip
+    if not pages or len(written) > codefiles.MAX_FILES or sum(map(len, written.values())) > codefiles.MAX_TOTAL:
+        return None
+    files = [{"name": n, "lang": codefiles.name_lang(n), "text": t} for n, t in written.items()]
+    entry = "index.html" if "index.html" in written else pages[0]
+    m = re.search(r"(?is)<title>\s*([^<]{1,80}?)\s*</title>", written[entry])
+    title = m.group(1) if m else ("Page web" if lang != "en" else "Web page")
+    doc = turn.code_doc({"files": files}, lang, title)
+    return (doc, list(written)) if doc is not None else None
 
 
 def _page_in_answer(answer: str, lang: str):

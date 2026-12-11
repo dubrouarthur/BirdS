@@ -125,6 +125,75 @@ class WbPrep:
     workbook: bool = True
 
 
+class ToAgent(Exception):  # noqa: N818 - a hand-over, not an error
+    """The workbook turn is handed to the agent loop (Bird 35B, « l'agent a la main »): the typed plan cannot do
+    what is asked — the planner said so (intent « agent »), or its plan was refused after its correction, or no
+    model plan came back for an edit and only the rules' guess was left. The agent loop then edits the real file
+    with edit_office_file / run_office_script (birds/harness/officetools.py), whose report is checked by the harness.
+
+    Raised, not returned, on purpose: ``analysis.hooks.prepare`` (the only caller) returns None for any exception
+    of the workbook module (« the analysis must never lose the turn »), and a turn with no data preparation is the
+    agent loop's (web/backends.py: ``af = … data_prep is None …``). A returned value would be profiled as a plain
+    table by the data card, and the agent loop switched off. ``why`` is logged (event « workbook_to_agent »)."""
+
+    def __init__(self, why: str, meta: dict | None = None):
+        super().__init__(why)
+        self.why, self.meta = why, dict(meta or {})
+
+
+def agent_profile(llm) -> bool:
+    """The model ``llm`` reaches runs its chat turn as an agent loop (models.Autonomy.agent_first, Bird 35B) and
+    the loop is not switched off (BIRD_AGENT_FIRST=0): a workbook turn may then be handed to it (``ToAgent``).
+    BIRD_WORKBOOK_HANDOVER=0 keeps the turn in the workbook module whatever happens (the « before » arm of an A/B)."""
+    import os
+
+    if os.environ.get("BIRD_AGENT_FIRST", "").strip() == "0" or os.environ.get("BIRD_WORKBOOK_HANDOVER", "").strip() == "0":
+        return False
+    try:
+        from birds.harness import agentsystem, models
+
+        m = models.spec_of(llm)
+        # the system in force (console choice « Guidé », environment), not the registry's default
+        return bool(m is not None and agentsystem.autonomy(m).agent_first)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _newer_version(workspace: Path, name: str) -> bool:
+    try:
+        from birds.harness import officetools
+
+        return name.lower().endswith(".xlsx") and max(officetools.versions(Path(workspace), name) or {1: None}) > 1
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _as_seen(path: Path, st) -> None:
+    """Before the agent loop takes the turn: the request's own copy of an .xlsx becomes the workbook as the person
+    sees it, the browser's patch log replayed (``st``). The loop's office tools (read_file, edit_office_file,
+    run_office_script) open the file on disk: without this they started again from the file as first attached and
+    the changes of the earlier turns were lost in the version they delivered (live 11/12/2026, « ventes-2025.xlsx »:
+    turn 1's « Synthèse » sheet and chart were missing from turn 2's file). Only a file with a patch log (a web
+    request, whose workspace is its own temporary copy); never raises."""
+    try:
+        if not st.history or path.suffix.lower() != ".xlsx":
+            return
+        from birds.harness.workbook import export as E
+
+        data = E.save(st, "xlsx")[0]
+        if data:
+            path.write_bytes(data)
+    except Exception:  # noqa: BLE001 - the loop then reads the file as attached
+        log.warning("workbook not materialized for the agent loop", exc_info=True)
+
+
+def _hand_over(why: str, meta: dict) -> ToAgent:
+    log.info(json.dumps({"event": "workbook_to_agent", "why": why[:200],
+                         **{k: meta[k] for k in ("source", "rounds", "seconds", "refused", "fallback") if k in meta}},
+                        ensure_ascii=False, default=str))  # fmt: skip
+    return ToAgent(why, meta)
+
+
 @dataclass
 class Handoff:
     """A plain computation, handed back to the data card: the analysis spec the planner's call chose (``obj``:
@@ -184,6 +253,11 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                 None)  # fmt: skip
     if path is None:
         return None
+    # the agent loop works on the same workbook, with the same patch log, when the turn ends up its own
+    # (agenttool.py: edit_workbook keeps the element, its identity and its versions)
+    from birds.harness.workbook import agenttool
+
+    agenttool.note_state(workspace, names, patches)
     name = path.name
     new = fresh is None or name in {Path(n).name for n in fresh}
     try:
@@ -194,16 +268,34 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             picked = None  # selected in the sheet, not what the request is about
         scope = planner.scope_of(st, picked) if picked else None
         more = planner.scope_more(st, picked) if scope is not None else []
-        planned = planner.decide(llm if mode != "rules" else None, tok, st, words or "", findings, lang=lang, mode=mode,
+        # the agent loop takes the turn only for a request typed in the chat (a turn sent from the workbook's own
+        # panel, with its selection, stays the panel's: its answer is drawn on the open grid)
+        to_agent = mode != "rules" and llm is not None and not selection and agent_profile(llm)
+        # the agent loop already delivered a newer version of this .xlsx (« ventes-v2.xlsx »): the file on which
+        # the browser's patch log replays is no longer the latest, the loop goes on from its own version
+        stale = to_agent and _newer_version(workspace, name)
+        planned = None if stale else planner.decide(llm if mode != "rules" else None, tok, st, words or "", findings, lang=lang, mode=mode,
                                  structured=structured, budget=budget or planner.BUDGET_S,
-                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope, more=more)  # fmt: skip
+                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope, more=more,
+                                 agent=to_agent)  # fmt: skip
     except WorkbookError:
         return None
     except Exception:  # noqa: BLE001 - the workbook must never lose the turn
         log.warning("workbook prepare failed", exc_info=True)
         return None
+    if stale:
+        raise _hand_over("a newer version of this file was made by the agent loop", {"source": "version"})
     plan = planned.plan
     meta = {"source": planned.source, **planned.meta, **({"replay_error": replay_err} if replay_err else {})}
+    if to_agent:
+        # never a silent partial plan: what the model could not plan is not replaced by the rules' guess of an edit
+        # (live 11/12/2026, three changes asked: the refused model plan fell back to rules that made none of them)
+        if plan is not None and plan["intent"] == planner.AGENT:
+            _as_seen(path, st)
+            raise _hand_over("the planner handed over", meta)
+        if planned.source == "fallback" and (meta.get("invalid") or (plan is not None and plan["intent"] == "edit")):
+            _as_seen(path, st)
+            raise _hand_over(str(meta.get("fallback") or "no model plan"), meta)
     if plan is None or plan["intent"] in ("none", "formula_help") or (
             plan["intent"] == "query" and not plan["query"] and not plan.get("calc")):  # fmt: skip
         # the data card (analysis.hooks) or the model alone: the analysis this same call chose, when a model chose
@@ -217,10 +309,25 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                                                                r"file|sheet|spreadsheet", (words or "").lower()):  # fmt: skip
         return None
     try:
-        return _do(st, plan, findings, words or "", lang, meta)
+        got = _do(st, plan, findings, words or "", lang, meta)
     except Exception:  # noqa: BLE001
         log.warning("workbook turn failed", exc_info=True)
         return None
+    if to_agent and got.card.get("error") and plan["intent"] == "edit":
+        try:  # the refused patch may have half-changed ``st``: the file as the person sees it is read again
+            _as_seen(path, load(path, name, _patches_for(patches, name), lang)[0])
+        except Exception:  # noqa: BLE001
+            log.debug("workbook not materialized", exc_info=True)
+        raise _hand_over("the patch was refused when applied: " + str(got.card["error"]), meta)
+    if to_agent and (got.card.get("patch") or {}).get("applied") and got.note.endswith("]"):
+        # a model that can call tools is told the work is done (live 11/12/2026, Bird 35B: after the patch was
+        # applied it read the file again, ran Python and made a second workbook with make_sheet); the trained
+        # note of the other models is left byte for byte
+        got.note = got.note[:-1] + (" The workbook is already changed: call no tool and make no other file.]"
+                                    if lang == "en" else
+                                    " Le classeur est déjà modifié : n'appelle aucun outil et ne crée aucun autre "
+                                    "fichier.]")  # fmt: skip
+    return got
 
 
 def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict) -> WbPrep:

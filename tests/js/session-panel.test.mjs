@@ -1,0 +1,253 @@
+// The Session panel's data (session-panel-data.js, session-panel-i18n.js): the chip, the six blocks, what is absent
+// when empty, the merge of the server's snapshot with what the page holds. Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import * as D from "../../birds/web/static/session-panel-data.js";
+import { WORDS, tr } from "../../birds/web/static/session-panel-i18n.js";
+
+const NOW = Date.parse("2026-12-11T15:00:00Z");
+const PID = "cp_" + "a".repeat(32);
+const HEALTH = { models: [{ id: "bird-35b-fast", default: true, capabilities: { context_tokens: 32768 } }] };
+
+const usage = (over = {}) => ({ type: "usage", prompt_tokens: 12451, completion_tokens: 300, tool_calls: 0, tokens_kind: "counted", ...over });
+const bgCard = (id, code, over = {}) => ({ type: "terminal", v: 2, lang: "sh", code, bg: { id, status: "running" }, step: 1, ...over });
+
+function codeConv({ running = true } = {}) {
+  return {
+    id: "c1",
+    attachments: [{ name: "cahier-des-charges.pdf" }],
+    canvas: { active: "a1", list: { a1: { aid: "a1", kind: "code", cur: 1, project: { id: PID, name: "Mon café", branch: "main", head: "c85a0fa" },
+      versions: [{ at: NOW - 600_000, doc: { title: "Mon café" } }, { at: NOW - 120_000, doc: { title: "Mon café" } }] } } }, // prettier-ignore
+    turns: [
+      { id: "u1", role: "user", attachments: [{ name: "menu.xlsx" }] },
+      { id: "t1", role: "assistant", status: running ? "running" : "done", ts: NOW - 300_000, model: "bird-35b-fast", usage: usage(),
+        steps: [
+          { index: 0, tool: "project_read", status: "done", arguments: { path: "src/components/navigation/MenuDuJour.tsx" }, info: { runner: false } },
+          { index: 1, tool: "project_run", status: "done", at: NOW - 95_000, arguments: { command: "npm run dev" }, info: { runner: true, widget: bgCard("b3fa91c2e", "npm run dev") } },
+          { index: 2, tool: "project_read", status: "done", arguments: { path: "src/components/navigation/MenuDuJour.tsx" }, info: {} },
+          { index: 3, tool: "project_read", status: "done", arguments: { path: "package.json" }, info: {} },
+        ],
+        bg: {}, files: [{ name: "rapport.docx", size: 48211 }], answer: { draft_email: { subject: "Ouverture du café", to: ["a@b.fr"] } } }, // prettier-ignore
+    ],
+  };
+}
+const fix = (conv) => conv; // the id of a real background task is « b » + 8 hex
+
+const SNAP = {
+  v: 1,
+  generated_at: "2026-12-11T15:00:00Z",
+  environment: { etag: "e1", id: "calcul", name: "Calcul", kind: "shared", place: "Ordinateur partagé, sans réseau", mode: "online", state: "ready",
+    fallback: null, network: { level: "none", hosts: [], declared: "none" }, tools: ["python", "commands", "background", "browser"], variables: [], secrets: [],
+    limits: { idle_min: 30 }, project: { name: "Mon café", github: "ada/cafe", branch: "main", unpublished_versions: 2 } }, // prettier-ignore
+  changes: { etag: "c1", versions: 7, more: false, head: "c85a0fa",
+    units: [{ kind: "unpublished", versions: 2, add: 40, del: 2, files: 3 }, { kind: "last", short: "c85a0fa", subject: "Ajoute la page Menu", at: "2026-12-11T14:58:00Z", add: 12, del: 1, files: 1 },
+      { kind: "project", versions: 7, more: false, add: 212, del: 14, files: 9 }],
+    published: { repo: "ada/cafe", branch: "main", url: "https://github.com/ada/cafe/tree/main", at: "2026-12-11T13:00:00Z", in_sync: false } }, // prettier-ignore
+};
+
+test("a plain chat has no chip and no block", () => {
+  for (const conv of [null, { turns: [] }, { turns: [{ id: "u", role: "user" }, { id: "t", role: "assistant", status: "done", usage: usage(), steps: [] }] }]) {
+    const v = D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW }));
+    assert.equal(v.show, false);
+    assert.deepEqual(v.blocks, []);
+  }
+});
+
+test("an ordinary answer being written is not a run: the chip stays absent", () => {
+  const conv = { turns: [{ id: "u", role: "user" }, { id: "t", role: "assistant", status: "running", steps: [{ index: 0, tool: "web_search", status: "running", info: {} }] }] };
+  assert.equal(D.runOf(conv), null);
+  assert.equal(D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).show, false);
+  conv.turns[1].steps.push({ index: 1, tool: "project_read", status: "running", info: { project: true } });
+  assert.deepEqual(D.runOf(conv), { turn: "t", step: 2 });
+  assert.equal(D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).show, true);
+});
+
+test("the six blocks, in order, each with a one-line summary", () => {
+  const page = D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, connectors: [{ id: "x", label: "Notion", sealed: "s" }, { id: "y", name: "Drive", state: "signin" }] });
+  const v = D.view(SNAP, page);
+  assert.equal(v.show, true);
+  assert.deepEqual(v.blocks.map((b) => b.id), ["environment", "context", "connectors", "outputs", "changes", "tasks"]);
+  const by = Object.fromEntries(v.blocks.map((b) => [b.id, b]));
+  assert.equal(by.environment.summary, "Calcul · Prêt");
+  assert.equal(by.context.summary, "38 %");
+  assert.equal(by.connectors.summary, "1 connecté");
+  assert.equal(by.outputs.summary, "3 fichiers");
+  assert.equal(by.changes.summary, "+40 −2");
+  assert.equal(by.tasks.summary, "1 en cours");
+});
+
+test("the chip shows at most one live fact: tasks, then changes, then outputs", () => {
+  const live = D.view(SNAP, D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW }));
+  assert.deepEqual([live.chip.fact, live.chip.short, live.chip.dot], ["1 tâche", "1", "running"]);
+  assert.match(live.chip.name, /^Ouvrir le panneau Session · 1 tâche · Calcul · Prêt$/);
+  const done = D.view(SNAP, D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW }));
+  assert.deepEqual([done.chip.fact, done.chip.short, done.chip.dot], ["+40 −2", "+40 −2", "idle"]);
+  const noChanges = D.view({ environment: SNAP.environment }, D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW }));
+  assert.equal(noChanges.chip.fact, "3 livrables");
+  const en = D.view(SNAP, D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, lang: "en" }));
+  assert.equal(en.chip.fact, "1 task");
+});
+
+test("environment: the place, the project, the network actually applied, honest states", () => {
+  const page = D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW });
+  const env = (over) => D.view({ environment: { ...SNAP.environment, ...over } }, page).blocks.find((b) => b.id === "environment");
+  const ready = env({});
+  assert.equal(ready.rows[0].text, "Ordinateur partagé, sans réseau");
+  assert.deepEqual(ready.rows.filter((r) => r.kind === "pair").map((r) => [r.label, r.value]),
+    [["Projet", "ada/cafe"], ["Branche", "main"], ["Réseau", "Sans réseau"], ["Outils", "Python, commandes, tâches de fond, navigateur de vérification"]]); // prettier-ignore
+  assert.equal(ready.rows.find((r) => r.label === "Branche").extra, "2 versions non publiées");
+  assert.equal(ready.rows.at(-1).text, "Aucune clé dans l'environnement : vos accès restent chez Bird.");
+  const none = env({ state: "not_configured", tools: [] });
+  assert.equal(none.summary, "Calcul · Non configuré");
+  assert.equal(none.tone, "warn");
+  assert.ok(none.rows.some((r) => r.kind === "warn" && /ne l'exécute pas/.test(r.text)));
+  assert.ok(!none.rows.some((r) => r.label === "Outils"));
+  assert.ok(!none.rows.some((r) => r.kind === "place"));
+  const down = env({ state: "unavailable" });
+  assert.ok(down.rows.some((r) => r.kind === "warn" && r.retry));
+  // the runner itself says its programs reach the network: never « sans réseau » over that
+  assert.equal(env({ network: { level: "none", hosts: [], declared: "open" } }).rows.find((r) => r.label === "Réseau").value, "Réseau ouvert sur cet ordinateur");
+  assert.equal(env({ network: { level: "hosts", hosts: ["api.example.com", "data.gouv.fr"] } }).rows.find((r) => r.label === "Réseau").value, "Paquets + 2 sites autorisés");
+  assert.ok(env({ fallback: "atelier_off" }).rows.some((r) => /Atelier n'est pas disponible/.test(r.text)));
+  assert.equal(env({ state: "weird" }).summary, "Calcul · État inconnu");
+  // no snapshot yet: the block is not invented
+  assert.ok(!D.view(null, page).blocks.some((b) => b.id === "environment"));
+});
+
+test("context: share of the window, estimated when the turn used tools, files read with their count", () => {
+  const c = D.contextOf(fix(codeConv()), HEALTH);
+  assert.deepEqual([c.used_pct, c.estimated, c.summarised], [38, false, false]);
+  assert.deepEqual(c.reads, [{ path: "src/components/navigation/MenuDuJour.tsx", count: 2 }, { path: "package.json", count: 1 }]);
+  assert.deepEqual(c.documents, ["cahier-des-charges.pdf", "menu.xlsx"]);
+  const tools = fix(codeConv());
+  tools.turns[1].usage = usage({ prompt_tokens: 60000, tool_calls: 5, history: { dropped_turns: 2 } });
+  const t = D.contextOf(tools, HEALTH);
+  assert.deepEqual([t.used_pct, t.estimated, t.summarised], [31, true, true]); // 60 000 over 6 generations
+  const b = D.view(SNAP, D.pageOf(tools, { health: HEALTH, now: NOW })).blocks.find((x) => x.id === "context");
+  assert.equal(b.summary, "≈ 31 %");
+  assert.equal(b.head, "Environ 31 % de la fenêtre utilisée");
+  // the loop's exact figure wins when it is sent
+  tools.turns[1].usage.context = { used: 16384, window: 32768 };
+  assert.deepEqual([D.contextOf(tools, HEALTH).used_pct, D.contextOf(tools, HEALTH).estimated], [50, false]);
+  // a window that is not known is said, never guessed
+  const unknown = D.view(SNAP, D.pageOf(fix(codeConv()), { health: {}, now: NOW })).blocks.find((x) => x.id === "context");
+  assert.deepEqual([unknown.pct, unknown.summary, unknown.head], [null, "", "Part de la fenêtre non mesurée pour ce modèle"]);
+  assert.equal(D.contextOf({ turns: [{ role: "user" }] }, HEALTH), null);
+  const over = fix(codeConv());
+  over.turns[1].usage = usage({ prompt_tokens: 99999 });
+  assert.equal(D.contextOf(over, HEALTH).used_pct, 100);
+});
+
+test("outputs: newest first, five rows then « earlier », a canvas file listed once", () => {
+  const conv = fix(codeConv());
+  const out = D.outputsOf(conv);
+  assert.deepEqual(out.map((o) => [o.type, o.name]), [["canvas", "Mon café"], ["mail", "Ouverture du café"], ["file", "rapport.docx"]]);
+  assert.equal(out[0].version, 2);
+  conv.turns[1].answer.canvas = { files: ["rapport.docx"] };
+  assert.equal(D.outputsOf(conv).length, 2);
+  conv.turns[1].files = Array.from({ length: 9 }, (_, i) => ({ name: `f${i}.csv` }));
+  const b = D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).blocks.find((x) => x.id === "outputs");
+  assert.equal(b.rows.length, 5);
+  assert.equal(b.earlier.length, 6);
+  assert.equal(b.earlierLabel, "Afficher les fichiers précédents (6)");
+  assert.equal(b.rows[0].meta, "v2 · il y a 2 min · sur cet appareil");
+  assert.equal(b.rows[2].label, "Tableau");
+});
+
+test("changes: what is not published first, +N −M with words for a screen reader, a GitHub link only", () => {
+  const page = D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW });
+  const b = D.view(SNAP, page).blocks.find((x) => x.id === "changes");
+  assert.deepEqual(b.rows.map((r) => [r.kind, r.title, r.stat?.text]), [["unpublished", "Non publié", "+40 −2"], ["last", "Dernière version", "+12 −1"], ["project", "Depuis le début du projet", "+212 −14"]]);
+  assert.equal(b.rows[0].meta, "2 versions · 3 fichiers");
+  assert.equal(b.rows[0].stat.said, "40 lignes ajoutées, 2 lignes retirées");
+  assert.equal(b.rows[1].meta, "Ajoute la page Menu · il y a 2 min");
+  assert.deepEqual([b.published.repo, b.published.word, b.published.url], ["ada/cafe", "en retard sur Bird", "https://github.com/ada/cafe/tree/main"]);
+  const evil = D.view({ ...SNAP, changes: { ...SNAP.changes, published: { ...SNAP.changes.published, url: "javascript:alert(1)" } } }, page).blocks.find((x) => x.id === "changes");
+  assert.equal(evil.published.url, "");
+  const unknown = D.view({ ...SNAP, changes: { ...SNAP.changes, units: [{ kind: "unpublished", versions: null, add: null, del: null, files: null }, SNAP.changes.units[1]] } }, page).blocks.find((x) => x.id === "changes");
+  assert.deepEqual([unknown.rows[0].title, unknown.rows[0].stat, unknown.summary], ["Non publié · écart inconnu avec GitHub", null, "+12 −1"]);
+  const local = D.view({ ...SNAP, changes: { ...SNAP.changes, published: null, units: SNAP.changes.units.slice(1) } }, page).blocks.find((x) => x.id === "changes");
+  assert.equal(local.summary, "+212 −14");
+  assert.match(local.local, /non relié à GitHub/);
+  assert.ok(!D.view({ environment: SNAP.environment }, page).blocks.some((x) => x.id === "changes"));
+});
+
+test("tasks: name, elapsed time, state in words; a task of a turn that ended is stopped", () => {
+  const conv = fix(codeConv());
+  const [t] = D.tasksOf(conv, NOW);
+  assert.deepEqual([t.id, t.name, t.command, t.status, t.ms], ["b3fa91c2e", "npm run dev", "npm run dev", "running", 95_000]);
+  assert.ok(D.isRunning(t));
+  const b = D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).blocks.find((x) => x.id === "tasks");
+  assert.deepEqual([b.running[0].word, b.running[0].elapsed, b.running[0].stopLabel], ["en cours", "1 min", "Arrêter la tâche npm run dev"]);
+  assert.equal(b.run.text, "Bird travaille · étape 4");
+  assert.ok(b.live);
+  // the harness's later state wins over the card's
+  conv.turns[1].bg = { b3fa91c2e: { status: "done", exit_code: 1, ms: 4200, out: "boom" } };
+  const failed = D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).blocks.find((x) => x.id === "tasks");
+  assert.deepEqual([failed.finished[0].status, failed.finished[0].word, failed.finished[0].elapsed], ["failed", "échec · code 1", "4 s"]);
+  conv.turns[1].bg = { b3fa91c2e: { status: "done", exit_code: 0, ms: 61_000 } };
+  assert.equal(D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).blocks.find((x) => x.id === "tasks").finished[0].word, "terminée · code 0");
+  const ended = fix(codeConv({ running: false }));
+  const after = D.view(SNAP, D.pageOf(ended, { health: HEALTH, now: NOW })).blocks.find((x) => x.id === "tasks");
+  assert.deepEqual([after.running.length, after.finished[0].word, after.summary, after.run], [0, "arrêtée", "1 terminée", null]);
+  // a card whose id is not a task's is not a task
+  const odd = codeConv();
+  odd.turns[1].steps[1].info.widget.bg.id = "b3fa91c2";
+  assert.deepEqual(D.tasksOf(odd, NOW), []);
+});
+
+test("small formats", () => {
+  assert.equal(D.fmtElapsed(42_000, "fr"), "42 s");
+  assert.equal(D.fmtElapsed(12 * 60_000, "fr"), "12 min");
+  assert.equal(D.fmtElapsed(3_900_000, "en"), "1 h 05 min");
+  assert.equal(D.fmtDiff(40, 2), "+40 −2");
+  assert.equal(D.fmtAgo(NOW - 30_000, NOW, "fr"), "à l'instant");
+  assert.equal(D.fmtAgo(NOW - 3 * 3600_000, NOW, "en"), "3 h ago");
+  assert.equal(D.fmtAgo(3, NOW, "fr"), ""); // a rank, not a date
+  const long = "src/components/navigation/MenuDuJour.tsx";
+  const cut = D.midTruncate(long, 24);
+  assert.equal(cut.length, 24);
+  assert.ok(cut.includes("…") && cut.endsWith("DuJour.tsx") && cut.startsWith("src/"));
+  assert.equal(D.midTruncate("court.txt", 24), "court.txt");
+});
+
+test("the project of a conversation: the open artefact's, else the connected repository", () => {
+  assert.deepEqual(D.projectOf(fix(codeConv())), { id: PID, name: "Mon café", branch: "main", github: "", head: "c85a0fa" });
+  assert.deepEqual(D.projectOf({ repo: { id: PID, name: "site", full: "ada/site", branch: "dev" } }), { id: PID, name: "site", branch: "dev", github: "ada/site", head: "" });
+  assert.equal(D.projectOf({ repo: { id: "../etc" } }), null);
+  assert.equal(D.projectOf({ canvas: { list: { a: { aid: "a", project: { id: "nope" } } } } }), null);
+});
+
+test("a snapshot merges over the one held; « same » keeps the block already here", () => {
+  const first = D.mergeSnapshot(null, SNAP);
+  assert.deepEqual(D.haveOf(first), { environment: "e1", changes: "c1" });
+  const next = D.mergeSnapshot(first, { v: 1, generated_at: "x", environment: { etag: "e1", same: true }, changes: { ...SNAP.changes, etag: "c2", versions: 8 } });
+  assert.equal(next.environment, first.environment);
+  assert.equal(next.changes.versions, 8);
+  // « same » for a block the page does not hold (another conversation) is dropped, never trusted
+  assert.equal(D.mergeSnapshot(null, { v: 1, environment: { etag: "e1", same: true } }).environment, undefined);
+  // a block the server no longer sends (the project is gone) leaves
+  assert.equal(D.mergeSnapshot(first, { v: 1, environment: SNAP.environment }).changes, undefined);
+  assert.equal(D.mergeSnapshot(first, null), first);
+});
+
+test("French and English say the same things", () => {
+  assert.deepEqual(Object.keys(WORDS.fr).sort(), Object.keys(WORDS.en).sort());
+  for (const [k, v] of Object.entries(WORDS.fr)) {
+    const vars = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
+    assert.equal(vars(v.split(" | ").at(-1)), vars(WORDS.en[k].split(" | ").at(-1)), k);
+  }
+  assert.equal(tr("fr", "chip.tasks", { n: 1 }), "1 tâche");
+  assert.equal(tr("fr", "chip.tasks", { n: 0 }), "0 tâche");
+  assert.equal(tr("en", "chip.tasks", { n: 0 }), "0 tasks");
+  assert.equal(tr("en", "out.n", { n: 1 }), "1 file");
+  assert.equal(tr("de", "b.outputs"), "Livrables");
+  const page = D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, lang: "en", connectors: [{ id: "x", name: "Notion" }] });
+  assert.deepEqual(D.view(SNAP, page).blocks.map((b) => b.title), ["Environment", "Context", "Connectors", "Outputs", "Changes", "Background tasks"]);
+});
+
+test("nothing the panel says names a provider, a size or a place", () => {
+  const all = JSON.stringify(WORDS).toLowerCase();
+  for (const word of ["railway", "vercel", "supabase", "gpu", "us-east", "sandbox", "docker", "vm ", "ram", "cpu"]) assert.ok(!all.includes(word), word);
+});

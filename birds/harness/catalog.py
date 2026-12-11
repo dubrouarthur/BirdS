@@ -596,6 +596,29 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- the notepad (birds/harness/tools/notes.py, owner 11/12/2026): a few named notes the MODEL keeps across the
+# steps and turns of a conversation or project. Described here for the catalogue and the evaluations; never
+# pre-called by the router (available=False): the tool joins a turn as a native function (extras) when the page
+# sent the conversation's notepad (birds/web/notes_web.bind; never in a temporary chat), and the model alone decides
+# to call it. When to use it: long work in several steps, decisions, things to remember for the next turn.
+NOTES_MODULES = ("notes",)
+MODULES += (
+    Module(
+        "notes", HINT, "notes",
+        "bloc-notes de la conversation : garder un plan, des décisions, ce qu'il faudra se rappeler au tour suivant",
+        "the conversation's notepad: keep a plan, decisions, what to remember at the next turn",
+        {"command": Arg("enum", True, choices=("view", "write", "append", "replace", "delete"), fr="action",
+                        en="action"),
+         "name": Arg("str", fr="nom court de la note (plan, decisions, todo)", en="the note's short name (plan, "
+                     "decisions, todo)", soft=True)},
+        (("note que le client veut une page par service, on continue demain", {"command": "append",
+                                                                                 "name": "decisions"}),
+         ("where were we on the migration plan?", {"command": "view", "name": "plan"}),
+         ("retiens que la palette est bleu nuit et sable", {"command": "append", "name": "decisions"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 # ---- knowledge bases (birds/harness/tools/knowledge.py, docs/KNOWLEDGE.md): the person's own documents, indexed on
 # their device. Described here, offered only when the turn carries a base (router.available_names).
 KNOWLEDGE_MODULES = ("search_knowledge",)

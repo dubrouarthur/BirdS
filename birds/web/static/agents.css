@@ -1381,3 +1381,15 @@
     text-decoration-color: LinkText;
   }
 }
+
+/* the top bar's own width decides too (app.css « top bar priorities », 11/12/2026): with the sidebar and the canvas
+   open at 1440 px the bar is 498 px wide, the chip keeps its icon and its figure, its word leaves */
+@container top (max-width: 620px) {
+  .btn-deliverables .deliv-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

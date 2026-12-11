@@ -59,6 +59,11 @@ class ExtraTool:
     # after a successful call: what the step's card shows besides the result (a diff, the console card), built by
     # the tool from what it really did (never from the model's text); merged into ``step.info``
     after: Callable[[], dict] | None = None
+    # runs only in Bird Runner (docs/RUNNER.md): a container with no network interface and none of the person's
+    # data. Such a call does not ask first (``needs_confirm``), unless ``asks(arguments)`` says this one reaches
+    # out (an install goes to a package registry)
+    sandboxed: bool = False
+    asks: Callable[[dict], bool] | None = None
 
     @property
     def kind(self) -> str:
@@ -156,9 +161,22 @@ def wrap(tool: ExtraTool, text: str, lang: str) -> str:
     return f"{head.format(s=server)}\n{_FAKE_END.sub('[…]', text)}\n{tail.format(s=server)}"
 
 
-def needs_confirm(tool: ExtraTool, tainted: bool) -> bool:
-    """Write tools always ask; after a suspicious result, every extra tool asks."""
-    return tainted or not tool.read_only
+def needs_confirm(tool: ExtraTool, tainted: bool, args: dict | None = None, ask_runs: bool = False) -> bool:
+    """Write tools always ask; after a suspicious result, every extra tool asks.
+
+    A tool that runs only in Bird Runner (``sandboxed``) does not ask, since 11/12/2026 (owner: « laisse bird
+    utiliser le birdrunner par défaut, ne demande que si la personne a mis dans les paramètres de demander à chaque
+    fois »). The reasoning: the runner is a container with no network interface that holds a copy of the project
+    and none of the person's data, so a command there can send nothing out and change nothing the person keeps; a
+    confirmation card before each test run protected nothing and taught people to click « Autoriser ». What still
+    asks: the person's own choice (``ask_runs``: « ask before each execution », ``Config.runner_ask``), content
+    that looked like injected instructions (``tainted``), and a call the tool itself names as reaching out
+    (``asks``: an install)."""
+    if tainted:
+        return True
+    if tool.sandboxed:
+        return ask_runs or bool(tool.asks is not None and tool.asks(args or {}))
+    return not tool.read_only
 
 
 def validate(tool: ExtraTool, raw) -> tuple[dict, str | None]:
@@ -204,7 +222,8 @@ def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | Non
             capped = work.capped(tool)
         else:
             done = sum(1 for s in run.steps if s.tool in agent.extras and s.decision in ("allow", "confirmed"))
-            ask, capped = needs_confirm(tool, run.flagged), done >= agent.cfg.max_side_effects * 2
+            ask = needs_confirm(tool, run.flagged, args, bool(getattr(agent.cfg, "runner_ask", False)))
+            capped = done >= agent.cfg.max_side_effects * 2
         if capped:
             step.decision = "denied_cap"
         elif forced is not None and ask:

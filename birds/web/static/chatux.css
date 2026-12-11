@@ -216,6 +216,23 @@
   font-size: var(--fs-xs, 12px);
   color: var(--muted);
 }
+/* « + Outils » › Bird Runner: ask before each run (one switch, off by default) */
+.ra-box {
+  margin-block-start: 10px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+.ra-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 36px;
+}
+.ra-label {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
 #btn-tools.has-scope::after {
   content: "";
   inline-size: 6px;
@@ -241,5 +258,11 @@
   }
   .ss-opt {
     min-block-size: 36px;
+  }
+}
+@media (max-width: 640px) {
+  /* with the Bird Runner row the foot is tall: on a phone it scrolls with the list instead of covering it */
+  .ss-box:has(.ra-box) {
+    position: static;
   }
 }

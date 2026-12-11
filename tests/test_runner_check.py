@@ -344,8 +344,9 @@ def test_an_endless_page_is_stopped_within_the_ceiling_and_leaves_nothing(servic
 def test_checks_are_rate_limited_per_session(service):
     url, _ = service
     tiny = page("<!doctype html><body><h1>x</h1></body>")
-    codes = [check(url, {**body(tiny, "rate", timeout=4), "clicks": False}).status_code for _ in range(9)]
-    assert codes[:8] == [200] * 8 and codes[8] == 429
+    # 12 a minute since v10 (8 before): a turn's page check and its acceptance run are two checks, and the end gate's
+    codes = [check(url, {**body(tiny, "rate", timeout=4), "clicks": False}).status_code for _ in range(13)]
+    assert codes[:12] == [200] * 12 and codes[12] == 429
 
 
 # ---------------------------------------------------------------- runners without a browser, or out of time

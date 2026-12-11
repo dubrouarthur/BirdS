@@ -154,6 +154,62 @@ Gardés pour les deux modèles (ce sont des contrôles de justesse, pas des béq
 appels d'outils, calculs refaits par le harnais, ancrage des faits, plans de tâche et relecture finale, gardes de
 boucle de génération (`find_loop`, `find_soft_loop`).
 
+## 3 bis. Le système d'agent de chaque modèle (11/12/2026)
+
+Demande du propriétaire : « dans l'admin, laisse-nous choisir le système d'agent utilisé pour chaque modèle pour
+éviter les confusions ». Le code a **trois** systèmes ; un modèle en fait tourner un seul. Ils sont nommés et décrits
+à un seul endroit, `birds/harness/agentsystem.py` (`SYSTEMS`), qui dit aussi les interrupteurs que chacun règle :
+rien d'autre dans le code ne connaît ces détails.
+
+| Système | Nom | Ce qui se passe | Code | Demande au modèle | Interrupteurs réglés |
+|---|---|---|---|---|---|
+| **Guidé** | `guided` | Le harnais décide du tour avant le modèle : routeur de modules, règles en indices et filets, modules pré-appelés, planificateur du canevas, appels structurés validés par schéma. Une page du canevas s'écrit ou se modifie en **une** génération. | `Agent.run` (`birds/harness/agent.py`), `router.py`, `canvas_web.plan_for` | Tout modèle. | `agent_first = non`, `work_loop = non` |
+| **Agent** | `agent` | Une boucle d'agent par tour de chat : le modèle reçoit le catalogue d'outils, choisit ses outils (appels natifs), tient sa liste de tâches (`todo_write`) et ouvre lui-même un livrable dans le canevas (`create_in_canvas`). Le canevas écrit encore la page en une génération. | `birds/harness/agentfirst.py` | Appels d'outils natifs en boucle (`ModelSpec.tool_loop`), contexte entraîné de 32 768 jetons ou plus. | `agent_first = oui`, `work_loop = non` |
+| **Agent + boucle de travail** | `agent_loop` | Comme « Agent », et le travail sur un projet de code du canevas se fait en plusieurs étapes vérifiées : lire, modifier (un commit par changement), exécuter, lire l'erreur, corriger, contrôle final refait par le harnais. | `birds/canvas/work.py`, `birds/web/canvas_work.py` | Comme « Agent ». | `agent_first = oui`, `work_loop = oui` |
+
+Un système ne règle **que** ces deux interrupteurs. Les budgets, le mode du routeur, l'échantillonnage et la route
+restent ceux du profil du modèle : « Guidé » sur Bird 35B, c'est le harnais d'avant le 10/12/2026 avec les budgets du
+35B (routeur `model`), pas le profil du 4B.
+
+**Par défaut aujourd'hui** (ce que dit `Autonomy` dans le registre) :
+
+| Modèle | Système par défaut | Systèmes possibles | Variable d'environnement |
+|---|---|---|---|
+| Bird 35B Fast | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_FAST_AGENT_SYSTEM` |
+| Bird 35B | `agent_loop` | `guided`, `agent`, `agent_loop` | `BIRD_MODEL_35B_AGENT_SYSTEM` |
+| Bird S 4B | `guided` | `guided` seulement : il n'est pas entraîné à enchaîner seul des appels d'outils et garde ses prompts d'entraînement octet pour octet (`tool_loop = non`, contexte de 8 192 jetons) | `BIRD_AGENT_SYSTEM` |
+
+**Qui décide** (`agentsystem.resolve`, un seul résolveur) : le choix enregistré dans la console (`/admin` → Modèles →
+« Système d'agent par modèle ») > la variable d'environnement du modèle (`guided`, `agent` ou `agent_loop`) > le
+réglage par défaut du registre. Un système que le modèle ne peut pas faire tourner n'est jamais appliqué : la console
+le refuse (`422 incompatible`), et s'il se trouvait quand même dans la base ou dans la variable, le résolveur le saute
+et la source suivante décide (la console l'affiche).
+
+- **Où c'est appliqué.** Le registre construit les réglages d'un modèle avec sa variable
+  (`ModelSpec.config()` → `agentsystem.autonomy(self, live=False)`) ; le choix de la console est appliqué **à chaque
+  tour** (`HarnessBackend._config` → `agentsystem.apply`), donc sans redémarrage, et un choix repris ne laisse rien
+  derrière lui. Rien de choisi : l'objet `Autonomy` du registre est rendu tel quel et la configuration du tour n'est
+  pas touchée (Bird S 4B octet pour octet, `tests/test_agent_system.py`, `tests/test_models.py`).
+- **Où vit le choix.** La base de Bird : `public.bird_agent_systems(op, model_key, choice)` sur `bird.app_settings`
+  (clé `agent_systems`, `deploy/supabase/migrations/0020_agent_systems.sql` : RLS, rien pour `anon` /
+  `authenticated`, fonction `security definer` pour `service_role` seulement). Chaque instance relit au plus toutes
+  les 30 s (`birds/web/agent_choice.py`) ; une lecture qui échoue garde la dernière valeur vue. Sans base : le choix
+  de la console ne vaut que pour l'instance, la variable du modèle est le réglage durable (Bird local, scripts).
+- **Les réglages de test passent après.** `BIRD_AGENT_FIRST=0` (coupe la boucle d'agent, `agentfirst.enabled`) et
+  `BIRD_WORK_LOOP=0|1` (force la boucle de travail, `canvas_work.enabled`) restent des bras A/B lus là où les boucles
+  démarrent ; la ligne « État actuel » de la console en tient compte et les nomme. Un appel de l'API, un agent de
+  Bird AI Studio et un tour de données gardent le chemin guidé quel que soit le système (`backends.py`).
+- **État actuel** (lecture seule, par modèle) : la route (`chat`, `raw` ou `auto`), le contexte utilisé (celui que le
+  moteur sert quand le déploiement le dit, sinon celui du profil), boucle d'agent et boucle de travail actives ou
+  coupées, mode du routeur.
+- Écriture : `POST /api/admin/agent-systems {"model": "<clé>", "system": "guided" | "agent" | "agent_loop" | null}`
+  (`null` : revenir au réglage par défaut ; session de la console, même origine, en-tête `X-Bird-Admin`), une ligne
+  d'audit `{"action": "agent_system", "model": "<clé>", "system": "<nom>" | "default", "ok"}`.
+- Ajouter un système : une entrée `System` dans `agentsystem.SYSTEMS` (libellés FR/EN, exigences, interrupteurs), des
+  cas dans `tests/test_agent_system.py`, puis la mesure avant / après sur les jeux fixes (§ 6).
+- Captures : `scripts/agent_systems_demo.py` + `scripts/agent_systems_shot.js`
+  (`docs/screenshots/agent-systems-*.png`).
+
 ## 4. Un tour avec le modèle choisi
 
 - La page envoie `model` (mode serveur seulement) ; le serveur le valide : inconnu, malformé ou indisponible →
@@ -287,6 +343,7 @@ BIRD_CODE_ARMS=lean .venv/bin/python scripts/code_arms_eval.py --frame http://12
 
 Une entrée `ModelSpec` dans `REGISTRY` (libellé, nom servi, trois variables d'environnement, budgets, réflexion,
 échantillonnage, ligne FR/EN, local ou non, énergie sourcée ou `None`, profil d'autonomie), sa lecture dans
-`settings._model_endpoints` (automatique pour toute clé du registre), des tests dans `tests/test_models.py`, et des
+`settings._model_endpoints` (automatique pour toute clé du registre), son système d'agent (`tool_loop`, `env_system`,
+§ 3 bis), des tests dans `tests/test_models.py`, et des
 cas d'évaluation. Aucun autre code ne teste le nom d'un modèle. Les textes produit ne disent jamais le matériel, le
 modèle de base ni où le modèle tourne (`tests/test_models.py::test_product_words_never_name_hardware_base_model_or_hosting`).

@@ -208,3 +208,17 @@ test("« Réglages sécurisés »: a write the server wants confirmed asks for t
   const other = await A.withStepUp(async () => ({ ok: false, status: 403, code: "account_door" }), async () => assert.fail("asked"), signIn);
   assert.equal(other.code, "account_door");
 });
+
+test("agent system per model: where the setting comes from, and the state chips", () => {
+  assert.deepEqual(A.agentSourceLine({ state: { source: "admin" } }), { key: "agents.src.admin", vars: {} });
+  assert.deepEqual(A.agentSourceLine({ state: { source: "env" }, env: { name: "BIRD_MODEL_35B_AGENT_SYSTEM" } }),
+    { key: "agents.src.env", vars: { name: "BIRD_MODEL_35B_AGENT_SYSTEM" } });
+  assert.equal(A.agentSourceLine({}).key, "agents.src.default");
+  const on = A.agentStateItems({ state: { route: "chat", context_tokens: 32768, context_source: "served", agent_loop: true, work_loop: false, router: "model" } }, "en");
+  assert.deepEqual(on.map((x) => x.key), ["agents.route.chat", "agents.ctx.served", "agents.loop.on", "agents.work.off", "agents.router.model"]);
+  assert.equal(on[1].vars.n, "32,768");
+  assert.ok(on[3].off && !on[2].off && on[0].info);
+  const four = A.agentStateItems({ state: { route: "weird", context_tokens: 8192, context_source: "profile" } }, "fr");
+  assert.deepEqual(four.map((x) => x.key), ["agents.route.raw", "agents.ctx.profile", "agents.loop.off", "agents.work.off", "agents.router.auto"]);
+  for (const it of [...on, ...four]) assert.ok(it.key in ADMIN_STRINGS.fr && it.key in ADMIN_STRINGS.en, it.key);
+});

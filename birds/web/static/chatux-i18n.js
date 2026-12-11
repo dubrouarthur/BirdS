@@ -40,6 +40,11 @@ export const CHATUX_STRINGS = {
     "rs.resume.hint": "Bird a peut-être continué de son côté : « Reprendre » récupère la suite sans la refaire.",
     "rs.gone": "La suite n'est plus disponible sur le serveur : « Réessayer » relance la réponse.",
     // search sources and speed (« + Outils » › Recherche)
+    "ra.title": "Bird Runner",
+    "ra.label": "Demander avant chaque exécution",
+    "ra.hint": "Désactivé : Bird lance le code dans son bac à sable isolé sans vous interrompre. Une installation de paquet demande toujours votre accord.",
+    "ra.on": "Bird demandera votre accord avant chaque exécution.",
+    "ra.off": "Bird lancera le code sans demander.",
     "ss.title": "Recherche",
     "ss.sources": "Sources",
     "ss.speed": "Rapidité",
@@ -92,6 +97,11 @@ export const CHATUX_STRINGS = {
     "rs.resume.hint": "Bird may have carried on meanwhile: “Resume” fetches the rest without redoing it.",
     "rs.gone": "The rest is no longer available on the server: “Retry” runs the answer again.",
     // search sources and speed (« + Outils » › Recherche)
+    "ra.title": "Bird Runner",
+    "ra.label": "Ask before each run",
+    "ra.hint": "Off: Bird runs code in its isolated sandbox without interrupting you. Installing a package always asks first.",
+    "ra.on": "Bird will ask before each run.",
+    "ra.off": "Bird will run code without asking.",
     "ss.title": "Search",
     "ss.sources": "Sources",
     "ss.speed": "Speed",

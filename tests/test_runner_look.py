@@ -122,8 +122,8 @@ def test_the_site_s_scripts_never_run_and_the_browser_has_no_network(service):
 def test_looks_are_counted_with_the_page_checks(service):
     url, _ = service
     tiny = "<!doctype html><body style='background:#fff'><h1>x</h1></body>"
-    codes = [look(url, {"session": "rate", "html": tiny, "widths": [360], "timeout": 4}).status_code for _ in range(9)]
-    assert codes[:8] == [200] * 8 and codes[8] == 429
+    codes = [look(url, {"session": "rate", "html": tiny, "widths": [360], "timeout": 4}).status_code for _ in range(13)]
+    assert codes[:12] == [200] * 12 and codes[12] == 429  # 12 a minute since runner v10 (tests/test_runner_check.py)
 
 
 @pytest.mark.skipif(not NODE, reason="no node here")

@@ -83,7 +83,11 @@ METHOD = {
         "pas » que lorsqu'aucun outil ne peut aider. Un modèle à remplir (budget, planning, suivi) demandé sans "
         "chiffres : remplis-le de valeurs d'exemple annoncées comme telles, avec ses formules (total), plutôt que de "
         "refuser. list_environment montre les fichiers, livrables et "
-        "connecteurs de la conversation ; search_tools charge les autres outils de Bird. Une conversation simple, "
+        "connecteurs de la conversation ; search_tools charge les autres outils de Bird. Un fichier Word, PowerPoint "
+        "ou Excel de la conversation se modifie sur place (edit_office_file après read_file), jamais en le "
+        "refaisant. Une présentation, un document ou un tableur demandé est un livrable : la demande n'est faite "
+        "que lorsque tu l'as produit avec son outil (make_slides, make_document, make_sheet ou create_in_canvas) ; "
+        "une fiche ou une recherche n'en est que la matière, jamais la réponse. Une conversation simple, "
         "une traduction ou une question que tu sais traiter seul se répondent directement, sans outil. Avant de "
         "conclure, vérifie que tout ce qui est demandé est fait, puis réponds brièvement en disant ce que tu as fait."
     ),
@@ -97,7 +101,12 @@ METHOD = {
         "relevant tool (for instance get_statistics for official statistics after a failed web search); say « I "
         "cannot » only when no tool can help. A template to fill (budget, schedule, tracker) asked for without "
         "figures: fill it with example values labelled as such, with its formulas (total), rather than refuse. list_environment shows the conversation's files, deliverables and "
-        "connectors; search_tools loads Bird's other tools. Small talk, a translation or a question you can handle "
+        "connectors; search_tools loads Bird's other tools. A Word, PowerPoint or Excel file of the conversation is "
+        "changed in place (edit_office_file after read_file), never rebuilt. A presentation, a document or a "
+        "spreadsheet asked for is a deliverable: the request is done only once you have produced it with its tool "
+        "(make_slides, make_document, make_sheet or create_in_canvas); a card or a search is only its material, "
+        "never the answer. Small talk, a translation or a "
+        "question you can handle "
         "alone are answered directly, with no tool. Before you finish, check that everything asked is done, then "
         "answer briefly and say what you did."
     ),
@@ -172,9 +181,29 @@ def _short(desc: str, n: int = 70) -> str:
     return first if len(first) <= n else first[: n - 1].rstrip() + "…"
 
 
-def schemas(deferred: list[dict], canvas: bool) -> list[dict]:
+def office_on(ctx, cfg) -> dict | None:
+    """{"runner": bool} when the conversation holds a Word, PowerPoint or Excel file (attached now or earlier, or
+    made by Bird): the office editing tools are then offered (officetools.py). None otherwise: a turn with no such
+    file keeps its catalogue byte for byte."""
+    from birds.harness import officetools, runner
+    from birds.harness.workbook import agenttool
+
+    # the table open in Bird's spreadsheet (a CSV made from an answer's table, the person's workbook): the loop can
+    # change it in place (workbook/agenttool.py), whatever office file the conversation holds or not
+    wb = agenttool.on(ctx)
+    try:
+        files = officetools.has_office(ctx.workspace)
+    except Exception:  # noqa: BLE001 - a workspace that cannot be listed: no office tools, the turn goes on
+        files = False
+    if not files and not wb:
+        return None
+    return {"runner": runner.configured(cfg), "files": bool(files), **({"workbook": wb} if wb else {})}
+
+
+def schemas(deferred: list[dict], canvas: bool, office: dict | None = None) -> list[dict]:
     """The agent's own tools (META), after the product tools. ``deferred``: the schemas search_tools can load (their
-    names and one line each are in its description); ``canvas``: create_in_canvas is offered (the web app)."""
+    names and one line each are in its description); ``canvas``: create_in_canvas is offered (the web app);
+    ``office`` (``office_on``): the conversation holds an office file, its editing tools are offered."""
     out = [
         _fn("todo_write", "Keep your to-do list for this request, shown live to the person as your plan: the whole "
                           "list each time, each item with a status pending | in_progress | done. Use it for work "
@@ -225,13 +254,23 @@ def schemas(deferred: list[dict], canvas: bool) -> list[dict]:
                        {"kind": {"type": "string", "enum": ["deck", "doc", "sheet", "code"]},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
                        ["kind", "request"]))  # fmt: skip
+    if office and office.get("files", True):
+        from birds.harness import officetools
+
+        out.extend(officetools.schemas(bool(office.get("runner"))))
+    if office and office.get("workbook"):
+        from birds.harness.workbook import agenttool
+
+        out.append(agenttool.schema())
     return out
 
 
-META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate")
+META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate",
+        "edit_office_file", "run_office_script", "edit_workbook")  # fmt: skip
 # their results carry text Bird did not write (file names, connector labels and tool descriptions, a draft's
-# subject): always marked as outside data for the model (guard.wrap_untrusted)
-UNTRUSTED_RESULTS = ("list_environment", "search_tools")
+# subject, the words of the person's file in an edit report): always marked as outside data for the model
+# (guard.wrap_untrusted)
+UNTRUSTED_RESULTS = ("list_environment", "search_tools", "edit_office_file", "run_office_script", "edit_workbook")
 
 
 def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
@@ -243,10 +282,27 @@ def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
     return shown, rest
 
 
-def hint(req: str, attached: bool, lang: str, allowed: set[str]) -> tuple[str, list[str]]:
+DELIVERABLE_HINT = {"slides": "make_slides", "document": "make_document", "sheet": "make_sheet"}
+
+
+def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = False) -> tuple[str, list[str]]:
     """One line naming the tool(s) the rule parsers would have chosen, as a hint the model may ignore; and those
-    names. Never an argument, never a call, never a tool withdrawn."""
+    names. Never an argument, never a call, never a tool withdrawn. A deliverable the task plan reads in the
+    request (« fais une présentation sur… ») names its tool first: live 11/12/2026, 2 runs out of 4 of « Fais une
+    présentation sur la tour Eiffel » ended on two sentences read from the encyclopedia card, no deck. Not when the
+    conversation already holds an office file (``office``) or the message brings a file: the request is then more
+    likely a change of that file, which the context line already says."""
     names: list[str] = []
+    try:
+        if not office and not attached:
+            from birds.harness import plan as taskplan
+
+            for item in taskplan.extract(req, lang, False, False):
+                tool = DELIVERABLE_HINT.get(item.kind)
+                if tool and tool in allowed and tool not in names:
+                    names.append(tool)
+    except Exception:  # noqa: BLE001 - a hint never breaks a turn
+        names = []
     try:
         from birds.harness import intents, opendata_intents
 
@@ -255,7 +311,7 @@ def hint(req: str, attached: bool, lang: str, allowed: set[str]) -> tuple[str, l
             if i.tool in allowed and i.tool not in names:
                 names.append(i.tool)
     except Exception:  # noqa: BLE001 - a hint never breaks a turn
-        names = []
+        names = names[:1]
     names = names[:2]
     if not names:
         return "", []
@@ -480,6 +536,21 @@ def _environment(agent, args: dict, run, ctx) -> str:
     made = [*list(getattr(agent, "_job_names", None) or []), *ctx.files]
     if made:
         lines.append("Files Bird made: " + ", ".join(f'"{f}"' for f in dict.fromkeys(made)))
+    from birds.harness import officetools
+
+    for f in officetools.families(ws)[:8]:
+        if len(f["versions"]) > 1:
+            lines.append(f"Office file \"{f['name']}\": versions {', '.join(map(str, f['versions']))}; the newest is "
+                         f"\"{f['latest']}\" (read_file and edit_office_file on \"{f['name']}\" use the newest; "
+                         "a name with -vN means that version)")
+        else:
+            lines.append(f"Office file \"{f['name']}\" (read_file gives its map with ids; edit_office_file "
+                         "changes it in place)")
+    from birds.harness.workbook import agenttool
+
+    if (wb := agenttool.on(ctx)) is not None:
+        lines.append(f"Table open in Bird's spreadsheet: \"{Path(wb['name']).name}\" (edit_workbook changes it in "
+                     "place: the same table, its next version)")
     art = getattr(agent, "_open_artifact", None)
     if art and art[0]:
         lines.append(f"Open deliverable: {art[0]}")
@@ -596,8 +667,8 @@ def _edit(agent, args: dict, run, ctx) -> str:
         else:
             raise guard.ToolError(f"file not found: {asked}. list_environment names the files.")
     if not p.name.lower().endswith(TEXT_EXT):
-        raise guard.ToolError("only text files can be edited here (make_document / make_slides / make_sheet "
-                              "write the office files again)")  # fmt: skip
+        raise guard.ToolError("only text files can be edited here: a .docx, .pptx or .xlsx is changed in place "
+                              "with edit_office_file (read_file gives its map with ids)")  # fmt: skip
     text = p.read_text(encoding="utf-8", errors="replace")
     old, new = str(args["old"]), str(args["new"])
     n = text.count(old)
@@ -655,6 +726,12 @@ def _canvas(agent, args: dict, run, ctx) -> str:
 
     if not getattr(agent, "_canvas_ok", False):
         raise guard.ToolError("the canvas is not available here: use make_document, make_slides or make_sheet")
+    if str(args["kind"]) == "sheet":
+        # a table is already open in Bird's spreadsheet: a change of it is edit_workbook, never a second element
+        # of another kind (owner's report 11/12/2026, workbook/agenttool.py); sent back once, then the model's call
+        from birds.harness.workbook import agenttool
+
+        agenttool.no_new_table(ctx, "create_in_canvas")
     run.canvas_ask = {"kind": str(args["kind"]), "request": str(args["request"])[:12_000]}
     return "The canvas opens and builds it now."
 
@@ -716,7 +793,88 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
                 params["required"] = [*(params.get("required") or []), "revise"]
                 f["parameters"] = params
             t = {**t, "function": f}
+        elif n == "read_file" and getattr(ctx, "office", None) and ctx.office.get("files", True):
+            # an office file is read as its map with ids, by pages (officetools.read_map): ``start`` reads on
+            f = dict(t["function"])
+            f["description"] = str(f.get("description") or "") + READ_OFFICE
+            params = dict(f.get("parameters") or {})
+            params["properties"] = {**(params.get("properties") or {}), "start": READ_START}
+            f["parameters"] = params
+            t = {**t, "function": f}
+        elif n == "make_slides":
+            # live 11/12/2026: « mets le thème en bleu » was refused by the schema (« Additional properties are not
+            # allowed ('theme') ») and « 8 diapos » gave 11 (cover, agenda and closing added): the model may now
+            # say the look and the exact number of slides, the builder obeys (tools/files.make_slides)
+            f = dict(t["function"])
+            f["description"] = str(f.get("description") or "") + SLIDES_NEW
+            params = dict(f.get("parameters") or {})
+            params["properties"] = {**(params.get("properties") or {}), **DECK_OPTIONS}
+            f["parameters"] = params
+            t = {**t, "function": f}
         out.append(t)
+    return out
+
+
+READ_OFFICE = (" A Word, PowerPoint or Excel file is returned as its map: every paragraph, slide, shape, table "
+               "cell, note and cell row with an id in brackets (formulas as written), for edit_office_file. A long "
+               "file comes by pages: the last line says which `start` reads on.")
+READ_START = {"type": "integer", "minimum": 0, "maximum": 100000,
+              "description": "Line of the map to start from (the previous page's last line gives it)."}
+SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_office_file. A deck is a real "
+              "presentation: first gather the facts with your tools (several sources, not one card), plan the "
+              "outline (the title slide is made from `title`; 6 to 10 content slides unless the person asks for a "
+              "number; a last slide with the key takeaways), then write every slide with 3 to 5 bullets of "
+              "concrete facts (dates, figures, names) from what you gathered. Bird checks the deck before building "
+              "it (no placeholder such as « … », no slide with only a title, no thin slide) and returns what to "
+              "fix. Give `total` when the "
+              "person asks for a number of slides: the file then holds exactly that many, the title slide counted "
+              "(so give total - 1 slides), with no agenda or closing slide added.")
+DECK_OPTIONS = {
+    "theme": {"type": "string", "enum": ["corporate", "modern", "warm", "forest", "night"],
+              "description": "The deck's look: corporate (sober, navy blue), modern (vivid), warm (earthy), forest "
+                             "(greens), night (dark)."},
+    "accent": {"type": "string", "pattern": "^#?[0-9A-Fa-f]{6}$",
+               "description": "Accent colour as RRGGBB when the person asks for a colour (blue: 1F6FEB)."},
+    "total": {"type": "integer", "minimum": 2, "maximum": 60,
+              "description": "Exact number of slides of the file, title slide included."},
+}
+
+
+def take_extra(name: str, raw_args, ctx):
+    """The agent's own arguments (``adapt``) taken out before a product tool's strict, trained schema reads the
+    call: draft_email's ``revise`` (``take_revise``), read_file's ``start`` (kept on ``ctx.read_start``),
+    make_slides's ``theme`` / ``accent`` / ``total`` (kept on ``ctx.deck_options``). The tools read them there."""
+    raw_args = take_revise(name, raw_args, ctx)
+    if not isinstance(raw_args, dict):
+        return raw_args
+    if name == "read_file" and "start" in raw_args:
+        args = dict(raw_args)
+        v = args.pop("start")
+        try:
+            ctx.read_start = max(0, int(v))
+        except (TypeError, ValueError):
+            ctx.read_start = 0
+        return args
+    if name == "make_slides" and any(k in raw_args for k in DECK_OPTIONS):
+        args = dict(raw_args)
+        opts = {k: args.pop(k) for k in list(DECK_OPTIONS) if k in args}
+        ctx.deck_options = deck_options(opts)
+        return args
+    return raw_args
+
+
+def deck_options(raw: dict) -> dict:
+    """make_slides's look and count as the builder takes them; a value outside the schema is dropped, never
+    guessed."""
+    out = {}
+    if raw.get("theme") in DECK_OPTIONS["theme"]["enum"]:
+        out["theme"] = raw["theme"]
+    m = re.fullmatch(r"#?([0-9A-Fa-f]{6})", str(raw.get("accent") or "").strip())
+    if m:
+        out["accent"] = m.group(1).upper()
+    t = raw.get("total")
+    if isinstance(t, int) and not isinstance(t, bool) and 2 <= t <= 60:
+        out["total"] = t
     return out
 
 
@@ -785,6 +943,18 @@ def context_note(ctx, lang: str) -> str:
     if getattr(ctx, "active_draft", None):
         d = ctx.active_draft
         parts.append(c["draft"].format(subject=_quote(d.get("subject") or ""), v=int(d.get("version") or 1)))
+    if getattr(ctx, "office", None):
+        from birds.harness import officetools
+
+        line = officetools.context_line(ctx, lg) if ctx.office.get("files", True) else ""
+        if line:
+            parts.append(line)
+        if ctx.office.get("workbook"):
+            from birds.harness.workbook import agenttool
+
+            line = agenttool.context_line(ctx, lg)
+            if line:
+                parts.append(line)
     return (c["head"] + " ; ".join(parts) + ".)") if parts else ""
 
 
@@ -818,5 +988,22 @@ def facts_restore(ctx, facts) -> None:
     ctx.active_draft = f["draft"] if isinstance(f.get("draft"), dict) else getattr(ctx, "active_draft", None)
 
 
+def _workbook(agent, args: dict, run, ctx) -> str:
+    from birds.harness.workbook import agenttool
+
+    return agenttool.run(agent, args, run, ctx)
+
+
+def _office(name: str):
+    def run_tool(agent, args: dict, run, ctx) -> str:
+        from birds.harness import officetools
+
+        return officetools.RUN[name](agent, args, run, ctx)
+
+    return run_tool
+
+
 _RUN = {"todo_write": _todo, "list_environment": _environment, "write_file": _write, "edit_file": _edit,
-        "search_tools": _search, "create_in_canvas": _canvas, "calculate": _calculate}  # fmt: skip
+        "search_tools": _search, "create_in_canvas": _canvas, "calculate": _calculate,
+        "edit_office_file": _office("edit_office_file"), "run_office_script": _office("run_office_script"),
+        "edit_workbook": _workbook}  # fmt: skip

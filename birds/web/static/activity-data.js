@@ -416,6 +416,10 @@ export function planProgress(plan, running) {
     done,
     total: items.length,
     current: running ? current : -1,
-    busy: current >= 0 && items[current].status === "running",
+    // `busy` goes with `current`: a turn that no longer runs (a slice between two segments, the end) with an item
+    // left « running » gave {current: -1, busy: true}, and plan.js read `plan.items[-1].label`: the page threw
+    // and the turn stayed busy for good (live 11/12/2026: the 3D game at 185 s, and « Fais une présentation sur
+    // la tour Eiffel », 400 s with no answer drawn, docs/measures/chat-ux-2026-12-11.md)
+    busy: !!running && current >= 0 && items[current].status === "running",
   };
 }

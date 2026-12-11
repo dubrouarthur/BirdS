@@ -364,6 +364,11 @@ class ChatRequest:
     # the code repository attached to the conversation (« Connecter un dépôt »): {"id", "name", "branch", "files",
     # "github", "note"} from birds.web.codegit_web.turn_repo; its note joins the system message, its id the tools
     repo: dict | None = None
+    # « ask before each execution » in Bird Runner: the person's own choice sent by the chat (True / False), None
+    # while they never chose (the deployment's default then decides: birds/web/canvas_work.py asks_runs)
+    runner_ask: bool | None = None
+    # Bird's notepad ({"scope", "items"}, birds/web/notes_web.py), cleaned by the route; None: no notepad this turn
+    notes: dict | None = None
     # who owns a code project this turn creates (codegit_web.WHO on the HTTP request, called only when one is made:
     # canvas_work.run_new); None outside the web app
     code_owner: object = None
@@ -3870,9 +3875,12 @@ class HarnessBackend:
         return out
 
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
-        from birds.harness import Config
+        from birds.harness import Config, agentsystem
 
         cfg = Config(workspace=workspace, **self.config)
+        # the agent system chosen for this model in the console or by its environment variable (birds/harness/
+        # agentsystem.py); nothing chosen: the config stays exactly as this backend was built
+        agentsystem.apply(cfg, self.model_key)
         if self.workspace is None:
             # no durable disk: audit lines go to stdout, where the platform collects logs. read_file stays offered
             # even without an attachment (it then answers "file not found"): the tools block is part of the prompt
@@ -3881,6 +3889,11 @@ class HarnessBackend:
         cfg.timeout_s = max(0.0, min(cfg.timeout_s, ctx.seconds_left()))
         cfg.cache_salt = cache_salt(getattr(request, "conversation_id", None)) if self.cache_isolation else None
         cfg.reflexion_levels = getattr(request, "reflexion_levels", None)  # Bird local: what its model server holds
+        # the person's choice, else the deployment's default: one resolved boolean for the work loop's policy, the
+        # run tools' confirmation (extras.needs_confirm) and the gate (guard.gate)
+        from . import canvas_work
+
+        cfg.runner_ask = canvas_work.asks_runs(request, cfg)
         cfg.runner_file_bytes = ctx.max_inline_file_bytes  # a larger file of a run could not be handed over (inline_file)
         api_cfg = (getattr(request, "api", None) or {}).get("config") or {}
         if "allowed_tools" in api_cfg:  # the API's tool allowlist: never wider than the deployment's
@@ -4189,6 +4202,11 @@ class HarnessBackend:
                                                    "tokens": int(item.get("tokens") or 0)}))
                 if request.thinking else None,
             )
+            # Bird's notepad (birds/web/notes_web.py): the `notes` function when the page sent a notepad (never in
+            # a temporary chat), chosen by the model alone; each change goes back as ONE `notes` event the page keeps
+            from . import notes_web
+
+            notepad = notes_web.attach(request, ctx, getattr(request, "lang", "fr"))
             agent = Agent(
                 self.llm,
                 self.tok,
@@ -4198,8 +4216,9 @@ class HarnessBackend:
                 search=self.search,
                 hooks=hooks,
                 extras=(list(studio.extras) if studio is not None else [])
-                + (list(conn.extras) if conn is not None else []) + project_tools or None,
+                + (list(conn.extras) if conn is not None else []) + project_tools + list(notepad.extras) or None,
             )
+            agent._turn_extras = list(notepad.extras)  # the work loop offers them too (canvas_work._tools)
             agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
             agent._knowledge = request.knowledge  # the turn's knowledge bases (birds/harness/tools/knowledge.py)
             if getattr(request, "connectors", None) is not None:  # what connect_mcp may know of them (no secret)
@@ -4325,6 +4344,8 @@ class HarnessBackend:
                     repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
                                                         project_tools),
                 )
+                if notepad.reminder:  # one line: the notes' names and sizes, never their text
+                    system = (system or "") + "\n\n" + notepad.reminder
                 if facts_for is not None and facts_for.log:
                     hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]
                     compact_usage = [g["usage"] for g in facts_for.log if g.get("usage")]  # counted in the meter
@@ -4369,12 +4390,14 @@ class HarnessBackend:
                 )  # fmt: skip
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
+                agent._summing_up = False
                 if getattr(data_prep, "workbook", False):
                     from birds.harness.workbook.hooks import act_event
 
                     # the patch the harness just applied, replayed on the open grid while the answer streams
                     if (act := act_event(data_prep)) is not None:
                         ctx.emit(act)
+                        agent._summing_up = True  # the work is done: the model sums it up, no tool redoes it
                 ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
                           "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
                 if pure_ocr and (image_texts or names):

@@ -80,13 +80,14 @@ def audit(action: str, via: str | None, ok: bool, target: str | None = None, *, 
                           if isinstance(k, str) and (v is None or (isinstance(v, str) and len(v) <= 64))}  # fmt: skip
     if target:
         line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
-    from birds.harness import cachepolicy, models
+    from birds.harness import agentsystem, cachepolicy, models
 
     from . import vault
 
-    # tiers, cache kinds, model keys, the sealed settings' names and groups: closed lists, never a person and never a value
+    # tiers, cache kinds, model keys, agent systems, the sealed settings' names and groups: closed lists, never a
+    # person and never a value
     named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS, *models.REGISTRY, *vault.NAMES,
-             *(g.id for g in vault.GROUPS))
+             *(g.id for g in vault.GROUPS), *agentsystem.SYSTEMS, "default")
     line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in named})
     print(json.dumps(line), flush=True)
 
@@ -278,6 +279,14 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
     vault_mod.install(vault_mod.Vault((lambda n, a: db.rpc(n, a, timeout=RPC_TIMEOUT_S)) if db is not None else None,
                                       crypto.Keyring.from_env()))  # fmt: skip
     vault_mod.register_admin(app, adm, api_error=api_error, client_ip=client_ip, audit=audit)
+
+    # « Système d'agent par modèle » (birds/web/agent_choice.py): the stored choice is the resolver's first source
+    # (birds/harness/agentsystem.py), read by the server even with the console closed
+    from . import agent_choice
+
+    agent_choice.register_admin(
+        app, adm, api_error=api_error, audit=audit,
+        rpc=(lambda n, a: db.rpc(n, a, timeout=agent_choice.READ_TIMEOUT_S)) if db is not None else None)  # fmt: skip
 
     def rpc(name: str, args: dict, timeout: float = RPC_TIMEOUT_S):
         if adm.db is None:

@@ -40,7 +40,7 @@ from birds.harness import cachepolicy
 from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
 from . import accounts as accounts_mod
-from . import assets, outbound_stats, search_stats, tokens
+from . import assets, outbound_stats, search_stats, session_web, tokens
 from . import contact as contact_mod
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
@@ -63,6 +63,7 @@ from .backends import (
 from .backends import (
     conv_lang as backend_conv_lang,
 )
+from .notes_web import NotesIn
 from .settings import ENERGY_SOURCES, Settings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -426,6 +427,17 @@ class ChatBody(BaseModel):
     redo_words: int | None = Field(default=None, ge=0, le=20000)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
     search: SearchIn | None = None  # « + Outils » › Recherche: sources and speed of web_search (tools/scope.py)
+    # « Demander avant chaque exécution » (the chat's tools menu): absent until the person chose, then their boolean;
+    # anything but a real boolean counts as « never chose » (never read as a choice: canvas_work.asks_runs)
+    runner_ask: bool | None = None
+    # Bird's notepad for this conversation or its project (birds/web/notes_web.py): kept by the page, sent with each
+    # request, never in a temporary chat; absent = no notepad this turn (the `notes` tool is then not offered)
+    notes: NotesIn | None = None
+
+    @field_validator("runner_ask", mode="before")
+    @classmethod
+    def _runner_ask_bool(cls, v):
+        return v if isinstance(v, bool) else None
 
 
 class SearchIn(BaseModel):
@@ -1419,6 +1431,7 @@ def create_app(
             "local_bird": beta.public(request) if s.local_bird_port and not local else None,
             # the deployed front-end version (birds/web/assets.py): an open page older than it reloads (update.js)
             "version": assets.version(),
+            "session_panel": session_web.mode(),  # the Session panel is offered: "0" | "owner" | "1"
             "model_label": s.model_label,
             "model_state": (hosted_state := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
@@ -2313,6 +2326,8 @@ def create_app(
             agent_slice=agent_slice,
             agent_notes=[n.model_dump() for n in body.agent_notes],
             work_steer=[n.model_dump() for n in body.work_steer],
+            runner_ask=body.runner_ask,
+            notes=None if (body.temp or body.temporary is True or body.notes is None) else body.notes.plain(),
             reflexion=body.reflexion,
             canvas=canvas_in,
             repo=repo_in,
@@ -2648,6 +2663,8 @@ def create_app(
                          rate_allow=lambda request: limiter.allow(client_ip(request)), backend=side or demo,
                          egress_cfg=_geo_cfg(), http_factory=getattr(app.state, "code_http", None),
                          store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
+    # the Session panel's snapshot (birds/web/session_web.py, docs/ENVIRONMENTS.md): 404 with BIRD_SESSION_PANEL=0
+    session_web.register(app, s, guard_request=guard_request, check_access=check_access, client_ip=client_ip)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

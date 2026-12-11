@@ -15,12 +15,17 @@
 // ``shots`` (runner v7): screenshots for the model to look at, one per width asked (the page from its top, at most
 // SHOT_MAX_H px tall, shrunk to SHOT_W px wide at most, JPEG), and with ``dark`` one more at the narrowest width with
 // the system in dark mode (kept only when it differs from the light one). A client that does not ask gets none.
+// ``accept`` (runner v10): acceptance checks stated by the model that wrote the page (birds/canvas/acceptance.py), each
+// a few steps a person would do (press a key, click, type) and the visible change expected. Each one runs on a fresh
+// load of the page at 1280 px; what comes back is what the browser observed (the step that found no element, the
+// handlers that ran, whether the text or the pixels changed, the text looked for), never a judgement. The steps are
+// data, checked by the service (runner.py ``accept_request``): fixed verbs, key names, short strings.
 // Shares its probe and console watch with the evaluation checkers (page_probe.cjs, scripts/*_check.cjs).
 "use strict";
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { PROBE, watch, withProbe, CSP_LINE, CHROMIUM_ARGS } = require("./page_probe.cjs");
+const { PROBE, watch, withProbe, wrapProps, CSP_LINE, CHROMIUM_ARGS } = require("./page_probe.cjs");
 
 const FRAME_URL = "https://preview.bird.invalid/canvas/frame"; // never resolved: answered from memory (route)
 const HEIGHT = { 360: 740, 768: 900, 1280: 800 };
@@ -32,7 +37,8 @@ const SHOT_MAX_H = { 360: 1400, 768: 1400, 1280: 1600 }; // and this tall at mos
 const SHOTS_BYTES = 160_000; // one JPEG for the model, base64 excluded (a larger one is left out)
 const started = Date.now();
 const out = { ok: true, widths: {}, errors: [], errors_total: 0, csp_blocked: [], csp_total: 0, network_blocked: [],
-  clicks: { tried: 0, clicked: 0, errors: 0 }, external: [], vendor_missing: [], shot: null, shots: [], timed_out: false };
+  clicks: { tried: 0, clicked: 0, errors: 0 }, external: [], vendor_missing: [], shot: null, shots: [], timed_out: false,
+  accept: [] };
 
 // the pictures (« shot », « shots ») go to a file of their own beside the input when the service names one
 // (``images_to``): its stdout keeps the last 64 000 characters only, which a screenshot alone can pass
@@ -282,6 +288,232 @@ async function checkWidth(browser, analysis, input, html, libs, width, cc, deadl
   await ctx.close().catch(() => {});
 }
 
+// ---------------------------------------------------------------- acceptance checks (v10)
+const ACCEPT_W = 1280;
+const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+
+// in the page: the element a step names. A CSS selector when it is one and matches something visible; else the
+// control whose text, value, label, placeholder, title or id says it (exact first, then contains).
+function locate([target, kind]) {
+  const fold = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const vis = (e) => {
+    const r = e.getBoundingClientRect();
+    const cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none";
+  };
+  const mark = (e) => {
+    document.querySelectorAll("[data-bird-step]").forEach((x) => x.removeAttribute("data-bird-step"));
+    e.setAttribute("data-bird-step", "1");
+    return { found: true, tag: e.tagName.toLowerCase() };
+  };
+  const want = fold(target);
+  const fields = [...document.querySelectorAll("input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=''], [contenteditable=true]")].filter(vis);
+  if (kind === "type" && !want) return fields[0] ? mark(fields[0]) : { found: false, seen: [] };
+  if (want) {
+    try {
+      const hit = [...document.querySelectorAll(target)].find(vis);
+      if (hit) return mark(hit);
+    } catch { /* not a selector: a name then */ }
+  }
+  const label = (e) => {
+    const out = [e.getAttribute("aria-label"), e.getAttribute("placeholder"), e.getAttribute("title"), e.getAttribute("name"), e.id, e.value && e.tagName !== "TEXTAREA" && e.type !== "text" ? e.value : ""];
+    if (e.labels) for (const l of e.labels) out.push(l.innerText);
+    if (kind !== "type") out.push(e.innerText);
+    return out.map(fold).filter(Boolean);
+  };
+  const pool = kind === "type" ? fields
+    : [...document.querySelectorAll('button, a[href], [role="button"], [role="tab"], [role="checkbox"], [role="switch"], input, select, summary, label, [onclick], [tabindex]')]
+        .concat(window.__probe?.els || []).filter((e) => e instanceof Element && e.isConnected && vis(e));
+  const exact = pool.find((e) => label(e).includes(want));
+  if (exact) return mark(exact);
+  const part = pool.find((e) => label(e).some((x) => x.includes(want) || (x.length > 2 && want.includes(x))));
+  if (part) return mark(part);
+  if (kind !== "type") {
+    // any visible element whose own text is the target (a list item, a card, a cell): the smallest one
+    const any = [...document.body.querySelectorAll("*")].filter((e) => vis(e) && fold(e.innerText) === want)
+      .sort((a, b) => a.querySelectorAll("*").length - b.querySelectorAll("*").length)[0];
+    if (any) return mark(any);
+  }
+  // what the page offers, named as a person reads it (the visible text first: « ajouter », not the id « add »)
+  const shown = (e) => fold(kind !== "type" ? e.innerText : "") || label(e)[0] || "";
+  return { found: false, seen: [...new Set(pool.map(shown).filter(Boolean))].slice(0, 10).map((x) => x.slice(0, 40)) };
+}
+
+// in the page: what a person could read (text, and what the fields hold), and how often input handlers ran
+function readState() {
+  // a field the check itself typed into says nothing of what the page did with the text: left out
+  const vals = [...document.querySelectorAll("input:not([type=hidden]):not([type=password]), textarea, select")]
+    .filter((e) => !e.hasAttribute("data-bird-typed"))
+    .map((e) => (e.type === "checkbox" || e.type === "radio" ? (e.checked ? "[x]" : "[ ]") : String(e.value || ""))).join(" | ");
+  const calls = Object.assign({}, window.__probe?.calls || {});
+  return { text: (document.body?.innerText || "").slice(0, 6000), values: vals.slice(0, 2000), calls,
+    title: document.title.slice(0, 120), raf: window.__probe?.raf || 0 };
+}
+
+const INPUT_EVENTS = ["keydown", "keyup", "keypress", "click", "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart",
+  "input", "change", "submit"];
+// The page's visible state, element by element: its text lines and a digest of each canvas it can read.
+function signature() {
+  const lines = String(document.body ? document.body.innerText : "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 400);
+  const canv = [...document.querySelectorAll("canvas")].slice(0, 6).map((c) => {
+    try { const d = c.toDataURL(); let h = 0; for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0; return d.length + ":" + h; }
+    catch { return "x"; }
+  });
+  return { lines, canv };
+}
+function sigDiff(a, b) {
+  const out = new Set();
+  if (a.lines.length !== b.lines.length) out.add("#lines");
+  for (let i = 0; i < Math.min(a.lines.length, b.lines.length); i++) if (a.lines[i] !== b.lines[i]) out.add("l" + i);
+  for (let i = 0; i < Math.max(a.canv.length, b.canv.length); i++) if (a.canv[i] !== b.canv[i]) out.add("c" + i);
+  return out;
+}
+const handled = (a, b) => INPUT_EVENTS.reduce((n, k) => n + Math.max(0, (b.calls[k] || 0) - (a.calls[k] || 0)), 0);
+
+async function acceptOne(browser, input, html, libs, cc, check, deadline) {
+  const row = { name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "", facts: {} };
+  const ctx = await browser.newContext({ viewport: { width: ACCEPT_W, height: HEIGHT[ACCEPT_W] }, javaScriptEnabled: true,
+    acceptDownloads: false });
+  try {
+    const page = await ctx.newPage();
+    await page.route("**/*", (route) => {
+      if (route.request().url() === FRAME_URL)
+        return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: input.frame.html,
+          headers: { "Content-Security-Policy": input.frame.csp, "Cache-Control": "no-store" } });
+      return route.abort("blockedbyclient");
+    });
+    page.on("dialog", (d) => d.dismiss().catch(() => {})); // an alert never holds the check
+    const seen = watch(page);
+    await page.goto(FRAME_URL, { timeout: Math.max(1000, deadline - Date.now()) });
+    await page.evaluate(([h, l]) => window.postMessage({ bird: "render", html: h, libs: l }, "*"), [html, libs]);
+    const ready = Date.now();
+    while (Date.now() - ready < 2000 && Date.now() < deadline - 800) {
+      const done = await page.evaluate(() => (window.__bird?.msgs || []).some((m) => m.level === "ready")).catch(() => false);
+      if (done) break;
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(250);
+    await page.evaluate(wrapProps).catch(() => {});
+    const errs0 = { msgs: (await collected(page)).errors.length, page: seen.errors.length };
+    // does the page move by itself (a game loop, an animation)? then moving pixels prove nothing about the steps
+    await page.mouse.move(1, 1).catch(() => {});
+    const p0 = await page.screenshot({ type: "png", timeout: 3000 });
+    await page.waitForTimeout(220);
+    const p1 = await page.screenshot({ type: "png", timeout: 3000 });
+    const animated = !p0.equals(p1);
+    // what the page changes BY ITSELF (a clock, a falling piece), element by element, over a second: a change
+    // the steps are credited with must be one the page does not make alone. Live 11/12/2026: a Tetris whose board
+    // stayed empty passed « play with the keyboard: changed » four times, its timer being the only thing that moved.
+    let idle = null, sig1 = null;
+    if (check.expect && check.expect.changed === true && Date.now() < deadline - 2400) {
+      const sig0 = await page.evaluate(signature).catch(() => null);
+      await page.waitForTimeout(1150);
+      sig1 = await page.evaluate(signature).catch(() => null);
+      idle = sig0 && sig1 ? sigDiff(sig0, sig1) : null;
+    }
+    const before = await page.evaluate(readState);
+    row.ran = true;
+    for (const st of check.steps || []) {
+      if (Date.now() > deadline - 600) { row.why = "the check ran out of time before its last steps"; row.timeout = true; break; }
+      if (st.do === "wait") { await page.waitForTimeout(Math.min(1500, Math.max(0, Number(st.ms) || 300))); continue; }
+      if (st.do === "press") {
+        const times = Math.min(20, Math.max(1, Number(st.times) || 1));
+        try {
+          for (let i = 0; i < times; i++) { await page.keyboard.press(String(st.key), { delay: 20 }); await page.waitForTimeout(40); }
+        } catch (e) { row.why = `the key « ${String(st.key).slice(0, 20)} » is not a key name the browser knows`; break; }
+        await page.waitForTimeout(120);
+        continue;
+      }
+      const got = await page.evaluate(locate, [String(st.target || ""), st.do]).catch(() => ({ found: false, seen: [] }));
+      if (!got.found) {
+        row.why = `step ${st.do}: no visible element matches « ${String(st.target || "").slice(0, 60)} »`;
+        row.facts.controls = got.seen || [];
+        break;
+      }
+      try {
+        if (st.do === "click") await page.click("[data-bird-step]", { timeout: 800, noWaitAfter: true });
+        else if (got.tag === "select") await page.selectOption("[data-bird-step]", { label: String(st.text || "") }, { timeout: 800 })
+          .catch(() => page.selectOption("[data-bird-step]", String(st.text || ""), { timeout: 800 }));
+        else {
+          await page.fill("[data-bird-step]", String(st.text || ""), { timeout: 800 });
+          await page.evaluate(() => document.querySelector("[data-bird-step]")?.setAttribute("data-bird-typed", "1")).catch(() => {});
+          if (st.enter === true) await page.press("[data-bird-step]", "Enter", { timeout: 800 });
+        }
+      } catch (e) {
+        row.why = `step ${st.do} on « ${String(st.target || "").slice(0, 60)} » could not be done (covered, disabled or not a field)`;
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    // the pointer left where it clicked and the focus ring of a button are not a change of the page: set aside
+    await page.mouse.move(1, 1).catch(() => {});
+    await page.evaluate(() => {
+      const a = document.activeElement;
+      if (a && /^(BUTTON|A|SUMMARY)$/.test(a.tagName)) a.blur();
+    }).catch(() => {});
+    await page.waitForTimeout(Math.min(450, Math.max(0, deadline - Date.now() - 500)));
+    const after = await page.evaluate(readState).catch(() => before);
+    const p2 = await page.screenshot({ type: "png", timeout: 3000 }).catch(() => p1);
+    const errors = (await collected(page)).errors.slice(errs0.msgs).map((e) => e.text)
+      .concat(seen.errors.slice(errs0.page)).filter((e) => !NET_LINE.test(e));
+    const jsErr = errors[0] || "";
+    const all = norm(after.text + " " + after.values + " " + after.title);
+    const f = row.facts;
+    f.text_changed = norm(before.text + before.values) !== norm(after.text + after.values);
+    f.pixels_changed = !p1.equals(p2);
+    f.animated = animated;
+    const ex0 = check.expect || {};
+    if (typeof ex0.moving === "boolean") {
+      // is the page moving by itself once the steps are done (a game running, a timer counting) or at rest (a
+      // pause, a game over)? Two captures a moment apart: what a person would see, whatever draws it
+      await page.waitForTimeout(Math.min(320, Math.max(0, deadline - Date.now() - 300)));
+      const p3 = await page.screenshot({ type: "png", timeout: 3000 }).catch(() => p2);
+      f.moving_after = !p2.equals(p3);
+    }
+    f.handlers = handled(before, after);
+    f.text_after = after.text.replace(/\s+/g, " ").trim().slice(0, 240);
+    const ex = check.expect || {};
+    if (!row.why) {
+      const fails = [];
+      if (jsErr) fails.push(`JavaScript error during the steps: « ${String(jsErr).replace(/\s+/g, " ").slice(0, 200)} »`);
+      if (typeof ex.text === "string" && ex.text && !all.includes(norm(ex.text)))
+        fails.push(`the text « ${ex.text.slice(0, 80)} » is not on the page after the steps`);
+      if (typeof ex.gone === "string" && ex.gone && all.includes(norm(ex.gone)))
+        fails.push(`the text « ${ex.gone.slice(0, 80)} » is still on the page after the steps`);
+      if (ex.moving === true && f.moving_after === false)
+        fails.push("the page is not moving after the steps (two captures 300 ms apart are identical)");
+      if (ex.moving === false && f.moving_after === true)
+        fails.push("the page is still moving after the steps (two captures 300 ms apart differ)");
+      if (ex.changed === true) {
+        let moved = f.text_changed || (f.pixels_changed && !animated) || (animated && f.handlers > 0);
+        let alone = false;
+        if (idle && idle.size && (check.steps || []).some((st) => st.do !== "wait")) {
+          const sig2 = await page.evaluate(signature).catch(() => null);
+          const step = sig2 ? sigDiff(sig1, sig2) : new Set();
+          const more = [...step].some((k) => !idle.has(k));
+          const live = [...step].some((k) => k[0] === "c" && idle.has(k)); // a canvas that animates: the handlers say
+          f.self_changing = true;
+          alone = !(more || (live && f.handlers > 0));
+          moved = !alone;
+        }
+        if (alone)
+          fails.push("only what the page changes by itself changed (a clock, a counter): the steps had no visible effect");
+        else if (!moved)
+          fails.push(f.handlers === 0 && (check.steps || []).some((s) => s.do !== "wait")
+            ? "nothing changed on the page and no input handler of the page ran for these steps"
+            : "nothing visible changed on the page after the steps");
+      }
+      row.why = fails.join("; ");
+      row.pass = !fails.length;
+    }
+  } catch (e) {
+    row.why = row.why || `the check could not run: ${String(e.message || e).split("\n")[0].slice(0, 160)}`;
+  } finally {
+    await ctx.close().catch(() => {});
+  }
+  return row;
+}
+
 async function collected(page) {
   const got = await page.evaluate(() => ({ msgs: (window.__bird?.msgs || []).slice(), csp: (window.__bird?.csp || []).slice() }))
     .catch(() => ({ msgs: [], csp: [] }));
@@ -351,6 +583,31 @@ async function collected(page) {
       out.widths[w] = out.widths[w] || { rendered: false, painted: null, overflow_px: null, error: String(e.message || e).split("\n")[0].slice(0, 160) };
       if (/Timeout|timed out/i.test(String(e.message))) out.timed_out = true;
     }
+  }
+  // the acceptance checks, each on a fresh load (the time left is shared; one not reached is said « not run »)
+  const accept = Array.isArray(input.accept) ? input.accept.slice(0, 6) : [];
+  for (const [i, check] of accept.entries()) {
+    const left = deadline - Date.now();
+    if (left < 1800) {
+      out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} });
+      continue;
+    }
+    const until = Math.min(deadline, Date.now() + Math.max(1800, left / (accept.length - i)) + 400);
+    // a site of several pages: a check may name the page it plays on (« commande.html »); only an HTML file the
+    // document holds (the bundler's own linkedPage), built as the preview builds it when a link is followed
+    let pageHtml = html;
+    if (typeof check.page === "string" && check.page) {
+      const name = cc.linkedPage(input.doc, check.page);
+      const other = name ? cc.bundle(input.doc, { page: name }) : null;
+      if (!other?.html) {
+        const pages = (input.doc?.code?.files || []).map((f) => String(f.name)).filter((n) => /\.html?$/i.test(n)).slice(0, 8);
+        out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false,
+          why: `no HTML page « ${check.page.slice(0, 60)} » in the project (its pages: ${pages.join(", ")})`, facts: {} });
+        continue;
+      }
+      pageHtml = withProbe(other.html, COLLECT + PROBE);
+    }
+    out.accept.push(await acceptOne(browser, input, pageHtml, libs, cc, check, until));
   }
   const rows = input.widths.map((w) => out.widths[w]).filter(Boolean);
   out.rendered = rows.length === input.widths.length && rows.every((r) => r.rendered);

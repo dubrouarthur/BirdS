@@ -51,6 +51,8 @@ import { birdIcon, flightTag, flyingBird, flyingText, renderFlight, thoughtLine 
 import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeText } from "./activity.js"; // the one activity line while Bird works
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
+import { isWorkTurn } from "./work-data.js"; // a code / document work turn: its own activity view (work-view.js)
+import { heldHead, todoList, workEnd, workRowsEl } from "./work-view.js";
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
@@ -700,7 +702,7 @@ function renderSteps(turn) {
       asking && h("span", { class: "badge badge-await" }, icon("shield"), t("steps.awaiting")),
       icon("chevron", "chev"),
     ],
-    timeline(turn),
+    isWorkTurn(turn) ? workBody(turn) : timeline(turn),
   );
 }
 
@@ -2376,6 +2378,47 @@ function restoreFocus(el, key) {
  * summary and checks, unchanged. Not merged: while it runs, when something needs the reader (a plan done in part,
  * a suspicious page, an approval) or when there is only one of them.
  */
+/**
+ * What a running turn already holds for its answer (a pre-called tool's card, a chart, pictures): kept INSIDE the
+ * working area until the answer lands (owner, 11/12/2026: « parfois Bird affiche des éléments intermédiaires comme
+ * les fiches alors qu'il n'a pas terminé »). Measured before on the recorded answers (docs/measures/
+ * chat-ux-2026-12-11.md): the weather card was drawn 2.5 s before the first word, then pushed 19 px down when the
+ * text arrived above it. `{ n, nodes() }`; null when the turn holds nothing yet.
+ */
+function heldResults(turn, entry) {
+  const cards = turn.widgets || [];
+  const charts = (turn.charts || []).length;
+  // a work turn's runs are rows of its work view (their console opens there), not results waiting for the answer
+  const n = cards.length + (isWorkTurn(turn) ? 0 : pendingRuns(turn, cards).length) + charts;
+  if (!n) return null;
+  return {
+    n,
+    nodes: () =>
+      [
+        ...heldHead(),
+        h("div", { class: "act-held" }, widgetsFor(turn, entry), renderCharts(turn)),
+      ],
+  };
+}
+
+/** The body of the working area (and of a finished turn's folded line) for a work turn: the to-do list with its
+ * ticks, then the steps one line each; a row opens on the step's own details (arguments, diff, console). */
+function workBody(turn, { tail = 0 } = {}) {
+  turn.ui.stepOpen = turn.ui.stepOpen || {};
+  turn.ui.workOpen = turn.ui.workOpen || {};
+  const asking = turn.status === "confirm";
+  return [
+    todoList(turn),
+    workRowsEl(turn, {
+      tail,
+      open: turn.ui.workOpen,
+      remember: (key, value) => (turn.ui.workOpen[key] = value),
+      label: (step) => toolLabel(stepTool(step)),
+      detail: (steps) => h("ol", { class: "timeline wk-detail" }, steps.map((s) => stepRow(turn, s, asking))),
+    }),
+  ].filter(Boolean);
+}
+
 function workLine(turn, plan, steps, flight) {
   const parts = [plan, steps, flight].filter(Boolean);
   if (parts.length < 2 || turn.status !== "done" || turn.crew) return null;
@@ -2418,7 +2461,10 @@ function workLine(turn, plan, steps, flight) {
       "div",
       { class: "work-body" },
       plan && [h("p", { class: "work-h", text: [t("plan.title"), planCount].join(" · ") }), plan.querySelector(".tplan-list")],
-      steps && [h("p", { class: "work-h", text: t("steps.title") }), steps.querySelector("ol.timeline")],
+      steps && [
+        h("p", { class: "work-h", text: t("steps.title") }),
+        steps.querySelector(":scope > ol.timeline") || [...steps.querySelectorAll(":scope > .wk-todos, :scope > .wk-rows")],
+      ],
       // Mode Réflexion's flight gives its summary and checks; a plain reasoning keeps its own fold
       flight &&
         (level
@@ -2483,9 +2529,23 @@ function fillAssistant(el, turn, isLast) {
   const calm = turn.status === "running" && !turn.crew && turn.live?.state !== "waking";
   const pend = calm ? pendingNow(turn) : null; // a tool call being written: said as its step, with its size
   if (!pend && turn.pending && turn.status !== "running") delete turn.pending; // never kept with a finished turn
+  // intermediate results stay in the working area until the answer is here (heldResults)
+  const held = calm && !turn.answer ? heldResults(turn, entry) : null;
+  const worky = isWorkTurn(turn); // files read, changed, run, checked: the work view, not a plain list of tools
   const actEl = calm
-    ? activityEl(pend ? pendingView(turn, pend) : turn, entry, () =>
-        [turn.steps.length > 0 && timeline(turn), !traced(turn) && turn.reasoning?.trim() && reasoningSection(turn)].flat().filter(Boolean))
+    ? activityEl(
+        pend ? pendingView(turn, pend) : turn,
+        entry,
+        () =>
+          [
+            turn.steps.length > 0 && (worky ? workBody(turn, { tail: 6 }) : timeline(turn)),
+            !traced(turn) && turn.reasoning?.trim() && reasoningSection(turn),
+            held && held.nodes(),
+          ]
+            .flat()
+            .filter(Boolean),
+        { held: held ? held.n : 0, work: worky },
+      )
     : ((entry.act = null), null);
   if (pend && entry.act) {
     const size = pendingText(pend);
@@ -2561,10 +2621,13 @@ function fillAssistant(el, turn, isLast) {
       (turn.widgets?.length || turn.charts?.length) &&
       h("p", { class: "answer-note", "data-notice": "partial", text: t("error.partial") }),
     // markets: the quote card (its period chips) comes before the chart it drives (finance.js)
-    quoteFirst(turn) && widgetsFor(turn, entry),
-    renderCharts(turn),
-    renderWebImages(turn),
-    !quoteFirst(turn) && widgetsFor(turn, entry),
+    // a finished work turn says how it ended before anything else: verified or not, tests, files changed
+    worky && turn.status !== "running" && workEnd(turn),
+    // the cards, charts and pictures land with the answer, in their final order (held in the working area before)
+    !held && quoteFirst(turn) && widgetsFor(turn, entry),
+    !held && renderCharts(turn),
+    !held && renderWebImages(turn),
+    !held && !quoteFirst(turn) && widgetsFor(turn, entry),
     turn.crew?.done && renderChecks(turn), // « Vérifications faites »: the team's checks, figure by figure
     !turn.crew && renderFigures(turn, isLast && !busyNow() && handlers.onSuggest), // the same card for one answer: its figures
     (turn.canvasLive || turn.answer?.canvas) && heavy() && lazy.mods.canvas.canvasCard(turn), // the deck, document, page or sheet of this turn, in the canvas

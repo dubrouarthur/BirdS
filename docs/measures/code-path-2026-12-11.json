@@ -1,0 +1,153 @@
+{
+ "date": "2026-12-11",
+ "live": {
+  "measured": false,
+  "reason": "HTTP 400: The endpoint is paused, ask a maintainer to restart it",
+  "probes": {
+   "total": 30,
+   "paused": 30,
+   "from": "18:05:23",
+   "to": "18:20:04",
+   "every_s": 30
+  }
+ },
+ "before_live_morning": {
+  "source": "docs/audit/2026-12-11/parcours-reels.txt",
+  "snake": [
+   {
+    "turn": 1,
+    "seconds": 95.6,
+    "model_calls": 19,
+    "tokens_in": 45327,
+    "tokens_out": 13595
+   },
+   {
+    "turn": 2,
+    "seconds": 19.2,
+    "model_calls": 10,
+    "tokens_in": 60192,
+    "tokens_out": 1701
+   },
+   {
+    "turn": 3,
+    "seconds": 4.5,
+    "model_calls": 6,
+    "tokens_in": 20141,
+    "tokens_out": 348
+   }
+  ],
+  "todo": [
+   {
+    "turn": 1,
+    "seconds": 24.7,
+    "model_calls": 10,
+    "tokens_in": 20067,
+    "tokens_out": 3121
+   },
+   {
+    "turn": 2,
+    "seconds": 23.9,
+    "model_calls": 19,
+    "tokens_in": 143608
+   }
+  ],
+  "tetris": [
+   {
+    "turn": 1,
+    "seconds": 51.9,
+    "model_calls": 10,
+    "tokens_in": 20439,
+    "tokens_out": 7150
+   }
+  ],
+  "pomodoro_en": [
+   {
+    "turn": 1,
+    "seconds": 38.6,
+    "model_calls": 13,
+    "tokens_in": 15618,
+    "tokens_out": 5977,
+    "code_delivered": false
+   }
+  ],
+  "boulangerie": [
+   {
+    "turn": 1,
+    "seconds": 105.9,
+    "model_calls": 12,
+    "tokens_in": 24573,
+    "tokens_out": 8966
+   },
+   {
+    "turn": 2,
+    "seconds": [
+     12.2,
+     3.9,
+     28.4
+    ],
+    "model_calls": 11,
+    "tokens_in": 56611,
+    "tokens_out": 2480,
+    "confirm_cards": 2
+   }
+  ],
+  "casse_briques": [
+   {
+    "turn": 1,
+    "seconds": 50.6,
+    "model_calls": 10,
+    "tokens_in": 21360,
+    "tokens_out": 7456
+   }
+  ],
+  "jeu_3d": null
+ },
+ "after_offline_scripted_model": {
+  "alternation_edits": {
+   "before_live": 51,
+   "after": 8,
+   "stop": "no_progress"
+  },
+  "runs_without_change": {
+   "before_live": 25,
+   "note_at": 5,
+   "refused_from": 9,
+   "runs_charged": 9
+  },
+  "node_test_signature_same": true,
+  "exit_one_is_answer": true,
+  "confirm_cards_default": 0,
+  "omission_forms_refused": 9,
+  "legit_lines_kept": 10,
+  "malformed_retries": 1,
+  "steps_extension": 12,
+  "restored_files_after_handoff": 2
+ },
+ "creation_prompt_chars": {
+  "build_morning": {
+   "fr": 2420,
+   "en": 2104
+  },
+  "new_project_before": {
+   "fr": 3109,
+   "en": 2841
+  },
+  "single_prompt": {
+   "fr": 2742,
+   "en": 2527
+  },
+  "tokens": null
+ },
+ "tests": {
+  "code_path_files": 18,
+  "passed": 388,
+  "skipped": 2,
+  "failed": 0,
+  "neighbours_files": 13,
+  "neighbours_passed": 744,
+  "neighbours_skipped": 6,
+  "neighbours_failed": [
+   "tests/test_web.py::test_static_payload_budget"
+  ]
+ }
+}

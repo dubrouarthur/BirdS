@@ -30,8 +30,23 @@ from birds.harness.workbook.query import CHARTS, CMPS, FNS, STEP_OPS
 log = logging.getLogger("bird.workbook")
 
 INTENTS = ("query", "edit", "audit", "explain", "formula_help", "none")
+# « agent »: offered only to a model whose chat turn is an agent loop (Bird 35B, hooks.agent_profile). The request
+# is about the workbook but is more than this planner's typed operations can do in full: the turn is handed to the
+# agent loop, which edits the real file with its own tools (birds/harness/officetools.py).
+AGENT = "agent"
 MAX_TOKENS = 400
 BUDGET_S = 4.0
+
+
+def _env_number(name: str, floor: float) -> float:
+    """A budget raised by the environment (an endpoint shared by several runs queues its calls: a live measure
+    raises BIRD_WORKBOOK_PLAN_S instead of counting the queue as a failed plan). Never lowers the code's value."""
+    import os
+
+    try:
+        return max(floor, float(os.environ.get(name, "") or 0))
+    except ValueError:
+        return floor
 MAX_QUESTION_CHARS = 500
 STOP = ["<|im_end|>", "<|endoftext|>", "\n\n"]
 PREFIX = '{"intent":'
@@ -103,6 +118,40 @@ EXAMPLE_MAP = (
     "=RC[-2]*RC[-1]) ; G Tarif (formule =VLOOKUP(RC[-4],Prix!R2C1:R4C2,2,FALSE)). Feuille « Prix » : tableau Excel "
     "TPrix Prix!A1:B4. Points à revoir : F1 INCONS Ventes!F9 ; F2 ERR Ventes!F10"
 )
+# the same map for a model that reads formulas as they are written in their cells (``model.map_text(a1=True)``)
+EXAMPLE_MAP_A1 = (
+    "Feuille « Ventes » : région Ventes!A3:H16 (en-tête ligne 3, 12 lignes, total ligne 16) : A Date (date) ; "
+    "B Région (catégorie) ; C Produit (catégorie) ; D Qté (nombre) ; E Prix (nombre; €) ; F CA (nombre; formule "
+    "=D4*E4 en ligne 4) ; G Tarif (formule =VLOOKUP(C4,Prix!$A$2:$B$4,2,FALSE) en ligne 4). Feuille « Prix » : "
+    "tableau Excel TPrix Prix!A1:B4. Points à revoir : F1 INCONS Ventes!F9 ; F2 ERR Ventes!F10"
+)
+AGENT_LINE = {
+    "fr": "Formules toujours en A1 (=D4*E4), jamais en notation RC. Plusieurs changements demandés = un seul patch "
+          "avec une opération par changement, tous. agent = la demande porte sur le classeur mais dépasse ces "
+          "opérations, en tout ou en partie (mise en page libre, fusion de cellules, image, graphique particulier, "
+          "restructuration…) : Bird passe la main à son agent, qui modifie le fichier lui-même ; ne rends jamais un "
+          "patch qui ne ferait qu'une partie de la demande.",
+    "en": "Formulas always in A1 (=D4*E4), never in RC notation. Several changes asked = one patch with one "
+          "operation per change, all of them. agent = the request is about the workbook but goes beyond these "
+          "operations, in full or in part (free layout, merged cells, a picture, a particular chart, a "
+          "restructuring…): Bird hands over to its agent, which edits the file itself; never return a patch that "
+          "would do only part of the request.",
+}
+AGENT_EXAMPLES: tuple[tuple[str, dict], ...] = (
+    ("ajoute une colonne Marge = CA moins 30 %, une ligne de total du CA et un graphique du CA par région",
+     {"intent": "edit", "patch": {"title": "Marge, total et graphique", "ops": [
+         {"op": "add_column", "region": "Ventes!A3:H16", "header": "Marge", "formula": "=F4*0.7"},
+         {"op": "set_values", "range": "Ventes!A17", "values": [["Total"]]},
+         {"op": "set_formula", "range": "Ventes!F17", "formula": "=SUM(F4:F15)"},
+         {"op": "add_chart", "data": "Ventes!A3:H16", "type": "bar"}]}, "query": None, "explain": None,
+      "chart": "none"}),
+    ("fusionne les cellules du titre, mets la feuille aux couleurs de notre charte et ajoute notre logo en haut",
+     {"intent": "agent", "query": None, "patch": None, "explain": None, "chart": "none"}),
+    # a new sheet whose cells are formulas on another sheet: a patch cannot write in a sheet it creates (live
+    # 11/12/2026: the planner copied the values in a new sheet and left the totals and the shares out, silently)
+    ("crée une feuille Récap avec le CA total de chaque vendeur en formules, sa part du total en % et un graphique",
+     {"intent": "agent", "query": None, "patch": None, "explain": None, "chart": "none"}),
+)  # fmt: skip
 EXAMPLES: tuple[tuple[str, dict], ...] = (
     ("corrige les formules", {"intent": "edit", "patch": {"title": "Formules corrigées", "ops": [
         {"op": "fix", "finding": "F1"}, {"op": "fix", "finding": "F2"}]}, "query": None, "explain": None,
@@ -150,13 +199,15 @@ def _dump(obj) -> str:
 
 
 def messages(map_text: str, question: str, *, hints: dict | None = None, lang: str = "fr", columns: str = "",
-             previous: dict | None = None, selection: str = "") -> list[dict]:  # fmt: skip
+             previous: dict | None = None, selection: str = "", agent: bool = False) -> list[dict]:  # fmt: skip
+    """``agent``: the prompt of a model whose chat turn is an agent loop (formulas shown and written in A1, the
+    « agent » intent). Off, the prompt is byte for byte the one the trained planner examples were built with."""
     lg = "en" if lang == "en" else "fr"
     sep = ": " if lg == "en" else " : "
-    shots = [("Workbook" if lg == "en" else "Classeur") + sep + EXAMPLE_MAP]
-    shots += [f"« {q} » → {_dump(a)}" for q, a in EXAMPLES]
-    system = _HEAD[lg] + "\n" + ANALYSIS_LINE[lg] + "\n" + ("Examples:" if lg == "en" else "Exemples :") + "\n" + \
-        "\n".join(shots)  # fmt: skip
+    shots = [("Workbook" if lg == "en" else "Classeur") + sep + (EXAMPLE_MAP_A1 if agent else EXAMPLE_MAP)]
+    shots += [f"« {q} » → {_dump(a)}" for q, a in (*EXAMPLES, *(AGENT_EXAMPLES if agent else ()))]
+    system = _HEAD[lg] + "\n" + ANALYSIS_LINE[lg] + "\n" + (AGENT_LINE[lg] + "\n" if agent else "") + \
+        ("Examples:" if lg == "en" else "Exemples :") + "\n" + "\n".join(shots)  # fmt: skip
     turn = [("Workbook" if lg == "en" else "Classeur") + sep + map_text]
     if columns:
         turn.append(("Main table columns" if lg == "en" else "Colonnes du tableau principal") + sep + columns)
@@ -170,8 +221,9 @@ def messages(map_text: str, question: str, *, hints: dict | None = None, lang: s
     return [{"role": "system", "content": system}, {"role": "user", "content": "\n".join(turn)}]
 
 
-def schema(state, findings: list[dict], frame=None, with_look: bool = True) -> dict:
-    """The JSON schema of a planner answer for THIS workbook: sheets, regions, headers and findings are enums."""
+def schema(state, findings: list[dict], frame=None, with_look: bool = True, agent: bool = False) -> dict:
+    """The JSON schema of a planner answer for THIS workbook: sheets, regions, headers and findings are enums.
+    ``agent``: the « agent » intent is offered too."""
     m = state.map
     sheets = [s.name for s in state.book.sheets]
     regions = [g.id for g in m.all_regions()] or ["A1"]
@@ -212,7 +264,8 @@ def schema(state, findings: list[dict], frame=None, with_look: bool = True) -> d
             "additionalProperties": False}  # fmt: skip
     return {
         "type": "object",
-        "properties": {"intent": enum(INTENTS), "query": {"anyOf": [{"type": "null"}, query]},
+        "properties": {"intent": enum((*INTENTS, AGENT) if agent else INTENTS),
+                       "query": {"anyOf": [{"type": "null"}, query]},
                        "patch": {"anyOf": [{"type": "null"}, patch]},
                        "explain": {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"range": s80},
                                                                 "required": ["range"], "additionalProperties": False}]},
@@ -347,6 +400,69 @@ def check(state, obj) -> tuple[dict | None, str]:
             return None, f"invalid range: {e}"
         plan["explain"] = {"range": ex["range"]}
     return plan, ""
+
+
+def a1_formulas(state, obj) -> bool:
+    """Formulas a model wrote in R1C1 (« =RC[-2]-RC[-1] ») rewritten in A1 for the cell they are meant for, in
+    place: the first cell of a set_formula's range, the first data row of the new column for add_column. True when
+    one was rewritten. A notation, not a decision: the workbook only stores A1 (live 11/12/2026: the patch was
+    refused with « tableau inconnu « RC » » and none of the three changes asked was made)."""
+    from birds.harness.workbook import formula as F
+    from birds.harness.workbook.ops import PatchError, region_of, resolve
+
+    ops = ((obj or {}).get("patch") or {}).get("ops") if isinstance(obj, dict) and isinstance(obj.get("patch"), dict) \
+        else obj.get("patch") if isinstance(obj, dict) and isinstance(obj.get("patch"), list) else None  # fmt: skip
+    done = False
+    for op in ops or []:
+        if not isinstance(op, dict) or not F.has_r1c1(op.get("formula")):
+            continue
+        try:
+            if op.get("op") == "set_formula":
+                a = resolve(state, op.get("range"))
+                row, col = a.r0, a.c0
+            elif op.get("op") == "add_column":
+                g = region_of(state, op.get("region"))
+                row, col = g.r0, g.c1 + 1
+            else:
+                continue
+            op["formula"] = F.from_r1c1(op["formula"], row, col)
+            done = True
+        except (PatchError, ValueError, TypeError):
+            continue  # the check refuses it by name, and the model is told why
+    return done
+
+
+def dry_run(state, plan: dict) -> str:
+    """'' when the plan's patch applies to a copy of the workbook, else why it does not (the reason ``ops.apply``
+    gives). ``check`` validates a patch's shape and references; some refusals only show when the operations run
+    one after the other (a column added twice, a formula that reads a cell a previous operation moved). Knowing it
+    here lets the model correct its plan instead of the person reading « refusé »."""
+    import copy
+    import tempfile
+    import warnings
+    from pathlib import Path
+
+    from birds.harness.workbook.model import open_book
+    from birds.harness.workbook.ops import PatchError, State, apply
+
+    if plan.get("intent") != "edit" or not plan.get("patch"):
+        return ""
+    try:
+        # the copy is the workbook written and read again (a deep copy of an openpyxl workbook loses its styles)
+        with tempfile.TemporaryDirectory() as d, warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            f = Path(d) / ("trial.xlsm" if state.kind == "xlsm" else "trial.xlsx")
+            state.wb.save(str(f))
+            trial = State(open_book(f, state.name))
+    except Exception:  # noqa: BLE001 - a workbook that cannot be copied: no rehearsal, apply decides
+        return ""
+    try:
+        apply(trial, copy.deepcopy(plan["patch"]))
+    except PatchError as e:
+        return f"the patch does not apply: {e}"
+    except Exception as e:  # noqa: BLE001
+        return f"the patch does not apply: {type(e).__name__}"
+    return ""
 
 
 def _default_sheet(state) -> str:
@@ -926,9 +1042,11 @@ def look_turns(state, ask: dict, lang: str = "fr") -> list[dict]:
 
 def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr", mode: str = "hybrid",
            structured: str = "", budget: float = BUDGET_S, cache_salt: str | None = None, frame=None,
-           history=None, selection=None, more=()) -> Planned:  # fmt: skip
+           history=None, selection=None, more=(), agent: bool = False) -> Planned:  # fmt: skip
     """One planner call. Never raises: any failure gives the rules' plan with ``source == "fallback"``.
-    ``selection``: the range selected in the workbook's Bird panel (validated here, ignored when invalid)."""
+    ``selection``: the range selected in the workbook's Bird panel (validated here, ignored when invalid).
+    ``agent``: the model's chat turn is an agent loop (hooks.agent_profile): formulas in A1 in the map, the «
+    agent » intent offered (plan {"intent": "agent"}), and a patch that does not apply never stands."""
     from birds.harness.workbook.model import map_text
 
     scope = scope_of(state, selection)
@@ -957,8 +1075,11 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
         a_base = AP.rule_plan(frame, words, previous)
         if base is None and a_base:
             hint = {"intent": "query", "query": None, "analysis": a_base["query"], "chart": a_base.get("chart") or "auto"}
-    msgs = messages(map_text(state.map, findings, lang), words, hints=hint, lang=lang, columns=columns, previous=previous,
+    msgs = messages(map_text(state.map, findings, lang, a1=agent), words, hints=hint, lang=lang, columns=columns,
+                    previous=previous, agent=agent,
                     selection=selection_line(state, scope, more, lang) if scope is not None else "")  # fmt: skip
+    budget = _env_number("BIRD_WORKBOOK_PLAN_S", budget)
+    max_tokens = int(_env_number("BIRD_WORKBOOK_PLAN_TOKENS", MAX_TOKENS * (2 if agent else 1)))
     t0 = time.monotonic()
     en = lang == "en"
     # read -> plan -> check: the model may ask to read first (``look``), and a plan the harness cannot run goes back
@@ -968,12 +1089,13 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
     for round_no in range(MAX_ROUNDS):
         prompt = render_prompt(tok, msgs, [], False)
         prompt = prompt if structured else prompt + PREFIX
-        extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame, with_look=not looked))}
+        extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame,
+                                                                         with_look=not looked, agent=agent))}  # fmt: skip
         if cache_salt:
             extra["cache_salt"] = cache_salt
         try:
             # each round has the planner's budget: a reading or a correction is one more short call
-            out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=time.monotonic() + budget, extra=extra)
+            out = llm.generate(prompt, max_tokens, STOP, deadline=time.monotonic() + budget, extra=extra)
         except Exception as e:  # noqa: BLE001 - an endpoint error: the turn goes on with the rules
             meta.update({"fallback": meta.get("refused") or getattr(e, "kind", type(e).__name__),
                          "seconds": round(time.monotonic() - t0, 3), **({"invalid": True} if refused else {})})
@@ -991,10 +1113,21 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
             meta["look"] = ask
             msgs = [*msgs, *look_turns(state, ask, lang)]
             continue
+        if agent and isinstance(obj, dict) and obj.get("intent") == AGENT:
+            meta["model"] = {"intent": AGENT}
+            return Planned({"intent": AGENT}, "model", meta)
+        if a1_formulas(state, obj):
+            meta["r1c1"] = True  # the model wrote R1C1: rewritten in A1 for the target cell
         plan, why = check(state, obj)
+        if not why:
+            why = dry_run(state, plan)
+            if why and refused and not agent:
+                why = ""  # as before: ``ops.apply`` refuses it and the card says why
         if why:
             fixed = repair(obj)
             plan, why2 = check(state, fixed) if fixed else (None, why)
+            if not why2:
+                why2 = dry_run(state, plan)
             if why2 and not refused:
                 refused = True
                 meta["refused"] = why[:200]

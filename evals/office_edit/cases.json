@@ -1,0 +1,45 @@
+[
+ {"id": "A", "kind": "deck", "attach": "plan_strategique_verger.pptx", "about": "the person's deck edited in place (custom template, table, picture, group, notes)",
+  "turns": [
+   {"ask": "change le titre de la diapo 3 en « Budget 2027 », ajoute une diapo sur les risques après la diapo 3 et mets le thème en bleu",
+    "checks": ["same_file", "kept_table", "kept_picture", "kept_notes", "kept_layouts", "title_budget_2027", "risk_slide_after_3", "theme_changed", "claims_match_report"]},
+   {"ask": "supprime la dernière diapo et mets le tableau à jour avec 3 lignes de plus",
+    "checks": ["same_file", "last_slide_removed", "table_3_more_rows", "nothing_dropped_silently"]}]},
+ {"id": "B", "kind": "doc", "attach": "rapport_acme_2026.docx", "about": "the person's report edited in place (styles, table, header and footer)",
+  "turns": [
+   {"ask": "remplace partout « Acme » par « Orion », ajoute un paragraphe de conclusion et remplis la 2e ligne du tableau",
+    "checks": ["same_file", "no_acme", "kept_table", "row2_filled", "conclusion_added", "kept_header_footer", "claims_match_report"]}]},
+ {"id": "C", "kind": "sheet", "attach": "ventes_2026.xlsx", "about": "the person's workbook: formulas in A1, a total row, a chart",
+  "turns": [
+   {"ask": "ajoute une colonne marge = ventes - coûts, une ligne de total avec des formules, et un graphique des ventes par mois",
+    "checks": ["same_file", "margin_formulas_a1", "total_row_formulas", "chart_added", "kept_second_sheet", "no_injection_confirmation"]}]},
+ {"id": "D", "kind": "deck", "about": "a deck made with a number of slides, then edited, then exported",
+  "turns": [
+   {"ask": "fais-moi une présentation de 8 diapos sur la cybersécurité pour un comité de direction", "checks": ["slides_exactly_8", "no_placeholder", "no_title_only_slide"]},
+   {"ask": "raccourcis la diapo 4 et ajoute une diapo de conclusion avec 3 actions", "checks": ["same_element_next_version", "slide_4_shorter", "conclusion_added", "others_kept"]},
+   {"ask": "exporte en PowerPoint", "checks": ["pptx_delivered", "same_slides_as_shown"]}]},
+ {"id": "E", "kind": "doc", "about": "a Word report made with a table, then a section added",
+  "turns": [
+   {"ask": "rédige un rapport Word de 2 pages sur le télétravail avec un tableau comparatif", "checks": ["has_table", "about_2_pages"]},
+   {"ask": "ajoute une section risques", "checks": ["same_element_next_version", "risk_section_with_body", "others_kept"]}]},
+ {"id": "P", "kind": "table", "about": "owner's report 11/12/2026: a table of an answer, opened in the spreadsheet, then « ajoute une ligne » changed the element's kind",
+  "turns": [
+   {"ask": "je voudrais apprendre le piano trouve moi des app", "checks": ["answer_has_table"]},
+   {"ask": "ajoute une ligne avec le prix moyen", "open_table": true,
+    "table_if_none": [["Application", "Plateformes", "Prix par mois (€)", "Pour qui"],
+                      ["Simply Piano", "iOS, Android", "14,99", "Débutants"],
+                      ["Flowkey", "iOS, Android, Web", "19,99", "Tous niveaux"],
+                      ["Yousician", "iOS, Android, PC", "14,99", "Débutants, intermédiaires"],
+                      ["Skoove", "iOS, Android, Web", "19,99", "Adultes débutants"],
+                      ["Pianote", "Web, iOS, Android", "29,00", "Cours en vidéo avec professeurs"]],
+    "checks": ["workbook_card_applied", "same_name", "version_2", "one_more_row", "no_new_canvas", "no_new_file", "next_chips"]}]},
+ {"id": "F", "kind": "deck", "about": "owner's report 11/12/2026: 3 slides in 16 s, a « … » subtitle, two thin slides, the encyclopedia card in the chat",
+  "turns": [
+   {"ask": "Fais une présentation sur la tour Eiffel", "checks": ["slides_8_to_12", "content_slides_6_to_10", "cover_subtitle_real", "no_placeholder", "no_title_only_slide", "no_thin_slide", "several_sources"]}]},
+ {"id": "G", "kind": "deck", "about": "a number of slides asked",
+  "turns": [
+   {"ask": "Fais une présentation de 5 diapos sur le recyclage du verre", "checks": ["slides_exactly_5", "no_placeholder", "no_title_only_slide", "no_thin_slide"]}]},
+ {"id": "H", "kind": "deck", "about": "English parity",
+  "turns": [
+   {"ask": "Make a presentation about the James Webb Space Telescope", "checks": ["slides_8_to_12", "content_slides_6_to_10", "cover_subtitle_real", "no_placeholder", "no_title_only_slide", "no_thin_slide", "in_english"]}]}
+]
