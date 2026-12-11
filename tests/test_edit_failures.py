@@ -482,7 +482,7 @@ def test_a_runner_that_sends_its_own_fact_wins_over_the_probe(runner_cfg):
         def post(self, url, json=None, **kw):
             r = super().post(url, json=json, **kw)
             rows = r.json()["accept"]
-            rows[0]["facts"].update(text_before="Prêt", text_at_start=False)
+            rows[-1]["facts"].update(text_before="Prêt", text_at_start=False)
             return type("R", (), {"status_code": 200, "json": staticmethod(lambda: {"ok": True, "accept": rows})})()
 
     got = play(runner_cfg, Own(at_load=AT_LOAD, after=AT_LOAD), CHECKS[:1])

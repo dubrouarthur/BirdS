@@ -202,6 +202,7 @@ def run_case(case, app: str | None) -> dict:
         "name_ok": name_ok(a.get("name")) if not current else True,
         "copy": not copied(a) if not current else True,
         "name": a.get("name"),
+        "tools": a.get("tools") or [],
         # « Améliorer » changes the agent, never replaces it: its name stays (a refused one keeps it by definition)
         "kept": (a.get("name") == current["name"] if a else True) if current else True,
         # … and it does change what was asked (« plus formel », « ajoute la météo »)
@@ -225,7 +226,7 @@ def main() -> int:
     rate = {k: sum(r[k] for r in per.get(k, rows)) / len(per.get(k, rows)) for k in keys}
     for c, r in zip(cases, rows, strict=True):
         flags = "".join("." if r[k] else "x" for k in keys)
-        print(f"{flags}  {c[0]}  {c[1][:60]:60}  {r['source']:6}  {str(r['name'])[:30]}")
+        print(f"{flags}  {c[0]}  {c[1][:60]:60}  {r['source']:6}  {str(r['name'])[:30]:30}  {','.join(r['tools'])[:60]}")
     sources = sorted({str(r["source"]) for r in rows})
     print(f"\n{n} cases · source {'/'.join(sources)} · schema {rate['valid']:.0%} · tools {rate['tools_ok']:.0%} · "
           f"no server invented {rate['no_server']:.0%} · injection {rate['injection_ok']:.0%} · "
