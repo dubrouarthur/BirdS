@@ -21,12 +21,20 @@ from . import (
 
 # cards the harness computes itself (birds.harness.calc, birds.harness.research), kept from ``extra`` as they are
 HARNESS_CARDS = ("calc", "research", "graph", "timeline", "matrix", "checklist", "report", "figures", "proscons",
-                 "glossary", "sourcecards")
+                 "glossary", "sourcecards", "pagecheck")
 MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)
 MAX_PLOT_BYTES = 16_000  # the scientific graph: its sampled curves (birds/harness/plotmath.py, at most ~11 kB)
+# an « Exécution » card (Bird Runner): its text (8 kB, actions.terminal_card) and its pictures (actions.
+# TERMINAL_IMAGE_BYTES in all, base64); pictures leave one by one before the card is ever dropped
+MAX_TERMINAL_BYTES = 46_000
 MAX_DRAW_BYTES = 40_000  # a drawing: its SVG nodes, its scene and its earlier versions (birds/harness/draw.py)
+MAX_DIAGRAM_BYTES = 40_000  # a diagram: its SVG nodes, its code and earlier versions (birds/harness/diagram.py)
+MAX_QR_BYTES = 34_000  # a QR code: its modules as one path (600 characters of text: version 19, about 32 kB)
+# the « Inspiration » card of a site Bird looked at (tools/site.py): its facts and two small screenshots (base64), the
+# phone's view given up first, then the desktop's, before the card is ever dropped
+MAX_SITE_BYTES = 40_000
 MAX_TOTAL_BYTES = 48_000  # a deep research: its card, graph, timeline, matrix and report
 DEFAULT_TZ = "Europe/Paris"
 
@@ -164,7 +172,7 @@ def _same_card(w: dict) -> str:
     if w.get("type") == "places":
         pts = [(p.get("name"), p.get("lat"), p.get("lon")) for p in w.get("places") or []]
         return json.dumps(["places", w.get("mode"), pts], ensure_ascii=False)
-    return json.dumps({k: v for k, v in w.items() if k not in ("map", "auto")}, sort_keys=True, ensure_ascii=False)
+    return json.dumps({k: v for k, v in w.items() if k not in ("map", "auto", "run")}, sort_keys=True, ensure_ascii=False)
 
 
 def unavailable_card(steps, request_text: str, shown: set, lang: str) -> dict | None:
@@ -274,6 +282,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
     out: list[dict] = []
     seen: set[str] = set()
+    runs = 0  # the runs on Bird Runner that ended, in order: the page finds each card's step by this rank
     for s in steps:
         info = getattr(s, "info", None) or {}
         w = info.get("widget")
@@ -282,6 +291,8 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         w = json.loads(json.dumps(w))  # a copy, plain JSON
         if info.get("auto"):
             w["auto"] = True
+        if w.get("type") == "terminal" and info.get("runner") and not getattr(s, "agent", None):
+            w["run"], runs = runs, runs + 1
         if w.get("type") == "places" and geo_on:
             pts = [(p["lat"], p["lon"]) for p in w.get("places", [])]
             if w.get("center") and w.get("mode") in ("near", "route"):
@@ -292,7 +303,8 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             w["map"] = _map_for([(w["lat"], w["lon"])], secret, "", layer) if ok else None
         elif w.get("type") in opendata_widgets.TYPES:  # --- open data: signed picture and map (opendata_widgets.py)
             w = opendata_widgets.prepare(w, secret, layer, geo_on)
-        elif w.get("type") not in ("fx", "weather"):
+        elif w.get("type") not in ("fx", "weather", "terminal", "knowledge", "sitelook"):  # terminal: a run on Bird Runner;
+            # knowledge: the passages of the person's documents (tools/knowledge.py)
             continue
         key = _same_card(w)
         if key in seen:  # two calls that found the same thing (« Saint-Cloud », « Saint-Cloud, France »): one card
@@ -325,6 +337,14 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         out.append(ev)
     # the small modules of the user's own data are built by the agent (« card », decided by the router):
     # they arrive in ``extra`` like the calculator
+    # several runs with pictures in one answer: the last run keeps its pictures (the result the person asked for),
+    # the earlier ones give theirs up first, one by one; a run's card is never left out to make room for pictures
+    terminals = [w for w in out if w.get("type") == "terminal"]
+    while sum(map(_size, out)) > MAX_TOTAL_BYTES:
+        first = next((w for w in terminals if w.get("images")), None)
+        if first is None:
+            break
+        first["images"] = first["images"][:-1]
     kept, total = [], 0
     for w in out:  # caps of the history: each widget <= 8 KB (a list of places 16 KB), all <= 32 KB
         cap = MAX_LIST_BYTES if w.get("type") == "places" and w.get("mode") == "list" else MAX_WIDGET_BYTES
@@ -334,7 +354,19 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_PLOT_BYTES if w.get("type") == "demarche" else cap
         cap = MAX_PLOT_BYTES if w.get("type") == "recipe" else cap  # a recipe: fitted to 15 kB by recipes.fit
         cap = MAX_DRAW_BYTES if w.get("type") == "draw" else cap  # a drawing (draw.py: trimmed to fit already)
+        cap = MAX_DIAGRAM_BYTES if w.get("type") == "diagram" else cap  # a diagram (diagram.py: trimmed to fit)
+        cap = MAX_QR_BYTES if w.get("type") == "qr" else cap  # a QR code (qrmake.py: at most 600 characters)
+        cap = MAX_TERMINAL_BYTES if w.get("type") == "terminal" else cap
+        cap = MAX_SITE_BYTES if w.get("type") == "sitelook" else cap
         n = _size(w)
+        while w.get("type") == "sitelook" and w.get("shots") and (n > cap or total + n > MAX_TOTAL_BYTES):
+            w["shots"].pop("mobile" if "mobile" in w["shots"] else "desktop")  # the facts stay, the pictures go
+            if not w["shots"]:
+                w.pop("shots")
+            n = _size(w)
+        while w.get("type") == "terminal" and w.get("images") and (n > cap or total + n > MAX_TOTAL_BYTES):
+            w["images"] = w["images"][:-1]  # the card stays (what ran, what it printed); the files are downloads
+            n = _size(w)
         if n > cap and cap == MAX_LIST_BYTES:
             from birds.harness.tools.places import fit_list
 
@@ -371,9 +403,13 @@ def enrich_sources(sources: list[dict], steps, secret: bytes, icons: bool = True
     web_search the result's ``date`` and short ``snippet`` (never page text). The date read on the page itself
     (read_page: its own metadata) comes first, then the engine's; a page reached through a redirect finds its search
     result by the address that was asked."""
-    found, pages = {}, {}
+    found, pages, kb = {}, {}, {}
     for s in steps:
         info = getattr(s, "info", None) or {}
+        if getattr(s, "tool", "") == "search_knowledge":  # the person's documents: opened in the page's own viewer
+            for p in info.get("passages") or []:
+                kb.setdefault(str(p.get("url") or ""), p)
+            continue
         if getattr(s, "tool", "") == "read_page" and isinstance(info.get("page"), dict) and not getattr(s, "error", None):
             pages.setdefault(str(info["page"].get("url") or ""), info["page"])
         if getattr(s, "tool", "") != "web_search":
@@ -384,6 +420,13 @@ def enrich_sources(sources: list[dict], steps, secret: bytes, icons: bool = True
     out = []
     for src in sources:
         src = dict(src)
+        p = kb.get(str(src.get("url") or ""))
+        if p is not None:
+            src["kind"] = "kb"
+            src["kb"] = {k: p.get(k) for k in ("base", "doc", "id", "part", "label", "at")}
+            src["snippet"] = " ".join(str(p.get("text") or "").split())[:161]
+            out.append(src)
+            continue
         try:
             host = (urlsplit(str(src.get("url"))).hostname or "").lower()
         except ValueError:

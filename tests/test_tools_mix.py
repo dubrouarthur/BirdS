@@ -9,12 +9,12 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from birds.harness import catalog
+from birds.harness import catalog, guard
 from birds.harness import router as R
 from birds.harness.template import TemplateTokenizer
 from birds.render import expand, spans
 from birds.schema import errors
-from birds.tools import BIRD_TOOLS
+from birds.tools import BIRD_TOOLS, PRODUCT_TOOL_NAMES
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_tools_mix as M  # noqa: E402
@@ -43,11 +43,20 @@ def test_records_are_valid_mix_records_with_one_thing_to_learn(mix):
 
 
 def test_router_labels_are_schema_valid_grounded_decisions(mix):
+    import file_job_data as FJ
+    import look_at_site_data as LS
+
     schema, with_canvas = catalog.decision_schema(), catalog.decision_schema(canvas=True)
+    with_jobs = catalog.decision_schema(FJ.names())  # a turn that holds a file, with Bird's remote computer
+    with_look = catalog.decision_schema(LS.names())  # the model that codes freely: « inspire-toi de ce site »
     for r in (x for x in mix["train"] if x["task"] == "router"):
         d = json.loads(r["messages"][-1]["content"])
         opened = "Livrable ouvert" in _user(r) or "Open deliverable" in _user(r)
-        jsonschema.validate(d, with_canvas if opened else schema)  # « canvas » only with a deliverable open
+        jobs = str(r.get("template", "")).startswith("fj")
+        look = str(r.get("template", "")).startswith("ls")
+        assert jobs == ("\n- file_job(" in r["messages"][0]["content"])  # offered there and nowhere else
+        assert look == ("\n- look_at_site(" in r["messages"][0]["content"])
+        jsonschema.validate(d, with_jobs if jobs else with_look if look else with_canvas if opened else schema)
         words = _user(r).split("Message : ", 1)[-1].split("Message: ", 1)[-1]
         for m in d["modules"]:
             assert catalog.check_args(m["tool"], m["args"])[0] is not None
@@ -175,3 +184,77 @@ def test_nextsteps_records_teach_the_users_voice(mix):
         req = _user(x).split("\n", 1)[0].split(":", 1)[-1]
         assert R.fold(req) not in evals
     assert 0 < empty < len(rec) // 2  # small talk teaches « nothing more »
+
+
+def test_file_job_records_teach_the_job_and_the_content_apart(mix):
+    """Every vetted job has router decisions and native calls; a task on the document's content is taught as no
+    module and read_file; the bench phrases (scripts/bench_filejob.py) never reach train."""
+    import bench_filejob as BF
+
+    from birds.harness import filejobs
+
+    recs = [x for x in mix["train"] if str(x.get("template", "")).startswith("fj")]
+    assert mix["stats"]["train"]["file_job"] == len(recs) > 200
+    routed = [json.loads(x["messages"][-1]["content"])["modules"] for x in recs if x["task"] == "router"]
+    assert {m[0]["args"]["job"] for m in routed if m} == set(filejobs.JOBS)
+    assert sum(not m for m in routed) >= 20  # the content, a how-to, the chat's own text: no job
+    calls = [x["messages"][-1]["tool_calls"][0]["function"] for x in recs if x["task"] == "tool_call_extra"]
+    assert {c["arguments"]["job"] for c in calls if c["name"] == "file_job"} == set(filejobs.JOBS)
+    assert {c["name"] for c in calls} == {"file_job", "read_file"}
+    for x in recs:
+        if x["task"] == "tool_call_extra":
+            assert "pieces-jointes/" in _user(x) and any(t["function"]["name"] == "file_job" for t in x["tools"])
+    banned = {R.fold(q) for q, *_ in BF.FILEJOB_YES} | {R.fold(q) for q in (*BF.FILEJOB_NO, *BF.OFFERED)}
+    for x in recs:
+        words = _user(x).rsplit("Message : ", 1)[-1].rsplit("Message: ", 1)[-1].split("\n\n[")[0]
+        assert R.fold(words) not in banned
+
+
+def test_the_console_is_taught_on_turns_the_harness_offers_it(mix):
+    """Each example is a first command on words that call for the console (turnchecks.console_wanted), with the
+    tool in its block, a command that names the attached file only; the bench phrases never reach train."""
+    import bench_console as BC
+
+    from birds.harness import turnchecks
+
+    recs = [x for x in mix["train"] if str(x.get("template", "")).startswith("cs_")]
+    assert mix["stats"]["train"]["console"] == len(recs) >= 60
+    banned = {R.fold(q) for q in (*BC.CONSOLE_YES, *BC.CONSOLE_NO)}
+    for x in recs:
+        call = x["messages"][-1]["tool_calls"][0]["function"]
+        words = _user(x).split("\n\n[", 1)[0]
+        assert call["name"] == "run_command" and call["arguments"]["command"].strip()
+        assert turnchecks.console_wanted(words) and R.fold(words) not in banned
+        assert [t["function"]["name"] for t in x["tools"]][-1] == "run_command"
+        assert guard.validate_args("run_command", call["arguments"], PRODUCT_TOOL_NAMES)[1] is None
+    assert {x["lang"] for x in recs} == {"fr", "en"}
+
+
+def test_run_observe_fix_is_taught_on_real_runs(mix):
+    """Task python_fix (scripts/python_fix_data.py): the first program really fails and the tool message is the
+    harness's own diagnosis, the second call is the whole corrected program, the note of the harness is there
+    exactly on a pasted program; whole templates are held out and nothing of the fixed sets reaches train."""
+    import bench_python_verify as BV
+    import python_fix_eval as PFE
+
+    from birds.harness import turnchecks
+
+    recs = [x for x in mix["train"] if x["task"] == "python_fix"]
+    held = [x for x in mix["eval"] if x["task"] == "python_fix"]
+    assert mix["stats"]["train"]["python_fix"] == len(recs) >= 30 and held
+    assert not {x["template"] for x in recs} & {x["template"] for x in held}
+    banned = {R.fold(q) for q in (*BV.VERIFY_YES, *BV.VERIFY_NO)} | {R.fold(c[1]) for c in PFE.CASES}
+    codes = {c[2] for c in PFE.CASES}
+    for x in recs:
+        m = x["messages"]
+        assert [r["role"] for r in m] == ["system", "user", "assistant", "tool", "assistant", "tool", "assistant"]
+        first, fixed = (m[i]["tool_calls"][0]["function"]["arguments"]["code"] for i in (2, 4))
+        assert first != fixed and first not in codes and fixed.strip()
+        assert "Attempt 1 of 3 failed" in m[3]["content"] and "[error]" in m[3]["content"]
+        assert "The corrected program ran" in m[5]["content"] and m[6]["content"].strip()
+        note = turnchecks.VERIFY_NOTE[x["lang"]]
+        words = m[1]["content"].replace(note, "").split("\n\n[", 1)[0]
+        assert (note in m[1]["content"]) == turnchecks.verify_wanted(words) == ("```" in words)
+        assert R.fold(words) not in banned
+        assert guard.validate_args("run_python", {"code": fixed}, PRODUCT_TOOL_NAMES)[1] is None
+    assert {x["lang"] for x in recs} == {"fr", "en"}

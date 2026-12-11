@@ -381,6 +381,10 @@ a.cite-bubble-title {
   order: 9;
   flex: none;
 }
+/* one part of the folded line (« 2 sources ·»): wraps between parts only (activity.js summaryNodes) */
+.sum-part {
+  white-space: nowrap;
+}
 .steps-count {
   min-inline-size: 0;
   overflow: hidden;
@@ -475,13 +479,13 @@ a.cite-bubble-title {
   line-height: 1.5;
   color: var(--ink-2);
 }
-/* while the reasoning is written: three lines kept from its first word (nothing jumps as it grows), the freshest
+/* while the reasoning is written: two lines kept from its first word (nothing jumps as it grows), the freshest
    at the bottom, the older ones leaving by the top */
 .act-peek-live {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  block-size: 4.5em;
+  block-size: 3em; /* two lines (line-height 1.5), as Kimi Code previews its thinking */
 }
 .act-note {
   margin: 0;
@@ -672,9 +676,78 @@ a.cite-bubble-title {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* wrapped on two lines, the summary keeps its chevron at the end of its words (« … · 2 sources › »),
+     not alone at the far edge of the column */
+  .steps > summary:has(> .steps-count),
+  .act-folded > summary {
+    display: block;
+    padding-block: 9px;
+    line-height: 1.45;
+  }
+  :is(.steps > summary:has(> .steps-count), .act-folded > summary) > .chev {
+    margin-inline-start: 4px;
+    vertical-align: middle;
+  }
+  /* the time after the words (« … · 2 sources 0,4 s ») keeps the gap the row's flex gave it */
+  .steps > summary > .steps-count ~ span,
+  .steps > summary > * + .steps-count {
+    margin-inline-start: 8px;
+  }
 }
 /* the list is open: the failure is said on its step's row, and an empty quiet line leaves no hole under it */
 .act[open] ~ .act-note,
 .act[open] ~ .act-sub:has(.act-ctx:empty):has(.act-slow[hidden]) {
   display: none;
 }
+
+/* formulas inside the computer algebra card (modules.js, renderAlgebra): left-aligned, one per line */
+.md-math.alg-math {
+  display: block;
+  text-align: start;
+}
+.alg-math .katex-display {
+  margin: 0;
+  text-align: start;
+}
+.alg-math .katex-display > .katex {
+  text-align: start;
+}
+.alg-math > .md-math-src {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.95em;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- one answer summary (UI/UX batch A, C3) */
+/* « A réfléchi 6 s › », « 1 recherche · 1 source · 1,3 s › », « Lecture du document › »: every kind of answer opens
+   on the same quiet line (activity.js answerSummary), the chevron after the words, no icon before them */
+.reasoning:not(.rf-full) > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-inline-size: 100%;
+  min-block-size: 36px;
+  padding: 4px 6px 4px 0;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.reasoning:not(.rf-full) > summary:hover,
+.reasoning[open]:not(.rf-full) > summary {
+  color: var(--ink-2);
+}
+@media (pointer: coarse) {
+  .reasoning:not(.rf-full) > summary {
+    min-block-size: 44px;
+  }
+}
+/* a failed answer has one alert, its error card (C8): the checklist above it goes neutral grey */
+.tplan.tplan-partial.tplan-failed {
+  border-color: var(--line);
+}
+.tplan-failed .tplan-head-icon {
+  color: var(--muted);
+}
+/* a citation of the knowledge bases opens the viewer (knowledge.js): the title is a button */
+button.cite-bubble-title { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--link); text-align: left; cursor: pointer; text-decoration: underline; }

@@ -874,7 +874,7 @@ def asked_count(doc: dict, words: str) -> int:
 
 def run(demo_run, p: turn.Plan, words: str) -> None:
     """One demo canvas turn, start to end (events, answer, usage)."""
-    from birds.web.canvas_web import emit_doc
+    from birds.web.canvas_web import doc_steps, emit_doc
 
     ctx, lang = demo_run.ctx, demo_run.lang
     lg = "en" if lang == "en" else "fr"
@@ -913,7 +913,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
                 return
         else:
             _illustrate(ctx, p, doc, lang)
-        emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
+        emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said, steps=doc_steps(p, doc, lang))
         _ref(demo_run, p, doc, p.version + 1)
         # a design edit's own next steps first (canvas_web.run_direct: run.chips)
         demo_run.finish(said if done else limit_text(p, lg),
@@ -983,7 +983,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         demo_run.finish(limit_text(p, lg), next_steps=limit_steps(p, lg, words))
         return
     emit_doc(ctx, p, doc, "final", lang, label="Création" if p.mode == "create" else (label or words[:80]),
-             changes=changes)  # fmt: skip
+             changes=changes, steps=doc_steps(p, doc, lang) if p.mode == "patch" else None)  # fmt: skip
     version = 1 if p.mode == "create" else p.version + 1
     _ref(demo_run, p, doc, version)
     said = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang,
@@ -1013,6 +1013,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 def _illustrate(ctx, p: turn.Plan, doc: dict, lang: str) -> None:
     if doc.get("kind") not in ("deck", "doc"):
         return
+    from birds.web.canvas_web import place_files
+
+    place_files(ctx, p, doc)  # the conversation's own pictures (a run's figure): the real code, in the demo too
     # a new document: a header picture and figures where its titles show something (birds/canvas/pictures.py),
     # drawn here as labelled demo illustrations
     planned = p.mode == "create" and pictures.plan(doc, lang)

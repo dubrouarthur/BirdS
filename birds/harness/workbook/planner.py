@@ -22,6 +22,8 @@ import time
 from dataclasses import dataclass, field
 
 from birds.harness.analysis.cells import plain
+from birds.harness.workbook import calc as C  # noqa: E402
+from birds.harness.workbook import look as LK  # noqa: E402
 from birds.harness.workbook.ops import OPS
 from birds.harness.workbook.query import CHARTS, CMPS, FNS, STEP_OPS
 
@@ -40,10 +42,20 @@ _HEAD = {
         "lui-même, tu choisis seulement QUOI faire. Réponds par UNE ligne JSON : "
         '{"intent":"query|edit|audit|explain|formula_help|none","query":{…}|null,"patch":{"title":…,"ops":[…]}|null,'
         '"explain":{"range":…}|null,"chart":"auto|bar|line|…|none"}.\n'
-        "edit = un patch d'opérations (fix d'un point Fn, set_formula, number_format currency_eur|percent_1|date_fr…, "
-        "style bold|italic|underline|wrap|clear true/false, color et fill #RRGGBB, align left|center|right ; col_width, freeze, to_table, cond_format, validation_list, dedupe, sort_range, add_column, clean, "
-        "replace_lookup xlookup|index_match, write_query vers une nouvelle feuille, add_sheet, rename_sheet…). "
-        "Plages en A1 avec la feuille (Ventes!F4:F15) ; formules en anglais avec des virgules. "
+        "edit = un patch d'opérations, chacune avec ses arguments : fix {finding}, set_formula {range, formula}, "
+        "set_values {range, values}, number_format {range, format currency_eur|percent_1|date_fr…}, style {range, "
+        "bold|italic|underline|wrap|clear true/false, color et fill #RRGGBB, align left|center|right}, cond_format "
+        "{range, rule gt|lt|ge|le|eq|between|top_n|duplicate, value, fill bad|good|neutral}, sort_range {region, by "
+        "[{col, dir asc|desc}]}, add_column {region, header, formula}, dedupe {region}, clear {range}, freeze, "
+        "to_table, col_width, validation_list, clean, replace_lookup xlookup|index_match, add_chart {data, type}, "
+        "write_query vers une nouvelle feuille, add_sheet, rename_sheet… "
+        "Plages en A1 avec la feuille (Ventes!F4:F15) ; formules en anglais avec des virgules (=SUM, =AVERAGE, =IF, "
+        "=XLOOKUP), écrites pour la première ligne de données. Sélection = la plage que la personne a sélectionnée "
+        "dans le tableur : « ça », « ici », « cette colonne », « ces cellules », « la sélection » la désignent, "
+        "reprends-la telle quelle. look {find [textes], read [plages]} = lire avant d'agir quand la réponse dépend "
+        "de cellules que la carte ne montre pas (où est un libellé, quelle formule tient une cellule) : Bird lit et "
+        "te redemande le plan avec ce qu'il a lu ; sinon look null. calc {fn sum|mean|median|min|max|count, range} (avec intent query) = un chiffre "
+        "d'une plage (« somme de la sélection », « moyenne de E2:E11 ») : Bird le calcule. "
         "query = étapes filter, join, lookup, compute, group, pivot, sort, top, distinct, select (null pour un simple "
         "calcul sur une colonne : l'analyse de données s'en charge). audit = vérifier sans modifier. explain = "
         "expliquer les formules d'une plage. none si le message ne porte pas sur le classeur."
@@ -53,10 +65,20 @@ _HEAD = {
         "by itself, you only choose WHAT to do. Answer with ONE JSON line: "
         '{"intent":"query|edit|audit|explain|formula_help|none","query":{…}|null,"patch":{"title":…,"ops":[…]}|null,'
         '"explain":{"range":…}|null,"chart":"auto|bar|line|…|none"}.\n'
-        "edit = a patch of ops (fix of a finding Fn, set_formula, number_format currency_eur|percent_1|date_fr…, "
-        "style bold|italic|underline|wrap|clear true/false, color and fill #RRGGBB, align left|center|right; col_width, freeze, to_table, cond_format, validation_list, dedupe, sort_range, add_column, clean, "
-        "replace_lookup xlookup|index_match, write_query to a new sheet, add_sheet, rename_sheet…). Ranges in A1 with "
-        "the sheet (Ventes!F4:F15); formulas in English with commas. query = steps filter, join, lookup, compute, "
+        "edit = a patch of ops, each with its arguments: fix {finding}, set_formula {range, formula}, set_values "
+        "{range, values}, number_format {range, format currency_eur|percent_1|date_fr…}, style {range, "
+        "bold|italic|underline|wrap|clear true/false, color and fill #RRGGBB, align left|center|right}, cond_format "
+        "{range, rule gt|lt|ge|le|eq|between|top_n|duplicate, value, fill bad|good|neutral}, sort_range {region, by "
+        "[{col, dir asc|desc}]}, add_column {region, header, formula}, dedupe {region}, clear {range}, freeze, "
+        "to_table, col_width, validation_list, clean, replace_lookup xlookup|index_match, add_chart {data, type}, "
+        "write_query to a new sheet, add_sheet, rename_sheet… Ranges in A1 with the sheet (Ventes!F4:F15); formulas "
+        "in English with commas (=SUM, =AVERAGE, =IF, =XLOOKUP), written for the first data row. Selection = the "
+        'range the person selected in the sheet: "this", "here", "this column", "these cells", "the selection" '
+        "mean it, use it as it is. look {find [texts], read [ranges]} = read before acting when the answer depends "
+        "on cells the map does not show (where a label is, which formula a cell holds): Bird reads and asks you for "
+        "the plan again with what it read; otherwise look null. calc {fn sum|mean|median|min|max|count, range} (with intent query) = one figure "
+        'of a range ("sum of the selection", "average of E2:E11"): Bird computes it. '
+        "query = steps filter, join, lookup, compute, "
         "group, pivot, sort, top, distinct, select (null for a plain computation on one column: the data analysis "
         "does it). audit = check without changing. explain = explain the formulas of a range. none when the message "
         "is not about the workbook."
@@ -66,10 +88,14 @@ _HEAD = {
 ANALYSIS_LINE = {
     "fr": "Pour un simple calcul sur le tableau principal (intent query, query null), ajoute \"analysis\" au format "
           "de l'analyse de données : {\"op\":\"aggregate\",\"measure\":…,\"agg\":\"sum\",\"by\":…} (ou null si aucun "
-          "calcul) ; le graphique dans \"chart\".",
+          "calcul) ; le graphique dans \"chart\". Aussi : per + top (les N premiers dans chaque groupe), rank, "
+          "cumulative, share avec filters sans by (la part gardée), against (colonne d'une autre feuille, "
+          "réalisé / budget), op compare + spans [\"2024-T1\",\"2025-T1\"], op outliers, op rows (les lignes).",
     "en": "For a plain computation on the main table (intent query, query null), add \"analysis\" in the data analysis "
           "format: {\"op\":\"aggregate\",\"measure\":…,\"agg\":\"sum\",\"by\":…} (or null for no computation); the "
-          "chart in \"chart\".",
+          "chart in \"chart\". Also: per + top (the top N within each group), rank, cumulative, share with filters "
+          "and no by (the part kept), against (a column of another sheet, actual / budget), op compare + spans "
+          "[\"2024-T1\",\"2025-T1\"], op outliers, op rows (the rows themselves).",
 }
 EXAMPLE_MAP = (
     "Feuille « Ventes » : région Ventes!A3:H16 (en-tête ligne 3, 12 lignes, total ligne 16) : A Date (date) ; "
@@ -96,6 +122,14 @@ EXAMPLES: tuple[tuple[str, dict], ...] = (
         "patch": None, "explain": None, "chart": "none"}),
     ("CA par région", {"intent": "query", "query": None, "patch": None, "explain": None, "chart": "bar",
                        "analysis": {"op": "aggregate", "measure": "CA", "agg": "sum", "by": "Région", "sort": "desc"}}),
+    ("trie par CA décroissant", {"intent": "edit", "patch": {"title": "Tri", "ops": [
+        {"op": "sort_range", "region": "Ventes!A3:H16", "by": [{"col": "CA", "dir": "desc"}]}]}, "query": None,
+        "explain": None, "chart": "none"}),
+    ("mets en rouge les quantités supérieures à 10", {"intent": "edit", "patch": {"title": "Mise en évidence", "ops": [
+        {"op": "cond_format", "range": "Ventes!D4:D15", "rule": "gt", "value": 10, "fill": "bad"}]}, "query": None,
+        "explain": None, "chart": "none"}),
+    ("somme de D4:D9", {"intent": "query", "query": None, "patch": None, "explain": None, "chart": "none",
+                        "calc": {"fn": "sum", "range": "Ventes!D4:D9"}}),
     ("explique la formule de G5", {"intent": "explain", "explain": {"range": "Ventes!G5"}, "query": None,
                                    "patch": None, "chart": "none"}),
     ("vérifie mon fichier", {"intent": "audit", "query": None, "patch": None, "explain": None, "chart": "none"}),
@@ -136,7 +170,7 @@ def messages(map_text: str, question: str, *, hints: dict | None = None, lang: s
     return [{"role": "system", "content": system}, {"role": "user", "content": "\n".join(turn)}]
 
 
-def schema(state, findings: list[dict], frame=None) -> dict:
+def schema(state, findings: list[dict], frame=None, with_look: bool = True) -> dict:
     """The JSON schema of a planner answer for THIS workbook: sheets, regions, headers and findings are enums."""
     m = state.map
     sheets = [s.name for s in state.book.sheets]
@@ -167,20 +201,88 @@ def schema(state, findings: list[dict], frame=None) -> dict:
     query = {"type": "object", "properties": {"source": source, "steps": {"type": "array", "maxItems": 8,
                                                                           "items": step}, "chart": enum(CHARTS)},
              "required": ["source", "steps"], "additionalProperties": False}  # fmt: skip
-    op = {"type": "object", "properties": {"op": enum(OPS), "finding": enum(fids), "sheet": enum(sheets),
-                                           "region": enum(regions)}, "required": ["op"]}  # fmt: skip
+    op = {"anyOf": _op_schemas(enum, s80, value, sheets, regions, headers, fids, query)}
+    calc = {"type": "object", "properties": {"fn": enum(C.FNS), "range": {"type": "string", "maxLength": 200}},
+            "required": ["fn", "range"], "additionalProperties": False}  # fmt: skip
     patch = {"type": "object", "properties": {"title": {"type": "string", "maxLength": 80},
                                               "ops": {"type": "array", "minItems": 1, "maxItems": 20, "items": op}},
              "required": ["ops"], "additionalProperties": False}  # fmt: skip
+    texts = lambda n: {"type": "array", "maxItems": n, "items": {"type": "string", "maxLength": 120}}  # noqa: E731
+    look = {"type": "object", "properties": {"find": texts(LK.MAX_FIND), "read": texts(LK.MAX_READ)},
+            "additionalProperties": False}  # fmt: skip
     return {
         "type": "object",
         "properties": {"intent": enum(INTENTS), "query": {"anyOf": [{"type": "null"}, query]},
                        "patch": {"anyOf": [{"type": "null"}, patch]},
                        "explain": {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"range": s80},
                                                                 "required": ["range"], "additionalProperties": False}]},
-                       "chart": enum(CHARTS), **_analysis_schema(frame)},
+                       "chart": enum(CHARTS), "calc": {"anyOf": [{"type": "null"}, calc]},
+                       **({"look": {"anyOf": [{"type": "null"}, look]}} if with_look else {}),
+                       **_analysis_schema(frame)},
         "required": ["intent"], "additionalProperties": False,
     }  # fmt: skip
+
+
+def _op_schemas(enum, s80, value, sheets, regions, headers, fids, query) -> list[dict]:
+    """One object per operation, with ITS arguments and nothing else (the keys ``ops.validate`` accepts): a planner
+    held to this schema cannot write « sort_range » without « by », nor a « style » with no range."""
+    from birds.harness.workbook.ops import ALIGNS, BORDERS, CF_FILLS
+    from birds.harness.workbook.summary import FORMATS, RULES
+
+    boolean, integer = {"type": "boolean"}, {"type": "integer", "minimum": 1, "maximum": 100000}
+    a1 = {"type": "string", "maxLength": 120}
+    formula = {"type": "string", "maxLength": 300}
+    text = {"type": "string", "maxLength": 60}
+    hx = {"type": "string", "maxLength": 9}
+    at = {"anyOf": [integer, {"type": "string", "maxLength": 8}]}
+    names = {"type": "array", "maxItems": 6, "items": enum(headers)}
+    spec = {
+        "set_values": ({"range": a1, "values": {"type": "array", "maxItems": 50, "items": {
+            "type": "array", "maxItems": 20, "items": value}}}, ["range", "values"]),
+        "set_formula": ({"range": a1, "formula": formula, "fill": enum(["down", "right", "none"])}, ["range", "formula"]),
+        "fix": ({"finding": enum(fids)}, ["finding"]),
+        "replace_lookup": ({"range": a1, "to": enum(["xlookup", "index_match"])}, ["range", "to"]),
+        "number_format": ({"range": a1, "format": enum(FORMATS["fr"]), "custom": text}, ["range", "format"]),
+        "style": ({"range": a1, "bold": boolean, "italic": boolean, "underline": boolean, "wrap": boolean,
+                   "clear": boolean, "color": hx, "fill": hx, "align": enum(ALIGNS), "border": enum(BORDERS)}, ["range"]),
+        "col_width": ({"sheet": enum(sheets), "cols": text, "width": {"anyOf": [
+            {"type": "number"}, enum(["auto"])]}}, []),
+        "freeze": ({"sheet": enum(sheets), "cell": {"type": "string", "maxLength": 10}}, ["cell"]),
+        "to_table": ({"range": a1, "name": text, "style": enum(["medium2", "light1", "none"])}, ["range"]),
+        "cond_format": ({"range": a1, "rule": enum(RULES), "value": {"anyOf": [{"type": "number"}, text]},
+                         "value2": {"anyOf": [{"type": "number"}, text]}, "fill": enum(CF_FILLS)}, ["range", "rule"]),
+        "validation_list": ({"range": a1, "items": {"type": "array", "maxItems": 30, "items": text}, "from": a1},
+                            ["range"]),
+        "insert_rows": ({"sheet": enum(sheets), "at": at, "count": integer}, ["at"]),
+        "delete_rows": ({"sheet": enum(sheets), "at": at, "count": integer}, ["at"]),
+        "insert_cols": ({"sheet": enum(sheets), "at": at, "count": integer}, ["at"]),
+        "delete_cols": ({"sheet": enum(sheets), "at": at, "count": integer}, ["at"]),
+        "add_column": ({"region": enum(regions), "header": text, "formula": formula,
+                        "values": {"type": "array", "maxItems": 200, "items": value}}, ["region", "header"]),
+        "clean": ({"range": a1, "do": {"type": "array", "maxItems": 4, "items": enum(
+            ["trim", "text_to_number", "text_to_date", "proper", "upper", "lower"])}}, ["range", "do"]),
+        "dedupe": ({"region": enum(regions), "keys": names, "keep": enum(["first", "last"])}, ["region"]),
+        "sort_range": ({"region": enum(regions), "by": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
+            "type": "object", "properties": {"col": enum(headers), "dir": enum(["asc", "desc"])},
+            "required": ["col", "dir"], "additionalProperties": False}}}, ["region", "by"]),
+        "split_column": ({"col": a1, "sep": {"type": "string", "maxLength": 4},
+                          "into": {"type": "array", "maxItems": 6, "items": text}}, ["col"]),
+        "merge_columns": ({"region": enum(regions), "cols": names, "sep": {"type": "string", "maxLength": 4},
+                           "header": text}, ["cols"]),
+        "fill_blanks": ({"range": a1, "with": enum(["above", "zero", "value"]), "value": value}, ["range"]),
+        "add_sheet": ({"name": text}, ["name"]),
+        "rename_sheet": ({"name": enum(sheets), "new_name": text}, ["name", "new_name"]),
+        "delete_sheet": ({"name": enum(sheets)}, ["name"]),
+        "write_query": ({"query": query, "to": a1, "as": enum(["formulas", "values"])}, ["query"]),
+        "add_chart": ({"sheet": enum(sheets), "data": a1, "type": enum(["bar", "hbar", "line", "pie", "donut"]),
+                       "title": {"type": "string", "maxLength": 80}, "at": {"type": "string", "maxLength": 10}}, ["data"]),
+        "named_range": ({"name": text, "ref": a1}, ["name", "ref"]),
+        "clear": ({"range": a1}, ["range"]),
+    }  # fmt: skip
+    if set(spec) != set(OPS):  # an operation added to ops.py without its arguments here
+        raise RuntimeError(f"planner schema out of date: {sorted(set(OPS) ^ set(spec))}")
+    return [{"type": "object", "properties": {"op": enum([name]), **props}, "required": ["op", *req],
+             "additionalProperties": False} for name, (props, req) in spec.items()]  # fmt: skip
 
 
 def _analysis_schema(frame) -> dict:
@@ -204,6 +306,16 @@ def check(state, obj) -> tuple[dict | None, str]:
         return None, "no intent"
     plan = {"intent": obj["intent"], "query": None, "patch": None, "explain": None,
             "chart": obj.get("chart") if obj.get("chart") in CHARTS else "auto"}  # fmt: skip
+    calc = obj.get("calc")
+    if plan["intent"] == "query" and obj.get("query") is None and isinstance(calc, dict):
+        # one figure of a range (« somme de la sélection »): the range must exist, the harness computes
+        try:
+            C.run(state, calc.get("fn"), calc.get("range"), default_sheet=_default_sheet(state))
+        except C.CalcError as e:
+            return None, f"invalid calc: {e}"
+        plan["calc"] = {"fn": calc["fn"], "range": calc["range"]}
+        plan["chart"] = "none"
+        return plan, ""
     if plan["intent"] == "query" and obj.get("query") is None:  # a plain computation: the data card's planner checks it
         chart = obj.get("chart") if obj.get("chart") in CHARTS and obj.get("chart") != "none" else "auto"
         plan["analysis"] = {"analysis": obj.get("analysis"), "chart": chart}
@@ -235,6 +347,11 @@ def check(state, obj) -> tuple[dict | None, str]:
             return None, f"invalid range: {e}"
         plan["explain"] = {"range": ex["range"]}
     return plan, ""
+
+
+def _default_sheet(state) -> str:
+    g = state.map.main_region()
+    return g.sheet if g else state.book.sheets[0].name
 
 
 def repair(obj) -> dict | None:
@@ -295,6 +412,19 @@ _FORMAT_VERB = re.compile(r"\b(mets?|mettre|met|format\w*|affiche[rz]?|passe[rz]
 _COLUMN = re.compile(r"\b(?:colonne|column|col\.?)\s+([a-z]{1,3})\b")
 
 
+_TOTAL_ROW = re.compile(r"\b(ajoute[rz]?|add|insere[rz]?|insert|mets?|cree[rz]?|create)\b.{0,30}\b(ligne (de |des )?tota(l|ux)|"
+                        r"ligne total|total row|totals row)\b")  # fmt: skip
+_COND = re.compile(r"\b(?:mets?|mettre|colore[rz]?|surligne[rz]?|highlight|color|mark|affiche[rz]?)\b.{0,30}?\b(?:en |in )?"
+                   r"(?P<color>rouge|red|vert|green|orange|jaune|yellow)\b.{0,50}?(?P<cmp>superieure?s?|plus de|au-dessus|"
+                   r"greater|above|over|more than|>|inferieure?s?|moins de|en dessous|below|under|less than|<)\s*"
+                   r"(?:ou egale?s? )?(?:a |de |than |to )?(?P<n>\d[\d ]*(?:[.,]\d+)?)")  # fmt: skip
+
+
+_SHORT_HEADERS = {"qte": "quantites?|quantity|quantities", "qty": "quantites?|quantity|quantities",
+                  "pu": "prix unitaires?|unit prices?", "mt": "montants?|amounts?", "nb": "nombres?|count",
+                  "ca": "chiffres? d'affaires|revenue|sales", "ref": "references?", "tel": "telephones?|phones?"}  # fmt: skip
+
+
 def _words(text: str) -> str:
     return plain(text or "")
 
@@ -311,7 +441,13 @@ def _named_column(state, words_plain: str, raw: str):
     for reg in m.all_regions():
         for ci in sorted(reg.columns, key=lambda c: -len(c.header)):
             h = plain(ci.header)
-            if len(h) >= 2 and re.search(r"(?<![\w])" + re.escape(h) + r"(?![\w])", words_plain):
+            if len(h) >= 2 and re.search(r"(?<![\w])" + re.escape(h) + r"s?(?![\w])", words_plain):
+                return reg, ci
+    # the header written short (« Qté », « Qty », « PU ») and named in full in the message
+    for reg in m.all_regions():
+        for ci in reg.columns:
+            full = _SHORT_HEADERS.get(plain(ci.header).rstrip("."))
+            if full and re.search(r"(?<![\w])(?:" + full + r")(?![\w])", words_plain):
                 return reg, ci
     return g, None
 
@@ -344,7 +480,7 @@ _CLEAN = re.compile(r"\b(nettoie[rz]?|nettoyer|nettoyage|clean(?:\s+up)?|tidy)\b
 _ERRORS_HERE = re.compile(r"\b(erreurs?|errors?|problemes?|issues?|anomalies?|incoherences?)\b")
 # the words that point at the selection (« ici », « ça », « cette sélection », « here », « this ») and those that ask
 # for the whole workbook (« tout », « all », « les 11 points »): only the first narrow a fix to the selection
-_HERE = re.compile(r"\b(ici|ca|cela|ceci|cette (?:plage|zone|colonne|ligne)|ces (?:cellules|lignes|colonnes)|"
+_HERE = re.compile(r"\b(ici|ca|cela|ceci|cette (?:plage|zone|colonne|ligne|cellule)|ces (?:cellules|lignes|colonnes)|"
                    r"selection|selectionnee?s?|here|this|these|selected)\b")  # fmt: skip
 _EVERYWHERE = re.compile(r"\b(tout|toutes|tous|all|every|classeur|fichier|workbook|file|restants?|remaining)\b|\b\d+ "
                          r"(?:points?|erreurs?|errors?|issues?)\b")  # fmt: skip
@@ -394,26 +530,122 @@ def _scope_region(state, a):
     return best
 
 
-def selection_line(state, selection) -> str:
-    """« Ventes!B4:D15 (B Région, C Produit, D Qté) »: the planner's Sélection line, or '' (invalid / none)."""
+def selection_line(state, selection, more=(), lang: str = "fr") -> str:
+    """« Ventes!B4:D15 (B Région, C Produit, D Qté) ; 36 cellules, 12 nombres : somme 123… ; valeurs : Nord | … »:
+    the planner's Sélection line (the range, its headers, its figures and a few values, computed here), or ''."""
     a = scope_of(state, selection)
     if a is None:
         return ""
-    g = _scope_region(state, a)
-    heads = [f"{ci.letter} {ci.header[:40]}" for ci in (g.columns if g else []) if a.c0 <= ci.c <= a.c1][:8]
-    return a.text() + (f" ({', '.join(heads)})" if heads else "")
+    return C.line(state, [*more, a], lang)
+
+
+def points_at_selection(words: str) -> bool:
+    """« la sélection », « ces cellules », « ici », « ça »: the words point at what is selected. A selection sent
+    ``soft`` (made in the open sheet, with no chip saying the request is about it) is used only then."""
+    return bool(_HERE.search(_words(words)))
+
+
+def scope_more(state, selection) -> list:
+    """The other ranges of a selection in several parts (Ctrl + click): {"ranges": [...]} beside the active one."""
+    if not isinstance(selection, dict) or not isinstance(selection.get("ranges"), list):
+        return []
+    main = scope_of(state, selection)
+    out = []
+    for rng in selection["ranges"][: C.MAX_AREAS]:
+        a = scope_of(state, {"sheet": selection.get("sheet"), "range": rng})
+        if a is not None and a != main and a not in out:
+            out.append(a)
+    return out
 
 
 def _scope_cols(g, a) -> list:
     return [ci for ci in g.columns if a.c0 <= ci.c <= a.c1] if g else []
 
 
-def _scoped_rules(state, t: str, a, findings: list[dict], lang: str) -> dict | None:
+_CELLS = re.compile(r"\b(cellules?|cells?|plage|range|colonne|column|ligne|row)\b")
+_SORT_HERE = re.compile(r"\b(trie[rz]?|tri|sort|ordonne[rz]?|classe[rz]?)\b")
+_CLEAR = re.compile(r"\b(efface[rz]?|vide[rz]?|clear|erase|empty)\b")
+_FORMULA_AT = re.compile(r"\b(?:en|in|dans|into)\s+(?:la cellule\s+|cell\s+)?([a-z]{1,3}\d{1,7})\b")
+_CALC = (("count", r"\bcombien de (cellules|lignes|valeurs)|\bnombre de (cellules|valeurs)|\bhow many (cells|values|rows)|"
+                   r"\bcount\b|\bcompte[rz]?\b"),
+         ("mean", r"\bmoyennes?\b|\baverage\b|\bmean\b"), ("median", r"\bmedian\w*\b"),
+         ("max", r"\bmax(imum|imale?|i)?\b|\bplus (grand|grande|eleve|elevee|haut|haute)\b|\b(largest|highest|biggest)\b"),
+         ("min", r"\bmin(imum|imale?|i)?\b|\bplus (petit|petite|bas|basse|faible)\b|\b(smallest|lowest)\b"),
+         ("sum", r"\bsommes?\b|\btota(l|ux)\b|\badditionne[rz]?\b|\bsum\b|\badd(s|ing)? up\b|\btotal\b"))  # fmt: skip
+_COLORS = {"jaune": "#FFFF00", "yellow": "#FFFF00", "rouge": "#FF0000", "red": "#FF0000", "vert": "#00B050",
+           "green": "#00B050", "bleu": "#0070C0", "blue": "#0070C0", "orange": "#FFC000", "gris": "#D9D9D9",
+           "grey": "#D9D9D9", "gray": "#D9D9D9", "rose": "#FF99CC", "pink": "#FF99CC", "violet": "#7030A0",
+           "purple": "#7030A0"}  # fmt: skip
+_FILL_WORDS = re.compile(r"\b(surligne[rz]?|highlight|fond|remplis|remplissage|fill|background|colore[rz]?|colorie[rz]?|"
+                         r"shade)\b")  # fmt: skip
+EXCEL_FN = {"sum": "SUM", "mean": "AVERAGE", "median": "MEDIAN", "min": "MIN", "max": "MAX", "count": "COUNTA"}
+
+
+_ONE_RANGE = r"(?:(?:'[^'\n]{1,64}'|[\wÀ-ÿ]{1,40})!)?\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7}"
+_TYPED_RANGE = re.compile(rf"(?<![\w!]){_ONE_RANGE}(?:\s*[,;]\s*{_ONE_RANGE})*")
+_WRITE = re.compile(r"\b(ecris|ecrire|mets?|mettre|ajoute[rz]?|inscris|write|put|add|insere[rz]?|insert|formule|formula|"
+                    r"graphique|chart|trie[rz]?|sort|gras|bold)\b")
+
+
+def _calc_fn(t: str) -> str | None:
+    return next((fn for fn, rx in _CALC if re.search(rx, t)), None)
+
+
+def _style_of(t: str) -> dict:
+    """The look asked in so many words: {"bold": True}, {"align": "center"}, {"fill": "#FFFF00"}…"""
+    out: dict = {}
+    if re.search(r"\bgras\b|\bbold\b", t):
+        out["bold"] = True
+    if re.search(r"\bitaliques?\b|\bitalics?\b", t):
+        out["italic"] = True
+    if re.search(r"\bsouligne[rz]?\b|\bunderlined?\b", t):
+        out["underline"] = True
+    if re.search(r"\bcentre[rz]?\b|\bcentrer\b|\bcenter(ed)?\b", t):
+        out["align"] = "center"
+    elif re.search(r"\b(aligne\w*|align\w*)\b.{0,20}\b(droite|right)\b", t):
+        out["align"] = "right"
+    elif re.search(r"\b(aligne\w*|align\w*)\b.{0,20}\b(gauche|left)\b", t):
+        out["align"] = "left"
+    color = next((hx for w, hx in _COLORS.items() if re.search(rf"\b{w}\b", t)), None)
+    if color:
+        out["fill" if _FILL_WORDS.search(t) else "color"] = color
+    return out
+
+
+def _arith_words(expr: str) -> str:
+    """« 20 % du montant », « Qté fois Prix », « Montant times 0.9 » as an arithmetic expression."""
+    e = " ".join(expr.strip().rstrip(".").split())
+    e = re.sub(r"(\d+(?:[.,]\d+)?)\s*%\s*(?:du|de la|de l'|des|de|of(?: the)?)\s+(.+)$",
+               lambda m: f"{m.group(2)}*{float(m.group(1).replace(',', '.')) / 100:g}", e, flags=re.I)  # fmt: skip
+    for rx, sign in ((r"\s+(?:fois|multiplie par|multiplié par|times|multiplied by)\s+", "*"),
+                     (r"\s+(?:divise par|divisé par|divided by)\s+", "/"),
+                     (r"\s+(?:plus)\s+", "+"), (r"\s+(?:moins|minus)\s+", "-")):  # fmt: skip
+        e = re.sub(rx, sign, e, flags=re.I)
+    return re.sub(r"(?<=\d),(?=\d)", ".", e)
+
+
+def _scoped_rules(state, t: str, a, findings: list[dict], lang: str, more=()) -> dict | None:
     """Rules for a request scoped to the panel's selection that names no range (hints and the fallback only)."""
     from birds.harness.workbook.refs import Area
 
     g = _scope_region(state, a)
     cols = _scope_cols(g, a)
+    pointed = bool(_HERE.search(t) or _CELLS.search(t))
+    fn = _calc_fn(t)
+    if fn and not _CHART.search(t) and (pointed or len(t.split()) <= 3) and not _FORMULA_AT.search(t):
+        # « somme de la sélection », « moyenne de ces cellules », « max ici »: the figure of the selected cells
+        return _plan("query", calc={"fn": fn, "range": C.text_of([*more, a])}, chart="none")
+    if _SORT_HERE.search(t) and g is not None and cols and (pointed or len(t.split()) <= 3):
+        desc = bool(re.search(r"decroissant|desc|du plus grand|plus eleve|largest|highest|descending|z-a", t))
+        return _plan("edit", patch={"title": "Tri" if lang != "en" else "Sort", "ops": [
+            {"op": "sort_range", "region": g.id, "by": [{"col": cols[0].header, "dir": "desc" if desc else "asc"}]}]})
+    look = _style_of(t)
+    if look and (pointed or len(t.split()) <= 6) and not re.search(r"\d", t):
+        ops = [{"op": "style", "range": x.text(), **look} for x in [*more, a]]
+        return _plan("edit", patch={"title": "Mise en forme" if lang != "en" else "Formatting", "ops": ops[:20]})
+    if _CLEAR.search(t) and (pointed or len(t.split()) <= 3):
+        return _plan("edit", patch={"title": "Effacement" if lang != "en" else "Clear", "ops": [
+            {"op": "clear", "range": x.text()} for x in [*more, a]][:20]})
     if _EXPLAIN_HERE.search(t) and not _CHART.search(t):
         return _plan("explain", explain={"range": a.text()}, chart="none")
     if _CHART.search(t) and g is not None and len(cols) >= 2:
@@ -465,7 +697,7 @@ def _scoped_rules(state, t: str, a, findings: list[dict], lang: str) -> dict | N
     return None
 
 
-def rule_plan(state, words: str, findings: list[dict], lang: str = "fr", selection=None) -> dict | None:
+def rule_plan(state, words: str, findings: list[dict], lang: str = "fr", selection=None, more=()) -> dict | None:
     """The fixed rules: a plan for the clear asks (fix, formats, freeze, table, duplicates, lookups, sort, totals,
     explain). None when nothing matches: the turn is left to the model (or to the data analysis). ``selection``: the
     range selected in the workbook's Bird panel ({"sheet", "range"}), the default range of a request that names none."""
@@ -490,6 +722,15 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr", selecti
         s_ = state.book.sheet(sheet)
         if a.r0 <= max(s_.max_row, 1) and a.c0 <= max(s_.max_col, 1) and "=" not in t[max(0, ex.start(2) - 2):ex.start(2)]:
             return _plan("explain", explain={"range": f"{quote_sheet(sheet)}!{ref}"}, chart="none")
+    typed = _TYPED_RANGE.search(words or "")
+    if typed and _calc_fn(t) and not _WRITE.search(t):
+        # « somme de E4:E15 », « average of Ventes!E4:E7, G4:G7 »: the range is typed as in a spreadsheet
+        try:
+            rng = C.text_of(C.areas_of(state, typed.group(0).replace(";", ","), sheet))
+        except C.CalcError:
+            rng = ""
+        if rng:
+            return _plan("query", calc={"fn": _calc_fn(t), "range": rng}, chart="none")
     m = _FIX_REF.search(words or "")
     if m and findings:
         from birds.harness.workbook.refs import parse_area
@@ -581,19 +822,53 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr", selecti
                 target, k = f"{'Synthèse' if lang != 'en' else 'Summary'} {k}", k + 1
             ops.append({"op": "write_query", "to": f"{target}!A1", "as": as_,
                         "query": {"source": {"region": g.id}, "steps": steps}})  # fmt: skip
+    if _TOTAL_ROW.search(t) and g is not None and not g.total_row and not tb:
+        from birds.harness.workbook.refs import Area
+
+        r = g.r1 + 1
+        rate = lambda c: re.search(r"\b(prix|price|tarif|taux|rate|pourcentage|percent|unitaire|unit)\b", plain(c.header))  # noqa: E731
+        nums = [c for c in g.columns if c.type == "number" and not rate(c)]
+        if nums:
+            first = g.columns[0]
+            if first.type != "number":
+                ops.append({"op": "set_values", "range": Area(g.sheet, r, first.c, r, first.c).text(), "values": [["Total"]]})
+            for c in nums[:12]:
+                ops.append({"op": "set_formula", "range": Area(g.sheet, r, c.c, r, c.c).text(),
+                            "formula": f"=SUM({c.letter}{g.r0}:{c.letter}{g.r1})", "fill": "none"})  # fmt: skip
+            title = title or ("Ligne de total" if lang != "en" else "Total row")
+    cf = _COND.search(t)
+    if cf and g is not None:
+        reg, ci = _named_column(state, t, words)
+        num = re.sub(r"\s", "", cf.group("n")).replace(",", ".")
+        if ci is not None and ci.type == "number" and re.fullmatch(r"\d+(\.\d+)?", num):
+            below = bool(re.search(r"inferieur|moins de|en dessous|below|under|less|<", cf.group("cmp")))
+            fill = {"rouge": "bad", "red": "bad", "vert": "good", "green": "good"}.get(cf.group("color"), "neutral")
+            ops.append({"op": "cond_format", "range": _col_range(reg, ci), "rule": "lt" if below else "gt",
+                        "value": float(num) if "." in num else int(num), "fill": fill})  # fmt: skip
+    fa = _FORMULA_AT.search(t)
+    fn_asked = _calc_fn(t)
+    if fa and fn_asked and g is not None and re.search(r"\b(ecris|ecrire|mets?|mettre|ajoute[rz]?|inscris|write|put|add|"
+                                                       r"insere[rz]?|insert)\b", t) and scope is None:  # fmt: skip
+        from birds.harness.workbook.refs import quote_sheet
+
+        reg, ci = _named_column(state, t, words)
+        if ci is not None and ci.type == "number":
+            ops.append({"op": "set_formula", "range": f"{quote_sheet(reg.sheet)}!{fa.group(1).upper()}",
+                        "formula": f"={EXCEL_FN[fn_asked]}({ci.letter}{reg.r0}:{ci.letter}{reg.r1})", "fill": "none"})
+            title = title or ("Formule" if lang != "en" else "Formula")
     ac = _ADD_COL.search(t)
     if ac and g is not None:
         raw = re.search(r"(?:=|:|qui vaut|égale à|equal to)\s*(.+)$", words or "", re.I)
         name_raw = re.search(r"(?:colonne|column)\s+[«\"']?\s*([\wÀ-ÿ' ]{1,40}?)\s*[»\"']?\s*(?:=|:|qui vaut|égale à|equal to)",
                              words or "", re.I)  # fmt: skip
         if raw and name_raw:
-            f = _header_formula(raw.group(1), g)
+            f = _header_formula(_arith_words(raw.group(1)), g)
             if f:
                 ops.append({"op": "add_column", "region": g.id, "header": name_raw.group(1).strip()[:40], "formula": f})
     if ops:
         return _plan("edit", patch={"title": title or "Modifications", "ops": ops[:20]})
     if scope is not None:
-        scoped = _scoped_rules(state, t, scope, findings, lang)
+        scoped = _scoped_rules(state, t, scope, findings, lang, more)
         if scoped is not None:
             return scoped
     if _AUDIT.search(t) and re.search(r"fichier|classeur|tableau|excel|feuille|formules?|workbook|file|sheet|spreadsheet|"
@@ -625,6 +900,8 @@ def _measure_in(g, t: str):
 def _plan(intent: str, **kw) -> dict:
     out = {"intent": intent, "query": kw.get("query"), "patch": kw.get("patch"), "explain": kw.get("explain"),
            "chart": kw.get("chart", "auto")}  # fmt: skip
+    if kw.get("calc"):
+        out["calc"] = kw["calc"]  # one figure of a range, computed by the harness (calc.run)
     if kw.get("nofix"):
         out["nofix"] = kw["nofix"]  # a fix asked on the selection, with nothing fixable in it: nothing changes
     return out
@@ -633,15 +910,30 @@ def _plan(intent: str, **kw) -> dict:
 # ---------------------------------------------------------------- the decision
 
 
+MAX_ROUNDS = 3  # a reading, a plan, one correction (TODO(model registry): per-model, with BUDGET_S)
+
+
+def look_turns(state, ask: dict, lang: str = "fr") -> list[dict]:
+    """The two messages a reading adds to the planner's conversation: the model's look request, then what Bird read
+    and the request for the plan. The same text at inference (``decide``) and in the training examples
+    (``birds.synth.work_v2.gen_workbook_look``)."""
+    en = lang == "en"
+    seen = LK.report(LK.run(state, ask, _default_sheet(state)), lang)
+    return [{"role": "assistant", "content": _dump({"intent": "none", "look": ask})},
+            {"role": "user", "content": ("Read by Bird:\n" if en else "Lu par Bird :\n") + seen + "\n" + (
+                "Now answer with the plan (no look)." if en else "Réponds maintenant avec le plan (sans look).")}]
+
+
 def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr", mode: str = "hybrid",
            structured: str = "", budget: float = BUDGET_S, cache_salt: str | None = None, frame=None,
-           history=None, selection=None) -> Planned:  # fmt: skip
+           history=None, selection=None, more=()) -> Planned:  # fmt: skip
     """One planner call. Never raises: any failure gives the rules' plan with ``source == "fallback"``.
     ``selection``: the range selected in the workbook's Bird panel (validated here, ignored when invalid)."""
     from birds.harness.workbook.model import map_text
 
     scope = scope_of(state, selection)
-    base = rule_plan(state, words, findings, lang, selection=scope)
+    more = [a for a in more if a is not None] if scope is not None else []
+    base = rule_plan(state, words, findings, lang, selection=scope, more=more)
     base_checked = None
     if base is not None:
         base_checked, why = check(state, base)
@@ -666,35 +958,62 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
         if base is None and a_base:
             hint = {"intent": "query", "query": None, "analysis": a_base["query"], "chart": a_base.get("chart") or "auto"}
     msgs = messages(map_text(state.map, findings, lang), words, hints=hint, lang=lang, columns=columns, previous=previous,
-                    selection=selection_line(state, scope) if scope is not None else "")  # fmt: skip
-    prompt = render_prompt(tok, msgs, [], False)
-    prompt = prompt if structured else prompt + PREFIX
-    extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame))}
-    if cache_salt:
-        extra["cache_salt"] = cache_salt
+                    selection=selection_line(state, scope, more, lang) if scope is not None else "")  # fmt: skip
     t0 = time.monotonic()
-    try:
-        out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
-    except Exception as e:  # noqa: BLE001 - an endpoint error: the turn goes on with the rules
-        meta.update({"fallback": getattr(e, "kind", type(e).__name__), "seconds": round(time.monotonic() - t0, 3)})
-        return Planned(base_checked, "fallback", meta)
-    meta["seconds"] = round(time.monotonic() - t0, 3)
-    try:
-        obj = parse_raw(out.get("text") or "", "" if structured else PREFIX)
-    except ValueError:
-        meta.update({"fallback": "invalid_json", "invalid": True})
-        return Planned(base_checked, "fallback", meta)
-    plan, why = check(state, obj)
-    if why:
-        fixed = repair(obj)
-        plan, why2 = check(state, fixed) if fixed else (None, why)
-        if why2:
-            meta.update({"fallback": why, "invalid": True})
+    en = lang == "en"
+    # read -> plan -> check: the model may ask to read first (``look``), and a plan the harness cannot run goes back
+    # to it once with the reason (the refused formula, the unknown range). At most MAX_ROUNDS calls, each with the
+    # planner's budget (a plan that needs neither is still one call); the rules stand in when none is usable.
+    looked = refused = False
+    for round_no in range(MAX_ROUNDS):
+        prompt = render_prompt(tok, msgs, [], False)
+        prompt = prompt if structured else prompt + PREFIX
+        extra = {"temperature": 0, **structured_extra(structured, schema(state, findings, frame, with_look=not looked))}
+        if cache_salt:
+            extra["cache_salt"] = cache_salt
+        try:
+            # each round has the planner's budget: a reading or a correction is one more short call
+            out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=time.monotonic() + budget, extra=extra)
+        except Exception as e:  # noqa: BLE001 - an endpoint error: the turn goes on with the rules
+            meta.update({"fallback": meta.get("refused") or getattr(e, "kind", type(e).__name__),
+                         "seconds": round(time.monotonic() - t0, 3), **({"invalid": True} if refused else {})})
             return Planned(base_checked, "fallback", meta)
-        meta["repaired"] = True
-    meta["model"] = {"intent": plan["intent"]}
-    return Planned(plan, "model", meta)
+        meta["seconds"] = round(time.monotonic() - t0, 3)
+        meta["rounds"] = round_no + 1
+        try:
+            obj = parse_raw(out.get("text") or "", "" if structured else PREFIX)
+        except ValueError:
+            meta.update({"fallback": "invalid_json", "invalid": True})
+            return Planned(base_checked, "fallback", meta)
+        ask = LK.valid(obj.get("look")) if isinstance(obj, dict) and not looked else None
+        if ask is not None:
+            looked = True
+            meta["look"] = ask
+            msgs = [*msgs, *look_turns(state, ask, lang)]
+            continue
+        plan, why = check(state, obj)
+        if why:
+            fixed = repair(obj)
+            plan, why2 = check(state, fixed) if fixed else (None, why)
+            if why2 and not refused:
+                refused = True
+                meta["refused"] = why[:200]
+                msgs = [*msgs, {"role": "assistant", "content": _dump(obj)[:1500]},
+                        {"role": "user", "content": ((f"Bird could not run this plan: {why[:300]}. Correct it and answer "
+                                                      "again with a plan the workbook accepts.") if en else
+                                                     (f"Bird n'a pas pu exécuter ce plan : {why[:300]}. Corrige-le et "
+                                                      "réponds de nouveau avec un plan que le classeur accepte."))}]
+                continue
+            if why2:
+                meta.update({"fallback": why, "invalid": True})
+                return Planned(base_checked, "fallback", meta)
+            meta["repaired"] = True
+        meta["model"] = {"intent": plan["intent"]}
+        return Planned(plan, "model", meta)
+    meta.update({"fallback": meta.get("refused") or "no plan after reading", "invalid": True})
+    return Planned(base_checked, "fallback", meta)
 
 
-__all__ = ["EXAMPLES", "INTENTS", "Planned", "check", "decide", "messages", "repair", "rule_plan", "schema", "scope_of",
-           "selection_line"]
+__all__ = [
+    "EXAMPLES", "INTENTS", "MAX_ROUNDS", "Planned", "check", "decide", "look_turns", "messages", "points_at_selection", "repair", "rule_plan", "schema", "scope_more",
+           "scope_of", "selection_line"]

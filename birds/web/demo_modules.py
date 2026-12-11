@@ -252,7 +252,16 @@ def calc_match(text: str, request) -> bool:
 
 def demo_calc(run) -> None:
     words = next((m["content"] for m in reversed(run.req.messages) if m["role"] == "user"), "")
-    w, _ = calc.facts_for(words, run.lang)
+    w, facts = calc.facts_for(words, run.lang)
+    if w is None:  # symbolic maths without an exact result (no elementary primitive, no closed form)
+        run.finish(run.t("Bird n'a pas trouvé de résultat exact pour ce calcul.",
+                         "Bird found no exact result for this computation."))  # fmt: skip
+        return
+    if w.get("kind") == "algebra":
+        run.finish(run.t(f"{facts} Le détail est dans la fiche ci-dessous ; changez l'expression pour recalculer.",
+                         f"{facts} The detail is in the card below; change the expression to compute again."),
+                   widgets=[w])  # fmt: skip
+        return
     main = next((r for r in w["rows"] if r.get("main")), w["rows"][0])
     run.finish(run.t(f"**{main['label'].rstrip(' =')}** : {main['value']}. Le détail est dans la fiche ci-dessous ; "
                      "changez une valeur pour recalculer.",

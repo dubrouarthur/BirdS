@@ -60,6 +60,7 @@ const DEFAULT_PREFS = {
   endpoint: "",
   token: "",
   model: "",
+  hostedModel: "", // the selector's choice among the hosted models (model-picker.js), "" = the default
   access: "",
   localBase: "", // Bird local: the loopback origin that answered (127.0.0.1 or localhost)
   welcomed: false,
@@ -183,6 +184,8 @@ export function modelState() {
   if (mode === "demo" || mode === "local") return "ready";
   if (mode === "user")
     return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
+  // every hosted model switched off in the console (beta-pause-data.js): « Bird est en bêta », Send held
+  if (state.health?.models_off === true) return "off";
   if (state.modelTrouble) return state.modelTrouble;
   const s = state.health?.model_state;
   return s === "waking" || s === "down" ? s : "ready";
@@ -206,7 +209,9 @@ export function downKey(kind) {
 export const modelLabel = () =>
   activeMode() === "local"
     ? "Bird local"
-    : state.health?.model_label || "Bird S 4B";
+    : state.health?.models_off === true && activeMode() === "server"
+      ? "Bird" // every model switched off (« Bird est en bêta »): no model named as if it answered
+      : state.hostedLabel || state.health?.model_label || "Bird S 4B"; // hostedLabel: the selector's choice (model-picker.js)
 export function activeModel() {
   const mode = activeMode();
   if (mode === "local") return state.localHealth?.model || "Bird local";
@@ -246,6 +251,9 @@ const ICONS = {
     '<path d="M10 5.500C8.300 4.300 6 3.800 3.500 4v11c2.500-.200 4.800.300 6.500 1.500 1.700-1.200 4-1.700 6.500-1.500V4c-2.500-.200-4.800.300-6.500 1.500z"/><path d="M10 5.500v11"/>',
   read_page:
     '<circle cx="10" cy="10" r="6.5"/><path d="M3.5 10h13M10 3.5c2 2 2.8 4.2 2.8 6.5S12 14.500 10 16.500C8 14.500 7.200 12.300 7.200 10S8 5.500 10 3.500z"/>',
+  // « Inspire-toi de ce site »: an eye over a page (look_at_site)
+  look_at_site:
+    '<rect x="3" y="3.500" width="14" height="13" rx="1.800"/><path d="M5.500 10.500S7.300 7.500 10 7.500s4.500 3 4.500 3-1.800 3-4.500 3-4.500-3-4.500-3z"/><circle cx="10" cy="10.500" r="1.200"/>',
   read_file:
     '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M11.500 3v3.500H15M8 10.500h4.500M8 13.500h4.500"/>',
   draft_email:
@@ -270,6 +278,12 @@ const ICONS = {
     '<rect x="4.500" y="4" width="11" height="13" rx="1.500"/><path d="M7.500 2.500v3M12.500 2.500v3M7.500 11.500l1.800 1.800 3.500-3.600"/>',
   run_python:
     '<rect x="4.500" y="3" width="11" height="14" rx="1.500"/><path d="M7.500 6.500h5M7.500 10.500h.01M10 10.500h.01M12.500 10.500h.01M7.500 13.500h.01M10 13.500h.01M12.500 13.500h.01"/>',
+  // the console of Bird's remote computer: a prompt in a window
+  run_command:
+    '<rect x="3" y="4" width="14" height="12" rx="1.500"/><path d="M6.500 8.500l2.500 2-2.500 2M10.500 13h3"/>',
+  // a vetted job on the conversation's files (Bird Runner): one page turned into another
+  file_job:
+    '<path d="M4.500 3.500h4l2 2v4h-6zM11.500 10.500h4v6h-6v-4z"/><path d="M12.500 4.500a3 3 0 0 1 3 3M14.300 6.300l1.200 1.200 1.200-1.200M7.500 15.500a3 3 0 0 1-3-3M5.700 13.700l-1.200-1.200-1.200 1.200"/>',
   tool: '<circle cx="10" cy="10" r="2.200"/><circle cx="10" cy="10" r="6.500"/>',
   find_places:
     '<path d="M10 17s-5-4.600-5-8.600a5 5 0 0 1 10 0C15 12.400 10 17 10 17z"/><circle cx="10" cy="8.400" r="1.800"/>',
@@ -282,13 +296,25 @@ const ICONS = {
     '<rect x="2.500" y="4.500" width="15" height="11" rx="2"/><path d="M5.500 8.500h4M5.500 11.500h2.500M11.500 11l1.500 1.500 2.500-3"/>',
   water_quality: '<path d="M10 2.800c2.700 3.300 5 6.300 5 9a5 5 0 0 1-10 0c0-2.700 2.300-5.700 5-9z"/><path d="M7.600 12.300a2.400 2.400 0 0 0 2.400 2.400"/>',
   energy_now: '<path d="M4 16c0-7 4.500-11.500 12-12 .500 7.500-4 12-11 12"/><path d="M10.800 7.500L8.600 10.600h2.600l-2 3"/>',
+  air_quality: '<path d="M3 8h8.500a2.300 2.300 0 1 0-2.300-2.300M3 11.500h12a2.300 2.300 0 1 1-2.300 2.300M3 15h5.500"/>',
+  natural_risks: '<path d="M10 3.500l7 12.500H3z"/><path d="M10 8.500v3.500M10 14.200h.01"/>',
+  energy_label: '<path d="M3.500 5h6l2 1.500-2 1.500h-6zM3.500 9.500h9l2 1.500-2 1.500h-9zM3.500 14h12l1.500 1.500-1.500 1.500h-12z"/>',
+  find_medicine: '<rect x="2.500" y="6.500" width="15" height="7" rx="3.500"/><path d="M10 6.500v7"/>',
+  fuel_prices:
+    '<path d="M4 16.500v-12a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v12M3 16.500h9M6 6.500h3v3h-3zM11 9h1.500a1.500 1.500 0 0 1 1.500 1.500v3a1.250 1.250 0 0 0 2.500 0v-6l-2-2"/>',
+  find_school:
+    '<path d="M2.500 8l7.500-4 7.500 4-7.500 4z"/><path d="M5.500 9.800v3.700c1.200 1 2.700 1.500 4.500 1.500s3.300-.500 4.500-1.500v-3.700M17.500 8v4.500"/>',
   find_demarche:
     '<path d="M5.500 2.500h6.500l3.500 3.500v11.500h-10z"/><path d="M12 2.500V6h3.500M8 9.500h5M8 12.500h3M10.500 15.200l1.100 1.100 2.200-2.400"/>',
   find_recipe:
     '<path d="M4 9.500h12v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M2.500 9.500h15M8 6.500c0-1 1-1 1-2M12 6.500c0-1 1-1 1-2"/>',
   draw_scene: '<path d="M4 16l1.200-4.200 8.300-8.300 3 3-8.300 8.300z"/><path d="M12 5l3 3M4 16h4"/>',
+  make_diagram: '<rect x="7" y="2.500" width="6" height="4" rx="1"/><rect x="2.500" y="13.500" width="6" height="4" rx="1"/><rect x="11.500" y="13.500" width="6" height="4" rx="1"/><path d="M10 6.500v3.500M5.500 13.500V10h9v3.500"/>',
+  make_qr: '<rect x="3" y="3" width="5" height="5" rx="0.800"/><rect x="12" y="3" width="5" height="5" rx="0.800"/><rect x="3" y="12" width="5" height="5" rx="0.800"/><path d="M12 12h2v2h-2zM15 15h2v2h-2zM12 16h1M16 12v1"/>',
   get_brief:
     '<circle cx="10" cy="9" r="3"/><path d="M10 2.500v1.500M4.200 4.700l1 1M15.800 4.700l-1 1M2.500 11h2M15.500 11h2M3 15.500h14"/>',
+  connect_mcp:
+    '<path d="M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v2.500"/>',
   route_travel:
     '<circle cx="5" cy="15" r="2"/><circle cx="15" cy="5" r="2"/><path d="M6.600 13.700c2.600-1.300.800-4.300 3.400-5.400s2.600-1.700 3.400-2"/>',
   car: '<path d="M4.500 11.500l1.300-3.700A1.600 1.600 0 0 1 7.300 6.800h5.400a1.600 1.600 0 0 1 1.500 1L15.500 11.500"/><rect x="3" y="11.500" width="14" height="3.600" rx="1"/><path d="M5.500 15.100v1.400M14.500 15.100v1.400"/>',
@@ -411,8 +437,12 @@ function cached(Kind, options) {
 }
 const nf = (options) => cached(Intl.NumberFormat, options);
 export const fmtInt = (n) => nf({ maximumFractionDigits: 0 }).format(n || 0);
-export const fmtSeconds = (s) =>
-  `${nf({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(s || 0)} ${t("unit.s")}`;
+/** « 4,2 s » under a minute; « 4 min 32 s » past it (a long team run read « 272,4 s »). */
+export const fmtSeconds = (s) => {
+  const whole = Math.round(Number(s) || 0);
+  if (whole >= 60) return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, "0")} ${t("unit.s")}`;
+  return `${nf({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(s || 0)} ${t("unit.s")}`;
+};
 export const fmtSig = (v) => nf({ maximumSignificantDigits: 3 }).format(v);
 /** A running timer's text (« 4 s », « 1 min 05 »), blank in its first second; turns.js tick() refreshes it. */
 export const elapsed = (since) => {
@@ -501,21 +531,24 @@ export function announce(text) {
 }
 
 /** A short message. `action` ({label, run}) adds one button (e.g. "Annuler"); `ms` overrides how long it stays. */
-export function toast(text, kind = "info", { action, ms } = {}) {
+/** A short message over the page. `key`: one toast per key, a new one replaces the one before (the network's
+ * « Hors ligne » gives way to « De nouveau en ligne », C4). */
+export function toast(text, kind = "info", { action, ms, key } = {}) {
   const host = $("toasts");
   // a phone puts the toast just above the message box (app.css): its height now (a note, a typed line, the keyboard)
   const form = document.getElementById("composer");
   const top = form?.getBoundingClientRect?.().top;
   if (top > 0 && globalThis.innerHeight > top) host.style?.setProperty?.("--dock-h", `${Math.round(innerHeight - top)}px`);
   for (const old of [...host.children])
-    if (old.dataset.text === text && !old.classList.contains("toast-out"))
-      old.remove(); // the same message once
+    if ((old.dataset.text === text && !old.classList.contains("toast-out")) || (key && old.dataset.key === key))
+      old.remove(); // the same message once; a keyed one replaces the one before
   const el = h(
     "div",
     {
       class: `toast toast-${kind}${action ? " has-action" : ""}`,
       role: kind === "error" ? "alert" : "status",
       "data-text": text,
+      "data-key": key || null,
     },
     icon(kind === "error" ? "alert" : kind === "ok" ? "check" : "info"),
     h("span", { text }),
@@ -618,3 +651,18 @@ export function b64ToBytes(b64) {
 
 export const uid = (prefix) =>
   `${prefix}${Date.now().toString(36)}${(state.seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+// ---------------------------------------------------------------- the selection a turn carries (workbook)
+export const A1_RANGE = /^[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?$/;
+
+/** The selection a turn carries for the workbook `name`: {selection: {sheet, range, ranges?, soft?}} or {}. From the
+ * chip of the workbook's Bird panel (`scope`: the request is about these cells), or what was selected in the open
+ * sheet when the message was typed with no chip (`sel`, sent `soft`: used only when the words point at it, « la
+ * sélection », « ces cellules », « ici »). */
+export function selectionOf(user, name) {
+  const sc = [user?.scope, user?.sel].find((x) => x && x.name === name && typeof x.range === "string" && A1_RANGE.test(x.range));
+  if (!sc || typeof sc.sheet !== "string" || !sc.sheet || sc.sheet.length > 64) return {};
+  const ranges = Array.isArray(sc.ranges) ? sc.ranges.filter((r) => typeof r === "string" && A1_RANGE.test(r)).slice(0, 10) : [];
+  return { selection: { sheet: sc.sheet, range: sc.range, ...(ranges.length > 1 ? { ranges } : {}),
+    ...(sc === user.sel ? { soft: true } : {}) } }; // prettier-ignore
+} // prettier-ignore

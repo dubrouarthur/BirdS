@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bac à sable physique</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output -->
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7fb; --fg: #182033; --panel: #ffffffd9; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0e1320; --fg: #e9eefb; --panel: #19213acc; } }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; touch-action: none; }
+  .ui { position: fixed; top: 10px; left: 10px; right: 10px; max-width: 520px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--panel); }
+  .ui label { display: flex; gap: 6px; align-items: center; } .ui input[type=range] { width: 110px; }
+  button { font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid currentColor; background: transparent; color: inherit; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Bac à sable : touchez pour ajouter une balle, faites glisser une balle pour la lancer"></canvas>
+<div class="ui" role="group" aria-label="Réglages">
+  <label>Gravité <input id="g" type="range" min="0" max="2000" value="900"></label>
+  <label>Rebond <input id="e" type="range" min="0.1" max="1" step="0.01" value="0.8"></label>
+  <button id="clear" type="button">Vider</button>
+  <span id="count" aria-live="polite"></span>
+</div>
+<script>
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let W, H, g = 900, e = 0.8;
+const balls = [];
+function resize() { const r = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; cv.style.width = W + "px"; cv.style.height = H + "px"; ctx.setTransform(r, 0, 0, r, 0, 0); }
+addEventListener("resize", resize); resize();
+function add(x, y, vx = (Math.random() - .5) * 300, vy = 0) {
+  const r = 10 + Math.random() * 18;
+  balls.push({ x, y, vx, vy, r, m: r * r, hue: Math.random() * 360 });
+  if (balls.length > 160) balls.shift();
+  document.getElementById("count").textContent = balls.length + " balles";
+}
+for (let i = 0; i < 24; i++) add(60 + Math.random() * (W - 120), 80 + Math.random() * H * .4);
+let drag = null, last = null, downAt = null;
+const at = (e) => [e.clientX, e.clientY];
+cv.addEventListener("pointerdown", (ev) => {
+  const [x, y] = at(ev); downAt = [x, y];
+  drag = balls.find((b) => Math.hypot(b.x - x, b.y - y) < b.r) || null; last = [x, y, performance.now()];
+  cv.setPointerCapture(ev.pointerId);
+});
+cv.addEventListener("pointermove", (ev) => {
+  if (!drag) return; const [x, y] = at(ev), now = performance.now(), dt = Math.max((now - last[2]) / 1000, 1e-3);
+  drag.vx = (x - last[0]) / dt; drag.vy = (y - last[1]) / dt; drag.x = x; drag.y = y; last = [x, y, now];
+});
+cv.addEventListener("pointerup", (ev) => {
+  const [x, y] = at(ev);
+  if (!drag && downAt && Math.hypot(x - downAt[0], y - downAt[1]) < 6) add(x, y);
+  drag = null; downAt = null;
+});
+document.getElementById("g").addEventListener("input", (ev) => { g = +ev.target.value; });
+document.getElementById("e").addEventListener("input", (ev) => { e = +ev.target.value; });
+document.getElementById("clear").addEventListener("click", () => { balls.length = 0; document.getElementById("count").textContent = "0 balle"; });
+function step(dt) {
+  for (const b of balls) {
+    if (b === drag) continue;
+    b.vy += g * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < b.r) { b.x = b.r; b.vx = -b.vx * e; } if (b.x > W - b.r) { b.x = W - b.r; b.vx = -b.vx * e; }
+    if (b.y > H - b.r) { b.y = H - b.r; b.vy = -b.vy * e; b.vx *= 0.995; } if (b.y < b.r) { b.y = b.r; b.vy = -b.vy * e; }
+  }
+  for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+    const a = balls[i], b = balls[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
+    if (d === 0 || d >= min) continue;
+    const nx = dx / d, ny = dy / d, over = (min - d) / (a.m + b.m);
+    a.x -= nx * over * b.m; a.y -= ny * over * b.m; b.x += nx * over * a.m; b.y += ny * over * a.m;
+    const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny; if (rel > 0) continue;
+    const j2 = -(1 + e) * rel / (1 / a.m + 1 / b.m);
+    a.vx -= j2 * nx / a.m; a.vy -= j2 * ny / a.m; b.vx += j2 * nx / b.m; b.vy += j2 * ny / b.m;
+  }
+}
+let t0 = performance.now();
+function frame(now) {
+  const dt = Math.min((now - t0) / 1000, 1 / 30); t0 = now;
+  for (let k = 0; k < 4; k++) step(dt / 4);
+  ctx.clearRect(0, 0, W, H);
+  for (const b of balls) {
+    const grd = ctx.createRadialGradient(b.x - b.r / 3, b.y - b.r / 3, b.r / 5, b.x, b.y, b.r);
+    grd.addColorStop(0, `hsl(${b.hue} 90% 75%)`); grd.addColorStop(1, `hsl(${b.hue} 70% 45%)`);
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

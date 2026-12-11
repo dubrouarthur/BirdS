@@ -105,6 +105,11 @@ def parse_number(value, decimal: str = ",") -> tuple[float | None, str]:
     neg = False
     if len(s) > 2 and s[0] == "(" and s[-1] == ")":
         neg, s = True, s[1:-1].strip()
+    else:
+        # « (120,00) € », « $ (1,200) »: the accounting negative with its unit outside the brackets
+        m = re.fullmatch(r"([^\d()]{0,5})\(\s*([\d\s.,]+)\)\s*([^\d()]{0,6})", s)
+        if m:
+            neg, s = True, f"{m.group(1)}{m.group(2).strip()} {m.group(3)}".strip()
     low = s.lower()
     m = _NUM.match(low)
     if not m:
@@ -153,6 +158,32 @@ def parse_number(value, decimal: str = ",") -> tuple[float | None, str]:
     if float(n).is_integer() and abs(n) < 2**53 and ("." not in num or scale):
         n = int(n)
     return n, unit
+
+
+# « 1026 hPa », « 4 °C », « 0,6 mm », « 12 km/h », « -3 °C »: one number, then one unit (no digit, no space)
+_UNIT_CELL = re.compile(r"^([-+−]?\s*\d[\d\s.,]*?|[-+−]?\s*[.,]\d+)\s*([^\W\d_°µ]{0,1}[°µ]?[^\W\d_]{1,6}(?:/[^\W\d_]{1,4})?[²³]?)$")
+# what is measured at a moment, never added up: the default is the mean (« pression », « température »)
+LEVEL_UNITS = frozenset({"%", "‰", "°C", "°F", "K", "hPa", "mbar", "bar", "Pa", "km/h", "m/s", "mph", "kt", "dB"})
+
+
+def unit_numbers(values, decimal: str = ",") -> tuple[list[float | None], str] | None:
+    """A column whose every filled cell is « a number + the same unit »: (numbers, unit). None otherwise — a cell
+    with several numbers (« E 2 km/h, rafales 8 km/h »), two units in the column, or a plain word stays text."""
+    out, unit = [], None
+    for v in values:
+        if is_gap(v):
+            out.append(None)
+            continue
+        m = _UNIT_CELL.match(_SPACES.sub(" ", str(v)).strip())
+        if not m or (unit is not None and m.group(2) != unit):
+            return None
+        unit = m.group(2)
+        try:
+            n, _ = parse_number(m.group(1), decimal)
+        except ValueError:
+            return None
+        out.append(None if n is None else float(n))
+    return (out, unit) if unit is not None and any(x is not None for x in out) else None
 
 
 def as_float(value, decimal: str = ",") -> float | None:
@@ -336,6 +367,8 @@ def fmt_period(d: dt.datetime, grain: str, lang: str = "fr") -> str:
         return str(d.year)
     if grain == "quarter":
         return f"{'T' if lang != 'en' else 'Q'}{(d.month - 1) // 3 + 1} {d.year}"
+    if grain == "half":
+        return f"{'S' if lang != 'en' else 'H'}{1 if d.month <= 6 else 2} {d.year}"
     if grain == "month":
         return f"{(MONTH_FR if lang != 'en' else MONTH_EN)[d.month - 1]} {d.year}"
     if grain == "week":

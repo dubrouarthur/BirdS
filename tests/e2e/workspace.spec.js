@@ -22,6 +22,7 @@
 // Then screenshots of the sheet, « Personnalisation » and « Données » at 360 and 1440 px, light and dark: look at
 // them. No CSP or script error, no third party, no horizontal scroll.
 const { chromium } = require("playwright");
+const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -83,7 +84,7 @@ async function openSide(d) {
 
 async function signIn(d, email) {
   await openSide(d);
-  await d.page.click("#nav-account");
+  await navTo(d.page, "#nav-account");
   await d.page.waitForSelector("#account-panel[open]");
   await d.page.fill("#acct-email-panel", email);
   await d.page.click("#account-panel .acct-go");
@@ -136,7 +137,9 @@ const shot = (page, file, locator) =>
 
 async function settings(d, anchor) {
   await openSide(d);
-  await d.page.click("#nav-settings");
+  await navTo(d.page, "#nav-settings");
+  await d.page.waitForSelector(anchor, { state: "attached" });
+  await settingsSection(d.page, anchor); // a phone: the section's own page (UI/UX batch B)
   await d.page.waitForSelector(anchor);
   await d.page.locator(anchor).scrollIntoViewIfNeeded();
   await sleep(250);
@@ -248,7 +251,7 @@ async function twoDevices(browser) {
   const row = A.page.locator(`[data-conv="${delId}"]`);
   await row.hover();
   await row.locator(".conv-more").click();
-  await A.page.click(`[data-conv="${delId}"] [data-conv-act="delete"]`);
+  await A.page.click(`[data-conv-menu="${delId}"] [data-conv-act="delete"]`);
   check((await titles(A.page)).length === before - 1, "A: deleted here");
   await sleep(9800); // the « Annuler » window, then the tombstone
   await settled(A.page);
@@ -370,7 +373,7 @@ async function wipeAndSignOut(A, B) {
   await settled(C.page);
   check((await index(C.page)).some((e) => e.own), "C: synced again");
   await openSide(C);
-  await C.page.click("#nav-account");
+  await navTo(C.page, "#nav-account");
   await C.page.waitForSelector("#account-panel[open]");
   await C.page.click('[data-act="logout"]');
   await C.page.waitForSelector("#ws-out[open]");
@@ -464,6 +467,7 @@ async function screenshots(browser) {
     check(await noScroll(d.page), `${name}: the turn-off question fits the width`);
     await shot(d.page, `workspace-memoff-${name}.png`, "#settings-memory");
     await d.page.click('[data-act="mem-off-cancel"]');
+    await settingsSection(d.page, "#ws-sync"); // « Données » is its own page on a phone (UI/UX batch B)
     await d.page.locator("#ws-sync").scrollIntoViewIfNeeded();
     await sleep(200);
     await shot(d.page, `workspace-donnees-${name}.png`, "#ws-sync");

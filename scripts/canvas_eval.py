@@ -90,6 +90,126 @@ BIG_PAGE_EDITS = [
 CASES += [{"id": i, "ask": w, "after": "bigpage", "big": True} for i, w in BIG_PAGE_EDITS]
 
 
+# ---- documents (docs/measures/documents-2026-12-10.md): every edit starts from the same report, and the check is
+# what a reader sees: the change asked is there, every section it did not concern is byte-identical, none shortened
+BASE_DOC = """---
+title: Rénovation énergétique de l'école Jules Ferry
+subtitle: Note de cadrage pour le conseil municipal
+---
+# Contexte
+L'école Jules Ferry, construite en 1962, accueille 240 élèves dans trois bâtiments. Sa consommation de chauffage
+atteint 210 kWh par mètre carré et par an, soit le double de la moyenne des écoles récentes de la commune. Les
+enseignants signalent des salles froides en hiver et surchauffées en juin. Le budget initial du projet est de
+100 000 euros, financé par la commune et une subvention de la région.
+# Objectifs
+- Réduire de 40 % la consommation de chauffage d'ici 2028
+- Améliorer le confort d'été des salles de classe
+- Sensibiliser les élèves aux économies d'énergie
+# Calendrier
+- Mars 2027 : diagnostic thermique et choix des entreprises
+- Juillet 2027 : isolation des combles et remplacement des fenêtres
+- Septembre 2027 : bilan de la première tranche
+# Budget
+| Poste | Montant (euros) |
+| --- | --- |
+| Isolation des combles | 60 000 |
+| Fenêtres | 30 000 |
+| Toiture | 10 000 |
+# Prochaines étapes
+Le conseil municipal vote le budget en janvier. Une réunion avec les parents d'élèves présentera le projet en
+février, avant le lancement du diagnostic.
+"""
+def _upload_png() -> str:
+    """An 800 × 600 picture (a gradient), as a person's upload: large enough to be read (server: image_too_small)."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    im = Image.new("RGB", (800, 600))
+    im.putdata([(40 + x // 4, 90 + y // 4, 150) for y in range(600) for x in range(800)])
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+PNG_1PX = _upload_png()
+DOC_CASES = [
+    # (id, words, check, extra body). check: (doc_before, doc_after) -> (ok, why)
+    ("doc_budget", "ajoute que le budget évoluera de 100 000 à 120 000 euros en 2027", "fact:120 000", {}),
+    ("doc_fact", "précise que les travaux d'été dureront six semaines", "fact:six semaines", {}),
+    ("doc_cell", "dans le tableau du budget, mets la toiture à 15 000", "cell:15 000", {}),
+    ("doc_section", "ajoute une section sur les risques après le calendrier", "added_after:Calendrier", {}),
+    ("doc_shorten", "raccourcis la section contexte", "shorter:Contexte", {}),
+    ("doc_rewrite", "réécris la section prochaines étapes dans un ton plus formel", "changed:Prochaines étapes", {}),
+    ("doc_delete", "supprime la section objectifs", "deleted:Objectifs", {}),
+    ("doc_move", "déplace la section budget avant le calendrier", "moved:Budget", {}),
+    ("doc_image", "ajoute mon image au document", "picture",
+     {"images": [{"name": "facade-ecole.png", "url": "data:image/png;base64," + PNG_1PX}]}),
+    ("doc_bitcoin", "insère une courbe du bitcoin dans ce document", "chart", {}),
+    ("doc_chart_said", "ajoute un graphique de la consommation : 2022 215, 2023 210, 2024 205", "chart", {}),
+    ("doc_en", "add that the budget will grow to 120,000 euros in 2027", "fact:120", {"lang": "en"}),
+]
+CASES += [{"id": i, "ask": w, "after": "rapport", "doc_check": c, **extra} for i, w, c, extra in DOC_CASES]
+
+
+def _words(b: dict) -> int:
+    from birds.canvas import dsl
+
+    return len(dsl.block_dsl(b, ids=False).split())
+
+
+def doc_check(check: str, before: dict, after: dict | None) -> tuple[bool, str]:
+    """What a reader sees after a document edit: the change asked, and every other section byte-identical."""
+    import json as _json
+
+    if not after:
+        return False, "no new version"
+    old = {b["id"]: b for b in before["blocks"]}
+    new = {b["id"]: b for b in after.get("blocks") or []}
+    same = lambda i: _json.dumps(old[i], sort_keys=True) == _json.dumps(new.get(i), sort_keys=True)  # noqa: E731
+    changed = [i for i in old if i in new and not same(i)]
+    by_title = {b["title"]: b["id"] for b in before["blocks"]}
+    shrunk = [i for i in changed if _words(new[i]) < 0.8 * _words(old[i])]
+    kind, _, arg = check.partition(":")
+    text = lambda b: _json.dumps(b, ensure_ascii=False)  # noqa: E731
+    if kind == "fact":
+        hit = [i for i in new if arg in text(new[i]).replace(" ", " ")]
+        ok = bool(hit) and len(changed) <= 1 and not shrunk and all(i in new for i in old)
+        return ok, f"fact in {hit}, changed {changed}, shrunk {shrunk}"
+    if kind == "cell":
+        bid = by_title["Budget"]
+        rows = next((p["rows"] for p in new.get(bid, {}).get("parts", []) if p.get("t") == "table"), [])
+        ok = any(arg in " ".join(r) for r in rows) and changed == [bid] and len(rows) == 4
+        return ok, f"rows {rows}, changed {changed}"
+    if kind == "added_after":
+        ids = [b["id"] for b in after["blocks"]]
+        at = ids.index(by_title[arg]) if by_title[arg] in ids else -1
+        ok = at >= 0 and at + 1 < len(ids) and ids[at + 1] not in old and not changed and len(new) == len(old) + 1
+        return ok, f"order {ids}, changed {changed}"
+    if kind == "shorter":
+        bid = by_title[arg]
+        ok = bid in new and _words(new[bid]) < _words(old[bid]) and changed == [bid]
+        return ok, f"{_words(old[bid])} → {_words(new.get(bid, {})) if bid in new else 0} words, changed {changed}"
+    if kind == "changed":
+        bid = by_title[arg]
+        return changed == [bid] and len(new) == len(old), f"changed {changed}"
+    if kind == "deleted":
+        bid = by_title[arg]
+        return bid not in new and not changed and len(new) == len(old) - 1, f"changed {changed}, left {list(new)}"
+    if kind == "moved":
+        ids = [b["id"] for b in after["blocks"]]
+        ok = not changed and len(new) == len(old) and ids.index(by_title[arg]) < ids.index(by_title["Calendrier"])
+        return ok, f"order {ids}, changed {changed}"
+    if kind in ("picture", "chart"):
+        want = "image" if kind == "picture" else "chart"
+        parts = [p for i in new for p in new[i]["parts"] if i not in old or not same(i)]
+        hit = [p for p in parts if p.get("t") == want and (want != "image" or p.get("file") or p.get("media"))]
+        return bool(hit) and not [i for i in changed if _words(new[i]) < _words(old[i])], \
+            f"{want} parts {len(hit)}, changed {changed}"
+    return False, "unknown check"
+
+
 def big_page() -> dict:
     from birds.canvas import code
 
@@ -135,6 +255,7 @@ def main() -> int:
         docs["deck"] = docs["deck_add"] = docs["deck_short"] = {"aid": "a0000000000e1", "version": 1,
                                                               "doc": dsl.parse(BASE_DECK, "deck", "fr")}  # fmt: skip
     docs["bigpage"] = {"aid": "a0000000000b1", "version": 1, "doc": big_page()}
+    docs["rapport"] = {"aid": "a0000000000d1", "version": 1, "doc": dsl.parse(BASE_DOC, "doc", "fr")}
     results, velo_hist = [], []
     with TestClient(app) as client:
         for case in CASES:
@@ -142,6 +263,8 @@ def main() -> int:
                 continue
             seen.clear()
             body = {"messages": [{"role": "user", "content": case["ask"]}], "lang": case.get("lang", "fr")}
+            if case.get("images"):
+                body["images"] = case["images"]
             if case.get("velo"):
                 velo_hist.append({"role": "user", "content": case["ask"]})
                 body.update(messages=list(velo_hist), agent="auto", reflexion="albatros")
@@ -205,6 +328,9 @@ def main() -> int:
                                     or (n == "index.html" and "</html>" not in t)]  # fmt: skip
                 row["ok"] = bool(finals) and not row["cut"] and not row["left"] and not row["truncated"]
                 docs.pop(case["id"], None)  # every case starts from the same page
+            if case.get("doc_check"):
+                row["ok"], row["why"] = doc_check(case["doc_check"], prev["doc"], doc if finals else None)
+                docs.pop(case["id"], None)  # every document case starts from the same report
             if case.get("velo"):
                 velo_hist.append({"role": "assistant", "content": str(answer.get("content") or "")})
                 row["team"] = any(str(e.get("type", "")).startswith("agent") for e in events)
@@ -215,7 +341,7 @@ def main() -> int:
                 row["ok"] = bool(finals) and not row["team"] and not row["files_made"] and not row["cut"] and \
                     row["aid"] == first.get("aid")
             results.append(row)
-            print(json.dumps({k: row[k] for k in ("id", "ok", "canvas", "blocks", "seconds") if k in row},
+            print(json.dumps({k: row[k] for k in ("id", "ok", "canvas", "blocks", "seconds", "why") if k in row},
                              ensure_ascii=False))  # fmt: skip
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -167,10 +167,20 @@
   text-align: start;
   cursor: pointer;
 }
-.rf-opt:hover,
+/* a fill under the pointer only where there is a pointer that hovers: a touch screen kept it on the last row
+   tapped, which read as selected (N2) */
+@media (hover: hover) {
+  .rf-opt:hover {
+    background: var(--surface-2);
+  }
+}
 .rf-opt:focus-visible {
   background: var(--surface-2);
   outline: none;
+}
+/* the chosen row is the only one filled (N2), with its check */
+.rf-opt.is-on {
+  background: var(--selected);
 }
 .rf-opt:focus-visible {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
@@ -204,10 +214,6 @@
   font: 500 0.875rem/1.35 var(--sans);
   color: var(--ink);
 }
-.rf-opt-bird {
-  font-size: 0.75rem;
-  color: var(--muted);
-}
 .rf-opt-hint {
   font-size: 0.78rem;
   line-height: 1.35;
@@ -233,8 +239,23 @@
 .rf-opt.rf-off :is(.rf-opt-icon, .rf-opt-name) {
   opacity: 0.45;
 }
-.rf-opt.rf-off:hover {
-  background: none;
+@media (hover: hover) {
+  .rf-opt.rf-off:hover {
+    background: none;
+  }
+}
+/* « Plus »: the instant and the long-task levels, folded (N2) */
+.rf-more .rf-more-chev {
+  inline-size: 16px;
+  block-size: 16px;
+  color: var(--muted);
+  transition: transform var(--dur-1, 0.12s) ease;
+}
+.rf-more[aria-expanded="true"] .rf-more-chev {
+  transform: rotate(90deg);
+}
+.rf-opt[hidden] {
+  display: none;
 }
 .rf-local-note {
   margin: 4px 0 0;
@@ -272,14 +293,18 @@
 .rf-flight > summary {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   max-inline-size: 100%;
-  padding: 4px 10px 4px 4px;
-  border-radius: 999px;
+  min-block-size: 36px;
+  padding: 4px 6px 4px 0;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.88rem;
   cursor: pointer;
 }
-.rf-flight > summary:hover {
-  background: var(--surface-2);
+.rf-flight > summary:hover,
+.rf-flight[open] > summary {
+  color: var(--ink-2);
 }
 .rf-badge {
   display: grid;
@@ -302,10 +327,9 @@
   column-gap: 8px;
   min-inline-size: 0;
 }
+/* « A réfléchi 6 s » in the summary's own weight and colour (C2: no bold, no ink); the bird after it, quieter */
 .rf-line {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--ink);
+  font-weight: 500;
 }
 .rf-meta {
   font-size: 0.8rem;
@@ -460,5 +484,153 @@
 @media (pointer: coarse) {
   .rf-flight > summary {
     min-block-size: 44px;
+  }
+}
+
+/* ---- the model selector (model-picker.js, docs/MODELS.md): the same quiet pill and menu as Mode Réflexion, next to
+   Send; a model that cannot answer here is greyed with its reason */
+.md-pill[hidden] {
+  display: none;
+}
+.composer-row .md-pill {
+  margin-inline-end: 0;
+}
+.md-pill-name {
+  white-space: nowrap;
+}
+.md-opt {
+  grid-template-columns: minmax(0, 1fr) 18px;
+}
+.md-why {
+  justify-self: start;
+  margin-block-start: 3px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.md-opt.rf-off .rf-opt-hint {
+  opacity: 0.7;
+}
+/* what each model can do, one quiet line (« Voit les images · Réflexion approfondie · Outils · Contexte 1 M ») */
+.md-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.md-caps > span {
+  white-space: nowrap;
+}
+.md-caps > span:not(:last-child)::after {
+  content: "·";
+  padding-inline: 6px;
+  color: var(--muted);
+}
+.md-opt.rf-off .md-caps {
+  opacity: 0.7;
+}
+.md-pill-short {
+  display: none;
+}
+/* Bird chooses the model (model_choice false): one sentence under the title, with a leaf, says why */
+.md-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--eco-soft);
+  color: var(--ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.md-auto .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 1px;
+  color: var(--eco);
+}
+/* a phone (up to 480 px: a 412 px phone lost Send behind « Bird 35B Fast » once the git button joined the row,
+   10/12/2026): the model's short name, no caret */
+@media (max-width: 480px) {
+  .md-pill {
+    padding-inline: 6px;
+  }
+  .md-pill .md-pill-name {
+    display: none;
+  }
+  .md-pill .md-pill-short {
+    display: inline;
+  }
+  .md-pill .rf-pill-caret {
+    display: none;
+  }
+}
+/* the chosen model's own effort for this bird (Bird 35B: « Effort élevé »): a quiet tag after the bird's name */
+.rf-opt-effort {
+  margin-inline-start: auto;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.rf-opt-effort[hidden] {
+  display: none;
+}
+/* « Comparer les modèles » (arena.js): the selector's last row, an icon where the birds' menu has its drawing */
+.md-opt.md-arena,
+.md-arena {
+  grid-template-columns: 24px minmax(0, 1fr);
+}
+.md-arena-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--accent);
+}
+
+@media (max-width: 400px) {
+  .md-pill {
+    padding-inline: 4px;
+  }
+}
+/* a phone, once something is typed: the bird alone (its name is in the label), so the model's short name stays whole
+   beside Send */
+@media (max-width: 480px) {
+  .composer:has(#composer-input:not(:placeholder-shown)) .rf-pill .rf-pill-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* a phone: the pills give way before Send does (Send and Stop never shrink, app.css), a long name ends in « … » */
+@media (max-width: 640px) {
+  .composer-row :is(.rf-pill, .md-pill) {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+  .composer-row .md-pill-name,
+  .composer-row .md-pill-short {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

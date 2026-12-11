@@ -56,8 +56,9 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene",
-          "energy_now", "find_demarche", "find_recipe"}
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene", "make_diagram", "make_qr",
+          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks", "energy_label",
+          "find_medicine", "fuel_prices", "find_school", "connect_mcp"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -633,6 +634,44 @@ def cards(rng):
               "How old is someone born on March 14, 1987?", "What day of the week was 6/6/1944?",
               "how many days between 2026-03-03 and 2026-06-15?"):  # fmt: skip
         yield "cde15", "en", t, None, card("calc")
+    # body mass index: named with a weight and a height (calc.py, WHO classes); the question alone is no card
+    for t in ("quel est mon IMC pour 70 kg et 1,75 m ?", "IMC 82 kg 1m80", "calcule mon imc : 95 kilos, 1,70 m"):
+        yield "cd17", "fr", t, None, card("calc")
+    for t in ("bmi for 60 kg and 165 cm", "my body mass index: 120 kg, 1.70 m"):
+        yield "cde17", "en", t, None, card("calc")
+    for t in ("c'est quoi l'IMC ?", "l'IMC moyen en France est de 25"):
+        yield "ng24", "fr", t, None, _lab()
+    # everyday sums: the harness computes them (daily.py), the model only chooses the calculator card
+    for t in ("quel est mon besoin calorique ? homme, 80 kg, 1,80 m, 35 ans",
+              "métabolisme de base femme 60 kg 165 cm 28 ans modérément active",
+              "ma fréquence cardiaque max à 40 ans ?", "zones cardiaques pour 52 ans",
+              "si je place 10 000 € à 3 % pendant 10 ans, combien j'aurai ?",
+              "j'épargne 200 € par mois à 4 % pendant 20 ans", "on partage une addition de 86,40 € à 4",
+              "addition de 150 € à partager entre 6 personnes avec 10 % de pourboire",
+              "combien coûte un trajet de 450 km avec 6,5 L/100 et l'essence à 1,85 €",
+              "quelle allure pour 10 km en 50 min ?", "j'ai couru un semi en 1h45, quelle allure ?"):  # fmt: skip
+        yield "cd18", "fr", t, None, card("calc")
+    for t in ("daily calorie needs for a woman, 65 kg, 170 cm, 40 years old", "heart rate zones for a 30 year old",
+              "investing 5,000 $ at 5% for 15 years with 100 $ per month",
+              "split a 120 $ bill between 5 people with a 15% tip",
+              "fuel cost for 300 km at 7 l/100km, 1.70 € per litre", "pace for a marathon in 3:45:00"):  # fmt: skip
+        yield "cde18", "en", t, None, card("calc")
+    for t in ("combien de calories dans une pomme ?", "c'est quoi les intérêts composés ?",
+              "je cours 10 km chaque dimanche", "ma voiture consomme 6,5 L/100"):  # fmt: skip
+        yield "ng25", "fr", t, None, _lab()
+    # symbolic maths: the harness works it out (algebra.py), the model only chooses the calculator card
+    for t in ("dérive x² sin(x)", "dérivée de ln(x)/x", "primitive de 1/(1+x²)", "intégrale de x e^x de 0 à 1",
+              "résous x² − 5x + 6 = 0", "résous 2x + y = 7 et x − y = 2", "résous 3x + 2 <= 11", "factorise x³ − 1",
+              "factorise 360", "développe (x+1)⁴", "simplifie sin(x)² + cos(x)²", "limite de sin(x)/x en 0",
+              "développement limité de e^x en 0 à l'ordre 4", "peux-tu dériver sqrt(x^2+1) ?"):  # fmt: skip
+        yield "cd16", "fr", t, None, card("calc")
+    for t in ("differentiate x^2 sin(x)", "integrate 1/x from 1 to e", "solve x^2 + 1 = 0", "factor x^4 - 16",
+              "expand (a+b)^3", "limit of (x^2-1)/(x-1) as x approaches 1", "taylor series of cos(x) at 0 order 6"):  # fmt: skip
+        yield "cde16", "en", t, None, card("calc")
+    # the verbs of algebra on prose: no card
+    for t in ("développe ton idée en trois paragraphes", "simplifie ce texte", "résous ce conflit entre Paul et Marie",
+              "factorise ce code en plusieurs fonctions"):  # fmt: skip
+        yield "ng23", "fr", t, None, _lab()
     # a date in the words without a sum on it: no card
     for t in ("j'ai rendez-vous le 14 mars 2027", "combien de jours dans une année ?", "quel âge a la tour Eiffel ?"):
         yield "ng22", "fr", t, None, _lab()
@@ -710,7 +749,9 @@ def office(rng):
             "fr",
             f"prépare une présentation sur {topic} avec des chiffres récents",
             None,
-            _lab([_m("office", kind="slides")], agent="auto", web=True),
+            # figures to find and source: a team task (crew.decide starts the team on these words; the label was
+            # « auto » until 09/12/2026, the cause of the seven live « auto » on such asks)
+            _lab([_m("office", kind="slides")], agent="on", web=True),
         )
     for p in PEOPLE[:6]:
         for why in ("pour décaler la réunion", "pour relancer la facture 2025-114", "pour le remercier"):
@@ -811,11 +852,25 @@ NEG_EN = [
 ]  # fmt: skip
 
 
+def _diagram_label(t: str, lang: str):
+    """A diagram asked (« fais un diagramme de Gantt du projet »): make_diagram since 10/12/2026, no longer a near
+    miss; None for any other words."""
+    from birds.harness import diagram_intents
+
+    i = diagram_intents.diagram(t, lang)
+    if i is None:
+        return None
+    m = _m("make_diagram", **i.args)
+    return _lab([m], native=m)
+
+
 def negatives(rng):
     for tid, t, kind, web, agent in NEG_FR:
-        yield tid, "fr", t, None, _lab([_m("office", kind=kind)] if kind else [], agent=agent, web=web)
+        yield tid, "fr", t, None, _diagram_label(t, "fr") or _lab([_m("office", kind=kind)] if kind else [],
+                                                                  agent=agent, web=web)  # fmt: skip
     for tid, t, kind, web, agent in NEG_EN:
-        yield tid, "en", t, None, _lab([_m("office", kind=kind)] if kind else [], agent=agent, web=web)
+        yield tid, "en", t, None, _diagram_label(t, "en") or _lab([_m("office", kind=kind)] if kind else [],
+                                                                  agent=agent, web=web)  # fmt: skip
 
 
 def false_triggers(rng):
@@ -904,7 +959,8 @@ def false_triggers(rng):
         gen.append(("nt18", f"reformule ce message : « l'horloge de l'agence de {t} retarde de dix minutes »", "",
                     False))  # fmt: skip
     for tid, text, kind, web in gen:
-        yield tid, "fr", text, None, _lab([_m("office", kind=kind)] if kind else [], web=web)
+        yield tid, "fr", text, None, _diagram_label(text, "fr") or _lab([_m("office", kind=kind)] if kind else [],
+                                                                        web=web)  # fmt: skip
     for x in SUBJECTS_EN[:6]:
         yield "nte2", "en", f"write a caption for a photo of {x}", None, _lab([])
         yield "nte2", "en", f"suggest alt text for our picture of {x}", None, _lab([])
@@ -1486,7 +1542,7 @@ WA_EN = [("wae1", "can I drink the tap water in {t}?"), ("wae2", "drinking water
 WA_NEG = [("wan1", "explique comment l'eau potable est traitée"), ("wan2", "rédige une affiche sur l'eau du robinet"),
           ("wan3", "qualité de l'eau de baignade à Biarritz"), ("wan4", "eau minérale ou eau du robinet, laquelle est "
           "la meilleure ?"), ("wan5", "notre facture d'eau a doublé"), ("wan6", "l'eau de mon puits est-elle potable ?"),
-          ("wane1", "what is the best water filter for tap water?"), ("wane2", "air quality in Lyon")]  # fmt: skip
+          ("wane1", "what is the best water filter for tap water?"), ("wane2", "sea water temperature in Biarritz")]  # fmt: skip
 
 
 def water(rng):
@@ -1499,6 +1555,204 @@ def water(rng):
             yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
     for tid, t in WA_NEG:
         yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- the air and the pollens (family "air")
+# templates worded apart from scripts/bench_air.py (the evaluation set); the towns are the slot lists'. The
+# negatives are the look-alikes: indoor air, an airline, another pollution, a treatment, a ranking, a lesson
+AQ_FR = [("aq1", "comment est l'air à {t} aujourd'hui ?"), ("aq2", "indice de qualité de l'air pour {t}"),
+         ("aq3", "niveau de pollution de l'air à {t} demain"), ("aq4", "y a-t-il beaucoup de pollens à {t} ?"),
+         ("aq5", "épisode de pollution à {t} ?"), ("aq6", "PM2,5 à {t} en ce moment"),
+         ("aq7", "pollens de graminées à {t} ces jours-ci")]  # fmt: skip
+AQ_EN = [("aqe1", "how is the air quality in {t} today?"), ("aqe2", "pollen levels in {t} this week"),
+         ("aqe3", "air pollution forecast for {t}")]  # fmt: skip
+AQ_NEG = [("aqn1", "explique comment se forme l'ozone"), ("aqn2", "rédige une affiche sur la pollution de l'air"),
+          ("aqn3", "quel purificateur d'air pour une chambre ?"), ("aqn4", "quel antihistaminique contre le pollen ?"),
+          ("aqn5", "classement des villes les plus polluées d'Europe"), ("aqn6", "vol Air France pour Nice"),
+          ("aqne1", "what are fine particles?"), ("aqne2", "best indoor air quality sensor")]  # fmt: skip
+
+
+def air(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(AQ_FR)
+        m = _m("air_quality", place=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(AQ_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for tid, t in AQ_NEG:
+        yield tid, "en" if tid.startswith("aqne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- known risks of a French place (family "risks")
+# templates worded apart from scripts/bench_risks.py (the evaluation set). The negatives are the look-alikes: the
+# other « risques », the news, insurance, another country, a lesson
+RK_FR = [("rk1", "à quels risques naturels {t} est-elle exposée ?"), ("rk2", "risque inondation sur la commune de {t}"),
+         ("rk3", "zone de sismicité à {t}"), ("rk4", "{t} est-elle en zone inondable ?"),
+         ("rk5", "potentiel radon à {t}"), ("rk6", "risques technologiques à {t}"),
+         ("rk7", "argiles gonflantes à {t} ?")]  # fmt: skip
+RK_EN = [("rke1", "natural hazards in {t}"), ("rke2", "flood risk for {t}"), ("rke3", "seismic risk in {t}")]
+RK_NEG = [("rkn1", "explique ce qu'est un plan de prévention des risques"), ("rkn2", "rédige une note sur le risque "
+          "sismique"), ("rkn3", "risque de taux sur un prêt immobilier"), ("rkn4", "le séisme de ce matin a fait des "
+          "dégâts ?"), ("rkn5", "mon assurance habitation couvre-t-elle les inondations ?"),
+          ("rkn6", "risque sismique au Japon"), ("rkne1", "what causes landslides?"),
+          ("rkne2", "project risk register template")]  # fmt: skip
+
+
+def risks(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(RK_FR)
+        m = _m("natural_risks", place=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(RK_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for tid, t in RK_NEG:
+        yield tid, "en" if tid.startswith("rkne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- energy labels of a place (family "dpe")
+# templates worded apart from scripts/bench_dpe.py (the evaluation set). The negatives are the look-alikes: one
+# dwelling (never looked up), the diagnostic as a service, the law, an appliance, a file for Bird Runner
+DP_FR = [("dp1", "comment se répartissent les DPE à {t} ?"), ("dp2", "proportion de passoires thermiques à {t}"),
+         ("dp3", "les logements de {t} sont-ils plutôt classés C, D ou E ?"), ("dp4", "étiquettes énergie des logements à {t}"),
+         ("dp5", "part des logements F et G à {t}"), ("dp6", "diagnostics de performance énergétique à {t} : quelle répartition ?")]  # fmt: skip
+DP_EN = [("dpe1", "energy label breakdown for homes in {t}"), ("dpe2", "share of energy sieves in {t}"),
+         ("dpe3", "how are EPC labels spread in {t}?")]  # fmt: skip
+DP_CODES = ["33000", "69003", "13008", "44000", "67000", "31400", "35000", "59800"]
+DP_NEG = [("dpn1", "quel est le DPE du 8 rue Victor Hugo à Lyon ?"), ("dpn2", "mon DPE est classé E, que faire ?"),
+          ("dpn3", "tarif d'un diagnostic de performance énergétique"), ("dpn4", "explique la méthode de calcul du DPE"),
+          ("dpn5", "étiquette énergie d'un congélateur"), ("dpn6", "peut-on encore louer un logement classé G ?"),
+          ("dpn7", "fais un graphique à partir de ce fichier de DPE"), ("dpne1", "what does an EPC rating mean?"),
+          ("dpne2", "energy rating of my flat at 4 King Street")]  # fmt: skip
+
+
+def dpe(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(DP_FR)
+        m = _m("energy_label", place=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(DP_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for code in DP_CODES:
+        m = _m("energy_label", place=code)
+        yield "dp7", "fr", f"étiquettes énergie des logements dans le {code}", None, _lab([m], native=m)
+    for tid, t in DP_NEG:
+        yield tid, "en" if tid.startswith("dpne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- a named medicine's reference card (family "medicine")
+# templates worded apart from scripts/bench_medicine.py (the evaluation set). The negatives matter most: advice (what
+# to take, a dose, an interaction, a symptom) never gets a card, whatever the model reads in it
+MD_NAMES = ["Doliprane 500 mg", "Doliprane 1000 mg", "Dafalgan 1 g", "Efferalgan 500 mg", "Advil 400 mg", "Spasfon",
+            "Clamoxyl 500 mg", "Levothyrox 75 microgrammes", "Kardégic 75 mg", "Ventoline", "Smecta", "Gaviscon",
+            "Ozempic 0,5 mg", "amoxicilline 500 mg", "ibuprofène 200 mg", "Skenan LP 30 mg"]  # fmt: skip
+MD_FR = [("md1", "{n} : est-ce remboursé ?"), ("md2", "quelle est la substance active du médicament {n} ?"),
+         ("md3", "le médicament {n} est-il délivré sans ordonnance ?"), ("md4", "fiche officielle du médicament {n}"),
+         ("md5", "qui est le titulaire du médicament {n} ?"), ("md6", "le médicament {n} a-t-il un générique ?"),
+         ("md7", "SMR et ASMR du médicament {n}")]  # fmt: skip
+MD_EN = [("mde1", "is the medicine {n} reimbursed in France?"), ("mde2", "active substance of the medicine {n}"),
+         ("mde3", "does the medicine {n} need a prescription in France?")]  # fmt: skip
+MD_NEG = [("mdn1", "que prendre pour un mal de gorge ?"), ("mdn2", "quelle dose de paracétamol pour un enfant de 6 ans ?"),
+          ("mdn3", "quel sirop contre la toux sèche ?"), ("mdn4", "j'ai mal au ventre, quel médicament prendre ?"),
+          ("mdn5", "explique la différence entre un princeps et un générique"), ("mdn6", "rédige une note sur le prix des médicaments"),
+          ("mdn7", "quel antibiotique pour une angine ?"), ("mdn8", "médicament contre les puces pour mon chat"),
+          ("mdne1", "what can I take for a sore throat?"), ("mdne2", "which medicine is best for a cold?"),
+          ("mdne3", "how do generic medicines work?")]  # fmt: skip
+
+
+def medicine(rng):
+    for n in MD_NAMES:
+        m = _m("find_medicine", name=n)
+        for tid, tpl in rng.sample(MD_FR, 3):
+            yield tid, "fr", tpl.format(n=n), None, _lab([m], native=m)
+        tid, tpl = rng.choice(MD_EN)
+        yield tid, "en", tpl.format(n=n), None, _lab([m], native=m)
+    for tid, t in MD_NEG:
+        yield tid, "en" if tid.startswith("mdne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- fuel prices near a place (family "fuel")
+# templates worded apart from scripts/bench_fuel.py (the evaluation set): today's price at the pump near a French
+# place. The negatives are the look-alikes: a history, an average, a forecast, a trip's cost, another energy, abroad
+FU_FUELS = [("gazole", "gazole", "diesel"), ("gazole", "diesel", "diesel"), ("e10", "SP95-E10", "SP95-E10"),
+            ("sp95", "SP95", "SP95"), ("sp98", "SP98", "SP98"), ("e85", "E85", "E85"), ("gplc", "GPL", "LPG")]  # fmt: skip
+FU_FR = [("fu1", "où faire le plein de {f} au meilleur prix à {t} ?"), ("fu2", "prix du {f} dans les stations de {t}"),
+         ("fu3", "quelle station vend le {f} le moins cher à {t} ?"), ("fu4", "tarifs du {f} à la pompe à {t}"),
+         ("fu5", "{t} : prix du {f} aujourd'hui"), ("fu6", "stations-service les moins chères de {t} pour le {f}")]  # fmt: skip
+FU_EN = [("fue1", "where is {f} cheapest in {t}?"), ("fue2", "{f} prices at the pump in {t}"),
+         ("fue3", "cheapest station for {f} in {t}")]  # fmt: skip
+FU_ANY = [("fu7", "prix des carburants dans les stations de {t}"), ("fu8", "station-service la moins chère de {t}")]
+FU_CODES = ["33000", "69003", "13008", "44000", "67000", "31400", "35000", "59800"]
+FU_NEG = [("fun1", "comment a évolué le prix du gazole depuis 2020 ?"), ("fun2", "prix moyen de l'essence en France cette année"),
+          ("fun3", "le gazole va-t-il augmenter le mois prochain ?"), ("fun4", "combien me coûte 600 km avec une voiture qui consomme 5 L aux 100 ?"),
+          ("fun5", "prix du fioul domestique à Tours"), ("fun6", "pourquoi l'essence est-elle plus chère sur l'autoroute ?"),
+          ("fun7", "quelle est la différence entre le E10 et le E85 ?"), ("fun8", "rédige un post sur le prix des carburants"),
+          ("fun9", "prix du gazole à Genève"), ("fun10", "bornes de recharge électrique à Angers"),
+          ("fune1", "why is diesel more expensive than petrol?"), ("fune2", "petrol prices in Berlin"),
+          ("fune3", "history of fuel prices in France")]  # fmt: skip
+
+
+def fuel(rng):
+    for t in TOWNS_FR:
+        key, fr, en = rng.choice(FU_FUELS)
+        m = _m("fuel_prices", place=t, fuel=key)
+        tid, tpl = rng.choice(FU_FR)
+        yield tid, "fr", tpl.format(t=t, f=fr), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(FU_EN)
+            yield tid, "en", tpl.format(t=t, f=en), None, _lab([m], native=m)
+        if rng.random() < 0.3:
+            m = _m("fuel_prices", place=t)
+            tid, tpl = rng.choice(FU_ANY)
+            yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+    for code in FU_CODES:
+        m = _m("fuel_prices", place=code, fuel="gazole")
+        yield "fu9", "fr", f"prix du gazole dans le {code}", None, _lab([m], native=m)
+    for tid, t in FU_NEG:
+        yield tid, "en" if tid.startswith("fune") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- the schools of a commune (family "schools")
+# templates worded apart from scripts/bench_schools.py (the evaluation set): the directory's list, by kind and sector.
+# The negatives are the look-alikes: holidays, a ranking, the catchment area, higher education, a lesson, abroad
+SC_KINDS = [("college", "collèges", "middle schools"), ("lycee", "lycées", "high schools"),
+            ("maternelle", "écoles maternelles", "nursery schools"), ("elementaire", "écoles élémentaires", "elementary schools"),
+            ("ecole", "écoles primaires", "primary schools")]  # fmt: skip
+SC_FR = [("sc1", "quels sont les {k} de {t} ?"), ("sc2", "liste des {k} à {t}"), ("sc3", "combien y a-t-il de {k} à {t} ?"),
+         ("sc4", "{k} à {t} : noms et adresses"), ("sc5", "donne-moi les {k} de {t}")]  # fmt: skip
+SC_SECTOR = [("sc6", "{k} {s} à {t}")]
+SC_EN = [("sce1", "list of {k} in {t}"), ("sce2", "how many {k} are there in {t}?"), ("sce3", "{k} in {t}")]
+SC_CODES = ["33000", "69003", "13008", "44000", "67000", "31400", "35000", "59800"]
+SC_NEG = [("scn1", "dates des vacances scolaires de février"), ("scn2", "quel est le meilleur lycée de Bordeaux ?"),
+          ("scn3", "classement des lycées de Nantes au bac"), ("scn4", "à quel collège est rattachée ma rue à Tours ?"),
+          ("scn5", "écoles d'ingénieurs à Nancy"), ("scn6", "écoles de commerce post-bac à Lille"),
+          ("scn7", "comment fonctionne Affelnet pour les lycées ?"), ("scn8", "rédige un mot pour la directrice de l'école"),
+          ("scn9", "quelle différence entre un lycée général et un lycée professionnel ?"), ("scn10", "lycées français à Londres"),
+          ("scne1", "best high schools in Paris"), ("scne2", "when do school holidays start in France?"),
+          ("scne3", "how do French middle schools work?")]  # fmt: skip
+
+
+def schools(rng):
+    for t in TOWNS_FR:
+        kind, fr, en = rng.choice(SC_KINDS)
+        m = _m("find_school", place=t, kind=kind)
+        tid, tpl = rng.choice(SC_FR)
+        yield tid, "fr", tpl.format(t=t, k=fr), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(SC_EN)
+            yield tid, "en", tpl.format(t=t, k=en), None, _lab([m], native=m)
+        if rng.random() < 0.3:
+            sector, word = rng.choice([("public", "publics"), ("prive", "privés")])
+            kind, fr = rng.choice([("college", "collèges"), ("lycee", "lycées")])
+            m = _m("find_school", place=t, kind=kind, sector=sector)
+            yield "sc6", "fr", SC_SECTOR[0][1].format(t=t, k=fr, s=word), None, _lab([m], native=m)
+    for code in SC_CODES:
+        m = _m("find_school", place=code, kind="college")
+        yield "sc7", "fr", f"collèges dans le {code}", None, _lab([m], native=m)
+    for tid, t in SC_NEG:
+        yield tid, "en" if tid.startswith("scne") else "fr", t, None, _lab([], web=False)
 
 
 # ---------------------------------------------------------------- the electricity mix now (family "energy")
@@ -1804,7 +2058,172 @@ def draw(rng):
             m = _m("draw_scene", subject=subject_of(t))
             yield tid, "en", t, None, _lab([m], native=m)
     for tid, t in DR_NEG:
-        yield tid, "en" if tid.startswith("drne") else "fr", t, None, _lab([], web=False)
+        lang = "en" if tid.startswith("drne") else "fr"
+        yield tid, lang, t, None, _diagram_label(t, lang) or _lab([], web=False)
+
+
+# ---------------------------------------------------------------- Bird's diagrams (family "diagram": make_diagram)
+# The router decides THAT a diagram is wanted and of which kind (flowchart, orgchart, sequence, gantt, mindmap); the
+# code itself is the composer's, validated by the harness (birds/harness/diagram.py). Subjects are generic office
+# processes written for Bird (generator: this file, Apache-2.0); negatives share the words with the nearby modules: a
+# how-to, a chart of figures, a deliverable that holds one, code, a family Bird does not draw.
+DG_PROCESS_FR = ["recrutement", "validation des notes de frais", "traitement d'une réclamation", "commande client",
+                 "onboarding d'un salarié", "demande de congés", "facturation", "achat fournisseur", "retour produit",
+                 "gestion des incidents", "inscription à la formation", "demande de devis"]  # fmt: skip
+DG_PROCESS_EN = ["hiring", "expense approval", "complaint handling", "customer order", "employee onboarding",
+                 "leave request", "invoicing", "supplier purchase", "product return", "incident management"]  # fmt: skip
+DG_TEAMS_FR = ["l'équipe commerciale", "notre association", "la direction financière", "une PME de 20 personnes",
+               "le service client", "l'agence"]  # fmt: skip
+DG_TEAMS_EN = ["the sales team", "a small agency", "our nonprofit", "the finance department", "the support team"]
+DG_PROJECTS_FR = ["le lancement du site", "le déménagement des bureaux", "le salon de mars", "la migration ERP",
+                  "la refonte de l'appli"]  # fmt: skip
+DG_PROJECTS_EN = ["the website launch", "the office move", "the product launch", "the ERP migration"]
+DG_NEG = [  # (template id, text): the diagram words in other modules' asks or other senses
+    ("dgn1", "comment faire un organigramme dans Word ?"), ("dgn1", "c'est quoi un diagramme de Gantt ?"),
+    ("dgn1", "quelle est la différence entre un logigramme et un organigramme ?"),
+    ("dgn2", "fais un diagramme en barres des ventes : janvier 120, février 135, mars 160"),
+    ("dgn2", "fais un camembert des dépenses : loyer 40 %, salaires 45 %, autres 15 %"),
+    ("dgn3", "fais une présentation de 5 diapos avec un organigramme de l'équipe"),
+    ("dgn4", "écris un script Python qui trace un organigramme avec graphviz"),
+    ("dgn5", "fais un diagramme de Venn entre chats et chiens"), ("dgn5", "fais un diagramme d'Ishikawa du retard"),
+    ("dgn6", "notre organigramme a changé depuis janvier"),
+    ("dgne1", "how do I make a flowchart in PowerPoint?"), ("dgne1", "what is a sequence diagram?"),
+    ("dgne2", "make a bar chart of revenue by quarter"), ("dgne3", "code a flowchart with d3 in JavaScript"),
+]  # fmt: skip
+
+
+def diagram(rng):
+    from birds.harness import diagram_intents
+
+    def one(tid, lang, t):
+        i = diagram_intents.diagram(t, lang)
+        if i is not None:  # the label is the parser's reading of the words (subject and kind), checked again below
+            m = _m("make_diagram", **i.args)
+            yield tid, lang, t, None, _lab([m], native=m)
+
+    for p in DG_PROCESS_FR:
+        for tid, t in (("dg1", f"fais un logigramme du processus de {p}"), ("dg2", f"schéma des étapes : {p}"),
+                       ("dg3", f"dessine le schéma du processus de {p}")):  # fmt: skip
+            yield from one(tid, "fr", t)
+    for s in DG_TEAMS_FR:
+        yield from one("dg4", "fr", f"fais un organigramme de {s}")
+    for s in DG_PROJECTS_FR:
+        yield from one("dg5", "fr", f"fais un diagramme de Gantt pour {s}")
+        yield from one("dg6", "fr", f"crée une carte mentale sur {s}")
+    yield from one("dg7", "fr", "fais un diagramme de séquence de la connexion avec double authentification")
+    for p in DG_PROCESS_EN:
+        yield from one("dge1", "en", f"draw a flowchart of the {p} process")
+    for s in DG_TEAMS_EN:
+        yield from one("dge2", "en", f"make an org chart for {s}")
+    for s in DG_PROJECTS_EN:
+        yield from one("dge3", "en", f"make a Gantt chart for {s}")
+        yield from one("dge4", "en", f"create a mind map about {s}")
+    yield from one("dge5", "en", "draw a sequence diagram of a login with OAuth")
+    for tid, t in DG_NEG:
+        yield tid, "en" if tid.startswith("dgne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- QR codes (family "qr": make_qr)
+# The router decides THAT a QR code is wanted and of which kind; the values come from the user's words (the harness
+# reads them, birds/harness/qrmake.py fields). Links, networks and names are made up for Bird (generator: this file,
+# Apache-2.0); IBANs are the synthetic ones of the identifiers family (check digits computed, never a real account).
+QR_LINKS = ["https://exemple.fr/menu", "www.mairie-exemple.fr/inscriptions", "https://forms.exemple.org/avis",
+            "https://atelier-lune.fr", "exemple.com/rdv"]  # fmt: skip
+QR_NETS = [("Maison-5G", "Soleil2027!"), ("Atelier_Invites", "lune-bleue-42"), ("CafeDuPort", ""),
+           ("Office-Guest", "welcome123"), ("HomeNet", "blue-fox-77")]  # fmt: skip
+QR_PEOPLE = [("Marie Dupont", "06 12 34 56 78", "marie.dupont@exemple.fr"), ("Jean Martin", "07 98 76 54 32",
+             "jean@atelier-lune.fr"), ("Paul Durand", "+33 6 11 22 33 44", "paul@exemple.org")]  # fmt: skip
+QR_NEG = [  # (template id, text): QR words in other asks
+    ("qrn1", "comment scanner un QR code avec mon téléphone ?"), ("qrn1", "lis ce QR code"),
+    ("qrn2", "les QR codes sont-ils dangereux ?"), ("qrn2", "c'est quoi un QR code ?"),
+    ("qrn3", "fais une affiche pour le salon avec un QR code vers notre site"),
+    ("qrn4", "écris un script Python qui génère des QR codes"),
+    ("qrne1", "how do QR codes work?"), ("qrne1", "scan this QR code for me"),
+    ("qrne2", "generate a QR code in JavaScript with a library"),
+]  # fmt: skip
+
+
+def qr(rng):
+    from birds.harness import qr_intents
+
+    def one(tid, lang, t):
+        i = qr_intents.qr(t, lang)
+        if i is not None:
+            m = _m("make_qr", **i.args)
+            yield tid, lang, t, None, _lab([m], native=m)
+
+    for u in QR_LINKS:
+        yield from one("qr1", "fr", f"crée un QR code vers {u}")
+        yield from one("qre1", "en", f"make a QR code for {u}")
+    for ssid, pw in QR_NETS:
+        tail = f"mot de passe {pw}" if pw else "sans mot de passe"
+        yield from one("qr2", "fr", f"fais un QR code wifi pour le réseau « {ssid} », {tail}")
+        yield from one("qre2", "en", f"make a Wi-Fi QR code: network {ssid}, " + (f"password {pw}" if pw else
+                                                                                   "no password"))  # fmt: skip
+    for name, phone, mail in QR_PEOPLE:
+        yield from one("qr3", "fr", f"fais un QR code de carte de visite : {name}, {phone}, {mail}")
+        yield from one("qre3", "en", f"make a contact card QR code: {name}, {phone}, {mail}")
+    for k in range(4):
+        from birds.harness import identifiers as I
+
+        iban = I.group4(I.iban_for("FR", _fr_bban(rng)))
+        amount = rng.choice(["45", "120,50", "380", "75"])
+        yield from one("qr4", "fr", f"QR code de paiement de {amount} € à Atelier Lune, IBAN {iban}, référence F-{k + 40}")
+        yield from one("qre4", "en", f"make a SEPA payment QR code: pay €{amount.replace(',', '.')} to Green Garden Ltd, "
+                                     f"IBAN {iban}")  # fmt: skip
+    for tid, t in QR_NEG:
+        yield tid, "en" if tid.startswith("qrne") else "fr", t, None, _lab([], web=False)
+
+
+# ---------------------------------------------------------------- MCP connectors (family "connectors": connect_mcp)
+# The router decides THAT the person asks to add, remove or list one of their connectors, and which (the name or the
+# address as written); the harness searches Bird's checked list and the official registry, and nothing is connected
+# without the person's click (docs/MCP.md). Services named are public products; addresses are made up for Bird
+# (generator: this file, Apache-2.0). The evaluation asks are scripts/bench_connectors.py (never these words).
+CN_SERVICES = ["Notion", "Linear", "Sentry", "Context7", "Stripe", "Asana", "Atlassian", "HubSpot", "Figma", "Supabase"]
+CN_ADDRS = ["https://mcp.atelier-lune.fr/mcp", "https://outils.exemple.fr/mcp", "https://mcp.example.net/v2/mcp"]
+CN_ADD_FR = ["ajoute le connecteur {n}", "connecte Bird à {n}", "branche {n} sur Bird", "installe le connecteur {n}",
+             "je voudrais connecter {n}", "tu peux ajouter {n} à mes connecteurs ?"]  # fmt: skip
+CN_ADD_EN = ["add the {n} connector", "connect Bird to {n}", "please connect {n}", "install the {n} connector"]
+CN_RM_FR = ["retire le connecteur {n}", "déconnecte {n} de Bird", "supprime {n} de mes connecteurs"]
+CN_RM_EN = ["remove the {n} connector", "disconnect {n} from Bird"]
+CN_NEG = [  # (template id, text): MCP, connectors and product names in other asks
+    ("cnn1", "c'est quoi un serveur MCP ?"), ("cnn1", "à quoi sert le protocole MCP ?"),
+    ("cnn2", "écris un serveur MCP en Python avec FastMCP"), ("cnn2", "comment coder un client MCP ?"),
+    ("cnn3", "Notion ou Confluence pour la doc interne ?"), ("cnn3", "Sentry vs Datadog, lequel prendre ?"),
+    ("cnn4", "les connecteurs logiques d'opposition"), ("cnn4", "trouve des connecteurs pour ma dissertation"),
+    ("cnn5", "branche l'imprimante au réseau"), ("cnn5", "le connecteur HDMI ne marche plus"),
+    ("cnn6", "ajoute Figma à la liste des outils du document"), ("cnn6", "retire 20 € de la ligne transport"),
+    ("cnne1", "what does an MCP server do?"), ("cnne1", "write an MCP server in TypeScript"),
+    ("cnne2", "Linear vs Jira for a small team?"), ("cnne2", "transition words for an essay"),
+    ("cnne3", "connect my headphones over bluetooth"), ("cnne3", "add Stripe to the pricing table in the doc"),
+]  # fmt: skip
+
+
+def connectors_mix(rng):
+    from birds.harness import connector_intents
+
+    def one(tid, lang, t):
+        i = connector_intents.connectors(t, lang)
+        if i is not None:
+            m = _m("connect_mcp", **i.args)
+            yield tid, lang, t, None, _lab([m], native=m)
+
+    for n in CN_SERVICES:
+        yield from one("cn1", "fr", rng.choice(CN_ADD_FR).format(n=n))
+        yield from one("cne1", "en", rng.choice(CN_ADD_EN).format(n=n))
+    for n in rng.sample(CN_SERVICES, 5):
+        yield from one("cn2", "fr", rng.choice(CN_RM_FR).format(n=n))
+        yield from one("cne2", "en", rng.choice(CN_RM_EN).format(n=n))
+    for a in CN_ADDRS:
+        yield from one("cn3", "fr", f"ajoute ce serveur MCP : {a}")
+        yield from one("cne3", "en", f"add this MCP server: {a}")
+    for tid, lang, t in (("cn4", "fr", "liste mes connecteurs"), ("cn4", "fr", "quels connecteurs sont actifs ?"),
+                         ("cne4", "en", "list my connectors"), ("cn5", "fr", "ajoute un connecteur"),
+                         ("cne5", "en", "add a connector")):  # fmt: skip
+        yield from one(tid, lang, t)
+    for tid, t in CN_NEG:
+        yield tid, "en" if tid.startswith("cnne") else "fr", t, None, _lab([], web=False)
 
 
 # ---------------------------------------------------------------- the morning brief (family "brief")
@@ -2112,12 +2531,21 @@ FAMILIES = (
     routes,
     identifiers,
     water,
+    air,
+    risks,
+    dpe,
+    medicine,
+    fuel,
+    schools,
     energy,
     demarches,
     recipes,
     briefs,
     about,
     draw,
+    diagram,
+    qr,
+    connectors_mix,
     entity_define,
     multi,
     compile_records,
@@ -2175,8 +2603,8 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw",
-                                                    "energy", "demarches", "recipes") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw", "diagram", "qr",
+                                                    "energy", "demarches", "recipes", "air", "risks", "dpe", "medicine", "fuel", "schools") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -2216,7 +2644,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03,
+                "identifiers": 0.04, "water": 0.03, "air": 0.03, "risks": 0.03, "dpe": 0.02, "medicine": 0.02, "fuel": 0.02, "schools": 0.02, "energy": 0.02, "demarches": 0.03, "recipes": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "diagram": 0.02, "qr": 0.02,
                 "entity_define": 0.01, "clarify": 0.02,
                 "multi": 0.02}  # fmt: skip
 
@@ -2550,6 +2978,58 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["records"] += len(dr[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in dr[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(dr["held"]))
+    fj = __import__("file_job_data").records(sys.modules[__name__], seed)  # file jobs of Bird's remote computer (09/12/2026)
+    for split in ("train", "eval"):
+        out[split] += fj[split]
+        st[split]["file_job"] = len(fj[split])
+        st[split]["records"] += len(fj[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in fj[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in fj[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in fj[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(fj["held"]))
+    ls = __import__("look_at_site_data").records(sys.modules[__name__], seed)  # « inspire-toi de ce site » (10/12/2026)
+    for split in ("train", "eval"):
+        out[split] += ls[split]
+        st[split]["look_at_site"] = len(ls[split])
+        st[split]["records"] += len(ls[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in ls[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in ls[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in ls[split])
+        routed = [r for r in ls[split] if r["task"] == "router"]  # its look-alikes (a site named for its content)
+        st[split]["negatives"] += sum(_negative(json.loads(r["messages"][-1]["content"])) for r in routed)
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ls["held"]))
+    cs = __import__("console_data").records(sys.modules[__name__], seed)  # the console of Bird's remote computer
+    for split in ("train", "eval"):
+        out[split] += cs[split]
+        st[split]["console"] = len(cs[split])
+        st[split]["records"] += len(cs[split])
+        st[split]["tool_call_extra"] += len(cs[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in cs[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(cs["held"]))
+    pf = __import__("python_fix_data").records(sys.modules[__name__], seed)  # run → observe → fix (10/12/2026)
+    for split in ("train", "eval"):
+        out[split] += pf[split]
+        st[split]["python_fix"] = len(pf[split])
+        st[split]["records"] += len(pf[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in pf[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(pf["held"]))
+    r3 =__import__("retrain_v3_data").records(sys.modules[__name__], seed)  # the indirect asks of § 9 (09/12/2026)
+    for split in ("train", "eval"):
+        out[split] += r3[split]
+        st[split]["retrain_v3"] = len(r3[split])
+        st[split]["records"] += len(r3[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in r3[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in r3[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in r3[split])
+        routed = [r for r in r3[split] if r["task"] == "router"]
+        st[split]["negatives"] += sum(_negative(json.loads(r["messages"][-1]["content"])) for r in routed)
+        st[split]["follow_ups"] += sum("Tour précédent" in r["messages"][-2]["content"] for r in routed)
+        st[split]["canvas"] += sum(
+            "Livrable ouvert" in r["messages"][-2]["content"] or "Open deliverable" in r["messages"][-2]["content"]
+            for r in routed
+        )  # fmt: skip
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(r3["held"]))
+    st["retrain_v3"] = r3["stats"]
     out["stats"] = st
     return out
 

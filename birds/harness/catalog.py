@@ -31,7 +31,9 @@ AGENT_MODES = ("off", "auto", "on")
 # « redo » (review 04/12/2026, « directive pay gap »): the user says the deliverable is about the wrong thing (« pas du
 # tout, c'est X », « non, je parlais de… »): the same deliverable rebuilt as its next version, researched on the
 # subject the correction names (office.subject / office.query), the rejected sources set aside
-CANVAS_CHOICES = ("edit", "new", "none", "redo")
+# « deliver » (live 10/12/2026, « Exporte-le en .docx » answered « aucun changement n'est nécessaire », no file): the
+# message asks for the deliverable's FILE only (export, download, convert), nothing in it changes
+CANVAS_CHOICES = ("edit", "new", "none", "redo", "deliver")
 CANVAS_LINE = {
     "fr": ('Livrable ouvert : {what}. Ajoute "canvas" : "edit" si le message change CE livrable ou demande d\'y '
            "mettre le contenu d'un tour précédent (« ajoute une section sur … », « ok ajoute-le au site », « code ça "
@@ -39,14 +41,17 @@ CANVAS_LINE = {
            'pour une question ou une autre tâche, "redo" si le message dit que CE livrable porte sur le mauvais sujet ou '
            "se trompe de sens (« pas du tout, c'est … », « non, je parlais de … », « ce n'est pas le bon sujet ») : "
            "il est refait en nouvelle version, avec office.subject et office.query réécrits d'après la conversation et "
-           'la correction. Sur "edit", agent "off" sauf recherche approfondie demandée.'),
+           'la correction, "deliver" si le message demande seulement le fichier de CE livrable (« exporte-le en .docx », '
+           '« je veux le pptx », « télécharge-le ») sans rien y changer. Sur "edit", agent "off" sauf recherche '
+           'approfondie demandée.'),
     "en": ('Open deliverable: {what}. Add "canvas": "edit" when the message changes THIS deliverable or asks to put '
            "an earlier turn's content into it (\"add a section about …\", \"ok put it in the site\", \"update the "
            'code with that"), "new" when it asks for another deliverable (another kind or subject), "none" for a '
            'question or another task, "redo" when the message says THIS deliverable is about the wrong subject or '
            "got the meaning wrong (\"no, I meant …\", \"not at all, it's about …\", \"wrong topic\"): it is rebuilt as a "
-           "new version, with office.subject and office.query rewritten from the conversation and the correction. "
-           'On "edit", agent "off" unless a deep research is asked.'),
+           "new version, with office.subject and office.query rewritten from the conversation and the correction; "
+           '"deliver" when the message only asks for THIS deliverable\'s file ("export it as .docx", "give me the '
+           'pptx", "download it") with nothing changed. On "edit", agent "off" unless a deep research is asked.'),
 }  # fmt: skip
 # the small modules of one « card » (birds.harness.modules.card): the harness builds it from the user's own data
 # (or the run's sources), never from the model's text; no data, no card
@@ -145,6 +150,63 @@ MODULES: tuple[Module, ...] = (
         (("l'électricité est-elle verte en ce moment ?", {"when": "next"}),
          ("quand lancer ma machine à laver ce soir ?", {"when": "tonight"}),
          ("is French power low-carbon right now?", {"when": "next"})),
+    ),
+    Module(  # the air and the pollens at a place (birds/harness/tools/opendata/air.py): Open-Meteo, CAMS forecasts
+        "air_quality", PREFILL, "air",
+        "qualité de l'air et pollens d'un lieu (indice, prévision)",
+        "air quality and pollens at a place (index, outlook)",
+        {"place": Arg("str", True, fr="ville", en="town")},
+        (("qualité de l'air à Lyon", {"place": "Lyon"}),
+         ("pollens à Nantes cette semaine", {"place": "Nantes"}),
+         ("air quality in Berlin today", {"place": "Berlin"})),
+    ),
+    Module(  # known risks of a French address or commune (birds/harness/tools/opendata/risks.py): Géorisques
+        "natural_risks", PREFILL, "risks",
+        "risques naturels et industriels d'une adresse ou commune française (Géorisques)",
+        "natural and industrial risks of a French address or commune (Géorisques)",
+        {"place": Arg("str", True, fr="adresse ou commune", en="address or commune")},
+        (("risque d'inondation à Marseille", {"place": "Marseille"}),
+         ("risques naturels au 20 avenue de Ségur 75007 Paris", {"place": "20 avenue de Ségur 75007 Paris"}),
+         ("is Chamonix in a seismic zone?", {"place": "Chamonix"})),
+    ),
+    Module(  # energy labels (DPE) of a commune or postcode (birds/harness/tools/opendata/dpe.py): ADEME, aggregates only
+        "energy_label", PREFILL, "dpe",
+        "répartition des étiquettes énergie (DPE) d'une commune ou d'un code postal (ADEME)",
+        "energy-label (DPE) spread of a French commune or postcode (ADEME)",
+        {"place": Arg("str", True, fr="commune ou code postal", en="commune or postcode")},
+        (("combien de passoires thermiques à Lille ?", {"place": "Lille"}),
+         ("répartition des étiquettes énergie dans le 75011", {"place": "75011"}),
+         ("energy labels in Roubaix", {"place": "Roubaix"})),
+    ),
+    Module(  # a named medicine's official record (birds/harness/tools/opendata/medicine.py): the public database
+        "find_medicine", PREFILL, "medicine",
+        "fiche officielle d'un médicament nommé (base publique) ; jamais un conseil ni une dose",
+        "official record of a named medicine (French public database); never advice or a dose",
+        {"name": Arg("str", True, fr="nom du médicament", en="medicine name")},
+        (("le Doliprane 1000 mg est-il remboursé ?", {"name": "Doliprane 1000 mg"}),
+         ("fiche du médicament Spasfon", {"name": "Spasfon"}),
+         ("is Clamoxyl 1 g prescription-only?", {"name": "Clamoxyl 1 g"})),
+    ),
+    Module(  # fuel prices near a French place (birds/harness/tools/opendata/fuel.py): the government's instant feed
+        "fuel_prices", PREFILL, "fuel",
+        "stations-service les moins chères près d'un lieu en France, pour un carburant (prix déclarés)",
+        "cheapest fuel stations near a place in France, for one fuel (declared prices)",
+        {"place": Arg("str", True, fr="commune, code postal ou adresse", en="commune, postcode or address"),
+         "fuel": Arg("enum", choices=("gazole", "e10", "sp95", "sp98", "e85", "gplc"), fr="carburant", en="fuel", soft=True)},
+        (("prix du gazole à Lyon", {"place": "Lyon", "fuel": "gazole"}),
+         ("station la moins chère près de Nantes pour du SP95", {"place": "Nantes", "fuel": "sp95"}),
+         ("cheapest E85 in 44000", {"place": "44000", "fuel": "e85"})),
+    ),
+    Module(  # the schools of a French commune or postcode (birds/harness/tools/opendata/schools.py): the directory
+        "find_school", PREFILL, "schools",
+        "écoles, collèges, lycées d'une commune ou d'un code postal (annuaire officiel)",
+        "schools, collèges, lycées of a French commune or postcode (official directory)",
+        {"place": Arg("str", True, fr="commune ou code postal", en="commune or postcode"),
+         "kind": Arg("enum", choices=("ecole", "maternelle", "elementaire", "college", "lycee"), fr="type", en="kind", soft=True),
+         "sector": Arg("enum", choices=("public", "prive"), fr="secteur", en="sector", soft=True)},
+        (("les collèges de Roubaix", {"place": "Roubaix", "kind": "college"}),
+         ("écoles maternelles à Annecy", {"place": "Annecy", "kind": "maternelle"}),
+         ("public high schools in Brest", {"place": "Brest", "kind": "lycee", "sector": "public"})),
     ),
     Module(  # Bird's own facts (birds/harness/tools/opendata/about.py): the press kit, never Wikipedia or the web
         "about_bird", PREFILL, "about",
@@ -333,6 +395,40 @@ MODULES: tuple[Module, ...] = (
          ("draw a house with a tree and a sun", {"subject": "a house with a tree and a sun"}),
          ("ajoute un soleil", {"subject": "un soleil", "edit": "change"})),
     ),
+    # ---- Bird's diagrams (birds/harness/tools/diagram.py): the router decides THAT a diagram is wanted; the Mermaid
+    # code comes from its own composer call and is read by the harness (birds/harness/diagram.py)
+    Module(
+        "make_diagram", PREFILL, "diagram",
+        "schéma à tracer (jamais un graphique de chiffres)",
+        "a diagram to draw (never a chart of figures)",
+        {"subject": Arg("str", True, fr="le sujet", en="the subject"),
+         "kind": Arg("enum", choices=("flowchart", "orgchart", "sequence", "gantt", "mindmap"), soft=True),
+         "edit": Arg("enum", choices=("new", "change"), soft=True)},
+        (("organigramme de l'équipe", {"subject": "l'équipe", "kind": "orgchart"}),
+         ("diagramme de Gantt du lancement du site", {"subject": "lancement du site", "kind": "gantt"}),
+         ("ajoute une étape de validation", {"subject": "une étape de validation", "edit": "change"})),
+    ),
+    # ---- QR codes (birds/harness/tools/qr.py): computed by Bird (segno), the values from the user's words only
+    Module(
+        "make_qr", PREFILL, "qr",
+        "QR code à générer",
+        "a QR code to make",
+        {"kind": Arg("enum", True, choices=("url", "text", "wifi", "vcard", "epc")),
+         "data": Arg("str", fr="lien ou texte", en="link or text", soft=True)},
+        (("QR code vers bird.fr", {"kind": "url", "data": "bird.fr"}),
+         ("un QR code pour notre Wi-Fi", {"kind": "wifi"})),
+    ),
+    # ---- MCP connectors (birds/harness/tools/connectors.py, docs/MCP.md): a card with « Connecter », never a
+    # connection made by the model; add (by name or https address), remove, list the person's own connectors
+    Module(
+        "connect_mcp", PREFILL, "connectors",
+        "ajouter, retirer ou lister ses connecteurs MCP",
+        "add, remove or list one's MCP connectors",
+        {"action": Arg("enum", True, choices=("add", "remove", "list")),
+         "name": Arg("str", fr="nom ou adresse", en="name or address", soft=True)},
+        (("ajoute le connecteur Notion", {"action": "add", "name": "Notion"}),
+         ("retire Linear de mes connecteurs", {"action": "remove", "name": "Linear"})),
+    ),
     # ---- recipes (birds/harness/tools/opendata/recipe.py): the schema.org/Recipe a web page publishes, as a card
     Module(
         "find_recipe", PREFILL, "recipes",
@@ -346,10 +442,10 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "office", HINT, "office",
-        "un fichier ou un brouillon : présentation, document, tableur, mail ; subject : sujet réel à rechercher, "
-        "jamais ses données ni une fiction ; query : requête de recherche autonome, sans ambiguïté",
-        "a file or a draft: slides, document, spreadsheet, email; subject: a real subject to research, never their "
-        "own data nor fiction; query: a standalone, unambiguous search query",
+        "un fichier ou un brouillon : présentation, document (cours, CV, lettre), tableur, mail ; subject : sujet "
+        "réel à rechercher, jamais ses données ni une fiction ; query : requête autonome, sans ambiguïté",
+        "a file or a draft: slides, document (course, CV, letter), spreadsheet, email; subject: a real subject to "
+        "research, never their own data nor fiction; query: a standalone, unambiguous search query",
         {"kind": Arg("enum", choices=("slides", "document", "sheet", "email"), fr="type", en="kind"),
          "subject": Arg("str", fr="sujet à rechercher", en="subject to research", soft=True),
          "query": Arg("str", fr="requête de recherche", en="search query", soft=True),
@@ -358,6 +454,10 @@ MODULES: tuple[Module, ...] = (
          ("fais une présentation de 4 slides sur le télétravail", {"kind": "slides", "subject": "télétravail",
                                                                    "research": "topic"}),
          ("rédige un mail de relance pour la facture 2024-118", {"kind": "email"}),
+         # a deliverable the person keeps (live 10/12/2026: written in the chat, never opened): a document
+         ("rédige un cours sur les fractions avec exercices corrigés", {"kind": "document"}),
+         ("fais-moi un CV : 5 ans de comptabilité, anglais courant", {"kind": "document"}),
+         ("write the cover letter for this job", {"kind": "document"}),
          # Bird itself: the subject is Bird's own name, researched from its official card (RESEARCH_SOURCES)
          ("prépare une présentation sur Bird Models", {"kind": "slides", "subject": "Bird Models",
                                                        "research": "entity"}),
@@ -379,12 +479,13 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "card", CARD, "cards",
-        "fiche faite de ses données (comparatif, frise, tâches, calcul exact, calcul de dates…)",
-        "card made of their data (comparison, timeline, tasks, exact calculation, date sums…)",
+        "fiche faite de ses données (comparatif, frise, tâches, calcul exact, dates, calcul formel…)",
+        "card made of their data (comparison, timeline, tasks, exact calculation, dates, computer algebra…)",
         {"kind": Arg("enum", True, choices=CARD_KINDS, fr="type", en="kind")},
         (("frise : 2019 création, 2022 export", {"kind": "timeline"}),
          ("mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", {"kind": "calc"}),
          ("combien de jours entre le 3 mars et le 15 juin 2026 ?", {"kind": "calc"}),
+         ("dérive x² sin(x)", {"kind": "calc"}),
          ("transforme en liste de tâches : appeler Paul, envoyer le devis, réserver la salle", {"kind": "tasks"}),
          ("pour et contre du télétravail : pour : moins de trajets ; contre : isolement", {"kind": "proscons"}),
          ("donne-moi les sources de ta réponse", {"kind": "sources"})),
@@ -495,6 +596,23 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- knowledge bases (birds/harness/tools/knowledge.py, docs/KNOWLEDGE.md): the person's own documents, indexed on
+# their device. Described here, offered only when the turn carries a base (router.available_names).
+KNOWLEDGE_MODULES = ("search_knowledge",)
+MODULES += (
+    Module(
+        "search_knowledge", PREFILL, "knowledge",
+        "chercher dans SES documents joints (base de connaissances : règlement, contrat, rapport, tableur)",
+        "search THEIR attached documents (knowledge base: rules, contract, report, spreadsheet)",
+        {"query": Arg("str", True, fr="ce qu'il faut trouver, avec les mots des documents",
+                      en="what to find, in the documents' words"),
+         "base": Arg("str", fr="nom d'une base, vide pour toutes", en="one base's name, empty for all", soft=True)},
+        (("combien de jours de télétravail sont autorisés ?", {"query": "télétravail jours par semaine"}),
+         ("what is the notice period in the handbook?", {"query": "notice period"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 # ---- a table compiled from public sources (birds/harness/compile_table.py, owner report 04/12/2026): « fais pour
 # tous les episodes » after a sourced answer on a TV show's audiences. The team searches per row (episode, date, item),
 # reads the pages and keeps each row with its quote and source; a cell not found says so. The subject is the
@@ -509,6 +627,102 @@ MODULES += (
         (("audiences de chaque épisode de Star Academy", {"subject": "audiences Star Academy", "rows": "episode"}),
          ("prix du gazole mois par mois en 2025", {"subject": "prix du gazole 2025", "rows": "date"}),
          ("results of every Ligue 1 matchday this season", {"subject": "Ligue 1 results", "rows": "date"})),
+    ),
+)  # fmt: skip
+
+# ---- file jobs on Bird's remote computer (birds/harness/filejobs.py, docs/RUNNER.md): vetted programs on the files
+# of the conversation. Described here, offered only when Bird Runner is configured AND a file is at hand
+# (router.available_names): an ordinary turn's catalogue is unchanged. The job names and choices are those of
+# birds/filejob_schemas.py (tests/test_file_job.py checks them against filejobs.JOBS).
+from birds.filejob_schemas import FORMATS as _FJ_FORMATS  # noqa: E402
+from birds.filejob_schemas import JOB_NAMES as _FJ_JOBS  # noqa: E402
+from birds.filejob_schemas import QUALITIES as _FJ_QUALITIES  # noqa: E402
+
+MODULES += (
+    Module(
+        "file_job", PREFILL, "files",
+        "convertir, fusionner, découper, alléger ou zipper les fichiers joints (jamais les lire, résumer, traduire)",
+        "convert, merge, split, shrink or zip the attached files (never read, summarise or translate them)",
+        {"job": Arg("enum", True, choices=tuple(_FJ_JOBS), fr="tâche", en="job"),
+         "format": Arg("enum", choices=tuple(_FJ_FORMATS), fr="format de sortie", en="output format", soft=True),
+         "pages": Arg("str", fr="pages à garder (2-4)", en="pages to keep (2-4)", soft=True),
+         "dpi": Arg("num", fr="résolution", en="resolution", soft=True),
+         "max_side": Arg("num", fr="plus grand côté en px", en="longest side in px", soft=True),
+         "quality": Arg("enum", choices=tuple(_FJ_QUALITIES), fr="qualité", en="quality", soft=True)},
+        (("convertis ce PDF en JPG", {"job": "pdf_to_images", "format": "jpg"}),
+         ("fusionne ces deux PDF", {"job": "merge_pdf"}),
+         ("extrais les pages 2 à 4", {"job": "split_pdf", "pages": "2-4"}),
+         ("convertis ce CSV en Excel", {"job": "convert_table", "format": "xlsx"}),
+         ("mets ces images dans un PDF", {"job": "images_to_pdf"}),
+         ("réduis cette photo à 800 px en WebP", {"job": "convert_image", "format": "webp", "max_side": 800}),
+         ("fais un zip de ces fichiers", {"job": "zip_files"}),
+         ("convertis ce document Word en PDF", {"job": "office_to_pdf"}),
+         ("compresse ce PDF au maximum", {"job": "compress_pdf", "quality": "screen"}),
+         ("turn this PDF into PNG images", {"job": "pdf_to_images", "format": "png"}),
+         ("merge these PDFs", {"job": "merge_pdf"}),
+         ("convert this spreadsheet to CSV", {"job": "convert_table", "format": "csv"})),
+        available=False,
+    ),
+    # Python on Bird's remote computer (run_python, docs/RUNNER.md « Environnement de code »): a HINT, never a call
+    # the harness makes. Chosen by the router, the computer stays on the turn even where a module or a card also
+    # answers (turnchecks.native_first), and a pasted program gets the « run it, fix it, run it again » note. Offered
+    # only when Python can run (router.available_names: python_on).
+    Module(
+        "run_code", HINT, "data",
+        "exécuter du Python sur l'ordinateur de Bird : simulation, calcul sur mesure, figure, ou programme collé à "
+        "tester ou corriger (le lancer, lire l'erreur, le corriger)",
+        "run Python on Bird's computer: a simulation, a custom computation, a figure, or a pasted program to test or "
+        "fix (run it, read the error, fix it)",
+        {},
+        (("simule 10 000 lancers de deux dés et donne la répartition des sommes", {}),
+         ("mon programme Python renvoie une erreur, corrige-le et vérifie qu'il marche", {}),
+         ("plot a histogram of 1,000 normal samples with seaborn", {})),
+        available=False,
+    ),
+    # the console of Bird's remote computer (run_command, docs/RUNNER.md): a HINT, never a call the harness makes.
+    # Chosen by the router, it puts run_command on the table for this turn; the model then writes the commands.
+    # Offered only when Bird Runner is configured (router.available_names).
+    Module(
+        "console", HINT, "files",
+        "travailler dans la console de l'ordinateur de Bird : ouvrir une archive, inspecter un fichier ou une base, "
+        "lancer une commande nommée, construire et tester un petit projet (compiler, lancer les tests, essayer un "
+        "serveur local) (jamais pour ce qu'un autre module fait déjà)",
+        "work in the console of Bird's computer: open an archive, inspect a file or a database, run a named command, "
+        "build and test a small project (compile, run the tests, try a local server) (never for what another module "
+        "already does)",
+        {},
+        (("dézippe cette archive et montre-moi ce qu'elle contient", {}),
+         ("lance `wc -l` sur ce fichier", {}),
+         ("quelles tables contient cette base SQLite ?", {}),
+         ("crée un petit projet Node, installe ses dépendances et lance ses tests", {}),
+         ("unzip this archive and list what is inside", {})),
+        available=False,
+    ),
+)  # fmt: skip
+
+# ---- the look at a site (birds/harness/tools/site.py, docs/LOOK_AT_SITE.md): « inspire-toi de ce site ». A PREFILL:
+# chosen by the router with the site the user named, the harness opens it (its server, the egress guard; Bird
+# Runner's offline browser) before the model writes; the tool stays offered so the model may look at a second one.
+# Offered only to a model that writes its pages freely (Bird 35B), with the page tools allowed
+# (router.available_names): Bird S 4B's catalogue is unchanged.
+SITE_URL_MAX = 300  # the address of a page (a module string is otherwise MAX_STR)
+MODULES += (
+    Module(
+        "look_at_site", PREFILL, "site",
+        "regarder un site web public que l'utilisateur nomme pour s'en inspirer (couleurs, polices, mise en page, "
+        "composants) : « inspire-toi de … », « dans le style de … », « compare ma page à … » ; jamais pour en lire "
+        "le contenu",
+        "look at a public website the user names to draw inspiration from it (colours, fonts, layout, components): "
+        "\"inspired by …\", \"in the style of …\", \"compare my page with …\"; never to read its content",
+        {"url": Arg("str", True, fr="adresse du site, telle qu'écrite", en="the site's address, as written"),
+         "what": Arg("str", fr="ce qu'il faut regarder (couleurs, en-tête…)", en="what to look at (colours, header…)",
+                     soft=True)},
+        (("fais-moi une page d'accueil inspirée de stripe.com", {"url": "stripe.com"}),
+         ("inspire-toi de https://www.notion.so pour le design de mon site", {"url": "https://www.notion.so"}),
+         ("reprends les couleurs de linear.app pour ma landing page", {"url": "linear.app", "what": "couleurs"}),
+         ("make my portfolio look like vercel.com", {"url": "vercel.com"}),
+         ("compare le design de ma page avec celui de apple.com/fr", {"url": "apple.com/fr"})),
+        available=False,
     ),
 )  # fmt: skip
 
@@ -592,6 +806,8 @@ def module_schema(m: Module) -> dict:
     props = {k: _arg_schema(a) for k, a in m.args.items()}
     if m.name == "find_places":
         props["query"]["maxLength"] = 6000  # a list « a ; b ; … » of up to 25 places (check_args checks each)
+    if m.name == "look_at_site":
+        props["url"]["maxLength"] = SITE_URL_MAX
     return {
         "type": "object",
         "properties": {
@@ -710,6 +926,13 @@ def _check(m: Module, args) -> tuple[dict | None, str]:
             if not clean or len(clean) != len(items) or len(clean) > a.max_items:
                 return None, f"{k} is not a short list of names"
             out[k] = clean
+        elif name == "look_at_site" and k == "url":
+            # an address, not a name: longer than MAX_STR, one token, no markup, a host with a dot
+            s = str(v).strip().strip("<>«»\"' ") if isinstance(v, str) else ""
+            host = s.split("://", 1)[-1].split("/", 1)[0]
+            if not s or len(s) > SITE_URL_MAX or _BAD_CHARS.search(s) or " " in s or "." not in host:
+                return None, f"{k} is not a web address"
+            out[k] = s
         elif name == "find_places" and k == "query" and isinstance(v, str) and ";" in v:
             # a list of places (« Louvre ; Musée d'Orsay ; … », up to 25): each item a short name, 6000 in all
             items = [_clean_str(x) for x in v.split(";")]

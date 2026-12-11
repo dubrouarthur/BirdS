@@ -237,6 +237,15 @@ PAGES = {
 }
 
 
+def _own(urls):
+    """Without the recipe sites' own search pages (recipes.SITE_SEARCH), tried last when no result gave a recipe."""
+    return [u for u in urls if not any(u.startswith(x[1].split("{q}")[0]) for v in X.SITE_SEARCH.values() for x in v)]
+
+
+def _codes(ctx):
+    return [t["code"] for t in ctx.step_info["tried"] if t["url"] in _own([t["url"]])]
+
+
 def _ctx(monkeypatch, results=RESULTS, lang="fr", pages=PAGES, request=""):
     """A context on the real path: Bird's search (a static backend) and the guarded fetch over a mock transport."""
     seen: list[str] = []
@@ -297,7 +306,7 @@ def test_no_recipe_object_says_so_plainly_and_shows_no_card(monkeypatch):
     ctx = _ctx(monkeypatch, results=[RESULTS[0], RESULTS[2]])
     text = T.find_recipe({"query": "blanquette de veau"}, ctx)
     assert "widget" not in ctx.step_info and ctx.step_info["found"] == 0
-    assert [t["code"] for t in ctx.step_info["tried"]] == ["no_recipe", "no_recipe"]
+    assert _codes(ctx) == ["no_recipe", "no_recipe"]
     assert "ne publie de recette structurée" in text and "aucune fiche recette n'est affichée" in text
     assert "n'invente ni quantité ni temps de cuisson" in text
     assert "https://mag.example.org/histoire-blanquette" in text  # the search results are handed back
@@ -314,7 +323,7 @@ def test_no_search_result_and_an_empty_query(monkeypatch):
     ctx = _ctx(monkeypatch, results=[])
     text = T.find_recipe({"query": "kig ha farz"}, ctx)
     assert ctx.step_info == {"found": 0, "code": "empty"} or ctx.step_info["code"] == "empty"
-    assert "Aucune page de recette trouvée" in text and "n'invente" in text and ctx.seen == []
+    assert "Aucune page de recette trouvée" in text and "n'invente" in text and _own(ctx.seen) == []
     with pytest.raises(ToolError):
         T.find_recipe({"query": " "}, _ctx(monkeypatch))
     ctx = _ctx(monkeypatch)
@@ -329,8 +338,8 @@ def test_unreachable_pages_and_files_are_skipped_within_three_pages(monkeypatch)
     pages = {"https://site1.example.org/blanquette": "raw:pdf", "https://site3.example.org/blanquette": "jsonld-simple"}
     ctx = _ctx(monkeypatch, results=results, pages=pages)
     text = T.find_recipe({"query": "blanquette"}, ctx)
-    assert "widget" not in ctx.step_info and len(ctx.seen) == T.MAX_PAGES  # the fourth result is never opened
-    assert [t["code"] for t in ctx.step_info["tried"]] == ["unreachable", "not_html", "unreachable"]
+    assert "widget" not in ctx.step_info and len(_own(ctx.seen)) == T.MAX_PAGES  # the fourth result is never opened
+    assert _codes(ctx) == ["unreachable", "not_html", "unreachable"]
     assert "aucune fiche recette" in text
 
 
@@ -568,3 +577,118 @@ def test_the_router_mix_teaches_positives_and_look_alikes():
     bench = {q for q, _ in B.RECIPE_YES + B.RECIPE_ROUTER_YES} | set(B.RECIPE_NO)
     assert not bench & {r[2] for r in rows}
     assert "find_recipe" in M.NATIVE and "recipes" in M.FAMILY_SHARE
+
+
+# ---------------------------------------------------------------- pages that list recipes (« recette crêpes »)
+
+LISTING = "https://www.cuisine.example.org/categories/desserts/crepes-cat48709"
+CREPES = "https://www.cuisine.example.org/recettes/pate-a-crepes-56046.aspx"
+SUZETTE = "https://www.cuisine.example.org/recettes/crepes-suzette-au-grand-marnier-4411.aspx"
+
+
+def test_a_listing_page_gives_its_recipe_links_for_the_dish_closest_first():
+    got = X.listing_links(page("listing"), LISTING, "crepes")
+    # same host, no query string, no other listing, no script; a page with a recipe number in its address first
+    assert [x["url"] for x in got] == [CREPES, SUZETTE, "https://www.cuisine.example.org/recettes/crepes"]
+    assert got[0]["title"] == "Pâte à crêpes"
+    assert X.listing_links(page("listing"), LISTING, "gâteau au yaourt")[0]["url"].endswith("gateau-au-yaourt-1200.aspx")
+    assert X.listing_links(page("listing"), LISTING, "blanquette de veau") == []  # the dish is not listed
+    assert X.listing_links(page("listing"), LISTING, "") == [] and X.listing_links("", LISTING, "crepes") == []
+    assert X.listing_links(page("listing"), "not a url", "crepes") == []
+    assert X.listing_like("1184 recettes de crepes - recettes faciles de desserts", LISTING)
+    assert X.listing_like("Crêpes", "https://www.marmiton.example/recettes/recherche.aspx?aqt=crepes")
+    assert not X.listing_like("Pâte à crêpes : la recette facile", CREPES)
+
+
+def test_donne_moi_une_recette_de_crepes_follows_the_listing_to_a_real_recipe(monkeypatch):
+    """The production trace: every result for « crepes » was a page listing recipes, and no card was shown."""
+    results = [{"title": "1184 recettes de crepes - recettes faciles de desserts", "url": LISTING, "snippet": ""}]
+    pages = {LISTING: "listing", CREPES: "crepes", SUZETTE: "no-recipe"}
+    ctx = _ctx(monkeypatch, results=results, pages=pages)
+    text = T.find_recipe({"query": "crepes"}, ctx)
+    w = ctx.step_info["widget"]
+    assert w["title"] == "Pâte à crêpes" and w["source"]["url"] == CREPES and w["ingredients"][0] == "250 g de farine"
+    assert ctx.seen == [LISTING, CREPES]
+    assert ctx.step_info["tried"] == [{"url": LISTING, "code": "listing"},
+                                      {"url": CREPES, "via": LISTING, "code": "recipe"}]  # fmt: skip
+    assert "Recette : Pâte à crêpes" in text and ctx.sources == [CREPES]
+
+
+def test_one_recipe_is_opened_before_a_listing_and_the_follow_is_bounded(monkeypatch):
+    results = [{"title": "1184 recettes de crepes", "url": LISTING, "snippet": ""},
+               {"title": "Pâte à crêpes facile", "url": CREPES, "snippet": ""}]  # fmt: skip
+    ctx = _ctx(monkeypatch, results=results, pages={LISTING: "listing", CREPES: "crepes"})
+    T.find_recipe({"query": "crêpes"}, ctx)
+    assert ctx.seen == [CREPES]  # the result that reads like one recipe first: the listing is never opened
+    # linked pages that publish no recipe: two are tried, then the tool says so as before
+    ctx = _ctx(monkeypatch, results=[results[0]], pages={LISTING: "listing", CREPES: "no-recipe", SUZETTE: "no-recipe"})
+    text = T.find_recipe({"query": "crepes"}, ctx)
+    assert "widget" not in ctx.step_info and "aucune fiche recette" in text
+    assert _own(ctx.seen) == [LISTING, CREPES, SUZETTE] and T.MAX_FOLLOW == 2
+
+
+def test_no_link_is_followed_once_the_run_holds_untrusted_content(monkeypatch):
+    results = [{"title": "1184 recettes de crepes", "url": LISTING, "snippet": ""}]
+    ctx = _ctx(monkeypatch, results=results, pages={LISTING: "listing", CREPES: "crepes"})
+    ctx.fetched.append(("https://autre.example.org/", "une page lue plus tôt"))
+    T.find_recipe({"query": "crepes"}, ctx)
+    assert ctx.seen == [LISTING] and "widget" not in ctx.step_info
+
+
+# ---------------------------------------------------------------- the sites' own search, then Bird's own recipe
+
+MARMITON = "https://www.marmiton.org/recettes/recherche.aspx?aqt=pizza"
+MARMITON_PIZZA = "https://www.marmiton.org/recettes/recette_pate-a-crepes_12372.aspx"
+
+
+def test_il_me_faut_une_recette_de_pizza_goes_to_a_recipe_site_s_own_search(monkeypatch):
+    """The production trace: « recette pizza » returned home pages only. The sites' own search pages are tried last
+    (their address is built from the dish's words alone), and the recipe page they list is read."""
+    assert X.site_searches("pizza", "fr")[0] == {"title": "Marmiton", "url": MARMITON}
+    assert X.site_searches("mac & cheese", "en")[0]["url"].endswith("?q=mac+cheese")
+    assert X.site_searches("?", "fr") == []
+    results = [{"title": "Marmiton : 78504 recettes de cuisine", "url": "https://www.marmiton.org/", "snippet": ""}]
+    listing = page("listing").replace("/recettes/pate-a-crepes-56046.aspx", "/recettes/recette_pate-a-crepes_12372.aspx")
+    ctx = _ctx(monkeypatch, results=results, pages={"https://www.marmiton.org/": "no-recipe"})
+    served = {MARMITON.replace("pizza", "crepes"): listing, MARMITON_PIZZA: page("crepes")}
+    real = T._page
+    monkeypatch.setattr(T, "_page", lambda c, u: (u, served[u]) if u in served else real(c, u))
+    T.find_recipe({"query": "crepes"}, ctx)
+    w = ctx.step_info["widget"]
+    assert w["title"] == "Pâte à crêpes" and w["url"] == MARMITON_PIZZA and not w.get("written")
+    assert [t["code"] for t in ctx.step_info["tried"]] == ["no_recipe", "listing", "recipe"]
+    # once the run holds untrusted content, no address is built
+    ctx = _ctx(monkeypatch, results=results, pages={"https://www.marmiton.org/": "no-recipe"})
+    ctx.fetched.append(("https://autre.example.org/", "une page lue plus tôt"))
+    T.find_recipe({"query": "crepes"}, ctx)
+    assert "widget" not in ctx.step_info and len(ctx.step_info["tried"]) == 1
+
+
+WRITTEN = {"title": "Pizza margherita", "servings": 4, "prep_min": 30, "cook_min": 15,
+           "ingredients": ["500 g de farine", "32 cl d'eau", "10 g de sel", "<b>200 g</b> de mozzarella"],
+           "steps": ["Pétrir la farine, l'eau et le sel 10 minutes.", "Laisser lever 2 heures.", "Cuire 15 min à 250 °C."]}  # fmt: skip
+
+
+def test_no_recipe_page_and_a_model_at_hand_bird_writes_the_recipe_and_says_so(monkeypatch):
+    """Owner's ask (09/12/2026): when no page gives a recipe, the model structures one itself. The card is flagged
+    « rédigée par Bird », names no source, and the model is told to say so."""
+    from birds.harness.tools import draw
+
+    calls = []
+    monkeypatch.setattr(draw, "_call", lambda d, msgs, schema, n: (calls.append((msgs, schema)), (WRITTEN, {"seconds": 1.0}))[1])
+    ctx = _ctx(monkeypatch, results=[RESULTS[0]])
+    ctx.drawer = {"llm": object(), "tok": object()}
+    text = T.find_recipe({"query": "pizza", "servings": 8}, ctx)
+    w = ctx.step_info["widget"]
+    assert w["written"] is True and w["title"] == "Pizza margherita" and w["url"] == "" and w["source"]["url"] == ""
+    assert w["ingredients"][3] == "200 g de mozzarella" and w["yield"]["n"] == 4 and w["servings"] == 8
+    assert w["times"] == {"prep": 30, "cook": 15, "total": 45} and len(w["sections"][0]["steps"]) == 3
+    assert ctx.step_info["mode"] == "written" and ctx.sources == []  # no source is cited for it
+    assert "Rédigée par Bird (aucune page source)" in text and "ne cite aucune source" in text
+    assert "Plat : pizza" in calls[0][0][1]["content"] and calls[0][1] is T.WRITE_SCHEMA
+    # a recipe for another dish, too few lines, or no model: nothing is shown
+    assert T.written({**WRITTEN, "title": "Tarte tatin"}, "pizza", "fr")["title"] == "Pizza"
+    for bad in (None, [], {**WRITTEN, "ingredients": ["sel"]}, {**WRITTEN, "steps": ["Cuire."]}):
+        assert T.written(bad, "pizza", "fr") is None
+    ctx = _ctx(monkeypatch, results=[RESULTS[0]])
+    assert "aucune fiche recette" in T.find_recipe({"query": "pizza"}, ctx) and "widget" not in ctx.step_info

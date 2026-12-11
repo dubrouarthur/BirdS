@@ -270,6 +270,23 @@ EXTRA_TOOLS += OPENDATA_SCHEMAS
 from birds.recall_schemas import RECALL_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += RECALL_SCHEMAS
+# --- file jobs on Bird's remote computer (birds/filejob_schemas.py): offered only with Bird Runner and a file at hand
+from birds.filejob_schemas import FILEJOB_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += FILEJOB_SCHEMAS
+# --- the console of Bird's remote computer (birds/console_schemas.py): offered only with Bird Runner, on a turn that
+# calls for it
+from birds.console_schemas import CONSOLE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += CONSOLE_SCHEMAS
+# --- knowledge bases (birds/knowledge_schemas.py): offered only when the turn carries a base (docs/KNOWLEDGE.md)
+from birds.knowledge_schemas import KNOWLEDGE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += KNOWLEDGE_SCHEMAS
+# --- the look at a site (birds/site_schemas.py, docs/LOOK_AT_SITE.md): offered when the router chooses it
+from birds.site_schemas import SITE_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += SITE_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]

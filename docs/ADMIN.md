@@ -14,10 +14,14 @@ depuis Bird, sans SQL et sans jamais exposer la base au navigateur.
 |---|---|
 | Compteurs | comptes (+ nouveaux sur 7 jours, nombre en Pro), actifs sur 7 jours (et aujourd'hui), bêta Bird local (demandes en attente), API (clés actives, demandes), inscriptions au webinaire |
 | Comptes | liste paginée (50 par page, plus récents d'abord), recherche par adresse ; date de création, offre (`free` / `pro`, modifiable), dernier jour d'usage (35 jours gardés), usage du jour (messages · missions), Bird local (autoriser / retirer), API (bêta, nombre de clés), **Supprimer** |
-| Demandes | demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer |
+| Demandes | demandes Bird local et API en attente (les plus anciennes d'abord), **Accepter** / **Refuser** ; « Donner l'accès à une adresse » (avant même l'inscription), ou le retirer ; le badge de l'onglet compte les demandes en attente |
+| Contact | les **messages** de « Nous écrire » (plus récents d'abord, 50 par page, non lus marqués d'un point et comptés dans le badge de l'onglet ; texte tel qu'écrit, jamais du HTML ; **Marquer comme lu** / **non lu**, **Répondre** quand la personne a laissé son adresse ; mention « reçu aussi par e-mail ») |
 | Clés API | toutes les clés (actives d'abord), recherche par adresse ou préfixe, **Révoquer** (jamais l'empreinte de la clé) |
 | Webinaire | inscriptions paginées, recherche, **Exporter en CSV** (UTF-8 avec BOM pour Excel, cellules commençant par `= + - @` neutralisées) |
+| Modèles | un interrupteur par modèle hébergé, dans l'ordre de priorité : un modèle en pause n'est jamais utilisé, réveillé ni pris en relais ; tout mettre en pause est possible (confirmation), le chat dit alors « Bird est en bêta » avec « Nous écrire » (formulaire, jamais l'adresse du propriétaire en clair). Choix dans la base (`0016_models_enabled.sql`, suivi par chaque instance en 30 s), sinon `BIRD_MODELS_ENABLED` (`docs/MODELS.md` § 4 bis) |
 | Services appelés | sur 7 ou 30 jours : appels du serveur vers l'extérieur **par service** (modèle, Supabase, SearXNG, Wikipédia, Wikidata, Wikimedia, Openverse, Brave, pages web lues, icônes…), part, erreurs, médiane et 95e centile, classe de coût (GPU, service de Bird, quota payant, API publique, web), appels par jour ; et les **outils** utilisés dans les conversations (appels, erreurs). Compteurs seulement (`bird.outbound_daily`, migration `0008`) : jamais d'URL, d'hôte, de requête ni de personne |
+| Réglages sécurisés | coller les clés que Bird connaît (application GitHub…) : scellées par le serveur (AES-256-GCM, `BIRD_DATA_KEY`), jamais renvoyées au navigateur, jamais journalisées ; **Remplacer**, **Supprimer**, **Tester** (voir « Réglages sécurisés » plus bas) |
+| Annonces | avec `BIRD_ADS=1` (`docs/ADS.md`) : les campagnes Bird Ads, **Valider** / **Mettre en pause** / **Refuser**, **Attribuer** des crédits, créer et modifier ; par campagne : affichages, clics, crédits dépensés, solde. Compteurs seulement : aucun message, aucune adresse, aucune personne |
 
 Supprimer un compte demande de **retaper l'adresse** et suit exactement le chemin de « Supprimer mon compte » :
 `bird_forget` d'abord (pendant que l'adresse et le portefeuille sont encore lisibles), puis l'API admin de Supabase
@@ -64,6 +68,109 @@ Garde-fous :
 - journal : une ligne par action, sans adresse, code, clé ni identifiant en clair :
   `{"event": "admin", "action": "tier", "via": "code", "ok": true, "target": "<12 caractères d'un HMAC-SHA-256 à clé dérivée de BIRD_SIGNING_SECRET>", "tier": "pro"}`.
 
+## Réglages sécurisés (coffre de la console)
+
+Ajout du 10/12/2026. Code : `birds/web/vault.py` (catalogue, scellement, cache, routes), onglet « Réglages
+sécurisés » de `birds/web/admin/` ; base : `deploy/supabase/migrations/0018_vault.sql` (**pas encore appliquée** :
+à appliquer par le propriétaire) ; tests : `tests/test_vault.py`, `tests/js/admin.test.mjs`,
+`tests/e2e/admin_vault.spec.js` (360 px et 1280 px, clair et sombre, FR et EN).
+
+Le propriétaire colle lui-même, dans la console, la valeur d'un réglage que Bird connaît (identifiant et secret de
+l'application GitHub…) au lieu de la confier à quelqu'un ou d'éditer les variables de l'hébergement. Personne d'autre
+ne la voit : ni le navigateur après l'envoi, ni les journaux, ni le modèle.
+
+**Liste fermée.** Seuls les réglages déclarés dans `vault.CATALOG` peuvent être enregistrés. Chacun déclare : son nom
+(`BIRD_…`), son groupe, s'il est secret, son libellé FR/EN, son aide FR/EN, où l'obtenir (texte FR/EN + lien), son
+motif de validation (vérifié côté serveur, `fullmatch`), sa longueur maximale. Ajouter un réglage = une entrée `Spec`
+dans `CATALOG` (et un groupe dans `GROUPS` si besoin, avec son contrôle « Tester » dans `check_group`), puis le lire
+avec `vault.setting("BIRD_…")` là où le code lisait `os.environ`. Aujourd'hui :
+
+| Réglage | Secret | Contrôle « Tester » |
+|---|---|---|
+| `BIRD_GITHUB_CLIENT_ID` | non (affiché en entier) | présent, format GitHub (`Ov23…`, `Iv23…`, `Iv1.…`, 20 hex : un avertissement seulement), adresse d'autorisation construite, URL de rappel en https (avertissement : poser `BIRD_PUBLIC_URL`) |
+| `BIRD_GITHUB_CLIENT_SECRET` | oui | présent |
+
+« Tester » ne contacte personne (ni GitHub, ni la base quand les valeurs viennent de l'environnement) et donne l'URL de
+rappel à déclarer dans l'application GitHub (`BIRD_PUBLIC_URL` ou l'adresse de la requête +
+`/api/code/github/oauth/callback`). Le secret ne part que vers GitHub, au moment de l'échange du code de connexion
+(`codegit_web._exchange`, à travers le garde d'egress).
+
+**Ordre de lecture (priorité).** `vault.setting(nom)` :
+1. la variable d'environnement du processus si elle est définie et non vide (l'hébergement gagne toujours) ;
+2. sinon la valeur scellée dans la base (seulement pour un nom du catalogue) ;
+3. sinon rien (la fonction qui en dépend reste coupée, par ex. « Se connecter à GitHub »).
+
+Les valeurs scellées sont gardées en mémoire 60 s (`TTL_S`) ; une écriture sur cette instance relit aussitôt ; les
+autres instances suivent en 60 s au plus. La relecture ne bloque personne : la valeur en cache est servie pendant
+qu'**un seul** fil d'arrière-plan relit la base ; aucun lecteur n'attend le verrou d'un autre et rien ne s'exécute sur
+la boucle d'événements (le retour OAuth de GitHub lit ses réglages dans un fil, `asyncio.to_thread`) ; seule la toute
+première lecture du processus, hors boucle, attend sa réponse. Après un échec de lecture, la base n'est pas
+redemandée avant 10 s et les dernières valeurs connues restent en service (la console le signale) ; au-delà de
+10 minutes sans lecture réussie (`MAX_STALE_S`), elles sont abandonnées : un secret supprimé sur une instance ne
+survit pas indéfiniment sur une autre qui ne joint plus la base. La console montre la source de chaque réglage
+(« Variable d'environnement », « Défini le … », « Non défini ») ; une valeur scellée masquée par l'environnement est
+signalée comme telle.
+
+**Chiffrement.** AES-256-GCM avec `BIRD_DATA_KEY` (le même trousseau que l'espace synchronisé, `docs/SYNC.md`,
+`birds/web/workspace/crypto.py`, type `setting`), données associées `bird-data|v1|deployment|setting|<NOM>` : une ligne
+recopiée sous un autre nom ne s'ouvre pas. Sans `BIRD_DATA_KEY` valide, rien ne peut être scellé ni relu (aucune clé
+de secours). Une valeur scellée avec une clé qui n'est plus dans le trousseau est affichée « Illisible » et **jamais
+utilisée** : la recoller. Rotation (`docs/SYNC.md`) : mettre la nouvelle clé en tête de `BIRD_DATA_KEY` en gardant
+l'ancienne derrière ; la console signale « scellé avec l'ancienne clé » ; `scripts/rekey_workspace.py` rescelle ces
+réglages avec la nouvelle clé (compare-and-swap sur la révision) et ne termine à « 0 left » (code de sortie 0) que
+lorsqu'il n'en reste plus ; retirer alors l'ancienne clé.
+
+**Pas de rejeu.** Chaque écriture scelle une révision **avec** la valeur (`{"v", "rev"}`, en millisecondes, toujours
+au-dessus de la précédente) ; la colonne `rev` de la ligne doit être celle-là (un blob déplacé à la main ne s'ouvre
+pas). `bird.vault_rev` garde la plus haute révision jamais écrite par nom, suppressions comprises, et
+`bird_vault_put` refuse toute révision qui n'est pas au-dessus : qui détient la clé secrète de Supabase (et n'atteint
+que ces fonctions) ne peut pas remettre un ancien secret, même révoqué puis supprimé. Un accès SQL direct (une
+sauvegarde restaurée) peut tout rembobiner : chaque instance en service garde la plus haute révision vue et refuse
+une révision plus basse (« Refusé : une version plus ancienne a été remise », ligne de journal `vault_rolled_back`).
+
+**Ce que voit le navigateur.** Jamais la valeur d'un secret : seulement « Défini le <date> · •••• » + ses 2 derniers
+caractères (rien de plus pour un secret de moins de 12 caractères) ; un secret posé dans l'environnement de
+l'hébergement n'est montré que « •••• » (pas un caractère ne quitte le serveur). Un réglage non secret est affiché en
+entier. Champ de saisie : `type=password` et `autocomplete=new-password` pour un secret (`off` est ignoré par la
+plupart des navigateurs sur un champ mot de passe ; avec `data-1p-ignore` / `data-lpignore`, aucun gestionnaire ne
+propose de l'enregistrer), sans correcteur ni majuscule automatique,
+longueur maximale du catalogue, bouton « Afficher / Masquer » (désactivé par défaut, sans script en ligne : CSP
+stricte) ; le champ est vidé et remasqué après chaque envoi, réussi ou non. Rien n'est gardé dans le stockage du
+navigateur.
+
+**Routes** (toutes derrière la session d'administration, `Cache-Control: no-store`) :
+- `GET /api/admin/vault` : catalogue, source, date, indice ;
+- `POST /api/admin/vault/{NOM}` `{"value": "…"}` : enregistrer ou remplacer ;
+- `POST /api/admin/vault/{NOM}/delete` : supprimer (la console demande confirmation) ;
+- `POST /api/admin/vault/test/{groupe}` : « Tester ».
+
+Les écritures exigent la même origine et `X-Bird-Admin: 1`, et sont limitées à 10 par 10 minutes et par réseau, 30
+par heure en tout (par instance). Un réglage scellé décide de l'application GitHub que **chaque** personne autorise :
+le modifier demande plus qu'une session ouverte. Porte « compte » active : seule une session ouverte par le compte du
+propriétaire écrit (`403 account_door` pour le code partagé). Porte « code » : le code doit avoir été saisi il y a
+moins de 5 minutes (`STEP_UP_S`) ; sinon `403 reauth` et la console redemande le code (fenêtre « Confirmer avec le
+code d'administration »), renouvelle la session et renvoie la même écriture (les mauvais codes comptent dans les
+limites de la connexion). Une session volée de 30 minutes ne suffit donc pas. Une valeur refusée donne `422 bad_value` sans jamais être répétée (le gestionnaire
+422 de l'app ne renvoie pas l'entrée). Journal : une ligne par écriture ou test, avec le **nom** du réglage seulement :
+`{"event": "admin", "action": "vault_set" | "vault_replace" | "vault_delete" | "vault_test", "via": "code", "ok": true, "setting": "BIRD_GITHUB_CLIENT_SECRET"}`.
+Pour l'identifiant client (public par nature, GitHub l'affiche dans l'adresse de connexion), la ligne dit aussi
+l'ancien et le nouveau, `"public": {"from": "Ov23…", "to": "Ov23…"}`, pour pouvoir alerter sur un changement
+d'application ; jamais pour un secret. Anomalies : `vault_rolled_back`, `vault_mismatch` (une ligne par anomalie).
+
+**Base (`0018_vault.sql`).** Numérotée 0018 : trois autres branches revendiquent 0015 (connecteurs du chat, projets
+de code, modèles activés), 0015 à 0017 leur restent quel que soit l'ordre de fusion. Tables `bird.vault` (nom,
+identifiant de clé, octets scellés, révision, date) et `bird.vault_rev` (plus haute révision par nom), RLS activée sans
+politique, droits retirés à `public`, `anon`, `authenticated` ; trois fonctions `security definer` à `search_path` vide,
+exécutables par `service_role` seulement : `bird_vault_list()`, `bird_vault_put(n, kid, b64, r, expect)` (refuse
+`stale` / `changed`), `bird_vault_delete(n)`. La base ne contient jamais de valeur en clair. Vérifiée sur un
+PostgreSQL 16 local (pose, rejeu refusé avant et après suppression, compare-and-swap, `anon` refusé).
+
+Pour l'activer en production : appliquer `0018_vault.sql`, vérifier que `BIRD_DATA_KEY` est posée (elle l'est si la
+synchronisation est prête) **et `BIRD_PUBLIC_URL`** (l'adresse publique en https : derrière un proxy, l'adresse de la
+requête peut être l'hôte interne en `http://` ; « Tester » le signale par « URL de rappel en https »), redéployer,
+puis ouvrir `/admin` → « Réglages sécurisés », coller l'identifiant et le secret de l'application GitHub, « Tester »,
+et déclarer l'URL de rappel affichée dans l'application GitHub.
+
 ## Base (`0007_admin.sql`, appliquée le 02/12/2026 sur le projet Bird)
 
 Fonctions `security definer`, `search_path` vide, retirées à `public`, `anon`, `authenticated`, exécutables par
@@ -76,6 +183,41 @@ ne sont **pas encore** sur la base : les fonctions le disent (`"available": fals
 affiche « pas encore installée ». Vérifiées en direct dans une transaction annulée (utilisateur de test, usage, palier,
 demande, autorisation, recherche avec `_`/`%` échappés) ; conseillers Supabase : rien de nouveau (seulement
 l'information voulue « RLS activée sans politique »).
+
+## Messages « Nous écrire » (`0017_contact_messages.sql`, `birds/web/contact.py`)
+
+La fenêtre « Bird est en bêta » propose **Nous écrire** : un formulaire dans la même fenêtre (message de 10 à
+4 000 caractères, e-mail de réponse et nom facultatifs, champ caché anti-robots, FR / EN, erreurs annoncées). Aucune
+adresse du propriétaire n'est jamais envoyée au navigateur : `GET /api/contact` dit seulement `{"open": true|false}`.
+
+`POST /api/contact` : même origine, 3 envois par minute et par adresse IP (par instance), corps JSON borné, texte brut
+(caractères de contrôle, invisibles et de direction retirés ; rien n'est rendu en HTML). Puis, sans jamais perdre un
+message :
+
+1. **Base de Bird** : `public.bird_contact(op, args)` sur `bird.contact_messages` (schéma privé `bird`, RLS active
+   sans politique, rien pour `anon` / `authenticated`, fonction `security definer` au `search_path` vide, exécutable
+   par `service_role` seulement ; opérations `add`, `mailed`, `list`, `read`, `count`, `purge`). Conservés **un an** :
+   chaque nouveau message efface les plus anciens (et `purge` le fait à la demande). Ni adresse IP, ni conversation,
+   ni compte.
+2. **E-mail au propriétaire** quand `BIRD_RESEND_API_KEY` est posée : API HTTPS de Resend (`api.resend.com`, seul hôte
+   autorisé, port 443, adresses publiques vérifiées par le garde d'egress, sans redirection ni proxy), à
+   `BIRD_CONTACT_TO` (par défaut la première adresse de `BIRD_ADMIN_EMAILS`), depuis `BIRD_CONTACT_FROM` ; l'adresse
+   de la personne va en `reply_to` (« Répondre » dans la messagerie lui répond). Texte brut, 60 e-mails par heure et
+   par instance au plus (au-delà, le message reste dans la console). Sans clé, le message est seulement dans la console
+   (onglet **Contact**).
+
+La personne voit « Message envoyé » dès que l'un des deux l'a ; si aucun ne répond : « L'envoi n'a pas abouti »,
+son texte reste dans le champ (et le brouillon survit à la fermeture de la fenêtre). Journal : rien de personnel.
+
+| Variable | Valeur |
+|---|---|
+| `BIRD_RESEND_API_KEY` | clé API Resend (« Sending access » suffit) ; sans elle, pas d'e-mail, messages dans la console seulement |
+| `BIRD_CONTACT_TO` | adresse qui reçoit les messages (par défaut : la première de `BIRD_ADMIN_EMAILS`) ; jamais montrée dans une page |
+| `BIRD_CONTACT_FROM` | expéditeur vérifié chez Resend, ex. `Bird <contact@askbird.io>` (par défaut `Bird <onboarding@resend.dev>`, l'expéditeur d'essai de Resend, qui n'écrit qu'à l'adresse du compte Resend) |
+
+À appliquer : `deploy/supabase/migrations/0017_contact_messages.sql` (vérifiée sur un PostgreSQL 16 local jetable :
+ajout, liste, lu / non lu, purge, droits refusés à `anon` et `authenticated`). Sans elle, l'onglet dit « pas encore
+installés » et le formulaire envoie seulement l'e-mail (si la clé est posée).
 
 ## Ouvrir les comptes en production : ce que le propriétaire doit faire
 
@@ -111,7 +253,8 @@ l'information voulue « RLS activée sans politique »).
 | Variable | Valeur |
 |---|---|
 | `BIRD_ADMIN_CODE` | un code long et privé (≥ 16 caractères, par ex. 32 caractères aléatoires) : ouvre la console **dès maintenant** |
-| `BIRD_ADMIN_EMAILS` | l'adresse du propriétaire (porte « compte », active une fois les comptes ouverts) |
+| `BIRD_ADMIN_EMAILS` | l'adresse du propriétaire (porte « compte », active une fois les comptes ouverts ; destinataire par défaut des messages « Nous écrire ») |
+| `BIRD_RESEND_API_KEY`, `BIRD_CONTACT_TO`, `BIRD_CONTACT_FROM` | « Nous écrire » par e-mail (§ Messages ci-dessus) |
 | `BIRD_ACCOUNTS` | `1` (ou supprimer la variable) **après** les étapes Supabase ci-dessus |
 | `BIRD_ANON_DAILY_MESSAGES` | `10` (déjà la valeur par défaut sur Vercel ; le mur d'inscription doux arrive au 10ᵉ message) |
 | `BIRD_SIGNING_SECRET` | déjà posé : doit rester stable (cookies de session, quota, console) |

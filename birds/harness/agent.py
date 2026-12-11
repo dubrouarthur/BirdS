@@ -16,9 +16,11 @@ from typing import Any
 import httpx
 
 from birds.harness import (
+    agentfirst,
     brandguard,
     calc,
     chartedit,
+    codearms,
     correction,
     facts,
     followup,
@@ -31,16 +33,19 @@ from birds.harness import (
     persist,
     refusal,
     repair,
+    repeats,
     router,
     selfcheck,
+    toolresult,
     turnchecks,
 )
 from birds.harness import figures as figcheck
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
-from birds.harness.config import Config, Context
+from birds.harness.config import Config, Context, python_on
 from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
+from birds.harness.models import close_reasoning, label_of, sampling_of, spec_of
 from birds.harness.tools import TOOLS, make_search
 from birds.harness.tools import places as places_tool
 from birds.parse import dangling_call, parse_output
@@ -53,6 +58,24 @@ from birds.tools import EXTRA_TOOL_NAMES, PRODUCT_TOOLS
 FALLBACK = giveup.GIVE_UP
 OUT_OF_TIME = giveup.OUT_OF_TIME
 MAX_SAME_FILE = 2  # make_* calls of one tool in a turn: then the tool is withdrawn for the rest of the run
+# The repeat guard decides call by call (unsloth2 lot A, 10/12/2026). A call counts as done only once it ran without a
+# passing failure (toolerrors.transient). The same test, command or file read is new work again after anything that
+# may have changed files or results since (« pytest » → fix → « pytest »): CHANGING_TOOLS clear the keys of
+# RERUN_AFTER_WORK, never their own. Before: 9 legitimate calls of 10 scripted scenarios refused, now 0.
+RERUN_AFTER_WORK = frozenset({"run_command", "run_python", "read_file", "project_run", "project_read",
+                              "project_files", "project_search"})  # fmt: skip
+CHANGING_TOOLS = frozenset({"run_command", "run_python", "project_edit", "project_run", "file_job"}) | frozenset(
+    guard.SIDE_EFFECT_TOOLS)
+SAME_CALL = ("Error: {name} was already called with these exact arguments and its result is above.{recall} Do not "
+             "repeat it: use that result now, either to answer the user or to call the next tool the request needs.")
+# calls written past cfg.max_calls_per_step: never run, never silent (the model must not describe a result it did not
+# get); the same short shape as any tool result, in the conversation's language
+OVER_CAP = {
+    "fr": "Pas encore exécuté, limite de {n} appels par étape. Rappelle {name} avec les mêmes arguments à ta prochaine"
+          " étape, puis sers-toi de son résultat ; d'ici là, ne donne aucun résultat pour cet appel.",
+    "en": "Not run yet, limit of {n} calls per step. Call {name} again with the same arguments in your next step, then"
+          " use its result; until then, give no result for this call.",
+}  # fmt: skip
 NO_FILE = {
     "fr": "Le fichier n'est pas encore créé : « Créer le fichier » le génère maintenant.",
     "en": "The file is not created yet: “Create the file” makes it now.",
@@ -153,6 +176,39 @@ def unmade_claims(content: str, made: list[str], lang: str = "fr") -> str:
         claimed = [f.group(0) for f in _NAMED_FILE.finditer(sent) if f.group(0).lower() not in names]
         if claimed and _OWN_CLAIM.search(sent) and not sent.rstrip().endswith("?"):
             sent = NO_EDIT["en" if lang == "en" else "fr"].format(name=claimed[0])
+        out.append(sent + (sep.group(0) if sep else ""))
+        pos = sep.end() if sep else end
+    return "".join(out)
+
+
+# « Voici la version en noir et blanc : photo-converti-nb.jpg. » while no tool ran (live 09/12/2026, after two real
+# conversions of the same picture): a file handed over by name that nobody made. Checked against the files of the
+# conversation; only a sentence that presents the file as delivered, never advice (« enregistrez-le sous x.jpg »).
+_DELIVERED_FILE = re.compile(r"\b[\w-]{1,80}\.(?:jpe?g|png|webp|gif|pdf|zip|xlsx|docx|pptx|csv)\b", re.I)
+_HANDS_OVER = re.compile(
+    r"\b(?:voici|voil[àa]|here\s+is|here['’]s|here\s+are)\b|\b(?:est|sont|is|are)\s+(?:pr[êe]te?s?|ready|disponibles?|"
+    r"available)\b|\b(?:j['’]ai|i['’]ve|i\s+have)\s+(?:\w+\s+){0,2}?(?:cr[ée]{2}|g[ée]n[ée]r[ée]|converti|produit|"
+    r"created|generated|converted|made)\b", re.I)  # fmt: skip
+NO_SUCH_FILE = {
+    "fr": "Je n'ai pas créé {name} : aucun fichier n'a été produit dans ce tour.",
+    "en": "I did not make {name}: no file was produced in this turn.",
+}
+
+
+def phantom_files(content: str, known, lang: str = "fr") -> str:
+    """The answer with each sentence that hands over a named file nobody has (not among ``known``: the files of the
+    conversation, those made in this turn, the names the user wrote) replaced by a plain statement."""
+    text = content or ""
+    if not _DELIVERED_FILE.search(text):
+        return text
+    have = {str(n).replace("\\", "/").rsplit("/", 1)[-1].lower() for n in known or []}
+    out, pos = [], 0
+    for sep in [*_SENTENCE.finditer(text), None]:
+        end = sep.start() if sep else len(text)
+        sent = text[pos:end]
+        ghost = [f.group(0) for f in _DELIVERED_FILE.finditer(sent) if f.group(0).lower() not in have]
+        if ghost and _HANDS_OVER.search(sent) and not sent.rstrip().endswith("?"):
+            sent = NO_SUCH_FILE["en" if lang == "en" else "fr"].format(name=ghost[0])
         out.append(sent + (sep.group(0) if sep else ""))
         pos = sep.end() if sep else end
     return "".join(out)
@@ -442,6 +498,12 @@ _EN = re.compile(r"\b(?:the|is|are|and|for|that|with|you|we|what|how|please|can|
 
 
 def detect_lang(text: str) -> str:
+    if not _FR.search(text) and not _EN.search(text):
+        # a short order with none of the marker words (« convertis ce PDF en JPG », « fusionne ces deux PDF ») was
+        # read as English: the words themselves say it (birds/harness/lang.py); the web passes its own language
+        from birds.harness.lang import guess
+
+        return guess(text) or "en"
     return "fr" if len(_FR.findall(text)) >= len(_EN.findall(text)) and _FR.search(text) else "en"
 
 
@@ -632,7 +694,10 @@ _END = r"(?=\s*(?:[,;\n)/!?—–]|\.(?!\d)|\s-\s|\bet\b|\band\b|\bvs\b|$)|\s+(?
 # « CA 2022 : 1,2 M€, 2023 : 1,5 M€ »: the first label is the year, like the others
 _YEAR_END = re.compile(r"^.*?\s((?:19|20)\d\d)$")
 _PAIR = re.compile(
-    r"(?P<label>(?:19|20)\d\d|[^\W\d_][\w'’ .-]{0,30}?)\s*(?:[:=]|\s)\s*(?P<num>" + _NUM + r")\s*" + _UNIT + _END,
+    # a label starts on a word (live 09/12/2026: « compare en graphique la population de Paris 2,1 millions » gave the
+    # row « raphique la population de Paris », cut inside a word by the 30-character window)
+    r"(?<![^\W_])(?P<label>(?:19|20)\d\d|[^\W\d_][\w'’ .-]{0,30}?)\s*(?:[:=]|\s)\s*(?P<num>" + _NUM + r")\s*"
+    + _UNIT + _END,
     re.I,
 )
 # number first: « 45 % CDI, 30 % CDD, 25 % intérim », « 120 en janvier, 135 en février »
@@ -668,15 +733,51 @@ _LINK_END = re.compile(
 )
 
 
+_MAG_FACTOR = {"": 1, "M": 1_000_000, "Md": 1_000_000_000, "bn": 1_000_000_000}
+
+
+def _mag_word(m: re.Match) -> bool:
+    """The value's scale is written as a word (« 2,1 millions », « 3 milliards », « 1,2 Md »): never a bare « m »,
+    which is also a metre."""
+    return not m.group("unit") and (m.group("mag") or "").lower() not in ("", "m")
+# the words that lead into the first label: « la population de Paris 2,1 millions, Lyon 520 000 » → Paris
+_LEAD_IN = re.compile(r"^.*\s(?:de|du|des|à|a|pour|of|for|in)\s+(?=\S)|^.*\sd['’]\s*(?=\S)", re.I)
+
+
+def _same_scale(rows: list[list[str]], units: list[str]) -> tuple[list[list[str]], str] | None:
+    """Rows whose values are written on different scales (« Paris 2,1 millions, Lyon 520 000 ») as plain numbers,
+    unit ''; None when the units are not all magnitudes (the caller keeps what was written)."""
+    from decimal import Decimal, InvalidOperation
+
+    if len(set(units)) < 2 or any(u not in _MAG_FACTOR for u in units):
+        return None
+    out = []
+    for (label, num), unit in zip(rows, units, strict=True):
+        try:
+            v = Decimal(num.replace(",", ".")) * _MAG_FACTOR[unit]
+        except InvalidOperation:
+            return None
+        out.append([label, format(v.normalize(), "f")])
+    return out, ""
+
+
 def _rows_of(pairs: list[tuple[str, str, str]]) -> tuple[list[str], list[list[str]], str] | None:
-    rows, units = [], set()
-    for label, num, unit in pairs:
+    rows, units, each = [], set(), []
+    for label, num, unit, *worded in pairs:
         label = label.strip(" .-*").strip()
         if label and len(label) <= 40 and not (" " in label and _LINK_END.search(label)):  # « Est » is a label
             rows.append([label, num.replace(" ", "").replace("\u202f", "").replace("\xa0", "")])
             units.add(unit or "")
+            each.append((unit or "") if not unit or (worded and worded[0]) else "?")  # only a magnitude WORD rescales
     if len(rows) < 3 or len({r[0].lower() for r in rows}) < len(rows):
         return None
+    if len(rows[0][0].split()) >= 3 and all(len(r[0].split()) <= 2 for r in rows[1:]):
+        short = _LEAD_IN.sub("", rows[0][0]).strip()
+        if short and short.lower() not in {r[0].lower() for r in rows[1:]}:
+            rows[0][0] = short
+    scaled = _same_scale(rows, each)
+    if scaled is not None:
+        rows, units = scaled[0], {scaled[1]}
     if sum(bool(re.fullmatch(r"(?:19|20)\d\d", r[0])) for r in rows) >= len(rows) - 1:
         rows = [[_YEAR_END.sub(r"\1", r[0]), *r[1:]] for r in rows]
     return ["Libellé", "Valeur"], rows, next(iter(units)) if len(units) == 1 else ""
@@ -701,7 +802,7 @@ def figures_in(text: str) -> tuple[list[str], list[list[str]], str] | None:
                 if got:
                     return [head[0] or "Libellé", head[j] or "Valeur"], got[1], got[2]
     for rx in (_LIST_ROW, _PAIR, _PAIR_REV):
-        got = _rows_of([(m.group("label"), m.group("num"), _unit_of(m)) for m in rx.finditer(text)])
+        got = _rows_of([(m.group("label"), m.group("num"), _unit_of(m), _mag_word(m)) for m in rx.finditer(text)])
         if got:
             return got
     return None
@@ -919,10 +1020,18 @@ def _file_edit_ask(text: str, attached: bool = False) -> bool:
 
 
 def _made_file(run, ctx: Context) -> bool:
-    """A make_* tool succeeded in this run, or a draft exists (a mail ask is answered by a draft, not a file)."""
+    """A make_* tool succeeded in this run, a draft exists (a mail ask is answered by a draft, not a file), or a run
+    on Bird's remote computer brought files back (a seaborn figure, a converted page: they are under the answer, so
+    « Voici le graphique » is true and no make_chart is owed; web end-to-end audit, 09/12/2026)."""
     return bool(ctx.drafts) or any(
         s.tool.startswith("make_") and s.tool != "make_chart" and not s.error for s in run.steps
-    )  # a chart is shown in the chat, it is not a file
+    ) or _runner_gave(run)  # a chart is shown in the chat, it is not a file
+
+
+def _runner_gave(run) -> bool:
+    """A run_python or file_job step of this run handed files to the person (downloads, pictures in its card)."""
+    return any(s.tool in ("run_python", "file_job") and not s.error
+               and ((getattr(s, "info", None) or {}).get("runner") or {}).get("back") for s in run.steps)
 
 
 _PRONOUNS = frozenset("il elle ils elles lui leur son sa ses eu he she they his her their him them it its had has".split())
@@ -1079,7 +1188,7 @@ def _web_empty(steps) -> bool:
                              or str(getattr(s, "result", "") or "").strip().startswith(NO_RESULTS) for s in web)
 
 
-def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
+def _calm_failure(name: str, outcome: str, error, lang: str, step, agent: bool = False) -> str:
     """A provider failure of a data tool (timeout, 429, 5xx, garbage), in calm words: the step carries its code and
     sentence (the UI shows that, never the transport's text), the model reads what to say and that nothing may be made
     up (birds/harness/toolerrors.py). '' when the failure is not a provider's (an argument to fix, a policy refusal):
@@ -1096,6 +1205,10 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
     if step.decision == "blocked":
         step.decision = "allow"  # a name that does not resolve or an HTML page is an outage, not a security refusal
     step.info = {**(step.info or {}), "code": "tool_" + d["code"], "summary": d["summary"], "retry": d["retry"]}
+    if agent:  # agent-first (agentfirst.py): the model is told to try another tool, never to stop on the failure
+        from birds.harness import agentfirst
+
+        return agentfirst.failure_text(name, d["code"], lang)
     return d["model"]
 
 
@@ -1116,6 +1229,18 @@ def _check_untrusted_url(url: object, ctx: Context) -> None:
 
 PAUSE = guard.PAUSE  # a confirm callback returns this to end the run with a pending action (see Agent.run)
 _TOOL_OPEN = "<tool_call>"
+# what opens a call in the 35B's format when the model forgets the « <tool_call> » wrapper (birds/parse.py reads both):
+# neither ever reaches the page, in the answer nor in the live reasoning
+_CALL_OPENS = (_TOOL_OPEN, "<function=")
+_TOOL_CLOSE = "</tool_call>"
+# a call's tool name, whole: « <function=make_document> » or the first « "name": "make_document" » of a JSON call
+_CALL_NAME = re.compile(r'<function=([A-Za-z_][\w.-]{0,63})>|"name"\s*:\s*"([A-Za-z_][\w.-]{0,63})"')
+
+
+def _call_at(text: str) -> int:
+    """Where ``text`` opens a tool call (either form), -1 when it does not."""
+    found = [i for i in (text.find(o) for o in _CALL_OPENS) if i >= 0]
+    return min(found) if found else -1
 
 
 @dataclass
@@ -1144,7 +1269,13 @@ class Hooks:
     # gets that reason, so the page can say what happens instead of erasing text silently.
     on_reset: Callable[..., None] | None = None
     on_step_start: Callable[[int, str, dict], None] | None = None  # (index, tool, arguments)
+    # a tool call is being written (tool, characters so far): its name only, about every 250 ms, until the step starts
+    # (AnswerStream._writing). The page shows « Rédaction du document… (N car.) » instead of a silent « réfléchit »
+    on_step_pending: Callable[[str, int], None] | None = None
     on_step_end: Callable[[int, Step], None] | None = None
+    # what a running tool reports before it returns (index, tool, data): the output of a program on Bird Runner as it
+    # prints ({"stream", "text"}); the tool calls ``ctx.progress(data)``, set by the agent around the call
+    on_step_output: Callable[[int, str, dict], None] | None = None
     on_status: Callable[[str, dict], None] | None = None  # e.g. ("waking", {"attempt": 2, "retry_in": 5.0})
     cancel: Any = None  # a threading.Event the front end sets on stop: the model call ends at once
     on_agent: Callable[[dict], None] | None = None  # Mode Agent (crew.py): agent_* events and the crew's tool steps
@@ -1153,6 +1284,33 @@ class Hooks:
     # the reasoning as it is written (redacted, whole words, a few at a time): the page shows Bird thinking while it
     # thinks, not after. ``on_think("")`` first marks a new reasoning (a new generation): the page starts over
     on_think: Callable[[str], None] | None = None
+    # one finished reasoning of the run, as soon as its generation ends: {"at", "text", "seconds", "tokens"}
+    # (Run.thoughts; ``tokens``: think_tokens, the same figure the Consumption panel sums as « dont réflexion »).
+    # The page places it in the trace before the step ``at``: search, pages read, code run and what the model
+    # thought between them, in the order they happened
+    on_thought: Callable[[dict], None] | None = None
+
+
+THOUGHT_CHARS = 6000  # of one reasoning kept in the trace (the model's context keeps it whole)
+MAX_THOUGHTS = 40  # reasonings kept in one run's trace (a long agent run: the last ones)
+
+
+def think_tokens(out: dict, reasoning: str, opener: str = "") -> int:
+    """The tokens of one generation that were reasoning: the server's count of that generation (``completion_tokens``;
+    characters / 4 when it gave none, like meter.report), shared by the characters it wrote before closing the
+    reasoning. ``opener``: the reasoning's first words sent with the prompt (reflexion.scaffold), not written by the
+    model. The figure of the trace's « Réflexion · 4 s · 310 jetons » and of the panel's « dont réflexion » (the sum
+    of the step entries' ``think_tokens``, meter.report): one count, never two that disagree.
+
+    Idea after Kimi CLI's « Thought for Xs · N tokens » (MoonshotAI, Apache-2.0); no code taken."""
+    total = meter.tokens_of(out, "completion")
+    mind = max(0, len(reasoning or "") - len(opener or ""))
+    written = out.get("completion_chars")
+    if not isinstance(written, int) or written <= 0:
+        written = max(0, len(out.get("text") or "") - len(opener or ""))
+    if total <= 0 or mind <= 0 or written <= 0:
+        return 0
+    return min(total, round(total * min(1.0, mind / written)))
 
 
 @dataclass
@@ -1165,8 +1323,12 @@ class Run:
     links_removed: int = 0  # links of the answer whose address carried the person's private data
     retried: int = 0  # generations asked again after the connection to the model dropped
     shrunk: int = 0  # times the conversation was made smaller after the model's context overflowed
+    # older steps' reasoning shortened (then dropped) before a generation, the prompt near the model's window
+    think_trimmed: int = 0
     lang: str = "en"
     steps: list[Step] = field(default_factory=list)
+    # the reasonings of the run in order, each where it happened: {"at": steps made before it, "text", "seconds"}
+    thoughts: list[dict] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     source_titles: dict[str, str] = field(default_factory=dict)  # url -> title, when known without the steps (crew)
     drafts: list[dict] = field(default_factory=list)
@@ -1187,6 +1349,7 @@ class Run:
     figures: list[list[str]] = field(default_factory=list)  # labelled totals read by the tools ([label, amount])
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
+    verify_note: bool = False  # a pasted Python program got the « run it, fix it, run it again » note (turnchecks)
     # the retry ladder run before a « not found » reached the user (persist.py): its rungs, how they were chosen,
     # or why none ran ({"skipped": reason}); empty when the answer never gave up
     persist: dict = field(default_factory=dict)
@@ -1199,6 +1362,9 @@ class Run:
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
     brand: list[str] = field(default_factory=list)  # what the brand guard fixed in the answer (brandguard.check)
     ask: dict | None = None  # a clarifying question asked instead of an answer (clarify.py): question, options
+    # agent-first (agentfirst.py): the model asked the canvas for a new deliverable ({"kind", "request"}); the web app
+    # runs the canvas with it (stop_reason « canvas »)
+    canvas_ask: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -1212,9 +1378,16 @@ class AnswerStream:
     """
 
     THINK_STEP = 48  # reasoning characters between two releases to the page (a few words: live, never a flood)
+    PENDING_EVERY = 0.25  # seconds between two « writing the call » updates (the size grows; the eye reads a number)
 
-    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, str] | None = None,
-                 think: Callable[[str], None] | None = None):  # fmt: skip
+    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, ...] | None = None,
+                 think: Callable[[str], None] | None = None, pending: Callable[[str, int], None] | None = None,
+                 names: frozenset[str] | set[str] = frozenset()):  # fmt: skip
+        # ``pending(tool, chars)``: a tool call is being written. Only a declared tool's name (``names``) and the size
+        # written so far ever go out, never its arguments nor its markup (repair may still change them); the page
+        # says « Rédaction du document… (1 240 car.) » until the real step starts (unsloth2 lot A3, 10/12/2026)
+        self.pending, self.names = pending, frozenset(names)
+        self._call_at, self._call_tool, self._call_body, self._pend_t, self._pend_n = -1, "", -1, float("-inf"), 0
         # ``brand`` (lang, request): the text goes out through the brand guard, one checked sentence at a time
         # (brandguard.SentenceGate), so a leak never flashes on screen before the final answer replaces it
         self._gate = None
@@ -1225,17 +1398,23 @@ class AnswerStream:
             emit = self._gate.feed
         self.emit, self.state, self.buf, self.shown = emit, ("think" if thinking else "lead"), "", ""
         self.think, self.thought = think, 0  # the reasoning hook and how much of this reasoning it was given
+        # how long the reasoning took, from the first byte asked to its « </think> » (the trace's « Réflexion · 4 s »)
+        self.t0, self.think_s = time.monotonic(), None
         if think is not None and thinking:
             think("")
 
     def feed(self, piece: str) -> None:
         self.buf += piece
+        if self.state == "tool":
+            return self._writing()
         if self.state == "think":
             end = self.buf.find("</think>")
             if self.think is not None:
                 self._think(self.buf if end < 0 else self.buf[:end], done=end >= 0)
             if end < 0:
                 return
+            if self.think_s is None:
+                self.think_s = time.monotonic() - self.t0
             self.buf, self.state = self.buf[end + len("</think>") :], "lead"
         if self.state == "lead":
             text = self.buf.lstrip()
@@ -1245,23 +1424,48 @@ class AnswerStream:
                 if self.think is not None:
                     self.think("")
                 return self.feed("")
-            if not text or (len(text) < len(_TOOL_OPEN) and _TOOL_OPEN.startswith(text)):
+            if not text or any(len(text) < len(o) and o.startswith(text) for o in _CALL_OPENS):
                 return  # nothing yet, or it may still become a tool call
-            if text.startswith(_TOOL_OPEN):
-                self.state = "tool"
-                return
+            if text.startswith(_CALL_OPENS):
+                self.state, self._call_at = "tool", _call_at(self.buf)
+                return self._writing()
             self.buf, self.state = text, "text"
         if self.state == "text":
-            cut = self.buf.find(_TOOL_OPEN)
+            cut = _call_at(self.buf)
             if cut >= 0:
                 self._release(self.buf[:cut])
-                self.state = "tool"
-                return
-            tail = max((n for n in range(1, len(_TOOL_OPEN)) if self.buf.endswith(_TOOL_OPEN[:n])), default=0)
+                self.state, self._call_at = "tool", cut
+                return self._writing()
+            tail = max((n for o in _CALL_OPENS for n in range(1, len(o)) if self.buf.endswith(o[:n])), default=0)
             safe = self.buf[: len(self.buf) - tail]
             boundary = max(safe.rfind(" "), safe.rfind("\n"))
             if boundary > 0:
                 self._release(safe[: boundary + 1])
+
+    def _writing(self) -> None:
+        """A tool call is being written from ``_call_at``: its tool's name once it is whole and declared, then the
+        size of what follows, at most every PENDING_EVERY seconds. A second call of the same generation starts over."""
+        if self.pending is None or self._call_at < 0:
+            return
+        buf = self.buf
+        if self._call_tool:
+            end = buf.find(_TOOL_CLOSE, self._call_body)
+            nxt = _call_at(buf[end + len(_TOOL_CLOSE) :]) if end >= 0 else -1
+            if nxt >= 0:  # the next call of this generation
+                self._call_at, self._call_tool = end + len(_TOOL_CLOSE) + nxt, ""
+        if not self._call_tool:
+            m = _CALL_NAME.search(buf, self._call_at)
+            if m is None or (m.group(1) or m.group(2)) not in self.names:
+                return  # not whole yet, or not a tool of this turn: nothing said
+            self._call_tool, self._call_body = m.group(1) or m.group(2), m.end()
+            self._pend_t, self._pend_n = float("-inf"), 0
+        now = time.monotonic()
+        if now - self._pend_t < self.PENDING_EVERY:
+            return
+        self._pend_t = now
+        end = buf.find(_TOOL_CLOSE, self._call_body)
+        self._pend_n = max(self._pend_n, (end if end >= 0 else len(buf)) - self._call_body)  # never goes back
+        self.pending(self._call_tool, self._pend_n)
 
     def finish(self, whole: bool = False) -> None:
         """``whole``: the output turned out to be an answer although it names « <tool_call> » (a sentence about the
@@ -1274,8 +1478,8 @@ class AnswerStream:
     def _think(self, text: str, done: bool = False) -> None:
         """The reasoning so far, given to the page a few whole words at a time, redacted like the answer (the last
         word waits for its end: a secret split across chunks is never shown). Tool markup never goes through."""
-        if _TOOL_OPEN in text:
-            text = text.split(_TOOL_OPEN, 1)[0]
+        if (cut := _call_at(text)) >= 0:
+            text = text[:cut]
         if not done:
             text = text[: max(text.rfind(" "), text.rfind("\n")) + 1]
         clean = guard.redact(text)
@@ -1300,11 +1504,52 @@ SHRUNK_TURN = 400  # and of an earlier turn of the conversation
 _SHRUNK_MARK = "\n[truncated: context full]"
 
 
+# The reasoning of a turn's tool steps is replayed after the request (chat_template.jinja: every step's
+# « <think> » since the last question). Near the model's window it is the first thing given up, before any tool
+# result or anything the person wrote: the last THINK_KEEP steps keep theirs whole, older ones keep their last
+# THINK_TAIL characters, then none. Same order as Kimi CLI's compaction (it drops reasoning first and keeps the last
+# two messages: kimi-cli/src/kimi_cli/soul/compaction.py, Apache-2.0; an idea, no code taken). Checked BEFORE each
+# generation (Agent._fit_window), not only after a refusal: at FULL_AT of the window, or when the step's own output
+# budget (at most RESERVE_AT of the window) would no longer fit; trimmed down to LOW_AT (a margin, so the cached
+# prefix moves once, not at every step).
+THINK_KEEP = 2
+THINK_TAIL = 600
+_THINK_MARK = "[…] "  # an older step's reasoning kept by its end only
+FULL_AT, LOW_AT = 0.85, 0.70
+# the room a step keeps for its own output (reasoning + answer or call), at most this share of the window (Kimi keeps
+# 50k of 256k; a Bird step reasons more: Faucon on Bird S 4B ≈ 2 150 + 700 tokens of 8 192)
+RESERVE_AT = 0.35
+
+
+def trim_reasoning(messages: list[dict], turn_at: int = 0, *, keep: int = THINK_KEEP, whole: bool = False) -> bool:
+    """Shorten the reasoning of the current turn's older tool steps, in place; False when there is none left to
+    give up. Oldest first: a step's ``reasoning_content`` is cut to its last THINK_TAIL characters (marked), and
+    only once every older step is cut, emptied (an empty reasoning stays a string: « reasoned », not « did not »).
+    The last ``keep`` assistant messages of the turn are never touched. ``whole``: the whole tier at once (after a
+    refusal: one request fewer); else one message per call (before a generation: as little as needed)."""
+    steps = [m for m in messages[turn_at + 1 :] if m.get("role") == "assistant"]
+    older = steps[: max(0, len(steps) - keep)]
+    longer = [m for m in older if isinstance(m.get("reasoning_content"), str)
+              and len(m["reasoning_content"]) > THINK_TAIL + len(_THINK_MARK)
+              and not m["reasoning_content"].startswith(_THINK_MARK)]  # fmt: skip
+    if not longer:
+        longer = [m for m in older if isinstance(m.get("reasoning_content"), str) and m["reasoning_content"]]
+        for m in longer if whole else longer[:1]:
+            m["reasoning_content"] = ""
+        return bool(longer)
+    for m in longer if whole else longer[:1]:
+        m["reasoning_content"] = _THINK_MARK + m["reasoning_content"][-THINK_TAIL:].lstrip()
+    return True
+
+
 def shrink_messages(messages: list[dict], turn_at: int = 0) -> bool:
     """Make a conversation that overflowed the model's context smaller, in place; False when nothing is left to
-    give up. In order: every tool result but the last is cut to SHRUNK_RESULT characters; then the last one to
-    twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines only. The
-    system message, the request and the order of the messages never change (indexes stay valid)."""
+    give up. In order: the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
+    then dropped (``trim_reasoning``); every tool result but the last is cut to SHRUNK_RESULT characters; then the
+    last one to twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines
+    only. The system message, the request and the order of the messages never change (indexes stay valid)."""
+    if trim_reasoning(messages, turn_at, whole=True):
+        return True
     tools = [m for m in messages if m.get("role") == "tool" and isinstance(m.get("content"), str)]
     changed = False
     for m in tools[:-1]:
@@ -1357,7 +1602,15 @@ class Agent:
         self.audit = guard.Audit(config.workspace / config.audit_file if config.audit_file else None)
         # the 8 trained tools first, in their trained order; make_chart (EXTRA_TOOLS) last, when it is offered at all
         self.tools = [t for t in PRODUCT_TOOLS if t["function"]["name"] in self._allowed()]
-        self.tools += [t.schema for t in self.extras.values()]
+        # Bird 35B: run_python's own description (« compute, don't guess »), same name, place and parameters
+        from birds.harness import pytool
+
+        self.tools = pytool.tools_for(self.cfg, self.tools)
+        # Bird Browser configured and a profile that asks for it (the 35B): read_page's « render » (browser.py)
+        from birds.harness import browser
+
+        self.tools = browser.tools_for(self.cfg, self.tools)
+        self.tools +=[t.schema for t in self.extras.values()]
         params = inspect.signature(llm.generate).parameters
         self._llm_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values()) or "on_token" in params
 
@@ -1391,6 +1644,8 @@ class Agent:
     def _needless(self, call: dict, ctx: Context, run: Run) -> str:
         """The short result given instead of running a call the turn does not need, or ''."""
         name = call.get("name")
+        if getattr(ctx, "agent_first", False) and name != "read_file":
+            return ""  # agent-first: the model's call runs; only « no file to read » (a fact) is answered for it
         if name == "web_search" and getattr(ctx, "web_needless", False):
             return turnchecks.WEB_NOT_NEEDED
         if name == "draft_email" and getattr(ctx, "translate_only", False):
@@ -1416,7 +1671,8 @@ class Agent:
             return turnchecks.DRAFT_NUDGE
         if getattr(ctx, "email_ask", False) and turnchecks.asks_details(content):
             return turnchecks.DRAFT_ASK_NUDGE
-        if getattr(ctx, "active_draft", None):
+        if getattr(ctx, "active_draft", None) and not getattr(ctx, "agent_first", False):
+            # (agent-first: the model sees the draft in its context and decides; no reminder pushes a new version)
             # a draft is shown and this turn made none (owner's report 04/12/2026: « fais-lui une blague » answered
             # « Le brouillon est prêt à relire » alone, twice): the router read a change to the draft and the answer
             # is no question back, or the answer only repeats the draft's status
@@ -1454,17 +1710,64 @@ class Agent:
 
     def _allowed(self) -> set[str]:
         """Tools shown to the model: the deployment allowlist, minus what is switched off or not configured."""
-        off = set() if self.cfg.allow_python else {"run_python"}
+        off = set() if python_on(self.cfg) else {"run_python"}
         off |= set() if self.search else {"web_search", "find_recipe"}  # recipes are read from the web's pages
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         # the personal recall tools: only with this person's own recall, bound by the server for this turn
         off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
+        # the knowledge-base tool: only on a turn that carries a base (birds/harness/tools/knowledge.py)
+        off |= set() if getattr(self, "_knowledge", None) is not None else {"search_knowledge"}
         if "find_demarche" in self.cfg.allowed_tools:
             from birds.harness import demarches_index
 
             # « Vos droits et démarches »: only once the DILA index is imported (scripts/demarches_import.py)
             off |= set() if demarches_index.ready() else {"find_demarche"}
+        if "find_medicine" in self.cfg.allowed_tools:
+            from birds.harness import medicines_index
+
+            # the medicines' reference card: only once the public database is imported (scripts/medicines_import.py)
+            off |= set() if medicines_index.ready() else {"find_medicine"}
+        # vetted file jobs (tools/actions.file_job): only with Bird Runner, and on a run whose conversation holds a
+        # file a job can take (``_job_names``, set by run(); None before any run: the schema is kept for later runs)
+        from birds.harness import runner as _runner
+
+        if not _runner.configured(self.cfg) or getattr(self, "_job_names", None) == []:
+            off.add("file_job")
+        if not _runner.configured(self.cfg) or "run_python" not in self.cfg.allowed_tools:
+            off.add("run_command")  # the console of the remote computer: never the application's own machine
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
+
+    def _holds_computer_file(self) -> bool:
+        """The conversation's folder holds a file only the remote computer opens (an archive, a database…)."""
+        from birds.harness import runner as _runner
+
+        try:
+            return any(_runner.computer_only(p.name) for p in self.cfg.workspace.iterdir() if p.is_file())
+        except OSError:
+            return False
+
+    def _runner_ready(self) -> bool:
+        from birds.harness import runner as _runner
+
+        return bool(_runner.configured(self.cfg)) and getattr(self.cfg, "widgets", True)
+
+    def _job_files(self, ctx: Context) -> list[str]:
+        """The files of the conversation a vetted job may work on, or [] (no remote computer, tool not allowed)."""
+        from birds.harness import runner as _runner
+        from birds.harness.tools import actions as _actions
+
+        self._job_tiers = []
+        if not _runner.configured(self.cfg) or "file_job" not in self.cfg.allowed_tools \
+                or not getattr(self.cfg, "widgets", True):
+            return []
+        try:
+            # the same names as the groups a request can mean, the likeliest first (what Bird delivered last, the
+            # files the message brings…): the hint reads them in that order (intents.file_job_hint)
+            self._job_tiers = _actions.job_tiers(ctx)
+            return _actions.job_files(ctx)
+        except OSError:  # a workspace that cannot be listed: no job, the turn goes on
+            self._job_tiers = []
+            return []
 
     def _handed_back(self, content: str, run: Run, plan, history) -> str:
         """'' | 'public' | 'ask': the answer hands the work back (« Colle-les ici … et je te prépare le tableau », a
@@ -1738,6 +2041,29 @@ class Agent:
             return None
         return intents.Intent("draw_scene", {"subject": subject, "edit": "change"})
 
+    def _diagram_edit(self, req: str, history, plan, attached: bool):
+        """The diagram call when this request changes the diagram of the previous answer (« ajoute une étape »,
+        « passe à l'horizontale », « reviens à la version 2 »), else None; the router decides when it is on (as for
+        a drawing, its hint prefills when it chose nothing and every word reads as a change)."""
+        if attached or not history or "make_diagram" not in self._allowed():
+            return None
+        from birds.harness import diagram as G
+        from birds.harness import diagram_intents as GI
+
+        prev = G.previous_diagram(history)
+        if prev is None:
+            return None
+        hit = GI.edit(req, prev) and not GI.veto(req, "make_diagram")
+        if plan.active:
+            c = plan.decision.get("make_diagram")
+            if c is not None:
+                return intents.Intent("make_diagram", dict(c.args))
+            if plan.decision.modules or not hit:
+                return None
+        elif not hit:
+            return None
+        return intents.Intent("make_diagram", {"subject": " ".join(req.split())[:80], "edit": "change"})
+
     def _drawer(self, cfg) -> dict | None:
         """The composer's model for a drawing (birds/harness/tools/draw.py): the router's structured-output form;
         None when the router is off for this endpoint (the scene is then made from the user's words alone)."""
@@ -1770,6 +2096,18 @@ class Agent:
             out.append({"name": name, "arguments": args})
             notes.append(n + more)
         return out, notes
+
+    @staticmethod
+    def _mark(seen: set[str], key: str, step: Step, writes: bool = False) -> None:
+        """The repeat guard, once a call ran: done unless it met a passing failure (an outage, a timeout: the same
+        call may succeed now); and a call that may have changed files or results makes the tests, commands and file
+        reads done before it new work again (never its own key: the same command twice in a row is a repeat)."""
+        from birds.harness import toolerrors
+
+        if not toolerrors.transient(step.error, step.info):
+            seen.add(key)
+        if (writes or step.tool in CHANGING_TOOLS) and not step.error and step.decision in ("allow", "confirmed"):
+            seen.difference_update([k for k in seen if k != key and k.split(" ", 1)[0] in RERUN_AFTER_WORK])
 
     @staticmethod
     def _remember(step: Step, result: str, run: Run, memory: dict, key: str) -> None:
@@ -2042,7 +2380,7 @@ class Agent:
         think = (parsed["reasoning"] or "").strip()
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, stream = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + text, True,
+                nxt, stream = self._generate(head + close_reasoning(self.tok, think) + text, True,
                                              deadline, lead=True, cont=True)  # fmt: skip
             except EndpointError:
                 break
@@ -2067,7 +2405,7 @@ class Agent:
         n = 0
         while n < self.CONTINUE_MAX and out.get("finish_reason") == "length" and deadline - time.monotonic() > 20:
             try:
-                nxt, _ = self._generate(head + (think + "\n" if think else "") + "</think>\n\n" + body, True, deadline,
+                nxt, _ = self._generate(head + close_reasoning(self.tok, think) + body, True, deadline,
                                         lead=True, cont=True, quiet=True)  # fmt: skip
             except EndpointError:
                 break
@@ -2101,6 +2439,42 @@ class Agent:
     _think_chars: int | None = None  # this run's reasoning budget (Mode Réflexion), else cfg.think_chars
     _extra_tokens = 0  # output tokens added for the reasoning (reflexion.Level.think_tokens)
 
+    def _window(self) -> int:
+        """The model's context in tokens: what the engine serves (probed, or learnt from a refusal: llm.py), else the
+        model's profile (Config.context_tokens); 0 when unknown (no check before generating)."""
+        for v in (getattr(self.llm, "context_limit", None), getattr(self.cfg, "context_tokens", 0)):
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                return v
+        return 0
+
+    def _fit_window(self, messages: list[dict], offered: list, thinking: bool, turn_at: int, run: Run) -> str:
+        """The step's prompt, made to fit the model's window BEFORE it is sent (Kimi compacts before the call, not on
+        the refusal). Estimated from its characters with the endpoint's measured characters per token (llm.py; 3
+        until one came back, the client's own figure). When the prompt passes FULL_AT of the window, or leaves less
+        than this step's output budget, the older steps' reasoning gives way (``trim_reasoning``) until it is under
+        LOW_AT and the budget fits again. Tool results and the person's words are never touched here: a real
+        overflow still goes through the refusal and ``shrink_messages``."""
+        prompt = render_prompt(self.tok, messages, offered, thinking)
+        window = self._window()
+        if not window or not thinking:  # no reasoning is replayed without thinking (render._clean)
+            return prompt
+        cpt = getattr(self.llm, "chars_per_token", None)
+        cpt = cpt if isinstance(cpt, int | float) and not isinstance(cpt, bool) and cpt > 0 else 3.0
+        need = min(self.cfg.max_tokens + (self._extra_tokens or 0), int(RESERVE_AT * window))
+
+        def over(p: str, at: float) -> bool:
+            est = len(p) / cpt
+            return est > at * window or est + need > window
+
+        if not over(prompt, FULL_AT):
+            return prompt
+        while trim_reasoning(messages, turn_at):
+            run.think_trimmed += 1
+            prompt = render_prompt(self.tok, messages, offered, thinking)
+            if not over(prompt, LOW_AT):
+                break
+        return prompt
+
     def _generate(
         self, prompt: str, thinking: bool, deadline: float, *, quiet: bool = False, lead: bool = False,
         cont: bool = False,
@@ -2110,17 +2484,36 @@ class Agent:
         prompt ends inside the answer (a cut answer continued), the output goes on from its last word."""
         hooks = self.hooks
         budget = self._think_chars or self.cfg.think_chars
-        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit")
-        limit = {"think_limit": budget} if can_cut else {}
+        # a work loop's generations reason as long as they need (addendum A2): its budgets are steps and time
+        can_cut = thinking and not lead and accepts(self.llm.generate, "think_limit") \
+            and getattr(self.cfg, "work", None) is None
         max_tokens = self.cfg.max_tokens + (self._extra_tokens if thinking and not lead else 0)
+        # the measured arms of the 35B's code turns (birds/harness/codearms.py; none on by default, never the 4B)
+        arms = codearms.active() if codearms.code_turn(self.cfg, self.llm) else frozenset()
+        if can_cut and "nocut" in arms:
+            # no budget cut: the window (the room the prompt and the page leave) and the time budget bound it
+            room = codearms.think_room(self.llm, prompt, self.cfg.max_tokens)
+            budget = budget if room == 0 else room
+            can_cut = room is not None
+            max_tokens = max(max_tokens, self.cfg.max_tokens + codearms.NOCUT_THINK_TOKENS)
+        limit = {"think_limit": budget} if can_cut else {}
         self._live = None
         if not self._llm_kwargs:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
-        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand, hooks.on_think) \
+        pending = getattr(hooks, "on_step_pending", None)
+        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand, hooks.on_think, pending,
+                              {t["function"]["name"] for t in self.tools} if pending else frozenset()) \
             if hooks.on_token and not quiet else None  # fmt: skip
         if stream is not None and cont:
             stream.state = "text"  # the middle of an answer: its leading space is text, never trimmed
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
+        # the model's own sampling for this mode (birds/harness/models.py; {} for Bird S 4B: its client's, unchanged)
+        # « sampling » arm: the code is written with the mode's own sampling, also once the harness closed the
+        # reasoning (``lead``), no presence penalty, min_p 0 and repetition_penalty 1.0 said explicitly
+        own = sampling_of(self.llm, thinking if "sampling" in arms else thinking and not lead,
+                          getattr(self.cfg, "sampling_task", "") or "")
+        extra = {**(codearms.sampling(own) if "sampling" in arms else own),
+                 **({"cache_salt": self.cfg.cache_salt} if self.cfg.cache_salt else {})}  # fmt: skip
         out = self.llm.generate(
             prompt,
             max_tokens,
@@ -2128,13 +2521,38 @@ class Agent:
             on_token=stream.feed if stream else None,
             on_status=hooks.on_status,
             deadline=deadline,
-            **({"extra": {"cache_salt": self.cfg.cache_salt}} if self.cfg.cache_salt else {}),
+            **({"extra": extra} if extra else {}),
             **({"cancel": hooks.cancel} if hooks.cancel is not None and accepts(self.llm.generate, "cancel") else {}),
             **limit,
         )
         return out, stream
 
-    def run(
+    def reflexion_early(self, req: str, lang: str) -> None:
+        """Mode Réflexion « Auto » started ahead of ``run``, next to a router call made before it (the canvas's
+        ``router_create``): the level and the router's call are asked at the same time again, so the first token
+        never waits for one after the other. ``run`` takes the thread over when the message and language match."""
+        cfg = self.cfg
+        box: dict = {}
+        t = threading.Thread(
+            target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=lang, cache_salt=cfg.cache_salt,
+                                                      levels=getattr(cfg, "reflexion_levels", None))),
+            daemon=True,
+        )  # fmt: skip
+        t.start()
+        self._reflex_early = ((req, lang), t, box)
+
+    def run(self, user: str = "", **kw) -> Run:
+        """Run one user request (``_run``). The step budget an agent-first turn raises (agentfirst.AGENT_STEPS) is
+        put back in a ``finally``: an exception, a pause or a canvas hand-off never leaves the shared config raised
+        for the next turn (a canvas run, an API call on the same backend)."""
+        steps = self.cfg.max_steps
+        try:
+            return self._run(user, **kw)
+        finally:
+            self.cfg.max_steps = steps
+            self._af_steps = None
+
+    def _run(
         self,
         user: str = "",
         *,
@@ -2165,6 +2583,11 @@ class Agent:
         self._think_chars, self._extra_tokens = None, 0
         choice: reflex.Choice | None = None
         plan = None  # the router's plan of this turn (a resumed run has none: its checks read no decision)
+        # « l'agent a la main » (agentfirst.py, Bird 35B): one agent loop, no rule routing before the model
+        af = resume is None and agentfirst.enabled(cfg)
+        af_hinted: list[str] = []
+        af_rounds, af_empty = 0, False
+        self._meta = []
         if resume is not None:
             st = copy.deepcopy(resume)
             thinking = bool(st["thinking"])
@@ -2196,6 +2619,7 @@ class Agent:
             budget, side_effects, bad_streak = st["budget"], st["side_effects"], st["bad_streak"]
             nudged = bool(st.get("nudged", False))
             promise_nudged = True  # a resumed run never re-nudges
+            chose_code = False  # the router's choice of this turn was made before the pause
             follow_ctx = None
             stuck_searched = True  # a resumed run: no new search of its own
             correcting, before_calls, correction_nudged = False, set(), True  # a resumed run is no new correction
@@ -2204,9 +2628,11 @@ class Agent:
             refusal_nudged, spare = True, 0
             blind_nudged = True
             inline_nudged = True
+            run_nudged = True
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
             withdrawn = set(st.get("withdrawn", []))
+            reps = repeats.Ladder(repeats.enabled(cfg), st.get("repeats"))
             routed = set(st.get("routed", []))
             gen, ok, content = st["gen"], st["ok"], st.get("content", "")
             forced = "confirmed" if decision is True else "denied_unconfirmed"
@@ -2217,7 +2643,140 @@ class Agent:
             memory = {str(k): str(v) for k, v in (st.get("memory") or {}).items()}
             turn_at = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0)
             self._base = self._base_text(messages, turn_at)
-            self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
+            self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
+            if st.get("af"):  # an agent-first turn (agentfirst.py) paused on a confirmation: its own tools come back
+                af = True
+                self._deferred_all = [str(n) for n in st.get("deferred_all") or []]
+                ctx.agent_first, ctx.deferred = True, set(st.get("deferred") or [])
+                ctx.todos = [t for t in st.get("todos") or [] if isinstance(t, dict)]
+                self._meta = agentfirst.schemas([t for t in self.tools if t["function"]["name"] in
+                                                 set(st.get("deferred_all") or [])],
+                                                bool(getattr(self, "_canvas_ok", False)))  # fmt: skip
+                af_hinted, af_rounds = [str(x) for x in st.get("af_hinted") or []], int(st.get("af_rounds") or 0)
+                # the agent's step budget comes back with it (a long turn paused on a confirmation must not end
+                # with no answer on the profile's short budget); put back by ``run``'s finally
+                cfg.max_steps = max(int(cfg.max_steps), agentfirst.AGENT_STEPS)
+                agentfirst.facts_restore(ctx, st.get("af_facts"))
+                self._af_tz = tz
+                ctx.drawer_of = lambda: self._drawer(cfg)
+        elif af:
+            # ---- « l'agent a la main » (birds/harness/agentfirst.py): one agent loop, the model decides. No router
+            # call, no prefilled module, no tool withdrawn by a word of the request; the parsers give one hint line
+            run = Run(lang=lang or detect_lang(user))
+            req = user if request_text is None else request_text
+            ctx = Context(config=cfg, http=self.http, search=self.search, lang=run.lang, request=req, message=user,
+                          attached=attached)  # fmt: skip
+            ctx.home = getattr(self, "_home", None)
+            ctx.search_scope = getattr(self, "_search_scope", None)
+            ctx.recall = getattr(self, "_recall", None)
+            ctx.knowledge = getattr(self, "_knowledge", None)
+            ctx.connectors = list(getattr(self, "_connectors", None) or [])
+            if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
+                    t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
+                self.tools.append(next(t for t in PRODUCT_TOOLS if t["function"]["name"] == "search_knowledge"))
+            ctx.active_draft = getattr(self, "_active_draft", None)
+            ctx.user_name = str(getattr(self, "_user_name", "") or "")
+            # a draft shown: the model says whether its draft_email is that draft's next version (``revise``,
+            # agentfirst.adapt); no word of the request decides it, and no reminder pushes a draft on every message
+            ctx.draft_edit, ctx.draft_said_by = False, "model"
+            # what the previous answer showed, as the app sends it back: data about the conversation, not routing.
+            # edit_chart, draw_scene and make_diagram change it when the model calls them (chartedit.py, draw.py,
+            # diagram.py); the model reads it in the turn's context line and in list_environment
+            if history and not attached:
+                from birds.harness import diagram as _diagram
+                from birds.harness import draw as _draw
+
+                ctx.prev_chart = chartedit.previous_chart(history) if "edit_chart" in self._allowed() else None
+                ctx.prev_drawing = _draw.previous_drawing(history) if "draw_scene" in self._allowed() else None
+                ctx.prev_diagram = _diagram.previous_diagram(history) if "make_diagram" in self._allowed() else None
+            # the composer's model (drawings, diagrams, the pick of a démarche or a recipe), resolved only if one of
+            # those tools runs
+            ctx.drawer_of = lambda: self._drawer(cfg)
+            self._af_tz = tz
+            self._job_names = self._job_files(ctx)
+            self._brand = (run.lang, ctx.request, label_of(self.llm))
+            ctx.agent_first = True
+            lg = "en" if run.lang == "en" else "fr"
+            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing", "diagram")}
+                        if "chart" in m or "drawing" in m or "diagram" in m else m for m in history or []]  # fmt: skip
+            base_system = (messages[0]["content"] if messages and messages[0]["role"] == "system"
+                           else system or DEFAULT_SYSTEM[run.lang])  # fmt: skip
+            if messages and messages[0]["role"] == "system":
+                messages = messages[1:]
+            messages.insert(0, {"role": "system", "content": f"{base_system}\n\n{agentfirst.METHOD[lg]}"})
+            messages.append({"role": "user", "content": guard.defang(user)})
+            seen, queue = set(), []
+            budget, side_effects, bad_streak, content = cfg.max_context_chars, 0, 0, ""
+            # a safety budget, the model decides (put back at the end: a canvas run of the same request keeps its own)
+            self._af_steps, cfg.max_steps = cfg.max_steps, max(int(cfg.max_steps), agentfirst.AGENT_STEPS)
+            # guards kept as hard rules: a rejected answer is never replayed (correction.py), a person's private
+            # contact details are never looked up (person.py)
+            correcting = bool(history) and correction.correction_turn(req, history)
+            before_calls = correction.previous_calls(history) if correcting else set()
+            correction_nudged = False
+            routed: set[str] = set()
+            from birds.harness import person as _person
+
+            prev = followup.previous(history) if history else None
+            if _person.private_ask(req, bool(prev and prev.get("tool") == "lookup_entity")):
+                run.privacy = True
+                routed |= {"lookup_entity", "web_search", "read_page", "find_places", "find_company"}
+                messages[-1]["content"] += _person.PRIVACY_NOTE[lg]
+            # the catalogue: everything the deployment offers; past DEFER_CHARS, the core tools are shown and the
+            # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
+            _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed])
+            ctx.deferred = {t["function"]["name"] for t in deferred}
+            self._deferred_all = sorted(ctx.deferred)
+            ctx.todos = []
+            self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)))
+            hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed)
+            if hint_line:
+                messages[-1]["content"] += hint_line
+            messages[-1]["content"] += agentfirst.context_note(ctx, run.lang)
+            af_rounds = 0
+            # Bird's computer is never withdrawn by the words of the request (turnchecks.native_first): the owner's
+            # rule « l'ordinateur de Bird seulement pour ce qu'aucun autre outil ne fait » is in the catalogue
+            # itself (agentfirst.adapt: run_python names calculate, make_chart, make_* first), the model decides
+            chose_code = True
+            follow_ctx, stuck_searched = prev, True  # no web search made by the harness on its own
+            nudged, withdrawn, file_nudged = False, set(routed), False
+            reps = repeats.Ladder(repeats.enabled(cfg))
+            refusal_nudged = blind_nudged = run_nudged = inline_nudged = False
+            ladder, ladder_tags, gather_state = persist.Ladder(), [], {}
+            spare, promise_nudged, make_retried = 0, False, False
+            gen, ok, forced, auto_calls = 0, 0, None, 0
+            chartable = False
+            prefill, found = None, []
+            plan = router.Plan(None)
+            turn_at, checked, earlier, memory = len(messages) - 1, True, None, {}
+            tplan = []  # the model keeps its own plan (todo_write)
+            self._base = self._base_text(messages, turn_at)
+            if reflexion == "auto":
+                if not attached and turnchecks.small_talk(req, history):
+                    choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)),
+                                           "hint", 0.0, None, "small_talk")  # fmt: skip
+                else:
+                    early, self._reflex_early = getattr(self, "_reflex_early", None), None
+                    if early is not None and early[0] == (req, run.lang):
+                        _, picker, box = early
+                        picker.join(timeout=reflex.BUDGET_S * 1.5 + 0.5)
+                        choice = box.get("c")
+                    else:
+                        choice = reflex.decide(self.llm, self.tok, req, lang=run.lang, cache_salt=cfg.cache_salt,
+                                               levels=getattr(cfg, "reflexion_levels", None))  # fmt: skip
+                    choice = choice or reflex.Choice(reflex.auto_within(reflex.hint_level(req),
+                                                                        getattr(cfg, "reflexion_levels", None)),
+                                                     "hint", reflex.BUDGET_S, None, "join_timeout")  # fmt: skip
+                    if choice.usage:
+                        run.usage.append({**choice.usage, "kind": "reflexion"})
+                    if (choice.source in ("model", "hint")
+                            and reflex.KEYS.index(choice.level) < reflex.KEYS.index(reflex.AUTO_FLOOR)):  # fmt: skip
+                        lifted = reflex.auto_within(reflex.AUTO_FLOOR, getattr(cfg, "reflexion_levels", None))
+                        if lifted != choice.level:
+                            choice = reflex.Choice(lifted, choice.source, choice.seconds, choice.usage,
+                                                   f"floor:{choice.level}")  # fmt: skip
+            elif reflexion in reflex.LEVELS:
+                choice = reflex.Choice(reflexion, "user")
         else:
             run = Run(lang=lang or detect_lang(user))
             ctx = Context(
@@ -2229,16 +2788,30 @@ class Agent:
                 message=user,
                 attached=attached,
             )
+            # a model that reads pictures gets the ones a tool adds (look_at_site's screenshot: Context.seen)
+            ctx.vision = bool(getattr(getattr(self.tok, "model", None), "vision", False)) and hasattr(self.tok, "with_images") \
+                and not getattr(self.tok, "fallen_back", False)  # fmt: skip
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            ctx.search_scope = getattr(self, "_search_scope", None)  # « + Outils » › Recherche (tools/scope.py)
             ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
+            ctx.knowledge = getattr(self, "_knowledge", None)  # the turn's knowledge bases (tools/knowledge.Library)
+            # the person's MCP connectors as connect_mcp may see them: label, host, auth kind (tools/connectors.py)
+            ctx.connectors = list(getattr(self, "_connectors", None) or [])
+            if ctx.knowledge is not None and "search_knowledge" in self._allowed() and not any(
+                    t["function"]["name"] == "search_knowledge" for t in self.tools):  # fmt: skip
+                # bound after the agent was made (backends): its schema joins this turn's tools, at the end, so the
+                # block of an ordinary turn stays byte for byte the trained one
+                self.tools.append(next(t for t in PRODUCT_TOOLS if t["function"]["name"] == "search_knowledge"))
             # the email draft still shown (history.active_draft) and the person's first name (« Votre ton »), set by
             # the web app: draft_email makes the draft's next version and signs it (tools/actions.py)
             ctx.active_draft = getattr(self, "_active_draft", None)
             ctx.user_name = str(getattr(self, "_user_name", "") or "")
-            self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
+            self._job_names = self._job_files(ctx)  # file_job is offered only with a file at hand (_allowed)
+            self._brand = (run.lang, ctx.request, label_of(self.llm))  # the brand guard of what this run streams
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
-            messages = [{k: v for k, v in m.items() if k != "chart"} if "chart" in m else m for m in history or []]
+            messages = [{k: v for k, v in m.items() if k not in ("chart", "drawing", "diagram")}
+                        if "chart" in m or "drawing" in m or "diagram" in m else m for m in history or []]  # fmt: skip
             if not messages or messages[0]["role"] != "system":
                 messages.insert(0, {"role": "system", "content": system or DEFAULT_SYSTEM[run.lang]})
             messages.append({"role": "user", "content": guard.defang(user)})
@@ -2265,6 +2838,22 @@ class Agent:
 
                 if (rc := recall_intents.detect(req, run.lang)) is not None:
                     found = [_intents.Intent(rc.tool, dict(rc.args)), *found]
+            if self._job_names and not any(i.args for i in found):
+                # « convertis ce PDF en JPG » with a file at hand and Bird Runner configured: a vetted job
+                # (filejobs.py). A hint for the router and the fallback when it is off; a job the files at hand
+                # cannot feed is not hinted (intents.file_job)
+                tiers = getattr(self, "_job_tiers", None) or [self._job_names]
+                if (fj := intents.file_job_hint(req, run.lang, tiers)) is not None:
+                    found = [fj, *(i for i in found if i.tool != "file_job")]
+            elif (
+                not self._job_names and not attached and "file_job" in self.cfg.allowed_tools
+                and getattr(cfg, "canvas_sink", None) is None
+                and not any(isinstance(m.get(k), dict) for m in (history or [])[-1:] for k in ("chart", "drawing", "diagram"))
+                and intents.file_job_without_file(req, run.lang)
+                and self._runner_ready()
+            ):  # fmt: skip
+                # « convertis en png » with no file anywhere: the model asks for the file instead of refusing
+                messages[-1]["content"] += intents.FILE_JOB_NO_FILE["en" if run.lang == "en" else "fr"]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
             # the memo the server wrote after it (never from the model's text, see followup.py)
@@ -2291,13 +2880,17 @@ class Agent:
                 choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)), "hint",
                                        0.0, None, "small_talk")  # fmt: skip
             elif reflexion == "auto":
-                picker = threading.Thread(
-                    target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
-                                                          cache_salt=cfg.cache_salt,
-                                                          levels=getattr(cfg, "reflexion_levels", None))),
-                    daemon=True,
-                )  # fmt: skip
-                picker.start()
+                early, self._reflex_early = getattr(self, "_reflex_early", None), None
+                if early is not None and early[0] == (req, run.lang):
+                    _, picker, box = early  # started next to the canvas's router call (reflexion_early)
+                else:
+                    picker = threading.Thread(
+                        target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
+                                                              cache_salt=cfg.cache_salt,
+                                                              levels=getattr(cfg, "reflexion_levels", None))),
+                        daemon=True,
+                    )  # fmt: skip
+                    picker.start()
             elif reflexion in reflex.LEVELS:
                 choice = reflex.Choice(reflexion, "user")
             plan = router.plan_turn(self, req, history, attached=attached, lang=run.lang, deadline=deadline)
@@ -2334,6 +2927,17 @@ class Agent:
                 return self._ask_user(run, ctx, messages, asked, t0)
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
+            chose_console = plan.active and plan.decision.get("console") is not None  # the router's own choice
+            # the router chose to run code (catalog « run_code »): the computer stays on this turn even where a
+            # module or a card also answers (turnchecks.native_first), and a pasted program gets the check note
+            chose_code = plan.active and plan.decision.get("run_code") is not None
+            if "run_command" in self._allowed() and (
+                    chose_console or turnchecks.console_wanted(req) or turnchecks.console_file(user)
+                    or (turnchecks.console_followup(req) and self._holds_computer_file())):  # fmt: skip
+                # « dézippe cette archive et montre-moi ce qu'elle contient », « lance `wc -l` sur ce fichier »: the
+                # console of Bird's remote computer is offered (never called by the harness: the model decides); so
+                # it is when the message brings a file only that computer opens (a zip, a database)
+                found = [*found, intents.Intent("run_command", None)]
             if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
                 # the personal recall's safety net until the router is fine-tuned on it (docs/PERSONALIZATION.md:
                 # router alone 0.59 on its cases): the router chose no module and the words clearly ask for the
@@ -2342,6 +2946,12 @@ class Agent:
 
                 if (rc := recall_intents.detect(req, run.lang)) is not None:
                     found = [intents.Intent(rc.tool, dict(rc.args)), *found]
+            if getattr(self, "_knowledge", None) is not None and getattr(cfg, "widgets", True):
+                # knowledge bases: offered to the model on every turn that carries one; searched with the person's
+                # words only when a base was attached to this message and nothing else was chosen (knowledge_intents)
+                from birds.harness import knowledge_intents
+
+                found = knowledge_intents.offer(found, req, self._knowledge, plan.active, any(i.args for i in found))
             # ---- end of the model router hook ------------------------------------------------------------------
             # ---- a change to the chart of the previous answer (birds/harness/chartedit.py): a new version of it
             edit_prev = self._chart_edit(req, history, plan, attached)
@@ -2358,6 +2968,11 @@ class Agent:
             draw_edit = None if edit_prev is not None else self._draw_edit(req, history, plan, attached)
             if draw_edit is not None:
                 found = [draw_edit] + [i for i in found if i.tool != "draw_scene"]
+            # ---- a change to the diagram of the previous answer (birds/harness/diagram.py): its next version
+            dg_edit = None if edit_prev is not None or draw_edit is not None else \
+                self._diagram_edit(req, history, plan, attached)  # fmt: skip
+            if dg_edit is not None:
+                found = [dg_edit] + [i for i in found if i.tool != "make_diagram"]
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
@@ -2403,6 +3018,16 @@ class Agent:
             if prefill and prefill.tool in RECALL_NAMES:  # the person's own past: never the web for it
                 own_answer = True
                 routed |= {"web_search", "read_page"}
+            if prefill and prefill.tool == "search_knowledge":  # the person's documents answer, not the web
+                routed |= {"web_search", "read_page"}
+            if prefill and prefill.tool == "file_job":
+                # the job works on the file itself: nothing to look up, and nothing to read first unless the words
+                # also ask about the content (« résume ce PDF et convertis-le »). Live bug of 09/12/2026: Bird read
+                # the PDF with read_file, then said it could not convert it
+                own_answer = True
+                routed |= {"web_search", "read_page"}
+                if intents.file_job_only(req):
+                    routed.add("read_file")
             if second is not None:
                 own_answer = own_answer and (second.tool in ("convert_currency", "get_weather") or opendata_intents.own(second))
                 routed |= opendata_intents.withdraw(second)
@@ -2452,6 +3077,10 @@ class Agent:
                                                  if m.get("role") == "user"], run.lang)  # fmt: skip
                 if merged:
                     sums = self._calc(merged, run.lang, ctx, tz)
+                elif stats := calc.chart_facts(req, followup.previous_chart(history), run.lang):
+                    # « c'est quoi la moyenne ? » under a chart: its rows' total, mean, lowest and highest, exact
+                    routed |= {"web_search", "read_page"}
+                    messages[-1]["content"] += stats
             if cards_on:
                 from birds.harness import modules as small
 
@@ -2518,8 +3147,10 @@ class Agent:
                     messages[-1]["content"] += DRAFT_EDIT_NOTE["en" if run.lang == "en" else "fr"].format(
                         subject=_quote_note(str(ctx.active_draft.get("subject") or "")))
             nudged, withdrawn, file_nudged = False, set(routed), False
+            reps = repeats.Ladder(repeats.enabled(cfg))  # stateful runner repeats escalate (repeats.py), 35B only
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             blind_nudged = False  # one retry after « I cannot see the image » when its text is in the message
+            run_nudged = False  # one reminder to run the code on Bird's computer when a result was asked
             inline_nudged = False  # one reminder to show the whole table again after a change (inline_edit.py)
             ladder = persist.Ladder()  # the retry ladder before a « not found » (persist.py)
             ladder_tags: list[dict] = []  # the tag of each queued ladder call (its step shows the action)
@@ -2575,7 +3206,7 @@ class Agent:
                 # « mets ça en graphique », « refais-le en courbe »: the figures are in the previous answer (its
                 # table, or the memo of the chart it showed); the harness draws them, with the type now asked
                 mine = figures_in(_previous_answer(history))
-            if mine and not prefill:
+            if mine and not prefill and getattr(cfg, "prefill_chart", True):
                 # « graphique des ventes : janvier 120, février 135, mars 160 »: the figures are the user's own, so
                 # the harness draws the chart itself instead of hoping the small model calls make_chart
                 args = chart_call(req, mine, run.lang)
@@ -2601,7 +3232,7 @@ class Agent:
                 and (
                     getattr(cfg, "redo_web", False)  # the person asked this version checked on the web (redo.py)
                     or (
-                        (plan.decision.needs_web and not plan.decision.get("office"))
+                        (router.owes_search(plan.decision) and not plan.decision.get("office"))
                         if plan.active  # the router decides: its needs_web, never a hint over it (« mes ventes »)
                         # router off: « tous les épisodes » after a sourced answer, a set of rows on the subject
                         # searched (04/12/2026; never the user's own matter nor a rewording, turnchecks.compile_ask)
@@ -2612,6 +3243,10 @@ class Agent:
                 # the router says the answer needs the web (« qui est le Premier ministre en ce moment ? »): a
                 # search item, so the final check reminds the model once to search instead of answering from memory
                 tplan = taskplan.with_search(tplan, run.lang, len(req))
+            if prefill and prefill.tool == "file_job" and intents.file_job_only(req):
+                for item in tplan:  # the harness works on the attached file itself: « lecture de x » is not owed
+                    if item.kind == "read":
+                        item.done = True
             if taskplan.active(tplan):
                 messages[-1]["content"] += taskplan.note(tplan, run.lang)
             # ---- a table compiled from public sources, answered by the single agent (no team: API, router off…):
@@ -2636,11 +3271,24 @@ class Agent:
 
                 ctx.prev_drawing = _draw.previous_drawing(history) if history and not attached else None
                 ctx.drawer = self._drawer(cfg)
+            if prefill and "make_diagram" in (prefill.tool, getattr(second, "tool", None)):
+                # Bird's diagrams: the diagram shown in the previous answer (the app sends its code back) and the
+                # composer's model, the drawings' one (birds/harness/tools/diagram.py)
+                from birds.harness import diagram as _diagram
+
+                ctx.prev_diagram = _diagram.previous_diagram(history) if history and not attached else None
+                ctx.drawer = self._drawer(cfg)
+            elif "make_diagram" in self._allowed() and not ctx.drawer_of:
+                # the model may call make_diagram itself: the composer's model is resolved only if the tool runs
+                from birds.harness import diagram as _diagram
+
+                ctx.prev_diagram = _diagram.previous_diagram(history) if history and not attached else None
+                ctx.drawer_of = lambda: self._drawer(cfg)
             if prefill and "find_demarche" in (prefill.tool, getattr(second, "tool", None)):
                 # « Vos droits et démarches »: the model picks the fiche and the situation among the BM25 candidates
                 # in one structured call (birds/harness/tools/opendata/demarches.py), with the composer's model
                 ctx.drawer = self._drawer(cfg)
-            elif "find_demarche" in self._allowed():
+            elif {"find_demarche", "find_recipe"} & set(self._allowed()):
                 # the model may call find_demarche itself: its pick among the candidates then uses the same model,
                 # resolved only if the tool runs (no router probe on turns that never call it)
                 ctx.drawer_of = lambda: self._drawer(cfg)
@@ -2664,9 +3312,7 @@ class Agent:
                     {"role": "assistant", "content": "",
                      "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}
                 )  # fmt: skip
-                for c in calls:
-                    seen.add(repair.canonical(c["name"], c["arguments"]))
-                queue, gen, auto_calls = calls, 1, len(calls)
+                queue, gen, auto_calls = calls, 1, len(calls)  # each counts as done once it ran (Agent._mark)
         # an empty entity lookup is followed by Bird's own web search only where this agent may search the web
         ctx.web_ok = ctx.search is not None and "web_search" in self._allowed()
         person_auto: list[dict] = []  # the web search the harness queues after an empty person lookup (person.py)
@@ -2680,12 +3326,22 @@ class Agent:
         if lvl is not None:
             thinking = lvl.thinking
             self._think_chars, self._extra_tokens = (lvl.think_chars or None), lvl.think_tokens
+            scale = float(getattr(cfg, "think_scale", 1.0) or 1.0)
+            if scale != 1.0 and lvl.thinking:  # the model's profile (birds/harness/models.py): more room to reason
+                self._think_chars = int(lvl.think_chars * scale)
+                self._extra_tokens = int(lvl.think_tokens * scale)
+            if hasattr(self.tok, "with_level"):  # the model's effort for this level (models.ModelTemplate)
+                self.tok = self.tok.with_level(lvl.key)
             if not rinfo:
                 if hooks.on_reflexion:
                     hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas")})
                 rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas"), "source": choice.source,
                          "decide": choice.meta(), "think_chars": 0, "cut": None, "rounds": 0, "corrected": False,
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
+                if codearms.code_turn(cfg, self.llm) and codearms.active():
+                    rinfo["arms"] = sorted(codearms.active())  # the measured arms this code turn ran with
+        if hasattr(self.tok, "with_lean") and codearms.applies("lean", cfg, self.llm):
+            self.tok = self.tok.with_lean()  # « lean » arm: short tool block, a prefix stable across days
         # the model's own self-check before the answer leaves (selfcheck.py): rounds from the level
         lean = lvl is not None and lvl.key == "hirondelle" and reflex.lean(getattr(cfg, "reflexion_levels", None))
         critic = selfcheck.Critic(rounds=lvl.critic if lvl is not None and not lean else 0)
@@ -2694,10 +3350,33 @@ class Agent:
         reasonings: list[str] = []
         gpu = meter.GpuMeter(enabled=cfg.measure_gpu or getattr(self.llm, "local", False))
         pre_notes: list[list[str]] = []  # argument repairs made before validation, one list per queued call
+        if resume is None and not chose_code and turnchecks.native_first(
+                prefill.tool if prefill is not None else "", bool(ctx.widgets),
+                bool(plan.active and plan.decision.get("office")), chartable, ctx.request,
+                planned=[i.kind for i in tplan]):  # fmt: skip
+            # Bird's computer is for what no other tool does (owner's rule, 09/12/2026): a turn a module, a card,
+            # a chart or an office file answers does not get run_python on top, unless the person's own words ask
+            # for Python. A file manipulation the turn also asks (« fais le document et exporte-le en PDF ») keeps
+            # its file job: there the computer IS the right tool
+            withdrawn |= {"run_python", "run_command"} | (set() if any(i.tool == "file_job" for i in found) else {"file_job"})
+            if turnchecks.console_file(user):
+                withdrawn.discard("run_command")  # the message brings a file only the console opens
+        if (resume is None and "run_python" in self._offered(withdrawn) and getattr(cfg, "canvas_sink", None) is None
+                and messages and messages[-1].get("role") == "user" and turnchecks.verify_wanted(ctx.request)):  # fmt: skip
+            # « mon script plante, corrige-le : ```…``` »: the fix can be checked on Bird's computer (run, read the
+            # real error, fix, run again: birds/harness/pyfix.py). A note, never a call: the model decides
+            run.verify_note = True
+            messages[-1]["content"] += turnchecks.VERIFY_NOTE["en" if run.lang == "en" else "fr"]
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
+        steer_box = getattr(self, "_steer_box", None) if af else None  # « Envoyer maintenant à l'agent »
         while True:
             if not queue:  # ---- ask the model
+                if steer_box is not None:
+                    # the person's messages sent while Bird works, read between two steps as their own words
+                    # (Kimi CLI's steer); the work goes on with them
+                    for said in agentfirst.steered(steer_box, getattr(self, "_steer_emit", None)):
+                        messages.append({"role": "user", "content": said})
                 if gen >= cfg.max_steps + spare:
                     run.stop_reason = "max_steps"
                     break
@@ -2705,16 +3384,22 @@ class Agent:
                     run.stop_reason, content = "timeout", ""  # text before a tool call was withdrawn: not an answer
                     break
                 step_thinking = thinking
+                t_gen = time.monotonic()
+                opener, cut_tokens = "", None  # cut_tokens: the reasoning's tokens when its budget closed it
                 try:
                     with gpu:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
+                        if af:  # the core tools and those loaded by search_tools, then the agent's own (agentfirst)
+                            later = getattr(ctx, "deferred", None) or set()
+                            offered = agentfirst.adapt([t for t in offered if t["function"]["name"] not in later],
+                                                       ctx) + list(self._meta)  # fmt: skip
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
+                        # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \
-                            if step_thinking else ""  # fmt: skip
+                            if step_thinking and getattr(cfg, "scaffold", True) else ""  # fmt: skip
                         redo = False
-                        out, stream = self._generate(
-                            render_prompt(self.tok, messages, offered, step_thinking) + opener, step_thinking, deadline
-                        )
+                        prompt = self._fit_window(messages, offered, step_thinking, turn_at, run)
+                        out, stream = self._generate(prompt + opener, step_thinking, deadline)
                         if opener:
                             got = out.get("text") or ""
                             got = got.lstrip()[len("<think>"):].lstrip("\n") if got.lstrip().startswith("<think>") else got
@@ -2738,16 +3423,33 @@ class Agent:
                                     if k in out
                                 }
                             )
+                            # this generation was nothing but reasoning: all its tokens are the reasoning's
+                            cut_tokens = meter.tokens_of(out, "completion")
+                            run.usage[-1]["think_tokens"] = cut_tokens
                             # budget forcing: what was reasoned is kept, the reasoning is closed with a short note
                             # and the model answers from there (a loop is cut at its start by the client)
                             run.think_cut = True
                             reason = out.get("finish_reason") or "think_budget"
+                            thought = out.get("text") or ""
+                            if reason == "length" and codearms.applies("nocut", cfg, self.llm):
+                                # « nocut »: the window cut the reasoning all the same; the answer is asked once
+                                # with its last part only, so the page has room in the context
+                                thought = codearms.window_tail(thought)
+                                if rinfo:
+                                    rinfo["window_cut"] = True
                             reason = "think_budget" if reason == "length" else reason
                             if rinfo:
                                 rinfo["cut"] = reason
                             if stream is not None and hooks.on_reset:
                                 self._reset("retry")
-                            closed = reflex.close_text(out.get("text") or "", reason, run.lang)
+                            # the draft note only for a model that writes its pages freely (Bird 35B): the
+                            # small model's code turns close on the usual note, as before
+                            mspec = spec_of(self.llm)
+                            free_draft = bool(getattr(cfg, "free_code", False) or (mspec is not None and mspec.free_code))
+                            closed = reflex.close_text(thought, reason, run.lang,
+                                                       code=getattr(cfg, "sampling_task", "") == "code" and free_draft)
+                            # in the shape of the model's own template (Bird S 4B: unchanged)
+                            closed = close_reasoning(self.tok, closed[: -len("\n</think>\n\n")])
                             head = render_prompt(self.tok, messages, offered, True)
                             out, stream = self._generate(head + closed, True, deadline, lead=True)
                             out = {**out, "text": closed.replace("\n</think>\n\n", "</think>") + (out.get("text") or "")}
@@ -2806,6 +3508,7 @@ class Agent:
                         if k in out
                     }
                 )
+                step_usage, step_out = run.usage[-1], out  # this step's generation (a continued call adds its own)
                 text = out.get("text") or ""
                 if step_thinking and "</think>" not in text:
                     # ran out of budget while reasoning: there is no answer. A call written before the reasoning
@@ -2820,7 +3523,12 @@ class Agent:
                 content, run.reasoning = guard.redact(parsed["content"]), parsed["reasoning"]
                 if parsed["reasoning"]:
                     reasonings.append(parsed["reasoning"])
+                    if cut_tokens is None:  # a closed budget: counted on the reasoning's own generation above
+                        step_usage["think_tokens"] = think_tokens(step_out, parsed["reasoning"], opener)
+                    mind = cut_tokens if cut_tokens is not None else step_usage["think_tokens"]
+                    self._thought(run, parsed["reasoning"], stream, t_gen, mind)
                 calls = parsed["tool_calls"][: cfg.max_calls_per_step]
+                over = parsed["tool_calls"][cfg.max_calls_per_step :]  # never run: each gets a short result (OVER_CAP)
                 offered_names = {t["function"]["name"] for t in offered}
                 salvage_note = ""
                 if not calls and parsed["content"]:
@@ -2833,7 +3541,7 @@ class Agent:
                         flagged=run.flagged,
                     )
                     if got:
-                        calls = got[: cfg.max_calls_per_step]
+                        calls, over = got[: cfg.max_calls_per_step], got[cfg.max_calls_per_step :]
                         parsed = {**parsed, "content": before}
                         content = guard.redact(before)
                 calls, pre_notes = self._repair_calls(calls, offered_names, ctx, salvage_note)
@@ -2868,6 +3576,48 @@ class Agent:
                     if out.get("finish_reason") == "repetition":
                         run.stop_reason = "repetition"  # the model looped: stopped early, one copy kept
                     canvas = getattr(cfg, "canvas_sink", None) is not None  # the canvas shows the content
+                    if (af and run.stop_reason == "empty_output" and not af_empty and run.steps
+                            and time.monotonic() < deadline - 15):  # fmt: skip
+                        # agent-first: the generation after a result ended with neither text nor call (live
+                        # 10/12/2026: the turn then fell to the tool-less salvage); the model is asked once to go on
+                        af_empty = True
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        messages.append({"role": "assistant", "content": "", "reasoning_content": parsed["reasoning"]})
+                        messages.append({"role": "tool", "content": agentfirst.GO_ON["en" if run.lang == "en" else "fr"]})
+                        gen += 1
+                        continue
+                    if af and run.stop_reason == "answer" and steer_box is not None and steer_box.waiting() \
+                            and time.monotonic() < deadline - 10:  # fmt: skip
+                        # the person wrote while Bird worked: never « done » before reading it
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        spare = max(spare, gen + 1 - cfg.max_steps)
+                        continue
+                    if (af and run.stop_reason == "answer" and af_rounds < agentfirst.GIVEUP_ROUNDS
+                            and not run.privacy and not correcting and not canvas
+                            and not turnchecks.small_talk(ctx.request, history)
+                            and agentfirst.should_send_back(content, ctx.request, run.steps)
+                            and time.monotonic() < deadline - 15):  # fmt: skip
+                        # a give-up while relevant tools were never tried (the production failure of 10/12/2026: a
+                        # web search refused with 429, then « je ne peux pas remplir le tableau » with the official
+                        # statistics one call away): sent back with those tools named; the model decides
+                        available = (self._allowed() - routed) | {t["function"]["name"] for t in self._meta}
+                        names = agentfirst.untried(run.steps, available, af_hinted)
+                        if names:
+                            af_rounds += 1
+                            ctx.deferred = (getattr(ctx, "deferred", None) or set()) - set(names)
+                            withdrawn -= set(names)
+                            spare = max(spare, gen + 2 - cfg.max_steps)
+                            run.notes.append(f"agentfirst:giveup:{','.join(names)}")
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append({"role": "assistant", "content": parsed["content"],
+                                             "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                            messages.append({"role": "tool", "content": agentfirst.giveup_note(names, run.lang)})
+                            gen += 1
+                            continue
                     if (critic.draft and run.stop_reason == "answer" and not critic.searching
                             and len((content or "").strip()) >= max(60, len(critic.draft) // 2)
                             and not persist.gives_up(content) and not content.rstrip().endswith("?")):  # fmt: skip
@@ -2900,8 +3650,16 @@ class Agent:
                     if run.stop_reason == "answer" and not canvas and file_turn(ctx.request, attached, run.steps):
                         # « intégré dans index.html », nothing written; never a how-to answer about a config file
                         content = unmade_claims(content, ctx.files, run.lang)
+                    if (run.stop_reason == "answer" and not canvas and getattr(self, "_job_names", None) and not ctx.files
+                            and not any(s.tool in ("file_job", "run_python", "run_command") for s in run.steps)):
+                        # a file handed over by name while no tool ran in this turn: checked against the files the
+                        # conversation holds and every name already written in it (phantom_files)
+                        said = " ".join(str(m.get("content") or "") for m in messages if m.get("role") != "system")
+                        content = phantom_files(
+                            content, [*self._job_names, *(f.group(0) for f in _DELIVERED_FILE.finditer(said))], run.lang)
                     if (
                         run.stop_reason == "answer"
+                        and not af  # agent-first: the model decides when it is done (no wording rule sends it back)
                         and not promise_nudged
                         and turnchecks.promise(content, ctx.request, _PROMISE, attached=ctx.attached,
                                                worked=bool(run.steps))
@@ -2971,6 +3729,21 @@ class Agent:
                         messages.append({"role": "tool", "content": inline_why})
                         gen += 1
                         continue
+                    if (not run_nudged and not canvas and not af and "run_python" in offered_names
+                            and not any(st.tool == "run_python" for st in run.steps)
+                            and turnchecks.code_not_run(content, ctx.request)
+                            and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
+                        # « génère en Python un QR code » answered with a program to copy (live 09/12/2026) while
+                        # the remote computer is there: sent back once to run it; the model decides
+                        run_nudged = True
+                        spare = max(spare, gen + 3 - cfg.max_steps)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": turnchecks.RUN_IT_NUDGE})
+                        gen += 1
+                        continue
                     if (not blind_nudged and not canvas and turnchecks.blind_to_image(content, user)
                             and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
                         # « Je ne peux pas voir le contenu de l'image … j'ai besoin du chemin du fichier » (live
@@ -2990,7 +3763,7 @@ class Agent:
                     laddered = not correcting and not refusal_nudged and (persist.gives_up(content) or handed) and \
                         not ladder.stop_reason()  # fmt: skip
                     gave_up = run.stop_reason == "answer" and not canvas and (
-                        (refusal.insufficient(content) and not attached and not laddered)
+                        (refusal.insufficient(content) and not attached and not laddered and not af)
                         or (correcting and correction.similar(content, correction.previous_answer(history))))
                     if gave_up and not correction_nudged and "web_search" in self._allowed() and \
                             gen < cfg.max_steps + spare and time.monotonic() < deadline - 10:  # fmt: skip
@@ -3020,7 +3793,7 @@ class Agent:
                         if stream is not None and stream.streamed and hooks.on_reset:
                             self._reset("check")
                         content = refusal.strip_leak(content)
-                    gather = "" if gave_up or canvas or run.stop_reason != "answer" or not history else (
+                    gather = "" if af or gave_up or canvas or run.stop_reason != "answer" or not history else (
                         self._gather_check(content, ctx, plan, history, run, gather_state))
                     if gather and gather != "replace" and run.gather_guard == "repeat" and not (
                             gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
@@ -3051,6 +3824,7 @@ class Agent:
                         and not refusal_nudged
                         and not canvas
                         and (persist.gives_up(content) or handed)
+                        and not af  # agent-first: the give-up guard above sent the model back, no harness calls
                         and not self._ladder_stopped(ladder, run)
                     ):
                         # « je n'ai rien trouvé », « je ne peux pas produire le tableau sans les données » (live
@@ -3081,6 +3855,7 @@ class Agent:
                         and not refusal_nudged
                         and not ladder.rounds  # one sending-back mechanism per turn
                         and not canvas
+                        and not af  # agent-first: only the give-up guard (agentfirst.gives_up) sends it back
                         and refusal.refuses(content, ctx.request)
                         and time.monotonic() < deadline - 10
                     ):
@@ -3125,6 +3900,7 @@ class Agent:
                         run.stop_reason == "answer"
                         and not file_nudged
                         and not canvas
+                        and not af  # agent-first: the chart shown is context; « pourquoi ? » after it is no edit
                         and ctx.prev_chart is not None
                         and "edit_chart" not in withdrawn
                         and not ctx.charts
@@ -3149,6 +3925,7 @@ class Agent:
                         and not file_nudged
                         and not canvas
                         and "make_chart" not in withdrawn
+                        and not af  # agent-first: no word of the request sends the model back for a chart
                         and chart_ask(ctx.request)
                         and not ctx.charts
                         and not _made_file(run, ctx)
@@ -3389,8 +4166,10 @@ class Agent:
                             continue
                         critic.closed = True  # good to send (or the same issues again): no more rounds
                     break
-                if gen == cfg.max_steps - 1:
-                    run.stop_reason = "max_steps"  # the last allowed generation still asks for tools: they are not run
+                if gen >= cfg.max_steps + spare - 1:
+                    # the last allowed generation still asks for tools: they are not run. Generations granted past
+                    # max_steps (``spare``: a retry, a program to fix) are allowed ones: their calls run
+                    run.stop_reason = "max_steps"
                     break
                 replay = [c for c in calls if correcting and correction.replays(c["name"], _args_of(c), before_calls)]
                 if replay and not correction_nudged and gen < cfg.max_steps - 1 and time.monotonic() < deadline:
@@ -3417,14 +4196,22 @@ class Agent:
                 if len(set(keys)) < len(keys):  # the same call written twice in one generation: it runs once
                     uniq = dict(zip(keys, calls, strict=True))
                     keys, calls = list(uniq), list(uniq.values())
-                if any(k in seen for k in keys):
+                reps.step(keys)
+                if reps.stop():  # the same program or command written STOP_AT times in a row (repeats.py)
+                    run.stop_reason = "loop"
+                    break
+                ladder_owns = reps.exempt(keys)  # a stateful runner call repeated: the ladder decides, not one strike
+                # the very call already done: only that call is refused
+                again = [k in seen and k not in ladder_owns for k in keys]
+                if all(again):
                     if nudged:
                         run.stop_reason = "loop"  # the same call with the same arguments again, after a reminder
                         break
                     # A small model sometimes repeats a call it already made. Tell it once, withdraw that tool for
-                    # the rest of the run (so the next generation must use the result), then go on.
+                    # the rest of the run (so the next generation must use the result), then go on. A test, a command
+                    # or a file read stays offered: after a change it is new work again (RERUN_AFTER_WORK)
                     nudged = True
-                    withdrawn.update(c["name"] for c in calls)
+                    withdrawn.update(c["name"] for c in calls if c["name"] not in RERUN_AFTER_WORK)
                     messages.append(
                         {
                             "role": "assistant",
@@ -3435,46 +4222,62 @@ class Agent:
                     )
                     for c, k in zip(calls, keys, strict=True):
                         recall = f" Its result: {memory[k]}." if k in memory else ""
-                        messages.append(
-                            {
-                                "role": "tool",
-                                "content": f"Error: {c['name']} was already called with these exact arguments and its "
-                                f"result is above.{recall} Do not repeat it: use that result now, either to answer the "
-                                "user or to call the next tool the request needs.",
-                            }
-                        )
+                        messages.append({"role": "tool", "content": SAME_CALL.format(name=c["name"], recall=recall)})
                     gen += 1
                     continue
-                seen.update(keys)
+                if any(again):  # new calls and a repeat in one generation: the new ones run, the repeat is refused
+                    nudged = True
+                    withdrawn.update(c["name"] for c, a in zip(calls, again, strict=True)
+                                     if a and c["name"] not in RERUN_AFTER_WORK)  # fmt: skip
                 for c in calls:  # at most MAX_SAME_FILE files of one kind per turn (live 29/11/2026: make_document x3)
                     if c["name"].startswith("make_") and c["name"] != "make_chart":
                         made = sum(s.tool == c["name"] and not s.error for s in run.steps) + sum(
                             x["name"] == c["name"] for x in calls)  # fmt: skip
                         if made >= MAX_SAME_FILE:
                             withdrawn.add(c["name"])
+                written = [*calls, *({"name": str(x.get("name") or ""), "arguments": x.get("arguments")
+                                      if isinstance(x.get("arguments"), dict) else {}} for x in over)]  # fmt: skip
                 messages.append(
                     {
                         "role": "assistant",
                         "content": parsed["content"],
                         "reasoning_content": parsed["reasoning"],
-                        "tool_calls": [{"type": "function", "function": dict(c)} for c in calls],
+                        "tool_calls": [{"type": "function", "function": dict(c)} for c in written],
                     }
                 )
-                queue, ok = [dict(c) for c in calls], 0
+                queue, ok = [dict(c, _again=True) if a else dict(c) for c, a in zip(calls, again, strict=True)], 0
+                queue += [dict(x, _over=True) for x in written[len(calls) :]]
                 gen += 1
             # ---- run the tool calls of generation gen-1
             paused = False
             while queue:
                 c = queue[0]
                 fixes = pre_notes.pop(0) if pre_notes else []
+                if c.get("_again") or c.get("_over"):
+                    # the repeated call of a generation that also made new ones, or a call past the per-step cap:
+                    # never run, never silent; its own short result, in the order the calls were written
+                    queue.pop(0)
+                    key = repair.canonical(c["name"], c["arguments"])
+                    recall = f" Its result: {memory[key]}." if key in memory else ""
+                    messages.append({"role": "tool", "content": SAME_CALL.format(name=c["name"], recall=recall)
+                                     if c.get("_again") else OVER_CAP["en" if run.lang == "en" else "fr"].format(
+                                         n=cfg.max_calls_per_step, name=c["name"])})  # fmt: skip
+                    continue
                 skip = "" if auto_calls else self._needless(c, ctx, run)
                 if skip:
                     # a web search the turn does not need, or read_file with nothing attached: a short result, no
                     # step and no error card (turnchecks.WEB_NOT_NEEDED / NO_FILE)
                     queue.pop(0)
                     ok += 1
+                    seen.add(repair.canonical(c["name"], c["arguments"]))  # the same short result every time
                     messages.append({"role": "tool", "content": skip})
                     ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
+                    continue
+                rkey = repair.canonical(c["name"], c["arguments"]) if reps.on and c["name"] in repeats.STATEFUL else ""
+                if rkey and reps.held(rkey):  # HOLD_AT or more in a row: not run, the model is told to answer now
+                    queue.pop(0)
+                    ok += 1
+                    messages.append({"role": "tool", "content": reps.hold_text(rkey)})
                     continue
                 if (c["name"] in routed and not auto_calls and not correcting and not getattr(run, "privacy", False)
                         and followup.same_subject(follow_ctx, c["name"], c["arguments"])):  # fmt: skip
@@ -3494,9 +4297,18 @@ class Agent:
                     paused = True
                     break
                 queue.pop(0)
-                side_effects += step.decision in ("allow", "confirmed") and (
+                if af and step.tool == "create_in_canvas" and not step.error:
+                    queue = []  # the canvas writes the deliverable: nothing else of this generation runs
+                # a command of the console is a small step of one piece of work: the first ones are not counted as
+                # actions (Config.max_console_commands), so Bird can look, act and check without using the turn up
+                free = step.tool == "run_command" and \
+                    sum(st.tool == "run_command" for st in run.steps) < getattr(cfg, "max_console_commands", 0)
+                side_effects += step.decision in ("allow", "confirmed") and not free and (
                     step.tool in guard.SIDE_EFFECT_TOOLS or (step.tool in self.extras and not self.extras[step.tool].read_only))
                 ok += step.decision != "rejected"
+                # a result that carries pictures (toolresult.ToolResult: a screenshot, a render), kept before the
+                # text is cut to the budget; the chat route sends them to a model that sees, under its image budget
+                shots = toolresult.images_of(result) if step.decision != "rejected" else []
                 if budget < 200 and step.tool in READ_TOOLS and step.decision != "rejected":
                     # nothing more can be given to the model: it is told so, once, instead of « [truncated] » alone,
                     # and the reading tools leave (before: pages fetched and generations spent for nothing)
@@ -3504,13 +4316,29 @@ class Agent:
                     withdrawn.update(READ_TOOLS)
                 else:
                     result = guard.truncate(result, min(cfg.max_result_chars, budget))
+                if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
+                    result += "\n\n" + reps.note(rkey)
                 budget = max(0, budget - len(result))
                 step.chars, step.result = len(result), result[:200]
                 run.steps.append(step)
                 if hooks.on_step_end:
                     hooks.on_step_end(len(run.steps) - 1, step)
-                messages.append({"role": "tool", "content": result})
-                self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
+                messages.append({"role": "tool", "content": str(result), **({"images": shots} if shots else {})})
+                key = repair.canonical(c["name"], c["arguments"])
+                self._remember(step, result, run, memory, key)
+                self._mark(seen, key, step, step.tool in self.extras and not self.extras[step.tool].read_only)
+                if step.tool == "run_python" and step.decision != "rejected":
+                    from birds.harness import pyfix
+
+                    if 0 < int(getattr(ctx, "_py_failures", 0) or 0) < pyfix.MAX_FAILURES:
+                        # the program failed and the result says where and why (pyfix): one more generation to fix
+                        # it and run it again, then one to answer; bounded by pyfix.MAX_FAILURES failed runs
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                if step.tool == "run_python" and step.decision != "rejected" and "run_command" in self._allowed():
+                    # Bird ran a program on its remote computer: it may go on working there in the console (look at
+                    # what was written, check a result, fix and run again) for the rest of the turn
+                    withdrawn.discard("run_command")
+                    routed.discard("run_command")
                 if web_after_empty_card(step, ctx, self._allowed()):
                     # « qui est Arthur Dubrou » (live 02/12/2026): no encyclopedia entry, and the routing had set the
                     # web aside; the search is offered again for the next generation (else the model wrote « je n'ai
@@ -3520,7 +4348,7 @@ class Agent:
                 if step.tool == "lookup_entity":
                     # no card of the name asked (none, a namesake, another name, Wikipedia down): the harness runs
                     # the web search itself, the exact name in quotes (person.py); its note follows the wrapped data
-                    query = auto_web_query(step, ctx, self._allowed(), run, person_key)
+                    query = "" if af else auto_web_query(step, ctx, self._allowed(), run, person_key)
                     if query:
                         person_auto = [{"name": "web_search", "arguments": {"query": query}}]
                         person_key = repair.canonical("web_search", person_auto[0]["arguments"])
@@ -3542,11 +4370,13 @@ class Agent:
                     # the search runs in this same step, as a call of its own the UI shows tagged « auto »
                     messages.append({"role": "assistant", "content": "",
                                      "tool_calls": [{"type": "function", "function": dict(x)} for x in person_auto]})
-                    seen.add(person_key)
                     queue, person_auto = list(person_auto), []
                     auto_calls += len(queue)
                     withdrawn -= {"web_search", "read_page"}
                     routed -= {"web_search", "read_page"}
+            if af and getattr(run, "canvas_ask", None) and not paused:
+                run.stop_reason, content = "canvas", ""  # birds/web/backends.py runs the canvas with it
+                break
             if not paused and ctx.ladder and not queue and messages and messages[-1]["role"] == "tool":
                 # the ladder's results are in: the model answers with its best effort (persist.NOTE)
                 ctx.ladder, ladder_tags = False, []
@@ -3567,7 +4397,7 @@ class Agent:
                     "v": 1,
                     "lang": run.lang,
                     "thinking": thinking,
-                    "messages": messages,
+                    "messages": toolresult.without_images(messages),  # pictures are never kept in a state
                     "seen": sorted(seen),
                     "queue": queue,
                     "budget": budget,
@@ -3576,6 +4406,7 @@ class Agent:
                     "nudged": nudged,
                     "file_nudged": file_nudged,
                     "withdrawn": sorted(withdrawn),
+                    "repeats": reps.state(),
                     "routed": sorted(routed),
                     "found": ctx.found,
                     "request": ctx.request,
@@ -3603,6 +4434,11 @@ class Agent:
                     "memory": memory,
                     "reflexion": lvl.key if lvl is not None else None,
                     "rx": rinfo,
+                    **({"af": True, "deferred": sorted(getattr(ctx, "deferred", None) or set()),
+                        "deferred_all": list(getattr(self, "_deferred_all", None) or []),
+                        "todos": list(getattr(ctx, "todos", None) or []), "af_hinted": af_hinted,
+                        "af_rounds": af_rounds,
+                        "af_facts": agentfirst.facts_state(ctx)} if af else {}),
                 }
                 break
             bad_streak = 0 if ok else bad_streak + 1
@@ -3722,7 +4558,9 @@ class Agent:
             # « Je peux préparer un tableau … si vous me donnez les dates. » (live 04/12/2026): an offer Bird cannot
             # keep as worded when it can look the data up itself; the next-step chips offer the search instead
             content = turnchecks.drop_data_offer(content)
-        if run.stop_reason == "confirm":
+        if af and getattr(ctx, "todos", None) and run.stop_reason != "confirm":
+            run.plan = agentfirst.todo_plan(ctx.todos, run.lang, final=True)  # the model's own checklist, as it left it
+        if run.stop_reason in ("confirm", "canvas"):
             run.answer = ""
         elif run.stop_reason == "answer":
             if ctx.person_web and content:
@@ -3739,7 +4577,7 @@ class Agent:
             content, _tokens = strip_placeholders(content)
             # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
             # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
-            content, run.brand = brandguard.check(content, run.lang, ctx.request)
+            content, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
             if "http" in content:
                 # no link of the answer carries the person's IBAN, card or e-mail address in its address
                 from birds.harness.tools.web import strip_private_links
@@ -3758,7 +4596,7 @@ class Agent:
                 run.answer = (run.answer.rstrip() + "\n\n" + grounding.notice(sheet, run.lang)).strip()
         elif run.stop_reason == "timeout" and run.partial:
             # cut while it streamed: what was shown, kept (the page offers « Continuer »), through the brand guard
-            run.answer, run.brand = brandguard.check(content, run.lang, ctx.request)
+            run.answer, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
         else:
             # no usable text: a calm line naming what was done; the page adds the next steps (giveup.chips)
             run.answer = (content if run.stop_reason != "timeout" else "") or giveup.answer(
@@ -3816,6 +4654,23 @@ class Agent:
                        drafts=0, asked=asked.get("missing"), **run.report)  # fmt: skip
         return run
 
+    def _thought(self, run: Run, reasoning: str, stream: AnswerStream | None, t_gen: float, tokens: int = 0) -> None:
+        """Keep one finished reasoning in the run's trace, where it happened, and give it to the page. Redacted like
+        the answer; tool markup never goes through (a call written inside the reasoning is the step that follows)."""
+        text = reasoning
+        if (cut := _call_at(text)) >= 0:
+            text = text[:cut]
+        text = guard.redact(text.strip())
+        if not text:
+            return
+        if len(text) > THOUGHT_CHARS:
+            text = text[: THOUGHT_CHARS - 1].rstrip() + "…"
+        seconds = stream.think_s if stream is not None and stream.think_s is not None else time.monotonic() - t_gen
+        item = {"at": len(run.steps), "text": text, "seconds": round(max(0.0, seconds), 1), "tokens": max(0, int(tokens))}
+        run.thoughts = (run.thoughts + [item])[-MAX_THOUGHTS:]
+        if self.hooks.on_thought:
+            self.hooks.on_thought(dict(item))
+
     def _call(
         self,
         name: str,
@@ -3833,11 +4688,19 @@ class Agent:
         ``forced`` is the user's answer to a confirmation asked in an earlier call of ``run`` (resume).
         ``pre_notes`` are the repairs already made to the name and arguments (``Agent._repair_calls``).
         """
+        if getattr(ctx, "agent_first", False):
+            if name in agentfirst.META and any(t["function"]["name"] == name for t in self._meta):
+                return agentfirst.call(self, name, raw_args, gen, run, ctx)
+            later = getattr(ctx, "deferred", None)
+            if later and name in later:
+                later.discard(name)  # deferred, never refused: called by name, it is loaded (agentfirst.split)
+            raw_args = agentfirst.take_revise(name, raw_args, ctx)
         if name in self.extras and name not in routed:  # an MCP tool of the Studio agent (birds/harness/extras.py)
             from birds.harness import extras
 
             return extras.call(self, self.extras[name], raw_args, gen, run, ctx, forced, pre_notes)
         t0 = time.monotonic()
+        pictures: list[str] = []
         step = Step(generation=gen, tool=name, arguments=raw_args if isinstance(raw_args, dict) else {})
         step.repairs.extend(pre_notes or [])
         args, err = guard.validate_args(name, raw_args, self.cfg.allowed_tools, step.repairs)
@@ -3855,7 +4718,7 @@ class Agent:
             step.decision, step.error, result = "rejected", err, f"Error: {err}{tail}"
         else:
             step.arguments = args
-            if name != "run_python" or self.cfg.allow_python:  # a switched-off tool only returns "not enabled"
+            if name != "run_python" or python_on(self.cfg):  # a switched-off tool only returns "not enabled"
                 if forced is not None and name in guard.SIDE_EFFECT_TOOLS:
                     capped = side_effects >= self.cfg.max_side_effects
                     step.decision = "denied_cap" if capped else forced
@@ -3876,11 +4739,25 @@ class Agent:
                 result = DENIED[step.decision]
             else:
                 ctx.step_info = None
+                said = self.hooks.on_step_output if forced is None else None
+                # what the tool reports while it runs (a program printing on Bird Runner), under this step's number
+                at = len(run.steps)
+                ctx.progress = (lambda data: said(at, str(name), data)) if said else None
                 try:
                     if name == "read_page" and run.flagged:
                         _check_untrusted_url(args.get("url"), ctx)
-                    result = guard.defang(guard.redact(str(TOOLS[name](args, ctx))))
+                    raw = TOOLS[name](args, ctx)
+                    result = guard.defang(guard.redact(str(raw)))
+                    pictures = toolresult.images_of(raw)  # a screenshot or a render the tool made (ToolResult)
                     ctx.used.append(name)
+                    if ctx.seen and ctx.vision:  # a picture the tool added: read by the model's next generations
+                        from birds.harness import vision
+
+                        limits = self.tok.model.image_limits
+                        seen, _left = vision.prepare([{"url": u} for u in ctx.seen], limits)
+                        keep = int(limits.get("count") or 0)
+                        self.tok = self.tok.with_images([*getattr(self.tok, "images", []), *seen][-keep:] if keep else [])
+                    ctx.seen.clear()
                     if name in ("web_search", "read_page", "read_file"):
                         ctx.fetched.append(["file" if name == "read_file" else "web", result[:40_000]])
                     if guard.scan_injection(result):
@@ -3895,7 +4772,12 @@ class Agent:
                         str(e),
                         f"Error: blocked by the security policy ({e}).",
                     )
-                    result = _calm_failure(name, "blocked", e, run.lang, step) or result
+                    if name == "read_page" and str(e).startswith(("scheme not allowed: none", "invalid URL")):
+                        # « Ecart > 10% » given as a URL (live 10/12/2026): not an address, never a security refusal
+                        from birds.harness import toolerrors
+
+                        result = toolerrors.not_an_address(run.lang)
+                    result = _calm_failure(name, "blocked", e, run.lang, step, getattr(ctx, "agent_first", False)) or result
                 except guard.ToolError as e:
                     step.error, result = str(e), f"Error: {e}"
                     if name == "read_file" and "not found" in str(e):
@@ -3904,11 +4786,12 @@ class Agent:
                         names = repair.workspace_files(ctx.workspace)[:8]
                         if names:
                             result += " Files in the workspace: " + ", ".join(f'"{n}"' for n in names) + "."
-                    result = _calm_failure(name, "error", e, run.lang, step) or result
+                    result = _calm_failure(name, "error", e, run.lang, step, getattr(ctx, "agent_first", False)) or result
                 except Exception as e:  # a tool bug must never crash the run, nor leak a stack trace to the model
                     step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
                     result = f"Error: the tool failed ({type(e).__name__})."
-                    result = _calm_failure(name, "crash", step.error, run.lang, step) or result
+                    result = _calm_failure(name, "crash", step.error, run.lang, step, getattr(ctx, "agent_first", False)) or result
+                ctx.progress = None
         if ctx.step_info:
             # a calm failure's code and sentence (_calm_failure) win over what the tool noted before it failed
             step.info, ctx.step_info = {**dict(ctx.step_info), **(step.info or {})}, None
@@ -3929,4 +4812,7 @@ class Agent:
             error=step.error,
         )
         outbound.count_tool(name, bool(step.error))  # calls and errors per tool, for the owner's console
+        if pictures and not step.error:
+            step.info = {**(step.info or {}), "images": len(pictures)}
+            return step, toolresult.ToolResult(result, pictures)
         return step, result

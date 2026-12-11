@@ -105,7 +105,9 @@ Dans tous les cas, **le modèle peut se tromper** : résumé inexact, chiffre ma
 
 Activé (`allow_python=True`, option `--allow-python`), l'outil lance `python -I` dans un sous-processus : dossier temporaire neuf, environnement vidé (aucun jeton ni réglage de proxy transmis), limites de temps processeur, de durée, de mémoire et de taille de fichier, sortie tronquée.
 
-Ces mesures sont de l'hygiène, **pas de l'isolation**. Le code s'exécute avec les droits de l'utilisateur du harnais : il peut lire et écrire des fichiers, ouvrir des connexions réseau, lancer d'autres programmes. **À n'activer que dans un conteneur jetable**, sans secret, sans montage de données sensibles, avec un réseau restreint. Le vrai bac à sable prévu au cadrage reste à construire.
+Ces mesures sont de l'hygiène, **pas de l'isolation**. Le code s'exécute avec les droits de l'utilisateur du harnais : il peut lire et écrire des fichiers, ouvrir des connexions réseau, lancer d'autres programmes. **À n'activer que dans un conteneur jetable**, sans secret, sans montage de données sensibles, avec un réseau restreint.
+
+En service, `run_python` s'exécute sur **Bird Runner** (docs/RUNNER.md) : conteneur à part, réseau coupé par espace de noms, un dossier par conversation. Dans les deux cas, l'échec passe par `birds/harness/pyfix.py` (erreur localisée dans le programme, conseil de correction, 3 échecs au plus par requête) : docs/RUNNER.md, « Environnement de code ».
 
 ## 5. Mesure des ressources
 
@@ -150,6 +152,7 @@ Référence : docs/HISTORY_SPEC.md. Code : `birds/harness/history.py`, `birds/we
 
 - **Budget** : `BIRD_HISTORY_TOKENS` (6 000 tokens estimés, longueur / 3,5) pour les tours précédents ; chaque message passé est plafonné à `BIRD_HISTORY_MSG_TOKENS` (3 168 : 2/3 du début + 1/3 de la fin), de la même façon quelle que soit sa position.
 - **Coupe à hystérésis** : quand l'historique dépasse le budget, les tours les plus anciens sont retirés **entiers** jusqu'à la moitié du budget. La coupe est rejouée depuis le début de la conversation (fonction pure, serveur sans état) et ne bouge qu'environ une fois par demi-budget : entre deux coupes, le prompt du tour N+1 commence exactement par les octets du tour N, ce que le cache de préfixe de vLLM réutilise. Les tours retirés sont résumés sans appel au modèle, à la fin du message système : d'abord les **consignes durables** de la personne (tutoiement ou vouvoiement, pas d'emoji, nombre de points ou de mots, réponses courtes, public visé, prénom : `birds/harness/standing.py`, champs typés rendus par des gabarits, jamais son texte brut), puis une ligne par tour (premières phrases de la demande, première phrase de la réponse de Bird, fichiers, sources « titre (url) », chiffres lus) ; les tours les plus récents restent entiers, les plus anciens sont regroupés en une ligne (fichiers créés, sites lus), jamais retirés en silence. Les mêmes consignes typées vont à l'équipe du Mode Agent (rédacteurs, planificateur, recherche approfondie).
+- **Faits retenus par le modèle** (`birds/harness/compaction.py`, 10/12/2026) : à chaque déplacement de la coupe, le bloc de tours qui sort est relu une fois par le modèle (un appel court, sortie JSON contrainte, température 0) qui en note au plus 5 faits (contraintes, chiffres, dates, noms, décisions de la personne). Chaque fait est vérifié en code contre le tour qu'il cite (tous ses chiffres présents, la plupart de ses mots, aucun lien ni balisage) puis ajouté sous les lignes extractives (« Faits retenus de ces tours … »). Le résultat est gardé par bloc (clé : contenu du bloc et sel de cache de la conversation), donc la note — et le préfixe du prompt — ne change qu'au déplacement suivant ; au plus 2 appels par tour ; tout échec laisse la note extractive seule. `BIRD_HISTORY_FACTS_OFF=1` coupe l'appel. La page affiche alors sous la dernière réponse un badge discret « Contexte résumé » (`context-note.js` : nombre d'échanges résumés, de faits retenus, jetons économisés, chiffres du serveur seulement). Mesures : `docs/measures/compaction-2026-12-10.md`.
 - **Mémo d'outils** : chaque réponse garde un mémo déterministe (outils et arguments clés, pages lues, titres et URL des résultats de recherche, fichiers créés, objet du brouillon, données des graphiques), jamais le texte brut des outils. **Une seule numérotation** : les pages lues gardent leur numéro de citation ([1], [2]) et les résultats non lus suivent ([3], [4]…). Au-delà de 2 400 caractères, les parties sont raccourcies puis retirées dans l'ordre (résultats, sources, outils), jamais coupées au milieu : la ligne d'un graphique garde ses lignes entières (« en barres plutôt » retrace toutes les années). Il est rendu à la fin de la réponse correspondante dans l'historique et relu par champs (`memo_parts`, `memo_sources`) : « tes sources ? » juste après une réponse sourcée réaffiche ses pages en cartes (« Sources de la réponse précédente »). Le modèle a parfois recopié ce format à la fin d'une réponse : cet écho est retiré (`strip_memo`).
 - **Livrable du canevas** : sa version texte (diapos ou sections) est écrite dans `canvas/*.md` à chaque tour, panneau ouvert ou fermé (panneau fermé, le navigateur envoie le texte avec la référence, plafonné à 16 000 caractères, jamais le document entier), et une note le signale au modèle : « qu'as-tu mis sur la diapo 4 ? » se lit dans le fichier. Une présentation ou un document qui s'appuie sur la conversation (« fais-en une présentation » après une pièce jointe d'un tour précédent, « transforme ce qu'on vient de dire en document ») est fait en une génération qui lit l'historique et les fichiers, pas par le pipeline en étapes. Mesures : `docs/measures/exchanges-history-memory-2026-12-02.md`.
 - **Texte exact** : le serveur envoie au navigateur, par un événement `user`, le texte exact que le modèle a reçu (transcriptions d'images plafonnées à 2 400 caractères et précédées de la mention « donnée externe », notes de pièces jointes) ; le navigateur le renvoie tel quel aux tours suivants. Les images ne sont jamais renvoyées.
@@ -1438,6 +1441,46 @@ racines, extremums, intersections ; puis la suite « avec la dérivée »), x² 
 tan sur [−π ; π] coupée aux asymptotes ; 360 px et 1 280 px, clair et sombre (`scripts/plot_ui_smoke.js` : aucun tiers
 contacté, aucune erreur CSP, pas de défilement horizontal).
 
+### 21 bis. Le grapheur interactif dans la fiche (09/12/2026)
+
+La fiche se manipule comme un grapheur de bureau, sans appel au serveur et sans rien retirer à ce qui précède. Le
+premier affichage est **exactement** le résultat du harnais ; « Réinitialiser » y revient.
+
+- **Trois modules sans DOM** (testés par `node --test`), chargés seulement quand une fiche s'affiche :
+  `plot-eval.js` (lexeur, analyseur, évaluateur : miroir de `birds/harness/plotmath.py`, même grammaire, mêmes refus,
+  mêmes arbres, mêmes valeurs ; ni `eval` ni `new Function`, la CSP reste stricte), `plot-calc.js` (échantillonnage,
+  coupures aux asymptotes, fenêtre, racines, extremums, intersections, dérivée : miroir de `plot.py`) et
+  `plot-live.js` (`PlotModel` : lignes, paramètres, fenêtre, retour à l'origine). `plot.js` garde le dessin et porte
+  les gestes.
+- **Règle de vérification.** Le harnais joint à chaque courbe de fonction sa formule lue (`src`). Le navigateur la
+  relit, rééchantillonne et ne prend la main **que si ses valeurs concordent avec celles reçues** ; sinon la fiche
+  reste statique, telle que le serveur l'a calculée. Une ancienne fiche sans `src` est relue depuis son libellé.
+- **Déplacer et zoomer** : glisser, molette (après un clic dans le graphique, ou avec Ctrl/⌘, pour ne pas voler le
+  défilement de la page), pincement, boutons + / − / recentrer. Les courbes sont rééchantillonnées sur la fenêtre
+  visible, axes, grille et graduations (en π comprises) suivent. Échelles logarithmiques, courbes paramétrées et
+  polaires comprises (unités égales conservées).
+- **Clavier** (graphique focalisé) : flèches = déplacer, `+` `−` = zoomer, `0` = recentrer, `T` = suivre la courbe
+  (← → le long de la courbe, ↑ ↓ changer de courbe), Page suiv. / préc. / Début / Fin = points remarquables,
+  Échap = quitter. La lecture est annoncée (`aria-live`) avec les nombres au format de la fiche (virgule en français).
+- **Panneau d'algèbre** : formule modifiable sur place (redessin en direct, erreur sous le champ, la dernière courbe
+  valide reste), « + Fonction » (4 courbes au plus, comme l'outil), masquer / afficher, retirer, « Dérivée »,
+  « Tangente » au point suivi (fonctions, axes linéaires).
+- **Paramètres : dans le navigateur seulement.** Les lettres `a b c d k m n p q` laissées libres dans une formule
+  éditée deviennent des curseurs (valeur 1, de −5 à 5, pas 0,1, réglables ; 6 au plus). La grammaire Python ne les
+  accepte pas, volontairement : l'outil appelé par le modèle continue de refuser une lettre inconnue plutôt que de
+  tracer une courbe dont une valeur serait inventée. Seule extension côté Python : les suites d'exposants en
+  caractères (`x⁵`, `x⁻²`, `x¹⁰`), pour que tout libellé affiché se relise.
+- **Points remarquables** recalculés sur la fenêtre visible après une modification ou un zoom, avec la méthode du
+  harnais ; description textuelle, tableau, copie, PNG et SVG suivent l'état affiché, et le sous-titre le dit
+  (« vue déplacée », « modifié dans la fiche »).
+- **Limites connues** : les modifications ne survivent pas au rechargement de la page ; l'intervalle de t ou θ ne se
+  modifie pas dans la fiche ; pas de tangente en échelle logarithmique ni sur une courbe paramétrée ou polaire.
+
+Mesures : parité Python / JS sur plus de 9 000 valeurs, les arbres, les refus, les libellés et les points
+(`tests/test_plot_parity.py`) ; les 33 fiches du banc sont reprises par le navigateur avec les points du harnais ;
+`scripts/plot_ui_smoke.js` (zoom, lecture, glisser, édition, curseur, erreur, retour) à 1 280 px clair et 360 px
+sombre. Poids : +94,6 ko de statique, chargés à la demande.
+
 ## 22. Rechercher avant de rédiger : la fiche du sujet (02/12/2026)
 
 Signalement du propriétaire : « je demande à Bird de créer un powerpoint ou un doc sur quelqu'un ou quelque chose mais
@@ -2043,12 +2086,18 @@ qu'un petit modèle écrit vraiment :
 
 **Boucle et client (`agent.py`, `llm.py`).**
 
+- Près de la fenêtre (vérifié avant chaque génération depuis le 10/12/2026) puis après un refus : la réflexion des
+  étapes d'outils plus anciennes du tour (toutes sauf les 2 dernières) est réduite à sa fin, puis retirée, avant
+  tout résultat d'outil (`agent.trim_reasoning`, `Run.think_trimmed` ;
+  `docs/measures/thinking-kimi-reasoning-trim-2026-12-10.md`).
 - Contexte plein en cours de route (`context_full`) : les anciens résultats d'outils sont réduits à 1 500
   caractères, puis le dernier, puis les tours précédents à leurs premières lignes, et l'étape est redemandée
   (`Run.shrunk`). Avant : carte « ouvrez une nouvelle conversation », étapes perdues.
 - Appel d'outil coupé par `max_tokens` (un long document) : le modèle reprend au dernier caractère, sans rien
   afficher, jusqu'à trois fois ; le fichier est créé. Avant : appel abandonné, réponse en texte.
-- Connexion coupée ou 5xx : une nouvelle tentative avant tout texte affiché (client), et l'étape redemandée une
+- Connexion coupée ou 5xx : deux nouvelles tentatives au plus avant tout texte affiché (client ; 1-1,5 s puis
+  2-3 s, attente exponentielle avec jitter depuis le 10/12/2026, une seule avant), jamais sur un 429 (endpoint
+  occupé ou limité : redemander tout de suite ne ferait qu'allonger sa file), et l'étape redemandée une
   fois en cours de route (`Run.retried`) ; un texte déjà lu est gardé, marqué interrompu.
 - Page de passerelle en HTTP 200 (application qui démarre derrière son entrée) : « réveil », plus de
   `JSONDecodeError` ; `status()` ne dit plus « prêt ».
@@ -2093,3 +2142,191 @@ Le jour de référence est celui de la personne (son fuseau), pas celui du serve
   compte du lundi au vendredi et le dit, est ce qui reste quand cet outil est coupé.
 - Mesure : banc des déclenchements 20 343 / 20 343 avant, 20 480 / 20 480 après (cartes 37 → 51, valeurs exactes
   10 → 21) ; `tests/test_datecalc.py` (46 tests) dont la parité navigateur / harnais sur 145 fiches FR et EN.
+
+## 29. Calcul formel exact (09/12/2026)
+
+Un petit modèle se trompe en calcul symbolique ; le harnais, non. `birds/harness/algebra.py` lit la demande dans les
+mots de la personne (« dérive x² sin(x) », « résous x² − 5x + 6 = 0 », « primitive de 1/(1+x²) », « limite de
+sin(x)/x en 0 », « développement limité de e^x en 0 à l'ordre 4 », « factorise 360 », systèmes, inéquations), calcule
+exactement avec SymPy (licence BSD) et affiche la fiche « Calcul formel » (type `calc`, kind `algebra` : la même voie
+que la calculatrice exacte et les calculs de dates). Le modèle reçoit les résultats écrits et ne recalcule rien.
+
+- **Huit opérations** : dériver (ordre 1 à 6, variable au choix), intégrer (primitive ou intégrale bornée), résoudre
+  (équation, système jusqu'à 3 inconnues, inéquation), factoriser (polynôme ou entier en facteurs premiers),
+  développer, simplifier, limite (deux côtés comparés), développement limité (ordre ≤ 12).
+- **Le harnais se vérifie lui-même** : une primitive est redérivée, chaque solution est reportée dans son équation ;
+  la fiche ne l'écrit (« Vérifié : … ») que si la vérification a réussi. Sans forme close (degré 5 et plus), les
+  valeurs sont décimales, annoncées comme telles, sans mention de vérification exacte. Sans résultat exact (pas de
+  primitive élémentaire), aucune fiche : le modèle répond seul.
+- **Sécurité** : le texte de la personne n'atteint jamais `eval` ni `sympify`. Une grammaire fermée (nombres,
+  symboles d'une lettre, liste fixe de fonctions et constantes) construit directement les objets ; tailles bornées
+  (200 caractères, 160 jetons, exposants ≤ 200, factorielles ≤ 60) ; le calcul tourne dans un processus enfant avec
+  échéance de 6 s et plafond mémoire de 1 Go, l'expression passant par l'entrée standard (jamais par la ligne de
+  commande).
+- **La prose ne déclenche rien** : « développe ton idée », « simplifie ce texte », « résous ce conflit », « la dérive
+  des continents » ; le corps après le verbe doit se lire entièrement dans la grammaire et porter un symbole.
+- **Fiche** : lignes composées avec KaTeX (auto-hébergé), écriture en clair conservée pour les lecteurs d'écran et la
+  copie, « Copier en LaTeX », opération et expression modifiables dans la fiche (`POST /api/algebra`, même grammaire,
+  même échéance, aucun appel au modèle), suites proposées (tracer la courbe, dériver, primitive).
+- **Mesures** : banc des déclenchements 20 480 → 20 690 sur 20 690 (cartes +21 cas, valeurs +14 cas), aucun faux
+  déclenchement sur l'ensemble du banc existant ; `tests/test_algebra.py` : 106 tests. Exemples d'entraînement
+  `cd16` / `cde16` (fiche calc) et négatifs `ng23`.
+
+## 30. Calculs du quotidien (`birds/harness/daily.py`)
+
+Les questions posées en boucle à un assistant ne doivent pas coûter une génération longue ni risquer un chiffre
+inventé : le harnais les calcule, le modèle ne rédige qu'une phrase autour des valeurs exactes.
+
+| Fiche | Demande type | Méthode, source |
+| --- | --- | --- |
+| `energy` | « besoin calorique, homme, 80 kg, 1,80 m, 35 ans » | Mifflin-St Jeor (1990) × coefficient d'activité |
+| `heart` | « fréquence cardiaque max à 40 ans » | Tanaka, Monahan & Seals (2001), cinq zones |
+| `savings` | « placer 10 000 € à 3 % pendant 10 ans » | intérêts composés, versement mensuel au taux équivalent |
+| `split` | « partager une addition de 86,40 € à 4 » | pourboire éventuel |
+| `fuel` | « 450 km à 6,5 L/100, essence à 1,85 € » | litres, coût, coût aux 100 km |
+| `pace` | « allure pour 10 km en 50 min » | min/km, km/h, projections semi et marathon |
+
+Règles : aucune valeur devinée (sans le sexe, pas de fiche « besoin calorique » ; l'activité par défaut est dite et
+modifiable) ; la devise reste celle de la personne ; les fiches santé citent leur source et rappellent qu'il s'agit
+d'estimations pour l'adulte. Les champs de la fiche sont recalculés par le harnais (`POST /api/calc`, même garde que
+le chat, aucun modèle appelé). Mesure : banc des déclenchements 20 724/20 724 (20 698 avant ce lot), 43 tests
+(`tests/test_daily.py`). Reste à mesurer avec le modèle réel : la phrase d'accompagnement.
+
+## 31. Tâches de fichiers : `file_job` (09/12/2026)
+
+« Convertis ce PDF en JPG » avec un PDF joint : Bird lisait le fichier puis disait ne pas savoir convertir. Les
+programmes testés de l'ordinateur distant (`birds/harness/filejobs.py`, `docs/RUNNER.md` § Tâches de fichiers dans le
+chat) sont maintenant un outil du harnais et un module du catalogue.
+
+- **Outil** `file_job` (`birds/filejob_schemas.py`, `tools/actions.py`) : `job` (dix tâches) et, selon la tâche,
+  `format`, `dpi`, `pages`, `max_side`, `quality`. Outil « extra » : le bloc d'outils appris reste identique sur un
+  tour ordinaire. Il agit sur l'extérieur (`SIDE_EFFECT_TOOLS`, `EXTERNAL_TOOLS`).
+- **Offert seulement** si Bird Runner est configuré et qu'un fichier utilisable est présent (`Agent._job_files`,
+  recalculé à chaque tour ; `router.available_names` suit la même règle).
+- **Module** `file_job` du catalogue, de type « prérempli » : le harnais lance la tâche avant la première génération
+  (étape marquée `auto`), le modèle répond en une ou deux phrases à partir du résultat. Sur une demande de tâche
+  seule, `read_file` et les outils web sont retirés du tour et le plan de tâche ne réclame plus de lecture ; avec un
+  travail sur le contenu dans la même phrase, rien n'est lancé d'avance et `read_file` reste.
+- **Le modèle décide** : `intents.file_job` est un indice et un filet de secours (mode hybride : l'indice est passé
+  au routeur en tête de la décision des règles, `router.file_job_base`). Validation de la sortie du routeur :
+  schéma, `intents.file_job_ground` (les pages, la résolution et la taille doivent venir des mots de la personne),
+  `intents.file_job_veto` (question de méthode, contenu, texte du chat).
+- **Fiche et fichiers** : la fiche « Exécution » vient du résultat du runner ; ses images sont des aperçus bornés
+  (27 ko en tout), la fiche est plafonnée à 46 ko et perd ses aperçus plutôt que de disparaître
+  (`birds/web/widgets.py`). Les fichiers produits arrivent dans les téléchargements de la réponse.
+
+Mesure : banc des déclenchements 22 128/22 128 (20 724/20 724 avant ce lot). Reste à mesurer avec le modèle réel :
+le choix du module sans l'indice, les arguments et la phrase de réponse (`scripts/router_eval.py --file-job`).
+
+## 32. Interactivité entre fichiers, documents et graphiques (09/12/2026)
+
+Demande : « récupérer une image conçue par le runner ou un graphique de Bird et le mettre dans un document, demander
+à Bird de convertir un document en PDF ». Jusqu'ici un fichier livré par Bird ne revenait pas au tour suivant : il
+fallait le télécharger et le rejoindre.
+
+**Les fichiers de la conversation reviennent.** L'application renvoie avec chaque message les fichiers que Bird a
+livrés dans les réponses précédentes (`made-data.js` → champ `made` de `/api/chat`) : les plus récents d'abord, un
+seul par nom, huit au plus, dans le budget binaire de la requête ; un fichier dont la page n'a plus les octets
+(conversation rechargée, fichier trop lourd pour le stockage local) n'est pas renvoyé. Côté serveur
+(`birds/web/made.py`) ils valent **exactement une pièce jointe** : contenu non fiable, nom réduit à un nom simple
+(`sanitize_filename`), types de fichiers que Bird livre seulement, base64 validé, compte et taille bornés ; ils sont
+écrits sous `.bird_made/<tour>/` dans l'espace de travail éphémère du tour. Ce n'est pas un canal de confiance : le
+navigateur peut y mettre ce qu'il veut, comme dans une pièce jointe.
+
+**Ce que « le » désigne** (`tools/actions.job_tiers`, `intents.file_job_hint`) : un message qui apporte son propre
+fichier parle de ce fichier ; sinon la dernière livraison de Bird, puis les pièces jointes, puis les livraisons plus
+anciennes. Le premier groupe qui peut nourrir la tâche gagne (`job_inputs`) : « convertis-le en PDF » juste après un
+.docx lance `office_to_pdf` sur ce .docx, jamais sur un PDF joint trois tours plus tôt ; « fusionne ces deux PDF »
+avec deux PDF joints ne prend jamais un PDF que Bird a fait avant. `run_python` trouve ces fichiers dans son dossier
+et le résultat de l'outil les nomme.
+
+**Une image de la conversation dans un document.**
+- Canevas : « ajoute cette figure au document », « insère figure-1.png après la section 2 » → le harnais place
+  l'image lui-même (`canvas/inserts.py`, plan `direct`, aucune génération) : nouvelle version affichée, phrase qui
+  dit quelle image et où, 2-3 suites (commentaire, légende, export PDF si l'ordinateur distant est configuré). Une
+  demande qui fait plus (« ajoute cette image et commente-la ») va au modèle, qui reçoit les noms des images
+  disponibles et écrit `::: image file="figure-1.png"` (`canvas/dsl.py`) ; un nom inconnu devient un emplacement
+  vide signalé, jamais une recherche sur le Web.
+- Fichier : dans `make_document`, une ligne Markdown `![légende](figure-1.png)` qui nomme une image de la
+  conversation la place dans la section, avec sa légende (`tools/files.named_pictures`, six au plus) ; elle est
+  dans le .docx et dans l'aperçu.
+- Toujours : le nom n'est jamais un chemin (comparé aux noms de la conversation), l'image est décodée et
+  **réécrite** par Pillow (`canvas/files.media_of`, `office_media.prepare` : métadonnées retirées, 1 600 px au plus,
+  PNG gardé pour un tracé, JPEG sinon), un SVG ou un fichier qui n'est pas une image est refusé.
+
+**Un graphique de Bird dans un document.** Sans l'ordinateur distant (règle du 09/12/2026 : il ne sert qu'à ce
+qu'aucun outil ne fait) : le graphique entre comme bloc natif, tracé à partir de **ses données** par le canevas et,
+dans le .docx, par le moteur de rendu du serveur (`office_media.chart_png`, Pillow). « ce graphique » désigne le plus
+récent du graphique de Bird et de la figure d'un run (`chart_turn` contre le tour de la figure) ; une photo envoyée
+avec le message n'est jamais « ce graphique ».
+
+**Convertir un livrable.** « exporte en PDF », « donne-moi le PDF » (`intents._FJ_BARE_PDF`, seulement avec un
+fichier Office à disposition, message court) → `office_to_pdf`. Si un document, des diapos ou un tableau est ouvert
+dans le canevas, le serveur exporte d'abord **la version courante** (`made.export_open`, avec les images que
+l'application joint quand le message nomme un format) et c'est elle que l'ordinateur distant convertit ; le plan du
+canevas se retire (`canvas_web.file_job_asked`) : le document n'est pas modifié. Une demande sur le contenu
+(« ajoute une section sur l'export PDF », « le PDF est-il à jour ? ») n'est jamais un export.
+
+**Qui décide.** Le modèle : `intents.file_job_hint` et `inserts.ask_picture` sont des indices et un filet de
+secours, avec leurs gardes. Le catalogue du routeur n'est pas modifié par ce lot (aucun changement de prompt à
+mesurer) ; les gabarits d'entraînement « fichier livré par Bird » sont dans `scripts/file_job_data.py`
+(`fj_made_*`, `fjno_made_*` : décisions du routeur seulement).
+
+**Mesures.** Banc des déclenchements : 25 604/25 604 (25 569/25 569 avant ; +35 cas `file_job`, aucune autre famille
+ne bouge). Tests : `tests/test_conv_files.py` (règles, tours complets avec modèle scripté et runner local réel,
+LibreOffice compris, requêtes web de bout en bout), `tests/js/made.test.mjs`. Captures regardées : document avec
+figure insérée, 360 px sombre et bureau clair (serveur de démonstration ; la figure était ajoutée à la requête).
+
+**Non mesuré.** Rien n'a été mesuré avec le modèle réel : le choix de `file_job` sans l'indice sur « mets-le en
+PDF », l'écriture de `::: image file=…` ou de `![…](figure-1.png)` par le modèle quand la demande dépasse
+l'insertion simple.
+
+**Limites connues.** Un livrable modifié dans le canevas puis **fermé** n'est pas à disposition (son ancien fichier
+est écarté, sa version courante n'est exportée que panneau ouvert) ; après rechargement de la page, les fichiers
+lourds ne reviennent pas ; si une image du document ouvert ne tient pas dans la requête, le PDF exporté ne l'a pas et
+la réponse ne le dit pas encore ; « tu peux me le faire en PDF ? » n'est pas lu par l'indice.
+
+## 33. Schémas : `make_diagram` (10/12/2026)
+
+Le routeur (ou le modèle en appel natif) décide qu'un schéma est voulu et de quel type : logigramme, organigramme,
+diagramme de séquence, Gantt, carte mentale. Un appel structuré court du compositeur écrit le code Mermaid
+(`birds/harness/tools/diagram.py`, schéma JSON `{title, code}`, une réparation avec l'erreur du lecteur) ; le harnais
+le relit (`birds/harness/diagram.py` : sous-ensemble de la syntaxe, limites de taille, libellés en texte brut, liens
+`click` et styles retirés avec une note), le met en page en Python (rangs, barycentres, branches de décision, retours
+contournés ; lignes de vie et blocs alt/loop ; échelle de dates du Gantt ; carte mentale équilibrée) et renvoie des
+nœuds SVG en liste blanche que `static/diagram.js` construit avec `createElementNS`. Aucune bibliothèque Mermaid ne
+tourne dans le navigateur (CSP `style-src 'self'`) ; les couleurs viennent de classes (clair et sombre), le SVG
+téléchargé embarque une feuille claire. Le texte rendu au modèle décrit le schéma et lui interdit d'écrire du Mermaid
+ou de l'ASCII.
+
+- **Sans modèle** (démo, routeur coupé) : un code collé est dessiné tel quel ; « étapes : a, b, c », « a -> b -> c »,
+  « Direction -> Marketing, Direction -> Finances » donnent le schéma ; sinon l'outil demande les étapes.
+- **Continuité** : l'application renvoie `diagram` (code canonique, titre, version, versions précédentes) ; « de
+  gauche à droite », « décale tout le planning d'une semaine », « reviens à la version 1 » sont faits par le harnais,
+  les autres changements par le compositeur sur le code affiché. Chaque tour réaffiche la carte (version N) avec 2-3
+  suites.
+- **Canevas** : `canvas_web._plan_for` laisse dans le chat un schéma demandé seul (`diagram_intents.inline`) ; une
+  page ou un document qui le contient reste au canevas.
+- Mesures : banc des déclenchements 33 150 / 33 150 avant, 36 279 / 36 279 après (diagram 74, diagram_edit 17,
+  diagram_cross 1 485 ; opendata_cross 482 → 477 : les cinq demandes de schéma qui y étaient des « non » sont des
+  « oui » de la famille diagram) ; `tests/test_diagram.py` (48) ; `scripts/diagram_qr_ui_smoke.js` (360 et 1 280 px,
+  clair et sombre, aucun tiers, aucune erreur CSP) ; captures `docs/screenshots/tools-2026-12-10/diagram-*.png`.
+  Catalogue du routeur : 7 284 → 7 626 caractères FR pour les deux modules de ce jour (environ +90 jetons ESTIMÉS ;
+  évaluation live du routeur à refaire avec le modèle).
+
+## 34. QR codes : `make_qr` (10/12/2026)
+
+Lien, texte, Wi-Fi, carte de contact (vCard), virement SEPA (EPC069-12, niveau M). Le routeur décide du type ; les
+valeurs sont lues dans les mots de la personne (`qrmake.fields`), une valeur écrite par le modèle n'est gardée que si
+elle figure dans ce qu'elle a tapé (`qrmake.grounded`, `identifier_intents.grounded` pour un IBAN). segno (BSD) calcule
+le code sur le serveur ; la carte reçoit un seul chemin SVG (un rectangle par suite de modules, zone calme de 4) vérifié
+par motif dans `static/qr.js`, noir sur blanc dans les deux thèmes ; SVG, PNG et PNG d'impression sont faits dans la
+page.
+
+- **Confidentialité** : arguments masqués dans les journaux (`guard.PRIVATE_ARGS`), jamais en cache, IBAN vérifié
+  (mod 97) ; le texte rendu au modèle ne répète pas le mot de passe et masque l'IBAN ; la carte les masque jusqu'à
+  « Afficher ».
+- « Refais-le sans montant » : sans nouveau réseau, IBAN ou nom dans le message, les autres valeurs viennent des
+  messages précédents de la personne.
+- Mesures : familles qr 49 / 49, qr_fields 8 / 8, qr_cross 1 501 / 1 501 ; `tests/test_qr.py` (34) ; captures
+  `docs/screenshots/tools-2026-12-10/qr-*.png`. Dépendance ajoutée : `segno>=1.6`.

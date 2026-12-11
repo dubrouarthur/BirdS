@@ -240,9 +240,31 @@ def _label(t: str, lang: str) -> str:
 
 
 def _countries(ctx, key, p, codes, freq, since, lang, today):
+    """The series from Eurostat (European countries) or the World Bank. When the first source does not answer (a
+    timeout, an error of the service) and the other one publishes the same indicator for these countries, the other
+    one is asked: « pib france vs portugal » no longer ends on « la statistique a mis trop de temps » while the World
+    Bank has the figures (owner report 09/12/2026). The card names the source that answered."""
     use_eu = all(countries.in_eurostat(c) for c in codes) and ("eu_a" in p or "eu_s" in p)
     if not use_eu and "wb" not in p:
         raise ToolError(f"{p['en']} is published by Eurostat for European countries only; say so")
+    other = "wb" in p and all(countries.worldbank_code(c) for c in codes) and "eu_s" not in p
+    if use_eu and other:
+        try:
+            return _countries_from(ctx, key, p, codes, freq, since, lang, today, True)
+        except ToolError as e:
+            if not _source_down(e):
+                raise
+            return _countries_from(ctx, key, p, codes, freq, since, lang, today, False)
+    return _countries_from(ctx, key, p, codes, freq, since, lang, today, use_eu)
+
+
+def _source_down(e: Exception) -> bool:
+    """The source itself failed (timeout, unreachable, 429/5xx), as opposed to « no such series »."""
+    msg = str(e)
+    return bool(getattr(e, "status", None) or re.search(r"could not be reached|timed out|[Tt]imeout|is busy|HTTP (?:429|5\d\d)", msg))
+
+
+def _countries_from(ctx, key, p, codes, freq, since, lang, today, use_eu):
     if use_eu:
         if "eu_s" in p:
             ds, flt = p["eu_s"]
@@ -275,7 +297,14 @@ def _countries(ctx, key, p, codes, freq, since, lang, today):
     if not all(wb_codes):
         raise ToolError("no World Bank series for one of these places; say so")
     first = since if freq == "year" and since else today.year - (p.get("since", 10) if freq == "year" else 3)
-    data, meta = sources.worldbank(ctx, p["wb"], wb_codes, first, today.year)
+    try:
+        data, meta = sources.worldbank(ctx, p["wb"], wb_codes, first, today.year)
+    except ToolError as e:
+        if not _source_down(e) or getattr(ctx, "recorded", None) is not None:
+            raise
+        # the World Bank's API is often slow on its first answer and quick on the next: one more try, since no other
+        # source publishes these series in the same unit (« pib france vs portugal », owner report 09/12/2026)
+        data, meta = sources.worldbank(ctx, p["wb"], wb_codes, first, today.year)
     scale = p.get("scale", 1)
     series = {}
     for c, wc in zip(codes, wb_codes, strict=True):

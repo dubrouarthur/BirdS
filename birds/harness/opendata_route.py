@@ -110,6 +110,18 @@ def ground(call, text: str, context: str) -> str:
         from birds.harness.draw_intents import ground as ground_draw
 
         return ground_draw(a, text, context)
+    if call.tool == "make_diagram":  # Bird's diagrams (diagram_intents.py): the subject in the user's words
+        from birds.harness.diagram_intents import ground as ground_diagram
+
+        return ground_diagram(a, text, context)
+    if call.tool == "make_qr":  # a QR code: every value the model wrote is one the user typed (qr_intents.py)
+        from birds.harness.qr_intents import ground as ground_qr
+
+        return ground_qr(a, text, context)
+    if call.tool == "connect_mcp":  # an MCP connector: its name or address is one the person wrote (connector_intents.py)
+        from birds.harness.connector_intents import ground as ground_connector
+
+        return ground_connector(a, text)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import grounded
 
@@ -120,6 +132,33 @@ def ground(call, text: str, context: str) -> str:
         c = str(a.get("commune", ""))
         # « eau potable à st malo » → « Saint-Malo »: the name the user wrote, or the one the parser reads there
         return "" if _grounded(c, src) or fold_eq(c, commune_in(src)) else "commune not in the user's words"
+    if call.tool == "air_quality":  # the place in the user's words (air_intents.py)
+        from birds.harness.air_intents import place_in as air_place
+
+        p = str(a.get("place", ""))
+        return "" if _grounded(p, src) or fold_eq(p, air_place(src)) else "place not in the user's words"
+    if call.tool == "natural_risks":  # the address or the commune in the user's words (risks_intents.py)
+        from birds.harness.risks_intents import place_in as risks_place
+
+        p = str(a.get("place", ""))
+        return "" if _grounded(p, src) or fold_eq(p, risks_place(src)) else "place not in the user's words"
+    if call.tool == "energy_label":  # the commune or the postcode in the user's words (dpe_intents.py)
+        from birds.harness.dpe_intents import place_in as dpe_place
+
+        p = str(a.get("place", ""))
+        return "" if _grounded(p, src) or fold_eq(p, dpe_place(src)) else "place not in the user's words"
+    if call.tool == "fuel_prices":  # the place, and the fuel when the words name one (fuel_intents.py)
+        from birds.harness.fuel_intents import grounded as fuel_grounded
+
+        return fuel_grounded(a, src)
+    if call.tool == "find_school":  # the place, the kind and the sector in the user's words (school_intents.py)
+        from birds.harness.school_intents import grounded as school_grounded
+
+        return school_grounded(a, src)
+    if call.tool == "find_medicine":  # every word of the name is the user's (medicine_intents.py)
+        from birds.harness.medicine_intents import grounded as medicine_grounded
+
+        return "" if medicine_grounded(str(a.get("name", "")), src) else "medicine name not in the user's words"
     if call.tool == "find_demarche":  # the need in the user's words (demarches_intents.py)
         from birds.harness.demarches_intents import grounded as demarche_grounded
 
@@ -375,6 +414,18 @@ def veto_reason(call, text: str) -> str:
         return veto_plot(t)
     if call.tool == "draw_scene":
         return veto_draw(t)
+    if call.tool == "make_diagram":  # a how-to, a chart of figures, a deliverable, another tool (diagram_intents.py)
+        from birds.harness.diagram_intents import veto as diagram_veto
+
+        return diagram_veto(t)
+    if call.tool == "make_qr":  # reading or scanning one, a how-to, code that makes one (qr_intents.py)
+        from birds.harness.qr_intents import veto as qr_veto
+
+        return qr_veto(t)
+    if call.tool == "connect_mcp":  # a how-to about MCP, code, grammar, a cable, a document edit (connector_intents.py)
+        from birds.harness.connector_intents import veto as connector_veto
+
+        return connector_veto(t)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import veto
 
@@ -383,6 +434,30 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.water_intents import veto as water_veto
 
         return water_veto(t)
+    if call.tool == "air_quality":  # indoor air, other pollutions, treatments, rankings, writing (air_intents.py)
+        from birds.harness.air_intents import veto as air_veto
+
+        return air_veto(t)
+    if call.tool == "natural_risks":  # other risks, the news, insurance, abroad, writing (risks_intents.py)
+        from birds.harness.risks_intents import veto as risks_veto
+
+        return risks_veto(t)
+    if call.tool == "energy_label":  # one dwelling, the diagnostic as a service, the law, appliances (dpe_intents.py)
+        from birds.harness.dpe_intents import veto as dpe_veto
+
+        return dpe_veto(t)
+    if call.tool == "fuel_prices":  # a history or an average, a trip's cost, another energy, abroad (fuel_intents.py)
+        from birds.harness.fuel_intents import veto as fuel_veto
+
+        return fuel_veto(t)
+    if call.tool == "find_school":  # holidays, rankings, catchment areas, higher education (school_intents.py)
+        from birds.harness.school_intents import veto as school_veto
+
+        return school_veto(t)
+    if call.tool == "find_medicine":  # advice with no medicine named, other drugs, writing (medicine_intents.py)
+        from birds.harness.medicine_intents import veto as medicine_veto
+
+        return medicine_veto(t)
     if call.tool == "energy_now":  # the grid's mix now (energy_intents.py): colours, Bird's footprint, prices, abroad
         from birds.harness.energy_intents import veto as energy_veto
 

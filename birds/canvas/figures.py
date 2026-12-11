@@ -37,9 +37,11 @@ def numbers(text: str) -> set[float]:
     """Every number written in ``text``, as a value (thousands spaces, decimal commas and signs read)."""
     out: set[float] = set()
     for m in _NUM.finditer(str(text or "")):
-        raw = re.sub(r"[   ]", "", m.group(0)).replace("−", "-").replace(",", ".")
+        raw = re.sub(r"[   ]", "", m.group(0)).replace("−", "-")
+        if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+", raw):  # « 120,000 » in English: a thousands comma too
+            out |= {float(raw.replace(",", "")), abs(float(raw.replace(",", "")))}
         try:
-            v = float(raw)
+            v = float(raw.replace(",", "."))
         except ValueError:
             continue
         out.add(v)
@@ -100,7 +102,10 @@ def check(doc: dict, sources: str, base: dict | None = None, lang: str = "fr",
 
 
 TODO = {"fr": "à compléter", "en": "to be completed"}
-_AMOUNT = re.compile(r"^\s*[~≈+−-]?\s*\d[\d\s\u00a0\u202f.,]*\s*(?:%|k€|M€|Md€|€|k\$|\$|pts?|x|×)?\s*$", re.I)
+# a figure in a cell: an amount, a share, or a physical quantity (live 10/12/2026: « 480 MW », « 1,2 GW » of parks
+# nobody sourced passed as text)
+_AMOUNT = re.compile(r"^\s*[~≈+−-]?\s*\d[\d\s\u00a0\u202f.,]*\s*(?:%|k€|M€|Md€|€|k\$|\$|pts?|x|×|[kMGT]?Wc?h?|"
+                     r"[kMG]?t(?:CO2(?:e|eq)?)?|kg|km²?|m[²³]|ha|L|hab\.?|habitants)?\s*$", re.I)  # fmt: skip
 
 
 def _year(text: str) -> bool:
@@ -181,8 +186,9 @@ def pairs(words: str) -> list[tuple[str, float, str]]:
         if not m:
             continue
         label = piece[: m.start()].strip()
-        if ":" in label and re.search(r"[^\W\d_]", label.rsplit(":", 1)[1]):
-            label = label.rsplit(":", 1)[1]  # « Voici les chiffres : nous 34 % » -> « nous »
+        if ":" in label and label.rsplit(":", 1)[1].strip():
+            # « Voici les chiffres : nous 34 % » -> « nous »; « … de la consommation : 2022 215 » -> « 2022 »
+            label = label.rsplit(":", 1)[1]
         label = label.strip(" :=-–—()")
         if not label or len(label) > 40:
             continue

@@ -1,0 +1,1 @@
+import{FXAAShader as e}from"three/addons/shaders/FXAAShader.js";import{ShaderPass as t}from"three/addons/postprocessing/ShaderPass.js";class o extends t{constructor(){super(e)}setSize(s,r){this.material.uniforms.resolution.value.set(1/s,1/r)}}export{o as FXAAPass};

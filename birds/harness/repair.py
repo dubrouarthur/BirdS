@@ -431,17 +431,27 @@ def repair_args(tool: str, args, *, request: str = "", workspace: Path | None = 
     return args, notes
 
 
-def canonical(tool: str, args) -> str:
-    """Key of a call for the repeat guard: same tool, same arguments up to case, spacing and key order."""
+# arguments whose case and spacing carry meaning: a program, a command, a path, a file's text, an edit. Two programs
+# that differ only by « print("A") » / « print("a") » or by an indented line are two programs (unsloth2 lot A, 10/12/2026)
+EXACT_KEYS = frozenset({"code", "command", "path", "content", "search", "replace", "body", "source", "script"})
+EXACT_TOOLS = frozenset({"run_python", "run_command", "project_run", "project_edit", "file_job"})
 
-    def norm(v):
+
+def canonical(tool: str, args) -> str:
+    """Key of a call for the repeat guard: same tool, same arguments up to key order. A query, a name or a place is
+    also read up to case and spacing (« Taux livret A » = « taux livret a »); code, commands, paths and texts are
+    kept exactly (``EXACT_KEYS``, ``EXACT_TOOLS``): their case and indentation change what they do."""
+
+    def norm(v, exact: bool = False):
         if isinstance(v, str):
-            return " ".join(v.lower().split())
+            return v.strip() if exact else " ".join(v.lower().split())
         if isinstance(v, dict):
-            return {k: norm(x) for k, x in v.items() if k != "max_results"}
+            return {k: norm(x, exact or k in EXACT_KEYS) for k, x in v.items() if k != "max_results"}
         if isinstance(v, list):
-            return [norm(x) for x in v]
+            return [norm(x, exact) for x in v]
         return v
+
+    exact = tool in EXACT_TOOLS
 
     if tool == "read_file" and isinstance(args, dict) and isinstance(args.get("path"), str):
         # « canvas/kit.css », « ./kit.css » and « kit.css » read the same file (files._attached finds it in the
@@ -449,4 +459,4 @@ def canonical(tool: str, args) -> str:
         # those folders: « data/a.csv » and « b/a.csv » are two files (review 03/12/2026)
         path = re.sub(r"^(?:\.?[\\/])+", "", args["path"].strip())
         args = {**args, "path": re.sub(r"(?i)^(?:canvas|pieces-jointes)[\\/]+(?=[^\\/]+$)", "", path)}
-    return tool + " " + json.dumps(norm(args), sort_keys=True, ensure_ascii=False, default=str)
+    return tool + " " + json.dumps(norm(args, exact), sort_keys=True, ensure_ascii=False, default=str)

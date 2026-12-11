@@ -1359,6 +1359,76 @@ textarea.sd-input {
   align-items: center;
   gap: var(--sp-3);
 }
+.sd-server-acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-1) var(--sp-2);
+}
+.sd-srv-test {
+  padding-inline-start: calc(36px + var(--sp-3));
+}
+.sd-tool-warn {
+  color: var(--warn-ink);
+}
+.sd-step-mcp {
+  padding: var(--sp-2);
+}
+/* « Utiliser dans un agent »: a new agent first, then the person's own */
+.sd-use-list {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sd-use-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: 52px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sd-use-opt:hover {
+  border-color: var(--line-strong);
+  background: linear-gradient(var(--hover), var(--hover)), var(--surface);
+}
+.sd-use-text {
+  display: grid;
+  min-inline-size: 0;
+}
+/* a choice is read in full: the names wrap instead of being cut on a phone */
+.sd-use-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sd-use-hint {
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  /* a phone: the server's name keeps its line, its actions go under it */
+  .sd-server-head.has-acts {
+    flex-wrap: wrap;
+  }
+  .sd-server-head.has-acts .sd-server-acts {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .sd-srv-test {
+    padding-inline-start: 0;
+  }
+}
 .sd-server-actions {
   display: flex;
   flex-wrap: wrap;

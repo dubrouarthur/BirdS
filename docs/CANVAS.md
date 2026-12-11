@@ -180,7 +180,10 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
 - **Points d'accès** (`same-origin`, limite de débit, code d'accès comme `/api/tool`) : `POST /api/canvas/export`
   (document revalidé champ par champ — types, tailles, identifiants `b\d+`, parties connues ; corps ≤ 4,4 Mo pour
   Vercel ; images ≤ 10 × 700 Ko base64 ; aucun chemin de fichier venu du client), `POST /api/canvas/image` (requête de
-  mots, identifiant de média contrôlé), `POST /api/canvas/check`, `GET /canvas/frame`. Le document envoyé avec un
+  mots, identifiant de média contrôlé), `POST /api/canvas/check`, `GET /canvas/frame`, `POST /api/canvas/import`
+  (un .docx joint, ≤ 2 Mo, ouvert en document : `birds/canvas/docx_round.py`, rien n'est gardé ; l'export reçoit le
+  fichier d'origine, vérifié par son SHA-256, et rend ce fichier avec les changements écrits dedans, en-tête
+  `X-Bird-Docx: patched`, sinon un nouveau fichier, `rebuilt`). Le document envoyé avec un
   message est revalidé ; invalide, il est ignoré (le tour reste ordinaire), trop gros (> 400 000 caractères) : 413.
 - **Injection de formules** : à l'export .xlsx, les formules qui sortent du fichier (`HYPERLINK`, `WEBSERVICE`, DDE
   `cmd|…`, liens externes…) sont écrites comme texte (moteur bureautique) ; le CSV préfixe d'une apostrophe toute
@@ -857,3 +860,366 @@ Rapport live : « Crée un mini-site sur biarritz avec des images » → emoji d
   « Je n'ai pas modifié… », jamais l'annonce du modèle sans nouvelle version.
 - Tests : `tests/test_canvas_edit_check.py` (13), `tests/test_canvas_progressive.py` (relecture, réécriture),
   scénarios `edit_*` et `deck_*` de `scripts/reasoning_data.py`. Mesure : docs/HARNESS.md § 26 (hors ligne ; en réel à faire).
+
+## 18. Éditeur de documents : rechercher et remplacer, taille en mots, gras au clavier (09/12/2026)
+
+- **Rechercher et remplacer** (documents et présentations ; bouton loupe de l'en-tête ou Ctrl+F dans le canevas) :
+  le nombre de résultats, « précédent / suivant » (Entrée, Maj+Entrée), « Mot entier », « Respecter la casse »,
+  « Tout remplacer » en **une** nouvelle version (l'historique garde l'ancienne). Les résultats sont peints avec
+  l'API CSS Highlight : aucun élément n'est ajouté à la page, la mise en page et l'édition sur place ne bougent pas.
+  Le remplacement ne touche que ce qu'une personne peut modifier sur place (titres, notes, paragraphes, listes,
+  cellules, encadrés, citations, cartes, légendes) : jamais un programme, une adresse, la requête d'une image, les
+  valeurs d'un graphique ni le texte d'une source (`canvas-find.js`, pur ; `tests/js/canvas-find.test.mjs`).
+- **Taille du document** dans la ligne d'état : « 5 sections · 228 mots · 1 min de lecture » (230 mots par minute,
+  marqueurs et appels de note non comptés).
+- **Gras et code au clavier** pendant l'édition d'un texte : Ctrl+B et Ctrl+E posent (ou retirent) `**` et `` ` ``
+  autour de la sélection, par la commande d'édition du navigateur (Ctrl+Z les annule).
+
+## 19. Documents approfondis : cadrage, recherche par section, relecture selon le niveau (09/12/2026)
+
+**Constat (audit du code).** Un document était planifié, écrit et relu **sans aucune réflexion** (chaque appel du
+pipeline coupait le raisonnement), et Faucon, Chouette et Albatros faisaient tourner **exactement le même pipeline** :
+choisir un niveau plus profond n'achetait rien. Recherche : une page lue par section au plus, quatre faits de 240
+caractères, six pages par document, 38 s ; sections plafonnées à 900 jetons ; une seule relecture ; un sujet doté d'une
+fiche encyclopédique limitait le document à 3 ou 4 sections ; et le code jetait sans rien dire le troisième
+sous-titre d'une section et les suivants. Tous les contrôles retiraient du contenu, aucun n'en demandait davantage.
+
+**Ce qui change** (`birds/canvas/progressive.py`, `Depth` : un profil par niveau, documents seulement ; les
+présentations et les niveaux rapides gardent leurs budgets).
+
+| | avant (tous niveaux) | Faucon | Chouette | Albatros |
+| --- | --- | --- | --- | --- |
+| cadrage avant le plan | non | oui | oui | oui |
+| réflexion avant chaque section | non | non | 420 jetons | 600 jetons |
+| jetons par section | 900 | 1 300 | 1 500 | 1 700 |
+| pages lues par document | 6 | 8 | 10 | 12 |
+| sites croisés par section | 1 | 2 | 2 | 3 |
+| faits donnés à une section | 4 × 240 car. | 6 × 320 | 7 × 360 | 8 × 400 |
+| temps de recherche | 38 s | 48 s | 60 s | 72 s |
+| fiche sujet | 8 s | 14 s | 18 s | 20 s |
+| relectures | 1 | 1 | 2 | 2 |
+| plancher de mots d'une section sourcée | aucun | 110 | 130 | 150 |
+
+- **Cadrage** : avant le plan, le modèle écrit ses notes de travail (lecteur, questions auxquelles répondre, faits à
+  chercher, ce qui serait creux). Le plan est une sortie structurée (du JSON dès le premier jeton) : il ne peut pas
+  raisonner à découvert, le raisonnement a donc lieu un appel plus tôt. Les chiffres écrits de mémoire dans ces notes
+  sont retirés avant d'atteindre le plan.
+- **Recherche par section** : chaque section qui porte du contenu cherche ses propres faits (avant : seulement si le
+  plan le demandait, quatre sections au plus) et croise deux ou trois sites ; le budget de pages est compté page par
+  page. La fiche encyclopédique ne plafonne plus le nombre de sections d'un document approfondi.
+- **Rédaction** : consigne développée (idée principale, chaque affirmation appuyée sur un fait, un exemple concret,
+  causes et conséquences, tableau dès trois éléments comparables, sous-titres permis, « dis ce qu'il faudrait
+  vérifier plutôt que d'inventer »), avec les titres des autres sections pour éviter les redites. À partir de
+  Chouette, le modèle raisonne avant d'écrire ; son raisonnement ne peut pas entrer dans le document, et une
+  réflexion qui prend toute la place fait réécrire la section sans elle.
+- **Richesse** : une section qui avait des faits sourcés et reste sous le plancher est réécrite une fois, avec la
+  raison ; une réécriture qui n'est pas plus étoffée est refusée. Le code compte, le modèle écrit.
+- **Relecture** : le relecteur voit 1 200 à 1 500 caractères de chaque section (700 avant) ; deuxième passage en
+  Chouette et Albatros quand le premier a fait réécrire quelque chose.
+- **Sous-titres** : toutes les parties sous-titrées d'une section sont gardées (les titres deviennent des
+  intertitres).
+
+**Mesure.** `tests/test_canvas_depth.py` (11 tests, modèle simulé) : cadrage puis plan, 5 recherches et 8 pages pour
+5 sections en Faucon, jetons et réflexion par niveau, section mince développée, tours de relecture, sous-titres
+gardés, raisonnement jamais dans le document. `scripts/reasoning_scenarios.py` : 39/39 (inchangé) ;
+`scripts/deck_quality_bench.py` : inchangé. **Ce que cela ne dit pas** : la qualité réelle et la latence avec le
+vrai modèle, non joignable depuis l'environnement de développement le 09/12. À mesurer avant / après sur le jeu fixe
+de `scripts/progressive_eval.py` ; `BIRD_CANVAS_DEPTH=classic` rend les budgets d'avant (le bras « avant »). Attendu :
+des tours plus longs (le plafond du pipeline reste 170 s ; la moyenne mesurée avant était 26 s).
+
+## 20. Création libre : jeux, simulations, scènes 3D et applications entières (10/12/2026)
+
+**Constat.** Bird 35B écrit en un tour des pages interactives complètes (un jeu three.js, une simulation de fluide en
+WebGL2, un trou noir en ray marching, un aquarium), mais le Canevas code le bridait : budget de réponse de 3 200 jetons
+(celui du 4B), kit et modèle de page imposés à toute page (kit.css ajouté même à un jeu plein écran), aucune
+bibliothèque servie (l'aperçu n'a pas de réseau : `import "three"` depuis un CDN échouait), rien dans son prompt sur
+l'endroit où sa page s'exécute. Le propriétaire : « limité par les kits déjà dispos ».
+
+**Ce qui change.**
+
+- **three.js servi par Bird** (`scripts/vendor_three.mjs`, `birds/web/static/vendor/three/`, MIT, licence à côté) :
+  three.js 0.187, 73 extensions minifiées chacune à part (OrbitControls, EffectComposer, UnrealBloomPass,
+  GPUComputationRenderer, lil-gui…) et une version globale (`window.THREE` avec les extensions courantes) pour les pages
+  à l'ancienne. `canvas-vendor.js` réécrit les adresses unpkg / jsDelivr / esm.sh / cdnjs et les import maps de la page
+  en spécificateurs nus, place une seule import map (`bird-vendor:<spec>`), et le cadre d'aperçu change ces adresses en
+  URL `blob:` à partir des fichiers que `canvas.js` lit chez Bird. Rien n'est jamais demandé à un CDN ; une bibliothèque
+  que Bird n'a pas est nommée dans la console. CSP du cadre : `script-src 'unsafe-inline' 'unsafe-eval' blob:`,
+  `connect-src 'none'` inchangé, bac à sable `allow-scripts allow-forms` (origine opaque, pas de navigation du haut,
+  stockage en mémoire). Budget statique à part : 1 992 688 octets, plafond 2 100 000, chargés seulement par une page qui
+  importe three, et seulement les fichiers importés.
+- **Création libre pour Bird 35B** (`models.Autonomy.free_code`, `docs/MODELS.md`). Au choix du kit, le modèle peut
+  répondre `template: "none"` : aucun kit.css, aucun modèle, le contexte `_FREE_KIT` (sa structure, son design, canvas
+  2D, WebGL, three.js et lil-gui hors ligne, 360 px comme grand écran). Et le kit n'est **jamais une cage** : une page qui
+  apporte son propre design (ses styles, ni les variables ni les classes du kit : `codekit.own_design`) est exécutée
+  **telle qu'il l'a écrite**, même quand un modèle de page lui était proposé. Bird S 4B garde son chemin de modèles mesuré,
+  octet pour octet (`tests/test_code_freedom.py`).
+- **L'environnement dit au modèle** (`models.CODE_ENV`, Bird 35B, réponses principales seulement, jamais un appel
+  routeur ou structuré) : une page qu'il écrit s'ouvre dans le canevas et s'exécute telle quelle dans un aperçu isolé
+  sans réseau ; un `index.html` autonome, prêt dès l'ouverture (dessiné et animé tout de suite), clavier, souris et
+  tactile, de 360 px au grand écran ; three.js et lil-gui fournis hors ligne. Le modèle décide toujours d'écrire du code
+  ou non ; quand il écrit une page dans le chat, le canevas l'adopte (`canvas_web._adopt`), comme avant.
+- **Budgets** : 16 384 jetons pour une nouvelle page comme pour une modification (Bird 35B ; `code_tokens`,
+  `code_patch_tokens`), et une modification voit jusqu'à ~52 000 caractères de fichiers (`turn.files_budget_for`).
+- **Dans le chat** : sous une nouvelle page interactive, « Ce qu'il y a dedans » lu dans les fichiers par le harnais
+  (`birds/canvas/codeinside.py` : fichiers et lignes, three.js et extensions servis par Bird, WebGL2 / canvas 2D, shaders,
+  boucle d'animation, commandes, curseurs ; rien pour une page statique), et la vitesse de génération discrète dans le
+  reçu (« · 169 jetons/s », seulement quand le serveur du modèle a compté les jetons).
+- **Aperçu** : bouton plein écran (sur la scène de l'aperçu). L'ouverture dans un onglet a été retirée : la politique
+  `Cross-Origin-Opener-Policy: same-origin` de l'application coupe le canal avec l'onglet, et on ne relâche pas un
+  en-tête de sécurité pour cela. Recharger, code affiché ou caché, téléchargement et versions existaient déjà.
+
+**Mesurer** (`scripts/creative_eval.py`, `scripts/creative_check.cjs`). Dix demandes fixes : jeu 3D d'hiver, fluide
+WebGL2, trou noir, aquarium, bac à sable physique, épidémie simulée animée, visualiseur sans audio, jeu de plateforme,
+tableau de bord, application kanban. Chaque page tourne dans le vrai cadre d'aperçu (Chromium, WebGL par SwiftShader), à
+1 280 px et à 360 px ; tout vient du navigateur, rien à l'œil : la page se dessine (pixels du canvas lus, hors couleur
+dominante), 0 erreur JavaScript, 0 blocage CSP, contexte de dessin créé, images qui avancent (rAF et capture qui change,
+seule ou une fois lancée), commandes qui répondent (les gestionnaires de la page s'exécutent sur une vraie entrée, sans
+erreur), rien ne déborde à 360 px. Hors ligne : `--recorded DIR` ; en ligne : l'application locale sur le vrai modèle,
+bras `before` (budgets du 4B, modèles de kit toujours, pas de phrase d'environnement), `template` et `free`, un tour de
+correction depuis la première erreur de console.
+
+Les pages de référence (`tests/fixtures/creative/`, écrites pour vérifier l'aperçu, **pas des sorties du modèle**) :
+10/10 sur tous les critères (`docs/measures/creative-code-2026-12-10-reference.json`). Le contrôle de rendu par pixels a
+trouvé deux vrais défauts dans ces pages pendant leur écriture (un `smoothstep` aux bornes inversées qui rendait le disque
+noir, un premier pas de temps négatif) : c'est pour cela qu'il lit les pixels au lieu de croire qu'un canvas présent
+est dessiné.
+
+**Mesure en ligne, Bird 35B, avant / après (10/12/2026)** (`docs/measures/creative-code-2026-12-10.json` ; une
+génération par demande et par bras : une indication, pas une statistique).
+
+| | avant | après |
+|---|---|---|
+| pages qui passent tout (1 280 px et 360 px) | 3/10 | **5/10** (6/10 après un tour « Corriger ») |
+| se dessine | 7/10 | 7/10 |
+| 0 erreur JavaScript | 8/10 | 8/10 |
+| contexte de dessin créé | 8/10 | **10/10** |
+| images qui avancent | 5/10 | **9/10** |
+| commandes qui répondent | 6/10 | **8/10** |
+| tient à 360 px | 7/10 | **9/10** |
+| lignes (médiane) | 194 | 239 |
+| débit de génération (médiane) | 175 jetons/s | 183 jetons/s |
+
+Ce que disent les pages : avec la phrase d'environnement, le jeu d'hiver s'ouvre sur un écran titre avec ses commandes,
+le jeu de plateforme et l'épidémie animée tiennent à 360 px (avant : un canvas de 800 px de large), le trou noir est une
+page entière (avant : un shader GLSL seul, sans page). L'application kanban : avant, le modèle choisissait déjà « none »
+mais kit.css lui était ajouté (922 lignes livrées) ; après, sa page telle qu'il l'a écrite (214 lignes). Le tableau de
+bord garde le modèle « dashboard » du kit, choisi par le modèle lui-même. Restent des défauts du modèle : la simulation
+de fluide (framebuffer WebGL incomplet, non réparé en un tour), le bac à sable physique (une variable non définie,
+réparée en un tour), le trou noir (canvas noir), le visualiseur (déborde à 360 px).
+
+**Un vrai défaut de Bird trouvé par la mesure** : le garde des secrets (`guard.redact`, appliqué à toute réponse)
+prenait `{passive: false}` — présent dans presque tous les jeux — pour un mot de passe et le remplaçait par
+`[REDACTED]` : erreur de syntaxe, page blanche (l'aquarium « avant », le fluide « après »). Corrigé : « pass » seulement
+comme mot à part (pass, password, passwd, passphrase, passwordHash) ; les vrais identifiants restent masqués
+(`tests/test_code_freedom.py`).
+
+**Ce que la mesure dit aussi.** Huit pages sur dix sont écrites **dans le chat** puis adoptées par le canevas, dans les
+deux bras : ces demandes (« Crée un jeu 3D… », « Fais une simulation… ») ne nomment ni page ni HTML, les règles ne
+planifient pas de canevas, et le modèle écrit la page dans sa réponse. Elles s'exécutent, mais sans aperçu en direct
+pendant l'écriture ni « Ce qu'il y a dedans ». Prochaine étape : que le modèle décide lui-même d'ouvrir le canevas pour
+une création (le champ `canvas` du routeur, aujourd'hui seulement quand un livrable est ouvert), mesuré sur le banc des
+déclenchements et ce jeu fixe — pas un mot de plus dans les règles.
+
+**Reste** : la mesure en ligne de Bird 35B sur plusieurs tirages et le bras `template` ; la décision de canevas par le
+modèle pour une création ; l'aperçu qui se remplit pendant l'écriture pour une page adoptée ; le Python du canevas sur
+Bird Runner (aujourd'hui dans le chat, `docs/RUNNER.md`).
+
+## 21. Canevas libre du grand modèle : grille, encadrés, exercices, style et pages (10/12/2026)
+
+Un modèle aux capacités suffisantes (registre `birds/harness/models.py` : réponse ≥ 6 000 jetons et contexte
+≥ 32 768, lu de sa fiche, jamais de son nom ; Bird 35B aujourd'hui ; `BIRD_CANVAS_FREE=0|1` force) écrit ses
+présentations et documents librement. Les modèles et les 21 mises en page fixes restent des aides, jamais une cage.
+Code : `birds/canvas/free.py` (invites, budgets, `settle`), `birds/canvas/grid.py` ↔ `birds/web/static/canvas-grid.js`
+(même règle, appareil de test partagé `tests/fixtures/canvas_grid.json`), `deck_pptx.draw_grid`,
+`docx_out._free_part`.
+
+- **Diapos composées sur une grille 12 × 6** sous le titre : `# Titre {grid}`, chaque bloc `at="col,ligne,l,h"` et
+  `fill=soft|accent|dark`. Une seule règle pure, en Python et en JS, donne cases, rectangles, tailles de texte (même
+  estimation que le dessin du `.pptx`) et couleur du texte sur chaque fond (AA ≥ 4,5, sinon refus). Débordement,
+  chevauchement, bloc hors case, case trop petite pour un graphique : la diapo revient à une mise en page fixe, avec
+  la raison dans les réparations ; rien n'est coupé ni perdu.
+- **Documents** : structure, nombre et longueur des sections choisis par le modèle (plan 5 à 24 sections, decks 8 à
+  30 diapos, jusqu'à 36 si la demande le dit) ; `::: aside` (encadré), `::: exercise` (énoncé, questions, « Corrigé : »
+  séparé, numéroté sur tout le document ; dans un deck, le corrigé va dans les notes), sections en deux colonnes.
+- **Style et pages** : accent, police des titres et du texte (polices servies par Bird seulement), densité ; garde,
+  sommaire, numérotation (jamais sur une lettre). Les couleurs passent par `tokens.clean/resolve` : un jaune illisible
+  est assombri pour le texte, et la réparation est nommée.
+- **Aperçu = fichier** : cases, tailles et couleurs de l'aperçu viennent du même plan que le `.pptx` (palette du
+  fichier envoyée par le serveur, `doc.gridpal`, posées par CSSOM : CSP stricte) ; titres et numéros du `.docx` =
+  plan de l'aperçu. Encadrés et exercices éditables sur place (titre, texte, points, corrigé).
+- **Bird S 4B inchangé** : tout est conditionné au drapeau du tour ; `scripts/canvas_4b_fingerprint.py --check`
+  (invites, schémas, budgets rendus pour 4 demandes fixes, 127 éléments) donne la même empreinte qu'avant ; les mots
+  `::: exercice` / `::: sidebar` ne sont lus comme tels que sur un tour libre (`dsl.FREE_PARSE`) ; sur les dix
+  références, le chemin 4B rend des documents identiques octet pour octet à ceux du commit de départ.
+
+**Mesure.** `docs/measures/canvas-free-2026-12-10.md` : jeu fixe `evals/canvas_free` (dix demandes exigeantes,
+références écrites à la main), contrôles hors ligne `scripts/free_canvas_eval.py` 10/10, navigateur
+`tests/e2e/canvas_free.spec.js` 40 vues sur 40 (1280 / 360 px, clair / sombre), mesure en direct avant / après sur
+Bird 35B `scripts/free_canvas_live.py`.
+
+## 22. Fichiers réels : plan avec identifiants, documents écrits en code (10/12/2026)
+
+Pour le grand modèle (Bird 35B), un document, un deck ou un tableur peut avoir pour **source un script Python** que le
+modèle écrit (python-docx, python-pptx, openpyxl, matplotlib) : formes, flèches, schémas, graphiques, toute mise en
+page que ces bibliothèques savent dessiner. Bird S 4B n'y vient jamais ; la DSL du canevas reste le chemin rapide.
+
+- **Plan avec identifiants** (`birds/canvas/officemap.py`) : un seul modèle pour les trois formats. `outline(data,
+  nom)` donne un plan compact où chaque élément a un identifiant (`p3` paragraphe, `t1.r2.c1` cellule de tableau,
+  `s2.5` forme d'une diapo, `s2.notes` notes, toujours listées, `Budget!B4` cellule) avec style, formats et formules.
+  `apply(data, nom, ops)` applique des opérations validées par schéma (`OP_SCHEMA` : `set_text`, `set_value`,
+  `insert_after`, `delete`) en gardant les styles des runs, formats de nombre et formules ; le résultat doit se
+  rouvrir, sinon rien n'est rendu.
+- **Documents écrits en code** (`birds/canvas/officecode.py`, `make`) : le modèle écrit le script (avec le plan du
+  fichier joint, posé dans son dossier sous `in.<ext>`) ; le script est contrôlé avant de tourner (`check_code` :
+  modules de document et bibliothèque standard inoffensive seulement, ni processus, ni réseau, ni chemin système ou
+  `../`), exécuté sur le **Bird Runner** (`docs/RUNNER.md`, jamais sur la machine de Bird), le fichier `out.<ext>`
+  validé (`validate` : vrai fichier Office de son type, ≤ 20 Mo, sans macro, plan lisible). Une erreur (fin de la
+  sortie d'erreur, ou refus) revient **une fois** au modèle pour qu'il corrige son script. La source reste avec le
+  fichier (`Made.code`).
+- **Sécurité inchangée** : limites du runner, aucune sortie réseau hors du garde d'egress de Bird, sorties validées.
+
+**Mesure** : `docs/measures/office-files-live-2026-12-10.md` (Bird 35B en direct : modification par identifiant
+7 / 8 avec styles gardés contre 0 / 8 en réécrivant le texte ; documents en code 4 / 4 fichiers réels contre 1 / 4,
+schéma en 8 formes dont 4 flèches, .docx joint modifié 3 / 3 en gardant ses styles). Tests :
+`tests/test_officemap.py`, `tests/test_officecode.py` (runner réel lancé sur un port local).
+
+**Reste** : onglet « Code » et différences de source dans l'interface, choix de ce chemin par le routeur, aides de
+style Bird dans le runner (thème, contraste AA vérifié dans le fichier).
+
+## 23. Page vérifiée : le navigateur de Bird relit la page du 35B (10/12/2026)
+
+Après chaque nouvelle version d'une page écrite par Bird 35B (`Autonomy.free_code`), le harnais la lance dans un
+vrai navigateur sur l'ordinateur distant de Bird (runner v6, `POST /v1/check-page`, docs/RUNNER.md « Vérifier une
+page ») : même bundler, même cadre et même CSP que l'aperçu, three.js de Bird, aucun réseau, largeurs 360 et
+1280 px, un clic sur chaque bouton. Si le navigateur signale des problèmes (erreur JavaScript avec fichier et ligne,
+page blanche, débordement à 360 px, chargement sans fin), jusqu'à 5 faits repartent au modèle pour 2 tours de
+correction au plus, en SEARCH/REPLACE sur la version vérifiée ; chaque correction est revérifiée et gardée seulement
+si elle n'est pas pire. Sous la réponse, la fiche « Page vérifiée » (`pagecheck.js`, FR/EN, clair/sombre, 360 px,
+libellés lus par les lecteurs d'écran) vient du seul résultat du navigateur ; sans runner, ou runner occupé, elle dit
+clairement « Page non vérifiée » et pourquoi. Le parcours du 4B ne change pas. Code : `birds/canvas/pagecheck.py`,
+`canvas_web.verify_page` ; tests : `tests/test_pagecheck.py`, `tests/test_runner_check.py`,
+`tests/js/pagecheck.test.mjs`.
+
+## 24. Le code au niveau d'un produit fini : un vrai cahier des charges pour Bird 35B (10/12/2026)
+
+**Constat** (propriétaire : « la partie code marche toujours très mal » ; mesure `scripts/code_eval.py`, 15 demandes
+fixes, et `scripts/code_session_eval.py`, sessions de plusieurs tours). Les causes sont dans le harnais, pas dans le
+modèle :
+
+- **la mesure ne mesurait pas ce que vivent les personnes** : le banc n'envoyait pas de Mode Réflexion, donc aucune
+  réflexion (15/15 cas), alors que l'application envoie « auto » (plancher Chouette pour le code du 35B) ;
+- **le choix du modèle était écrasé** : `pick_kit` remplaçait tout modèle de page choisi par le 35B par « none », et le
+  journal disait encore « model » ;
+- **une page libre partait sans cahier des charges** : ni thème sombre (2/15), ni contraste AA, ni typographie, ni rien
+  sur le cadre d'aperçu. D'où `prompt()` comme saisie du kanban, `ctx.fillStyle = var(--primary)`, un chrono qui comptait
+  des dixièmes pour des secondes et « © 2023 ». Le contexte libre disait aussi « jamais … API » à côté de l'API choisie :
+  un `fetch` nu, puis, au « Corriger », une météo inventée avec `Math.random` ;
+- **le code s'écrivait avec l'échantillonnage du chat** (presence_penalty 1,5, qui écarte chaque jeton déjà écrit :
+  identifiants, accolades, `ctx.`), et une réflexion coupée qui contenait déjà la page était réécrite de mémoire, à
+  moitié de sa longueur ;
+- **une création sans fichier n'était pas rattrapée** : un « ``` ``` » vide (1 cas sur 15) partait tel quel dans le chat ;
+- **un point de terminaison en réveil** faisait planifier tout le tour par les règles (le repli du routeur était gardé
+  pour le tour).
+
+**Ce qui change** (le modèle décide toujours ; ce sont des faits et une exigence qui lui sont donnés, jamais des règles
+appliquées par le harnais) :
+
+- **Cahier des charges d'une page libre** (`codekit._FREE_DESIGN`, `_FRAME_FACTS`, `FREE_REF`, FR et EN à parité) :
+  système de design en variables CSS avec `prefers-color-scheme`, contraste 4,5:1 dans les deux thèmes, police système
+  et échelle fluide, structure d'un site (en-tête, ouverture, sections, pied de page), application qui s'ouvre sur un
+  état utile, tableaux lisibles à 360 px ; et ce que fait le cadre d'aperçu : `alert` / `confirm` ne bloquent pas,
+  `prompt` ne demande rien, `var()` n'existe qu'en CSS (`getComputedStyle` en JS), le temps se mesure avec
+  `performance.now()`, l'année vient de `new Date()`, un canvas prend la taille de son conteneur × devicePixelRatio,
+  le glisser-déposer a une voie clavier. La réflexion commence par la liste des fonctions demandées.
+- **Une seule règle pour les données** (`_FREE_RULES`, `models.CODE_ENV`) : une API se lit dans try/catch, avec sa
+  réponse d'exemple embarquée et la note « Aperçu hors ligne : données d'exemple » ; jamais de donnée inventée présentée
+  comme réelle. Une modification ou un « Corriger avec Bird » d'une page du 35B garde les faits de l'aperçu et
+  l'entrée des API que le modèle a choisies (`kit.apis`, au plus `MAX_APIS` ; `codekit.edit_context`) ; jamais une
+  lecture du code de la page pour en deviner d'autres, et les pages de Bird S 4B ne changent pas.
+- **Réponse de qualité production** (`turn.CODE_FREE_SPEC`, même format de fichiers) : chaque fonction qui marche,
+  états vides et erreurs, clair et sombre, puis 2 ou 3 phrases d'explication. Bird S 4B garde `SPEC["code"]` octet pour
+  octet.
+- **Le choix du modèle est gardé** (`canvas_web.pick_kit`) : un modèle de page choisi par le 35B lui est proposé, jamais
+  imposé (`open` : une page qui écrit son propre design tourne sans kit.css) ; il est montré comme exemple dans le
+  cahier des charges libre, sans le texte du kit (`_KIT`, kit.css) ; un repli des règles ne donne jamais de modèle
+  (« pas de kit par défaut »), noté `forced_free` ; le journal `codekit` dit `brief` : free, offered ou kit. Si un modèle
+  proposé aide ou gêne le 35B reste à mesurer : un bras d'évaluation (même demandes, `brief` offered contre free).
+- **Échantillonnage de code** (`models.BIRD_35B.sampling["code"]` : température 0,6, top_p 0,95, top_k 20,
+  presence_penalty 0 ; `Config.sampling_task`, posé par `turn.derive_agent` pour tout tour de code) : réflexion, réponse
+  après coupure et suite.
+- **Brouillon repris** (`reflexion.CLOSE_DRAFT`) : une réflexion coupée qui contenait déjà les fichiers est close sur
+  « mon brouillon ci-dessus est la base » ; le modèle écrit toujours les fichiers finaux dans sa réponse. Seulement pour
+  un modèle qui code librement (`free_code`) : Bird S 4B garde sa note habituelle.
+- **Création sans fichier redemandée une fois** (`canvas_web.empty_answer_why`, `CODE_CREATE_RETRY_NOTE`), pour le 35B
+  seulement (`canvas_web.free_coder`) : lue dans la structure de la réponse (bloc vide, appel d'outil, rien) ; une
+  réponse en mots (une question de précision, une raison) est la décision du modèle et n'est jamais redemandée ; après
+  un second échec, « La page n'a pas pu être générée — réessayez. » et une puce « Réessayer » qui renvoie la demande, ou,
+  si elle est vide ou trop longue pour une puce, « Reprends ma demande et écris la page en entier. »
+- **Repli passager du routeur** (`router.transient_fallback`) : seulement quand le point de terminaison n'était pas
+  levé (réveil, arrêt, injoignable), jamais pour un délai ou une erreur serveur ; il est gardé de côté et devient le
+  plan du tour dès que la branche du canevas est choisie dessus (`router.keep_transient`, `turn.derive_agent`).
+- **Mesure honnête** : `code_eval.py` et `code_session_eval.py` envoient « auto » par défaut (`--reflexion off` rejoue
+  l'ancienne mesure), notent le niveau qui a tourné et sa réflexion, comptent à part un cas jamais servi (`infra`) et
+  refusent de comparer deux séries à des réglages différents (`--compare`) ; une référence écrite avant le champ
+  `asked` se compare en le déclarant (`--assume-legacy auto`), jamais deviné. `code_check.cjs` ne compte plus un
+  message d'erreur affiché comme un changement, sauf pour la sonde `invalid` où il est la fonction attendue, et lit
+  l'affichage en lecture seule d'une calculatrice. Les faits de l'aperçu sont notés dans chaque page écrite
+  (`code_eval.preview_facts`) et 12 cas d'incident, FR et EN, les mesurent (`--set facts`).
+
+**Mesure.** Avant (`/api/chat` sans Mode Réflexion, 15 cas) : design moyen 2,47 sur 5, sombre 2/15, contraste AA 5/15,
+pages créées 13/15 (un bloc vide, un réveil), fonctions 10/15. Avant à « auto » (6 cas) : design 2,5, sombre 0/6,
+contraste AA 3/6, fonctions 3/6, 3 831 jetons écrits en médiane.
+L'après, sur les mêmes cas à « auto », n'a pas pu tourner le 10/12/2026 : le point de terminaison de Bird 35B était en
+pause (les 8 cas lancés sont notés `infra: endpoint_down` par le banc, rien n'est compté comme qualité). À lancer dès
+qu'il répond :
+
+    BIRD_BASE_URL=… BIRD_MODEL=bird-35b BIRD_SERVED_MODEL=bird-35b BIRD_API_KEY=… BIRD_RATE_LIMIT=0 \
+      .venv/bin/python scripts/code_eval.py --frame http://127.0.0.1:9251/ --label after --compare <avant à auto>
+
+Faits de l'aperçu (12 cas d'incident FR/EN, Bird 35B Fast, `docs/measures/code-35b-2026-12-10.md`) : 5/12 avant,
+4/12 après, mais 9 cas sur 12 passent par le chat et non par le canevas de code dans les deux bras : le cahier des
+charges ne les atteint pas. Le levier suivant est le choix du canevas par le routeur, à mesurer sur ce jeu.
+
+Coût connu : le message d'une création libre passe de 2 993 à 5 803 caractères (environ 750 jetons de plus, sur un
+contexte d'un million). Tests : `tests/test_code_turns.py`, `tests/test_code_eval.py`, `tests/js/code-check.test.mjs`.
+
+**Reste** (non fait, à décider ou à mesurer d'abord) : le relais de données du cadre (un `fetch` vers une API du
+catalogue servi par le garde d'egress de Bird : nouvelle sortie réseau, licence commerciale d'Open-Meteo à trancher) ;
+une relecture du code par le modèle, validée par schéma, avant de livrer ; l'attente du réveil avant les appels de
+décision (`wait_ready`) ; « auto » côté serveur pour un appel d'API sans Mode Réflexion.
+
+## 25. Documents en plusieurs tours : le modèle ouvre, livre et garde (10/12/2026)
+
+Mesure de départ : `scripts/docs_session_eval.py` sur Bird 35B, 9 sessions, 29 tours
+(`docs/measures/docs-sessions-live-2026-12-10-baseline.json`) : 12 tours réussis, 17 tours restés dans le chat
+(cours, CV, lettres écrits en texte), un export refusé (« aucun changement n'est nécessaire »), des sections
+dupliquées sur un changement de ton, des emplacements du format (`<nombre>`, « chez . ») dans les livrables.
+
+- **Un nouveau livrable décidé par le modèle** (`canvas_web.router_create`) : quand les règles ne voient rien,
+  la décision `office` du routeur (document → canevas document, présentation → canevas présentation) ouvre le
+  canevas. Même appel que celui du tour (mémorisé : aucune génération de plus). Restent dans le chat : un mail, un
+  tableur (le fichier de `make_sheet`), une question, un « comment… », un texte court (« en 3 lignes »), un résumé
+  ou une traduction de texte, un tour avec fichier joint. Le catalogue apprend le cours, le CV et la lettre.
+- **« deliver »** (`catalog.CANVAS_CHOICES`, `birds/canvas/deliver.py`) : « Exporte-le en .docx » rend le fichier
+  de la version affichée, sans rien réécrire. La page le fabrique (`canvas.js exportAs` : ses images, et un .docx
+  ouvert depuis le fichier de la personne revient « patched »), la phrase et 2-3 suites viennent du harnais.
+- **Une modification ne duplique plus** (`patch.fit`) : sur une demande qui n'ajoute rien, une section réécrite
+  sous son propre titre remplace cette section, un sous-titre réécrit en section est refusé, et un `@replace` d'un
+  repère inconnu est refusé au lieu d'être inséré.
+- **Notes de l'orateur seules** : `@notes <repère>` puis le texte (canevas libre) ne touche que les notes ; un
+  `@replace` garde les notes qu'il ne mentionne pas.
+- **Tableur sur sa grille Excel** (modèle libre, `turn.FREE_SHEET_PATCH`) : lettres, numéros, titres en ligne 1 ;
+  les cellules calculées s'écrivent en formules avec ces adresses, relues dans la convention du panneau. Bird S 4B
+  garde `SHEET_PATCH` à l'octet près (`scripts/canvas_4b_fingerprint.py --check` : ok).
+- **Montants** : une colonne dont le titre nomme sa devise (« Prévu (€) ») a ses chiffres au format `# ##0 "€"`.
+- **Vérité** : un emplacement du format au milieu d'un champ fait tomber la phrase, la puce ou la cellule entière
+  (jamais « chez . ») ; pas de graphique « des chiffres de la demande » sans chiffre ; une puissance, une énergie,
+  une distance ou une masse sans source devient « à compléter » comme un montant.
+- **Pas de recherche web sur une modification** que le routeur n'a pas demandée : une adresse qui n'en est pas une
+  n'est plus racontée comme un « blocage de sécurité ».
+
+Mesure : `docs/measures/docs-sessions-fixes-2026-12-10.md`.
+
+**Reste** : modifier un .docx / .pptx joint en place depuis le chat (champ du routeur pour le fichier joint,
+`officemap` branché, journal des versions côté page), modifications « tout le document » bloc par bloc, partie
+`flow` (formes et flèches) et graphiques natifs pour les tableurs faits par Bird.

@@ -1,10 +1,13 @@
 // Mode Réflexion in the page: the composer's bird slider (an « Auto » switch and five birds, as Claude's) and the « Bird a pris son vol en
 // Faucon » header of an answer, with the reasoning summary and the checks the server ran
 // (birds/harness/reflexion.py). Drawings and facts: reflexion-data.js; strings: reflexion-i18n.js (rf.* keys).
-import { h, icon, state, t } from "./core.js";
+import { activeMode, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, flightShown, flightTagKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
+
+// the models' capabilities come with the selector's data, loaded after the first screen (the pill shows until then)
+let modelData = null;
 
 for (const [lang, strings] of Object.entries(REFLEXION_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -16,7 +19,9 @@ export function birdIcon(key, cls = "") {
 }
 
 const nameOf = (key) => t(`rf.level.${key}`);
-const asOf = (key) => t(`rf.level.${key}.as`); // « Faucon » / « an Owl », for the header line
+// the menu: Auto and three levels in view, the instant and the long-task levels under « Plus » (N2)
+const MAIN = ["hirondelle", "faucon", "chouette"];
+const MORE = ["colibri", "albatros"];
 
 // ------------------------------------------------------------------ the picker
 
@@ -87,7 +92,9 @@ function renderMenu() {
           "span",
           { class: "rf-opt-name" },
           h("b", { text: key === "auto" ? t("rf.level.auto") : t(`rf.level.${key}.label`) }),
-          key === "auto" ? null : h("span", { class: "rf-opt-bird", text: nameOf(key) }),
+          // the bird's name is the row's tooltip only (N2): the words say what the level does
+          // the chosen model's own effort for this bird (Bird 35B: « Effort élevé »), from /api/health
+          key === "auto" ? null : h("span", { class: "rf-opt-effort", hidden: true }),
         ),
         hint,
       ),
@@ -96,17 +103,43 @@ function renderMenu() {
     return { key, el, hint };
   };
   const rows = ["auto", ...LEVELS].map(row);
+  // Auto and three levels in view (N2); Instantané and Endurance under « Plus », open when one of them is chosen
+  const extra = rows.filter((r) => MORE.includes(r.key));
+  const moreOpen = MORE.includes(normalizeChoice(state.reflexion));
+  const more = h(
+    "button",
+    {
+      class: "rf-opt rf-more",
+      type: "button",
+      role: "menuitem",
+      tabindex: "-1",
+      "aria-expanded": String(moreOpen),
+      onclick: () => toggleMore(),
+    },
+    h("span", { class: "rf-opt-icon", "aria-hidden": "true" }, icon("chevron", "rf-more-chev")),
+    h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, h("b", { text: t("rf.more") })), h("span", { class: "rf-opt-hint", text: t("rf.more.hint") })),
+    h("span"),
+  );
+  for (const r of extra) r.el.hidden = !moreOpen;
   // Bird local: one quiet line, only when its model server holds fewer levels than the hosted model
   const note = h("p", { class: "rf-local-note", id: "rf-local-note", text: t("rf.local.adapted") });
   // the reason of a bird out of reach, read aloud when one is tried (the row itself says it too)
   const live = h("p", { class: "sr-only", id: "rf-now-hint", "aria-live": "polite" });
   picker.menu.replaceChildren(
     h("p", { class: "rf-menu-title", id: "rf-menu-title", text: t("rf.menu") }),
-    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "rf-menu-title" }, rows[0].el, h("div", { class: "rf-sep", role: "separator" }), ...rows.slice(1).map((r) => r.el)),
+    h(
+      "div",
+      { class: "rf-list", role: "menu", "aria-labelledby": "rf-menu-title" },
+      rows[0].el,
+      h("div", { class: "rf-sep", role: "separator" }),
+      ...rows.filter((r) => MAIN.includes(r.key)).map((r) => r.el),
+      more,
+      ...extra.map((r) => r.el),
+    ),
     note,
     live,
   );
-  picker.ui = { rows, note, live };
+  picker.ui = { rows, note, live, more, extra };
   syncMenu();
 }
 
@@ -116,8 +149,15 @@ function syncMenu() {
   const current = normalizeChoice(state.reflexion);
   const lim = limits();
   ui.note.hidden = !isLimited(lim);
+  const levels = modelData?.capsOf(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode())?.effortLevels || null;
   for (const { key, el, hint } of ui.rows) {
     const why = key === "auto" ? "" : reasonText(key);
+    const effort = el.querySelector(".rf-opt-effort");
+    if (effort) {
+      const e = levels?.[key] === "off" ? null : levels?.[key]; // Colibri already says « sans réflexion »
+      effort.hidden = !e;
+      effort.textContent = e ? t(`rf.effort.${e}`) : "";
+    }
     const on = key === current;
     el.setAttribute("aria-checked", String(on));
     el.classList.toggle("is-on", on);
@@ -127,6 +167,16 @@ function syncMenu() {
     el.title = why ? `${valueText(key)} · ${why}` : key === "auto" ? t("rf.level.auto.hint") : valueText(key);
     hint.textContent = why || (key === "auto" ? t("rf.slider.auto") : t(`rf.level.${key}.hint`));
   }
+}
+
+/** « Plus »: shows or hides Instantané and Endurance, the focus staying on it. */
+function toggleMore() {
+  const ui = picker.ui;
+  if (!ui) return;
+  const open = ui.more.getAttribute("aria-expanded") !== "true";
+  ui.more.setAttribute("aria-expanded", String(open));
+  for (const r of ui.extra) r.el.hidden = !open;
+  if (open) ui.extra[0]?.el.focus();
 }
 
 /** A row: chosen and the menu closes; on a Bird local that cannot hold it (aria-disabled), only its reason is read:
@@ -143,7 +193,7 @@ function choose(key) {
 }
 
 function onKey(e) {
-  const items = [...picker.menu.querySelectorAll(".rf-opt")];
+  const items = [...picker.menu.querySelectorAll(".rf-opt:not([hidden])")];
   const i = items.indexOf(document.activeElement);
   if (e.key === "Escape") {
     e.preventDefault();
@@ -192,11 +242,20 @@ export function mountPicker(slot, onPick) {
 /** The pill shows the bird chosen (its drawing and its name, « Auto » for Bird's own choice). */
 export function updatePicker() {
   if (!picker) return;
+  // a model that cannot reason gets no Mode Réflexion pill (/api/health capabilities; unknown: shown, as before)
+  if (!modelData) {
+    // the effort tags of an open menu need the models too: synced once they are here
+    import("./model-picker-data.js").then((m) => { modelData = m; updatePicker(); if (picker?.ui) syncMenu(); }, () => {});
+  } else {
+    picker.button.hidden = !modelData.offersThinking(state.prefs.hostedModel || modelData.DEFAULT_MODEL, state.health, activeMode());
+    if (picker.button.hidden) return close(false);
+  }
   const key = normalizeChoice(state.reflexion);
-  const name = nameOf(key);
+  // the level in words (« Précis »), the bird only in the tooltip (N2)
+  const name = key === "auto" ? t("rf.level.auto") : t(`rf.level.${key}.label`);
   picker.button.dataset.level = key;
   picker.button.setAttribute("aria-label", t("rf.button", { name }));
-  picker.button.title = t(`rf.level.${key}.hint`);
+  picker.button.title = key === "auto" ? t("rf.level.auto.hint") : `${nameOf(key)} · ${t(`rf.level.${key}.hint`)}`;
   // the children are rebuilt only when the bird or the language changes: a redraw between pointerdown and pointerup
   // would remove the pressed drawing and the browser would drop the click
   const sig = `${key}|${state.prefs.lang}`;
@@ -223,28 +282,46 @@ export function flyingBird(_turn) {
   return null;
 }
 
+/** The live line while Bird reasons: plain words (« Réflexion… »), never the bird's name (C2). */
 export function flyingText(turn) {
   const key = turn.flight?.level;
-  return LEVELS.includes(key) ? t("rf.flying", { bird: asOf(key) }) : "";
+  return LEVELS.includes(key) ? t("rf.flying") : "";
+}
+
+/** The quiet line under it: the level in words, then the bird (« Précis · Faucon »). */
+export function flyingSub(turn) {
+  const key = turn.flight?.level;
+  return LEVELS.includes(key) ? t("rf.flying.sub", { label: t(`rf.level.${key}.label`), bird: nameOf(key) }) : "";
+}
+
+/** « A réfléchi 6 s » when the time before the answer is known (a whole second or more), else « Réflexion ». */
+export function thoughtLine(turn) {
+  const s = Math.round(Number(turn?.thought_s) || 0);
+  if (s < 1) return t("rf.flight.notime");
+  const time = s < 60 ? `${s} ${t("unit.s")}` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")}`;
+  return t("rf.flight", { time });
 }
 
 /**
  * The answer's flight header: « Bird a pris son vol en Faucon · Précis · choisi par Bird », opened on the
  * reasoning summary, the checks and the full reasoning. Null when the server sent no ``reflexion`` field.
  */
-export function renderFlight(turn, detailsFn, fullReasoning) {
+export function renderFlight(turn, detailsFn, fullReasoning, thinkMeta = "") {
   const rf = turn.answer?.reflexion;
   if (!flightShown(rf)) return null; // a quick answer Bird chose: its level is in the receipt line (flightTag)
   const facts = flightFacts(rf);
   const summary = Array.isArray(rf.summary) ? rf.summary.filter((s) => typeof s === "string" && s) : [];
   const first = !arrived.has(turn.id);
   arrived.add(turn.id);
-  const meta = flightMetaKeys(rf).map((k) => t(k)).join(" · ");
+  // the bird's name and who chose it are the quiet second part (C2); the line says what Bird did, in plain words
+  const meta = t("rf.flight.sub", { label: t(`rf.level.${rf.level}.label`), bird: nameOf(rf.level) });
+  const who = flightMetaKeys(rf).slice(1).map((k) => t(k));
   const body = h(
     "div",
     { class: "rf-body" },
     summary.length > 0 && [
-      h("p", { class: "rf-h", text: t("rf.summary") }),
+      // « Réflexion · 4 s · 310 jetons »: the trace's total, the Consumption panel's « dont réflexion » (turns.js thinkMeta)
+      h("p", { class: "rf-h", text: thinkMeta ? `${t("trace.thought")} · ${thinkMeta}` : t("rf.summary") }),
       h("ul", { class: "rf-sum" }, summary.map((s) => h("li", { text: s }))),
     ],
     facts.length > 0 && [
@@ -273,8 +350,8 @@ export function renderFlight(turn, detailsFn, fullReasoning) {
       h(
         "span",
         { class: "rf-sumtext" },
-        h("span", { class: "rf-line", text: t("rf.flight", { bird: asOf(rf.level) }) }),
-        h("span", { class: "rf-meta", text: meta }),
+        h("span", { class: "rf-line", text: thoughtLine(turn) }),
+        h("span", { class: "rf-meta", text: meta, title: [meta, ...who].join(" · ") }),
       ),
       icon("chevron", "chev"),
     ],
@@ -293,6 +370,6 @@ export function flightTag(turn) {
   return { text: t(k.label), title: t(k.who ? "rf.receipt.tip" : "rf.receipt.tip.plain", vars) };
 }
 
-export function flightText(rf) {
-  return rf && LEVELS.includes(rf.level) ? t("rf.flight", { bird: asOf(rf.level) }) : "";
+export function flightText(rf, turn) {
+  return rf && LEVELS.includes(rf.level) ? thoughtLine(turn) : "";
 }

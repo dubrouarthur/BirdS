@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visualiseur — signal généré</title>
+<!-- reference page (scripts/creative_eval.py): written to check the preview, not a model output.
+     No audio file and no microphone: the signal (chords, kick, hi-hat) is computed in the page. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07060d; color: #efeaff; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .ui { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 14px; align-items: center; padding: 8px 14px; border-radius: 14px; background: #151227cc; width: max-content; max-width: calc(100vw - 24px); }
+  button { font: inherit; padding: 5px 14px; border-radius: 999px; border: 0; background: #b69cff; color: #120d24; font-weight: 600; }
+  label { display: flex; gap: 6px; align-items: center; } input[type=range] { width: 120px; }
+  .chord { position: fixed; top: 12px; left: 14px; font-size: 22px; font-weight: 700; letter-spacing: .02em; opacity: .85; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Spectre et onde d'un morceau généré"></canvas>
+<div class="chord" id="chord" aria-live="polite">Am</div>
+<div class="ui" role="group" aria-label="Lecture">
+  <button id="play" type="button" aria-pressed="true">Pause</button>
+  <label>Tempo <input id="bpm" type="range" min="60" max="170" value="112"> <span id="bpmV">112</span></label>
+  <label>Mode <select id="mode"><option value="bars">Barres</option><option value="ring">Anneau</option></select></label>
+</div>
+<script>
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+const BANDS = 64, SR = 8000, CHORDS = [["Am", [220, 261.6, 329.6]], ["F", [174.6, 220, 261.6]], ["C", [261.6, 329.6, 392]], ["G", [196, 246.9, 293.7]]];
+let bpm = 112, playing = true, mode = "bars", t = 0;
+const spec = new Float32Array(BANDS), wave = new Float32Array(256);
+function resize() { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+addEventListener("resize", resize); resize();
+// one block of the generated signal, then a small DFT on log-spaced bands
+function synth(time) {
+  const beat = 60 / bpm, bar = beat * 4, ci = Math.floor(time / bar) % 4, [name, notes] = CHORDS[ci];
+  document.getElementById("chord").textContent = name;
+  const inBeat = (time % beat) / beat, inHalf = (time % (beat / 2)) / (beat / 2);
+  for (let i = 0; i < wave.length; i++) {
+    const s = time + i / SR;
+    let v = 0; for (const f of notes) v += Math.sin(2 * Math.PI * f * s) * 0.25 + Math.sin(4 * Math.PI * f * s) * 0.08;
+    v += Math.sin(2 * Math.PI * (55 + 60 * Math.exp(-inBeat * 30)) * s) * Math.exp(-inBeat * 8) * 0.9; // kick
+    v += (Math.random() * 2 - 1) * Math.exp(-inHalf * 40) * 0.25;                                        // hi-hat
+    wave[i] = v;
+  }
+  for (let b = 0; b < BANDS; b++) {
+    const f = 40 * Math.pow(3000 / 40, b / (BANDS - 1));
+    let re = 0, im = 0; for (let i = 0; i < wave.length; i++) { const a = 2 * Math.PI * f * i / SR; re += wave[i] * Math.cos(a); im += wave[i] * Math.sin(a); }
+    const mag = Math.min(1, Math.hypot(re, im) / 60);
+    spec[b] = Math.max(mag, spec[b] * 0.86);
+  }
+}
+function draw() {
+  const W = cv.width, H = cv.height;
+  g.fillStyle = "rgba(7,6,13,.35)"; g.fillRect(0, 0, W, H);
+  if (mode === "bars") {
+    const bw = W / BANDS;
+    for (let b = 0; b < BANDS; b++) { const h = spec[b] * H * 0.7; g.fillStyle = `hsl(${250 + b * 2} 90% ${45 + spec[b] * 30}%)`; g.fillRect(b * bw + 1, H * 0.82 - h, bw - 2, h); }
+  } else {
+    const cx = W / 2, cy = H / 2, r0 = Math.min(W, H) * 0.18;
+    for (let b = 0; b < BANDS; b++) {
+      const a = b / BANDS * Math.PI * 2 + t * 0.2, r1 = r0 + spec[b] * r0 * 1.6;
+      g.strokeStyle = `hsl(${250 + b * 3} 90% 65%)`; g.lineWidth = Math.max(2, W / 300);
+      g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
+    }
+  }
+  g.strokeStyle = "#efeaffaa"; g.lineWidth = Math.max(1.5, W / 600); g.beginPath();
+  for (let i = 0; i < wave.length; i++) { const x = i / (wave.length - 1) * W, y = H * 0.2 + wave[i] * H * 0.08; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.stroke();
+}
+let last = performance.now();
+function frame(now) {
+  if (playing) { t += Math.max(0, now - last) / 1000; synth(t); } // the first rAF time can precede performance.now()
+  last = now; draw(); requestAnimationFrame(frame);
+}
+const play = document.getElementById("play");
+play.addEventListener("click", () => { playing = !playing; play.textContent = playing ? "Pause" : "Lecture"; play.setAttribute("aria-pressed", String(playing)); });
+document.getElementById("bpm").addEventListener("input", (e) => { bpm = +e.target.value; document.getElementById("bpmV").textContent = bpm; });
+document.getElementById("mode").addEventListener("change", (e) => { mode = e.target.value; });
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

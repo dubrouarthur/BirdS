@@ -1,0 +1,73 @@
+---
+title: Offre Pro 2026
+subtitle: Présentation aux revendeurs
+accent: #FFD500
+police-titres: Poppins
+police-texte: Inter
+---
+# Une offre pensée pour vous {grid}
+::: text at="1,1,7,6"
+## Plus simple à vendre
+- Trois formules au lieu de sept
+- Un prix public unique
+- Une marge revendeur garantie
+:::
+::: kpi at="8,1,5,3" fill=accent
+25 % | Marge revendeur
+:::
+::: image at="8,4,5,3" query="retail store counter"
+:::
+Notes : L'idée-force : moins de choix, plus de ventes.
+
+# Les trois formules {compare}
+::: compare
+Essentiel :
+- Pour les indépendants
+- 19 € par mois
+Pro :
+- Pour les équipes
+- 39 € par mois
+Entreprise :
+- Sur mesure
+- Accompagnement dédié
+:::
+Notes : Le Pro est la formule à pousser.
+
+# Votre marge {grid}
+::: chart at="1,1,7,6" type=bar unit="€"
+Essentiel: 57
+Pro: 117
+Entreprise: 300
+:::
+::: callout at="8,1,5,6" fill=soft
+Marge annuelle par client, au prix public 2026.
+:::
+Notes : Ordres de grandeur pour un client moyen.
+
+# Les outils de vente
+- Kit de démonstration
+- Fiches produit à vos couleurs
+- Formation en ligne d'une heure
+Notes : Tout est disponible dans l'espace revendeur.
+
+# Le calendrier
+::: timeline
+Janvier: Formation des revendeurs
+Février: Lancement commercial
+Mars: Premier bilan
+:::
+Notes : Les dates des sessions sont dans l'espace revendeur.
+
+# L'accompagnement
+- Un interlocuteur par région
+- Des objectifs trimestriels partagés
+- Un bonus à partir de 50 clients
+Notes : Présenter le responsable régional.
+
+# Ensemble en 2026 {statement}
+Une offre plus claire, une marge plus forte, un soutien à chaque étape.
+Notes : Conclure sur l'engagement commun.
+
+# Merci {closing}
+Vos questions
+Notes : Laisser cette diapo pendant les questions.

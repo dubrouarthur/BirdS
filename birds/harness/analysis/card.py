@@ -128,6 +128,44 @@ def explain(res: dict, lang: str = "fr", name: str = "") -> str:
     rows = res.get("rows") or []
     title = res.get("title") or ""
     kind = res.get("kind")
+    fig = res.get("figures") or {}
+    if kind == "scalar" and res.get("share_of") is not None:  # « 45,3 % : 29 sur 64 »
+        u = (res.get("share_of") or {}).get("unit") or ""
+        return (f"**{title}** : {_v(res.get('scalar'), '%', lang)} ({_v(fig.get('part'), u, lang)} "
+                + ("sur" if not en else "out of") + f" {_v(fig.get('whole'), u, lang)}).")  # fmt: skip
+    if kind == "outliers":
+        k = fig.get("count") or 0
+        if "low" not in fig:
+            return f"**{title}** : " + ("pas assez de valeurs pour en juger." if not en else "not enough values to tell.")
+        span = f"{_v(fig['low'], unit, lang)} " + ("à" if not en else "to") + f" {_v(fig['high'], unit, lang)}"
+        if not k:
+            return f"**{title}** : " + (f"aucune, toutes les valeurs sont dans l'intervalle attendu ({span})."
+                                        if not en else f"none, every value is within the expected range ({span}).")  # fmt: skip
+        shown = ", ".join(f"{r[0]} ({_v(r[1], unit, lang)})" for r in rows[:3])
+        more = (f" (+{k - 3})" if k > 3 else "")
+        return f"**{title}** : {k} " + (f"hors de l'intervalle attendu ({span}) : {shown}{more}." if not en else
+                                         f"outside the expected range ({span}): {shown}{more}.")  # fmt: skip
+    if kind == "versus":
+        if not rows:
+            return f"**{title}** : " + ("aucun." if not en else "none.")
+        cols = res.get("columns") or ["", "", "", "", ""]
+        worst = max((r for r in rows if isinstance(r[3], int | float)), key=lambda r: r[3], default=None)
+        tb, ta = (res.get("totals") or [None, None])[:2]
+        s = f"**{title}** : {cols[2]} {_v(ta, unit, lang)}, {cols[1]} {_v(tb, unit, lang)}"
+        if fig.get("used") is not None:
+            s += f" ({fmt_value(fig['used'], '%', lang)})"
+        if worst is not None:
+            s += ("; plus fort écart" if not en else "; largest gap") + f" : {worst[0]} ({'+' if worst[3] > 0 else ''}" \
+                f"{_v(worst[3], unit, lang)})"  # fmt: skip
+        return s + "."
+    if kind == "grouped":
+        per = (res.get("columns") or [""])[0]
+        firsts: dict = {}
+        for r in rows:
+            firsts.setdefault(r[0], r)
+        shown = ", ".join(f"{r[0]} : {r[1]} ({_v(r[2], unit, lang)})" for r in list(firsts.values())[:4])
+        return f"**{title}** : " + ("en tête de chaque" if not en else "first of each") + f" {per} — {shown}" + (
+            f" (+{len(firsts) - 4})" if len(firsts) > 4 else "") + "."  # fmt: skip
     if kind == "scalar":
         noun = row_noun(name, lang)
         if res["query"].get("agg") == "sum" and unit == "h":  # « Temps Total : 177 h 05 sur 121 vols. »

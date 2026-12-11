@@ -64,3 +64,22 @@ def _demarches_index(tmp_path_factory):
         os.environ.pop("BIRD_DEMARCHES_INDEX", None)
     else:
         os.environ["BIRD_DEMARCHES_INDEX"] = before
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _medicines_index():
+    """The medicines' reference card is offered only once the public database is imported (production requires
+    scripts/medicines_import.py): the tests run with the packaged sample of 53 real specialities
+    (birds/web/demo_data/medicines.zip, built from tests/fixtures/bdpm/), never with a developer's own ~/.bird index.
+    A test that needs no index sets BIRD_MEDICINES_INDEX to a missing file."""
+    import os
+
+    from birds.harness import medicines_index as M
+
+    before = os.environ.get("BIRD_MEDICINES_INDEX")
+    os.environ["BIRD_MEDICINES_INDEX"] = str(M.DEMO_PATH)
+    yield M.DEMO_PATH
+    if before is None:
+        os.environ.pop("BIRD_MEDICINES_INDEX", None)
+    else:
+        os.environ["BIRD_MEDICINES_INDEX"] = before

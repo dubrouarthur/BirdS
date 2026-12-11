@@ -303,6 +303,22 @@ export function suggestions(answer) {
           L(`combien de jours jusqu'au ${say(v.date)} ?`, `how many days until ${say(v.date)}?`),
         );
       add(L("Avec d'autres dates", "With other dates"), L("Refais le calcul avec ", "Redo the calculation with "), "fill");
+    } else if (w.type === "calc" && w.kind === "algebra") {
+      // the same expression, taken further: its curve, the next operation, the steps
+      const e = w.expr;
+      const oneVar = e && w.var && !w.var.includes(",") && !/[=<>≤≥]/.test(e);
+      if (oneVar && w.var === "x")
+        add(L("Tracer la courbe", "Plot the curve"), L(`trace la courbe de ${e}`, `plot ${e}`));
+      if (oneVar && w.op !== "derive") add(L("Dériver", "Differentiate"), L(`dérive ${e}`, `differentiate ${e}`));
+      if (oneVar && w.op === "derive")
+        add(L("Dérivée seconde", "Second derivative"), L(`dérivée seconde de ${e}`, `second derivative of ${e}`));
+      if (oneVar && !["integrate", "solve"].includes(w.op))
+        add(L("Primitive", "Antiderivative"), L(`primitive de ${e}`, `antiderivative of ${e}`));
+      if (w.op === "solve" && oneVar === false && !w.var.includes(",") && /=/.test(e) && !/[<>≤≥]/.test(e)) {
+        const [l, r] = e.split("=");
+        add(L("Factoriser", "Factor"), L(`factorise ${l.trim()} - (${r.trim()})`, `factor ${l.trim()} - (${r.trim()})`));
+      }
+      add(L("Explique pas à pas", "Explain step by step"), L("Explique ce calcul pas à pas.", "Explain this calculation step by step."));
     } else if (w.type === "calc") {
       if (w.kind === "loan") {
         const v = Object.fromEntries(
@@ -362,6 +378,43 @@ export function suggestions(answer) {
         L("mets ça sous forme de graphique", "show that as a chart"),
       );
     }
+  }
+  // a program Bird ran on its computer (the « Exécution » card, birds/harness/pyfix.py): the next steps of THAT run,
+  // read from its card (its error, its fix, its figures, its files), never from the model's text
+  const run = [...widgets].reverse().find((w) => w.type === "terminal" && w.lang === "python" && !w.job);
+  if (run) {
+    const err = run.diag && typeof run.diag.error === "string" ? run.diag.error.slice(0, 40) : "";
+    const fixed = run.fix && run.fix.after && typeof run.fix.after.error === "string" ? run.fix.after : null;
+    const pics = (Array.isArray(run.images) ? run.images : []).length > 0;
+    const table = (Array.isArray(run.downloads) ? run.downloads : []).find((n) => /\.(csv|tsv)$/i.test(String(n)));
+    if (err && Number(run.exit_code) !== 0)
+      add(L("Essaie autrement", "Try another way"),
+        L(`Reprends le programme autrement pour éviter l'erreur ${err}, puis relance-le.`,
+          `Rewrite the program another way to avoid the ${err}, then run it again.`),
+        "follow", ["autrement", "corrige", "relance", "another way", "fix", "retry"]);
+    if (fixed)
+      add(L("Explique la correction", "Explain the fix"),
+        Number.isInteger(fixed.line)
+          ? L(`Explique l'erreur ${fixed.error} de la ligne ${fixed.line} et ta correction.`,
+            `Explain the ${fixed.error} on line ${fixed.line} and your fix.`)
+          : L(`Explique l'erreur ${fixed.error} et ta correction.`, `Explain the ${fixed.error} and your fix.`),
+        "follow", ["explique", "correction", "explain", "fix"]);
+    if (pics && Number(run.exit_code) === 0)
+      add(L("Figure en PDF", "Figure as PDF"),
+        L("Enregistre la figure en PDF et en PNG haute résolution.", "Save the figure as a PDF and a high-resolution PNG."),
+        "follow", ["pdf", "export", "haute resolution", "high resolution"]);
+    if (table)
+      add(L("En fichier Excel", "As an Excel file"),
+        L(`Convertis ${String(table).slice(0, 60)} en fichier Excel.`, `Convert ${String(table).slice(0, 60)} to an Excel file.`),
+        "follow", ["excel", "xlsx"]);
+    if (Number(run.exit_code) === 0 && !pics && (String(run.stdout || "").match(/-?\d+(?:[.,]\d+)?/g) || []).length >= 3)
+      add(L("En graphique", "As a chart"),
+        L("Trace ces résultats en graphique avec Python.", "Plot these results as a chart with Python."),
+        "follow", ["graphique", "courbe", "chart", "plot"]);
+    if (Number(run.exit_code) === 0)
+      add(L("Code commenté", "Commented code"),
+        L("Montre le programme exécuté, commenté ligne par ligne.", "Show the program that ran, commented line by line."),
+        "follow", ["commente", "ligne par ligne", "commented", "line by line"]);
   }
   // a chart the turn drew (answer.charts): another form, more data, another order. Only for a chart of the user's
   // own categories (« ventes : janvier 120… »): a series over time (dates, months, years) is never a pie nor sorted
@@ -697,18 +750,13 @@ function fillComposer(text) {
 /** The answers whose next steps are still coming (the late ``suggestions`` event after « final »): their chip row
  * waits for them, so the row appears once, in its final order. In memory only: a reloaded turn never waits. */
 export const chipsWaiting = new WeakSet();
+/** The answers written in this page (app.js marks them when their stream ends): only their chips fade in. */
+export const chipsLive = new WeakSet();
+const chipsShown = new WeakSet(); // the answers whose chips were drawn once already (their fade-in played)
 
 /** The chip row of the last answer, or null: each chip sends a request the user could have typed. */
 export function renderChips(turn, onSuggest, busy = false) {
   if (!turn?.answer || turn.status === "running" || busy) return null;
-  if (chipsWaiting.has(turn))
-    // the next steps are on their way: a ghost row holds their place (no jump when they land)
-    return h(
-      "div",
-      { class: "chips-row chips-ghost", "aria-hidden": "true" },
-      h("span", { class: "mchip mchip-ghost" }),
-      h("span", { class: "mchip mchip-ghost" }),
-    );
   const items = chipItems(
     turn.canvasLive?.phase === "final" && !turn.answer.canvas
       ? { ...turn.answer, canvas: turn.canvasLive } // a deck made this turn (its card is above the chips)
@@ -716,10 +764,17 @@ export function renderChips(turn, onSuggest, busy = false) {
     askedBefore(turn),
     earlierAsks(turnsBefore(turn)),
   );
+  // the next steps are on their way and fewer than two are known: nothing is drawn yet (no grey placeholder pills,
+  // C5); the row fades in once they land, under the receipt line, so nothing above it moves. Two or more known
+  // already (a document's own next steps): they show at once, Bird's join them
+  if (chipsWaiting.has(turn) && items.length < 2) return null;
   if (!items.length) return null;
+  // the row fades in the first time it is drawn for this answer, never again at a redraw (a late receipt, a reload)
+  const fresh = chipsLive.has(turn) && !chipsShown.has(turn);
+  chipsShown.add(turn);
   return h(
     "div",
-    { class: "chips-row", role: "group", "aria-label": t("mod.chips") },
+    { class: `chips-row${fresh ? " chips-in" : ""}`, role: "group", "aria-label": t("mod.chips") },
     items.map((it) =>
       h(
         "button",

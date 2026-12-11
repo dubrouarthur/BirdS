@@ -1,0 +1,668 @@
+{
+ "date": "2026-12-10",
+ "what": "Code canvas, free creation (docs/CANVAS.md § 20): 10 fixed asks (scripts/creative_eval.py), each page run in the real preview frame (scripts/creative_check.cjs) at 1280 px and 360 px. Live: the local app on Bird 35B, one generation per ask and arm; the checks were re-run on the recorded pages with the same probe and a healthy frame server (--recorded).",
+ "arms": {
+  "before": "budgets 3200/6000 tokens, kit templates always, no code-environment line (force_arm 'before')",
+  "after": "free_code (template none possible, own design run as written), budgets 16384/16384, models.CODE_ENV in the main answers, the secret guard fixed for {passive:false}"
+ },
+ "reference_pages": {
+  "renders": "10/10",
+  "no_js_error": "10/10",
+  "no_csp_block": "10/10",
+  "context": "10/10",
+  "frames": "10/10",
+  "controls": "10/10",
+  "fits_360": "10/10",
+  "all": "10/10",
+  "lines_p50": 112
+ },
+ "before": {
+  "summary": {
+   "renders": "7/10",
+   "no_js_error": "8/10",
+   "no_csp_block": "9/10",
+   "context": "8/10",
+   "frames": "5/10",
+   "controls": "6/10",
+   "fits_360": "7/10",
+   "all": "3/10",
+   "lines_p50": 194
+  },
+  "tokens_per_s_p50": 175,
+  "rows": {
+   "snow-game": {
+    "path": "chat",
+    "seconds": 17.2,
+    "tokens": [
+     4915,
+     3220
+    ],
+    "lines": 292,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": false,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 292,
+     "painted": [
+      0.388,
+      0.083
+     ],
+     "errors": []
+    }
+   },
+   "fluid": {
+    "path": "chat",
+    "seconds": 31.0,
+    "tokens": [
+     4901,
+     4933
+    ],
+    "lines": 274,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": false,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 274,
+     "painted": [
+      0,
+      0
+     ],
+     "errors": []
+    }
+   },
+   "black-hole": {
+    "path": null,
+    "seconds": 11.6,
+    "tokens": [
+     4901,
+     1713
+    ],
+    "lines": null,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": null,
+     "pass": null,
+     "lines": 0,
+     "painted": [
+      null,
+      null
+     ],
+     "errors": []
+    }
+   },
+   "fish-tank": {
+    "path": "chat",
+    "seconds": 17.4,
+    "tokens": [
+     4893,
+     2824
+    ],
+    "lines": 181,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": false,
+      "no_js_error": false,
+      "no_csp_block": true,
+      "context": false,
+      "frames": false,
+      "controls": false,
+      "fits_360": true
+     },
+     "lines": 181,
+     "painted": [
+      0,
+      0
+     ],
+     "errors": [
+      "Failed to execute 'write' on 'Document': Unexpected token ';'"
+     ]
+    }
+   },
+   "physics": {
+    "path": "chat",
+    "seconds": 6.0,
+    "tokens": [
+     4891,
+     1038
+    ],
+    "lines": 92,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 92,
+     "painted": [
+      0,
+      0
+     ],
+     "errors": []
+    }
+   },
+   "dataviz": {
+    "path": "chat",
+    "seconds": 8.3,
+    "tokens": [
+     4931,
+     1516
+    ],
+    "lines": 109,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": false,
+      "controls": false,
+      "fits_360": false
+     },
+     "lines": 109,
+     "painted": [
+      0.095,
+      0.098
+     ],
+     "errors": []
+    }
+   },
+   "visualizer": {
+    "path": "chat",
+    "seconds": 9.3,
+    "tokens": [
+     4917,
+     1717
+    ],
+    "lines": 194,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 194,
+     "painted": [
+      0.353,
+      0.332
+     ],
+     "errors": []
+    }
+   },
+   "platformer": {
+    "path": "chat",
+    "seconds": 8.3,
+    "tokens": [
+     4885,
+     1579
+    ],
+    "lines": 165,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": false,
+      "controls": true,
+      "fits_360": false
+     },
+     "lines": 165,
+     "painted": [
+      0.154,
+      0.154
+     ],
+     "errors": []
+    }
+   },
+   "dashboard": {
+    "path": "canvas",
+    "seconds": 15.9,
+    "tokens": [
+     8354,
+     2786
+    ],
+    "lines": 952,
+    "kit": {
+     "template": "dashboard",
+     "patterns": [
+      "data-table",
+      "svg-line"
+     ],
+     "apis": [],
+     "images": false,
+     "subject": "",
+     "source": "model"
+    },
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": false,
+      "fits_360": true
+     },
+     "lines": 952,
+     "painted": [
+      null,
+      null
+     ],
+     "errors": []
+    }
+   },
+   "kanban-app": {
+    "path": "canvas",
+    "seconds": 8.3,
+    "tokens": [
+     5512,
+     1363
+    ],
+    "lines": 922,
+    "kit": {
+     "template": "none",
+     "patterns": [
+      "kanban"
+     ],
+     "apis": [],
+     "images": false,
+     "subject": "",
+     "source": "model"
+    },
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 922,
+     "painted": [
+      null,
+      null
+     ],
+     "errors": []
+    }
+   }
+  }
+ },
+ "after": {
+  "summary": {
+   "renders": "7/10",
+   "no_js_error": "8/10",
+   "no_csp_block": "10/10",
+   "context": "10/10",
+   "frames": "9/10",
+   "controls": "8/10",
+   "fits_360": "9/10",
+   "all": "5/10",
+   "lines_p50": 239
+  },
+  "tokens_per_s_p50": 183,
+  "rows": {
+   "snow-game": {
+    "path": "chat",
+    "seconds": 27.6,
+    "tokens": [
+     5130,
+     3927
+    ],
+    "lines": 241,
+    "kit": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 241,
+     "painted": [
+      0.229,
+      0.249
+     ],
+     "errors": []
+    }
+   },
+   "fluid": {
+    "path": "chat",
+    "seconds": 32.7,
+    "tokens": [
+     5116,
+     6616
+    ],
+    "lines": 250,
+    "kit": null,
+    "fixed_in_one_round": false,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": false,
+      "no_js_error": false,
+      "no_csp_block": true,
+      "context": true,
+      "frames": false,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 250,
+     "painted": [
+      0,
+      0
+     ],
+     "errors": [
+      "Failed to execute 'bindFramebuffer' on 'WebGL2RenderingContext': parameter 2 is not of type 'WebGLFramebuffer'."
+     ]
+    }
+   },
+   "black-hole": {
+    "path": "chat",
+    "seconds": 26.7,
+    "tokens": [
+     5116,
+     4193
+    ],
+    "lines": 386,
+    "kit": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": false,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 386,
+     "painted": [
+      0,
+      0
+     ],
+     "errors": []
+    }
+   },
+   "physics": {
+    "path": "chat",
+    "seconds": 13.4,
+    "tokens": [
+     5106,
+     1852
+    ],
+    "lines": 95,
+    "kit": null,
+    "fixed_in_one_round": true,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": false,
+      "no_js_error": false,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": false,
+      "fits_360": true
+     },
+     "lines": 95,
+     "painted": [
+      0,
+      0
+     ],
+     "errors": [
+      "k is not defined"
+     ]
+    }
+   },
+   "dataviz": {
+    "path": "chat",
+    "seconds": 15.6,
+    "tokens": [
+     5146,
+     3259
+    ],
+    "lines": 218,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 218,
+     "painted": [
+      0.036,
+      0.201
+     ],
+     "errors": []
+    }
+   },
+   "visualizer": {
+    "path": "chat",
+    "seconds": 6.8,
+    "tokens": [
+     5132,
+     1181
+    ],
+    "lines": 135,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": false
+     },
+     "lines": 135,
+     "painted": [
+      0.15,
+      0.224
+     ],
+     "errors": []
+    }
+   },
+   "platformer": {
+    "path": "chat",
+    "seconds": 14.2,
+    "tokens": [
+     5100,
+     2886
+    ],
+    "lines": 239,
+    "kit": null,
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 239,
+     "painted": [
+      0.018,
+      0.036
+     ],
+     "errors": []
+    }
+   },
+   "dashboard": {
+    "path": "canvas",
+    "seconds": 12.6,
+    "tokens": [
+     8569,
+     2331
+    ],
+    "lines": 940,
+    "kit": {
+     "template": "dashboard",
+     "patterns": [
+      "data-table",
+      "svg-line"
+     ],
+     "apis": [],
+     "images": false,
+     "subject": "",
+     "source": "model",
+     "open": true
+    },
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": false,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": false,
+      "fits_360": true
+     },
+     "lines": 940,
+     "painted": [
+      null,
+      null
+     ],
+     "errors": []
+    }
+   },
+   "kanban-app": {
+    "path": "canvas",
+    "seconds": 9.1,
+    "tokens": [
+     5152,
+     1661
+    ],
+    "lines": 214,
+    "kit": {
+     "template": "none",
+     "patterns": [],
+     "apis": [],
+     "images": false,
+     "subject": "",
+     "source": "model",
+     "free": true,
+     "open": true
+    },
+    "fixed_in_one_round": null,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 214,
+     "painted": [
+      null,
+      null
+     ],
+     "errors": []
+    }
+   },
+   "fish-tank": {
+    "path": "chat",
+    "tokens": [
+     5116,
+     4193
+    ],
+    "seconds": 25.312,
+    "check": {
+     "ok": true,
+     "pass": {
+      "renders": true,
+      "no_js_error": true,
+      "no_csp_block": true,
+      "context": true,
+      "frames": true,
+      "controls": true,
+      "fits_360": true
+     },
+     "lines": 209,
+     "painted": [
+      0.295,
+      0.396
+     ],
+     "errors": []
+    }
+   }
+  }
+ },
+ "notes": [
+  "Both arms: 8 of the 10 pages were written in the chat and adopted by the canvas (canvas_web._adopt): the creative asks name no web page, so no canvas plan; the dashboard and the kanban app took the canvas path.",
+  "before fish-tank and the first after fluid failed on Bird's own secret guard ({passive:false} redacted into a syntax error), fixed in birds/harness/guard.py; after fluid was generated again with the fix (it now fails on its own WebGL framebuffer).",
+  "one sample per ask and arm: indicative, not a statistic."
+ ]
+}

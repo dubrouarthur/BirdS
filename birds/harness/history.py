@@ -467,6 +467,10 @@ def _memo_text(memo_text: str) -> str:
     return " ".join(out)
 
 
+# the modules an answer showed, sent back by the app as data for the harness (never rendered into the prompt)
+SHOWN = ("chart", "drawing", "diagram")
+
+
 def _render(m: dict, lang: str, cap_chars: int) -> dict:
     content = str(m.get("content") or "")
     if m.get("role") == "assistant":
@@ -474,11 +478,29 @@ def _render(m: dict, lang: str, cap_chars: int) -> dict:
             content = (content + "\n\n" + _memo_text(m["memo"])).strip()
         if m.get("interrupted"):
             content += "\n\n" + INTERRUPTED["en" if lang == "en" else "fr"]
-        if isinstance(m.get("chart"), dict):
-            # the chart that answer showed, as data for the harness (« trie par valeur » edits its rows,
-            # followup.previous_chart); never rendered into the prompt, so the prefix and the budget are unchanged
-            return {"role": "assistant", "content": cap(content, cap_chars), "chart": m["chart"]}
+        # the chart or the drawing that answer showed, as data for the harness (« trie par valeur » edits the
+        # chart's rows, followup.previous_chart; « ajoute un soleil » the drawing's scene, draw.previous_drawing);
+        # never rendered into the prompt, so the prefix and the budget are unchanged. Live 09/12/2026: the drawing
+        # was dropped here, so every change to a drawing started a new one or failed on « mets », « plus », « enlève »
+        # (the diagram too, 10/12/2026: dropped here, « ajoute une étape » after a diagram drew a new one, version 1)
+        shown = {k: m[k] for k in SHOWN if isinstance(m.get(k), dict)}
+        if shown:
+            return {"role": "assistant", "content": cap(content, cap_chars), **shown}
     return {"role": m["role"], "content": cap(content, cap_chars)}
+
+
+def _still_shown(kept: list[dict]) -> list[dict]:
+    """A chart or a drawing stays « the one on screen » across one answer in words: chart → « c'est quoi la
+    moyenne ? » → « enlève Tom » still edits that chart (live 09/12/2026: the edit was answered as another mean,
+    since only the very last answer was read). One exchange only, and never over an answer that showed its own."""
+    if len(kept) >= 3 and all(m.get("role") == r for m, r in zip(kept[-3:], ("assistant", "user", "assistant"),
+                                                               strict=True)):  # fmt: skip
+        last, before = kept[-1], kept[-3]
+        if not any(k in last for k in SHOWN):
+            carried = {k: before[k] for k in SHOWN if k in before}
+            if carried:
+                return [*kept[:-1], {**last, **carried}]
+    return kept
 
 
 # ------------------------------------------------------------------ the summary of dropped turns
@@ -631,7 +653,8 @@ def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -
 
 
 def window(
-    history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168
+    history: list[dict], budget_tokens: int, *, lang: str = "fr", msg_cap_tokens: int = 3168, facts_for=None,
+    keep_reasoning: int = 0, keep_turns: int = 2,
 ) -> tuple[list[dict], str, dict]:
     """(messages to send, summary note or "", stats). ``history`` excludes the system and the current user message.
 
@@ -643,6 +666,17 @@ def window(
 
     The note carries the standing instructions of the DROPPED turns (the kept ones still show them in their own
     words): it changes only when the cut moves, so the prefix cache is kept.
+
+    ``facts_for(blocks, lang) -> [[{"turn", "fact"}], …]`` (birds.harness.compaction.facts_for): the facts the model
+    kept of each block of dropped turns, one block per move of the cut ({"first": number of its first turn,
+    "turns": its turns}), checked against those turns; they follow the extractive lines in the note. None: the
+    extractive note alone (the training data, the offline tools).
+
+    ``keep_reasoning`` (tokens; 0 = never, the default): the reasoning an earlier answer carries (``reasoning``, the
+    page's « keepthink » arm, birds/harness/codearms.py) goes back with it as ``reasoning_content``, for the newest
+    ``keep_turns`` answers that kept turns hold, within this many tokens AND the room the kept turns leave in the
+    budget: over it, the oldest reasoning goes first, then a newer one is cut to its end; no turn is ever dropped
+    for a reasoning, and the cut above is computed without them (the prefix moves the same way).
     """
     from birds.harness import standing as standing_mod
 
@@ -652,6 +686,7 @@ def window(
     sizes = [sum(tokens(m["content"]) for m in t) for t in rendered]
     high, low = budget_tokens, budget_tokens // 2
     drop, running, moved = 0, 0, False
+    cuts = [0]  # where the cut stood after each move: the blocks of dropped turns, each summarised once
     for k, size in enumerate(sizes):  # replay: as if each turn were the newest
         running += size
         moved = False
@@ -660,16 +695,86 @@ def window(
                 running -= sizes[drop]
                 drop += 1
                 moved = True
-    kept = [m for t in rendered[drop:] for m in t]
+            if moved:
+                cuts.append(drop)
+    kept = _still_shown([m for t in rendered[drop:] for m in t])
+    thought = 0
+    if keep_reasoning > 0:
+        kept, thought = _with_reasoning(kept, [m for t in turns[drop:] for m in t],
+                                        min(keep_reasoning, max(0, budget_tokens - sum(tokens(m["content"]) for m in kept))),
+                                        keep_turns)  # fmt: skip
     gone = turns[:drop]
     pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
     note = _summary(gone, lang, pinned) if drop else ""
+    facts: list[list[dict]] = []
+    if drop and facts_for is not None:
+        blocks = [{"first": a + 1, "turns": turns[a:b]} for a, b in zip(cuts, cuts[1:], strict=False) if b > a]
+        try:
+            facts = list(facts_for(blocks, "en" if lang == "en" else "fr") or [])
+        except Exception:  # noqa: BLE001 - the extractive note stands in
+            facts = []
+        block = facts_block(facts, lang)
+        if block:
+            note += "\n" + block
+    n_facts = sum(len(f or []) for f in facts)
     stats = {
         "turns": len(turns),
         "dropped_turns": drop,
         "cut_moved": moved,
         "history_tokens_est": sum(tokens(m["content"]) for m in kept),
+        "full_tokens_est": sum(sizes),
         "budget": budget_tokens,
+        **({"summary": "facts" if n_facts else "extractive", "facts": n_facts} if drop else {}),
         **({"standing": sorted(pinned)} if pinned else {}),
+        **({"reasoning_tokens_est": thought} if keep_reasoning > 0 else {}),
     }
     return kept, note, stats
+
+
+def _with_reasoning(kept: list[dict], originals: list[dict], budget: int, turns: int) -> tuple[list[dict], int]:
+    """(kept with ``reasoning_content`` on the newest answers that carried one, its estimated tokens): newest first,
+    while ``budget`` lasts; the one that no longer fits whole keeps its end (its plan), then nothing older."""
+    out, used, n = list(kept), 0, 0
+    for i in range(len(out) - 1, -1, -1):
+        if n >= turns or used >= budget:
+            break
+        src = originals[i] if i < len(originals) else {}
+        text = str(src.get("reasoning") or "").strip() if out[i].get("role") == "assistant" else ""
+        if not text:
+            continue
+        left = budget - used
+        if tokens(text) > left:
+            text = text[-int(left * CHARS_PER_TOKEN):].lstrip()
+            if tokens(text) < 200:  # a few words of a reasoning say nothing: none rather than a fragment
+                break
+        out[i] = {**out[i], "reasoning_content": text}
+        used, n = used + tokens(text), n + 1
+    return out, used
+
+
+FACTS_HEAD = {
+    "fr": "Faits retenus de ces tours (relevés par Bird, vérifiés dans la conversation) :",
+    "en": "Facts kept from these turns (noted by Bird, checked against the conversation):",
+}
+FACTS_CAP = 1100  # characters of the facts block, shared evenly between the blocks of dropped turns
+
+
+def facts_block(facts: list[list[dict]], lang: str) -> str:
+    """« Faits retenus … : » then « - tour 2 : fait », in turn order; each block of dropped turns gets an even
+    share of FACTS_CAP (whole facts only), so an old block's facts are never pushed out by newer ones."""
+    lng = "en" if lang == "en" else "fr"
+    blocks = [[f for f in (b or []) if isinstance(f, dict) and f.get("fact")] for b in facts]
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        return ""
+    share = FACTS_CAP // len(blocks)
+    lines: list[str] = []
+    for b in blocks:
+        used = 0
+        for f in sorted(b, key=lambda x: int(x.get("turn") or 0)):
+            line = f"- {'tour' if lng == 'fr' else 'turn'} {int(f.get('turn') or 0)} : {_quoted(f['fact'], 180)}"
+            if used + len(line) + 1 > share:
+                break
+            lines.append(line)
+            used += len(line) + 1
+    return FACTS_HEAD[lng] + "\n" + "\n".join(lines) if lines else ""

@@ -201,10 +201,35 @@ def next_steps(doc: dict, lang: str = "fr") -> list[dict]:
         if len(out) < 3 and all(x["prompt"] != prompt for x in out):
             out.append({"label": label[:60], "prompt": prompt[:200]})
 
-    for name in st["missing"][:1] + st["optional_missing"][:1]:
+    if (doc.get("source") or {}).get("kind") == "docx":
+        # a Word document someone wrote: no model's sections to fill in, its next steps are about its own text
+        kinds = {p.get("t") for b in doc.get("blocks") or [] for p in b.get("parts") or []}
+        add("Corriger l'orthographe" if fr else "Fix spelling",
+            "Corrige l'orthographe et la grammaire du document" if fr
+            else "Fix the spelling and grammar of the document")  # fmt: skip
+        if "table" not in kinds:
+            add("Tableau de synthèse" if fr else "Summary table",
+                "Ajoute un tableau de synthèse" if fr else "Add a summary table")  # fmt: skip
+        add("Plus concis" if fr else "More concise",
+            "Rends le document plus court" if fr else "Make the document shorter")  # fmt: skip
+        named = [b.get("title") for b in doc.get("blocks") or [] if b.get("title")]
+        if named and len(out) < 3:
+            t = str(named[0])[:40]
+            add(f"Développer « {t} »" if fr else f"Expand “{t}”",
+                f"Développe la section {t}" if fr else f"Expand the {t} section")  # fmt: skip
+        return out
+    # a document the larger model composed freely (free.apply_pages chose its pages, or it holds a sidebar or an
+    # exercise): the template is only its page look, its expected sections are no follow-up (« Participants » on a CV)
+    free = bool(doc.get("pages")) or any(p.get("t") in ("aside", "exercise") for b in doc.get("blocks") or []
+                                         for p in b.get("parts") or [])  # fmt: skip
+    for name in [] if free else st["missing"][:1] + st["optional_missing"][:1]:
         add(f"Ajouter « {name} »" if fr else f"Add “{name}”",
             f"Ajoute une section {name} au document" if fr else f"Add a {name} section to the document")  # fmt: skip
     kinds = {p.get("t") for b in doc.get("blocks") or [] for p in b.get("parts") or []}
+    if "exercise" in kinds:  # a course the larger model wrote (free canvas): one more exercise, with its answer
+        add("Un exercice de plus" if fr else "One more exercise",
+            "Ajoute un exercice corrigé à la dernière section" if fr
+            else "Add an exercise with its answer to the last section")  # fmt: skip
     if tpl.letter:
         add("Plus formelle" if fr else "More formal",
             "Rends la lettre plus formelle" if fr else "Make the letter more formal")  # fmt: skip
@@ -220,12 +245,57 @@ def next_steps(doc: dict, lang: str = "fr") -> list[dict]:
                             "Pricing table", "Add a pricing table in the Pricing section"),
             "procedure": ("Tableau des étapes", "Ajoute un tableau des étapes (étape, qui, quand)",
                           "Steps table", "Add a steps table (step, who, when)"),
-        }.get(tpl.id, ("Tableau de synthèse", "Ajoute un tableau de synthèse", "Summary table",
-                       "Add a summary table"))  # fmt: skip
+        }.get("" if free else tpl.id, ("Tableau de synthèse", "Ajoute un tableau de synthèse", "Summary table",
+                                       "Add a summary table"))  # fmt: skip
         add(what[0] if fr else what[2], what[1] if fr else what[3])
     if "image" not in kinds and tpl.id in ("rapport", "proposition", "cadrage"):
         add("Ajouter une image" if fr else "Add a picture",
             "Ajoute une image d'illustration dans la première section" if fr
             else "Add an illustration picture to the first section")  # fmt: skip
+    if free and "aside" not in kinds:
+        add("Ajouter un encadré" if fr else "Add a sidebar",
+            "Ajoute un encadré qui résume l'essentiel dans la première section" if fr
+            else "Add a sidebar summing up the key points in the first section")  # fmt: skip
     add("Plus concis" if fr else "More concise", "Rends le document plus court" if fr else "Make the document shorter")
+    return out
+
+
+def deck_next_steps(doc: dict, lang: str = "fr") -> list[dict]:
+    """Two concrete follow-ups for the deck just shown, read in the deck itself (CLAUDE.md « Continuité des
+    échanges »): speaker notes when most slides have none, a chart when figures are shown with none, a picture when
+    no slide has one, the dark theme while the deck keeps its default look, then a tighter version. Two at most:
+    Bird's own next step on the subject (birds/harness/nextsteps.py) fills the third place. Measured live on Bird
+    35B Fast (10/12/2026): edits of a deck ended with no chip at all on 2 turns out of 3."""
+    fr = lang != "en"
+    blocks = [b for b in doc.get("blocks") or [] if isinstance(b, dict)]
+    if not blocks:
+        return []
+    kinds = {p.get("t") for b in blocks for p in b.get("parts") or [] if isinstance(p, dict)}
+    out: list[dict] = []
+
+    def add(label: str, prompt: str) -> None:
+        if len(out) < 2 and all(x["prompt"] != prompt for x in out):
+            out.append({"label": label[:60], "prompt": prompt[:200]})
+
+    if sum(bool(str(b.get("notes") or "").strip()) for b in blocks) * 2 < len(blocks):
+        add("Notes de l'orateur" if fr else "Speaker notes",
+            "Ajoute des notes d'orateur à chaque diapositive" if fr else "Add speaker notes to every slide")
+    if "chart" not in kinds and kinds & {"kpi", "table"}:
+        add("Graphique des chiffres" if fr else "Chart the figures",
+            "Ajoute un graphique des chiffres clés de la présentation" if fr
+            else "Add a chart of the deck's key figures")  # fmt: skip
+    if "image" not in kinds and not (doc.get("cover") or {}).get("media"):
+        add("Ajouter des images" if fr else "Add pictures",
+            "Ajoute une image d'illustration sur les diapositives clés" if fr
+            else "Add an illustration picture to the key slides")  # fmt: skip
+    if doc.get("theme") in (None, "", "corporate"):
+        add("Thème sombre" if fr else "Dark theme",
+            "Passe la présentation en thème sombre" if fr else "Switch the deck to a dark theme")  # fmt: skip
+    add("Plus concise" if fr else "Tighter",
+        "Raccourcis le texte de chaque diapositive à l'essentiel" if fr
+        else "Cut every slide's text down to the essentials")  # fmt: skip
+    # never a lone chip: the file itself is a concrete next step (live 10/12/2026, Bird 35B Fast, s2: a deck with
+    # notes, pictures and its own theme kept « Plus concise » alone when Bird's call wrote nothing)
+    add("Exporte en PowerPoint" if fr else "Export as PowerPoint",
+        "Exporte-la en PowerPoint (.pptx)." if fr else "Export it as PowerPoint (.pptx).")  # fmt: skip
     return out

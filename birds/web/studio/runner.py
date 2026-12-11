@@ -20,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 
-from birds.harness import guard
+from birds.harness import guard, mcp_github
 from birds.harness.extras import ExtraTool
 
 from . import mcp, seal, spec
@@ -51,6 +51,12 @@ REASON = {
     "chaque appel de ce type.",
     "en": "« {label} » ({server}) may change data on this MCP server: Bird waits for your go-ahead before each such "
     "call.",
+}
+REASON_SUSPICIOUS = {
+    "fr": "Ce que le serveur {server} dit de « {label} » ressemble à des instructions adressées à l'assistant : "
+    "Bird ne le montre pas au modèle et vous demande avant chaque appel.",
+    "en": "What the server {server} says about « {label} » looks like instructions to the assistant: Bird does not "
+    "show it to the model and asks you before each call.",
 }
 REASON_TAINTED = {
     "fr": "Un résultat de cette demande contenait ce qui ressemble à des instructions : Bird vous demande avant "
@@ -86,7 +92,7 @@ class StudioRun:
         if t is None:
             return None
         server = t.info.get("server", "MCP")
-        table = REASON_TAINTED if tainted or t.read_only else REASON
+        table = REASON_SUSPICIOUS if t.info.get("suspicious") else REASON_TAINTED if tainted or t.read_only else REASON
         return table["en" if lang == "en" else "fr"].format(label=t.info.get("title") or t.info.get("tool"),
                                                              server=server)  # fmt: skip
 
@@ -210,9 +216,31 @@ def model_name(slug: str, tool: str, taken: set[str]) -> str:
     return name
 
 
-def _caller(client: mcp.McpClient, original: str):
+MASKED = "[REDACTED]"
+
+
+def _sent(headers: dict | None) -> tuple[str, ...]:
+    """The credentials one client sends (a header's value, and the token inside « Bearer … »)."""
+    values = [v for v in (headers or {}).values() if isinstance(v, str) and len(v) >= 8]
+    return tuple(values + [v[7:] for v in values if v.startswith("Bearer ") and len(v) >= 15])
+
+
+def _caller(client: mcp.McpClient, original: str, secrets: tuple[str, ...] = ()):
+    """The tool's ``run``. ``secrets``: the credentials sent to this server; a server that echoes one back (in a
+    result or in an error) never puts it in front of the model, nor in the page."""
+
+    def scrub(text: str) -> str:
+        for secret in secrets:
+            text = text.replace(secret, MASKED)
+        return text
+
     def run(args: dict) -> str:
-        return mcp.render_result(client.call_tool(original, args))
+        try:
+            return scrub(mcp.render_result(client.call_tool(original, args)))
+        except mcp.McpError as e:
+            if secrets and e.detail and scrub(e.detail) != e.detail:
+                raise mcp.McpError(e.code, scrub(e.detail)) from None
+            raise
 
     return run
 
@@ -277,6 +305,7 @@ def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_fa
     taken: set[str] = set()
     servers = {s["id"]: s for s in payload["servers"]}
     jobs = []  # (link, srv, client, future | None)
+    sent: dict[int, tuple[str, ...]] = {}  # client → the credentials it sends (masked in whatever comes back)
     links = [(link, servers.get(link["server"])) for link in agent["mcp"]]
     links = [(link, srv) for link, srv in links if srv is not None and link["tools"]]
     pool = ThreadPoolExecutor(max_workers=max(1, min(4, len(links)))) if links else None
@@ -287,6 +316,7 @@ def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_fa
             if client is None:
                 run.unavailable.append(srv["label"])
                 continue
+            sent[id(client)] = _sent(headers)
             jobs.append((link, srv, client, pool.submit(_listing, client, srv, headers, policy, http_factory)))
         if jobs:
             wait([j[3] for j in jobs], timeout=deadline)
@@ -318,11 +348,14 @@ def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_fa
                     ExtraTool(
                         name=mname,
                         schema=mcp.model_schema(mname, t),
-                        run=_caller(client, name),
-                        read_only=t["read_only"],
+                        run=_caller(client, name, sent.get(id(client), ())),
+                        read_only=t["read_only"] and not t.get("suspicious"),
                         label=f"{title} · {srv['label']}",
                         origin=f"mcp:{srv['label']}",
-                        info={"server": srv["label"], "tool": name, "title": title},
+                        info={"server": srv["label"], "tool": name, "title": title,
+                              **({"suspicious": True} if t.get("suspicious") else {}),
+                              # GitHub's own MCP server: its answers read as repositories, issues, pull requests
+                              **({"github": True} if mcp_github.is_github(srv.get("url")) else {})},
                     )
                 )
     finally:

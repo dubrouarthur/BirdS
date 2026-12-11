@@ -53,12 +53,24 @@ def _points_same(old: dict, nb: dict) -> bool:
                            for w in n) >= 0.5 * len(n)  # fmt: skip
 
 
+def _other_lang(a: str, b: str) -> bool:
+    """Both texts say their language, and they differ."""
+    from birds.harness.lang import guess
+
+    la, lb = guess(a), guess(b)
+    return bool(la and lb and la != lb)
+
+
 def _carry(old: dict, nb: dict) -> None:
     """What a rewritten block keeps of the one it replaces: the layout the person picked (when the model wrote
     none), and for a picture of the same search its media, its alt text and its caption (the block shown to the
     model may not carry them: a hand-written alt text is never lost on a rewrite)."""
     if not nb.get("layout") and old.get("layout") in dsl.LAYOUT_NAMES:
         nb["layout"] = old["layout"]
+    if old.get("notes") and not nb.get("notes") and not _other_lang(old["notes"], dsl.block_dsl(nb, ids=False)):
+        # speaker notes the rewrite did not mention are kept, never lost on a replace; never French notes under a
+        # slide the model wrote in English (a translation): the slide's own words decide, an empty « @notes » clears
+        nb["notes"] = old["notes"]
     # the Sources slide stays the Sources slide (its list is rebuilt from doc.sources); the slide's footer source
     # stays when the model wrote no marker back and the points are still the old facts
     _carry_sources(old, nb)
@@ -183,6 +195,17 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             nb = _fresh(out, dsl.clone(blocks[i]))
             blocks.insert(i + 1, nb)
             done.append(f"duplicate {blocks[i]['id']} -> {nb['id']}")
+        elif kind == "notes":
+            i = _index(out, op.get("id"))
+            if i < 0:
+                failed.append(f"notes: no block {op.get('id')}")
+                continue
+            said = dsl._cut(str(op.get("text") or "").strip(), dsl.MAX_TEXT)
+            if said:
+                blocks[i]["notes"] = said
+            else:  # « @notes b3 » with no text: the slide's notes are removed
+                blocks[i].pop("notes", None)
+            done.append(f"notes {blocks[i]['id']}" + ("" if said else " cleared"))
         elif kind == "theme":
             name = dsl.theme_of(op.get("theme")) or (op.get("theme") if op.get("theme") in dsl.THEMES else None)
             if not name:
@@ -204,12 +227,42 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             done.append(f"retitle {op.get('id')}")
         elif kind == "append":
             # one more part at the end of a block (a chart or a table of the conversation put « dans la section 2 »)
+            # (or the paragraphs « @append b3 » wrote: the section's own parts untouched, these added after them)
             i = _index(out, op.get("id"))
-            if i < 0 or len(blocks[i]["parts"]) >= dsl.MAX_PARTS:
+            new_parts = [op["part"]] if op.get("part") else list(op.get("parts") or [])
+            if i < 0 or not new_parts or len(blocks[i]["parts"]) + len(new_parts) > dsl.MAX_PARTS:
                 failed.append(f"append: no room in block {op.get('id')}")
                 continue
-            blocks[i]["parts"].append(dsl.clone(op["part"]))
+            new_parts = [dsl.clone(p) for p in new_parts]
+            last = blocks[i]["parts"][-1] if blocks[i]["parts"] else None
+            first = new_parts[0]
+            cap = dsl.LIMITS_DOCX["items"] if dsl._from_docx(out) else dsl.MAX_ITEMS  # a Word list keeps its length
+            if (last and last.get("t") == "list" and first.get("t") == "list"
+                    and bool(last.get("ordered")) == bool(first.get("ordered"))
+                    and len(last.get("items") or []) + len(first.get("items") or []) <= cap):  # fmt: skip
+                # « @append b2 » then « - un point » under a section that ends with a list: the bullet joins that
+                # list (one list of four, not a second list of one under it)
+                last["items"] = list(last.get("items") or []) + list(first.get("items") or [])
+                new_parts = new_parts[1:]
+            blocks[i]["parts"] += new_parts
             done.append(f"append {op['id']}")
+        elif kind == "cell":
+            # one cell of a table (row 0 = the header row), every other cell and part as it was
+            i = _index(out, op.get("id"))
+            tables = [p for p in blocks[i]["parts"] if p.get("t") == "table"] if i >= 0 else []
+            k = op.get("table") or 0
+            t = tables[k] if 0 <= k < len(tables) else None
+            r, c = op.get("row"), op.get("col")
+            if t is None or not (isinstance(r, int) and isinstance(c, int)) or not (0 <= r < len(t["rows"])) or \
+                    not (0 <= c < len(t["rows"][r])):  # fmt: skip
+                n = len(t["rows"]) if t else 0
+                m = len(t["rows"][0]) if t and t["rows"] else 0
+                failed.append(f"cell: block {op.get('id')} has no table cell ({r}, {c})"
+                              + (f": its table has {n} rows and {m} columns, row 0 is the header" if t else
+                                 ": it holds no table"))  # fmt: skip
+                continue
+            t["rows"][r][c] = dsl._cut(str(op.get("value") or "").strip(), 200)
+            done.append(f"cell {op['id']} {r} {c}")
         elif kind == "style":
             # the design tokens (birds/canvas/tokens.py): colours and fonts merged on top of the theme, content
             # untouched (a restyle never changes a word)
@@ -899,7 +952,8 @@ _OP = re.compile(
     r"^\s*@?\s*(?P<verb>replace|remplace[rz]?|modifie[rz]?|update|edit|r[ée][ée]cri[st]|rewrite|"
     r"insert[- ]?after|insert|ins[èe]re[rz]?(?: apr[èe]s)?|add[- ]?after|add|append|ajoute[rz]?(?: apr[èe]s)?|after|"
     r"apr[èe]s|before|avant|insert[- ]?before|start|d[ée]but|end|fin|delete|remove|supprime[rz]?|retire[rz]?|"
-    r"move|d[ée]place[rz]?|theme|th[èe]me|subtitle|sous[- ]titre|title|titre)\b\s*:?\s*(?P<rest>.*)$",
+    r"move|d[ée]place[rz]?|theme|th[èe]me|subtitle|sous[- ]titre|title|titre|cell|cellule|read|lis|lire|"
+    r"figure|notes?)\b\s*:?\s*(?P<rest>.*)$",
     re.I,
 )
 
@@ -995,12 +1049,25 @@ _STRUCTURE = re.compile(r"(?m)^\s{0,3}#{1,3}\s+\S|^\s*:::|^-{3,}\s*$")
 
 
 def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None,
-                repairs: list[str] | None = None) -> tuple[list[dict], str]:  # fmt: skip
+                repairs: list[str] | None = None, sources: dict | None = None) -> tuple[list[dict], str]:  # fmt: skip
     """(operations, mode) from what the model wrote on a patch turn. mode: 'ops' (directives or tagged blocks),
     'rewrite' (the whole document again), 'insert' (new blocks placed by the harness), 'target' (the block the
-    user pointed at in the canvas, rewritten), or 'none'."""
+    user pointed at in the canvas, rewritten), 'read' (only ``@read`` lines: one ``{"op": "read", "ids"}`` to answer
+    with the blocks' text before the model acts) or 'none'. ``sources``: what the conversation holds for
+    ``@figure`` (docops.figure_part)."""
     repairs = repairs if repairs is not None else []
     src = str(text or "").replace("\r\n", "\n")
+    if doc.get("kind") == "doc" and not target:
+        from . import docops
+
+        obj = docops.json_ops_in(src)
+        if obj is not None:  # the named operations (docops.OPERATIONS) written as JSON
+            got, reads, errors = docops.from_json(obj, doc, sources)
+            repairs += [f"json: {e}" for e in errors]
+            if reads and not got:
+                return [{"op": "read", "ids": reads}], "read"
+            got = fit(got, words, doc, repairs)
+            return _resolve_last(got), "ops" if got else "none"
     if any(_is_op_line(ln) for ln in src.split("\n")):
         content = src  # « @replace b2 » before the first heading is an operation, not chat prose
     else:
@@ -1019,10 +1086,31 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
             elif chunks:
                 chunks[-1][1].append(ln)
         for m, body in chunks:
-            verb, rest = _verb(m.group("verb")), m.group("rest").strip()
+            raw_verb = m.group("verb").lower()
+            verb, rest = _verb(raw_verb), m.group("rest").strip()
             bid = re.search(r"\bb\d{1,3}\b", rest)
             bid_s = bid.group(0) if bid else None
             block_text = "\n".join(body)
+            if kind == "doc":
+                special = _doc_line(raw_verb, rest, bid_s, block_text, doc, sources, repairs)
+                if special is not None:
+                    ops += special
+                    continue
+            elif re.match(r"cell|read|lis|lire|figure", raw_verb):
+                continue  # document-only lines on a deck: nothing to do (never slide text)
+            if re.match(r"notes?$", raw_verb):
+                # « @notes b3 » then the text: the speaker notes alone, the slide kept as it is (live 10/12/2026:
+                # notes asked on every slide meant 11 full replaces, 3 written, layouts lost)
+                # the text under the line, or on the line itself (« @notes b3 Insister sur… »: live 10/12/2026 on
+                # 35B Fast, read as an empty text, all the deck's notes cleared on « ajoute des notes »)
+                inline = rest[bid.end():].strip(" :—–-\t") if bid else ""
+                said = "\n".join(([inline] if inline else []) + body).strip()
+                said = re.sub(r"^(?:notes?(?: de l['’]orateur)?|speaker notes)\s*:\s*", "", said, flags=re.I).strip()
+                if kind == "deck" and bid_s:  # an empty text clears the notes (« supprime les notes de l'orateur »)
+                    ops.append({"op": "notes", "id": bid_s, "text": said})
+                else:
+                    repairs.append("notes line without a slide: ignored")
+                continue
             if verb == "theme":
                 ops.append({"op": "theme", "theme": rest.split()[0] if rest else ""})
                 continue
@@ -1051,6 +1139,18 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
             if verb == "replace":
                 target_id = bid_s or parsed[0].get("id")
                 if _index(doc, target_id) < 0:
+                    # the model's block, not the ask's verb, decides (« intègre / complète avec / crée une diapo »
+                    # add as surely as « ajoute »): a block written again under the title of an existing one is that
+                    # block's new text (live 10/12/2026: such inserts duplicated sections on « ton plus formel »);
+                    # a second copy of a block already rewritten this turn is refused; a new title is inserted
+                    same = _same_title(doc, parsed[0])
+                    if same is not None and same[1] == "block" and len(parsed) == 1:
+                        if any(o.get("op") == "replace" and o.get("id") == same[0] for o in ops):
+                            repairs.append(f"replace of unknown block {target_id} repeating {same[0]}: refused")
+                        else:
+                            repairs.append(f"replace of unknown block {target_id}: replace of {same[0]} (same title)")
+                            ops.append({"op": "replace", "id": same[0], "block": parsed[0]})
+                        continue
                     repairs.append(f"replace of unknown block {target_id}: inserted instead")
                     ops += [{"op": "insert", "after": _default_after(doc, words), "block": b} for b in parsed]
                     continue
@@ -1077,6 +1177,10 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
                 b.pop("id", None)
                 ops.append({"op": "insert", "after": after, "block": b})
                 after = "__last__"
+        reads = [x for o in ops if o.get("op") == "read" for x in o["ids"]]
+        ops = [o for o in ops if o.get("op") != "read"]
+        if reads and not ops:
+            return [{"op": "read", "ids": list(dict.fromkeys(reads))}], "read"
         ops = fit(ops, words, doc, repairs)
         return _resolve_last(ops), "ops" if ops else "none"
     new = dsl.parse(content, kind, doc.get("lang") or "fr", repairs)
@@ -1111,6 +1215,47 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
         ops.append({"op": "insert", "after": after, "block": b})
         after = "__last__"
     return _resolve_last(ops), "insert"
+
+
+_CELL = re.compile(r"^(?:b\d{1,4}\s+)?(?:(?:r|row|l|ligne)\s*)?(\d{1,2})\s*[, ]\s*(?:(?:c|col|colonne)\s*)?(\d{1,2})"
+                   r"\s*[:=]\s*(.+)$", re.I)  # fmt: skip
+
+
+def _doc_line(verb: str, rest: str, bid: str | None, body: str, doc: dict, sources: dict | None,
+              repairs: list[str]) -> list[dict] | None:
+    """The document-only operation lines (docops): ``@append b3`` + text (added at the end of section b3, the rest
+    of it untouched), ``@cell b3 2 3 = 120 000`` (one table cell, row 0 = header), ``@read b3`` (inspect first),
+    ``@figure after b3 photo.jpg`` (a figure the conversation holds). None: not one of these, read as before."""
+    from . import docops
+
+    if re.match(r"read|lis|lire", verb):
+        found = re.findall(r"\bb\d{1,4}\b", rest)
+        return [{"op": "read", "ids": found}] if found else []
+    if verb.startswith("cell"):
+        m = _CELL.match(rest.strip())
+        if bid and m:
+            return [{"op": "cell", "id": bid, "row": int(m.group(1)), "col": int(m.group(2)),
+                     "value": m.group(3).strip()}]  # fmt: skip
+        # « @cell b4 Toiture = 15 000 », « @cell b4 Toiture | Montant = 15 000 »: the row by its label
+        got = docops.cell_by_label(doc, bid, rest) if bid else None
+        if isinstance(got, dict):
+            return [got]
+        repairs.append(got or f"cell line not understood: « {rest[:60]} » (write « @cell b3 <row label> = value »)")
+        return []
+    if verb.startswith("figure"):
+        src = re.sub(r"\b(?:after|apr[èe]s|in|dans)\b|\bb\d{1,4}\b", " ", rest).strip(" :«»\"'")
+        inside = bool(bid and re.search(r"\b(?:in|dans)\b", rest, re.I))
+        one = {"op": "insert_figure", "source": src, **({"id": bid} if inside else {"after": bid or "end"})}
+        got, _, errors = docops.from_json({"ops": [one]}, doc, sources)
+        repairs += [f"figure: {e}" for e in errors]
+        return got
+    if verb == "append" and bid:
+        parts = docops._parts_of(body, doc, repairs)
+        if not parts:
+            repairs.append(f"append to {bid} without content ignored")
+            return []
+        return [{"op": "append", "id": bid, "parts": parts}]
+    return None
 
 
 def _target_ops(content: str, doc: dict, words: str, target: str, repairs: list[str]) -> tuple[list[dict], str]:
@@ -1236,6 +1381,17 @@ def fit(ops: list[dict], words: str, doc: dict, repairs: list[str]) -> list[dict
         if kind == "insert" and short and not add:
             repairs.append("insert on a shortening ask: ignored")
             continue
+        if kind == "insert" and not add:
+            same = _same_title(doc, op.get("block") or {})
+            if same is not None and same[1] == "block" and not any(o.get("op") == "replace" and o.get("id") == same[0]
+                                                                   for o in ops):  # fmt: skip
+                # « passe tout le document dans un ton plus formel »: a section written again under its own title is
+                # that section's new text, never a second copy of it (live 10/12/2026: 7 → 9 sections)
+                repairs.append(f"insert of an existing section on a non-add ask: replace of {same[0]}")
+                op = {"op": "replace", "id": same[0], "block": op["block"]}
+            elif same is not None and not _moved_out(ops, same[0], op.get("block") or {}):
+                repairs.append(f"insert repeating a title of {same[0]} on a non-add ask: ignored")
+                continue
         if kind == "replace" and short and not add:
             j = _index(doc, op.get("id"))
             if j >= 0 and _size(op["block"]) > _size(doc["blocks"][j]):
@@ -1243,6 +1399,32 @@ def fit(ops: list[dict], words: str, doc: dict, repairs: list[str]) -> list[dict
                 continue
         out.append(op)
     return out
+
+
+def _moved_out(ops: list[dict], bid: str, block: dict) -> bool:
+    """The same turn rewrites ``bid`` without the sub-heading the new block is titled after: the sub-part is made a
+    section of its own (« fais de la sous-partie Méthode une section à part »), never a copy."""
+    title = _fold(block.get("title") or "")
+    for o in ops:
+        if o.get("op") == "replace" and o.get("id") == bid:
+            parts = (o.get("block") or {}).get("parts") or []
+            return not any(p.get("t") == "heading" and _fold(p.get("text") or "") == title for p in parts)
+    return False
+
+
+def _same_title(doc: dict, block: dict) -> tuple[str, str] | None:
+    """(id, 'block' | 'heading') of the existing block whose title — or one of whose sub-headings — is the new
+    block's title (folded), or None."""
+    title = _fold(block.get("title") or "")
+    if not title:
+        return None
+    for b in doc.get("blocks") or []:
+        if _fold(b.get("title") or "") == title:
+            return str(b.get("id")), "block"
+    for b in doc.get("blocks") or []:
+        if any(p.get("t") == "heading" and _fold(p.get("text") or "") == title for p in b.get("parts") or []):
+            return str(b.get("id")), "heading"
+    return None
 
 
 _OUTLINE_ITEM = re.compile(r"^\s*\[\s*b\d{1,4}\s*\]\s")

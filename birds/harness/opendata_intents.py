@@ -436,6 +436,9 @@ def statistics(text: str, lang: str = "fr", today: date | None = None) -> Intent
 
     today = today or date.today()
     t = _clean(text)
+    from birds.harness.intents import chart_insertion
+
+    t = chart_insertion(t) or t  # « ajoute un graphique du chômage en France au rapport »: the series is the ask
     if not t or len(t) > 240 or _DELIVERABLE.search(t) or _HOWTO.search(t) or own_data("get_statistics", t):
         return None
     key = indicator_of(t)
@@ -890,18 +893,34 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     """The open-data intent of the user's own words (at most one), prefilled when sure. Next to an attached
     document nothing is looked up automatically: the tool is only offered."""
     from birds.harness.about_intents import about  # Bird's own facts: « qui t'a créé ? », « qui est Arthur Dubrou ? »
+    from birds.harness.air_intents import air  # the air and the pollens at a place (Open-Meteo, CAMS)
     from birds.harness.brief_intents import brief  # the morning brief: « fais-moi mon brief du matin »
+    from birds.harness.connector_intents import connectors  # the person's MCP connectors: add, remove, list
     from birds.harness.demarches_intents import demarche  # an administrative procedure (Service-Public fiche)
+    from birds.harness.diagram_intents import (
+        diagram,  # Bird's diagrams: before the drawings (« dessine un organigramme »)
+    )
+    from birds.harness.dpe_intents import dpe  # energy labels (DPE) of a commune or postcode (ADEME, aggregates)
     from birds.harness.draw_intents import draw  # Bird's drawings: after the grapher (« dessine la courbe de x² »)
     from birds.harness.energy_intents import energy  # the electricity mix now and the greener slot (RTE éCO2mix)
     from birds.harness.finance_intents import quote  # markets (get_quote): before statistics and entity cards
+    from birds.harness.fuel_intents import fuel  # the cheapest stations for a fuel near a French place
     from birds.harness.identifier_intents import identifier  # an IBAN, a VAT number, a SIREN to verify
+    from birds.harness.medicine_intents import medicine  # a named medicine's official record (public database)
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
+    from birds.harness.qr_intents import (
+        qr,  # a QR code to make: before the identifier check (« QR code de paiement, IBAN … »)
+    )
     from birds.harness.recipe_intents import recipe  # a recipe to cook (the page's schema.org/Recipe as a card)
+    from birds.harness.risks_intents import risks  # known risks at a French address or commune (Géorisques)
+    from birds.harness.school_intents import school  # the schools of a French commune (the Ministry's directory)
     from birds.harness.water_intents import water  # tap water: before the commune card (« eau potable à Lille »)
 
-    for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
+    for fn in (lambda: about(text, lang), lambda: brief(text, lang), lambda: connectors(text, lang), lambda: qr(text, lang), lambda: diagram(text, lang), lambda: plot(text, lang), lambda: draw(text, lang), lambda: identifier(text, lang), lambda: water(text, lang),
                lambda: energy(text, lang),
+               lambda: air(text, lang), lambda: risks(text, lang),
+               lambda: dpe(text, lang), lambda: medicine(text, lang),
+               lambda: fuel(text, lang), lambda: school(text, lang),
                lambda: demarche(text, lang),
                lambda: recipe(text, lang),
                lambda: papers(text, lang), lambda: tenders(text, lang),
@@ -928,7 +947,19 @@ def merge(found: list[Intent], text: str, attached: bool = False, lang: str = "f
     # « vérifie le SIRET 383 474 814 00027 »: the key is checked first, the company card is one click away
     # « brief du matin à Lyon »: the day's brief holds the weather, never the weather card alone
     if mine[0].args and (mine[0].mode in ("address", "history", "travel", "verify", "brief")
-                         or mine[0].tool in ("work_calendar", "about_bird")
+                         # « qualité de l'air à Lyon demain », « risque d'inondation à Nice »: their own cards,
+                         # never the weather's or the map's
+                         or mine[0].tool in ("work_calendar", "about_bird", "air_quality", "natural_risks",
+                                             "energy_label", "find_medicine",
+                                             # « station la moins chère près de Nantes pour du SP95 », « écoles
+                                             # maternelles à Annecy »: prices and the directory, never the map alone
+                                             "fuel_prices", "find_school",
+                                             # « organigramme de l'équipe de Lyon », « QR code vers bird.fr »: the
+                                             # diagram and the QR code are what is asked, never a map or a company
+                                             "make_diagram", "make_qr",
+                                             # « ajoute le connecteur Notion »: the connector card, never Notion's
+                                             # encyclopedia card
+                                             "connect_mcp")
                          or not any(i.args for i in found)):  # fmt: skip
         return mine + [i for i in found if not i.args][:1]
     return found + [Intent(mine[0].tool, None)]

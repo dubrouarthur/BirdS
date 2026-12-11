@@ -327,6 +327,11 @@ def web_search(args: dict, ctx) -> str:
     query = card_ids_out(" ".join(str(args.get("query") or "").split()), ctx)
     alt = card_ids_out(" ".join(str(args.get("alt_query") or "").split()), ctx)[:120]
     alt = alt if alt and S.R.fold(alt) != S.R.fold(query) else ""
+    if not query:
+        # an empty query never leaves the machine: it is an invalid call, answered at once (no egress, no wait)
+        ctx.step_info = {"backend": getattr(backend, "name", "?"), "label": getattr(backend, "label", ""),
+                         "code": "empty_query"}  # fmt: skip
+        raise ToolError("web_search needs a non-empty query: write the words to search for")
     fix = getattr(ctx, "spelling", None) or {}
     if fix.get("from") and fix.get("to"):
         # « george brassen » resolved to Georges Brassens by the card this turn: the corrected form is searched too,
@@ -344,17 +349,22 @@ def web_search(args: dict, ctx) -> str:
             check_untrusted_query(alt, ctx)
     recency = recency_of(args, ctx)
     ctx.last_query = query  # read_page picks its passages with it (never logged)
-    n = _count(args.get("max_results"))
+    # the person's sources and speed (« + Outils » › Recherche, tools/scope.py): checked by the server, a hint only
+    from birds.harness.tools import scope as SC
+
+    scope = SC.parse(getattr(ctx, "search_scope", None))
+    n = SC.count(_count(args.get("max_results")), scope)
+    asked = list(SC.queries(query, alt, scope))
     relaxed = None
     try:
         deadline = S.Deadline()
-        results, info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=recency, deadline=deadline)
+        results, info = S.search_many(backend, asked, n + 3, ctx.lang, recency=recency, deadline=deadline)
         while not results and recency and deadline.left() > 1.5:
             # nothing in the window asked (an evergreen subject, or a filter the model or the hint added): a wider
             # window, within the same budget, before telling the model nothing was found (day → week → none)
             wider = WIDER.get(recency)
             try:
-                more, more_info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=wider,
+                more, more_info = S.search_many(backend, asked, n + 3, ctx.lang, recency=wider,
                                                 deadline=deadline)  # fmt: skip
             except Exception:  # noqa: BLE001 - the wider ask is a bonus: the first answer (nothing found) stands
                 break
@@ -379,6 +389,8 @@ def web_search(args: dict, ctx) -> str:
         raise ToolError(UNAVAILABLE) from e
     from birds.harness import safety
 
+    if scope:  # only the chosen sources, whatever the engine did with the site: hint
+        results = [r for r in results if SC.allowed(r.get("url"), scope)]
     results = safety.clean_results(results)[:n]  # adult sites never reach the model nor the page (then the cut)
     tried = info.pop("tried", None) or []
     ctx.step_info = {k: v for k, v in info.items() if k in ("backend", "label", "engines", "down", "via", "cached",
@@ -392,6 +404,8 @@ def web_search(args: dict, ctx) -> str:
         ctx.step_info["tried"] = _trail(tried)
     if recency:
         ctx.step_info["recency"] = recency
+    if scope:
+        ctx.step_info["scope"] = dict(scope)  # the step line names the sources searched (« Sources publiques »)
     if relaxed:
         ctx.step_info["recency_relaxed"] = relaxed
     # the memo of the turn keeps titles and URLs only (follow-ups: "the second source"), the first five; the short
@@ -1102,25 +1116,38 @@ def page_query(url: str, target: str, ctx) -> str:
     return q or " ".join(_URL_IN_TEXT.sub(" ", getattr(ctx, "message", "") or "").split())[:500]
 
 
-def read_page(args: dict, ctx) -> str:
+_ADULT = "this page is an adult site: Bird does not read it. Use another source."
+# a page the plain read gets, but not its content: unrendered template placeholders ({{ ctx.nhits | number }}, an
+# Angular or Vue page served before its scripts run)
+_TEMPLATE = re.compile(r"\{\{[^{}\n]{1,80}\}\}")
+# … or a short page that says its content is still on its way (« Loading servers... », « Chargement… »)
+_LOADING = re.compile(r"\b(?:loading|chargement|searching|recherche en cours|please wait|veuillez patienter)\b"
+                      r"[\w ]{0,24}(?:\.\.\.|…)", re.I)  # fmt: skip
+LOADING_TEXT = 1500  # characters under which a « loading… » line means the page's content is not there yet
+# a site that turns away clients that are not a browser (403), asks a script to slow down (429) or is briefly
+# unavailable (503): the browser may be let in. Never 401 (a login) nor 451 (unavailable for legal reasons)
+_BROWSER_STATUS = re.compile(r"^HTTP (403|429|503)\b")
+# pages the browser could not read lately (same rules as BLOCKED: one page, a site after two of its paths)
+RENDER_FAILED = SiteMemo(ttl=600.0)
+
+
+def _plain(ctx, target: str) -> dict:
+    """The page fetched and read without a browser: {url, head, text, got, is_html, page, title}; no side effect on
+    ``ctx`` (``_finish`` records the page once it is the one kept). Raises like read_page."""
     from birds.harness import safety
 
-    raw = str(args.get("url") or "")
-    target = normalize_page_arg(raw, ctx)
-    if safety.is_adult_url(target):
-        raise PageError("adult", "this page is an adult site: Bird does not read it. Use another source.")
     url, ctype, body = _fetch(ctx, target)
     if safety.is_adult_url(url):  # after redirects
-        raise PageError("adult", "this page is an adult site: Bird does not read it. Use another source.")
+        raise PageError("adult", _ADULT)
     if "html" in ctype.lower() and len(body) < 20000:  # a « Redirection en cours… » stub: its target, once
         nxt = _refresh_target(decode_page(body, ctype), url)
         if nxt and not safety.is_adult_url(nxt):
             url, ctype, body = _fetch(ctx, nxt)  # every hop checked again by the guard (and the taint rule)
             if safety.is_adult_url(url):
-                raise PageError("adult", "this page is an adult site: Bird does not read it. Use another source.")
+                raise PageError("adult", _ADULT)
     base_type = ctype.split(";")[0].strip().lower()
     head = [f"URL: {url}"]
-    got = {}
+    got, title = {}, ""
     if base_type in PDF_TYPES or body[:5] == b"%PDF-":
         text, is_html, page = read_pdf(body), False, ""
         head.append("Type: PDF")
@@ -1146,6 +1173,104 @@ def read_page(args: dict, ctx) -> str:
             text = page.strip()
     if not text:
         raise PageError("no_text", "the page has no readable text (it may need JavaScript): choose another result.")
+    return {"url": url, "head": head, "text": text, "got": got, "is_html": is_html, "page": page, "title": title}
+
+
+def _shell(r: dict) -> bool:
+    """A page read without a browser whose content its scripts have not drawn yet: template placeholders left in
+    the text, a short text that says it is still loading, or only the page's description (``partial``) with a
+    short text."""
+    text = r.get("text") or ""
+    if len(_TEMPLATE.findall(text)) >= 2:
+        return True
+    if len(text) < LOADING_TEXT and _LOADING.search(text):
+        return True
+    return bool((r.get("got") or {}).get("partial")) and len(text) < 2 * SHORT_TEXT
+
+
+def _site2(url: str) -> str:
+    """The host's last two labels (logs and the person's card): never the whole URL."""
+    from urllib.parse import urlsplit
+
+    try:
+        return ".".join((urlsplit(url).hostname or "").split(".")[-2:])[:80]
+    except ValueError:
+        return ""
+
+
+def _rendered(ctx, target: str, *, shot: bool, why: str) -> dict:
+    """The page read by Bird Browser (birds/harness/browser.py): the same egress rules as a plain fetch on the URL
+    sent and on the page's final address, then Bird's own extractor on the rendered document. Same shape as
+    ``_plain`` plus ``browser`` ({thumb, screenshot, consent, seconds, why}). Raises guard.Blocked, PageError or
+    browser.BrowserError."""
+    from birds.harness import browser, safety
+
+    cfg = ctx.config
+    known = RENDER_FAILED.get(target)
+    if known is not None:
+        raise browser.BrowserError("lately", known)
+    if tainted(ctx):
+        check_untrusted_url(target, ctx)
+    check_private_in_url(target, ctx)
+    try:
+        guard.check_url(target, cfg)  # the operator's allow / deny lists and private addresses, before sending
+        got = browser.render(cfg, target, screenshot=shot, lang=getattr(ctx, "lang", "fr"))
+        final = got["final_url"]
+        guard.check_url(final, cfg)  # and where the page ended, after its redirects
+    except guard.Blocked as e:
+        _refused(str(e).split(":")[0], target)
+        raise
+    except browser.BrowserError as e:
+        if e.code not in ("busy", "down", "auth", "off"):
+            RENDER_FAILED.note(target, str(e))
+        _WEB_LOG.info(json.dumps({"event": "read_page_browser", "why": why, "ok": False, "code": e.code[:40],
+                                  "host": _site2(target)}))  # fmt: skip
+        raise
+    if safety.is_adult_url(final):
+        raise PageError("adult", _ADULT)
+    status = int(got.get("status") or 0)
+    parsed = read_html(got["html"], final) if got["html"] else {"title": "", "text": "", "partial": False,
+                                                                 "date": "", "site": ""}  # fmt: skip
+    # what the browser SHOWS in the page's main part (innerText: CSS-hidden text, a collapsed tab, text pushed out of
+    # sight are not in it) first; Bird's extractor on the rendered document only when the browser saw almost nothing
+    # (its title, date and site are read from the document either way)
+    seen = got["text"].strip()
+    text = seen if len(seen) >= SHORT_TEXT else max(parsed["text"], seen, key=len)
+    if status >= 400 and len(text) < SHORT_TEXT:
+        RENDER_FAILED.note(target, f"HTTP {status}")
+        raise browser.BrowserError("http", f"HTTP {status}")
+    title = parsed["title"] or got["title"]
+    if safety.is_adult_text(title):
+        raise PageError("adult", "this page is adult content: Bird does not read it. Use another source.")
+    if _wall(got["html"] or "", text, final, page_query(final, target, ctx)):
+        raise PageError("needs_browser", "this page stays unreadable even in a browser (a cookie wall or a page "
+                        "drawn without text): choose another result.")  # fmt: skip
+    if not text.strip():
+        raise PageError("no_text", "the page has no readable text, even in a browser: choose another result.")
+    from birds.harness.tools.search_rank import norm_date
+
+    date = parsed["date"] or norm_date(got["date"])
+    head = [f"URL: {final}"]
+    head += [f"Title: {title}"] if title else []
+    head += [f"Date: {date}"] if date else []
+    head += [f"Site: {parsed['site']}"] if parsed["site"] else []
+    head.append("Note: page read in Bird's browser (its scripts run" + (", its cookie banner refused)"
+                                                                        if got["consent"] else ")"))  # fmt: skip
+    if shot and got["screenshot"]:
+        head.append("Note: a screenshot of the top of the page, as the browser shows it, is attached")
+    _WEB_LOG.info(json.dumps({"event": "read_page_browser", "why": why, "ok": True, "host": _site2(final),
+                              "chars": len(text), "s": got["seconds"]}))  # fmt: skip
+    return {"url": final, "head": head, "text": text, "is_html": True, "page": got["html"], "title": title,
+            "got": {"title": title, "date": date, "site": parsed["site"]},
+            "browser": {"thumb": got["thumb"], "screenshot": got["screenshot"] if shot else "",
+                        "consent": got["consent"], "seconds": got["seconds"], "why": why}}  # fmt: skip
+
+
+def _finish(ctx, target: str, r: dict):
+    """The page kept, recorded on ``ctx`` (sources, the step's page, the image candidate) and written for the model;
+    a page read in the browser says so on the step (``info.browser``) and, when the model asked for the rendered view,
+    carries its screenshot (toolresult.ToolResult)."""
+    url, head, text, got, page = r["url"], list(r["head"]), r["text"], r["got"], r["page"]
     cap = max(1000, int(getattr(ctx.config, "max_result_chars", 6000)) - 400)
     if len(text) > cap:  # a long page: never more than the agent keeps; its introduction and the passages about
         from birds.harness.tools.search_rank import passages  # the question (BM25), else its head
@@ -1159,17 +1284,74 @@ def read_page(args: dict, ctx) -> str:
     # that was asked (a redirect): birds.web.widgets.enrich_sources
     page_info = {"url": url, "asked": target, "title": str(got.get("title") or "")[:150],
                  "date": str(got.get("date") or ""), "site": str(got.get("site") or "")}  # fmt: skip
-    ctx.step_info = {**(ctx.step_info or {}), "page": page_info}
+    info = {**(ctx.step_info or {}), "page": page_info}
+    seen = r.get("browser")
+    if seen:  # the person sees that the page was read in a browser, its source, and a thumbnail of it
+        info["browser"] = {"url": url, "site": _site2(url), "title": str(got.get("title") or "")[:150],
+                           "thumb": seen["thumb"], "consent": seen["consent"], "why": seen["why"]}  # fmt: skip
+    ctx.step_info = info
     pages = getattr(ctx, "pages", None)
     if isinstance(pages, list) and not any(p.get("url") == url for p in pages):
         pages.append(page_info)
-    if is_html:
+    if r["is_html"] and page:
         found = extract_image(page, url)  # for the UI only: the model gets the text, never the image URL
         if found:
-            add_image(ctx, found["src"], url, title, found["alt"], "page")
+            add_image(ctx, found["src"], url, r["title"], found["alt"], "page")
     # the page's number in the sources panel, as every data tool gives it (fx, weather, entity): the model cites
     # this number, never the position of the search result it came from
     n_src = ctx.sources.index(url) + 1
     cite = f"Source à citer : [{n_src}]" if getattr(ctx, "lang", "fr") != "en" else f"Source to cite: [{n_src}]"
     head.append(cite)
-    return "\n".join(head) + "\n\n" + text
+    out = "\n".join(head) + "\n\n" + text
+    if seen and seen.get("screenshot"):
+        from birds.harness.toolresult import ToolResult
+
+        return ToolResult(out, [seen["screenshot"]])
+    return out
+
+
+def read_page(args: dict, ctx) -> str:
+    """A web page's readable text. Fetched and read without a browser first; with Bird Browser configured
+    (birds/harness/browser.py), read in the browser instead when that read gives nothing usable (a page drawn by
+    JavaScript, a cookie wall, HTTP 403/429/503) or at once when the model asks for the rendered view (``render``)."""
+    from birds.harness import browser, safety
+
+    raw = str(args.get("url") or "")
+    target = normalize_page_arg(raw, ctx)
+    if safety.is_adult_url(target):
+        raise PageError("adult", _ADULT)
+    on = browser.configured(ctx.config)
+    if on and args.get("render") is True:
+        try:
+            return _finish(ctx, target, _rendered(ctx, target, shot=True, why="asked"))
+        except browser.BrowserError:
+            pass  # the browser could not: the page as it reads without one, as before
+    try:
+        r = _plain(ctx, target)
+    except PageError as e:
+        if not on or e.code not in ("needs_browser", "no_text"):
+            raise
+        return _finish(ctx, target, _or_raise(ctx, target, e, e.code))
+    except guard.Blocked:
+        raise
+    except ToolError as e:
+        if not on or not _BROWSER_STATUS.match(str(e)):
+            raise
+        return _finish(ctx, target, _or_raise(ctx, target, e, str(e)[5:8]))
+    if on and _shell(r):
+        try:
+            return _finish(ctx, target, _rendered(ctx, target, shot=False, why="shell"))
+        except (browser.BrowserError, PageError):
+            pass  # the plain read, partial as it is
+    return _finish(ctx, target, r)
+
+
+def _or_raise(ctx, target: str, error: Exception, why: str) -> dict:
+    """The page from the browser after the plain read failed with ``error``; ``error`` itself when the browser could
+    not read it either (the model's instruction stays the plain read's: choose another result)."""
+    from birds.harness import browser
+
+    try:
+        return _rendered(ctx, target, shot=False, why=why)
+    except browser.BrowserError:
+        raise error from None

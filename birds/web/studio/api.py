@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import time
 from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from . import connectors as connectors_mod
 from . import draft as draft_mod
 from . import identity, mcp, seal, spec
 from . import store as store_mod
@@ -172,7 +174,18 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
                        "instructions": spec.MAX_INSTRUCTIONS, "skill_bytes": 20_000, "skills_per_agent": 6,
                        "mcp_tools": spec.MAX_ENABLED_TOOLS, "servers_per_agent": spec.MAX_SERVERS_PER_AGENT},
             "dev_mcp": cfg.policy.dev_origin,
+            "connectors": connectors_mod.enabled(),  # the connector library is offered here (BIRD_STUDIO_LIBRARY)
         }  # fmt: skip
+
+    @app.get("/api/studio/connectors")
+    def studio_connectors(request: Request) -> dict:
+        """The connector library: reviewed suggestions of MCP servers (connectors.py). No secret, no trust: an
+        entry is connected through ``/api/studio/mcp/connect`` like a pasted address."""
+        guard_request(request)
+        try:
+            return connectors_mod.public()
+        except (connectors_mod.CatalogueError, OSError, ValueError):
+            raise fail(503, "catalogue_unavailable") from None
 
     # ---------------------------------------------------------------- both storages
 
@@ -267,12 +280,19 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             mcp.remember_listing(mcp.cache_key(srv["url"], headers), info, tools)
             return info, tools
 
+        started = time.monotonic()
         try:
             info, tools = await asyncio.to_thread(listing)
         except mcp.McpError as e:
-            raise fail(502 if e.code not in ("bad_header",) else 422, e.code, mcp.message(e.code, lang)) from None
+            # a code the page has words for (a bare HTTP status becomes « server_down » / « server_busy »), and
+            # Bird's own sentence: never the server's text, never the address
+            code = mcp.public_code(e.code)
+            raise fail(502 if e.code not in ("bad_header",) else 422, code, mcp.message(code, lang)) from None
+        ms = round((time.monotonic() - started) * 1000)
         print(json.dumps({"event": "studio_mcp_connect", "tools": len(tools), "ok": True}), flush=True)  # no URL
-        return {"server": info, "tools": tools, "url": srv["url"], **({"sealed": sealed_out} if sealed_out else {})}
+        # ``ms``: how long the handshake and the listing took (« Tester la connexion » says it)
+        return {"server": info, "tools": tools, "url": srv["url"], "ms": ms,
+                **({"sealed": sealed_out} if sealed_out else {})}  # fmt: skip
 
     # ---------------------------------------------------------------- account storage
 

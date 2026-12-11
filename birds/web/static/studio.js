@@ -9,6 +9,7 @@
 import { $, activeMode, button, download, h, icon, state, t, toast, toolLabel } from "./core.js";
 import * as cx from "./conversation.js";
 import { renderMarkdown } from "./markdown.js";
+import { isMcpStep, mcpCard } from "./mcp-step.js";
 import { birdIcon } from "./reflexion.js";
 import * as D from "./studio-data.js";
 import { STRINGS } from "./i18n.js";
@@ -29,6 +30,13 @@ const errText = (e) => {
   const s = t(key);
   return s === key ? t("studio.err.generic") : s;
 };
+const TOKEN_CODES = ["unauthorized", "token_required", "token_lost"];
+/** A tool's badge and, for a suspicious one, why (studio-data.js toolState). */
+const toolBadge = (x) => {
+  const st = D.toolState(x);
+  return h("span", { class: `sd-badge${st === "readonly" ? "" : " is-write"}`, text: t(`studio.server.${st}`) });
+};
+const toolWarn = (x) => D.toolState(x) === "suspicious" && h("span", { class: "sd-check-desc sd-tool-warn", text: t("studio.server.suspicious.hint") });
 const kb = (n) => `${(n / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} ${lang() === "en" ? "kB" : "ko"}`;
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || "");
 const mod = (key) => `${mac() ? "⌘" : "Ctrl+"}${key}`;
@@ -539,25 +547,78 @@ function skillsPanel() {
 /** The Servers tab, as the Skills tab: an empty library is one hero with its call to action inside; the open form
  *  takes the place of the button (one way forward at a time) and carries its own safety line. */
 function serversPanel() {
+  const offered = libraryOffered();
+  if (!offered) view.srv = "mine";
+  const pill = (key) => h("button", { class: "sdc-pill", type: "button", id: `sd-srv-${key}`, "aria-pressed": String((view.srv || "mine") === key),
+    onclick: () => ((view.srv = key), drawList(), $(`sd-srv-${key}`)?.focus()) }, t(`studio.lib.tab.${key}`));
+  const sw = offered && h("div", { class: "sdc-switch", role: "group", "aria-label": t("studio.lib.tab.aria") }, pill("mine"), pill("library"));
+  if (offered && view.srv === "library")
+    return [sw, libraryHost({ onMine: (srv) => {
+      view.srv = "mine";
+      drawList();
+      ($("sd-lib-servers")?.querySelector(`[data-edit-server="${srv?.id}"]`) || $("sd-srv-mine"))?.focus();
+    } })];
   const list = h("div", { class: "sd-servers", id: "sd-lib-servers" });
   const servers = L.lib.data.servers;
   let lead = null; // the bar (or the hero) with « Ajouter un serveur MCP »: away while the form is open
-  const add = button("btn-primary sd-btn", "plus", t("studio.server.new"), () => {
+  // an empty tab offers the library first; with servers, the switch above is the way to it (one way, not two)
+  const browse = offered && !servers.length && button("btn-primary sd-btn", "search", t("studio.lib.browse"), () => ((view.srv = "library"), drawList(), $("sd-srv-library")?.focus()), { id: "sd-server-browse" });
+  const add = button(offered && !servers.length ? "btn-outline sd-btn" : "btn-primary sd-btn", "plus", t(offered ? "studio.lib.by_url" : "studio.server.new"), () => {
     if (list.querySelector(".sd-server.is-new")) return list.querySelector(".sd-server.is-new input")?.focus();
     const card = serverEditor(null, { onDone: () => drawList() });
     lead.hidden = true;
     list.prepend(card);
     card.querySelector("input")?.focus();
   }, { id: "sd-server-new" });
-  for (const s of servers)
-    list.append(h("div", { class: "sd-server", "data-server": s.id },
-      serverHead(s, () => list.querySelector(`[data-server="${s.id}"]`)?.replaceWith(serverEditor(s, { onDone: () => drawList() })))));
+  for (const s of servers) list.append(serverRow(s, list));
   lead = servers.length
     ? h("div", { class: "sd-bar sd-servers-bar" }, add)
     : h("div", { class: "sd-hero is-small" }, h("span", { class: "sd-hero-mark", "aria-hidden": "true" }, icon("tool")),
       h("h3", { class: "sd-hero-title", text: t("studio.server.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.server.empty") }),
-      h("div", { class: "sd-bar is-center" }, add));
-  return [lead, list];
+      h("div", { class: "sd-bar is-center" }, browse, add));
+  return [sw, lead, list];
+}
+
+// ------------------------------------------------------------------ the connector library (studio-connectors.js)
+
+/** Offered by this deployment (BIRD_STUDIO_LIBRARY, /api/studio): otherwise the tab is today's, address only. */
+const libraryOffered = () => !!L.lib.info?.connectors;
+let connectorsMod = null; // loaded on first need: never with the chat, nor with the Studio's first screen
+const connectorsModule = () => import("./studio-connectors.js").then((m) => m.styled.then(() => (connectorsMod = m)));
+
+/** Where the library is drawn: at once when its module is here (focus and search survive a redraw), else after a
+ *  short skeleton. ``extra``: {agent?, onChange?, onMine?}. */
+function libraryHost(extra = {}) {
+  // outside an agent, a connected connector offers its next step: « Utiliser dans un agent »
+  const ctx = { busy, note, errText, dialog, onAgent: extra.agent ? null : (server, trigger, about) => useServer(server, trigger, about), ...extra };
+  const box = h("div", { class: "sdc-host" });
+  if (connectorsMod) box.append(connectorsMod.libraryView(ctx));
+  else {
+    box.append(skeleton(6));
+    const mount = () => connectorsModule().then((m) => box.isConnected && box.replaceChildren(m.libraryView(ctx)), () => {
+      const retry = button("btn-outline btn-small", "retry", t("studio.load.retry"), () => busy(retry, mount()));
+      box.replaceChildren(h("div", { class: "sd-banner is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.err.generic") }), retry));
+    });
+    mount();
+  }
+  return box;
+}
+
+/** The library opened from an agent (« Avancé », serveurs MCP): a dialog; a connector's sheet adds it to the agent
+ *  with the tools chosen there. */
+function libraryDialog(trigger) {
+  const a = view.draft;
+  let added = null;
+  const dlg = dialog(t("studio.lib.title"), trigger, libraryHost({ agent: a, onChange: (server) => {
+    (view.srvOpen || (view.srvOpen = new Set())).add(server.id);
+    redrawBlock("servers");
+    added = server.id;
+    dlg.close();
+  } }));
+  // after the dialogs' own focus return: the server just added, its first tool (the block may have been redrawn since)
+  dlg.addEventListener("close", () => added && view.ui?.servers.querySelector(`[data-server="${added}"] .sd-tools input:not(:disabled), [data-server="${added}"] [data-edit-server]`)?.focus());
+  dlg.classList.add("sd-dialog-wide", "sdc-dialog");
+  return dlg;
 }
 
 const hostOf = (url) => {
@@ -568,12 +629,85 @@ const hostOf = (url) => {
   }
 };
 
-function serverHead(s, onEdit) {
-  return h("div", { class: "sd-server-head" },
+function serverHead(s, onEdit, { extra = [], used = null } = {}) {
+  const facts = [(s.tools || []).length === 1 ? t("studio.server.ntools1") : t("studio.server.ntools", { n: (s.tools || []).length }),
+    D.tokenSaved(s) && t("studio.server.token.kept"), used !== null && (used ? tn("studio.server.used", used) : t("studio.server.unused"))].filter(Boolean);
+  return h("div", { class: `sd-server-head${extra.length ? " has-acts" : ""}` },
     h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("tool")),
     h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: s.label }),
-      h("span", { class: "sd-row-desc" }, h("span", { class: "sd-mono", text: hostOf(s.url) }), ` · ${(s.tools || []).length === 1 ? t("studio.server.ntools1") : t("studio.server.ntools", { n: (s.tools || []).length })}${D.tokenSaved(s) ? ` · ${t("studio.server.token.kept")}` : ""}`)),
-    button("btn-quiet btn-small", "edit", t("studio.card.edit"), onEdit, { "data-edit-server": s.id }));
+      h("span", { class: "sd-row-desc" }, h("span", { class: "sd-mono", text: hostOf(s.url) }), ` · ${facts.join(" · ")}`)),
+    h("span", { class: "sd-server-acts" }, ...extra, button("btn-quiet btn-small", "edit", t("studio.card.edit"), onEdit, { "data-edit-server": s.id, "aria-label": t("studio.server.edit.aria", { name: s.label }) })));
+}
+
+/** A server of « Mes serveurs »: what it is, and the next steps in one tap — « Tester » (a real handshake and
+ *  listing, the answer said in plain words under the row) and « Utiliser dans un agent ». */
+function serverRow(s, list) {
+  const row = h("div", { class: "sd-server", "data-server": s.id });
+  const status = h("p", { class: "sd-check-line sd-srv-test", role: "status" });
+  const say = (kind, text) => {
+    status.className = `sd-check-line sd-srv-test${kind ? ` is-${kind}` : ""}`;
+    status.replaceChildren(...(text ? [icon(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info"), h("span", { text })] : []));
+  };
+  const paint = (srv, focus = null) => {
+    const onEdit = () => row.replaceWith(serverEditor(srv, { onDone: () => drawList() }));
+    const test = button("btn-quiet btn-small", "retry", t("studio.server.test"), () => busy(test, async () => {
+      say("", t("studio.server.test.running", { name: srv.label }));
+      try {
+        const got = await L.testServer(srv);
+        const ok = `${tn("studio.server.test.ok", got.tools.length, { time: D.testTime(got.ms, locale()) })}${got.changed ? ` ${t("studio.server.test.changed")}` : ""}`;
+        if (got.changed) paint(got.server, "[data-test-server]"); // the row says the new count; the focus stays on « Tester »
+        say("ok", ok);
+      } catch (e) {
+        say("bad", `${t("studio.server.test.fail")} ${errText(e)}${TOKEN_CODES.includes(e?.code) ? ` ${t("studio.server.test.token")}` : ""}`);
+      }
+    }), { "data-test-server": srv.id, "aria-label": t("studio.server.test.aria", { name: srv.label }) });
+    const use = button("btn-outline btn-small", "spark", t("studio.server.use"), (e) => useServer(srv, e.currentTarget), { "data-use-server": srv.id, "aria-label": t("studio.server.use.aria", { name: srv.label }) });
+    row.replaceChildren(serverHead(srv, onEdit, { extra: [test, use], used: D.agentsUsing(L.lib.data, srv.id).length }), status);
+    if (focus) row.querySelector(focus)?.focus();
+  };
+  paint(s);
+  return row;
+}
+
+/** « Utiliser dans un agent »: with no agent yet, a new one built around the server, ready in « Tester »; otherwise
+ *  the choice — a new agent, or one of the person's (the server is linked in its draft, they publish). */
+function useServer(s, trigger, about = {}) {
+  const agents = L.shownAgents();
+  if (!agents.length) return agentWith(s, about);
+  let dlg = null;
+  const go = (fn) => () => {
+    dlg.returnFocus = null;
+    dlg.close();
+    fn();
+  };
+  const option = (lead, name, hint, onclick, attrs) => h("li", null, h("button", { class: "sd-use-opt", type: "button", onclick, ...attrs }, lead,
+    h("span", { class: "sd-use-text" }, h("span", { class: "sd-use-name", text: name }), hint && h("span", { class: "sd-use-hint", text: hint }))));
+  dlg = dialog(t("studio.server.use.title", { name: s.label }), trigger,
+    h("p", { class: "sd-hint", text: t("studio.server.use.lead") }),
+    h("ul", { class: "sd-use-list" },
+      option(h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("plus")), t("studio.server.use.new", { name: s.label }), t("studio.server.use.new.hint"), go(() => agentWith(s, about)), { id: "sd-use-new" }),
+      ...agents.map((a) => option(tile(a), a.name || t("studio.untitled"), (a.mcp || []).some((m) => m.server === s.id) ? t("studio.server.use.linked") : a.description, go(() => linkToAgent(a.id, s)), { "data-use-agent": a.id }))));
+  dlg.querySelector("#sd-use-new")?.focus();
+  return dlg;
+}
+
+/** A new agent around one server: named after it, its read-only tools enabled, « Avancé » open on them, « Tester »
+ *  beside. Only looked at, it is not a draft (as a template). */
+function agentWith(s, about = {}) {
+  const draft = D.agentForServer(s, { name: t("studio.server.agent.name", { name: s.label }), description: about.description || "",
+    instructions: t("studio.server.agent.instructions", { name: s.label }), tools: L.lib.info?.default_tools || D.DEFAULT_TOOLS });
+  edit(null, draft);
+  if (view.ui?.adv) view.ui.adv.open = true;
+  note(t(draft.mcp.length ? "studio.server.agent.ready" : "studio.server.agent.notools", { name: s.label }), draft.mcp.length ? "ok" : "info");
+}
+
+/** An existing agent opened with the server linked in its draft (read-only tools checked): the person adjusts, tests
+ *  and publishes. */
+function linkToAgent(id, s) {
+  edit(id);
+  if (view.mode !== "edit" || view.key !== id) return;
+  if (view.ui?.adv) view.ui.adv.open = true;
+  linkServer(s);
 }
 
 // ------------------------------------------------------------------ the editor: open, close, address
@@ -1080,6 +1214,7 @@ function serversBlock() {
     ed.querySelector("input")?.focus();
   }, { id: "sd-server-add" });
   out.push(add);
+  if (libraryOffered()) out.push(button("btn-quiet btn-small sd-add", "search", t("studio.lib.open"), (e) => libraryDialog(e.currentTarget), { id: "sd-server-lib" }));
   return out;
 }
 
@@ -1120,9 +1255,8 @@ function toolChecks(s, a, setCount, picked = null) {
       touch();
     });
     list.append(h("li", null, h("label", { class: "sd-check", for: id }, chk, h("span", { class: "sd-check-text" },
-      h("span", { class: "sd-check-name" }, tool.title || tool.name,
-        h("span", { class: `sd-badge${tool.read_only ? "" : " is-write"}`, text: !tool.supported ? t("studio.server.unsupported") : tool.read_only ? t("studio.server.readonly") : t("studio.server.write") })),
-      tool.description && h("span", { class: "sd-check-desc", text: tool.description })))));
+      h("span", { class: "sd-check-name" }, tool.title || tool.name, toolBadge(tool)),
+      tool.description && h("span", { class: "sd-check-desc", text: tool.description }), toolWarn(tool)))));
   }
   return list;
 }
@@ -1200,9 +1334,8 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
       if (!picked.size) for (const x of listed) if (x.supported && x.read_only && room > 0) (picked.add(x.name), (room -= 1));
     }
     tools.replaceChildren(h("p", { class: "sd-label", text: t("studio.server.tools") }),
-      agent ? toolChecks({ ...s, tools: listed }, agent, saveLabel, picked) : h("ul", { class: "sd-tools sd-tools-read" }, listed.map((x) => h("li", null, h("span", { class: "sd-check-name" }, x.title || x.name,
-        h("span", { class: `sd-badge${x.read_only ? "" : " is-write"}`, text: !x.supported ? t("studio.server.unsupported") : x.read_only ? t("studio.server.readonly") : t("studio.server.write") })),
-        x.description && h("span", { class: "sd-check-desc", text: x.description })))));
+      agent ? toolChecks({ ...s, tools: listed }, agent, saveLabel, picked) : h("ul", { class: "sd-tools sd-tools-read" }, listed.map((x) => h("li", null, h("span", { class: "sd-check-name" }, x.title || x.name, toolBadge(x)),
+        x.description && h("span", { class: "sd-check-desc", text: x.description }), toolWarn(x)))));
     saveLabel();
   };
   const valid = (v) => /^https?:\/\/[^\s/]+\.?[^\s]*$/i.test(v);
@@ -2036,12 +2169,12 @@ function stepCard(s) {
       h("summary", null, s.status === "running" ? h("span", { class: "spinner sd-step-spin", "aria-hidden": "true" }) : icon(s.status === "done" ? "check" : s.status === "error" || s.status === "denied" ? "ban" : "tool"),
         h("span", { class: "sd-step-label", text: label }), (s.flags || []).includes("possible_injection") && h("span", { class: "sd-badge is-write", text: t("studio.test.flagged") }),
         secs && h("span", { class: "sd-step-time num", text: secs })),
-      h("div", { class: "sd-step-body" },
+      // an MCP tool: the chat's card (mcp-step.js), so « Tester » shows exactly what the chat will
+      isMcpStep(s) ? h("div", { class: "sd-step-body sd-step-mcp" }, mcpCard(s, { flat: true })) : h("div", { class: "sd-step-body" },
         args.length > 0 && h("dl", { class: "sd-step-args" }, args.flatMap(([key, v]) => [h("dt", { text: key }), h("dd", { text: typeof v === "string" ? v.slice(0, 300) : JSON.stringify(v).slice(0, 300) })])),
         s.summary && h("p", { class: "sd-hint", text: s.summary }),
         s.preview && h("pre", { class: "sd-step-preview", text: String(s.preview).slice(0, 300) }),
-        h("p", { class: "sd-step-source" }, icon(s.info?.studio?.server ? "tool" : "shield"),
-          h("span", { text: s.info?.studio?.server ? t("studio.test.source.mcp", { name: s.info.studio.server }) : t("studio.test.source.bird") })))));
+        h("p", { class: "sd-step-source" }, icon("shield"), h("span", { text: t("studio.test.source.bird") })))));
 }
 
 async function copyAnswer(turn) {

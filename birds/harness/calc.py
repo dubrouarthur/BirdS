@@ -15,7 +15,7 @@ import re
 from contextvars import ContextVar
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
 
-from birds.harness import datecalc
+from birds.harness import algebra, daily, datecalc
 
 getcontext().prec = 40
 
@@ -274,6 +274,12 @@ def detect(text: str, lang: str = "fr", today=None) -> dict | None:
     got = datecalc.detect(t, lang, today)
     if got:
         return got
+    got = algebra.detect(t, lang)  # symbolic maths (a derivative, an equation, a limit…): ``algebra``
+    if got:
+        return got
+    got = daily.detect(t, lang)  # everyday sums (daily energy need, bill split, fuel cost, pace…): ``daily``
+    if got:
+        return got
     if not t or len(t) > 400 or not re.search(r"\d", t):
         return None
     tok = _LANG.set("en" if lang == "en" else "fr")
@@ -286,7 +292,74 @@ def detect(text: str, lang: str = "fr", today=None) -> dict | None:
     return got
 
 
+# « mon IMC pour 70 kg et 1,75 m », « BMI 82 kg 180 cm »: weight and height in the words, the index asked by name
+_BMI = re.compile(r"\b(?:imc|bmi|indice de masse corporelle|body mass index)\b", re.I)
+_KG = re.compile(r"(?P<kg>\d{2,3}(?:[.,]\d)?)\s?(?:kg|kilos?|kilogrammes?|kilograms?)\b", re.I)
+_HEIGHT = re.compile(
+    r"(?P<m>[12])\s?m(?:[èe]tres?)?\s?(?P<cm2>\d{2})\b|(?P<dec>[12][.,]\d{1,2})\s?(?:m|m[èe]tres?|meters?)\b"
+    r"|(?P<cm>\d{3})\s?(?:cm|centim[èe]tres?|centimeters?)\b", re.I)  # fmt: skip
+BMI_CLASSES = (  # WHO, adults: (upper bound excluded, fr, en)
+    (Decimal("18.5"), "Insuffisance pondérale", "Underweight"),
+    (Decimal("25"), "Corpulence normale", "Normal weight"),
+    (Decimal("30"), "Surpoids", "Overweight"),
+    (Decimal("35"), "Obésité (classe I)", "Obesity (class I)"),
+    (Decimal("40"), "Obésité (classe II)", "Obesity (class II)"),
+    (Decimal("1000"), "Obésité (classe III)", "Obesity (class III)"),
+)
+
+
+def _bmi(t: str) -> dict | None:
+    if not _BMI.search(t):
+        return None
+    w, h = _KG.search(t), _HEIGHT.search(t)
+    if not (w and h):
+        return None
+    kg = number(w["kg"], "fr")
+    if h["m"]:
+        cm = Decimal(int(h["m"]) * 100 + int(h["cm2"]))
+    elif h["dec"]:
+        cm = (number(h["dec"], "fr") or Decimal(0)) * 100
+    else:
+        cm = Decimal(h["cm"])
+    if kg is None or not (Decimal(20) <= kg <= Decimal(400)) or not (Decimal(100) <= cm <= Decimal(250)):
+        return None
+    return {"kind": "bmi", "kg": kg, "cm": cm}
+
+
+def bmi_class(v: Decimal, lang: str = "fr") -> str:
+    return next(fr if lang != "en" else en for top, fr, en in BMI_CLASSES if v < top)
+
+
+def _bmi_card(got: dict, lang: str) -> dict:
+    fr = lang == "fr"
+    kg, cm = got["kg"], got["cm"]
+    m2 = (cm / 100) ** 2
+    v = (kg / m2).quantize(Decimal("0.1"), ROUND_HALF_UP)
+    lo, hi = (Decimal("18.5") * m2).quantize(Decimal("0.1"), ROUND_HALF_UP), (Decimal("25") * m2).quantize(
+        Decimal("0.1"), ROUND_HALF_UP)  # fmt: skip
+    rows = [
+        {"label": "IMC" if fr else "BMI", "value": fmt(v, lang, 1), "main": True},
+        {"label": "Catégorie (OMS, adulte)" if fr else "Category (WHO, adult)", "value": bmi_class(v, lang)},
+        {"label": "Poids pour un IMC de 18,5 à 25" if fr else "Weight for a BMI of 18.5 to 25",
+         "value": f"{fmt(lo, lang, 1)} – {fmt(hi, lang, 1, 'kg')}"},
+    ]  # fmt: skip
+    note = ("Repère de l'OMS pour l'adulte : il ne tient compte ni de la masse musculaire, ni de l'âge, ni d'une "
+            "grossesse. Ce n'est pas un diagnostic ; un professionnel de santé peut l'interpréter avec vous."
+            if fr else
+            "WHO reference for adults: it ignores muscle mass, age and pregnancy. It is not a diagnosis; a health "
+            "professional can interpret it with you.")  # fmt: skip
+    return {"type": "calc", "v": 1, "kind": "bmi", "lang": lang,
+            "title": "Indice de masse corporelle" if fr else "Body mass index",
+            "inputs": [{"key": "kg", "label": "Poids" if fr else "Weight", "value": f"{kg.normalize():f}", "unit": "kg"},
+                       {"key": "cm", "label": "Taille" if fr else "Height", "value": f"{cm.normalize():f}", "unit": "cm"}],
+            "rows": rows, "formula": "poids (kg) / taille (m)²" if fr else "weight (kg) / height (m)²", "note": note,
+            "source": "Organisation mondiale de la santé (OMS)" if fr else "World Health Organization (WHO)"}  # fmt: skip
+
+
 def _detect(t: str) -> dict | None:
+    got = _bmi(t)
+    if got:
+        return got
     if _NOT.search(t):
         return None
     cue = bool(_CUE.search(t))
@@ -416,6 +489,15 @@ def card(got: dict, lang: str = "fr") -> dict:
     k = got["kind"]
     if k == "date":
         return datecalc.card(got, lang)
+    if k == "algebra":
+        w = algebra.run(got, lang)  # in a child process, with a deadline
+        if w is None:
+            raise ValueError("algebra: no result")
+        return w
+    if k == "bmi":
+        return _bmi_card(got, lang)
+    if k in daily.KINDS:
+        return daily.card(got, lang)
     res = compute(got)
     inputs: list[dict] = []
     rows: list[dict] = []
@@ -506,6 +588,8 @@ def summary(w: dict, lang: str = "fr") -> str:
     """The results for the model, one line: « Mensualité : 1 159,92 € ; … »."""
     if w.get("kind") == "date":
         return datecalc.summary(w, lang)
+    if w.get("kind") == "algebra":
+        return algebra.summary(w, lang)
     parts = [f"{r['label'].rstrip(' =')} : {r['value']}" if lang != "en" else f"{r['label'].rstrip(' =')}: {r['value']}"
              for r in w.get("rows", [])]  # fmt: skip
     return " ; ".join(parts) + "."
@@ -533,6 +617,97 @@ _RATE_LOOSE = re.compile(r"(?P<r>\d+(?:[.,]\d+)?)\s?%", re.I)
 _AMOUNT_LOOSE = re.compile(rf"(?P<a>{_NUM})\s?(?P<am>k|m)?\s?(?:€|euros?|\$)", re.I)
 
 
+# the one-line sums a short follow-up may change by one value (« et 12 miles ? », « et 20 % ? », « et avec une TVA
+# à 5,5 ? »). Live 09/12/2026: without it the model redid the sum itself (5 miles → 12 miles: « 19,2560 km »)
+_SIMPLE = ("unit", "percent_of", "vat", "change")
+# words of a follow-up that carry no value of their own: what is left once they and the new value are taken out
+# must be nothing, else the message is another question and the model answers it
+_FILLER = re.compile(
+    r"\b(?:non|plut[ôo]t|et|mais|ok|d['’]accord|si|avec|sur|pour|une?|la|le|les|de|du|des|d['’]|tva|taux|c['’]est|"
+    r"[çc]a|fait|donne|combien|alors|maintenant|stp|svp|merci|"
+    r"no|and|what\s+about|how\s+about|actually|rather|instead|with|for|at|now|a|an|the|vat|rate|of|is|it|please|"
+    r"then|how\s+much)\b|[àa]\b|[?!.,;:…]",
+    re.I,
+)
+_TARGET_UNIT = re.compile(rf"\b(?:en|in|to|into|vers)\s+(?:(?:des?|les?|d')\s*)?(?P<u>{_UNIT_ALT})\b\.?", re.I)
+_NEW_VALUE = re.compile(rf"(?<![\w.,])(?P<a>{_NUM})\s?(?:(?P<pct>%|pour ?cent|percent)|(?P<eur>€|euros?\b|eur\b)|"
+                        rf"(?P<u>{_UNIT_ALT})\b\.?)?", re.I)  # fmt: skip
+
+
+def _plain_number(v: Decimal, lang: str) -> str:
+    s = format(v.normalize(), "f")
+    return s if lang == "en" else s.replace(".", ",")
+
+
+def _refine_simple(t: str, got: dict, lang: str) -> str | None:
+    """A one-line sum with the one value the follow-up changes, as words ``detect`` reads back; None when the
+    follow-up says anything else than that value."""
+    new = dict(got)
+    rest = t
+    if got["kind"] == "unit" and (m := _TARGET_UNIT.search(rest)):
+        u = _unit(m["u"])
+        if not u or u[0] != got["dim"]:
+            return None
+        new["to"] = u[2]
+        rest = rest[: m.start()] + " " + rest[m.end():]
+    m = _NEW_VALUE.search(rest)
+    if m:
+        v = number(m["a"], lang)
+        if v is None:
+            return None
+        kind = got["kind"]
+        if kind == "unit":
+            if m["pct"] or m["eur"]:
+                return None
+            if m["u"]:
+                u = _unit(m["u"])
+                if not u or u[0] != got["dim"]:
+                    return None
+                new["from"] = u[2]
+            new["value"] = v
+        elif kind == "vat":
+            # « et avec une TVA à 5,5 ? »: a rate when it is written as one, or named as one; else the amount
+            as_rate = bool(m["pct"]) or (not m["eur"] and bool(re.search(r"\b(?:tva|vat|taux|rate)\b", t, re.I)))
+            if m["u"] or (as_rate and v > 30):
+                return None
+            new.update({"rate": v, "assumed": False} if as_rate else {"amount": v})
+        else:  # percent_of, change
+            if m["u"]:
+                return None
+            new["pct" if m["pct"] else "base"] = v
+        rest = rest[: m.start()] + " " + rest[m.end():]
+    if new == got or _FILLER.sub(" ", rest).strip():
+        return None
+    n = lambda v: _plain_number(v, lang)  # noqa: E731
+    en = lang == "en"
+    if new["kind"] == "unit":
+        if new["from"] == new["to"]:
+            return None
+        words = f"{n(new['value'])} {new['from']} {'in' if en else 'en'} {new['to']}"
+    elif new["kind"] == "percent_of":
+        words = (f"how much is {n(new['pct'])}% of {n(new['base'])}?" if en
+                 else f"combien font {n(new['pct'])} % de {n(new['base'])} ?")  # fmt: skip
+    elif new["kind"] == "vat":
+        eur = "euros"
+        if new["base"] == "ttc":
+            words = (f"{n(new['amount'])} {eur} TTC, VAT {n(new['rate'])}%, how much is it HT?" if en
+                     else f"{n(new['amount'])} {eur} TTC avec une TVA à {n(new['rate'])} %, combien en HT ?")  # fmt: skip
+        else:
+            words = (f"{n(new['amount'])} {eur} HT, VAT {n(new['rate'])}%, how much is it TTC?" if en
+                     else f"{n(new['amount'])} {eur} HT avec une TVA à {n(new['rate'])} %, ça fait combien TTC ?")  # fmt: skip
+    else:
+        unit = " euros" if new.get("unit") else ""
+        if en:
+            words = f"how much is a {'decrease' if new['down'] else 'increase'} of {n(new['pct'])}% on {n(new['base'])}{unit}?"
+        else:
+            words = f"combien fait une {'baisse' if new['down'] else 'hausse'} de {n(new['pct'])} % sur {n(new['base'])}{unit} ?"
+    again = detect(words, lang)
+    if not again or again.get("kind") != new["kind"]:
+        return None
+    same = all(again.get(k) == v for k, v in new.items() if k not in ("unit", "assumed"))
+    return words if same else None
+
+
 def refine(text: str, previous: str, lang: str = "fr") -> str | None:
     """The previous calculation's words with the one value this short follow-up changes (« non, plutôt sur 25 ans »
     after « mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 % »), or None. Only a loan is merged: its other
@@ -542,6 +717,8 @@ def refine(text: str, previous: str, lang: str = "fr") -> str | None:
     if not t or not prev or len(t) > 120 or not _CORRECTION.search(t) or detect(t, lang) is not None:
         return None
     got = detect(prev, lang)
+    if got and got.get("kind") in _SIMPLE:
+        return _refine_simple(t, got, lang)
     if not got or got.get("kind") != "loan":
         return None
     new, changed = prev, False
@@ -579,13 +756,64 @@ def refine_chain(text: str, asks: list[str], lang: str = "fr", depth: int = 4) -
         got = detect(" ".join(recent[i].split()), lang)
         if got is None:
             continue
-        if got.get("kind") != "loan":
+        if got.get("kind") != "loan" and got.get("kind") not in _SIMPLE:
             return None  # a newer calculation of another kind: nothing to merge into
         base = recent[i]
         for later in recent[i + 1:]:
-            base = refine(later, base, lang) or base
+            step = refine(later, base, lang)
+            if step is None and got.get("kind") in _SIMPLE:
+                return None  # another subject came in between: « et 20 % ? » is no longer about that sum
+            base = step or base
         return refine(text, base, lang)
     return None
+
+
+# « c'est quoi la moyenne ? », « et le total ? » right under a chart: the sum is on the rows the server drew, done here
+# (live 09/12/2026: on 14, 9, 17, 12 the model answered « Moyenne : 13,50 (40,50 / 3) »). A hint on the words; the
+# model writes the sentence, the figures are these.
+_CHART_STAT = re.compile(
+    r"\b(?:moyennes?|total|totaux|sommes?|m[ée]dianes?|maximum|minimum|max|min|en\s+tout|au\s+total|"
+    r"average|mean|sum|median|altogether|in\s+total)\b", re.I)  # fmt: skip
+CHART_NOTE = {
+    "fr": "\n\n(Note de Bird : calculé exactement par le harnais sur le graphique affiché{title} : {facts}. Réponds en "
+    "une ou deux phrases avec ces valeurs exactes ; n'en recalcule aucune et ne cherche rien sur le web.)",
+    "en": "\n\n(Bird's note: computed exactly by the harness on the chart shown{title}: {facts}. Answer in one or two "
+    "sentences with these exact values; recompute none and do not search the web.)",
+}
+
+
+def chart_facts(text: str, chart: dict | None, lang: str = "fr") -> str:
+    """The note with the total, mean, median, lowest and highest of the chart just shown, when these short words ask
+    for one of them and the chart has one series of numbers; '' otherwise."""
+    t = " ".join(str(text or "").split())
+    if not chart or not t or len(t) > 90 or not _CHART_STAT.search(t) or _NOT.search(t) or re.search(r"\d", t):
+        return ""
+    rows = chart.get("rows") or []
+    if len(chart.get("columns") or []) != 2 or len(rows) < 2:
+        return ""
+    try:
+        vals = [(str(r[0]), Decimal(str(r[1]))) for r in rows if r[1] is not None]
+    except (InvalidOperation, IndexError, TypeError):
+        return ""
+    if len(vals) < 2:
+        return ""
+    en = lang == "en"
+    unit = str(chart.get("unit") or "")
+    n = len(vals)
+    total = sum(v for _, v in vals)
+    ordered = sorted(v for _, v in vals)
+    median = ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
+    low, high = min(vals, key=lambda x: x[1]), max(vals, key=lambda x: x[1])
+    f = lambda v: fmt(v, lang, 2, unit)  # noqa: E731
+    facts = (
+        f"{n} values; total {f(total)}; mean {f(total / n)}; median {f(median)}; lowest {f(low[1])} ({low[0]}); "
+        f"highest {f(high[1])} ({high[0]})"
+        if en else
+        f"{n} valeurs ; total {f(total)} ; moyenne {f(total / n)} ; médiane {f(median)} ; minimum {f(low[1])} "
+        f"({low[0]}) ; maximum {f(high[1])} ({high[0]})"
+    )  # fmt: skip
+    title = str(chart.get("title") or "").strip()
+    return CHART_NOTE["en" if en else "fr"].format(title=f" « {title} »" if title else "", facts=facts)
 
 
 def facts_for(text: str, lang: str = "fr", today=None) -> tuple[dict | None, str]:

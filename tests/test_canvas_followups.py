@@ -88,7 +88,7 @@ def test_the_model_says_none_with_a_module_on_an_unnamed_edit(monkeypatch):
 
 def test_the_router_schema_and_prompt_name_the_open_deliverable():
     schema = catalog.decision_schema(canvas=True)
-    assert schema["properties"]["canvas"]["enum"] == ["edit", "new", "none", "redo"] and "canvas" in schema["required"]
+    assert schema["properties"]["canvas"]["enum"] == ["edit", "new", "none", "redo", "deliver"] and "canvas" in schema["required"]
     assert "canvas" not in catalog.decision_schema()["properties"]  # an ordinary turn: unchanged
     msgs = router.messages("ok ajoute le au site web", artifact="code « Vélos » v4 (index.html)",
                            hints=router.Decision(canvas="edit"))  # fmt: skip
@@ -189,13 +189,39 @@ def test_a_patch_turn_with_no_version_never_says_it_was_done():
 
     from tests.test_canvas import _app, _canvas_body, _chat
 
-    app, _ = _app(["Je l'ai intégré dans le fichier index.html existant, avec la nouvelle section."])
+    claim = "Je l'ai intégré dans le fichier index.html existant, avec la nouvelle section."
+    app, _ = _app([claim, claim])  # asked once more for the files: the same claim again
     with TestClient(app) as client:
         events = _chat(client, "ajoute une section sur pourquoi des velos cargos a paris",
                        canvas=_canvas_body(B.CODE, "a0123456789ab", 4))  # fmt: skip
     answer = next(e for e in events if e["type"] == "answer")["content"]
     assert "intégré" not in answer and answer.startswith("Je n'ai pas modifié le code cette fois")
     assert not [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
+
+
+def test_a_page_edit_that_wrote_no_file_is_asked_once_more_for_the_files():
+    """Live 10/12/2026 (35B): « Ajoute au site un formulaire de contact » answered « Le formulaire de contact est
+    ajouté. » with no file written: the harness asks once more for the files, and the second answer is the version."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_canvas import _app, _canvas_body, _chat
+
+    page = ("```html index.html\n<!doctype html><title>Vélos cargo à Paris</title><h1>Vélos cargo</h1>\n"
+            "<form><label>Email <input type=email></label><button>Envoyer</button></form>\n```")
+    app, _ = _app(["Le formulaire de contact est ajouté.", page])
+    with TestClient(app) as client:
+        events = _chat(client, "Ajoute au site un formulaire de contact pour les acheteurs.",
+                       canvas=_canvas_body(B.CODE, "a0123456789ab", 4))  # fmt: skip
+    final = [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
+    assert final, [e["type"] for e in events]
+    files = final[-1]["doc"]["code"]["files"]
+    assert "<form>" in next(f["text"] for f in files if f["name"] == "index.html")
+
+
+def test_a_page_edit_offers_no_calculator():
+    """A page's edit offers only the lookups a page may need, never run_python (live 10/12/2026: a « Calcul » that
+    counted quotes instead of the contact form)."""
+    assert "run_python" not in turn.CODE_TOOLS and "run_code" not in turn.CODE_TOOLS
 
 
 def test_a_third_file_of_the_same_kind_is_not_offered():

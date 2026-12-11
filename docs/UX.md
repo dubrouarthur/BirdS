@@ -19,7 +19,7 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
 | Espacement | `--sp-1` 4 · `--sp-2` 8 · `--sp-3` 12 · `--sp-4` 16 · `--sp-5` 24 · `--sp-6` 32 · `--sp-7` 48 | Rien entre deux pas ; une carte respire à 16-24 px. |
 | Élévation | `--shadow` (cartes posées, zone de saisie), `--elev` (tout ce qui flotte : menus, dialogues, toasts, pop-overs du canevas) | Un trait de 1 px + une ombre très douce ; jamais de halo ni de lueur. |
 | Typo | `--display` Plus Jakarta Sans 600-700, `--track` -0.025em, `--track-tight` -0.03em, `text-wrap: balance` ; `--sans` DM Sans ; `--fs-xs` 12 · `--fs-s` 14 · `--fs-m` 16 · `--fs-l` 20 · `--fs-xl` 28 | Corps de réponse 16 px / 1.65, colonne ≤ 46rem ; chiffres en `tabular-nums` ; `--serif` ne sert plus qu'aux documents et diapositives (polices du fichier). |
-| Mouvement | `--dur-1` 120 ms (survol), `--dur-2` 200 ms (ouverture), `--dur-3` 320 ms (entrée de page), `--ease`, `--ease-out` | Couleurs et bordures seulement ; rien ne se soulève au survol ; tout s'arrête sous `prefers-reduced-motion`. |
+| Mouvement | `--dur-1` 120 ms (survol), `--dur-2` 200 ms (ouverture), `--dur-3` 320 ms (entrée de page), `--ease`, `--ease-out` | Survol : couleurs et bordures seulement, rien ne se soulève. Appui : le bouton cède (`scale(0.97)`). Entrées : un tour, une carte, une suite proposée arrivent en fondu levé (transform et opacity seulement). Tout s'arrête sous `prefers-reduced-motion`. |
 
 ### Composants
 
@@ -28,8 +28,8 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   rond de 36 px, encre.
 - **Barre latérale** : lignes de 36 px, rayon 8 ; « Nouvelle conversation » est une ligne comme les autres ; la
   conversation ouverte en `--selected` (gris neutre, jamais teinté de bleu) ; titres de section en micro-label.
-- **Zone de saisie** : trait `--line-strong`, ombre douce, rayon 24 ; au focus le trait fonce (`--control-line`),
-  pas de halo ; l'anneau clavier reste sur les boutons ; « + Outils » et le choix du niveau sont des boutons discrets.
+- **Zone de saisie** : trait `--line-strong`, ombre douce, rayon 24 ; au focus le trait prend une touche de cobalt,
+  un liseré de 3 px à 7 % d'accent et l'ombre `--shadow-lg` (passe mouvement du 10/12) ; l'anneau clavier reste sur les boutons ; « + Outils » et le choix du niveau sont des boutons discrets.
 - **Barre du haut** : modèle, Livrables, Empreinte en boutons fantômes neutres ; le point du modèle dit son état
   (vert prêt, ambre réveil, cercle vide en pause).
 - **Menus flottants** (« / », modèle, ⋯, pop-overs du canevas, photo) : trait + `--elev`, rayon 12, lignes de 40 px
@@ -65,6 +65,106 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   présentation dans le canevas, Empreinte, Réglages) regardées une à une.
 - e2e : `home_quick`, `ux_pass`, `footprint` (avec `--demo-energy`), `brand` (ONLY=chat) passent ; pytest complet
   vert hors l'échec connu du bac à sable (DNS, `test_quota_api`).
+
+### Passe mouvement et profondeur (10/12/2026)
+
+Demande : une interface « plus belle, plus dynamique, plus attrayante », au niveau de ChatGPT / Claude. Sans
+ajouter d'élément à l'écran, sauf la phrase de marque :
+
+- Accueil : « Rapprocher les besoins de l'énergie disponible » (EN « Bringing needs closer to available energy »)
+  en pastille discrète au-dessus du titre, sur un lavis cobalt très doux (deux dégradés radiaux à 8-12 %, peints une
+  fois, déplacés par `transform` en 16 s). Exception assumée au « pas de halo » : c'est la marque, pas une métadonnée.
+- Fil : le dernier tour arrive en fondu levé (8 px) ; la première carte d'une réponse en cours aussi (Web Animation
+  dans `delight.js`, jouée une fois : la réponse est redessinée autour de ses cartes à chaque étape, ce qui
+  relancerait une animation CSS — mesuré : 1 entrée par carte au lieu de 3-4) ; le curseur du flux respire au lieu
+  de clignoter.
+- Suites proposées : la rangée fantôme est balayée d'une lumière (`transform`), puis les puces arrivent l'une après
+  l'autre (60 ms).
+- Zone de saisie : liseré cobalt au focus ; la flèche d'envoi grandit quand il y a quoi envoyer ; boutons, puces,
+  lignes de menu cèdent à l'appui ; « Aller à la fin » apparaît en fondu ; le menu du modèle tombe de sa pastille ;
+  un fondu de 20 px au-dessus de la zone de saisie (la réponse glisse dessous au lieu d'être coupée).
+- Sombre : la bulle de la personne a un liseré à 7 % d'encre.
+- Captures 360 et 1280 px, clair et sombre, FR et EN (accueil, focus, flux, réponse, menu du modèle, suites)
+  regardées avant / après ; sous `prefers-reduced-motion`, `document.getAnimations()` est vide sur l'accueil.
+
+### Lot B : accueil, zone de saisie, navigation, réglages (10/12/2026)
+
+Audit UI/UX en trois volets (cœur du chat, canevas, navigation et réglages) puis trois lots ; celui-ci couvre
+l'accueil, la zone de saisie, la barre du haut, la barre latérale et les Réglages.
+
+- Accueil : le titre de marque et la zone de saisie centrés ensemble ; une seule rangée de 5 puces sous la zone
+  (Présentation, Site & mini-app, Brief du matin, Recette, Plus d'outils ; 2 × 2 sur téléphone), le reste dans
+  « Plus d'outils » et « / » ; les illustrations seulement à la première visite.
+- Un seul contrôle du modèle, dans la zone de saisie (où Bird répond, puis le niveau de réflexion en ligne qui
+  ouvre sa liste) ; dans la barre du haut, un simple point d'état, neutre (anneau) tant que `/api/health` n'a pas
+  répondu, jamais « en ligne » en démo.
+- Barre latérale : une ligne de profil en bas (initiales et nom, ou « Sur cet appareil ») qui ouvre un menu
+  (compte, Réglages, Empreinte, Studio et MCP, Raccourcis sur un écran à clavier, À propos, Se déconnecter) à la
+  place des cinq lignes du pied ; « Nouvelle conversation » toujours là ; recherche avec un bouton d'effacement
+  discret, une ligne vide qui nomme la requête, les correspondances dans le texte des messages avec un extrait.
+- Menu ⋯ d'une conversation : un pop-over ancré qui s'ouvre vers le haut près du bas de l'écran, une feuille en bas
+  sur téléphone ; « Supprimer » en dernier, en rouge, après un séparateur ; plus aucune ligne poussée.
+- Réglages en sections (Général, Personnalisation, Modèle, Données, Compte) : rail à gauche sur bureau (il suit le
+  défilement), liste puis sous-page sur téléphone ; le nom de la page dans la barre du haut ; « Zone sensible » en
+  fin de Données ; `#reglages-perso`, `-modele`, `-donnees`, `-compte`, et `hashchange` sur une page déjà ouverte.
+- Raccourcis : Ctrl/⌘+K cherche, Ctrl/⌘+Shift+O démarre une conversation (les anciens restent en alias), ⌘ sur Mac.
+- Zone de saisie sur téléphone : une seule disposition `[+] [Auto] … [Démo] [envoyer]`, vide, en conversation ou
+  pendant la frappe ; le « + » ouvre fichier, photo et outils ; une ligne de prudence de 12 px, les liens légaux à
+  la première visite seulement (sinon dans le menu). « Conversation temporaire » passe dans le menu du modèle sur
+  téléphone ; la pastille Empreinte dit « Empreinte » (et le chiffre quand il y en a un).
+- Mur de quota : les puces et la ligne Bird local, désormais sous la zone de saisie, s'effacent aussi.
+- Corrigé à la relecture dans le navigateur : la feuille ⋯ d'un téléphone restait ouverte (et son voile bloquait
+  « Annuler ») après « Supprimer » ; Échap ferme d'abord un menu flottant, quel que soit le focus ; le « + » d'un
+  téléphone compte toutes les pièces jointes ; Précédent / Suivant vers l'espace du Studio (`#studio/agent/…`)
+  gardent leur adresse (le nouvel écouteur `hashchange` laisse ces entrées à `conversation.js`) ; le rail garde
+  « Données » marqué en fin de page ; la recherche restreinte (« + Outils ») met aussi son point sur le « + » d'un
+  téléphone, où « Outils » vit désormais.
+- Après la fusion de `claude/hopeful-cray-drzc5i` (connaissances, import d'historique, connecteurs, bouton git) :
+  « Connaissances » entre dans le menu de profil, l'import ChatGPT / Claude dans Données, les connecteurs dans
+  Modèle ; `chat_ux` et `connectors_chat` vont à la bonne section sur téléphone (`settingsSection`) et passent
+  (`chat_ux` avec `BIRD_DEMO_DELAY=3`, comme l'indique son en-tête : sans ce délai la réponse de démo peut finir
+  avant la modification d'une puce de la file, une course de minutage qui passe en relançant). Charge statique après fusion : 5 232 282 octets (plafond
+  5 233 000).
+- Limites connues, hors de ce lot (déjà en échec sur 52d1076) : « Aller à la fin » n'est pas centré sur téléphone
+  (`chat_mobile_audit` jump) et peut couvrir un bouton d'une carte ; `conversation` R14-R16, `conversation_pass2`,
+  `platform_audit4` (puce « Version 2 »), `chat_audit4` (liens légaux EN) ; `first_screen_css.mjs --check` signale
+  des décalages d'index dus au bouton Partager inséré à l'arrivée de views.js (même volume sur 52d1076, 1 960
+  lignes, contre 1 478 ici ; comparés par chemin, 0 écart).
+- Charge statique +62,6 kB (app.css +16,7, first-screen.css +9,9, app.js +10,2, views.js +9,5, model-picker.js
+  +6,5, chaînes +4,4, index.html +3,4) ; first-screen.css régénéré.
+- Tests : e2e `uiux_batch_b` (nouveau, 90 vérifications : accueil centré, rangée de puces, zone de saisie stable,
+  Ctrl+K, recherche vide, menu ⋯, menu de profil, raccourcis, Réglages en sections, `#reglages-donnees` sur page
+  ouverte), e2e mis à jour pour la nouvelle disposition (`home_quick`, `personal`, `chat_mobile_audit`,
+  `chat_audit4`, `lot3`, `conversation`, `studio` et l'aide `navTo` de `nav-ui.js` pour les entrées du menu de
+  profil).
+
+### Passe fil et réponse (10/12/2026, lot A de l'audit UI/UX)
+
+Audit du fil et de la réponse à 360 et 1280 px, clair et sombre, FR et EN ; principes seulement, rien de copié :
+
+- Statut en mots simples : « Réflexion… » pendant, « A réfléchi 6 s » après (EN « Thinking… », « Thought for 6 s »),
+  en graisse normale ; le nom de l'oiseau n'est plus que la seconde partie, discrète (« Précis · Faucon »).
+- Un seul résumé de réponse, `action · n sources · durée ›`, pour une réflexion, une recherche, une fiche, un document
+  lu ou un mail ; une durée sous 0,5 s n'est jamais affichée (plus de « 0,0 s ») ; une réflexion déjà chronométrée ne
+  répète pas de seconde durée.
+- « Relancer » dit ce que fait chaque option (« Réponse plus courte — L'essentiel, environ deux fois plus court »,
+  « Réfléchir plus »…), l'oiseau en second.
+- Niveau de réflexion : Auto + Rapide, Précis, Approfondi ; Instantané et Endurance sous « Plus » ; pas de reste de
+  survol au toucher (`@media (hover: hover)`).
+- Fin de tour au téléphone : on suit jusqu'au vrai bas si la personne n'a pas défilé ; le fil est rembourré de la
+  hauteur de la zone de saisie + 16 px (`ResizeObserver`) ; « ↓ » caché quand le dernier tour est visible.
+- Suites proposées : plus de pastilles grises d'attente ; la rangée arrive en fondu une seule fois (réponse écrite
+  dans la page), ligne d'énergie au-dessus, sans saut, coupée sous `prefers-reduced-motion`.
+- Notifications réseau à clé : « De nouveau en ligne » remplace « Hors ligne », une seule à la fois, hors du texte.
+- Plus de « [logo] Bird » au-dessus des réponses ; 24-32 px entre question et réponse.
+- Un échec = une alerte : la carte d'erreur ; la liste des étapes demandées au-dessus devient grise et repliée.
+- Code : fondu au bord droit quand il déborde, retour à la ligne par défaut sous 480 px.
+- Tableaux : barre au survol ou au focus (toujours au toucher, icônes seules), CSV et Excel sous « Télécharger ▾ ».
+- Les tours relus au rechargement ne rejouent plus leur entrée.
+- Mesures : charge statique 4 720 352 → 4 737 334 octets (+17,0 kB, plafond 4 738 000) ; e2e `answer_summary` (100
+  vérifications), `reflexion`, `answer_content` (188) verts ; `followups` (recherche : 1 suite) et `answer_menu`
+  (branche gardée sur l'appareil) en échec à l'identique sur la base ; `nextsteps` : Tab part de la ligne d'énergie,
+  désormais au-dessus des puces (seul l'échec connu de la base reste).
 
 ### À faire / à ne pas faire
 
@@ -209,6 +309,13 @@ d'écran (l'annonce « Réflexion… » suffit). Il est transitoire (`turn.think
 synchronisé, effacé dès que la réflexion entière (`reasoning`, la seule que le tour garde), la réponse, une erreur
 ou Arrêter arrive. Un serveur qui n'envoie pas `reasoning_live` donne exactement l'affichage d'avant. Le mode démo
 envoie aussi ces morceaux.
+
+**Trace « Réflexion » (10/12/2026).** Chaque réflexion finie arrive aussi à sa place (`thought` : `at`, le numéro de
+l'étape qu'elle précède, `content`, `seconds`) et se range dans la frise des étapes : réflexion → recherche →
+réflexion → lecture → réflexion, chacune repliable avec sa durée, gardée avec le tour (`turn.thoughts`). Quand la
+frise porte les réflexions, le bloc « Réflexion » séparé n'est plus dessiné. Mesures et captures :
+`docs/measures/thinking-35b-2026-12-10.md`. Le menu des modèles ouvre aussi **« Comparer les modèles »** (la même
+question à deux modèles, côte à côte, avec les chiffres du serveur).
 
 **Passe d'interface** (parcours principal, 1 280 px clair et 360 px sombre : accueil, menu Outils, réponse courte,
 réponse longue avec fiche, sources et puces, erreur, panneau latéral, canevas, Réglages ; captures regardées avant

@@ -13,6 +13,9 @@ export const RECIPE_STRINGS = {
   fr: {
     title: "Recette",
     from: "Recette de {site}",
+    written: "Recette rédigée par Bird",
+    "written.note":
+      "Aucune page ouverte ne publiait cette recette : Bird l'a rédigée lui-même, sans page source. Ajustez les cuissons à votre four.",
     by: "par {author}",
     prep: "Préparation",
     cook: "Cuisson",
@@ -55,6 +58,9 @@ export const RECIPE_STRINGS = {
   en: {
     title: "Recipe",
     from: "Recipe from {site}",
+    written: "Recipe written by Bird",
+    "written.note":
+      "No page opened published this recipe: Bird wrote it itself, with no source page. Adjust the cooking to your oven.",
     by: "by {author}",
     prep: "Prep",
     cook: "Cooking",
@@ -320,6 +326,10 @@ export function recipeText(w, markdown = false) {
   for (const x of scaledIngredients(w, n)) out.push(`- ${x}`);
   out.push(`${rt("steps")}${sep}`.trimEnd());
   flatSteps(w).forEach((s, i) => out.push(`${i + 1}. ${s}`));
+  if (w.written) {
+    out.push(`${rt("written")}. ${rt("written.note")}`);
+    return out.join("\n");
+  }
   const url = safeUrl(w.url || "");
   const from = rt("from", { site });
   out.push(
@@ -512,8 +522,10 @@ export function renderRecipe(w) {
         h(
           "p",
           { class: "rc-from muted" },
-          ext(w.url, rt("from", { site }), "widget-link rc-site"),
-          w.author ? ` · ${rt("by", { author: w.author })}` : "",
+          w.written
+            ? h("span", { class: "rc-site", text: rt("written") })
+            : ext(w.url, rt("from", { site }), "widget-link rc-site"),
+          !w.written && w.author ? ` · ${rt("by", { author: w.author })}` : "",
         ),
         w.description &&
           h("p", { class: "rc-desc", lang: own, text: w.description }),
@@ -609,20 +621,28 @@ export function renderRecipe(w) {
       safeUrl(w.url || "") &&
         ext(w.url, rt("open"), "btn btn-outline btn-small rc-open"),
     ),
-    h(
-      "footer",
-      { class: "widget-source od-source" },
-      h("span", { text: `${rt("source")}${lang() === "en" ? ":" : " :"} ` }),
-      ext(
-        w.source?.url || w.url,
-        rt("from", { site: w.source?.label || site }),
-      ),
-      " · ",
-      h("span", {
-        class: "rc-rights",
-        text: rt(img ? "rights.photo" : "rights"),
-      }),
-    ),
+    w.written
+      ? h(
+          "footer",
+          { class: "widget-source od-source rc-written" },
+          h("span", { class: "rc-rights", text: rt("written.note") }),
+        )
+      : h(
+          "footer",
+          { class: "widget-source od-source" },
+          h("span", {
+            text: `${rt("source")}${lang() === "en" ? ":" : " :"} `,
+          }),
+          ext(
+            w.source?.url || w.url,
+            rt("from", { site: w.source?.label || site }),
+          ),
+          " · ",
+          h("span", {
+            class: "rc-rights",
+            text: rt(img ? "rights.photo" : "rights"),
+          }),
+        ),
   );
   card = el;
   paint();

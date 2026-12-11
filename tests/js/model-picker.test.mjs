@@ -1,0 +1,174 @@
+// The model selector's logic (model-picker-data.js, docs/MODELS.md): which models are listed and choosable, the one
+// a message goes with, the name of the model that answered. Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  DEFAULT_MODEL,
+  acceptsImages,
+  autoPicked,
+  answeredBy,
+  capabilityHints,
+  effectiveModel,
+  offersThinking,
+  shortTokens,
+  hostedModels,
+  labelOf,
+  modelForRequest,
+  pickerRows,
+  pickerShown,
+} from "../../birds/web/static/model-picker-data.js";
+
+const four = {
+  id: "bird-s-4b",
+  label: "Bird S 4B",
+  description: { fr: "Rapide et léger, disponible aussi en local", en: "Fast and light, also available locally" },
+  available: true,
+  reason: null,
+  reason_text: null,
+  local: true,
+  default: true,
+};
+const big = (available, reason = null) => ({
+  id: "bird-35b",
+  label: "Bird 35B",
+  description: { fr: "Notre modèle le plus puissant", en: "Our most powerful model" },
+  available,
+  reason,
+  reason_text: reason === "not_configured" ? { fr: "Bientôt disponible", en: "Coming soon" } : null,
+  local: false,
+  default: false,
+});
+const health = (b) => ({ models: [four, b] });
+
+test("no models listed (an older server, the demo): no selector, nothing sent", () => {
+  assert.deepEqual(hostedModels({}), []);
+  assert.equal(pickerShown({}, "server"), false);
+  assert.equal(modelForRequest("bird-35b", {}, "server"), undefined);
+  assert.equal(pickerShown(health(big(true)), "demo"), false);
+  assert.equal(pickerShown(health(big(true)), "user"), false);
+});
+
+test("35B not configured: listed, greyed with « Bientôt disponible », never sent", () => {
+  const h = health(big(false, "not_configured"));
+  assert.equal(pickerShown(h, "server"), true);
+  const rows = pickerRows(h, "server", "fr");
+  assert.equal(rows[1].disabled, true);
+  assert.equal(rows[1].reason, "Bientôt disponible");
+  assert.equal(pickerRows(h, "server", "en")[1].reason, "Coming soon");
+  assert.equal(effectiveModel("bird-35b", h, "server"), DEFAULT_MODEL);
+  assert.equal(modelForRequest("bird-35b", h, "server"), "bird-s-4b");
+});
+
+test("35B available: chosen and sent; the default when nothing is stored", () => {
+  const h = health(big(true));
+  assert.equal(effectiveModel("bird-35b", h, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-35b", h, "server"), "bird-35b");
+  assert.equal(modelForRequest("", h, "server"), "bird-s-4b");
+  assert.equal(effectiveModel("bird-999b", h, "server"), "bird-s-4b");
+});
+
+test("Bird local: the 35B is online only, the 4B stays; nothing is sent to a Bird local", () => {
+  const h = health(big(true));
+  const rows = pickerRows(h, "local", "fr");
+  assert.equal(rows[0].disabled, false);
+  assert.equal(rows[1].disabled, true);
+  assert.equal(rows[1].reason, "En ligne uniquement");
+  assert.equal(rows[1].reasonCode, "online_only");
+  assert.equal(effectiveModel("bird-35b", h, "local"), "bird-s-4b");
+  assert.equal(modelForRequest("bird-35b", h, "local"), undefined);
+});
+
+test("unexpected shapes are left out (an id that is not a slug, no label)", () => {
+  const h = { models: [four, { id: "../x", label: "X" }, { id: "ok", label: 3 }, null] };
+  assert.deepEqual(hostedModels(h).map((m) => m.id), ["bird-s-4b"]);
+});
+
+test("labels: the selector's and the model that answered a turn", () => {
+  const h = health(big(true));
+  assert.equal(labelOf("bird-35b", h), "Bird 35B");
+  assert.equal(labelOf("nope", h, "Bird S 4B"), "Bird S 4B");
+  assert.equal(answeredBy({ model_id: "bird-35b", model_label: "Bird 35B" }, "x"), "Bird 35B");
+  assert.equal(answeredBy({ model: "adubrou/Bird-S-4B" }, "Bird S 4B"), "Bird S 4B"); // an older turn
+  assert.equal(answeredBy(null, "Bird S 4B"), "Bird S 4B");
+});
+
+// ---- capabilities (birds/harness/models.py ``capabilities``): hints in the menu, images and reasoning per model
+const withCaps = (m, c) => ({ ...m, capabilities: c });
+const capsHealth = {
+  models: [
+    withCaps(four, { images: "read", thinking: true, effort: false, tools: true, context_tokens: 8192 }),
+    withCaps(big(true), { images: "native", thinking: true, effort: true, tools: true, context_tokens: 1048576 }),
+  ],
+};
+
+test("each row says what the model can do, FR and EN", () => {
+  const fr = pickerRows(capsHealth, "server", "fr");
+  assert.deepEqual(fr[0].hints, ["Lit les images", "Réflexion", "Outils", "Contexte 8 k"]);
+  assert.deepEqual(fr[1].hints, ["Voit les images", "Réflexion approfondie", "Outils", "Contexte 1 M"]);
+  const en = pickerRows(capsHealth, "server", "en");
+  assert.deepEqual(en[1].hints, ["Sees images", "Deep reasoning", "Tools", "1M context"]);
+  assert.equal(shortTokens(131072), "128 k");
+});
+
+test("an older server without capabilities: no hints, images and reasoning as before", () => {
+  assert.deepEqual(pickerRows(health(big(true)), "server", "fr")[0].hints, []);
+  assert.equal(acceptsImages("bird-35b", health(big(true)), "server"), true);
+  assert.equal(offersThinking("bird-35b", health(big(true)), "server"), true);
+});
+
+test("a model that reads no images refuses them, one that cannot reason hides Mode Réflexion", () => {
+  const blind = { models: [withCaps(four, { images: null, thinking: false, tools: true, context_tokens: 8192 }), big(false)] };
+  assert.equal(acceptsImages("bird-s-4b", blind, "server"), false);
+  assert.equal(offersThinking("bird-s-4b", blind, "server"), false);
+  assert.equal(acceptsImages("bird-35b", capsHealth, "server"), true);
+  assert.deepEqual(capabilityHints({ caps: null }), []);
+});
+
+test("both up, the server starts on the 35B (its « default »): sent when nothing is stored; a stored 4B is kept", () => {
+  const h = { models: [{ ...four, default: false }, { ...big(true), default: true }] };
+  assert.equal(modelForRequest("", h, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-s-4b", h, "server"), "bird-s-4b");
+  const down = { models: [{ ...four, default: false, available: false, reason: "down" }, { ...big(true), default: true }] };
+  assert.equal(modelForRequest("bird-s-4b", down, "server"), "bird-35b"); // only the 35B answers
+});
+
+test("Bird chooses (model_choice false): the model in use is on, the others on standby or say why; nothing sent", () => {
+  const fast = { ...big(false, "down"), id: "bird-35b-fast", label: "Bird 35B Fast", reason_text: null };
+  const h = { model_choice: false, models: [{ ...four, default: false }, { ...big(true), default: true }, fast] };
+  assert.equal(autoPicked(h, "server"), true);
+  assert.equal(autoPicked(h, "local"), false);
+  assert.equal(pickerShown(h, "server"), true); // the pill still says which model answers, and opens the list
+  const rows = pickerRows(h, "server", "fr");
+  assert.deepEqual(rows.map((r) => [r.id, r.disabled, r.reason, r.reasonCode]), [
+    ["bird-s-4b", true, "En réserve", "standby"],
+    ["bird-35b", false, "", null],
+    ["bird-35b-fast", true, "Bientôt disponible", "down"],
+  ]);
+  assert.equal(pickerRows(h, "server", "en")[0].reason, "On standby");
+  // a stored choice from before is not followed, and nothing is sent: the server's priority decides
+  assert.equal(effectiveModel("bird-s-4b", h, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-s-4b", h, "server"), undefined);
+  // with the choice open again (BIRD_MODEL_CHOICE), as before
+  assert.equal(modelForRequest("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-s-4b");
+});
+
+test("a model the owner switched off (reason « disabled »): listed « En réserve », never used, never sent", () => {
+  const off = { ...four, default: false, available: false, reason: "disabled",
+    reason_text: { fr: "En réserve", en: "On standby" } };
+  // the 35B waking is the one in use: its own « se réveille », the 4B never takes over
+  const h = { model_choice: false, models: [off, { ...big(true), default: true }] };
+  const rows = pickerRows(h, "server", "fr");
+  assert.deepEqual(rows.map((r) => [r.id, r.disabled, r.reason, r.reasonCode, r.isDefault]), [
+    ["bird-s-4b", true, "En réserve", "disabled", false],
+    ["bird-35b", false, "", null, true],
+  ]);
+  assert.equal(pickerRows(h, "server", "en")[0].reason, "On standby");
+  assert.equal(effectiveModel("bird-s-4b", h, "server"), "bird-35b");
+  // with the choice open, a model switched off still cannot be picked
+  assert.equal(effectiveModel("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-35b");
+  assert.equal(modelForRequest("bird-s-4b", { ...h, model_choice: true }, "server"), "bird-35b");
+  // every model switched off: every row « En réserve », none in use
+  const none = { model_choice: false, models: [off, { ...big(false, "disabled"), reason_text: off.reason_text }] };
+  assert.ok(pickerRows(none, "server", "fr").every((r) => r.disabled && r.reason === "En réserve"));
+});

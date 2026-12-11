@@ -539,7 +539,15 @@ function nudge() {
 
 // ------------------------------------------------------------------ the sidebar entry and the panel
 
+/** The sidebar's profile row (app.js, N3): who is here, or whether one can sign in on this deployment. */
+export const profile = () => ({
+  online: online(),
+  account: signedIn() ? { name: acc.account.name || "", email: acc.account.email, initials: initials(acc.account) } : null,
+});
+export const signOutNow = () => signOut();
+
 function paintSide() {
+  document.dispatchEvent(new CustomEvent("bird:account")); // the profile row follows (app.js syncProfile)
   const list = document.querySelector(".side-nav");
   if (!list) return;
   let item = $("nav-account")?.closest("li");
@@ -549,8 +557,9 @@ function paintSide() {
     return;
   }
   if (!item) {
-    const btn = h("button", { id: "nav-account", class: "btn btn-quiet btn-nav nav-account", type: "button", onclick: () => openPanel() });
-    item = h("li", {}, btn);
+    // the first row of the profile menu (app.js): the account, or « Se connecter »
+    const btn = h("button", { id: "nav-account", class: "btn btn-quiet btn-nav nav-account", type: "button", role: "menuitem", tabindex: "-1", onclick: () => openPanel() });
+    item = h("li", { role: "none" }, btn);
     list.prepend(item);
   } // prettier-ignore
   item.hidden = false;

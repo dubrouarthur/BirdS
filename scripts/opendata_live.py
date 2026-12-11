@@ -43,6 +43,21 @@ CASES = [
     ("data.education.gouv.fr", "work_calendar", {"period": "2027-02", "school": "B"}, "fr"),
     # tap water (water.py): record with --record birds/web/demo_data/water.json, the demo loads it as is
     ("Hub'Eau (eau potable)", "water_quality", {"commune": "Roubaix"}, "fr"),
+    # the air and the pollens (air.py): record with --record birds/web/demo_data/air.json
+    ("Open-Meteo (qualité de l'air, CAMS)", "air_quality", {"place": "Lille"}, "fr"),
+    # known risks of a commune, then of an address (risks.py): --record birds/web/demo_data/risks.json
+    ("Géorisques (commune)", "natural_risks", {"place": "Roubaix"}, "fr"),
+    ("Géorisques (adresse)", "natural_risks", {"place": "20 avenue de Ségur 75007 Paris"}, "fr"),
+    # energy labels of a commune, then of a postcode (dpe.py): --record birds/web/demo_data/dpe.json
+    ("ADEME DPE (commune)", "energy_label", {"place": "Roubaix"}, "fr"),
+    ("ADEME DPE (code postal)", "energy_label", {"place": "75011"}, "fr"),
+    # fuel prices near a commune, then a postcode (fuel.py): --record birds/web/demo_data/fuel.json replaces the
+    # labelled hand-written samples of scripts/opendata_samples.py (drop its "bird_sample" flag with them)
+    ("Prix des carburants (commune)", "fuel_prices", {"place": "Roubaix", "fuel": "gazole"}, "fr"),
+    ("Prix des carburants (code postal)", "fuel_prices", {"place": "44000", "fuel": "e10"}, "fr"),
+    # the schools of a commune (schools.py): --record birds/web/demo_data/schools.json, same remark
+    ("Annuaire de l'éducation (collèges)", "find_school", {"place": "Roubaix", "kind": "college"}, "fr"),
+    ("Annuaire de l'éducation (commune)", "find_school", {"place": "Annecy"}, "fr"),
     # the electricity mix now (energy.py): record with --record birds/web/demo_data/energy.json
     ("RTE éCO2mix (ODRÉ)", "energy_now", {"when": "tonight"}, "fr"),
 ]
@@ -136,6 +151,25 @@ def _summary(tool: str, ctx) -> str:
         s, y = w.get("sample") or {}, w.get("year") or {}
         return (f"{s.get('date')} {s.get('verdict')}, {len(s.get('params') or [])} key results, "
                 f"{y.get('samples')} samples in 12 months, {(w.get('networks') or {}).get('count')} network(s)")
+    if tool == "air_quality":
+        n = w.get("now") or {}
+        return (f"{w.get('at')} index {n.get('aqi')} {n.get('band')} (lead {n.get('lead')}), "
+                f"{len(w.get('days') or [])} days, pollens {'covered' if (w.get('pollen') or {}).get('covered') else 'not covered'}")
+    if tool == "natural_risks":
+        c = w.get("counts") or {}
+        return (f"mode {w.get('mode')}, {len(w.get('risks') or [])} risks listed ({c.get('here')} at the address, "
+                f"{c.get('commune')} in the commune), report {'yes' if w.get('report') else 'no'}")
+    if tool == "energy_label":
+        return (f"{(w.get('place') or {}).get('label')}: {w.get('total')} diagnostics, top {w.get('top')}, "
+                f"F+G {(w.get('sieves') or {}).get('pct')} %, medians {w.get('median')}, period {w.get('period')}")
+    if tool == "fuel_prices":
+        s = (w.get("stations") or [{}])[0]
+        return (f"{(w.get('place') or {}).get('label')} {(w.get('fuel') or {}).get('key')}: {w.get('total')} stations "
+                f"within {w.get('radius_km')} km, {w.get('ranked')} ranked, {w.get('stale')} too old, cheapest "
+                f"{s.get('price')} € updated {s.get('updated')} at {s.get('distance_km')} km")
+    if tool == "find_school":
+        return (f"{(w.get('place') or {}).get('label')}: {w.get('all')} in the directory, {w.get('total')} match, "
+                f"{len(w.get('schools') or [])} listed, counts {[(c.get('key'), c.get('n')) for c in w.get('counts') or []]}")
     if tool == "energy_now":
         n, s = w.get("now") or {}, w.get("slot") or {}
         return (f"{n.get('at')} {n.get('co2')} g/kWh {n.get('verdict')} (lag {n.get('lag_min')} min), "

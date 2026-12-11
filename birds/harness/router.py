@@ -46,6 +46,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from birds.harness import catalog
+from birds.harness.config import python_on
 
 log = logging.getLogger("bird.router")
 
@@ -131,6 +132,19 @@ def _draw_edit_call(text: str, history, attached: bool) -> Call | None:
     return Call("draw_scene", {"subject": DI.subject_of(text) or text[:80], "edit": "change"})
 
 
+def _diagram_edit_call(text: str, history, attached: bool) -> Call | None:
+    """make_diagram (edit) when the words change the diagram of the previous answer (diagram_intents.edit)."""
+    if attached or not history:
+        return None
+    from birds.harness import diagram as G
+    from birds.harness import diagram_intents as GI
+
+    prev = G.previous_diagram(history)
+    if prev is None or not GI.edit(text, prev) or GI.veto(text, "make_diagram"):
+        return None
+    return Call("make_diagram", {"subject": " ".join(text.split())[:80], "edit": "change"})
+
+
 def regex_decision(
     text: str, *, history: list[dict] | None = None, attached: bool = False, lang: str = "fr", now=None
 ) -> Decision:
@@ -163,6 +177,8 @@ def regex_decision(
         mods.append(Call(pre.tool, dict(pre.args)))
     elif (drawn := _draw_edit_call(text, history, attached)) is not None:
         mods.append(drawn)  # « ajoute un soleil » right after a drawing: its next version (draw.py)
+    elif (charted := _diagram_edit_call(text, history, attached)) is not None:
+        mods.append(charted)  # « ajoute une étape de validation » right after a diagram: its next version
     else:
         got = clock.detect(clock_text)
         now = now or datetime.now(ZoneInfo("Europe/Paris"))
@@ -261,6 +277,20 @@ def grounded(value: str, *sources: str) -> bool:
     return all(seen(w) for w in words)
 
 
+def site_grounded(url: str, *sources: str) -> bool:
+    """The site of ``url`` is named in ``sources``: its address, or the name of its domain (« stripe » for
+    stripe.com, « service-public » for www.service-public.fr)."""
+    host = str(url or "").split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower().strip(".")
+    labels = [x for x in host.split(".") if x and x != "www"]
+    if len(labels) < 2:
+        return False
+    pool = " ".join(fold(s) for s in sources)
+    if host in pool or ".".join(labels) in pool:
+        return True
+    name = labels[-3] if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "gouv") else labels[-2]
+    return len(name) >= 3 and re.search(r"(?<![\w-])" + re.escape(fold(name)) + r"(?![\w-])", pool) is not None
+
+
 def _digits(text: str) -> str:
     return re.sub(r"\D", "", text or "")
 
@@ -303,6 +333,14 @@ def ground(call: Call, text: str, context: str, lang: str = "fr") -> str:
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.ground(call.tool, a, text, context)
+    if call.tool == "file_job":
+        from birds.harness import intents
+
+        return intents.file_job_ground(a, text)
+    if call.tool == "look_at_site":
+        # the site comes from the user's words or the conversation (« le site d'Apple » grounds apple.com), never one
+        # the model chose by itself
+        return "" if site_grounded(a["url"], text, context) else "site not in the user's words"
     if call.tool == "compile_table":
         # « fais pour tous les episodes »: the subject comes from the conversation (the previous request, the
         # server's search memo, both in ``context``), never from the model's own knowledge (owner report 04/12/2026)
@@ -434,11 +472,21 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
             return opendata_route.veto_plot(t, context)
         if call.tool == "draw_scene":  # « ajoute un soleil » after a drawing: a change to it (draw_intents.py)
             return opendata_route.veto_draw(t, context)
+        if call.tool == "make_diagram":  # « ajoute une étape » after a diagram: a change to it (diagram_intents.py)
+            from birds.harness.diagram_intents import veto as diagram_veto
+
+            return diagram_veto(t, context)
         return "" if follow else opendata_route.veto_reason(call, t)
     from birds.harness import recall_intents
 
     if call.tool in recall_intents.NAMES:
         return recall_intents.veto_reason(call.tool, t)
+    if call.tool == "search_knowledge":  # a greeting, « traduis ta réponse », a pasted text (knowledge_intents.py)
+        from birds.harness import knowledge_intents
+
+        return knowledge_intents.veto_reason(t)
+    if call.tool == "file_job":
+        return intents.file_job_veto(t)  # a how-to, the chat's own text, a task on the content alone
     if call.tool == "get_weather":
         bad = intents._WX_NEVER.search(t) or intents._WX_FALSE_ASK.search(t)
         fires = (w := intents.weather(t)) is not None and w.args
@@ -650,7 +698,7 @@ def _repeat_check(call: Call, text: str, prev: dict | None, context: str, lang: 
 
     same = prev is not None and prev["tool"] == call.tool
     only_context = bool(ground(call, text, "", lang))  # grounded by the previous turn, not by these words
-    if call.tool in ("make_chart", "draw_scene"):
+    if call.tool in ("make_chart", "draw_scene", "make_diagram"):
         return "", call  # a chart or a drawing change is read by its own module (chartedit, draw); « ok » is caught above
     if prev is None and not only_context:
         return "", call  # no module in the previous turn: an ordinary request
@@ -781,6 +829,8 @@ _FEW_SHOT = {
          '"needs_web":false}'),
         ("Livrable ouvert : code « Vélos cargo » (index.html, style.css)\nMessage : ajoute une section sur pourquoi "
          "des vélos cargo à Paris", '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : envoie-le moi en Word",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"deliver"}'),
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
          '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
          '"needs_web":false,"canvas":"none"}'),
@@ -820,6 +870,8 @@ _FEW_SHOT = {
          "highest first", '{"modules":[{"tool":"make_chart","args":{}}],"agent":"off","needs_web":false}'),
         ("Open deliverable: code \"Cargo bikes\" (index.html, style.css)\nMessage: ok put the report into the site",
          '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: can I get it as a pptx?",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"deliver"}'),
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
          '"agent":"auto","needs_web":true,"canvas":"new"}'),
@@ -860,6 +912,9 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
                                                            str(last.get("content") or "")[-600:]):  # fmt: skip
         # a drawing shown (birds/harness/draw.py): « ajoute un soleil » is a change to it (draw_scene, edit)
         parts.append("dessin affiché (draw_scene)" if lang != "en" else "a drawing was shown (draw_scene)")
+    if isinstance(last.get("diagram"), dict):
+        # a diagram shown (birds/harness/diagram.py): « ajoute une étape » is a change to it (make_diagram, edit)
+        parts.append("schéma affiché (make_diagram)" if lang != "en" else "a diagram was shown (make_diagram)")
     from birds.harness import clarify
 
     asked = clarify.summary_part(history, lang)  # Bird asked a question last turn: this message is its answer
@@ -1068,6 +1123,27 @@ def own_words(text: str) -> str | None:
     return " ".join((head.rstrip(" :") + " " + (_QUOTED.sub(" ", rest) if m else "")).split())
 
 
+def _keep_file_job(d: Decision, base: Decision) -> None:
+    """The job read against the files at hand (``file_job_base``) stands when the model names another job, or none.
+    Measured live on 09/12/2026 (40 cases, the model not yet trained on file jobs): the module was chosen without a
+    false start, but 10 jobs were wrong (« passe ce fichier Excel en CSV » → office_to_pdf, « passe ces photos en
+    webp » → images_to_pdf). The parser knows the files; a job it cannot feed is never hinted. A net until the
+    model is fine-tuned on the jobs, then to be measured again and removed if it no longer gains."""
+    hint = base.get("file_job")
+    if hint is None or not hint.args.get("job"):
+        return
+    mine = d.get("file_job")
+    if mine is None:
+        if len(d.modules) < catalog.MAX_MODULES:
+            d.modules.insert(0, Call("file_job", dict(hint.args)))
+            d.meta.setdefault("file_job_hint", "added")
+        return
+    if mine.args.get("job") != hint.args["job"]:
+        mine.args.clear()
+        mine.args.update(hint.args)
+        d.meta.setdefault("file_job_hint", "job kept")
+
+
 def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decision:
     """hybrid: the model's decision, plus a confident parser call of a family the model left out (never a small
     « card » but the exact calculator: those are the model's choice). ``own`` is the
@@ -1087,8 +1163,22 @@ def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decis
             model.meta.setdefault("not_merged", []).append(c.tool)
             continue
         mods.append(c)
-    return Decision(mods[: catalog.MAX_MODULES], model.agent, model.needs_web or base.needs_web, "hybrid",
-                    dict(model.meta), model.canvas or base.canvas, model.ask)  # fmt: skip
+    # the team: « auto » is the model leaving the choice to the harness, so a team the parsers read (« on ») holds;
+    # the model's own « on » or « off » is kept (live 09/12/2026: 7 of the 24 hybrid errors were this « auto »)
+    agent = "on" if model.agent == "auto" and base.agent == "on" else model.agent
+    # needs_web stays the union (it opens the web tools), but the model's own word is kept apart: only it may
+    # OWE a search (live 09/12/2026: « fais un graphique… 2021 » → the loose hint forced « recherche web » on a
+    # chart of the user's own numbers, and the answer became « aucun sujet web n'a été fourni »)
+    meta = dict(model.meta)
+    meta["needs_web_model"] = bool(model.needs_web)
+    return Decision(mods[: catalog.MAX_MODULES], agent, model.needs_web or base.needs_web, "hybrid",
+                    meta, model.canvas or base.canvas, model.ask)  # fmt: skip
+
+
+def owes_search(d: Decision) -> bool:
+    """Whether this decision makes a web search a deliverable of the turn: the model's own ``needs_web`` when the
+    decision is a hybrid one (the regex hint only opens the tools), the decision's otherwise."""
+    return bool(d.meta.get("needs_web_model", d.needs_web)) if d.source == "hybrid" else bool(d.needs_web)
 
 
 def own_decision(text: str, **kw) -> Decision | None:
@@ -1113,8 +1203,12 @@ def decide(
     base: Decision | None = None,
     artifact: str = "",
     canvas_hint: str = "",
+    nets: bool = True,
 ) -> Decision:
     """One router call. Never raises: any failure gives the parsers' decision with ``source == "fallback"``.
+    ``nets`` (``Config.parser_nets``, per model in birds/harness/models.py): the parsers' nets over the model's valid
+    choice (a substituted call, the file job, the list of places). Off: the model's valid decision stands as it is;
+    the veto against known false triggers (``validate``) applies either way.
     ``artifact``: the deliverable open in the canvas, described (``canvas.turn.describe``): the router then also
     answers ``canvas`` (edit | new | none); ``canvas_hint`` is the parsers' guess, its hint and its fallback."""
     from birds.harness.llm import EndpointError
@@ -1154,7 +1248,7 @@ def decide(
     context = previous_summary(history, lang)
     d, dropped, vetoed = validate(obj, text, context=context, names=names, attached=attached, lang=lang)
     # a module the model named with unusable arguments: the parser's call of the same tool, if it has one
-    for tool, _why in dropped:
+    for tool, _why in dropped if nets else ():
         sub = base.get(tool)
         if sub is not None and d.get(tool) is None and len(d.modules) < catalog.MAX_MODULES:
             d.modules.append(Call(sub.tool, dict(sub.args)))
@@ -1176,7 +1270,10 @@ def decide(
         if why:
             d.canvas = "none"
             meta["canvas_veto"] = why
-    _keep_list(d, base)
+    if nets and names is not None and "file_job" in names:
+        _keep_file_job(d, base)
+    if nets:
+        _keep_list(d, base)
     if mode == "hybrid":
         d = merge(d, base, own_decision(text, history=history, attached=attached, lang=lang))
     if d.ask is not None:
@@ -1210,7 +1307,9 @@ _EDIT_VERB = re.compile(
 # modules that answer on their own and never write into the open deliverable
 _NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
                           "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality",
-                          "energy_now", "find_demarche", "find_recipe"})  # fmt: skip
+                          "energy_now", "find_demarche", "find_recipe", "air_quality", "natural_risks",
+                          "energy_label", "find_medicine", "fuel_prices", "find_school",
+                          "file_job"})  # fmt: skip
 
 
 def canvas_not_edit(d: Decision, base: Decision, text: str) -> str:
@@ -1389,7 +1488,8 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
         names = available_names(cfg, agent)
         d = decide(llm, agent.tok, req, history=history, attached=attached, lang=lang, mode=mode, structured=kind,
                    budget=max(1.5, min(budget, left)), names=names, cache_salt=cfg.cache_salt, artifact=artifact,
-                   canvas_hint=canvas_hint)  # fmt: skip
+                   canvas_hint=canvas_hint, base=file_job_base(agent, req, history, attached, lang, names),
+                   nets=bool(getattr(cfg, "parser_nets", True)))  # fmt: skip
     except Exception as e:  # routing must never break a turn
         log.warning(json.dumps({"event": "router_error", "error": type(e).__name__}))
         return Plan(None)
@@ -1401,10 +1501,51 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
         pass
     plan = Plan(d)
     try:
-        agent._router_memo = (key, plan)
+        if transient_fallback(d):
+            # a fallback because the endpoint was not up (waking, down, unreachable) is not kept as the turn's plan:
+            # the next call of the same turn asks the model again (code review 10/12/2026: a router that met a
+            # waking endpoint planned the whole turn by the rules, after the model was up). It is kept aside, and
+            # becomes the turn's plan once the canvas branch is chosen on it (``keep_transient``): the canvas turn
+            # never asks again and decides differently from the plan it was chosen on
+            agent._router_transient = (key, plan)
+        else:
+            agent._router_memo = (key, plan)
     except Exception:  # an agent that takes no attribute: asked again
         pass
     return plan
+
+
+def _free_code(cfg, agent=None) -> bool:
+    """The model writes its pages its own way (models.ModelSpec.free_code: Bird 35B): the look at a site is for it;
+    Bird S 4B's catalogue stays byte for byte the same."""
+    if getattr(cfg, "free_code", False):
+        return True
+    from birds.harness import models
+
+    spec = models.spec_of(getattr(agent, "llm", None)) if agent is not None else None
+    return bool(spec is not None and spec.free_code)
+
+
+# only an endpoint that was not up: a slow answer (timeout) or a server error is the model's state for this turn too,
+# and asking again would double the wait (code review 10/12/2026)
+TRANSIENT_FALLBACKS = frozenset({"waking", "endpoint_down", "unreachable"})
+
+
+def keep_transient(agent) -> None:
+    """The canvas branch was chosen on this turn's plan: a plan kept aside (a transient fallback) becomes the turn's
+    plan, so the derived canvas agent reuses it (turn.derive_agent)."""
+    held = getattr(agent, "_router_transient", None)
+    if held is not None and getattr(agent, "_router_memo", None) is None:
+        try:
+            agent._router_memo = held
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def transient_fallback(d) -> bool:
+    """The decision is the parsers' because the endpoint was not up (waking, down, unreachable), not a bad answer."""
+    return getattr(d, "source", "") == "fallback" and (getattr(d, "meta", None) or {}).get("fallback") in \
+        TRANSIENT_FALLBACKS  # fmt: skip
 
 
 def available_names(cfg, agent=None) -> set[str]:
@@ -1424,11 +1565,42 @@ def available_names(cfg, agent=None) -> set[str]:
 
         if not demarches_index.ready():
             names.discard("find_demarche")  # « Vos droits et démarches »: offered only once the DILA index is imported
-    if getattr(cfg, "allow_python", False):
+    if "find_medicine" in names:
+        from birds.harness import medicines_index
+
+        if not medicines_index.ready():
+            names.discard("find_medicine")  # offered only once the medicines database is imported
+    if python_on(cfg):
         names.add("data_analysis")
+        names.add("run_code")  # run → observe → fix on Bird's computer (birds/harness/pyfix.py): a hint
     if agent is not None and getattr(agent, "_recall", None) is not None:
         names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
+    if agent is not None and getattr(agent, "_knowledge", None) is not None:
+        names |= set(catalog.KNOWLEDGE_MODULES)  # the person's knowledge bases, bound for this turn
+    if agent is not None and getattr(agent, "_job_names", None) and "file_job" in allowed:
+        names.add("file_job")  # Bird Runner is configured and the conversation holds a file (Agent._allowed)
+    if "look_at_site" in allowed and _free_code(cfg, agent):
+        names.add("look_at_site")  # « inspire-toi de ce site »: a model that writes its pages freely (Bird 35B)
+    if agent is not None and "run_command" in allowed:
+        names.add("console")  # Bird Runner is configured: the console may be chosen for this turn (a hint)
     return names
+
+
+def file_job_base(agent, text: str, history, attached: bool, lang: str, names: set[str]) -> Decision | None:
+    """The parsers' decision with the file-job hint in front, on a turn that offers ``file_job``; None otherwise
+    (``decide`` then computes the ordinary one). The hint reads the names of the files at hand: a job they cannot
+    feed is never hinted (intents.file_job)."""
+    if "file_job" not in names:
+        return None
+    from birds.harness import intents
+
+    tiers = getattr(agent, "_job_tiers", None) or [getattr(agent, "_job_names", None) or []]
+    hit = intents.file_job_hint(text, lang, tiers)
+    if hit is None or not hit.args:
+        return None
+    base = regex_decision(text, history=history, attached=attached, lang=lang)
+    base.modules = [Call("file_job", dict(hit.args)), *(c for c in base.modules if c.tool != "office")][: catalog.MAX_MODULES]
+    return base
 
 
 # ---------------------------------------------------------------- the conversation's subject (owner report 04/12/2026)

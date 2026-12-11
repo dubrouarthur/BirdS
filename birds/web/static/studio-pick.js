@@ -221,7 +221,9 @@ export function syncPick() {
   const hello = $("sd-hello");
   if (!empty || !hello) return;
   const fresh = !(state.conv?.turns || []).length;
-  const hkey = agent && fresh ? JSON.stringify([agent.id, agent.name, agent.color, agent.description, agent.starters, state.prefs.lang]) : "";
+  // the servers this agent can call, by name, with the number of tools enabled on each (never an address)
+  const linked = agent && fresh ? (agent.mcp || []).map((m) => ({ label: L.lib.data.servers.find((x) => x.id === m.server)?.label, n: (m.tools || []).length })).filter((x) => x.label && x.n) : [];
+  const hkey = agent && fresh ? JSON.stringify([agent.id, agent.name, agent.color, agent.description, agent.starters, linked, state.prefs.lang]) : "";
   if (pick.hello === hkey) return;
   pick.hello = hkey;
   if (!hkey) {
@@ -232,14 +234,17 @@ export function syncPick() {
   }
   empty.setAttribute("data-agent", agent.id);
   hello.hidden = false;
-  hello.replaceChildren(
+  // replaceChildren writes a non-node as text (« false »): only the parts that exist are passed
+  hello.replaceChildren(...[
     tile(agent, "sd-tile-l"),
     h("h2", { class: "sd-hello-name", text: agent.name }),
     agent.description && h("p", { class: "sd-hello-desc", text: agent.description }),
     h("p", { class: "sd-hello-by", text: t("studio.pick.hello") }),
+    linked.length > 0 &&
+      h("ul", { class: "sd-hello-mcp", "aria-label": t("studio.pick.mcp.aria") }, linked.map((x) => h("li", null, icon("tool"), h("b", { text: x.label }), h("span", { text: t(x.n === 1 ? "studio.pick.mcp.one" : "studio.pick.mcp", { n: x.n }) })))),
     agent.starters.length > 0 &&
       h("ul", { class: "sd-hello-starters" }, agent.starters.map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => pick.hooks.fill(s) }, h("span", { text: s }), icon("send"))))),
-  );
+  ].filter(Boolean));
 }
 
 /** Before a turn leaves: a conversation's agent that is not known yet (an account's library still loading) is

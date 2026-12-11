@@ -1,0 +1,67 @@
+{
+ "summary": {
+  "arm": "before",
+  "cases": 4,
+  "opens": 1,
+  "seconds_mean": 3.5,
+  "shapes": 0,
+  "arrows": 0,
+  "connectors": 0,
+  "charts": 0,
+  "pictures": 0,
+  "tables": 0,
+  "formulas": 9,
+  "slides": 0
+ },
+ "rows": [
+  {
+   "id": "deck-schema",
+   "arm": "before",
+   "seconds": 9.2,
+   "tools": [],
+   "canvas": true,
+   "files": [],
+   "opens": false
+  },
+  {
+   "id": "report-chart",
+   "arm": "before",
+   "seconds": 0.6,
+   "tools": [],
+   "canvas": false,
+   "files": [],
+   "opens": false
+  },
+  {
+   "id": "budget-formulas",
+   "arm": "before",
+   "seconds": 2.1,
+   "tools": [
+    "make_sheet"
+   ],
+   "canvas": false,
+   "files": [
+    "budget-mensuel-20261210-110143.xlsx"
+   ],
+   "opens": true,
+   "counts": {
+    "sheets": 1,
+    "formulas": 9,
+    "charts": 0,
+    "number_formats": 17
+   },
+   "pdf_pages": 1
+  },
+  {
+   "id": "edit-docx",
+   "arm": "before",
+   "seconds": 2.2,
+   "tools": [
+    "read_file"
+   ],
+   "canvas": false,
+   "files": [],
+   "opens": false
+  }
+ ]
+}

@@ -164,7 +164,8 @@ def relevant(sugg: list[dict], asked: dict | None = None, limit: int = 3) -> lis
 
 def slim_result(res: dict, max_rows: int = 30) -> dict:
     keep = {k: res[k] for k in ("title", "kind", "columns", "unit", "n", "total", "change_pct", "r", "strength",
-                                "scalar", "totals", "folded") if k in res}  # fmt: skip
+                                "scalar", "totals", "folded", "method", "n_used", "n_total", "figures", "tied",
+                                "ties") if k in res}  # fmt: skip
     keep["rows"] = (res.get("rows") or [])[:max_rows]
     keep["more"] = max(0, len(res.get("rows") or []) - max_rows)
     return keep

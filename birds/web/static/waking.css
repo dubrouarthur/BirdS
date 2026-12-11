@@ -266,3 +266,28 @@
   color: var(--ink);
   font-weight: 500;
 }
+@media (pointer: coarse) {
+  .wk-link {
+    min-block-size: 44px;
+  }
+}
+
+/* « Me rappeler quand Bird est prêt »: the sheet's main action while the machine starts (about ten minutes) */
+.wk-remind[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.wk-remind-note {
+  margin: 10px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .wk-acts {
+    flex-wrap: wrap;
+  }
+  .wk-remind {
+    flex: 1 1 100%;
+  }
+}

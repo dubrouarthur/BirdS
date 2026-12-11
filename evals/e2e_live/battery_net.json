@@ -1,0 +1,20 @@
+[
+{"id":"n01","turns":["meteo a Lyon demain","et après-demain ?","et à Brest ?"]},
+{"id":"n02","turns":["combien d'habitants a Quimper ?","et c'est dans quel departement ?"]},
+{"id":"n03","turns":["quels sont les risques naturels au 12 rue de la République à Grenoble ?"]},
+{"id":"n04","turns":["c'est quand les prochaines vacances scolaires zone B ?","et le prochain jour ferie ?"]},
+{"id":"n05","turns":["trouve une boulangerie pres de la place Bellecour a Lyon"]},
+{"id":"n06","turns":["c'est quoi le mix electrique de la france en ce moment ?"]},
+{"id":"n07","turns":["itineraire de Rennes a Nantes en voiture","et en train ?"]},
+{"id":"n08","turns":["prix du gazole a Tours"]},
+{"id":"n09","turns":["l'eau du robinet est-elle potable a Bordeaux ?"]},
+{"id":"n10","turns":["il fait quel temps à Marseille ?","et ce week-end ?"]},
+{"id":"n11","turns":["quelle est la qualité de l'air à Paris aujourd'hui ?"]},
+{"id":"n12","turns":["qui était Marie Curie ?","elle est née quand"]},
+{"id":"n13","turns":["combien font 100 dollars en euros ?","et 250 ?"]},
+{"id":"n14","lang":"en","turns":["what's the weather in Nantes tomorrow?","and in Lille?"]},
+{"id":"n15","turns":["quel est le DPE moyen à Rennes ?"]},
+{"id":"n16","turns":["trouve moi l'ecole primaire la plus proche de la mairie de Tours"]},
+{"id":"n17","turns":["c'est quoi le code postal de Saint-Malo","et sa superficie ?"]},
+{"id":"n18","turns":["la production solaire en france en ce moment ?"]}
+]

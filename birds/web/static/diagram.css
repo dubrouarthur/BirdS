@@ -1,0 +1,363 @@
+/* Diagram card (diagram.js): the harness's own layout of a flowchart, org chart, sequence diagram, Gantt chart or mind
+   map (birds/harness/diagram.py), themed by classes only (no style attribute: CSP). The light colours match the
+   downloaded file's (diagram.py STANDALONE_CSS); the dark set keeps 4.5:1 for the text on its fills. */
+.widget-diagram {
+  --dg-ink: #1f2328;
+  --dg-muted: #57606a;
+  --dg-box: #eef2ff;
+  --dg-box-line: #4f46e5;
+  --dg-dec: #fff7ed;
+  --dg-dec-line: #c2410c;
+  --dg-edge: #57606a;
+  --dg-label-bg: #ffffff;
+  --dg-label-line: #d0d7de;
+  --dg-group: #f6f8fa;
+  --dg-life: #afb8c1;
+  --dg-note: #fff8c5;
+  --dg-note-line: #d4a72c;
+  --dg-grid: #eaeef2;
+  --dg-sec0: #f6f8fa;
+  --dg-sec1: #eef2ff;
+  --dg-b0: #6366f1;
+  --dg-b1: #0e7490;
+  --dg-b2: #15803d;
+  --dg-b3: #b45309;
+  --dg-b4: #be185d;
+  --dg-b5: #6d28d9;
+  --dg-done: #8c959f;
+  --dg-crit: #cf222e;
+  --dg-root: #4f46e5;
+  --dg-root-ink: #ffffff;
+  --dg-node: #ffffff;
+  --dg-paper: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .widget-diagram {
+    --dg-ink: #e6edf3;
+    --dg-muted: #a9b4c0;
+    --dg-box: #1e2240;
+    --dg-box-line: #8b8ff8;
+    --dg-dec: #3a2414;
+    --dg-dec-line: #f0a368;
+    --dg-edge: #9aa5b1;
+    --dg-label-bg: #16181d;
+    --dg-label-line: #3d444d;
+    --dg-group: #1b1f26;
+    --dg-life: #4b535d;
+    --dg-note: #3b3412;
+    --dg-note-line: #b89530;
+    --dg-grid: #262b33;
+    --dg-sec0: #1b1f26;
+    --dg-sec1: #1e2240;
+    --dg-b0: #8b8ff8;
+    --dg-b1: #38bdd8;
+    --dg-b2: #4ade80;
+    --dg-b3: #f0a368;
+    --dg-b4: #f472b6;
+    --dg-b5: #b197fc;
+    --dg-done: #6e7781;
+    --dg-crit: #ff7b72;
+    --dg-root: #6366f1;
+    --dg-root-ink: #ffffff;
+    --dg-node: #16181d;
+    --dg-paper: #111317;
+  }
+}
+:root[data-theme="dark"] .widget-diagram {
+  --dg-ink: #e6edf3;
+  --dg-muted: #a9b4c0;
+  --dg-box: #1e2240;
+  --dg-box-line: #8b8ff8;
+  --dg-dec: #3a2414;
+  --dg-dec-line: #f0a368;
+  --dg-edge: #9aa5b1;
+  --dg-label-bg: #16181d;
+  --dg-label-line: #3d444d;
+  --dg-group: #1b1f26;
+  --dg-life: #4b535d;
+  --dg-note: #3b3412;
+  --dg-note-line: #b89530;
+  --dg-grid: #262b33;
+  --dg-sec0: #1b1f26;
+  --dg-sec1: #1e2240;
+  --dg-b0: #8b8ff8;
+  --dg-b1: #38bdd8;
+  --dg-b2: #4ade80;
+  --dg-b3: #f0a368;
+  --dg-b4: #f472b6;
+  --dg-b5: #b197fc;
+  --dg-done: #6e7781;
+  --dg-crit: #ff7b72;
+  --dg-root: #6366f1;
+  --dg-root-ink: #ffffff;
+  --dg-node: #16181d;
+  --dg-paper: #111317;
+}
+.dg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.dg-head > :first-child {
+  flex-basis: 100%;
+}
+.dg-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.dg-badge {
+  font-size: 0.76rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.dg-figure {
+  margin: 0;
+  inline-size: 100%;
+  max-block-size: 75vh;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--dg-paper);
+  padding: 8px;
+  box-sizing: border-box;
+}
+.dg-figure:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.dg-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-inline: auto; /* centred when narrower, scrollable from its left edge when wider (never justify-content) */
+}
+.dg-notes {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.dg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dg-outline {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  font-size: 0.88rem;
+  color: var(--muted);
+  display: grid;
+  gap: 2px;
+}
+.dg-outline[hidden],
+.dg-versions[hidden] {
+  display: none;
+}
+.dg-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.dg-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 0.86rem;
+}
+.dg-version-name {
+  overflow-wrap: anywhere;
+}
+.dg-syntax {
+  color: var(--muted);
+}
+/* the diagram itself: the server's classes, the colours as tokens */
+.dg text {
+  font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 13px;
+  fill: var(--dg-ink);
+}
+.dg .dg-box {
+  fill: var(--dg-box);
+  stroke: var(--dg-box-line);
+  stroke-width: 1.4;
+}
+.dg .dg-decision .dg-box {
+  fill: var(--dg-dec);
+  stroke: var(--dg-dec-line);
+}
+.dg .dg-edge {
+  fill: none;
+  stroke: var(--dg-edge);
+  stroke-width: 1.5;
+}
+.dg .dg-dotted {
+  stroke-dasharray: 5 4;
+}
+.dg .dg-thick {
+  stroke-width: 3;
+}
+.dg .dg-arrow {
+  fill: var(--dg-edge);
+}
+.dg .dg-async,
+.dg .dg-open,
+.dg .dg-cross {
+  fill: none;
+  stroke: var(--dg-edge);
+  stroke-width: 1.5;
+}
+.dg .dg-elabel-bg {
+  fill: var(--dg-label-bg);
+  stroke: var(--dg-label-line);
+}
+.dg .dg-et,
+.dg .dg-mt,
+.dg .dg-nt {
+  font-size: 12px;
+}
+.dg .dg-group-box {
+  fill: var(--dg-group);
+  stroke: var(--dg-label-line);
+  stroke-dasharray: 4 3;
+}
+.dg .dg-group-t,
+.dg .dg-frame-t,
+.dg .dg-frame-l {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--dg-muted);
+}
+.dg .dg-sub {
+  stroke: var(--dg-box-line);
+}
+.dg .dg-life {
+  stroke: var(--dg-life);
+  stroke-dasharray: 4 4;
+}
+.dg .dg-frame-box {
+  fill: none;
+  stroke: var(--dg-muted);
+}
+.dg .dg-frame-tab {
+  fill: var(--dg-group);
+  stroke: var(--dg-muted);
+}
+.dg .dg-frame-else {
+  stroke: var(--dg-muted);
+  stroke-dasharray: 4 3;
+}
+.dg .dg-note-box {
+  fill: var(--dg-note);
+  stroke: var(--dg-note-line);
+}
+.dg .dg-grid {
+  stroke: var(--dg-grid);
+}
+.dg .dg-axis {
+  font-size: 11px;
+  fill: var(--dg-muted);
+}
+.dg .dg-sec0 {
+  fill: var(--dg-sec0);
+}
+.dg .dg-sec1 {
+  fill: var(--dg-sec1);
+}
+.dg .dg-sec-t {
+  font-weight: 600;
+  font-size: 12px;
+}
+.dg .dg-task-t {
+  font-size: 12px;
+}
+.dg .dg-bar {
+  fill: var(--dg-b0);
+}
+.dg .dg-bar.dg-b1 {
+  fill: var(--dg-b1);
+}
+.dg .dg-bar.dg-b2 {
+  fill: var(--dg-b2);
+}
+.dg .dg-bar.dg-b3 {
+  fill: var(--dg-b3);
+}
+.dg .dg-bar.dg-b4 {
+  fill: var(--dg-b4);
+}
+.dg .dg-bar.dg-b5 {
+  fill: var(--dg-b5);
+}
+.dg .dg-bar.dg-done {
+  fill: var(--dg-done);
+}
+.dg .dg-crit {
+  stroke: var(--dg-crit);
+  stroke-width: 2;
+}
+.dg .dg-active {
+  stroke: var(--dg-ink);
+  stroke-width: 1.5;
+}
+.dg .dg-mile {
+  fill: var(--dg-crit);
+}
+.dg .dg-medge {
+  fill: none;
+  stroke-width: 2.2;
+  stroke: var(--dg-b0);
+}
+.dg .dg-medge.dg-b1 {
+  stroke: var(--dg-b1);
+}
+.dg .dg-medge.dg-b2 {
+  stroke: var(--dg-b2);
+}
+.dg .dg-medge.dg-b3 {
+  stroke: var(--dg-b3);
+}
+.dg .dg-medge.dg-b4 {
+  stroke: var(--dg-b4);
+}
+.dg .dg-medge.dg-b5 {
+  stroke: var(--dg-b5);
+}
+.dg .dg-mroot-n .dg-box {
+  fill: var(--dg-root);
+  stroke: var(--dg-root);
+}
+.dg .dg-mroot-n text {
+  fill: var(--dg-root-ink);
+  font-weight: 600;
+  font-size: 14px;
+}
+.dg .dg-mnode .dg-box {
+  fill: var(--dg-node);
+  stroke: var(--dg-b0);
+}
+.dg .dg-mnode.dg-b1 .dg-box {
+  stroke: var(--dg-b1);
+}
+.dg .dg-mnode.dg-b2 .dg-box {
+  stroke: var(--dg-b2);
+}
+.dg .dg-mnode.dg-b3 .dg-box {
+  stroke: var(--dg-b3);
+}
+.dg .dg-mnode.dg-b4 .dg-box {
+  stroke: var(--dg-b4);
+}
+.dg .dg-mnode.dg-b5 .dg-box {
+  stroke: var(--dg-b5);
+}
+.dg .dg-d1 .dg-box {
+  stroke-width: 2;
+}

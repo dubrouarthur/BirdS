@@ -24,6 +24,16 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   validée pour de vrai (`ops.validate`, `query.run_query`), réparée une fois, sinon les règles (`rule_plan`) prennent
   le relais — indices et filet de secours seulement. Pour un calcul simple, le même appel porte la spécification de
   l'analyse (`analysis`) : jamais deux appels.
+- **Lire avant d'agir, corriger une fois** (10/12/2026, `workbook/look.py`). Quand la réponse dépend de cellules que
+  la carte du classeur ne montre pas (un « Objectif annuel » à côté du tableau, le titre en A1, la formule d'une
+  cellule), le modèle répond `look {find: [textes], read: [plages]}` au lieu d'un plan : Bird cherche les textes
+  (casse, accents et fautes proches tolérés, 8 cellules par texte), lit les plages (valeurs **et** formules, 120
+  cellules au plus, en disant où il s'est arrêté), lui montre ce qu'il a lu (« Lu par Bird : … », 3 200 caractères au
+  plus) et redemande le plan, sans `look` cette fois. Un plan que le classeur refuse (plage inconnue, formule refusée)
+  revient au modèle **une** fois avec la raison. Trois appels au plus par tour (`MAX_ROUNDS`) ; un plan qui n'a besoin
+  ni de lire ni d'être corrigé reste un seul appel, et les plans d'aujourd'hui (sans `look`) restent valides tels
+  quels. Rien n'est écrit pendant la lecture. L'idée vient de Spreadsheet-RL (Chi et al., 2026, arXiv:2605.22642,
+  CC-BY-SA-4.0) : des outils de lecture propres au tableur ; aucun code ni donnée de leur dépôt n'est repris.
 - **Rien n'est inventé.** La carte vient des résultats du harnais : résumé des changements écrit à partir des faits
   des opérations appliquées (`summary.py`), diff des cellules (avant → après), constats, grille de requête. Les
   chiffres de la réponse du modèle sont vérifiés (`verify.check_numbers`) ; sinon la phrase du harnais la remplace.
@@ -48,6 +58,26 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   macros, tableaux croisés, liaisons externes) ; à l'export, comparaison avant / après partie par partie. Les macros
   `.xlsm` sont gardées telles quelles (jamais exécutées), les tableaux croisés sont actualisés à l'ouverture.
 
+## Contrat d'interaction : la sélection, les opérations, le calcul (10/12/2026)
+
+Ce que la page envoie, ce que le modèle voit, ce que le harnais exécute. Chaque étape a son test.
+
+| Étape | Contenu | Test |
+|---|---|---|
+| Page → requête | `attachments[].selection = {sheet, range, ranges?, soft?}`. `range` : la plage active (A1) ; `ranges` : toutes les plages d'une sélection Ctrl + clic (10 au plus, l'active en dernier) ; `soft: true` quand aucune puce ne dit que la demande porte sur la sélection (zone de message du chat avec la feuille ouverte à côté, panneau sur « Tout le classeur »). | `tests/js/workbook-app.test.mjs` (`selectionOf`, `openSelection`) |
+| Requête → serveur | `WbSelection` (pydantic) : plages A1 seulement, 10 au plus, sinon 422 avant toute exécution. | `tests/test_workbook_api.py` |
+| Serveur → harnais | `hooks.prepare(selection=…)` : une sélection `soft` n'est retenue que si les mots la désignent (« la sélection », « ces cellules », « ici », « ça », « cette colonne ») ; une sélection portée par la puce du panneau est la plage par défaut de la demande. | `tests/test_workbook_api.py`, `tests/test_workbook_planner.py` |
+| Harnais → modèle | Ligne « Sélection : Ventes!E4:E15 (E Prix) ; 12 cellules, 12 nombres : somme …, moyenne …, min …, max … ; valeurs : … » (≤ 600 caractères, 8 valeurs au plus) : le modèle voit ce que la personne a sous les yeux. | `tests/test_workbook_planner.py` |
+| Modèle → harnais | Une sortie structurée : chaque opération est un objet typé avec **ses** arguments (`sort_range {region, by}`, `style {range, bold, fill…}`, `set_formula {range, formula}`, `cond_format {range, rule, value, fill}`…), construit à partir de `ops._KEYS` ; `calc {fn, range}` pour un chiffre d'une plage (`sum, mean, median, min, max, count`). | `tests/test_workbook_planner.py` (schéma = `ops._KEYS`) |
+| Modèle ⇄ harnais | `look {find, read}` : Bird lit et renvoie « Lu par Bird : Trouvé « Taux de remise » : Prix!D1 … », puis le plan ; un plan refusé revient une fois avec « Bird n'a pas pu exécuter ce plan : … ». `meta.rounds`, `meta.look`, `meta.refused` dans le reçu du planificateur. | `tests/test_workbook_planner.py` (lecture, refus, plans au format d'aujourd'hui) |
+| Exécution | Les opérations passent `ops.validate` puis `ops.apply` : une nouvelle version, annulable. `calc` est calculé par `workbook/calc.py` : un chiffre, jamais une version. Une plage tapée dans la demande (« moyenne de E4:E7 », « somme de E4:E5, E12:E13 ») vaut sélection. | `tests/test_workbook_planner.py`, `tests/test_workbook_api.py` |
+| Carte | `card.calc = {fn, label, range, value, text, unit, cells, filled, numbers, headers}` : le chiffre en grand, la plage, les colonnes lues, « Calculé par Bird sur N nombres (N cellules) », puis deux autres chiffres de la même plage en suites cliquables. | captures `calc-*` (10/12) |
+
+Demandes couvertes sur la sélection : somme, moyenne, médiane, min, max, nombre ; tri de la colonne ; gras, italique,
+souligné, alignement, couleur de fond ou de texte ; effacer ; graphique ; explication de la cellule. Sur le tableau :
+ligne de total, format conditionnel (« mets en rouge les montants supérieurs à 1000 »), formule écrite dans une
+cellule (« écris en J1 la somme des montants »), colonne calculée dite en mots (« 20 % du montant »).
+
 ## Interface
 
 - **Carte dans le chat** (`workbook.js`, chargé à la première carte) : fichier et statistiques, puce de version
@@ -70,9 +100,28 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   `role="grid"`, lignes et colonnes virtualisées (50 000 lignes ≈ 1 000 nœuds), en-têtes figés, volets figés du fichier
   (lignes **et colonnes**, gardées tant qu'elles laissent 40 % du panneau au défilement), titres fusionnés, onglets de feuilles (liste déroulante sous 640 px), barre de
   formule, somme / moyenne / nombre de la sélection, clavier (flèches, Tab, Origine/Fin, Ctrl+flèches, Pages,
-  Maj+flèches, F2/Entrée, Échap, Suppr, Ctrl+C en TSV, Ctrl+Z), menu de colonne (tri, largeur, formats), versions,
+  Maj+flèches, F2/Entrée, Échap, Suppr, Ctrl+C en TSV, Ctrl+Z, Ctrl+Y), menu de colonne (tri, largeur, insérer ou
+  supprimer la colonne, formats), versions,
   téléchargement `.xlsx` (nom `classeur-bird-vN.xlsx`) ou CSV de la feuille. Cellules modifiées : teinte + coin
   marqué ; erreurs : icône + texte rouge.
+- **Éditer comme dans Excel** (10/12/2026, `workbook-core.js` `parseTsv`, `pasteOps`, `fillOps`, `fillTarget`,
+  `lineOp`, `widthChars`). Chaque geste est **un** patch validé, une version, annulable :
+  - **Coller** une plage copiée d'Excel, de LibreOffice ou de Google Sheets (Ctrl+V sur la grille) à la cellule
+    active : tabulations, guillemets, retours à la ligne dans une cellule, CRLF ; une cellule « =… » est collée
+    comme formule (portail de formule), le reste comme valeurs (jamais réinterprétées) ; 200 lignes × 50 colonnes
+    au plus (dit) ; la plage collée devient la sélection. Ce que Bird copie (Ctrl+C), Bird le recolle à l'identique.
+  - **Recopier** : Ctrl+D (vers le bas) et Ctrl+R (vers la droite) recopient la première ligne / colonne de la
+    sélection ; une formule est recopiée en références relatives (`fill: down|right`, traduite cellule par cellule
+    par le serveur), une valeur est répétée. À la souris, la **poignée de recopie** au coin de la sélection
+    s'étire vers le bas ou la droite (aucun texte n'est sélectionné en route, même au-dessus d'un graphique).
+  - **Largeur de colonne** : glisser le bord droit d'un en-tête (l'en-tête suit le pointeur, la largeur Excel est
+    écrite au relâchement, 4 à 80 caractères) ; double-clic sur le bord = largeur automatique.
+  - **Lignes et colonnes** : clic droit (appui long sur téléphone, touche Menu ou Maj+F10 au clavier) sur un numéro
+    de ligne → « Insérer une ligne au-dessus / en dessous », « Supprimer la ligne » (autant de lignes que la
+    sélection en couvre, comme Excel) ; le menu de colonne offre les mêmes pour les colonnes. Une suppression
+    demande l'accord avant d'être appliquée.
+  - **Rétablir** : Ctrl+Y ou Ctrl+Maj+Z rend la version que Ctrl+Z vient de retirer (« Version N rétablie. »), tant
+    que rien d'autre n'a changé le classeur (un tour du chat entre les deux : plus rien à rétablir).
 - **Bloc « Mise en forme »** (07/12/2026, `workbook.js` `formatBar`) : au-dessus de la barre de formule, un groupe
   d'icônes avec infobulle et nom accessible : gras, italique, souligné, couleur du texte et remplissage (8 teintes
   chacune, « Automatique » / « Aucun remplissage »), alignement gauche / centre / droite, renvoi à la ligne, format
@@ -145,8 +194,9 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
   cartes et des rangées de quatre) ; la demande attend dans la zone de saisie et le sélecteur de fichier s'ouvre.
 - **Sélection, suites du 07/12.** Dix plages au plus : un onzième Ctrl + clic laisse la sélection telle quelle et
   le dit (« Dix plages au plus dans une sélection : la vôtre est conservée. »), au lieu de remplacer la plage active
-  sans un mot. Une demande à Bird porte **une** plage (`planner.scope_of` lit `{sheet, range}`) : avec plusieurs
-  plages, la puce du panneau le dit (« plage active seule · 2 autres plages non transmises »). Ctrl/⌘+B met en gras
+  sans un mot. Depuis le 10/12, une demande à Bird porte **toutes** les plages d'une sélection Ctrl + clic
+  (`selection.ranges`, voir le contrat) ; la puce du panneau les compte (« D4:D5 · Ventes et 1 autre plage
+  sélectionnée »). Ctrl/⌘+B met en gras
   sans replier le panneau latéral du chat. Les fiches de données d'un Excel ou CSV offrent « Ouvrir comme classeur ».
 
 ## Limites (v1)
@@ -172,6 +222,14 @@ Mise en forme et sélection (07/12/2026), dit sans détour :
 - Le planificateur ne connaît pas encore les nouvelles clés de `style` (couleur, italique, souligné, effacer) : pas
   d'exemples d'entraînement ni de cas d'évaluation ajoutés. « Mets en rouge » demandé à Bird n'est donc pas garanti ;
   le bloc « Mise en forme », lui, les applique. À faire avec le prochain lot du planificateur.
+- Édition (10/12/2026) : la poignée de recopie et le bord de colonne se tirent à la souris (sur téléphone : Ctrl+D
+  n'existe pas, on passe par le panneau Bird) ; pas de recopie en série (1, 2, 3… ou janvier, février…) : une valeur
+  est répétée ; un collage plein de formules dépasse vite les 20 opérations d'un patch (message « collez-les en
+  plusieurs fois ») ; la confirmation d'une suppression est la boîte du navigateur ; « Rétablir » au clavier n'est
+  gardé que pendant la session de la grille.
+- Lecture (`look`) : une lecture par tour, 3 textes et 3 plages au plus ; pas encore mesurée en direct (pas de point
+  d'accès pendant ce lot), ni l'effet des 200 exemples d'entraînement `workbook_look` (ils entrent au prochain
+  mélange).
 - « Ouvrir dans le tableur » : les fiches de données collées de plus de 60 lignes ne l'offrent pas (la fiche ne
   porte qu'un échantillon) ; un tableau de plus de 60 000 caractères dépasse la limite des pièces jointes texte.
 
@@ -191,6 +249,46 @@ du test est au niveau du bruit de cette machine, avant comme après). Routage in
 concerné. Poids : +48 ko pour `workbook.js`, `workbook-core.js` et `workbook.css` (chargés à l'ouverture d'un
 classeur), +6 ko sur la page ; budget de `test_static_payload_budget` relevé à 3 940 000 (mesuré 3 920 251 avec le
 travail en cours sur la phase de réflexion dans le même arbre).
+
+Sélection et opérations « comme dans Excel » (10/12/2026) : `docs/measures/sheets-2026-12-10.md`
+(`scripts/sheet_asks_eval.py`, 38 demandes : règles 15 → 34, Bird en direct 14 → 36, aucune réponse fausse).
+
+Lire avant d'agir et éditer comme dans Excel (10/12/2026, même machine, avant = 5d30ee7, après = ce lot) :
+
+| Mesure | Avant | Après |
+|---|---|---|
+| `workbook_eval.py --rules --ops` : intentions dans le périmètre des règles | 42/42 | 42/42 |
+| idem, toutes les demandes (2 cas « lire d'abord » ajoutés, réservés au modèle) | 45/50 | 46/52 |
+| idem, patchs valides / opérations attendues / cellules exactes | 30/30 | 31/31 |
+| idem, depuis le panneau (`scoped`) : intentions, plage respectée | 19/19, 8/8 | 19/19, 8/8 |
+| audit (12 défauts semés) : précision / rappel | 1,0 / 12/12 | 1,0 / 12/12 |
+| `sheet_asks_eval.py --rules` (38 demandes) | 34 ok, 0 faux | 34 ok, 0 faux |
+| `trigger_bench.py` | 33 150/33 150 | 33 150/33 150 |
+| `tests/e2e/sheet_edit.spec.js` (collage, Ctrl+D, poignée, bord de colonne, Ctrl+Z / Ctrl+Y, lignes, colonnes ; 1280 et 360 px, clair et sombre) | — | 4/4 |
+| `workbook.spec.js`, 50 000 lignes : nœuds après défilement | 964 | 974 (poignées) |
+| idem, tâches de plus de 50 ms pendant 12 sauts (2 passes) | 12, 5 | 10, 6 (bruit de la machine) |
+| poids statique (`test_static_payload_budget`) | — | +16,5 ko (`workbook.js`, `workbook-core.js`, `workbook.css`, chargés avec un classeur) |
+
+Le mode règles ne demande jamais de lecture : ces chiffres disent que rien n'a régressé, pas ce que la lecture
+apporte. Le gain se mesure en direct : `workbook_eval.py --cases live8` et les cas `m_look_*`, et le banc externe
+`scripts/spreadsheet_rl_eval.py` (échantillon fixe des tâches `test_verified` de Spreadsheet-RL / SpreadsheetBench,
+CC-BY-SA-4.0, **évaluation seulement**, téléchargé hors du dépôt ; verdicts `pass / wrong / none / trivial / unread`
+sur les cellules de `answer_position`). Ce banc a été vérifié sur 4 tâches construites à la main (règles : 1 réussie,
+2 sans édition, 1 triviale écartée) ; l'échantillon réel et les mesures en direct restent à faire quand le point
+d'accès est rouvert. Entraînement : `birds/synth/work_v2.py` `workbook_look` (200 conversations lecture → plan,
+FR / EN, sur des libellés posés à côté du tableau, que la carte ne montre pas ; texte de lecture produit par
+`planner.look_turns`, le même qu'à l'inférence) ; 200/200 valides au générateur.
+`scripts/office_edit_eval.py` mesure de même, en direct, 20 modifications de diapos et de documents (version
+nouvelle, blocs non concernés intacts, bloc visé changé, suites proposées).
+
+Voir Bird agir (E1, 10/12/2026) : chaque op appliquée devient un pas rejoué sur la grille ou la page (curseur
+« Bird », sélection, ligne `aria-live`, Arrêter, carte « Annuler ce tour »), construit par le harnais à partir des
+faits (`birds/harness/workbook/steps.py`, `birds/canvas/docsteps.py`), jamais du texte du modèle ; aucune op ni aucun
+prompt nouveau. 250 ms par pas, 3 s au plus par lot, 24 pas au plus (12 pour un document) ; mouvement réduit : tout
+d'un coup. `tests/e2e/bird_acts.spec.js` (classeur et document, 1280 et 360 px, clair et sombre, Arrêter, mouvement
+réduit, aucun tiers, aucune erreur CSP) : 4/4 configurations. `trigger_bench.py` : 36 397/36 397, inchangé.
+Empreinte du chemin 4B (`scripts/canvas_4b_fingerprint.py --check`) : identique. Poids : `bird-cursor.js` 17,7 ko et
+`bird-cursor.css` 6,4 ko, chargés à la première action seulement (`import()`), jamais au premier écran.
 
 ---
 
@@ -223,3 +321,14 @@ the spreadsheet »: one click makes the table a workbook, header row kept, numbe
 colours are kept in the file, not guessed), wrap shows two lines at most, 8 + 8 colour palette, the planner does not
 yet know the new `style` keys (toolbar only; training examples and evaluation cases still to add), pasted data cards
 over 60 rows do not offer the button.
+Since 10/12/2026: **read before acting** — when the answer depends on cells the workbook map does not show, the
+planner answers `look {find, read}`; Bird searches the texts (case, accents, near spellings), reads the ranges
+(values and formulas, bounded, says where it stopped), shows the model what it read and asks for the plan again; a
+plan the workbook refuses goes back once with the reason (at most 3 calls; plans without `look` are unchanged).
+Idea from Spreadsheet-RL (arXiv:2605.22642), our own code. **Editing as in Excel**: paste a range from Excel /
+LibreOffice / Google Sheets (formulas through the formula gate), Ctrl+D / Ctrl+R and the fill handle (relative
+references), drag a column edge (double-click: auto width), insert / delete rows from the row number's menu and
+columns from the column menu (a deletion asks first), Ctrl+Y redo; each gesture is one validated patch and one
+version. Measured: no regression in rules mode (42/42 in scope, 34/38 asks, trigger bench 33 150/33 150), new e2e
+`sheet_edit.spec.js` 4/4 (1280 / 360 px, light / dark); the live measure of `look` and the Spreadsheet-RL sample are
+still to run.

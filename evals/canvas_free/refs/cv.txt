@@ -1,0 +1,31 @@
+---
+title: Camille Durand
+subtitle: Ingénieure data, 8 ans d'expérience
+template: compte-rendu
+garde: non
+sommaire: non
+numerotation: non
+accent: #334155
+police-titres: Inter
+---
+# Profil
+Ingénieure data spécialisée dans les plateformes de données et la qualité des pipelines. J'aime rendre les données fiables et utiles aux équipes métier.
+# Expérience {columns}
+## Lead data engineer, Énergie Ouest (2022-2025)
+- Migration de 120 pipelines vers une plateforme unifiée
+- Coût de calcul réduit de 35 %
+- Encadrement de quatre ingénieurs
+## Data engineer, Banque Atlantique (2017-2022)
+- Entrepôt de données réglementaire
+- Contrôles qualité automatisés sur 2 000 tables
+# Compétences
+| Domaine | Outils |
+| Langages | Python, SQL, Scala |
+| Plateformes | Spark, dbt, Airflow |
+| Cloud | conteneurs, stockage objet |
+# Formation
+- Diplôme d'ingénieur, École Centrale de Nantes (2017)
+- Certification en architecture de données (2023)
+# Langues et centres d'intérêt
+- Français, anglais courant, espagnol professionnel
+- Course à pied, mentorat de jeunes développeuses

@@ -22,7 +22,8 @@ export const setPersonalHooks = (value) => (hooks = value);
 
 // Icons are constants here, never model output (same drawing rules as core.js: 20×20, stroke 1.6).
 const ICONS = {
-  temp: '<path d="M4 15.500V6.300A1.800 1.800 0 0 1 5.800 4.500h8.400A1.800 1.800 0 0 1 16 6.300v5.400a1.800 1.800 0 0 1-1.800 1.800H8l-4 2z" stroke-dasharray="2.300 2.100"/>',
+  // a dashed circle with a clock's hands: a chat that passes (C12: a dashed bubble read as a second « new chat »)
+  temp: '<circle cx="10" cy="10" r="6.600" stroke-dasharray="2.600 1.900"/><path d="M10 6.600V10l2.400 1.600"/>',
   pin: '<path d="M7.500 3.500h5M8.500 3.500v4.200L6 10.300v1.500h8v-1.500l-2.500-2.600V3.500M10 11.800v4.700"/>',
   unpin: '<path d="M7.500 3.500h5M8.500 3.500v4.200L6 10.300v1.500h8v-1.500l-2.500-2.600V3.500M10 11.800v4.700M3.500 3.500l13 13"/>',
   archive: '<rect x="3" y="4" width="14" height="3.600" rx="1"/><path d="M4.500 7.600v7a1.500 1.500 0 0 0 1.500 1.500h8a1.500 1.500 0 0 0 1.500-1.500v-7M8 10.800h4"/>',
@@ -288,8 +289,9 @@ export function syncTemp() {
   if (!sw) {
     sw = h(
       "button",
-      { id: "pz-temp", class: "btn btn-quiet btn-icon pz-temp-btn", type: "button", onclick: toggleTemp },
+      { id: "pz-temp", class: "btn btn-quiet pz-temp-btn", type: "button", onclick: toggleTemp },
       picon("temp"),
+      h("span", { class: "pz-temp-word" }), // « Temporaire », shown while it is on (a clear active state)
     );
     $("btn-new-top")?.before(sw);
   }
@@ -297,7 +299,8 @@ export function syncTemp() {
   sw.hidden = !D.tempSwitchShown(conv, state.view);
   sw.setAttribute("aria-pressed", String(on));
   sw.setAttribute("aria-label", t("pz.temp"));
-  sw.title = t("pz.temp");
+  sw.title = t("top.temp.tip"); // a large screen's tooltip; a phone reaches it in the model menu (personal.css)
+  sw.querySelector(".pz-temp-word").textContent = t("top.temp.short");
   sw.classList.toggle("is-on", on);
   // an empty temporary chat: the home's title becomes « Conversation temporaire » with one short line under it (the
   // promise and the question step aside, as ChatGPT does); once it has messages, one quiet line above them
@@ -343,6 +346,15 @@ export function syncTemp() {
   // a reading that belongs to another conversation stops when that one is left
   if (speaking && !(conv?.turns || []).some((x) => x.id === speaking)) stopSpeaking();
 }
+
+/** The switch for the model menu (a phone, C12): shown where the top bar's would be, its state, the same toggle. */
+export const tempControl = () => ({
+  shown: D.tempSwitchShown(state.conv, state.view),
+  on: isTemp(state.conv),
+  label: t("pz.temp"),
+  hint: t("top.temp.tip"),
+  toggle: toggleTemp,
+});
 
 function toggleTemp() {
   const conv = state.conv;

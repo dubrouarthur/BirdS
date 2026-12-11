@@ -1,0 +1,206 @@
+{
+ "summary": {
+  "arm": "before",
+  "cases": 10,
+  "ok": 1,
+  "canvas": 2,
+  "seconds_mean": 6.5,
+  "blocks": 13,
+  "grid": 0,
+  "asides": 0,
+  "exercises": 0,
+  "answers": 0,
+  "notes": 0,
+  "columns": 1,
+  "charts": 0,
+  "tables": 1,
+  "kpis": 0,
+  "styled": 0,
+  "pages_chosen": 0,
+  "meets_reference_expectations": 0
+ },
+ "rows": [
+  {
+   "id": "rapport-renovation",
+   "kind": "doc",
+   "arm": "before",
+   "seconds": 17.2,
+   "error": null,
+   "canvas": true,
+   "kind_made": "doc",
+   "counts": {
+    "blocks": 5,
+    "grid": 0,
+    "columns": 0,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 1,
+    "images": 0,
+    "notes": 0,
+    "content_blocks": 5,
+    "boxes": 0
+   },
+   "valid": true,
+   "tokens": {},
+   "pages": {},
+   "missing_vs_reference": [
+    "5 blocks < 10",
+    "asides 0 < 2",
+    "charts 0 < 1",
+    "tables 1 < 2"
+   ],
+   "export": {
+    "file": "rapport-renovation.docx",
+    "opens": true,
+    "headings": 17,
+    "asides": 0,
+    "exercises": 0,
+    "columns": 0,
+    "preview_is_file": true,
+    "office_pages": 5
+   },
+   "contrast": {
+    "accent": null,
+    "fills": [],
+    "ok": true
+   },
+   "grid_same": 0,
+   "ok": true
+  },
+  {
+   "id": "deck-investisseurs",
+   "kind": "deck",
+   "arm": "before",
+   "seconds": 7.4,
+   "error": null,
+   "canvas": true,
+   "kind_made": "deck",
+   "counts": {
+    "blocks": 8,
+    "grid": 0,
+    "columns": 1,
+    "asides": 0,
+    "exercises": 0,
+    "answers": 0,
+    "answers_in_notes": 0,
+    "kpis": 0,
+    "charts": 0,
+    "tables": 0,
+    "images": 1,
+    "notes": 0,
+    "content_blocks": 8,
+    "boxes": 0
+   },
+   "valid": true,
+   "tokens": {},
+   "pages": {},
+   "missing_vs_reference": [
+    "8 blocks < 11",
+    "grid 0 < 4",
+    "charts 0 < 1",
+    "no speaker notes on ['Le problème', 'Notre solution', 'Le marché', 'Le produit', 'La traction', 'La traction : les dates', \"L'équipe\", 'La levée']"
+   ],
+   "export": {
+    "file": "deck-investisseurs.pptx",
+    "slides": 9,
+    "layouts": [
+     "cover",
+     "bullets",
+     "bullets",
+     "bullets",
+     "columns",
+     "bullets",
+     "timeline",
+     "section",
+     "bullets"
+    ],
+    "notes": 0,
+    "opens": true,
+    "office_pages": 9
+   },
+   "contrast": {
+    "accent": 3.74,
+    "fills": [],
+    "ok": false
+   },
+   "grid_same": 0,
+   "ok": false
+  },
+  {
+   "id": "formation-excel",
+   "kind": "doc",
+   "arm": "before",
+   "seconds": 7.3,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "newsletter",
+   "kind": "doc",
+   "arm": "before",
+   "seconds": 1.9,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "cv",
+   "kind": "doc",
+   "arm": "before",
+   "seconds": 5.8,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "one-pager",
+   "kind": "doc",
+   "arm": "before",
+   "seconds": 3.8,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "deck-formation",
+   "kind": "deck",
+   "arm": "before",
+   "seconds": 9.6,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "deck-annual-review",
+   "kind": "deck",
+   "arm": "before",
+   "seconds": 3.5,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "onboarding-guide",
+   "kind": "doc",
+   "arm": "before",
+   "seconds": 7.0,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  },
+  {
+   "id": "deck-marque-jaune",
+   "kind": "deck",
+   "arm": "before",
+   "seconds": 1.6,
+   "error": null,
+   "canvas": false,
+   "ok": false
+  }
+ ]
+}

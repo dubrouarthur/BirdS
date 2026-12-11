@@ -11,12 +11,26 @@ la page publie elle-même. Rien n'est écrit par le modèle, rien n'est deviné 
 1. cherche « recette … » / "… recipe" avec la recherche de Bird (la même chaîne que `web_search`) ;
 2. ouvre au plus 3 pages de résultats par la lecture gardée de `read_page` (`web._fetch` : garde d'egress, règle de
    contamination, mémo des sites, 2 Mo au plus) ; aucun autre client HTTP ;
+   les résultats qui ressemblent à une seule recette passent avant ceux qui ressemblent à une liste (« 1184 recettes
+   de crêpes », une catégorie, une recherche interne) ; une page qui liste des recettes sans en publier est suivie une
+   fois (`recipes.listing_links` : même hôte, pas de paramètres, le lien dont le texte ou l'adresse nomme tout le
+   plat, 2 pages suivies au plus par demande, aucune une fois le tour contaminé) ;
 3. lit l'objet `schema.org/Recipe` de la page (`birds/harness/recipes.py`) : JSON-LD (objet, tableau, `@graph`,
    références `@id`), sinon microdonnées ;
 4. garde la première recette dont le titre nomme le plat demandé (tous les mots d'un plat d'un ou deux mots, les deux
    tiers au-delà : une « blanquette végétarienne » n'est jamais servie par une blanquette de veau) ;
 5. renvoie la fiche (`step_info["widget"]`, type `recipe`) et, pour le modèle, les lignes de la recette avec une
    consigne courte : présenter le plat, citer la source, ne rien ajouter.
+
+**Quand aucune page ne donne de recette** (09/12/2026, demande du propriétaire) : (a) les recherches internes de
+sites de recettes sont essayées en dernier (`recipes.SITE_SEARCH`, une ligne par site ; l'adresse est construite à
+partir des seuls mots du plat, jamais une fois le tour contaminé) et la page de recette qu'elles listent est lue ;
+(b) sinon **Bird rédige lui-même la recette** en un appel structuré (`recipe.write`, schéma `WRITE_SCHEMA`, validée
+comme une page : texte simple, listes bornées, au moins 3 ingrédients et 2 étapes). La fiche porte `written: true` :
+elle affiche « Recette rédigée par Bird », aucune source, et une note invitant à ajuster les cuissons ; le modèle
+doit le dire dans sa réponse. Limite connue et mesurée à l'œil sur le vrai modèle (pizza, crêpes, bœuf bourguignon,
+gratin dauphinois) : les recettes sont plausibles mais imparfaites (quantités parfois absentes, proportions
+discutables, quelques mots faux) ; la vraie recette d'une page reste toujours préférée. Sans modèle disponible :
 
 **Pas d'objet Recipe : pas de fiche.** L'outil le dit simplement et rend les résultats de recherche ; les outils web
 restent proposés (`keep_web`), le modèle répond alors comme après une recherche.

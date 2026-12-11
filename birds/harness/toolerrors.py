@@ -41,9 +41,20 @@ WHAT: dict[str, tuple[str, str]] = {
     "check_identifier": ("Le registre de vérification", "The verification register"),
     "water_quality": ("Les analyses d'eau (Hub'Eau)", "The water checks (Hub'Eau)"),
     "energy_now": ("Les données éCO2mix de RTE", "RTE's éCO2mix data"),
+    "air_quality": ("La qualité de l'air (Open-Meteo)", "The air-quality data (Open-Meteo)"),
+    "natural_risks": ("Géorisques", "Géorisques"),
+    "energy_label": ("Les données DPE de l'ADEME", "ADEME's DPE data"),
+    "find_medicine": ("La base de données publique des médicaments", "The public medicines database"),
+    "fuel_prices": ("Les prix des carburants (données ouvertes du gouvernement)", "The fuel price data (French government)"),
+    "find_school": ("L'Annuaire de l'éducation", "The French education directory"),
     "read_page": ("La page demandée", "The requested page"),
     "find_recipe": ("La recherche de recettes", "The recipe search"),
+    # Bird Runner (birds/harness/runner.py): only its own failures (RUNNER_SAID), never what a program printed
+    "run_python": ("L'ordinateur distant de Bird", "Bird's remote computer"),
+    "file_job": ("L'ordinateur distant de Bird", "Bird's remote computer"),
 }
+RUNNER_TOOLS = frozenset({"run_python", "file_job"})
+RUNNER_SAID = "the remote computer "  # how every RunnerError starts: unreachable, busy, refused, not isolated, full
 # find_demarche is not listed: it reads the local Service-Public index (scripts/demarches_import.py), never the
 # network at question time, so no upstream can fail; a missing index is said by the tool itself
 NETWORK_TOOLS = frozenset(WHAT)
@@ -112,6 +123,20 @@ def classify(outcome: str, message: str) -> str:
         if rx.search(msg):
             return code
     return ""
+
+
+def transient(error, info: dict | None = None) -> bool:
+    """A failure that the very same call may not meet again: an outage, a timeout, a busy provider, a garbled answer.
+    The repeat guard never counts such a call as done (agent.py): the model may run it again. A wrong argument, a
+    refusal or a missing page fails the same way twice: that one stays a repeat."""
+    if not error:
+        return False
+    code = str((info or {}).get("code") or "")
+    if code.startswith("tool_"):
+        return code[len("tool_") :] in RETRYABLE
+    if code.startswith("page_"):
+        return False
+    return classify("error", str(error)) in RETRYABLE
 
 
 def what(tool: str, lang: str) -> str:
@@ -183,6 +208,12 @@ def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | 
     if tool not in NETWORK_TOOLS:
         return None
     code = classify(outcome, message)
+    if tool in RUNNER_TOOLS:
+        # the runner did not run the code (unreachable, busy, 503 not isolated, session full): a calm sentence and
+        # « Réessayer ». A program's own error or a job's refusal is not an outage: its words stay.
+        if not str(message or "").startswith(RUNNER_SAID):
+            return None
+        code = code if code in ("unreachable", "timeout", "busy") else "down"
     if not code:
         return None
     if code == "not_found" and tool != "read_page":
@@ -192,3 +223,13 @@ def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | 
     lg = "en" if lang == "en" else "fr"
     return {"code": code, "summary": summary(tool, code, lg), "model": model_text(tool, code, lg),
             "retry": code in RETRYABLE}  # fmt: skip
+
+
+def not_an_address(lang: str) -> str:
+    """read_page given words that are no web address (no scheme): nothing was read, and nothing was refused — the
+    model must not tell the person that a security policy blocked anything."""
+    if lang == "en":
+        return ("Error: this is not a web address, so nothing was read. Do not mention security or a block; do what "
+                "the person asked without this page.")
+    return ("Erreur : ce n'est pas une adresse web, rien n'a été lu. Ne parle ni de sécurité ni de blocage ; fais ce "
+            "que la personne a demandé sans cette page.")

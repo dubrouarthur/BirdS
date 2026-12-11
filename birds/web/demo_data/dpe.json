@@ -1,0 +1,280 @@
+{
+"https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/simple_metrics_agg?fields=conso_5_usages_par_m2_ep%2Cemission_ges_5_usages_par_m2%2Cdate_etablissement_dpe&metrics=min%2Cmax%2Cpercentiles&percents=50&code_insee_ban_eq=59512": {
+"metrics": {
+"conso_5_usages_par_m2_ep": {
+"max": 1137.4,
+"min": 10.5,
+"percentiles": [
+{
+"key": 1,
+"value": 74.35625
+},
+{
+"key": 5,
+"value": 90.98104166666666
+},
+{
+"key": 25,
+"value": 131.99108636363636
+},
+{
+"key": 50,
+"value": 178.7966443452381
+},
+{
+"key": 75,
+"value": 244.25178646250657
+},
+{
+"key": 95,
+"value": 357.63408117752
+},
+{
+"key": 99,
+"value": 496.24214285714373
+}
+]
+},
+"date_etablissement_dpe": {
+"max": "2026-12-01",
+"min": "2021-07-01",
+"percentiles": [
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09"
+]
+},
+"emission_ges_5_usages_par_m2": {
+"max": 302,
+"min": 0.3,
+"percentiles": [
+{
+"key": 1,
+"value": 3.5
+},
+{
+"key": 5,
+"value": 5
+},
+{
+"key": 25,
+"value": 8.808576607238425
+},
+{
+"key": 50,
+"value": 17.40818914956012
+},
+{
+"key": 75,
+"value": 35.02336208260801
+},
+{
+"key": 95,
+"value": 67
+},
+{
+"key": 99,
+"value": 95.49083333333365
+}
+]
+}
+},
+"total": 27985
+},
+"https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/simple_metrics_agg?fields=conso_5_usages_par_m2_ep%2Cemission_ges_5_usages_par_m2%2Cdate_etablissement_dpe&metrics=min%2Cmax%2Cpercentiles&percents=50&code_postal_ban_eq=75011": {
+"metrics": {
+"conso_5_usages_par_m2_ep": {
+"max": 4180.4,
+"min": 10.6,
+"percentiles": [
+{
+"key": 1,
+"value": 87.54933538461539
+},
+{
+"key": 5,
+"value": 119.7545382130125
+},
+{
+"key": 25,
+"value": 189.01355168165796
+},
+{
+"key": 50,
+"value": 248.73114220404918
+},
+{
+"key": 75,
+"value": 322.5005620155038
+},
+{
+"key": 95,
+"value": 507.63590453356557
+},
+{
+"key": 99,
+"value": 688.6539401709407
+}
+]
+},
+"date_etablissement_dpe": {
+"max": "2026-12-01",
+"min": "2021-07-01",
+"percentiles": [
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09",
+"2026-12-09"
+]
+},
+"emission_ges_5_usages_par_m2": {
+"max": 295,
+"min": 0,
+"percentiles": [
+{
+"key": 1,
+"value": 4
+},
+{
+"key": 5,
+"value": 5
+},
+{
+"key": 25,
+"value": 9
+},
+{
+"key": 50,
+"value": 15.995289673595458
+},
+{
+"key": 75,
+"value": 40.061222834472126
+},
+{
+"key": 95,
+"value": 70.91381818181819
+},
+{
+"key": 99,
+"value": 101.21921077441088
+}
+]
+}
+},
+"total": 58624
+},
+"https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/values_agg?field=etiquette_dpe&size=0&agg_size=10&code_insee_ban_eq=59512": {
+"aggs": [
+{
+"results": [],
+"total": 11809,
+"value": "C"
+},
+{
+"results": [],
+"total": 8119,
+"value": "D"
+},
+{
+"results": [],
+"total": 4627,
+"value": "E"
+},
+{
+"results": [],
+"total": 1484,
+"value": "B"
+},
+{
+"results": [],
+"total": 1296,
+"value": "F"
+},
+{
+"results": [],
+"total": 589,
+"value": "G"
+},
+{
+"results": [],
+"total": 61,
+"value": "A"
+}
+],
+"total": 27985,
+"total_other": 0,
+"total_values": 7
+},
+"https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/values_agg?field=etiquette_dpe&size=0&agg_size=10&code_postal_ban_eq=75011": {
+"aggs": [
+{
+"results": [],
+"total": 19280,
+"value": "D"
+},
+{
+"results": [],
+"total": 15889,
+"value": "E"
+},
+{
+"results": [],
+"total": 11671,
+"value": "C"
+},
+{
+"results": [],
+"total": 6653,
+"value": "F"
+},
+{
+"results": [],
+"total": 4400,
+"value": "G"
+},
+{
+"results": [],
+"total": 702,
+"value": "B"
+},
+{
+"results": [],
+"total": 29,
+"value": "A"
+}
+],
+"total": 58624,
+"total_other": 0,
+"total_values": 7
+},
+"https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/values_agg?field=nom_commune_ban&size=0&agg_size=6&code_postal_ban_eq=75011": {
+"aggs": [
+{
+"results": [],
+"total": 58575,
+"value": "Paris"
+},
+{
+"results": [],
+"total": 27,
+"value": "PARIS"
+},
+{
+"results": [],
+"total": 22,
+"value": "Paris 11e Arrondissement"
+}
+],
+"total": 58624,
+"total_other": 0,
+"total_values": 3
+}
+}

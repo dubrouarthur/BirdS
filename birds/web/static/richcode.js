@@ -609,7 +609,9 @@ export function wrapPref() {
   } catch {
     /* storage blocked: fall back to the screen width */
   }
-  return false; // off by default: wrapping breaks the visual indentation of code (scroll shadows show the overflow)
+  // off by default on a wide screen (wrapping breaks the visual indentation; the right edge fades on overflow); on
+  // under 480 px nearly every line overflowed, so lines wrap there until the reader turns it off (C14)
+  return !!globalThis.matchMedia?.("(max-width: 480px)").matches;
 }
 
 function setWrap(root, on) {

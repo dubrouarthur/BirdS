@@ -1,0 +1,9 @@
+{
+  "name": "bird-browser",
+  "private": true,
+  "description": "Bird Browser (server.cjs): a guarded Chromium that reads one web page per request. The Chromium driver, nothing else.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

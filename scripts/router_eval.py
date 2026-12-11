@@ -54,6 +54,14 @@ def run(llm, tok, data, *, mode: str, structured: str, budget: float, lang_of, n
     for i, it in enumerate(data):
         lang = lang_of(it["text"])
         base = R.regex_decision(it["text"], history=it["history"], lang=lang)
+        if it.get("files"):
+            # as in production (router.file_job_base): the job read against the files at hand leads the hints
+            from birds.harness import intents
+
+            hit = intents.file_job_hint(it["text"], lang, [it["files"]])
+            if hit is not None and hit.args:
+                base.modules = [R.Call("file_job", dict(hit.args)),
+                                *(c for c in base.modules if c.tool != "office")][: R.catalog.MAX_MODULES]  # fmt: skip
         t0 = time.monotonic()
         d = R.decide(llm, tok, it["text"], history=it["history"], lang=lang, mode=mode, structured=structured,
                      budget=budget, base=base, names=names)  # fmt: skip
@@ -238,11 +246,20 @@ def main(argv=None) -> int:
     ap.add_argument("--without-family", default="", help="catalogue without this family's modules (a 'before' run)")
     ap.add_argument("--canvas", action="store_true", help="follow-ups on an open deliverable (the « canvas » field)")
     ap.add_argument("--recall", action="store_true", help="the personal recall's cases, its modules offered")
+    ap.add_argument("--knowledge", action="store_true", help="the knowledge bases' cases, search_knowledge offered")
     ap.add_argument("--grounding", action="store_true", help="research before writing: subject / research labels")
+    ap.add_argument("--file-job", action="store_true", help="the file jobs' cases, file_job offered (a file at hand)")
+    ap.add_argument("--look-at-site", action="store_true", help="« inspire-toi de ce site »: look_at_site offered (35B)")
     a = ap.parse_args(argv)
     from birds.harness.agent import detect_lang
 
     pool = D.recall_items() if a.recall else D.items()  # --recall: the personal recall's cases (catalogue + recall)
+    if a.knowledge:  # scripts/bench_knowledge.py: a turn that carries a base (catalogue + search_knowledge)
+        pool = D.knowledge_items()
+    if a.file_job:  # scripts/file_job_data.py: the bench phrases, the catalogue of a turn that holds a file
+        pool = __import__("file_job_data").router_items()
+    if a.look_at_site:  # scripts/look_at_site_data.py: the model that codes freely, look_at_site in its catalogue
+        pool = __import__("look_at_site_data").router_items()
     data = [it for it in pool if not a.families or it["family"] in a.families]
     if a.per_class:
         data = sample(data, a.per_class, a.seed)
@@ -280,8 +297,14 @@ def main(argv=None) -> int:
     names = None
     if a.recall:  # offered as the server does for a person with their own recall (router.available_names)
         names = {m.name for m in catalog.MODULES if m.available} | set(catalog.RECALL_MODULES)
+    if a.knowledge:  # offered as the server does on a turn that carries a base (router.available_names)
+        names = {m.name for m in catalog.MODULES if m.available} | set(catalog.KNOWLEDGE_MODULES)
+    if a.file_job:
+        names = __import__("file_job_data").names()
+    if a.look_at_site:
+        names = __import__("look_at_site_data").names()
     if a.without_family:
-        names = {m.name for m in catalog.MODULES if m.available and m.family != a.without_family}
+        names ={m.name for m in catalog.MODULES if m.available and m.family != a.without_family}
     rows = run(llm, tok, data, mode=a.mode, structured=structured, budget=a.budget, lang_of=detect_lang, names=names)
     out = report(rows)
     if a.out:

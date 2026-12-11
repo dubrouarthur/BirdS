@@ -74,6 +74,20 @@ KINDS: dict[str, Kind] = {
     "water": Kind(DAY, 0, "Qualité de l'eau", "Tap water", "Hub'Eau (ARS)"),
     # RTE publishes a point every quarter of an hour: never fresher than that, so a freshness ask changes nothing
     "energy": Kind(15 * MIN, None, "Mix électrique", "Electricity mix", "RTE éCO2mix (ODRÉ)"),
+    # the air (Open-Meteo): hourly values of a forecast refreshed a few times a day, never fresher than the hour
+    "air": Kind(HOUR, None, "Qualité de l'air et pollens", "Air quality and pollens", "Open-Meteo (CAMS)",
+                "Open-Meteo : données CC BY 4.0, source citée sur la fiche"),
+    # known risks (Géorisques): a register that moves slowly; its answers say « no-store », so none is kept today
+    "risks": Kind(DAY, None, "Risques naturels et technologiques", "Natural and technological risks", "Géorisques",
+                  "Géorisques : réponses marquées no-store, jamais gardées"),
+    # energy labels (ADEME's DPE open data): aggregates of a dataset refreshed about once a week
+    "dpe": Kind(DAY, None, "Étiquettes énergie (DPE)", "Energy labels (DPE)", "ADEME"),
+    # fuel prices (the government's instant feed): refreshed every ten minutes, never fresher than that
+    "fuel": Kind(10 * MIN, None, "Prix des carburants", "Fuel prices", "prix-carburants.gouv.fr (data.economie.gouv.fr)"),
+    # the schools' directory (Annuaire de l'éducation): refreshed daily by the Ministry
+    "schools": Kind(DAY, None, "Annuaire des établissements scolaires", "Schools directory", "Éducation nationale"),
+    # the official MCP registry (connect_mcp, docs/MCP.md): servers published or updated a few times a day at most
+    "connectors": Kind(DAY, None, "Registre des connecteurs MCP", "MCP connector registry", "Registre officiel MCP"),
     "fx": Kind("ecb", None, "Taux de change", "Exchange rates", "BCE",
                "BCE : gardés jusqu'à la publication suivante (16 h 05, jours TARGET)"),
     "routes": Kind(DAY, None, "Itinéraires", "Routes", "IGN Géoplateforme"),
@@ -102,6 +116,12 @@ EN = {
     "holidays": ("calendrier.api.gouv.fr, Nager.Date, French Ministry of Education", ""),
     "water": ("Hub'Eau (regional health agencies)", ""),
     "energy": ("RTE éCO2mix (ODRÉ)", ""),
+    "air": ("Open-Meteo (CAMS)", "Open-Meteo: CC BY 4.0 data, the source is credited on the card"),
+    "risks": ("Géorisques", "Géorisques: answers marked no-store, never kept"),
+    "dpe": ("ADEME", ""),
+    "fuel": ("prix-carburants.gouv.fr (data.economie.gouv.fr)", ""),
+    "schools": ("French Ministry of Education", ""),
+    "connectors": ("Official MCP registry", ""),
     "fx": ("ECB", "ECB: kept until the next publication (16:05, TARGET days)"),
     "routes": ("IGN Géoplateforme", ""),
     "tenders": ("BOAMP", ""),
@@ -127,6 +147,11 @@ HOST_KIND = {
     "calendrier.api.gouv.fr": "holidays", "date.nager.at": "holidays", "data.education.gouv.fr": "holidays",
     "hubeau.eaufrance.fr": "water",
     "odre.opendatasoft.com": "energy",
+    "air-quality-api.open-meteo.com": "air",
+    "georisques.gouv.fr": "risks",
+    "data.ademe.fr": "dpe",
+    "data.economie.gouv.fr": "fuel",
+    "registry.modelcontextprotocol.io": "connectors",
     "www.ecb.europa.eu": "fx", "data-api.ecb.europa.eu": "fx",
     "boamp-datadila.opendatasoft.com": "tenders",
     "api.twelvedata.com": "quotes", "api.coingecko.com": "quotes",
@@ -144,6 +169,8 @@ def kind_of_url(url: str) -> str:
     host = (parts.hostname or "").lower()
     if host == "data.geopf.fr" and any(p in parts.path for p in ROUTE_PATHS):
         return "routes"
+    if host == "data.education.gouv.fr" and "/fr-en-annuaire-education/" in parts.path:
+        return "schools"  # the directory, not the holidays the same portal publishes
     return HOST_KIND.get(host, "other")
 
 

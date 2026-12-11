@@ -25,7 +25,17 @@ const FOOT = /\[\^([\w-]{1,8})\]/g;
 export function look(doc) {
   const tpl = TEMPLATES[doc?.template] || TEMPLATES[DEFAULT];
   const n = (doc?.blocks || []).length;
-  return {
+  // a Word file opened in Bird (docx_round): its own plain page, saved back into the file
+  if (doc?.source?.kind === "docx")
+    return {
+      template: TEMPLATES[doc?.template] ? doc.template : DEFAULT,
+      name: doc?.lang === "en" ? "Word document" : "Document Word",
+      cover: false,
+      toc: false,
+      numbered: false,
+      letter: false,
+    };
+  const out = {
     template: TEMPLATES[doc?.template] ? doc.template : DEFAULT,
     name: doc?.lang === "en" ? tpl.en : tpl.fr,
     cover: tpl.cover,
@@ -33,6 +43,13 @@ export function look(doc) {
     numbered: tpl.numbered,
     letter: tpl.letter,
   };
+  // the free canvas: the pages the model chose (free.apply_pages), never on a letter (docx_out.look, same rule)
+  const pages = doc?.pages && typeof doc.pages === "object" ? doc.pages : null;
+  if (pages && !tpl.letter) {
+    for (const k of ["cover", "numbered"]) if (typeof pages[k] === "boolean") out[k] = pages[k];
+    if (typeof pages.toc === "boolean") out.toc = pages.toc && n >= 3;
+  }
+  return out;
 }
 
 /** The footnotes as numbered on the page (dsl.footnote_order): by first call, then the ones never called. */
@@ -152,9 +169,12 @@ export function markTextNodes(root, marks) {
   for (const node of hits) node.replaceWith(...withMarks(node.nodeValue, marks));
 }
 
+// a Word file opened in Bird shows the date it carries, never today's (the file has none: nothing is added to it)
 const dateText = (doc) =>
   doc.date ||
-  new Date().toLocaleDateString(lang() === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "long", year: "numeric" });
+  (doc.source?.kind === "docx"
+    ? ""
+    : new Date().toLocaleDateString(lang() === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "long", year: "numeric" }));
 
 /**
  * The document view: pages of paper. ``api`` gives the canvas's own pieces (editable text, the section tools, the
@@ -170,11 +190,14 @@ export function docView(a, doc, api) {
   if (lk.letter) flow.push(...letterHead(doc, api));
   doc.blocks.forEach((b, i) => {
     const pending = api.pendingFor(a, b.id);
+    // the text before a Word file's first heading: a section with no heading, as in the file
+    const untitled = !b.title && doc.source?.kind === "docx" && doc.source.pre === b.id;
     const head = h(
       "div",
-      { class: "cv-sec-head", "data-bid": b.id, "data-keep": "1" },
+      { class: `cv-sec-head${untitled ? " is-untitled" : ""}`, "data-bid": b.id, "data-keep": "1" },
       api.sectionTools(a, doc, b, i),
       !lk.letter &&
+        !untitled &&
         h(
           "h3",
           { class: "cv-h1", id: `cv-h-${b.id}` },
@@ -183,7 +206,7 @@ export function docView(a, doc, api) {
         ),
     );
     flow.push(head);
-    if (!lk.letter) tocRows.push({ level: 1, num: num.heads[b.id], text: b.title, anchor: `cv-h-${b.id}` });
+    if (!lk.letter && !untitled) tocRows.push({ level: 1, num: num.heads[b.id], text: b.title, anchor: `cv-h-${b.id}` });
     if (pending) {
       flow.push(api.variantsBox(a, doc, b, pending));
       return;
@@ -194,6 +217,8 @@ export function docView(a, doc, api) {
     b.parts.forEach((p, k) => {
       const el = part(doc, b, p, k, { api, num, marks, lk });
       if (!el) return;
+      // the rich editor finds a section's parts by it (canvas-editor.js: shown in place, hidden while it edits)
+      for (const x of [el].flat()) if (x instanceof Element) x.setAttribute("data-part", `${b.id}:${k}`);
       if (p.t === "heading" && (p.level || 2) <= 2 && !lk.letter)
         tocRows.push({ level: 2, num: num.subs.get(p) || "", text: String(p.text || "").replace(FOOT, ""), anchor: el.id });
       if (cols) cols.append(el);
@@ -285,6 +310,8 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
     const n = num.figs.get(p);
     const m = api.mediaMeta(doc, p.media);
     const fig = api.picture(doc, b, p, { cls: "cv-figure", eager: true });
+    // a size chosen for it (dsl « width »: a share of the text column), centred as in the .docx
+    if (p.width >= 20 && p.width < 100) fig.style.cssText = `max-inline-size: ${p.width}%; margin-inline: auto`;
     if (n) fig.append(caption(n, p.caption || (m?.kind === "web" ? m?.alt : "") || "", m));
     return fig;
   }
@@ -366,7 +393,8 @@ function compactHead(doc, lk, api, hero = null) {
     h("p", { class: "cv-kicker", text: lk.name }),
     api.editable("h3", "cv-doc-title", doc.title, "title", { label: t("cv.edit.title") }),
     doc.subtitle ? api.editable("p", "cv-doc-sub", doc.subtitle, "subtitle") : null,
-    h("p", { class: "cv-doc-meta", text: [dateText(doc), doc.author].filter(Boolean).join(" · ") }),
+    [dateText(doc), doc.author].some(Boolean) &&
+      h("p", { class: "cv-doc-meta", text: [dateText(doc), doc.author].filter(Boolean).join(" · ") }),
   );
 }
 

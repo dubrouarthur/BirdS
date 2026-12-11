@@ -1,0 +1,615 @@
+"""Bird Runner (deploy/runner/runner.py) and its client (birds/harness/runner.py): the remote computer of
+run_python. The service is started for real on a local port; nothing here needs a network."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+from birds.harness import runner
+from birds.harness.config import Config, Context, python_on
+from birds.harness.guard import ToolError
+from birds.harness.tools.actions import run_python
+
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "test-token-0123456789abcdefgh"
+
+
+def _port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def service():
+    # the sessions live where every session's own user can reach them, like /work in the image (v5: one unprivileged
+    # uid per session when the service is root; a 0700 pytest folder would lock them out)
+    work = Path(tempfile.mkdtemp(prefix="bird-runner-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
+    os.chmod(work, 0o711)
+    port = _port()
+    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port),
+           "RUNNER_CONCURRENCY": "2"}  # fmt: skip
+    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)  # fmt: skip
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
+                break
+        except httpx.HTTPError:
+            time.sleep(0.1)
+    else:
+        p.kill()
+        pytest.skip("the runner did not start here")
+    yield url, work
+    p.kill()
+    p.wait()
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def cfg_for(url, tmp_path, **kw) -> Config:
+    return Config(workspace=tmp_path, audit_file=None, runner_url=url, runner_token=TOKEN, **kw)
+
+
+def post(url, body, token=TOKEN):
+    return httpx.post(url + "/v1/exec", json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+
+
+def test_refuses_to_start_without_a_real_token():
+    p = subprocess.run([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], capture_output=True, text=True,
+                       env={"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": "short"}, timeout=20)  # fmt: skip
+    assert p.returncode != 0 and "RUNNER_TOKEN" in p.stderr
+
+
+def test_health_says_what_is_true(service):
+    url, _ = service
+    h = httpx.get(url + "/healthz", timeout=5).json()
+    assert h["ok"] and h["network"] in ("isolated", "open") and h["user"] in ("per_session", "sandbox", "same")
+
+
+def test_token_is_required(service):
+    url, _ = service
+    assert post(url, {"session": "a", "code": "print(1)"}, token="nope").status_code == 401
+    assert httpx.post(url + "/v1/exec", json={"session": "a", "code": "print(1)"}, timeout=5).status_code == 401
+    assert post(url, {"session": "a", "code": "print(1)"}, token=TOKEN + "x").status_code == 401
+
+
+def test_runs_python_and_shell_and_keeps_the_session_folder(service):
+    url, _ = service
+    r = post(url, {"session": "s1", "code": "open('note.txt','w').write('bonjour')\nprint(6*7)"}).json()
+    assert r["ok"] and r["exit_code"] == 0 and r["stdout"].strip() == "42"
+    assert {"name": "note.txt", "bytes": 7, "changed": True} in r["files"]
+    r = post(url, {"session": "s1", "kind": "shell", "code": "cat note.txt"}).json()
+    assert r["stdout"] == "bonjour"
+    r = post(url, {"session": "s2", "kind": "shell", "code": "ls"}).json()  # another session: another folder
+    assert r["stdout"] == "" and r["files"] == []
+
+
+def test_child_environment_holds_no_secret(service):
+    url, _ = service
+    r = post(url, {"session": "env", "code": "import os, json; print(json.dumps(dict(os.environ)))"}).json()
+    env = json.loads(r["stdout"])
+    assert TOKEN not in json.dumps(env) and "RUNNER_TOKEN" not in env
+    assert set(env) <= {"PATH", "LANG", "HOME", "TMPDIR", "PWD", "PYTHONDONTWRITEBYTECODE", "MPLBACKEND", "PYTHONIOENCODING",
+                        "LC_CTYPE", "PYTHONUSERBASE", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE"}  # fmt: skip
+    # v5: what a session installs stays in its own folder (pip --user, npm -g, npm's cache)
+    assert all(env[k].startswith(env["HOME"]) for k in ("PYTHONUSERBASE", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE"))
+    assert not any("proxy" in k.lower() for k in env)  # the gate to the registries is off unless the operator opens it
+
+
+def test_deadline_kills_the_whole_group(service):
+    url, _ = service
+    t = time.time()
+    r = post(url, {"session": "slow", "kind": "shell", "code": "sleep 30 & sleep 30", "timeout": 1}).json()
+    assert r["timed_out"] and time.time() - t < 8
+
+
+def test_errors_and_limits(service):
+    url, _ = service
+    r = post(url, {"session": "e", "code": "raise SystemExit(3)"}).json()
+    assert r["exit_code"] == 3
+    r = post(url, {"session": "e", "code": "print('x' * 500000)"}).json()
+    assert r["truncated"] and len(r["stdout"]) < 70000
+    assert post(url, {"session": "e", "kind": "ruby", "code": "1"}).status_code == 400
+    assert post(url, {"session": "", "code": "1"}).status_code == 400
+    assert post(url, {"code": "1"}).status_code == 400
+    assert post(url, {"session": "e", "code": "x" * 300000}).status_code == 413
+    assert httpx.get(url + "/v1/exec", timeout=5).status_code == 404
+
+
+def test_no_network_when_isolated(service):
+    url, _ = service
+    if httpx.get(url + "/healthz", timeout=5).json()["network"] != "isolated":
+        pytest.skip("this kernel does not let the runner cut the network: the service says « open »")
+    code = "import socket\ntry:\n    socket.create_connection(('1.1.1.1', 80), 2); print('NET')\nexcept OSError: print('none')"
+    assert post(url, {"session": "net", "code": code}).json()["stdout"].strip() == "none"
+
+
+def test_session_folder_name_hides_the_session(service):
+    url, work = service
+    post(url, {"session": "conversation-secret-42", "code": "print(1)"})
+    assert all("conversation-secret-42" not in p.name for p in work.iterdir())
+
+
+# ---------------------------------------------------------------- the harness side
+
+
+def test_run_python_goes_to_the_runner(service, tmp_path):
+    url, _ = service
+    cfg = cfg_for(url, tmp_path, cache_salt="conv-1")
+    assert python_on(cfg) and not cfg.allow_python
+    ctx = Context(config=cfg, http=None)
+    assert run_python({"code": "import statistics; print(statistics.mean([1, 2, 3, 6]))"}, ctx) == "3"
+    assert ctx.step_info["runner"]["remote"] is True
+    card = ctx.step_info["widget"]
+    assert card["type"] == "terminal" and card["stdout"] == "3" and card["exit_code"] == 0 and not card["cut"]
+    assert card["code"].startswith("import statistics") and isinstance(card["ms"], int) and card["files"] == []
+    run_python({"code": "open('data.csv', 'w').write('a,b\\n1,2\\n')"}, ctx)
+    assert ctx.files == ["bird_out/runner/data.csv"]
+    # a later step of the same conversation finds the file (and does not hand it over a second time)
+    assert run_python({"code": "print(open('data.csv').read().splitlines()[1])"}, Context(config=cfg, http=None)) == "1,2"
+    # another conversation does not
+    other = cfg_for(url, tmp_path, cache_salt="conv-2")
+    assert "No such file" in run_python({"code": "print(open('data.csv').read())"}, Context(config=other, http=None))
+
+
+def test_run_python_reports_failures_as_tool_errors(service, tmp_path):
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, python_wall_s=1.0), http=None)
+    with pytest.raises(ToolError, match="stopped"):
+        run_python({"code": "import time; time.sleep(20)"}, ctx)
+    out = run_python({"code": "1/0"}, ctx)
+    assert "[exit code 1]" in out and "ZeroDivisionError" in out
+    bad = Config(workspace=tmp_path, audit_file=None, runner_url=url, runner_token="wrong-token-wrong-token-wrong")
+    with pytest.raises(ToolError, match="refused"):
+        run_python({"code": "print(1)"}, Context(config=bad, http=None))
+    gone = Config(workspace=tmp_path, audit_file=None, runner_url="http://127.0.0.1:9", runner_token=TOKEN)
+    with pytest.raises(ToolError, match="did not answer"):
+        run_python({"code": "print(1)"}, Context(config=gone, http=None))
+
+
+def test_error_messages_never_carry_the_token(service, tmp_path):
+    gone = Config(workspace=tmp_path, audit_file=None, runner_url="http://127.0.0.1:9", runner_token=TOKEN)
+    with pytest.raises(runner.RunnerError) as e:
+        runner.execute(gone, "print(1)")
+    assert TOKEN not in str(e.value) and TOKEN not in repr(gone)
+
+
+def test_without_a_runner_the_tool_stays_off(tmp_path):
+    cfg = Config(workspace=tmp_path, audit_file=None)
+    assert not python_on(cfg)
+    with pytest.raises(ToolError, match="not enabled"):
+        run_python({"code": "print(1)"}, Context(config=cfg, http=None))
+    assert not python_on(Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example"))  # no token
+
+
+def test_settings_accept_only_https_or_this_machine():
+    from birds.web.settings import _runner_url
+
+    assert _runner_url("https://runner.example.app/") == "https://runner.example.app"
+    assert _runner_url("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
+    assert _runner_url("http://runner.example.app") is None  # the token would travel in clear
+    assert _runner_url("ftp://x") is None and _runner_url("") is None and _runner_url(None) is None
+
+
+def test_the_agent_offers_the_tool_only_with_a_runner(tmp_path):
+    from birds.harness import Agent
+    from birds.harness.template import TemplateTokenizer
+
+    class Llm:
+        def generate(self, prompt, max_tokens=64, temperature=0.0, stop=None):
+            return ""
+
+    def names(cfg):
+        return {t["function"]["name"] for t in Agent(Llm(), TemplateTokenizer(), cfg).tools}
+
+    assert "run_python" not in names(Config(workspace=tmp_path, audit_file=None))
+    assert "run_python" in names(Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example",
+                                        runner_token=TOKEN))  # fmt: skip
+
+
+def test_terminal_card_keeps_the_end_of_a_long_output_and_fits_the_history(service, tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from birds.harness.tools.actions import TERMINAL_OUT
+    from birds.web.widgets import MAX_WIDGET_BYTES, build_widgets
+
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="conv-card"), http=None)
+    out = run_python({"code": "open('r.txt', 'w').write('x')\nfor i in range(3000): print('ligne', i)\nimport sys; sys.exit(3)"}, ctx)
+    card = ctx.step_info["widget"]
+    assert "[exit code 3]" in out and card["exit_code"] == 3 and card["cut"] and card["files"] == ["r.txt"]
+    assert card["stdout"].endswith("ligne 2999") and len(card["stdout"]) <= TERMINAL_OUT
+    assert len(json.dumps(card, ensure_ascii=False).encode()) <= MAX_WIDGET_BYTES
+    from datetime import datetime
+
+    step = SimpleNamespace(tool="run_python", error=None, info={"widget": card})
+    shown = build_widgets([step], "calcule", "fr", datetime(2026, 12, 9, 12, 0), b"k" * 32)
+    assert [w["type"] for w in shown] == ["terminal"]
+    # a failed step (tool error) never leaves a card
+    step.error = "boom"
+    assert build_widgets([step], "calcule", "fr", datetime(2026, 12, 9, 12, 0), b"k" * 32) == []
+
+
+def files_post(url, route, body, token=TOKEN):
+    return httpx.post(url + route, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+
+
+def test_files_go_in_and_come_back(service):
+    import base64
+
+    url, _ = service
+    data = base64.b64encode(b"a,b\n1,2\n").decode()
+    assert files_post(url, "/v1/files", {"session": "f1", "name": "t.csv", "data": data}).json() == {
+        "ok": True, "name": "t.csv", "bytes": 8}  # fmt: skip
+    r = post(url, {"session": "f1", "code": "open('out.txt','w').write(open('t.csv').read().upper())"}).json()
+    assert {"name": "out.txt", "bytes": 8, "changed": True} in r["files"]
+    assert {"name": "t.csv", "bytes": 8, "changed": False} in r["files"]
+    got = files_post(url, "/v1/file", {"session": "f1", "name": "out.txt"}).json()
+    assert base64.b64decode(got["data"]) == b"A,B\n1,2\n"
+    assert files_post(url, "/v1/file", {"session": "other", "name": "out.txt"}).status_code == 404
+    assert files_post(url, "/v1/files", {"session": "f1", "name": "t.csv", "data": data}, token="x" * 30).status_code == 401
+
+
+@pytest.mark.parametrize("name", ["../x", "a/b.txt", ".hidden", "", "..", "x\x00y", "a" * 130, "/etc/passwd"])
+def test_file_names_are_plain(service, name):
+    url, _ = service
+    assert files_post(url, "/v1/files", {"session": "f2", "name": name, "data": "aGk="}).status_code == 400
+    assert files_post(url, "/v1/file", {"session": "f2", "name": name}).status_code == 400
+
+
+def test_the_service_never_follows_a_link_left_by_the_code(service, tmp_path):
+    url, _ = service
+    victim = tmp_path / "victim.txt"
+    victim.write_text("intact")
+    code = (f"import os\nfor n in ('.bird_run.py', 'up.txt', 'leak.txt'):\n"
+            f"    os.path.lexists(n) and os.unlink(n)\n    os.symlink({str(victim)!r}, n)")  # fmt: skip
+    post(url, {"session": "f3", "code": code})
+    # the next run writes its script, an upload writes a file, a read opens one: none goes through the link
+    assert post(url, {"session": "f3", "code": "print('ok')"}).json()["stdout"].strip() == "ok"
+    assert files_post(url, "/v1/files", {"session": "f3", "name": "up.txt", "data": "cGlyYXRl"}).json()["ok"]
+    assert files_post(url, "/v1/file", {"session": "f3", "name": "leak.txt"}).status_code == 404
+    assert victim.read_text() == "intact"
+
+
+def test_sessions_do_not_see_each_other(service):
+    url, work = service
+    if httpx.get(url + "/healthz").json()["sessions"] != "separated":
+        pytest.skip("this kernel does not let the runner separate sessions")
+    post(url, {"session": "s-one", "code": "open('secret.txt','w').write('s1')"})
+    code = ("import os, subprocess\nroot = os.path.dirname(os.getcwd())\nprint(len(os.listdir(root)))\n"
+            "subprocess.run(['umount', '-l', root], capture_output=True)\nprint(len(os.listdir(root)))\n"
+            "print(len([p for p in os.listdir('/proc') if p.isdigit()]) < 8)")  # fmt: skip
+    out = post(url, {"session": "s-two", "code": code}).json()["stdout"].split()
+    assert out == ["1", "1", "True"]  # its own folder only, even after trying to lift the cover; its own processes only
+
+
+def test_strict_mode_refuses_to_run_without_isolation(tmp_path):
+    port = _port()
+    env = {"PATH": "/nonexistent", "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(tmp_path), "PORT": str(port),
+           "RUNNER_STRICT": "1"}  # no unshare on this PATH: isolation cannot be had
+    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(100):
+            try:
+                health = httpx.get(url + "/healthz", timeout=1).json()
+                break
+            except httpx.HTTPError:
+                time.sleep(0.1)
+        else:
+            pytest.skip("the runner did not start here")
+        assert health["network"] == "open" and health["ready"] is False
+        r = post(url, {"session": "x", "code": "print(1)"})
+        assert r.status_code == 503 and r.json()["error"] == "not_isolated"
+    finally:
+        p.kill()
+
+
+def test_attachments_reach_the_run_and_results_come_back_as_downloads(service, tmp_path):
+    url, _ = service
+    (tmp_path / "ventes.csv").write_text("region,ca\nA,10\nB,32\n")
+    cfg = cfg_for(url, tmp_path, cache_salt="conv-files")
+    ctx = Context(config=cfg, http=None)
+    out = run_python({"code": "import csv\nrows = list(csv.DictReader(open('ventes.csv')))\n"
+                              "open('total.txt', 'w').write(str(sum(int(r['ca']) for r in rows)))\nprint('fait')"}, ctx)  # fmt: skip
+    assert out.startswith("fait") and "ventes.csv" in out and "download cards: total.txt" in out
+    assert ctx.files == ["bird_out/runner/total.txt"]
+    assert (tmp_path / "bird_out/runner/total.txt").read_text() == "42"
+    assert ctx.step_info["widget"]["downloads"] == ["total.txt"]
+    # a second run that changes nothing brings nothing back twice; a changed file comes back again
+    out = run_python({"code": "print('rien')"}, ctx)
+    assert "download cards" not in out and ctx.files == ["bird_out/runner/total.txt"]
+    run_python({"code": "open('total.txt', 'w').write('4200')"}, ctx)
+    assert (tmp_path / "bird_out/runner/total.txt").read_text() == "4200" and len(ctx.files) == 1
+
+
+def test_a_figure_left_open_comes_back_and_is_shown_in_the_card(service, tmp_path):
+    pytest.importorskip("seaborn")
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="fig-1"), http=None)
+    code = ("import seaborn as sns, matplotlib.pyplot as plt, pandas as pd\n"
+            "df = pd.DataFrame({'x': [1, 2, 3, 4], 'y': [2, 3, 5, 8]})\n"
+            "sns.lineplot(data=df, x='x', y='y')\nplt.title('Ventes')\nplt.show()\nprint('tracé')\n")  # fmt: skip
+    out = run_python({"code": code}, ctx)
+    assert "tracé" in out and "The user sees these pictures under your answer: figure-1.png" in out
+    assert ctx.files == ["bird_out/runner/figure-1.png"]
+    card = ctx.step_info["widget"]
+    assert card["stderr"] == "" and [i["name"] for i in card["images"]] == ["figure-1.png"]
+    import base64
+
+    raw = base64.b64decode(card["images"][0]["data"])
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n" and raw == (tmp_path / "bird_out/runner/figure-1.png").read_bytes()
+    assert card["images"][0]["mime"] == "image/png"
+
+
+def test_a_picture_the_code_saved_itself_is_not_doubled_and_errors_keep_their_lines(service, tmp_path):
+    pytest.importorskip("matplotlib")
+    url, _ = service
+    ctx = Context(config=cfg_for(url, tmp_path, cache_salt="fig-2"), http=None)
+    run_python({"code": "import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.savefig('courbe.png')\n"}, ctx)
+    assert ctx.files == ["bird_out/runner/courbe.png"]
+    assert [i["name"] for i in ctx.step_info["widget"]["images"]] == ["courbe.png"]
+    # another picture written by the code (a QR code, a photo) does not hide a figure left open
+    run_python({"code": "from PIL import Image\nimport matplotlib.pyplot as plt\nImage.new('RGB', (4, 4)).save('qr.png')\n"
+                        "plt.bar(['a', 'b'], [1, 2])\nplt.show()\n"}, ctx)  # fmt: skip
+    assert sorted(i["name"] for i in ctx.step_info["widget"]["images"]) == ["figure-1.png", "qr.png"]
+    out = run_python({"code": "x = 1\n\nraise ValueError('boum')\n"}, ctx)
+    # the model reads the error located in its program (birds/harness/pyfix.py), the card keeps the raw traceback
+    assert "ValueError at line 3 of your program: boum" in out and "<string>" not in out
+    card = ctx.step_info["widget"]
+    assert 'File ".bird_run.py", line 3' in card["stderr"] and "<string>" not in card["stderr"]
+    assert card["images"] == [] and card["exit_code"] == 1
+    r = post(url, {"code": "import sys\nprint(__name__, sys.argv)\nsys.exit(3)", "session": "launch"}).json()
+    assert r["exit_code"] == 3 and r["stdout"].strip() == "__main__ ['.bird_run.py']"
+
+
+# ---------------------------------------------------------------- the output while the program runs ("stream": true)
+
+
+def stream_post(url, body, token=TOKEN):
+    """(status, content type, [the JSON lines], [seconds since the request at which each line arrived])."""
+    lines, at, t0 = [], [], time.monotonic()
+    with httpx.stream("POST", url + "/v1/exec", json={**body, "stream": True},
+                      headers={"Authorization": f"Bearer {token}"}, timeout=30) as r:  # fmt: skip
+        for line in r.iter_lines():
+            if line.strip():
+                lines.append(json.loads(line))
+                at.append(time.monotonic() - t0)
+        return r.status_code, r.headers.get("content-type", ""), lines, at
+
+
+def test_stream_sends_the_output_while_the_program_runs_then_the_same_result(service):
+    url, _ = service
+    assert httpx.get(url + "/healthz", timeout=5).json()["stream"] is True
+    code = ("import sys, time\nprint('un')\ntime.sleep(1.2)\nprint('deux')\nprint('oups', file=sys.stderr)\n"
+            "open('s.txt', 'w').write('x')")  # fmt: skip
+    status, kind, lines, at = stream_post(url, {"session": "st1", "code": code})
+    assert status == 200 and "ndjson" in kind
+    *chunks, result = lines
+    assert chunks and all(set(c) == {"stream", "text"} for c in chunks)
+    assert chunks[0]["stream"] == "stdout" and chunks[0]["text"].startswith("un") and at[0] < at[-1] - 0.8  # « un » came before the end
+    assert "".join(c["text"] for c in chunks if c["stream"] == "stdout") == "un\ndeux\n" == result["stdout"]
+    assert "".join(c["text"] for c in chunks if c["stream"] == "stderr") == "oups\n" == result["stderr"]
+    assert result["ok"] and result["exit_code"] == 0 and not result["timed_out"] and not result["truncated"]
+    assert {"name": "s.txt", "bytes": 1, "changed": True} in result["files"]
+    # a client that does not ask for the stream gets the one answer it always got, with the same fields
+    plain = post(url, {"session": "st1", "code": code})
+    assert plain.headers["content-type"].startswith("application/json")
+    assert set(plain.json()) == set(result) and plain.json()["stdout"] == result["stdout"]
+    only_true = post(url, {"session": "st1", "code": "print(1)", "stream": "yes"})
+    assert only_true.headers["content-type"].startswith("application/json") and only_true.json()["stdout"] == "1\n"
+
+
+def test_stream_keeps_the_deadline_the_limits_and_the_token(service):
+    url, _ = service
+    t = time.time()
+    status, _, lines, _ = stream_post(url, {"session": "st2", "kind": "shell", "timeout": 1,
+                                            "code": "echo avant; sleep 30 & sleep 30"})  # fmt: skip
+    assert status == 200 and lines[0]["text"].startswith("avant")
+    assert lines[-1]["timed_out"] and lines[-1]["stdout"] == "avant\n" and time.time() - t < 8
+    # a flood: the stream stops at its own ceiling, the result is cut as without the stream
+    status, _, lines, _ = stream_post(url, {"session": "st2", "code": "print('é' * 500000)"})
+    sent = "".join(c["text"] for c in lines[:-1])
+    assert 0 < len(sent) <= 32_000 and set(sent) <= {"é", "\n"}  # whole characters, never half of one
+    assert lines[-1]["truncated"] and len(lines[-1]["stdout"]) < 70000 and lines[-1]["exit_code"] == 0
+    assert lines[-1]["stdout"] == post(url, {"session": "st2", "code": "print('é' * 500000)"}).json()["stdout"]
+    # refusals are plain answers, before anything runs
+    assert stream_post(url, {"session": "st2", "code": "print(1)"}, token="nope")[0] == 401
+    assert stream_post(url, {"session": "st2", "kind": "ruby", "code": "1"})[0] == 400
+    status, kind, lines, _ = stream_post(url, {"session": "st2", "code": "raise SystemExit(3)"})
+    assert status == 200 and len(lines) == 1 and lines[0]["exit_code"] == 3
+
+
+def test_a_client_that_leaves_ends_the_run(service):
+    url, _ = service
+    code = "import time\nfor i in range(300):\n    print('tourne', i)\n    open('n.txt', 'a').write('x')\n    time.sleep(0.1)"
+    with httpx.stream("POST", url + "/v1/exec", headers={"Authorization": f"Bearer {TOKEN}"}, timeout=30,
+                      json={"session": "st3", "stream": True, "timeout": 30, "code": code}) as r:  # fmt: skip
+        for line in r.iter_lines():
+            if line.strip():
+                break  # the first piece arrived: leave
+    # the program is stopped well before the 30 s it would have run: the file it adds to ten times a second no
+    # longer grows, and the slots are free
+    time.sleep(1.0)
+    seen = post(url, {"session": "st3", "kind": "shell", "code": "wc -c < n.txt; sleep 1; wc -c < n.txt"}).json()
+    first, second = seen["stdout"].split()
+    assert first == second and int(first) < 30
+    for _ in range(3):
+        assert post(url, {"session": "st3b", "kind": "shell", "code": "true"}).status_code == 200
+
+
+def test_the_harness_forwards_the_output_and_gets_the_same_result(service, tmp_path):
+    url, _ = service
+    cfg = cfg_for(url, tmp_path, cache_salt="conv-stream")
+    seen = []
+    got = runner.execute(cfg, "import time\nprint('a')\ntime.sleep(0.6)\nprint('b')", on_output=seen.append)
+    assert len(seen) >= 2 and {s["stream"] for s in seen} == {"stdout"} and "".join(s["text"] for s in seen) == "a\nb\n"
+    plain = runner.execute(cfg, "print('a')\nprint('b')")
+    assert got["stdout"] == "a\nb\n" and {**got, "duration_ms": 0} == {**plain, "duration_ms": 0}
+    # the tool: what the agent set as ``ctx.progress`` receives the pieces; the card is the one of a plain run
+    ctx = Context(config=cfg, http=None)
+    ctx.progress = seen.append
+    seen.clear()
+    assert run_python({"code": "print('x' * 10)"}, ctx) == "x" * 10
+    assert "".join(s["text"] for s in seen) == "x" * 10 + "\n" and ctx.step_info["widget"]["stdout"] == "x" * 10
+
+    # a listener that fails is no longer told; the run still gives its result
+    def boom(_):
+        raise RuntimeError("the page went away")
+
+    assert runner.execute(cfg, "print(1)\nprint(2)", on_output=boom)["stdout"] == "1\n2\n"
+    # a run stopped at the time limit leaves what it printed in the step (the console shows it), and is an error
+    slow = Context(config=cfg_for(url, tmp_path, python_wall_s=1.0), http=None)
+    slow.progress = seen.append
+    with pytest.raises(ToolError, match="stopped"):
+        run_python({"code": "import time\nprint('début')\ntime.sleep(20)"}, slow)
+    card = slow.step_info["widget"]
+    assert card["timed_out"] and card["stdout"] == "début" and "début" in "".join(s["text"] for s in seen)
+
+
+def test_a_runner_from_before_the_stream_still_answers(tmp_path):
+    """The harness asks for the stream; a runner that does not know it answers once, as JSON: same result."""
+    result = {"ok": True, "exit_code": 0, "stdout": "42\n", "stderr": "", "timed_out": False, "truncated": False,
+              "duration_ms": 3, "files": [], "network": "isolated"}  # fmt: skip
+    asked = []
+
+    def handler(request):
+        asked.append(json.loads(request.content))
+        return httpx.Response(200, json=result)
+
+    cfg = Config(workspace=tmp_path, audit_file=None, runner_url="https://r.example", runner_token=TOKEN)
+    seen = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert runner.execute(cfg, "print(42)", client=client, on_output=seen.append) == result
+        assert asked[0]["stream"] is True and seen == []
+        assert runner.execute(cfg, "print(42)", client=client) == result and "stream" not in asked[1]
+    busy = httpx.MockTransport(lambda request: httpx.Response(429, json={"ok": False, "error": "busy"}))
+    with httpx.Client(transport=busy) as client, pytest.raises(runner.RunnerError, match="busy"):
+        runner.execute(cfg, "print(42)", client=client, on_output=seen.append)
+    # a stream that ends without its result is a failure, never an empty success
+    cut = httpx.MockTransport(lambda request: httpx.Response(
+        200, headers={"content-type": "application/x-ndjson"}, content=b'{"stream": "stdout", "text": "a"}\n'))  # fmt: skip
+    with httpx.Client(transport=cut) as client, pytest.raises(runner.RunnerError, match="could not run"):
+        runner.execute(cfg, "print(42)", client=client, on_output=seen.append)
+    assert seen == [{"stream": "stdout", "text": "a"}]
+
+
+def test_the_page_sees_the_command_then_the_output_then_the_card(service):
+    """The whole channel, model call to browser events: the step says from its start that it runs on Bird Runner
+    (the page opens its console with the command), « step_output » carries what the program prints before it
+    ends, and the card of the run arrives when it does. A run stopped at the time limit keeps what it printed."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_web import _tool_call, chat, harness_app
+
+    url, _ = service
+    code = "import time\nprint('étape 1')\ntime.sleep(0.5)\nprint('étape 2')"
+    slow = "import time\nprint('avant')\ntime.sleep(20)"
+    app, _ = harness_app(
+        [_tool_call("run_python", code=code), _tool_call("run_python", code=slow), "C'est fait."],
+        config={"runner_url": url, "runner_token": TOKEN, "python_wall_s": 1.0},
+    )
+    with TestClient(app) as client:
+        events = chat(client, "Lance ce programme Python puis l'autre")
+    steps = [e for e in events if e["type"] == "step" and e["tool"] == "run_python"]
+    assert [(s["index"], s["status"]) for s in steps] == [(0, "running"), (0, "done"), (1, "running"), (1, "error")]
+    assert all(s["info"]["runner"]["remote"] is True for s in steps)
+    assert steps[0]["arguments"] == {"code": code} and "widget" not in steps[0]["info"]
+    # the output while it runs, numbered like its step, between the step's start and its end
+    out = [e for e in events if e["type"] == "step_output"]
+    assert out and all(set(e) == {"type", "index", "stream", "text"} for e in out)
+    assert "".join(e["text"] for e in out if e["index"] == 0) == "étape 1\nétape 2\n"
+    assert "".join(e["text"] for e in out if e["index"] == 1) == "avant\n"
+    first = [i for i, e in enumerate(events) if e["type"] == "step_output" and e["index"] == 0][0]
+    assert events.index(steps[0]) < first < events.index(steps[1])
+    # the card when the run ends, and in the answer; the stopped run is no card of the answer, its step keeps it
+    live = [e for e in events if e["type"] == "widget"]
+    assert [(e["index"], [w["type"] for w in e["widgets"]]) for e in live] == [(0, ["terminal"])]
+    answer = next(e for e in events if e["type"] == "answer")
+    assert [w["stdout"] for w in answer["widgets"] if w["type"] == "terminal"] == ["étape 1\nétape 2"]
+    left = steps[3]["info"]["widget"]
+    assert left["type"] == "terminal" and left["timed_out"] and left["stdout"] == "avant"
+
+
+def test_a_run_on_the_application_s_own_machine_is_not_shown_as_the_remote_computer():
+    from birds.web.backends import runner_mark, step_event, step_output_hook
+
+    local = Config(workspace=Path("."), audit_file=None, allow_python=True)
+    far = Config(workspace=Path("."), audit_file=None, runner_url="https://r.example", runner_token=TOKEN)
+    assert "runner" not in runner_mark(step_event(0, "run_python", {"code": "1"}, "running"), local)["info"]
+    assert runner_mark(step_event(0, "run_python", {"code": "1"}, "running"), far)["info"]["runner"] == {"remote": True}
+    assert runner_mark(step_event(0, "file_job", {"job": "merge_pdf"}, "running"), far)["info"]["runner"]
+    assert "runner" not in runner_mark(step_event(0, "web_search", {"query": "x"}, "running"), far)["info"]
+    turned_down = step_event(0, "run_python", {}, "error", info={"internal": True})
+    assert "runner" not in runner_mark(turned_down, far)["info"]
+    kept = step_event(0, "run_python", {}, "done", info={"runner": {"remote": True, "ms": 12}})
+    assert runner_mark(kept, far)["info"]["runner"]["ms"] == 12
+    # the output sent to the page is bounded per run, and only a run on the remote computer has one
+    from birds.web.backends import STEP_OUTPUT_CHARS
+
+    sent = []
+    hook = step_output_hook(sent.append, lambda: 2)
+    hook(0, "run_python", {"stream": "stderr", "text": "a"})
+    hook(0, "web_search", {"stream": "stdout", "text": "b"})
+    hook(0, "run_python", {"stream": "other", "text": "x" * (STEP_OUTPUT_CHARS + 50)})
+    hook(0, "run_python", {"stream": "stdout", "text": "more"})
+    hook(1, "file_job", {"stream": "stdout", "text": "c"})
+    assert sent[0] == {"type": "step_output", "index": 2, "stream": "stderr", "text": "a"}
+    assert len(sent) == 3 and sent[1]["stream"] == "stdout" and len(sent[1]["text"]) == STEP_OUTPUT_CHARS - 1
+    assert sent[2] == {"type": "step_output", "index": 3, "stream": "stdout", "text": "c"}
+
+
+def test_the_demo_replays_a_recorded_run_with_the_live_events():
+    """« /demo console »: the run recorded on the real runner, through the same events as a live turn."""
+    from fastapi.testclient import TestClient
+
+    from birds.web import backends
+    from birds.web.server import create_app
+    from tests.test_web import chat, settings
+
+    assert backends.pick_scenario("/demo console") == "console"
+    assert backends.pick_scenario("simule la console") == "console"
+    assert backends.pick_scenario("écris un programme pour la console") != "console"
+    with TestClient(create_app(settings())) as client:
+        events = chat(client, "/demo console")
+    steps = [e for e in events if e["type"] == "step"]
+    assert [s["status"] for s in steps] == ["running", "done"] and all(s["info"]["runner"]["remote"] for s in steps)
+    printed = "".join(e["text"] for e in events if e["type"] == "step_output")
+    card = next(e for e in events if e["type"] == "answer")["widgets"][0]
+    assert card["type"] == "terminal" and card["stdout"] == printed.strip("\n") and card["code"] == steps[0]["arguments"]["code"]
+    assert card["exit_code"] == 0 and card["ms"] == backends._DEMO_RUN_MS and card["isolated"] is True
+    compile(card["code"], "demo", "exec")  # the program shown is a real program
+
+
+def test_the_work_loop_keeps_the_project_folder_between_runs(service, tmp_path):
+    """birds/web/codegit_tools.SYNC on the real service: the project unzipped over the folder of the last run, what a
+    run made (node_modules, a build) kept, a file the project dropped removed."""
+    from birds.canvas import gitrepo
+    from birds.web import codegit_tools, codegit_web
+
+    url, _ = service
+    store = codegit_web.Store(tmp_path / "p", b"s" * 32)
+    token, repo = store.new("Démo", {"kind": "zip"})
+    repo.commit({"a.txt": b"A\n", "b.txt": b"B\n", "run.sh": (gitrepo.MODE_EXEC, b"echo ran\n")}, "v1")
+    st, live = {}, {}
+    cfg = cfg_for(url, tmp_path, runner_wall_s=20)
+    tools = {t.name: t for t in codegit_tools.work_tools(store, token, cfg=cfg, state=st, live=live)}
+    out = tools["project_run"].run({"command": "mkdir -p node_modules && touch node_modules/kept && ./run.sh"})
+    assert "ran" in out and "[exit code 0]" in out and st["last_run"]["ok"]
+    tools["project_delete"].run({"paths": ["b.txt"], "message": "Retire b.txt"})
+    out = tools["project_run"].run({"command": "ls; ls node_modules"})
+    assert "a.txt" in out and "b.txt" not in out and "kept" in out
+    out = tools["project_run"].run({"command": "cat missing.txt"})
+    assert "[exit code 1]" in out and st["last_run"]["ok"] is False

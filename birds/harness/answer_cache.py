@@ -54,7 +54,9 @@ MODES = ("off", "shadow", "on")
 PUBLIC_TOOLS = frozenset({
     "web_search", "read_page", "lookup_entity", "get_weather", "convert_currency", "work_calendar",
     "get_statistics", "find_papers", "find_commune", "get_quote", "plot_function", "route_travel",
-    "water_quality", "about_bird", "make_chart", "find_demarche",
+    "water_quality", "about_bird", "make_chart", "find_demarche", "air_quality", "natural_risks",
+    "energy_label",  # find_medicine is left out on purpose: a health lookup is never memoized
+    "find_school",  # fuel_prices is left out on purpose: prices move every ten minutes and the place may be an address
 })  # fmt: skip
 
 STATS: Counter = Counter()  # "memo:<event>" -> n (flushed by birds/web/repeat_stats.py)
@@ -219,6 +221,7 @@ class Memo:
         turn = _TURN.get()
         if (
             turn is None or turn.closed or self.mode == "off" or kw
+            or (getattr(prompt, "chat", None) or {}).get("images")  # pixels are not in the key: never replayed
         ):  # internal routes (_body, _url) and turns outside the memo
             return self.inner.generate(prompt, max_tokens, stop, **call)
         payload = {"prompt": prompt, "max_tokens": max_tokens, "stop": list(stop or []),

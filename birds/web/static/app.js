@@ -9,6 +9,7 @@ import {
   button,
   copyText,
   download,
+  extraToolLabels,
   fmtCo2,
   fmtDate,
   fmtEnergy,
@@ -28,6 +29,8 @@ import {
   t,
   toast,
   uid,
+  A1_RANGE,
+  selectionOf,
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
@@ -45,7 +48,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
+import { accountEmail, initAccount, openPanel as openAccountPanel, profile, signOutNow } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -122,6 +125,25 @@ function projects() {
   );
   return prjAsk;
 }
+// « Bases de connaissances » (knowledge.js, docs/KNOWLEDGE.md): the person's documents, indexed on this device, attached
+// with « # » in the message box or by a project. Like projects: import() after the first screen, `kb` null until then
+let kb = null;
+let kbAsk = null;
+function knowledge() {
+  kbAsk ||= import("./knowledge.js").then(
+    (m) => {
+      kb = m;
+      m.setKnowledgeHooks({ conv: () => state.conv, showView, saveConv: () => saveConv(), updateTop, input });
+      m.syncChips();
+      return m;
+    },
+    (err) => {
+      kbAsk = null;
+      throw err;
+    },
+  );
+  return kbAsk;
+}
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
@@ -133,11 +155,15 @@ import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPa
 // and their arrival draws what is open (afterEngine).
 let T = null; // turns.js
 let V = null; // views.js
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl"; // shortcut tooltips
 let AG = null; // agents.js
 let PL = null; // plan.js: the task plan checklist (w1-harness)
 let RS = null; // research.js
 let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
+let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
+let CU = null; // chatux.js: the message queue, the search sources and speed (loaded after the first screen)
+let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's repository, loaded after the first screen
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
@@ -264,6 +290,112 @@ function syncBusy() {
   state.abort = r ? r.controller : null;
   // the controls that wait for the answer (edit a question) step aside without drawing the turns again
   document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
+  renderQueue();
+}
+
+// ------------------------------------------------------------------ the message queue (chatux.js, queue-data.js)
+
+/** The messages written while Bird answers, above the message box (nothing until chatux.js is here). */
+function renderQueue() {
+  const r = state.conv && running.get(state.conv.id);
+  const steerTurn = r?.turn || null;
+  CU?.renderQueue(state.conv, state.busy, {
+    onChange: () => saveConv(),
+    onSendNow: (id) => sendQueued(id),
+    // a code work loop runs: a queued message can go to the agent now, read between two of its steps
+    steers: steerTurn ? CU.Q.steersOf(steerTurn) : [],
+    onSteer: steerTurn && CU.Q.canSteer(steerTurn) ? (id) => sendSteer(steerTurn, id) : null,
+    onResume: () => sendQueued(),
+    onEditEnd: () => {
+      // the answer ended while a queued message was being edited: it goes now, as it would have
+      if (state.conv?.queuePaused === "edit" && !state.busy) sendQueued();
+    },
+  });
+}
+
+/** Put `text` in the queue of the open conversation (an answer is being written). True when it was queued. */
+function enqueueMessage(text) {
+  if (!CU) return false;
+  const conv = state.conv;
+  if (!CU.Q.enqueue(conv, text)) {
+    toast(t("qu.full", { n: CU.Q.MAX_QUEUE }), "info");
+    return true; // the text stays in the box
+  }
+  delete conv.queuePaused;
+  input().value = "";
+  setDraft(conv, "");
+  autosize();
+  saveConv(conv);
+  renderQueue();
+  updateComposer();
+  announce(t("qu.added", { n: CU.Q.queueOf(conv).length }));
+  return true;
+}
+
+/** Send a queued message now (`id`, else the first), the next ones following in order once its answer ends. */
+function sendQueued(id = null) {
+  const conv = state.conv;
+  if (!CU || !conv || state.busy) return;
+  const item = id ? CU.Q.queueOf(conv).find((q) => q.id === id) : CU.Q.peek(conv);
+  if (!item) return;
+  delete conv.queuePaused;
+  const before = conv.turns.length;
+  send(item.text, { queued: true });
+  if (conv.turns.length > before) {
+    CU.Q.remove(conv, item.id); // it left: out of the queue (never before, so a refusal keeps it)
+    saveConv(conv);
+    announce(t("qu.sending"));
+  } else conv.queuePaused = true; // not sent (quota, offline, a file to attach again): the person decides
+  renderQueue();
+}
+
+/** « Envoyer maintenant à l'agent »: the queued message `id` goes to the code work loop of `turn` at once (its
+ *  inbox on the server, read at its next step). No inbox here (another instance, between two segments): it rides
+ *  with the next segment. It leaves the queue only once it is recorded on the turn. */
+async function sendSteer(turn, id) {
+  const conv = state.conv;
+  if (!CU || !conv || !turn.steerRun) return;
+  const item = CU.Q.queueOf(conv).find((q) => q.id === id);
+  if (!item || !CU.Q.canSteer(turn)) return;
+  CU.Q.remove(conv, item.id);
+  CU.Q.addSteer(turn, item, "pending");
+  renderQueue();
+  let delivered = false;
+  try {
+    const r = await fetch("/api/agent/steer", {
+      method: "POST",
+      headers: requestHeaders(),
+      body: JSON.stringify({ run: turn.steerRun, id: item.id, text: item.text }),
+    });
+    if (r.ok) delivered = !!(await r.json()).delivered;
+  } catch {
+    /* offline or another instance: the message rides with the next segment, or goes back to the queue */
+  }
+  const now = CU.Q.steersOf(turn).find((s) => s.id === item.id);
+  if (delivered && now && now.status === "pending") CU.Q.addSteer(turn, item, "sent");
+  saveConv(conv);
+  if (state.conv === conv) renderQueue();
+  announce(t("qu.steer.sent"));
+}
+
+/** The end of a turn (not a next segment): what the agent never read goes back to the head of the queue. */
+function endSteers(conv, turn) {
+  delete turn.steerRun;
+  if (!CU || !CU.Q.steersOf(turn).length) return;
+  if (CU.Q.requeueUnseen(conv, turn)) saveConv(conv);
+}
+
+/** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
+function afterTurnQueue(conv, turn) {
+  if (!CU) return;
+  const what = CU.Q.afterTurn(conv, turn.status);
+  if (what === "none" || what === "wait") return;
+  if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
+  // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
+  // back, or the conversation is not on screen: the person decides (« Reprendre l'envoi »)
+  conv.queuePaused = what === "send" && state.conv === conv && CU.editingQueued() ? "edit" : true;
+  saveConv(conv);
+  if (state.conv === conv) renderQueue();
 }
 
 const randomId = () =>
@@ -353,12 +485,14 @@ function slimTurns(list) {
           : turn,
       )
       // a team at work is kept once it sent a checkpoint: after a reload, « Reprendre la tâche » continues it; an
-      // answer that heads versions is kept too (as interrupted), so the earlier versions survive a reload
+      // answer that heads versions is kept too (as interrupted), so the earlier versions survive a reload; and an
+      // answer the server keeps (turn.resume, docs/RESUME.md), which goes on by itself after the reload
       .filter(
         (turn) =>
           turn.role === "user" ||
           turn.status !== "running" ||
           turn.crew?.checkpoint ||
+          turn.resume?.id ||
           turn.alts,
       )
       .map((turn) => {
@@ -722,8 +856,38 @@ function closeConvMenu(refocus = false) {
   renderSidebar();
 }
 function convMenuOutside(e) {
-  if (!e.target.closest?.(`[data-conv="${CSS.escape(menuFor || "")}"]`))
+  if (!e.target.closest?.(`[data-conv="${CSS.escape(menuFor || "")}"], #conv-pop`))
     closeConvMenu(false);
+}
+/** The row's « ⋯ » menu (N6): a popover over the list, under its button, or above it when the row is near the bottom
+ *  of the screen; a phone gets a sheet at the bottom with a scrim (the thumb's zone). Fixed, so the list's scrolling
+ *  box never clips it; it closes when the list scrolls (it would float away from its row). */
+function placeConvMenu(menu) {
+  let pop = $("conv-pop");
+  if (!menu) {
+    if (pop) pop.hidden = true;
+    pop?.replaceChildren();
+    return;
+  }
+  if (!pop) {
+    pop = h("div", { id: "conv-pop", class: "conv-pop" });
+    pop.addEventListener("click", (e) => e.target === pop && closeConvMenu(true)); // the phone's scrim
+    document.body.append(pop);
+  }
+  pop.hidden = false;
+  pop.replaceChildren(menu);
+  const sheet = window.matchMedia("(max-width: 640px)").matches;
+  pop.classList.toggle("conv-sheet", sheet);
+  const more = document.querySelector(`[data-conv-more="${CSS.escape(menuFor || "")}"]`);
+  if (sheet || !more) return;
+  const r = more.getBoundingClientRect();
+  const h0 = menu.offsetHeight;
+  const below = window.innerHeight - r.bottom - 8;
+  const up = below < h0 && r.top - 8 > below; // near the bottom: it opens upward
+  const left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8));
+  menu.style.setProperty("--pop-x", `${Math.round(left)}px`);
+  menu.style.setProperty("--pop-y", `${Math.round(up ? Math.max(8, r.top - h0 - 4) : r.bottom + 4)}px`);
+  menu.classList.toggle("conv-up", up);
 }
 function convMenuKeys(e) {
   const items = [...e.currentTarget.querySelectorAll("[role=menuitem]")];
@@ -757,11 +921,10 @@ function searchText(c) {
   return text;
 }
 
-/** « Nouvelle conversation » in the sidebar: hidden on a first visit's empty chat (HOME-06), but always there on a
- *  page (Studio, Réglages…): on a large screen with the sidebar open it is the one visible way back to the chat. */
+/** « Nouvelle conversation » in the sidebar: always there (N8: it appeared with the first message and the column
+ *  jumped); on an empty chat it is only disabled-looking for nothing, so it stays a plain, quiet row. */
 function syncNewButton() {
-  const first = !state.convs.length && !(state.conv?.turns || []).length;
-  $("btn-new").hidden = first && state.view === "chat";
+  $("btn-new").hidden = false;
 }
 
 function renderSidebar() {
@@ -771,9 +934,11 @@ function renderSidebar() {
   const had = !sideFocus && list.contains(document.activeElement) && document.activeElement.closest("[data-conv]");
   if (had && document.activeElement.matches(".conv-open, .conv-more"))
     sideFocus = { id: had.dataset.conv, what: document.activeElement.matches(".conv-more") ? "more" : "open" };
-  // a first visit: nothing to search and nothing to leave, so neither the search box nor « Nouvelle conversation »
-  // (HOME-06: fewer controls on the first screen; both come back with the first conversation)
-  $("conv-search").closest(".side-search").hidden = !state.convs.length && !q;
+  // N8: the search box stays in place (no jump at the first message), disabled while there is nothing to search
+  const box = $("conv-search");
+  box.closest(".side-search").hidden = false;
+  box.disabled = !state.convs.length && !q;
+  $("conv-search-clear").hidden = !search;
   syncNewButton();
   delete document.documentElement.dataset.first; // theme.js's guess before this ran: the attributes above say it now
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
@@ -799,7 +964,7 @@ function renderSidebar() {
       h("p", {
         class: "side-empty",
         hidden: !q && !arch.length && state.convs.some((c) => c.project && inProjects.has(c.project)),
-        text: t(q ? "side.none" : arch.length ? "side.emptyActive" : "side.empty"),
+        text: q ? t("side.none.q", { q }) : t(arch.length ? "side.emptyActive" : "side.empty"),
       }),
       ...(archHits > 0 ? [h(
           "p",
@@ -811,7 +976,7 @@ function renderSidebar() {
             text: t("side.archHits.see"),
             onclick: () => {
               showView("settings");
-              $("settings-archived")?.focus();
+              V?.revealInSettings("settings-archived")?.focus();
             },
           }),
         )] : []),
@@ -944,11 +1109,14 @@ function renderSidebar() {
         },
         icon("more"),
       ),
+      // N6: the menu floats over the list, anchored to « ⋯ » (placeConvMenu): nothing pushes the rows down
       open &&
-        h(
+        void (convMenuEl = h(
           "div",
           {
             class: "conv-menu cx-menu",
+            id: "conv-menu",
+            "data-conv-menu": c.id,
             role: "menu",
             "aria-label": t("side.more", { title }),
             onkeydown: convMenuKeys,
@@ -983,6 +1151,7 @@ function renderSidebar() {
             if (id) sideFocus = { id, what: "more" };
           }),
           ...(V?.share.menuItems(c, () => closeConvMenu(false)) || []), // « Partager » (share.js)
+          h("div", { class: "conv-menu-sep", role: "separator" }), // « Supprimer » last, set apart, in red
           button(
             "btn-quiet btn-small btn-danger",
             "trash",
@@ -990,9 +1159,10 @@ function renderSidebar() {
             () => deleteConv(c.id, title),
             { "data-conv-act": "delete", role: "menuitem", tabindex: "-1" },
           ),
-        ),
+        )),
     );
   };
+  let convMenuEl = null;
   pz.syncArchivedLink();
   list.replaceChildren(
     (!q && prj?.sideSection()) || "",
@@ -1007,13 +1177,14 @@ function renderSidebar() {
         ),
       ),
   );
+  placeConvMenu(convMenuEl);
   if (sideFocus) {
     const { id, what } = sideFocus;
     sideFocus = null;
     const row = list.querySelector(`[data-conv="${CSS.escape(id)}"]`);
     const el =
       what === "menu"
-        ? row?.querySelector("[role=menuitem]")
+        ? convMenuEl?.querySelector("[role=menuitem]")
         : what === "open"
           ? row?.querySelector(".conv-open")
           : row?.querySelector(".conv-more");
@@ -1062,6 +1233,7 @@ function deleteConv(id, title) {
     menuFor = null;
     document.removeEventListener("pointerdown", convMenuOutside, true);
   }
+  placeConvMenu(null); // the floating menu (a phone's sheet and its scrim) goes with its row
   if (wasOpen) openConv(null);
   else renderSidebar();
   if (
@@ -1130,7 +1302,7 @@ async function clearAll() {
 
 const photoItems = () =>
   [...$("photo-menu").querySelectorAll("[role=menuitem]")].filter(
-    (b) => !b.hidden,
+    (b) => !b.hidden && b.getClientRects().length > 0, // the « + » sheet's own rows are a phone's only (app.css)
   );
 /** Open or close the photo sheet and its scrim; `refocus` puts focus back on the button that opened it. */
 function setPhotoMenu(open, refocus = false) {
@@ -1233,6 +1405,86 @@ function trapDrawer(e) {
 }
 const closeDrawer = () => isNarrow() && setSidebar(false);
 
+// ------------------------------------------------------------------ the profile row (N3)
+// One row pinned at the foot of the sidebar: the person's initials and name, « Se connecter », or « Sur cet appareil »
+// where the deployment has no accounts. It opens a short menu (Réglages, Empreinte, Studio et MCP, Raccourcis,
+// À propos, the legal pages, Se déconnecter) in place of the five rows the footer used to stack.
+
+let personGlyph = null; // the signed-out drawing of the row, kept to come back after a sign-out
+const profileItems = () =>
+  [...$("side-menu").querySelectorAll("[role=menuitem]")].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
+function syncProfile() {
+  const { online, account } = profile();
+  const btn = $("side-profile");
+  const avatar = $("side-profile-avatar");
+  const name = account ? account.name || account.email : t(online ? "side.profile.signin" : "side.profile.device");
+  $("side-profile-name").textContent = name;
+  $("side-profile-name").removeAttribute("data-i18n"); // its words come from here (the account, the language)
+  avatar.classList.toggle("is-member", !!account);
+  personGlyph ||= avatar.querySelector("svg")?.cloneNode(true) || null;
+  if (account) avatar.textContent = account.initials;
+  else if (!avatar.querySelector("svg") && personGlyph) avatar.replaceChildren(personGlyph.cloneNode(true));
+  btn.setAttribute("aria-label", t("side.profile.aria", { name }));
+  btn.title = account ? account.email : "";
+  $("nav-signout-item").hidden = !account;
+  // the shortcuts need a keyboard: a touch screen alone does not list them (N7)
+  $("nav-shortcuts-item").hidden = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+function closeProfileMenu(refocus = true) {
+  const menu = $("side-menu");
+  if (menu.hidden) return;
+  menu.hidden = true;
+  $("side-profile").setAttribute("aria-expanded", "false");
+  document.removeEventListener("pointerdown", profileOutside, true);
+  if (refocus) $("side-profile").focus({ preventScroll: true });
+}
+function profileOutside(e) {
+  if (!e.target.closest?.("#side-menu, #side-profile")) closeProfileMenu(false);
+}
+function openProfileMenu(byKeyboard) {
+  syncProfile();
+  $("side-menu").hidden = false;
+  $("side-profile").setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", profileOutside, true);
+  const first = profileItems()[0];
+  if (byKeyboard) first?.focus({ preventScroll: true });
+  else $("side-menu").focus({ preventScroll: true });
+}
+function bindProfileMenu() {
+  const menu = $("side-menu");
+  menu.tabIndex = -1;
+  $("side-profile").addEventListener("click", (e) => (menu.hidden ? openProfileMenu(e.detail === 0) : closeProfileMenu()));
+  $("side-profile").addEventListener("keydown", (e) => {
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && menu.hidden) {
+      e.preventDefault();
+      openProfileMenu(true);
+    }
+  });
+  menu.addEventListener("keydown", (e) => {
+    const items = profileItems();
+    const i = items.indexOf(document.activeElement);
+    const go = { ArrowDown: i + 1, ArrowUp: i < 0 ? items.length - 1 : i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (go !== undefined) {
+      e.preventDefault();
+      items[(go + items.length) % items.length]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeProfileMenu(true);
+    } else if (e.key === "Tab") closeProfileMenu(false);
+  });
+  // a menu item that opens a dialog or a page closes the menu first (the account panel, the legal pages)
+  menu.addEventListener("click", (e) => {
+    if (e.target.closest?.("#nav-account, a")) closeProfileMenu(false);
+  });
+  $("nav-signout").addEventListener("click", () => {
+    closeProfileMenu(false);
+    signOutNow();
+  });
+  document.addEventListener("bird:account", syncProfile);
+  syncProfile();
+}
+
 // ------------------------------------------------------------------ views and chrome
 
 function showView(view, hash = VIEW_HASH[view]) {
@@ -1240,7 +1492,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   closeModelMenu(false);
   if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
-  for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project"])
+  for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project", "knowledge"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
@@ -1253,8 +1505,10 @@ function showView(view, hash = VIEW_HASH[view]) {
   }
   if (view === "api") import("./api-console.js").then((m) => m.renderApiConsole()); // « Bird API », on first need
   if (view === "project") prj?.renderPage(); // « Projets »: the project's page (only projects.js opens it)
+  if (view === "knowledge") knowledge().then((m) => m.renderPage()); // « Connaissances », on first need
   if (view === "project" || document.querySelector(".prj-row.is-current")) renderSidebar(); // the current project's row
   updateTop();
+  syncHome();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
     closeDrawer();
@@ -1280,6 +1534,7 @@ const VIEW_HASH = {
   about: "#a-propos",
   studio: "#studio",
   api: "#api", // « Bird API »: the API console
+  knowledge: "#connaissances", // « Bases de connaissances » and « Bird sur mesure »
 };
 function setHash(hash, st = history.state) {
   try {
@@ -1298,10 +1553,8 @@ function showModelSettings() {
   // the page's own scroller only: scrollIntoView also scrolled the window (body overflow: hidden), which pushed the
   // top bar off screen with no way back, on a phone and on a desktop (red-team review of lot 3)
   const go = () => {
-    const section = document.getElementById("settings-model");
-    const scroller = $("scroll");
-    if (section && scroller && state.view === "settings")
-      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    // N4: the « Modèle » section (a phone: its own page; a large screen: the rail scrolls to it)
+    if (state.view === "settings") V.showSettingsSection("model");
   };
   // views.js draws Réglages: on a cold #reglages-modele it is not here yet, and its arrival draws the page first
   if (V) go();
@@ -1315,6 +1568,15 @@ function showCompanySection() {
   else engine().then(go, needEngine);
 }
 const COMPANY_HASH = "#a-propos-entreprise";
+// N4: each settings section has an address; #reglages-modele (older links) stays the « Modèle » one
+const SETTINGS_HASH = { "#reglages-perso": "perso", "#reglages-donnees": "data", "#reglages-compte": "account" };
+/** Réglages on one section (#reglages-donnees…). */
+function showSettingsAt(hash) {
+  showView("settings", hash);
+  const go = () => state.view === "settings" && V.showSettingsSection(SETTINGS_HASH[hash]);
+  if (V) go();
+  else engine().then(go, needEngine);
+}
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
   let hash = location.hash;
@@ -1329,13 +1591,16 @@ function openFromHash() {
         ? "company"
       : hash === "#reglages-api" // « Demander l'accès » of the site (older links): the API console, where it lives
         ? "api"
-        : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
+        : SETTINGS_HASH[hash]
+          ? "section"
+          : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
   // the entry under the page is the chat: Back from the page lands there, not on the page again. Its state goes
   // too: a reload keeps the page's old {birdLayer, depth}, which Back then read as a Forward (the page stayed open)
   setHash("", null);
   if (view === "model") showModelSettings();
   else if (view === "company") showCompanySection();
+  else if (view === "section") showSettingsAt(hash);
   else showView(view);
   return true;
 }
@@ -1376,18 +1641,23 @@ function updateTop() {
     studio: t("studio.title"),
     api: t("apikeys.console.title"),
     project: prj?.pageTitle() || "",
+    knowledge: t("kb.title"),
   };
   // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
   // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
   const empty = !(state.conv?.turns || []).length;
   const page = titles[state.view];
-  const quiet = page || (empty ? t("nav.new") : "");
-  const title = quiet || state.conv?.title || t("side.untitled");
+  const quiet = !page && empty ? t("nav.new") : "";
+  const title = page || quiet || state.conv?.title || t("side.untitled");
   const top = $("top-title");
+  // an empty chat shows no top title; a page names itself there (N15: a phone's Réglages had a bare bar), its own
+  // heading below taking the words on a large screen (app.css)
   if (quiet) top.replaceChildren(h("span", { class: "sr-only", text: title }));
   else top.textContent = title;
   top.classList.toggle("is-empty", !!quiet);
+  top.classList.toggle("is-page-name", !!page);
   prj?.syncTop(); // « Projets »: the open conversation's project, one tap to its page
+  kb?.syncChips(); // « Bases de connaissances »: the bases attached to the open conversation, above the message box
   document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
   $("btn-new-top").disabled = empty && state.view === "chat";
@@ -1400,34 +1670,46 @@ function updateTop() {
   // the dot says the real state of the model (TURN-07): ready, waking up, paused, or a server still to set up
   const ms = modelState();
   const pill = $("btn-model");
-  $("model-name").textContent =
-    ms === "setup" ? `${modelLabel()} · ${t("model.setup")}` : model;
-  pill.classList.toggle("is-demo", isDemo());
+  // N9: until /api/health has answered, the dot is neutral and claims no model (it said « Bird S 4B », ready, for a
+  // moment, then « démo »); the top bar shows a dot only, the words are its label and tooltip (N1: one model control,
+  // in the composer)
+  const known = !!state.health;
+  pill.classList.toggle("is-pending", !known);
+  $("model-name").textContent = !known
+    ? t("top.status.pending")
+    : ms === "setup" ? `${modelLabel()} · ${t("model.setup")}` : model;
+  pill.classList.toggle("is-demo", known && isDemo());
   pill.classList.toggle(
     "is-local",
-    activeMode() === "local" || !!state.health?.bird_local,
+    known && (activeMode() === "local" || !!state.health?.bird_local),
   );
-  const cls = {
-    ready: "is-ready",
-    waking: "is-waking",
-    down: "is-asleep",
-    setup: "is-setup",
-  }[ms];
+  const cls = known
+    ? {
+        ready: "is-ready",
+        waking: "is-waking",
+        down: "is-asleep",
+        off: "is-asleep", // every model switched off: Bird in beta (beta-pause-data.js)
+        setup: "is-setup",
+      }[ms]
+    : "";
   for (const c of ["is-ready", "is-waking", "is-asleep", "is-setup"]) {
     pill.classList.toggle(c, c === cls);
     $("btn-menu").classList.toggle(c, c === cls); // on a phone the pill is hidden: the dot sits on the menu button
   }
-  const said = t(ms === "down" ? downKey("pill") : `model.state.${ms}`, {
-    model: isDemo() ? model : modelLabel(),
-  });
-  pill.setAttribute("aria-label", `${said}. ${t("mm.open")}`);
+  const said = !known
+    ? t("top.status.pending")
+    : t(ms === "down" ? downKey("pill") : `model.state.${ms}`, {
+        model: isDemo() ? model : modelLabel(),
+      });
+  pill.setAttribute("aria-label", `${said}. ${t("top.status.open")}`);
   pill.title = said;
   pill.setAttribute("aria-haspopup", "menu");
-  pill.setAttribute("aria-expanded", String(!!$("model-menu")));
+  pill.setAttribute("aria-expanded", String(MP?.pickerFrom() === pill));
   $("btn-menu").dataset.state = said;
   // a phone shows the state as a dot on this button only when there is something to know: its name says it too
   $("btn-menu").setAttribute("aria-label", cls && cls !== "is-ready" ? `${t("nav.menu")} · ${said}` : t("nav.menu"));
   syncStatusLine(ms);
+  if (ms === "off" && activeMode() === "server") betaPause(); // « Bird est en bêta », once per page by itself
   // « Bird API »: only where the deployment opens the API and its accounts (the console holds a person's keys)
   $("nav-api-item").hidden = !(state.health?.api?.enabled && state.health?.accounts);
   const deliv = allDeliverables(state.conv);
@@ -1435,6 +1717,8 @@ function updateTop() {
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
+  MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
+  RP?.updateRepoPicker(); // « Connecter un dépôt »: the conversation's repository (repo-picker.js)
   V?.share.syncButton(); // « Partager » (share.js, with the conversation's modules)
   syncTitle();
 }
@@ -1445,13 +1729,13 @@ function syncFootprintChip(s) {
   const chip = $("btn-footprint");
   chip.hidden = !s.n;
   if (!s.n) return;
-  const value = s.energyN
-    ? fmtEnergy(s.energy, s.energyKind)
-    : s.co2N
-      ? fmtCo2(s.co2)
-      : t(s.n > 1 ? "fp.chip.many" : "fp.chip.one", { n: fmtInt(s.n) });
+  // C13 / N11: « Empreinte » and its figure (Wh or g CO₂e); a scripted demo answer has no figure: the word alone
+  // (« 1 réponse » next to a leaf read as a reply counter)
+  const value = s.energyN ? fmtEnergy(s.energy, s.energyKind) : s.co2N ? fmtCo2(s.co2) : "";
   $("footprint-total").textContent = value;
-  chip.setAttribute("aria-label", t("fp.chip.aria", { value }));
+  $("footprint-total").hidden = !value;
+  chip.classList.toggle("has-figure", !!value);
+  chip.setAttribute("aria-label", value ? t("fp.chip.aria", { value }) : t("fp.chip.aria.none"));
   chip.title = t("fp.chip.tip", { tokens: fmtInt(s.prompt + s.completion) });
 }
 
@@ -1508,20 +1792,25 @@ function applyStrings() {
     el.placeholder = t(el.dataset.i18nPlaceholder);
   // link previews and search engines read the description in the page's language, as the title
   document.querySelector('meta[name="description"]')?.setAttribute("content", t("app.description"));
+  // the sidebar's own fold button (N15): its tooltip names the shortcut, ⌘ on a Mac
+  $("btn-side-close").title = `${t("side.collapse")} (${MOD}+B)`;
   syncLegal();
+  syncProfile();
 }
 
 /** « Confidentialité · Conditions d'utilisation » under the message box: the site's pages in the page's language
  * (en/privacy, en/terms in English); without a site (no `site_url`), the line is hidden rather than a dead link. */
 function syncLegal() {
-  const line = document.querySelector(".dock-legal");
-  if (!line || !state.health) return; // before the health: the static French paths stay until it says
-  const links = legalLinks(state.health.site_url, state.prefs.lang);
-  line.hidden = !links;
-  if (!links) return;
-  const [privacy, terms] = line.querySelectorAll("a");
-  if (privacy) privacy.href = links.privacy;
-  if (terms) terms.href = links.terms;
+  // the line under the message box (a first visit only, C11) and the two links of the profile menu
+  for (const line of document.querySelectorAll(".dock-legal, .side-menu-legal")) {
+    if (!state.health) return; // before the health: the static French paths stay until it says
+    const links = legalLinks(state.health.site_url, state.prefs.lang);
+    line.hidden = !links;
+    if (!links) continue;
+    const [privacy, terms] = line.querySelectorAll("a");
+    if (privacy) privacy.href = links.privacy;
+    if (terms) terms.href = links.terms;
+  }
 }
 
 function showBanner(text) {
@@ -1531,17 +1820,30 @@ function showBanner(text) {
 
 // ------------------------------------------------------------------ empty state and suggestions
 
+/** An empty chat (C1): the title and the message box sit together in the middle of the page, the chips under the box;
+ *  the first message brings the box down to its place. A first visit (no conversation kept in this browser) shows the
+ *  starters' small drawings and the legal links under the box; afterwards, plain chips and one line of caution. */
+function syncHome() {
+  const home = state.view === "chat" && !(state.conv?.turns || []).length;
+  document.querySelector(".main")?.classList.toggle("is-home", home);
+  const first = !state.convs.length;
+  $("home-below")?.toggleAttribute("data-first", first);
+  $("dock").classList.toggle("is-first", first);
+}
+
 function renderEmpty() {
   const empty = $("empty");
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
+  $("home-below").hidden = turns.length > 0; // the chips under the message box: an empty chat only
   $("dock").classList.toggle("has-turns", turns.length > 0); // a phone drops the dock's note once a chat started
+  syncHome();
   syncPlaceholder();
   if (turns.length) return;
   // with a document attached, the actions that apply to it (the same catalogue, filtered by the kind of file:
   // « Tableur » for a spreadsheet only, four at most in a 2 × 2 grid); a card sends its request at once
-  const docActions = withDoc() ? qa.docActions(docNames()) : [];
-  $("examples-title").textContent = t("qa.withdoc");
+  const docActions = withFiles() ? qa.docActions(fileNames(), { runner: hasComputer() }) : [];
+  $("examples-title").textContent = t(filesTitle());
   $("demo-note").hidden = !isDemo();
   $("examples").replaceChildren(
     ...docActions.map((a) =>
@@ -1600,6 +1902,7 @@ let stick = true;
 // listener never clears this (only an explicit jump, a send or opening a conversation does)
 let pinned = false;
 let followTurn = null; // id of the answer being streamed: the only one we anchor to
+let scrolledDuring = false; // the person scrolled while the answer was written: its end does not move the view
 const scroller = () => $("scroll");
 const nearBottom = () =>
   scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight <
@@ -1648,12 +1951,35 @@ function scrollToEnd(force) {
   }
   updateJump();
 }
+/** The end of the last turn (its actions, its next steps) is on screen, above the message box. */
+function lastTurnInView() {
+  const last = $("conversation")?.lastElementChild;
+  if (!last) return true;
+  return last.getBoundingClientRect().bottom <= scroller().getBoundingClientRect().bottom + 2;
+}
+/** The end of a turn (C6, K12): when the person did not scroll while it was written, the view follows to the real
+ * end of the turn, its actions, receipt and next steps included, never past the start of the answer (a long one
+ * is read from its top). Otherwise nothing moves: « Aller à la fin » is there. */
+function followEnd(turnId) {
+  const sc = scroller();
+  const el = turnId && document.querySelector(`[data-turn="${CSS.escape(turnId)}"]`);
+  if (!sc || !el || state.view !== "chat") return scrollToEnd(false);
+  const start = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  const bottom = sc.scrollHeight - sc.clientHeight;
+  pinned = false;
+  followTurn = null; // a late receipt or next steps then keep the view at the bottom, never back at the question
+  sc.scrollTop = Math.max(sc.scrollTop, Math.min(bottom, start - 8));
+  stick = nearBottom();
+  updateJump();
+}
 function updateJump() {
   const btn = $("btn-jump");
-  const away = pinned ? !nearBottom() : !stick;
+  // hidden as soon as the end of the last turn is in view (K12): it covered the chips it pointed to
+  const away = (pinned ? !nearBottom() : !stick) && !lastTurnInView();
   btn.hidden =
     state.view !== "chat" || !away || !(state.conv?.turns || []).length;
-  const key = pinned && state.busy ? "turn.jump.more" : "turn.jump";
+  // while an answer is still being written, the button says so (scrolled away from it, or held at its question)
+  const key = state.busy ? (pinned ? "turn.jump.more" : "turn.jump.busy") : "turn.jump";
   const label = btn.querySelector("span");
   if (label && label.dataset.i18n !== key) {
     label.dataset.i18n = key;
@@ -1747,7 +2073,10 @@ function trackTyping() {
   // typing is the text box only: a tap on a dock button (« 1 document en contexte », a tool) must not move the dock
   // under the finger (since a phone closes its keyboard after a send, SYS-05, such a tap is often the first focus)
   const sync = () => {
-    if (!held) dock.classList.toggle("is-typing", document.activeElement === input());
+    // the photo sheet belongs to the box: while it is open, and when Escape hands the focus back to its button,
+    // the composer stays unfolded (folded, that button is not displayed and the focus would fall on the page)
+    const at = document.activeElement;
+    if (!held) dock.classList.toggle("is-typing", at === input() || !!at?.closest?.("#btn-photo, #photo-menu"));
   };
   dock.addEventListener("focusin", (e) => e.target === input() && dock.classList.add("is-typing"));
   dock.addEventListener("focusout", () => setTimeout(sync, 0));
@@ -1792,11 +2121,17 @@ function updateComposer() {
   // a document of the conversation whose content this browser lost: attach it again (or remove it) first, never
   // a question about it answered « je n'ai pas accès à vos fichiers »
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
+  // while Bird answers, a typed message goes to the queue (chatux.js): Send says « Ajouter à la file d'attente »
+  const queues = state.busy && !!CU && !!text.trim();
   const reason = !state.online
     ? "composer.send.offline"
-    : state.busy
+    : modelState() === "off" // every hosted model switched off: Bird in beta, the box stays, Send waits
+      ? "composer.send.off"
+      : state.busy && !queues
       ? "composer.send.busy"
-      : awaiting
+      : queues
+        ? ""
+        : awaiting
         ? "composer.send.pending"
         : busyImages()
           ? "att.reading"
@@ -1809,10 +2144,13 @@ function updateComposer() {
     images +
     (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
   send.disabled = !!reason;
-  send.hidden = state.busy;
-  const label = nAtt
-    ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
-    : t("composer.send");
+  send.hidden = state.busy && !queues;
+  send.classList.toggle("is-queue", queues);
+  const label = queues
+    ? t("qu.add")
+    : nAtt
+      ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
+      : t("composer.send");
   send.title = reason ? t(reason, { name: lostDoc?.name || "" }) : label;
   send.setAttribute("aria-label", label);
   // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
@@ -1825,8 +2163,12 @@ function updateComposer() {
   else send.removeAttribute("aria-disabled");
   const photo = $("btn-photo");
   const canImages = imagesAvailable();
-  photo.setAttribute("aria-disabled", String(!canImages));
-  photo.title = canImages ? t("att.photo") : t("att.img.unsupported");
+  // C10: a phone's one « + » (a file, a photo, the tools) in place of the paperclip, the camera and « Outils »:
+  // the same row whether the box is empty or not
+  const plus = window.matchMedia("(max-width: 640px)").matches;
+  photo.setAttribute("aria-disabled", String(!canImages && !plus));
+  photo.title = plus ? t("composer.plus") : canImages ? t("att.photo") : t("att.img.unsupported");
+  photo.setAttribute("aria-label", plus ? t("composer.plus") : t("att.photo"));
   $("photo-take").hidden = $("photo-pick").hidden = !canImages;
   $("photo-note").textContent = canImages
     ? t("att.photo.note")
@@ -1834,9 +2176,12 @@ function updateComposer() {
   // the paperclip counts the images too where it is the only button (no photo button on a large screen)
   const photoShown =
     photo.offsetParent !== null && getComputedStyle(photo).display !== "none";
-  const nDocs = photoShown ? nAtt - images : nAtt;
+  // a phone's « + » stands alone (the paperclip is hidden): it counts every attachment
+  const attachShown = $("btn-attach").offsetParent !== null;
+  const nDocs = !attachShown ? 0 : photoShown ? nAtt - images : nAtt;
+  const nPlus = !photoShown ? 0 : attachShown ? images : nAtt;
   $("btn-attach").dataset.count = nDocs ? String(nDocs) : "";
-  $("btn-photo").dataset.count = images && photoShown ? String(images) : "";
+  $("btn-photo").dataset.count = nPlus ? String(nPlus) : "";
   // most reasons stay for screen readers only; a pending approval is shown, with a way to reach the request
   const why = $("send-why");
   const shown =
@@ -1868,9 +2213,36 @@ function updateComposer() {
     count.classList.toggle("is-long", text.length > 6000);
   } else count.hidden = true;
   $("editing").hidden = !state.editing;
+  syncContextMeter();
   syncReflexionLimits();
   updatePicker();
   updateSlash();
+}
+
+/** « Conversation longue »: the ring beside the send button once the conversation uses 60 % of its history budget
+ *  (the last answer's usage event, context-note-data.js); nothing below. Redrawn only when its value changes, so an
+ *  open note stays open while the person types. */
+let cmKey = "";
+function syncContextMeter() {
+  const slot = $("cm-slot");
+  if (!slot) return;
+  const turns = state.conv?.turns || [];
+  const usage = [...turns].reverse().find((tn) => tn.usage?.history)?.usage || null;
+  const hist = usage?.history;
+  const key = hist ? `${state.conv?.id}|${hist.history_tokens_est}|${hist.budget}|${hist.dropped_turns}|${state.prefs.lang}` : "";
+  if (key === cmKey) return;
+  const sameConv = cmKey.split("|")[0] === String(state.conv?.id);
+  cmKey = key;
+  if (!usage) return slot.replaceChildren();
+  // « Conversation longue »: the composer's context meter (context-note.js) comes with its first long conversation,
+  // after the first screen (tests/test_lot3.py: at most 45 modules before the composer)
+  import("./context-note.js")
+    .then(({ contextMeterEl }) => {
+      if (cmKey !== key) return; // the conversation moved on while the module came
+      const el = contextMeterEl(usage, sameConv);
+      slot.replaceChildren(...(el ? [el] : []));
+    })
+    .catch(() => {});
 }
 
 /** Bird local (birds/harness/capacity.py): the levels its model server holds. A bird it cannot hold gives way to
@@ -1939,7 +2311,7 @@ function drawAttachments(box) {
           "li",
           { class: `att-in${isNew(img.id) ? " att-new" : ""}` },
           imageCard(img, {
-            onRemove: () => removeImage(img.id, rerender),
+            onRemove: () => removeImage(img.id, () => (rerender(), renderEmpty())),
             onOpen: () =>
               openLightbox(readyImages(), readyImages().indexOf(img)),
           }),
@@ -2119,7 +2491,7 @@ async function onFiles(files) {
         continue;
       }
       room--;
-      addImage(file, () => (renderAttachments(), updateComposer()));
+      addImage(file, () => (renderAttachments(), updateComposer(), renderEmpty()));
       continue;
     }
     if (file.size > 2_000_000 && !/\.(pdf|docx|xlsx|pptx)$/i.test(file.name)) {
@@ -2156,6 +2528,13 @@ let slashIndex = 0;
 let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole list, whatever is typed
 const withDoc = () => (state.conv?.attachments || []).length > 0;
 const docNames = () => (state.conv?.attachments || []).map((a) => a.name);
+// the files at hand before the first message: the documents and the pictures waiting in the composer. What Bird
+// offers to do follows what they are (quick-actions.js fileActions): a photo, a PDF, an archive…
+const fileNames = () => [...docNames(), ...readyImages().map((x) => x.name || "image.jpg")];
+const withFiles = () => fileNames().length > 0;
+// Bird's remote computer is there (/api/health lists the files only it opens): its jobs are offered
+const hasComputer = () => Array.isArray(state.health?.computer_files) && state.health.computer_files.length > 0;
+const filesTitle = () => ({ doc: "qa.withdoc" })[qa.filesWord(fileNames())] || `qa.with.${qa.filesWord(fileNames())}`;
 const docOpts = () => ({ withDoc: withDoc(), sheet: docNames().some((n) => qa.SHEET_FILE.test(n)) });
 /** The rows of « / » and « + Outils »: the person's kept requests first (« Mes demandes »), then Bird's actions. */
 function slashMatches() {
@@ -2252,11 +2631,33 @@ function updateSlash() {
         : matches.map(row),
     ),
   );
+  // « + Outils » (not a « / » typed): the search sources and speed at its foot (chatux.js, tools/scope.py)
+  if (slashBrowse && CU) menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools }));
   input().setAttribute(
     "aria-activedescendant",
     `slash-${matches[slashIndex].key}`,
   );
   menu.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+}
+/** « + Outils » closed, the message box focused again (Escape from the search choice). */
+function closeTools() {
+  slashBrowse = false;
+  updateSlash();
+  input().focus();
+}
+/** The « + Outils » button says when the searches are narrowed (a dot, and its description). */
+function markScope() {
+  const btn = $("btn-tools");
+  const mark = CU?.scopeMark() || "";
+  btn?.classList.toggle("has-scope", !!mark);
+  if (mark) btn?.setAttribute("aria-description", mark);
+  else btn?.removeAttribute("aria-description");
+  if (btn) btn.title = mark;
+  // a phone's « + » holds « Outils » (UI/UX batch B): it carries the same dot and description
+  const plus = $("btn-photo");
+  plus?.classList.toggle("has-scope", !!mark);
+  if (mark) plus?.setAttribute("aria-description", mark);
+  else plus?.removeAttribute("aria-description");
 }
 /** « + Outils »: the whole catalogue above the message box, keyboard ready (arrows, Enter, Escape). */
 function openTools() {
@@ -2430,8 +2831,8 @@ function syncPlaceholder() {
     return;
   }
   // a document waits: the question is about it, never « Crée un site pour mon café… »
-  if (withDoc()) {
-    el.placeholder = t("composer.ph.doc");
+  if (withFiles()) {
+    el.placeholder = t(`composer.ph.${qa.filesWord(fileNames())}`);
     return;
   }
   // an example longer than the box (a phone's one-line composer) is skipped for the next one that fits; none fits:
@@ -2463,12 +2864,12 @@ function syncPlaceholder() {
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
-  const show = state.view === "chat" && (ms === "waking" || ms === "down");
+  const show = state.view === "chat" && (ms === "waking" || ms === "down" || ms === "off");
   line.hidden = !show;
   const waking = show && ms === "waking";
   watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
-  line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
+  line.className = `model-status is-${ms === "down" || ms === "off" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
   if (waking) {
     // the machine starts: a card (title, bar, « Votre message partira dès que Bird est prêt », « Jouer en
     // attendant »), never a modal over the message box; the same element from one refresh to the next
@@ -2492,7 +2893,7 @@ function syncStatusLine(ms = modelState()) {
     "";
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-    h("span", { text: t(ms === "down" ? downKey("status") : "status.waking") }),
+    h("span", { text: t(ms === "down" ? downKey("status") : ms === "off" ? "status.off" : "status.waking") }),
     // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
     // (« || "" »: replaceChildren writes a bare false as the text « false », seen in production on 29/11)
     (ms === "down" &&
@@ -2502,7 +2903,29 @@ function syncStatusLine(ms = modelState()) {
       "",
     // a paused hosted model: Bird on the person's computer can take over (where Bird local is offered)
     (ms === "down" && localLink()) || "",
+    // every model switched off: « En savoir plus » opens the « Bird est en bêta » dialog again
+    (ms === "off" &&
+      h("button", { class: "link", type: "button", text: t("status.off.more"), onclick: () => betaPause(true) })) ||
+      "",
   );
+}
+
+let betaSeen = false; // the « Bird est en bêta » dialog opened by itself once on this page
+/** « Bird est en bêta » (beta-pause.js, loaded only now): by itself once per page, or when asked again. */
+function betaPause(asked = false) {
+  if (!asked && betaSeen) return;
+  if (!asked && !state.prefs.welcomed && !/[?&]partage=/.test(location.search)) {
+    // a first visit: the welcome says what Bird is first, this dialog comes when it closes (never two on top)
+    if (!betaPause.waiting) {
+      betaPause.waiting = true;
+      $("welcome").addEventListener("close", () => betaPause(), { once: true });
+    }
+    return;
+  }
+  betaSeen = true;
+  import("./beta-pause.js")
+    .then((m) => m.openBetaPause())
+    .catch(() => {});
 }
 
 /** « Essayer en mode démo »: the demo for this visit (never saved), the last message sent there. */
@@ -2639,17 +3062,10 @@ function afterTurn(turn) {
   updateTop();
 }
 
-/** The model menu, anchored to the pill (role=menu): each way to run Bird with its state, then the settings. */
+/** The one model menu (N1): model-picker.js draws it from the composer's pill, or from the top bar's status dot; the
+ *  ways to run Bird (demo, hosted, one's own server, Bird local) are this file's, handed over as rows. */
 function closeModelMenu(focusPill = true) {
-  const menu = $("model-menu");
-  if (!menu) return;
-  menu.remove();
-  document.removeEventListener("pointerdown", outsideModelMenu, true);
-  $("btn-model").setAttribute("aria-expanded", "false");
-  if (focusPill) $("btn-model").focus({ preventScroll: true });
-}
-function outsideModelMenu(e) {
-  if (!e.target.closest?.("#model-menu, #btn-model")) closeModelMenu(false);
+  MP?.closeModelPicker(focusPill);
 }
 function chooseMode(mode) {
   closeModelMenu();
@@ -2681,16 +3097,16 @@ function chooseMode(mode) {
   savePrefs();
   refreshAll();
 }
-function openModelMenu() {
-  if ($("model-menu")) return closeModelMenu();
+/** The ways to run Bird here, each with its state: the rows of the model menu (model-picker.js). */
+function modeRows() {
   const modes = state.health?.modes || { demo: true };
   const now = activeMode();
   const hostedState =
-    { ready: "mm.ready", waking: "mm.waking", down: "mm.down" }[
+    { ready: "mm.ready", waking: "mm.waking", down: "mm.down", off: "mm.beta" }[
       // a trouble seen on one's own server never paints the hosted model as under maintenance
       (now === "server" && state.modelTrouble) || state.health?.model_state || "ready"
     ] || "mm.ready";
-  const rows = [
+  return [
     modes.demo &&
       !modes.server && ["demo", "spark", t("mm.demo"), t("mm.demo.p")], // never beside a real model
     modes.server && ["server", "leaf", t("mm.server"), t(hostedState)],
@@ -2706,83 +3122,15 @@ function openModelMenu() {
       t("mm.local"),
       t(localKnown() ? "local.menu.ready" : "mm.local.p"),
     ],
-  ].filter(Boolean);
-  const items = rows.map(([mode, ico, title, sub]) =>
-    h(
-      "button",
-      {
-        class: `mm-item${now === mode ? " is-on" : ""}`,
-        type: "button",
-        role: "menuitemradio",
-        "aria-checked": String(now === mode),
-        "data-mode": mode,
-        onclick: () => chooseMode(mode),
-      },
-      h("span", { class: "chip-icon" }, icon(ico)),
-      h(
-        "span",
-        { class: "mm-text" },
-        h("span", { class: "mm-title", text: title }),
-        h("span", {
-          class: "mm-sub",
-          text: sub, // the check mark and aria-checked say which one is used (no « Utilisé · » before it, audit 4)
-        }),
-      ),
-      now === mode && icon("check", "mm-check"),
-    ),
-  );
-  const more = h("button", {
-    class: "mm-item mm-more",
-    type: "button",
-    role: "menuitem",
-    text: t("mm.more"),
-    onclick: () => {
-      closeModelMenu(false);
-      showModelSettings();
-    },
-  });
-  const menu = h(
-    "div",
-    {
-      id: "model-menu",
-      class: "model-menu",
-      role: "menu",
-      "aria-label": t("mm.title"),
-    },
-    ...items,
-    h("hr", { class: "mm-sep", "aria-hidden": "true" }),
-    more,
-  );
-  menu.addEventListener("keydown", (e) => {
-    const all = [...menu.querySelectorAll(".mm-item")];
-    const i = all.indexOf(document.activeElement);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      all[
-        (i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length
-      ].focus();
-    } else if (e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      all[e.key === "Home" ? 0 : all.length - 1].focus();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeModelMenu();
-    } else if (e.key === "Tab") closeModelMenu(false);
-  });
-  $("btn-model").after(menu);
-  // anchored under the pill, its right edge on the pill's (CSSOM: the CSP forbids style attributes, not this)
-  const top = menu.parentElement.getBoundingClientRect();
-  const pill = $("btn-model").getBoundingClientRect();
-  menu.style.setProperty(
-    "--mm-end",
-    `${Math.max(12, Math.round(top.right - pill.right))}px`,
-  );
-  $("btn-model").setAttribute("aria-expanded", "true");
-  document.addEventListener("pointerdown", outsideModelMenu, true);
-  (
-    menu.querySelector(".mm-item.is-on") || menu.querySelector(".mm-item")
-  ).focus({ preventScroll: true });
+  ]
+    .filter(Boolean)
+    .map(([mode, ico, title, sub]) => ({ mode, icon: ico, title, sub, on: now === mode }));
+}
+/** The model menu, from `anchor` (the status dot) or the composer's pill; on a page, the model's settings. */
+function openModelMenu(anchor) {
+  if (!MP) return;
+  if (state.view !== "chat") return showModelSettings();
+  MP.toggleModelPicker(anchor);
 }
 
 // ------------------------------------------------------------------ chat engine
@@ -2832,6 +3180,15 @@ function apiMessages(resend = false) {
     quoted = "";
     return out;
   };
+  // the reasoning of the last two answers that wrote a code page, sent back with them: the server keeps it only for
+  // the model and the measured arm that read it (birds/harness/codearms.py « keepthink »), within its history budget
+  const codeKind = (x) => state.conv.canvas?.list?.[x.answer?.canvas?.aid]?.kind === "code";
+  const thought = new Set(
+    turns
+      .map((x, i) => (x.role === "assistant" && !x.shared && x.answer?.content && codeKind(x) && x.reasoning?.trim() ? i : -1))
+      .filter((i) => i >= 0)
+      .slice(-2),
+  );
   turns.forEach((turn, i) => {
     if (turn.shared) return;
     if (turn.role === "user") {
@@ -2870,7 +3227,13 @@ function apiMessages(resend = false) {
       if (dr)
         m.drawing = { scene: dr.scene, version: dr.version || 1,
           history: Array.isArray(dr.history) ? dr.history.slice(-19) : [] };
+      // the diagram it showed, as its code: « Ajoute une étape » makes its next version (birds/harness/diagram.py)
+      const dg = (turn.answer.widgets || []).find((w) => w && w.type === "diagram" && typeof w.code === "string");
+      if (dg)
+        m.diagram = { code: dg.code, title: dg.title || "", kind: dg.kind || "", version: dg.version || 1,
+          history: Array.isArray(dg.history) ? dg.history.slice(-11) : [] };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
+      if (thought.has(i)) m.reasoning = turn.reasoning.trim().slice(-24000); // its end holds the plan of the page
       messages.push(m);
     }
   });
@@ -2880,6 +3243,45 @@ function apiMessages(resend = false) {
   // the screen's French spaces (i18n.frenchSpaces) are typography only: the model reads plain spaces, as before
   for (const m of messages) if (m.role === "user") m.content = m.content.replace(/ /g, " ");
   return messages;
+}
+
+/** The chat's MCP connectors a turn carries (docs/MCP.md): signed in, « the account's » when it has some; signed
+ *  out, this browser's records with their sealed values (never a token in clear). */
+// connectors-data.js loads after the first screen (tests/test_lot3.py): on the first turn or the first event
+let connectorsData = null;
+const loadConnectorsData = () =>
+  (connectorsData ||= import("./connectors-data.js").then((CN) => {
+    Object.assign(CN.hooks, { headers: () => requestHeaders(), owner: () => accountEmail() }); // connectors.js
+    return CN;
+  }));
+
+async function connectorsPayload() {
+  const CN = await loadConnectorsData();
+  let st = null;
+  try {
+    st = window.localStorage;
+  } catch {
+    return {};
+  }
+  const owner = accountEmail();
+  return CN.payload({ owner, local: owner ? [] : CN.readLocal(st), count: CN.accountCount(st, owner) });
+}
+
+/** The server's ``connectors`` event: the steps' labels, a refreshed OAuth access to keep, who could not answer. */
+async function connectorsEvent(event) {
+  const CN = await loadConnectorsData();
+  let st = null;
+  try {
+    st = window.localStorage;
+  } catch {
+    /* storage off */
+  }
+  const got = CN.applyEvent(st ? CN.readLocal(st) : [], event);
+  for (const [name, label] of Object.entries(got.labels)) extraToolLabels.set(name, label);
+  if (st && got.changed) CN.writeLocal(st, got.list);
+  const [key, names] = got.expired.length ? ["cn.step.expired", got.expired] : ["cn.step.unavailable", got.unavailable];
+  // its words come with connectors.js (on first need)
+  if (names.length) import("./connectors.js").then(() => toast(t(key, { names: names.join(", ") }), "info"), () => {});
 }
 
 function requestHeaders(forMode) {
@@ -3040,6 +3442,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (turn.live) endWake(turn);
       turn.live = null;
       return paintSoon(turn);
+    case "act":
+      // « voir Bird agir »: a change the harness applied, before the answer is written (birds/harness/workbook/hooks.py
+      // act_event); the editor open beside the chat replays it step by step (workbook.js), nothing is drawn here
+      if (conv === state.conv) document.dispatchEvent(new CustomEvent("bird:act", { detail: { turn, act: event } }));
+      return;
     case "user": {
       // the conversation's language, decided by the server from the person's words: kept and sent back
       if (keepConvLang(conv, event.conv_lang, event.conv_lang_src) && conv === state.conv) markConvLang();
@@ -3101,6 +3508,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "step": {
       if (turn.stepBase)
         event = { ...event, index: event.index + turn.stepBase }; // « Continuer »: after the first steps
+      if (event.status === "running") event.at = Date.now(); // the console's timer of a run in progress (terminal.js)
       const i = turn.steps.findIndex((s) => s.index === event.index);
       if (i >= 0) turn.steps[i] = event;
       else turn.steps.push(event);
@@ -3114,14 +3522,28 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       break;
     }
+    case "step_pending": // a tool call being written: its tool and size, until its step (turns.js applyStepPending)
+      if (!T || !T.applyStepPending(turn, event)) return;
+      break;
+    case "step_output": {
+      // what a program prints on Bird's remote computer while it runs: written in its console in place (terminal.js
+      // feedLive keeps the end of it on the step); the run's card replaces it when the program ends
+      const step = turn.steps.find((s) => s.index === event.index + (turn.stepBase || 0));
+      if (!step || step.status !== "running" || typeof event.text !== "string") return;
+      const key = event.stream === "stderr" ? "err" : "out";
+      if (lazy.ready()) lazy.mods.widgets.feedLive(step, event.stream, event.text);
+      else step[key] = ((step[key] || "") + event.text).slice(-6000); // the console is drawn when its module arrives
+      return; // nothing else is drawn again
+    }
     case "widget": {
       // a pre-called tool's card (map, company, rate, forecast), sent as soon as the tool returns: shown at once and
       // kept in the turn (saved with it) even if the model then fails; the answer's own list supersedes it
+      const at = event.index + (turn.stepBase || 0); // « Continuer »: numbered like its step
       const cards = (Array.isArray(event.widgets) ? event.widgets : []).map(
-        (w) => ({ ...w, step: event.index }),
+        (w) => ({ ...w, step: at }),
       );
       turn.widgets = [
-        ...(turn.widgets || []).filter((w) => w.step !== event.index),
+        ...(turn.widgets || []).filter((w) => w.step !== at),
         ...cards,
       ];
       break;
@@ -3144,6 +3566,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.status = "confirm";
       announce(t("live.confirm"));
       break;
+    case "connectors": // the person's MCP connectors this turn: tool labels, refreshed sealed values, who is away
+      connectorsEvent(event).catch(() => {});
+      break;
     case "studio": // Bird AI Studio: the agent that answers, the skills it loaded, its tools' labels
       turn.studio = studioEvent(event);
       break;
@@ -3155,6 +3580,13 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       // one redraw per frame at most
       if (applyThinkEvent(turn, event) && state.conv === conv) thinkSoon(turn);
       return;
+    case "thought":
+      // one finished reasoning, where it happened among the steps (trace-data.js): the trace « Réflexion » reads
+      // thinking → search → pages read → thinking → code run, in order; kept on the turn
+      endThinking(turn);
+      if (T) T.addThought(turn, event);
+      else import("./trace-data.js").then((m) => m.addThought(turn, event) && state.conv === conv && updateTurn(turn));
+      break;
     case "reasoning":
       endThinking(turn); // the whole reasoning is in: the only one the turn keeps
       turn.reasoning +=
@@ -3208,6 +3640,17 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     }
     case "usage":
       turn.usage = event;
+      if (typeof event.model_id === "string") turn.model = event.model_id; // the model that answered
+      break;
+    case "notice": // another model answers this message (birds/web/models_web.py): said once, kept on the turn
+      if (event.message && typeof event.message === "object") {
+        const said = String(event.message[state.prefs.lang === "en" ? "en" : "fr"] || "").slice(0, 200);
+        if (said) {
+          turn.notice = said;
+          if (state.conv === conv) toast(said, "info");
+          announce(said);
+        }
+      }
       break;
     case "personal": // what shaped this answer (« Personnalisé · Pourquoi ? »): fields and counts, never a text
       turn.personal = { applied: event.applied && typeof event.applied === "object" ? event.applied : null, tokens: Number(event.tokens) || 0 };
@@ -3227,6 +3670,42 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       if (said) announce(said);
       break;
     }
+    case "bg_task": {
+      // a command Bird started in the background on its remote computer (Bird Runner v8): its card in the console
+      // follows the state the harness read from the runner (terminal-data.js bgOf), never the model's words
+      if (typeof event.id !== "string" || !/^b[0-9a-f]{8}$/.test(event.id)) return;
+      turn.bg = { ...(turn.bg || {}) };
+      turn.bg[event.id] = {
+        status: String(event.status || ""),
+        exit_code: Number.isInteger(event.exit_code) ? event.exit_code : null,
+        ms: Number.isFinite(Number(event.ms)) ? Number(event.ms) : null,
+        out: typeof event.out === "string" ? event.out.slice(-3200) : "",
+      };
+      break;
+    }
+    case "work_steer_open":
+      // the code work loop has an inbox for this turn: a queued message can go to the agent now (queue-data.js)
+      if (typeof event.run === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(event.run)) {
+        turn.steerRun = event.run;
+        if (state.conv?.turns?.includes(turn)) renderQueue();
+      }
+      break;
+    case "work_steer_seen":
+      // the agent read these messages between two steps: they show as read, and never go back to the queue
+      if (CU && CU.Q.markSeen(turn, event.ids) && state.conv?.turns?.includes(turn)) {
+        renderQueue();
+        announce(t("qu.steer.seen"));
+      }
+      break;
+    case "work_continue":
+      // Bird's work loop used this request's time (birds/canvas/work.py): the signed state, sent back at once when
+      // the stream ends to carry on (no click); Stop in between ends the work, the versions saved stay
+      if (typeof event.token === "string" && event.token) {
+        turn.workNext = event.token;
+        turn.workStep = { n: Number(event.step) || 0, max: Number(event.max) || 0 };
+      }
+      return;
+    case "project": // a version Bird saved in the open code project while it works: the Projet tab follows
     case "canvas":
     case "canvas_media":
       if (!lazy.mods.canvas?.onEvent(conv, turn, event)) return;
@@ -3276,7 +3755,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
  * behind the composer at the end of a turn). Further down, the answer is still being read: nothing moves. */
 function revealChips(turn) {
   if (!stick) return;
-  const row = turn?.id && document.querySelector(`#conversation [data-turn="${CSS.escape(turn.id)}"] .chips-row:not(.chips-ghost)`);
+  const row = turn?.id && document.querySelector(`#conversation [data-turn="${CSS.escape(turn.id)}"] .chips-row`);
   const sc = scroller();
   if (!row || !sc) return;
   const view = sc.getBoundingClientRect();
@@ -3360,6 +3839,115 @@ function countUsage(turn, conv) {
   }
 }
 
+/** Bird Ads (ads.js, docs/ADS.md): asked once an answer is done, and only when the deployment offers ads (the
+ * module is not even fetched otherwise). The server chooses from the current message alone, or shows nothing. */
+let adsMod = null;
+function adsAfter(turn, conv) {
+  if (!state.health?.ads || turn.status !== "done") return;
+  import("./ads.js")
+    .then((m) => (adsMod = m).after(turn, conv, { headers: requestHeaders(turn.mode), temp: !!pz.isTemp(conv) }))
+    .catch(() => {});
+}
+
+// ------------------------------------------------------------------ answers that pick up (docs/RESUME.md)
+
+const RESUME_WAITS = [400, 1500, 4000, 8000]; // ms before each try to read on (the network often comes back fast)
+const RESUME_OFFLINE_MS = 30000; // offline: how long to wait for the network before showing « Reprendre »
+const RESUME_MAX_AGE_MS = 15 * 60 * 1000; // past this, the server has let the turn go for sure (live_turns.py)
+const KEPT_ON_RESUME = ["id", "role", "mode", "reflexion", "thinking", "studio", "agent", "redo", "alts", "ts"];
+
+/** An AbortController that also aborts when `parent` does (the person's Stop cuts every read of the turn). */
+function linkedAbort(parent) {
+  const a = new AbortController();
+  if (parent.signal.aborted) a.abort();
+  else parent.signal.addEventListener("abort", () => a.abort(), { once: true });
+  return a;
+}
+
+/** Wait `ms`, or until `signal` aborts. */
+const pause = (ms, signal) =>
+  new Promise((resolve) => {
+    const id = window.setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (window.clearTimeout(id), resolve()), { once: true });
+  });
+
+/** Wait for the network (the « online » event), at most `ms`. */
+const backOnline = (ms, signal) =>
+  navigator.onLine === false
+    ? new Promise((resolve) => {
+        const done = () => (window.clearTimeout(id), window.removeEventListener("online", done), resolve());
+        const id = window.setTimeout(done, ms);
+        window.addEventListener("online", done);
+        signal.addEventListener("abort", done, { once: true });
+      })
+    : Promise.resolve();
+
+/** Read on the turn the server keeps (turn.resume = {id, n}): its stream from event n, or null (gone, Stop, or the
+ * network did not come back: the « Reprendre » card). `setAttempt` gets the read's own AbortController; `said`, the
+ * toast (a dropped connection, or « Reprendre » / a reload: rs.picking). */
+async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") {
+  const r = turn.resume;
+  if (!r?.id) return null;
+  turn.reconnecting = true;
+  if (state.conv?.turns.includes(turn)) toast(t(said), "info", { ms: 4000 }); // said once, calmly
+  try {
+    for (const wait of RESUME_WAITS) {
+      await pause(wait, controller.signal);
+      await backOnline(RESUME_OFFLINE_MS, controller.signal);
+      if (controller.signal.aborted) return null;
+      const a = linkedAbort(controller);
+      setAttempt(a);
+      try {
+        const res = await fetch(`/api/chat/resume?turn=${encodeURIComponent(r.id)}&after=${r.n | 0}`, {
+          headers: { ...requestHeaders(), Accept: "text/event-stream" },
+          signal: a.signal,
+          cache: "no-store",
+        });
+        if (res.status === 404) {
+          r.gone = true; // ended long ago, or asked of another instance: « Réessayer » runs it again
+          return null;
+        }
+        if (res.ok && res.body) {
+          announce(t("rs.resumed"));
+          return res;
+        }
+      } catch {
+        if (controller.signal.aborted) return null; // Stop
+      }
+    }
+    return null;
+  } finally {
+    turn.reconnecting = false;
+  }
+}
+
+/** Whether « Reprendre » can read this dropped turn on (the server may still keep it). */
+function canResume(turn) {
+  return (
+    !!CU &&
+    turn?.role === "assistant" &&
+    turn.status === "error" &&
+    turn.error?.code === "dropped" &&
+    !!turn.resume?.id &&
+    !turn.resume.gone &&
+    Date.now() - (turn.resume.at || 0) < RESUME_MAX_AGE_MS
+  );
+}
+
+/** « Reprendre » (and a reload during an answer): the turn the server kept is read again from its first event, in
+ * place; what the page had drawn is drawn again from the same events, the rest follows live. No new generation. */
+function resumeTurn(turn) {
+  const conv = state.conv;
+  if (state.busy || !conv || conv.turns[conv.turns.length - 1] !== turn || !canResume(turn)) return;
+  const key = { id: turn.resume.id, at: turn.resume.at, n: 0 };
+  const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
+  for (const k of Object.keys(turn)) delete turn[k];
+  Object.assign(turn, newAssistantTurn(), kept, { resume: key });
+  renderChat();
+  scrollToEnd(true);
+  runTurn(turn, { reattach: true });
+}
+
 async function runTurn(turn, extra = {}) {
   const conv = state.conv; // the conversation this answer belongs to, even if the user opens another one
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
@@ -3378,6 +3966,7 @@ async function runTurn(turn, extra = {}) {
   updateComposer();
   updateTurn(turn);
   followTurn = turn.id;
+  scrolledDuring = false;
   let finished = false;
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
@@ -3387,11 +3976,13 @@ async function runTurn(turn, extra = {}) {
   let stalled = false;
   let lastByte = Date.now();
   let watchdog = 0;
+  let attempt = null; // the AbortController of the current read, linked to `controller` (the person's Stop)
   const onVisible = () => {
     if (!document.hidden) lastByte = Date.now(); // a background tab's reads were paused, not lost
   };
   try {
-    const { resend, ...rest } = extra;
+    // reattach: a turn the server still runs (a reload during the answer): read on, nothing sent again
+    const { resend, reattach: reattachOnly, ...rest } = extra;
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
     // conv.lang: the language the server read in the FIRST message (conv_lang of the « user » event), sent back on every turn so the
@@ -3405,9 +3996,44 @@ async function runTurn(turn, extra = {}) {
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
     // its files after the conversation's own, within the same limits
     const inProject = prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
+    // « Bases de connaissances »: the passages of the attached bases that best match the message, read on this device
+    const inKb = kb || conv.kb?.length || conv.project ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
+    const sentDocs = docs.concat(inProject.attachments);
+    // the artifact open in the canvas, so « ajoute une slide » changes it (read once: it clears the block pointed at)
+    const cvPayload = lazy.mods.canvas?.payload(conv) || {};
+    // the files Bird delivered in earlier answers go back with the message, like the attachments and within the same
+    // request budget (made-data.js): « convertis-le en PDF », « ajoute cette figure au document » need no new upload.
+    // The deliverable the canvas sends whole is rebuilt from it on the server (its current version), with its
+    // pictures when the message names a file format
+    // (loaded with the first message, never with the first screen)
+    const { madeFiles, namesFormat } = await import("./made-data.js").catch(() => ({
+      madeFiles: () => [],
+      namesFormat: () => false,
+    }));
+    const binaryMax = (state.health?.limits || {}).max_binary_chars || 3_400_000;
+    let room =
+      binaryMax -
+      200_000 -
+      sentDocs.reduce((n, a) => n + (a.encoding === "base64" ? (a.content || "").length : 0), 0) -
+      (extra.images || []).reduce((n, i) => n + (i.url || "").length, 0);
+    const sentAid = cvPayload.canvas?.doc ? cvPayload.canvas.aid : null;
+    const cvMedia =
+      sentAid && namesFormat(lastUser?.content) ? lazy.mods.canvas?.mediaFor?.(conv, room / 2) || {} : {};
+    room -= Object.values(cvMedia).reduce((n, d) => n + d.length, 0);
+    const made = resend
+      ? []
+      : madeFiles(conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn))), {
+          budget: room,
+          stale: (tn, f) => !!lazy.mods.canvas?.fileStale?.(conv, tn, f.name, sentAid),
+          sent: (tn) => sentImages.get(tn) || [], // the person's own pictures of earlier messages (memory only)
+        });
+    // the selector loads after the first screen; its pure part is fetched here if it is not there yet
+    const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
+    // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
+    const sentRepo = state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
     const body = {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
@@ -3417,7 +4043,11 @@ async function runTurn(turn, extra = {}) {
       tz: browserTz(),
       thinking: !!turn.thinking,
       reflexion: normalizeChoice(turn.reflexion || state.reflexion),
+      // the hosted model chosen in the selector; only where there is a choice (the server checks it again)
+      ...(sentModel ? { model: sentModel } : {}),
       agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
+      // « + Outils » › Recherche: the sources and speed of web_search, a hint the server checks (tools/scope.py)
+      ...(CU ? CU.scopePayload() : {}),
       // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
       // server split a long task into slices the app continues on its own
       // (the plan-card-first flow stays for its tests: localStorage « bird.agentPlan » = "1")
@@ -3434,24 +4064,38 @@ async function runTurn(turn, extra = {}) {
         // the workbook's patch log (workbook.js): the server replays it, the file stays the original
         ...(wb?.patches?.length ? { patches: wb.patches } : {}),
         // a turn asked from this workbook's Bird panel (sheet-assist.js): its selection, the default range
-        ...(lastUser?.scope?.name === name && lastUser.scope.range
-          ? { selection: { sheet: lastUser.scope.sheet, range: lastUser.scope.range } }
-          : {}),
+        // …or typed in the message box while the sheet is open beside the chat (lastUser.sel): what is selected
+        // there goes with the turn too, every range of a Ctrl + click selection
+        ...selectionOf(lastUser, name),
       })).concat(inProject.attachments),
       ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
-      ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
+      ...inKb, // « Bases de connaissances »: the bases and the passages preselected here (knowledge-data.js)
+      ...cvPayload,
+      ...(made.length ? { made } : {}),
+      ...(Object.keys(cvMedia).length ? { canvas_media: cvMedia } : {}),
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
+      ...(await connectorsPayload().catch(() => ({}))), // the person's MCP connectors (sealed values only, or « the account's »)
+      ...sentRepo,
       ...extra,
     };
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { ...requestHeaders(), Accept: "text/event-stream" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    attempt = linkedAbort(controller);
+    let response = reattachOnly
+      ? await reattach(turn, controller, (a) => (attempt = a), "rs.picking")
+      : await fetch("/api/chat", {
+          method: "POST",
+          headers: { ...requestHeaders(), Accept: "text/event-stream" },
+          body: JSON.stringify(body),
+          signal: attempt.signal,
+        });
+    if (!response) {
+      // the server no longer keeps this turn (ended long ago, or another instance): « Réessayer » runs it again
+      turn.status = "error";
+      turn.error = { code: "dropped", message: t("rs.gone") };
+      return;
+    }
     if (!response.ok || !response.body) {
       let detail = null;
       try {
@@ -3483,24 +4127,45 @@ async function runTurn(turn, extra = {}) {
         turn.error.retryAt =
           Date.now() +
           retryAfter(response.headers.get("retry-after"), 30) * 1000;
+      if (detail?.code === "confirm_invalid" && turn.confirm) {
+        // the approval expired before it was used: nothing was allowed and nothing ran, so the turn never says
+        // « Vous avez autorisé cette action » and the waiting step is not shown as a failure
+        delete turn.confirm.decision;
+        for (const step of turn.steps || []) if (step.status === "running") step.status = "stopped";
+      }
+      if (detail?.code === "models_disabled" && state.health) {
+        // every model switched off since the page last asked: the same « Bird est en bêta » as /api/health's
+        state.health.models_off = true;
+        state.health.model_state = "off";
+        betaPause(true);
+      }
       turn.status = "error";
       return;
     }
     responseVersion(response); // a deployment since this page was loaded: its new cards need the new code
-    const reader = response.body.getReader();
+    // the server keeps this turn going and its events a short time (docs/RESUME.md): a dropped connection, or a
+    // reload, reads on from the event the page had (turn.resume, saved with the turn)
+    if (!reattachOnly) {
+      const liveId = response.headers.get("x-bird-turn");
+      turn.resume = liveId ? { id: liveId, n: 0, at: Date.now() } : null;
+      if (liveId) saveConv(conv); // a reload from here on finds the turn to read on
+    }
     lastByte = Date.now();
     document.addEventListener("visibilitychange", onVisible);
     watchdog = window.setInterval(() => {
       if (!document.hidden && Date.now() - lastByte > STALL_MS) {
         stalled = true;
-        controller.abort();
+        attempt.abort(); // this read only: the turn reads on from where it was (reattach below)
       }
     }, 5000);
-    events = sseEvents(reader, () => (lastByte = Date.now()));
     for (;;) {
-      const { value: event, done } = await events.next();
-      if (done) break;
-      if (event.type === "done") finished = true;
+      events = sseEvents(response.body.getReader(), () => (lastByte = Date.now()));
+      try {
+        for (;;) {
+          const { value: event, done } = await events.next();
+          if (done) break;
+          if (turn.resume) turn.resume.n++; // the events read so far: where a reattach reads on from
+          if (event.type === "done") finished = true;
       else if (event.type === "quota") {
         if (turn.mode === "server") quotaEvent(event); // what is left today; a refund or supplement ticket
       } else if (event.type === "final") {
@@ -3518,7 +4183,19 @@ async function runTurn(turn, extra = {}) {
           conv,
           docs,
         );
+        }
+      } catch (error) {
+        // Stop, or a turn the server does not keep (temporary chat, Bird local): as before, below
+        if (controller.signal.aborted || !turn.resume) throw error;
+      }
+      if (finished || controller.signal.aborted || !turn.resume) break;
+      // the stream ended or was cut before its last event: the same turn, read on from the event it had
+      response = await reattach(turn, controller, (a) => (attempt = a));
+      if (!response) break; // the « Reprendre » card below (or « Réessayer » when the turn is gone)
+      stalled = false;
+      lastByte = Date.now();
     }
+    if (finished) turn.resume = null; // read to its end: nothing to pick up any more
     if (finished && turn.status === "running" && !turn.answer) {
       // the plan card waits for « Lancer »; a long task's slice ended: the next one starts below
       if (
@@ -3528,10 +4205,11 @@ async function runTurn(turn, extra = {}) {
       )
         turn.status = "plan";
       else if (turn.crew?.next && !turn.crew.done) turn.status = "slice";
+      else if (turn.workNext) turn.status = "slice"; // the work loop's next segment starts below
     }
     if (!finished && turn.status === "running") {
       turn.status = "error"; // the stream closed without its final event: proxy timeout, function killed, network
-      turn.error = { code: "dropped", message: t("error.dropped") };
+      turn.error = { code: "dropped", message: turn.resume?.gone ? t("rs.gone") : t("error.dropped") };
     } else if (turn.status === "running")
       turn.status = turn.answer ? "done" : "error";
     if (turn.status === "error" && !turn.error)
@@ -3567,6 +4245,7 @@ async function runTurn(turn, extra = {}) {
       document.removeEventListener("visibilitychange", onVisible);
     };
     late = late && turn.status === "done";
+    FU?.chipsLive.add(turn); // its next steps fade in once, as they land (a reopened answer's stay still)
     if (late) readLate(turn, conv, events, controller, stopWatch);
     else {
       stopWatch();
@@ -3637,15 +4316,19 @@ async function runTurn(turn, extra = {}) {
       updateTop();
     }
     saveConv(conv);
+    adsAfter(turn, conv); // Bird Ads: a sponsored card under the answer, when this deployment offers them
     afterTurn(turn);
     if (shown) turnNews(turn); // the turn's end (status, receipt) reaches a workbook's Bird panel too
-    if (shown) scrollToEnd(false);
+    if (shown) scrolledDuring ? scrollToEnd(false) : followEnd(turn.id);
     if (turn.status === "slice")
-      window.setTimeout(() => continueSlice(turn, conv), 0);
+      window.setTimeout(() => (turn.workNext ? continueWork(turn, conv) : continueSlice(turn, conv)), 0);
     else if (turn.crew?.done?.ok) notifyDone(turn);
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
     release();
+    // a next segment or an approval asked: the turn goes on (its state carries what the agent has not read yet)
+    if (turn.status !== "slice" && turn.status !== "confirm") endSteers(conv, turn);
+    afterTurnQueue(conv, turn); // the messages written meanwhile: the next one goes, or the queue pauses
   }
 }
 
@@ -3668,6 +4351,17 @@ function unsendForQuota(conv, turn, content, images, docs) {
 }
 
 let sendWaits = null; // the message waiting for the conversation's modules: the last one asked
+/** What is selected in the sheet open beside the chat (workbook.js answers the event), for a message typed in the
+ * message box: {name, sheet, range, ranges?} or null. Only for a file of this conversation. */
+function openSheetSelection(conv, panel = null) {
+  const d = panel ? { any: true } : {}; // from the workbook's own panel: full screen too, for that file only
+  document.dispatchEvent(new CustomEvent("bird:selection-request", { detail: d }));
+  const sc = d.scope;
+  if (!sc || !(conv.attachments || []).some((a) => a.name === sc.name && !a.lost)) return null;
+  if (panel && sc.name !== panel.name) return null;
+  return Object.keys(selectionOf({ sel: sc }, sc.name)).length ? sc : null;
+}
+
 function send(text, opts = {}) {
   // the conversation's modules are not here yet (a message typed in the first seconds): it goes once they are. One
   // message only, the last asked; one typed in the message box goes as the box then reads (the person may have
@@ -3687,7 +4381,12 @@ function send(text, opts = {}) {
     return;
   }
   // a turn asked from a workbook's Bird panel (sheet-assist.js): the message box and its images stay as they are
-  const scope = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  const panel = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
+  if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text)) return;
+  // a queued message (sendQueued) goes like a panel's question: its text only; the box, its files, quotes and images
+  // wait for the next message typed there
+  const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
@@ -3728,6 +4427,8 @@ function send(text, opts = {}) {
   if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
   // the files and quotes waiting in the message box go with the next message typed there, never with a panel's question
   const newDocs = scope ? [] : conv.attachments.filter((a) => !a.sent && !a.lost);
+  // no chip (the message box, or the panel on « Tout le classeur »): what is selected in the open sheet goes along
+  const sheetSel = scope?.range ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
   if (!scope) conv.quotes = [];
   conv.turns.push(
@@ -3736,7 +4437,8 @@ function send(text, opts = {}) {
       id: uid("u"),
       content,
       ...(quotes.length ? { quotes } : {}),
-      ...(scope ? { scope } : {}),
+      ...(panel ? { scope: panel } : {}),
+      ...(sheetSel ? { sel: sheetSel } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,
         size: size || (c ? c.length : 0),
@@ -4093,7 +4795,9 @@ function answerConfirm(turn, allow, { refine = false } = {}) {
     el.setSelectionRange(el.value.length, el.value.length);
     announce(t("confirm.refine.next"));
   }
-  runTurn(turn, allow ? { approved: [token] } : { denied: [token] });
+  const steers = CU ? CU.Q.carrySteers(turn) : []; // what the agent has not read yet rides with the answer
+  const answer = allow ? { approved: [token] } : { denied: [token] };
+  runTurn(turn, steers.length ? { ...answer, work_steer: steers } : answer);
 }
 
 /** Keep the keyboard user's place when the button they pressed disappears (Stop, Regenerate). On a touch
@@ -4235,6 +4939,17 @@ async function sendNote(turn, note) {
   document
     .querySelector(`[data-turn="${turn.id}"] [data-act="agent-note"]`)
     ?.focus({ preventScroll: true });
+}
+
+/** The work loop's next segment: its signed state, sent back as an approved continuation (the same door as a
+ *  confirmation; the server checks it belongs to this conversation and model). */
+function continueWork(turn, conv) {
+  if (state.busy || turn.status !== "slice" || !turn.workNext || state.conv !== conv) return;
+  const token = turn.workNext;
+  turn.workNext = "";
+  // the messages sent to the agent it has not read yet ride with the next segment (read at its first step)
+  const steers = CU ? CU.Q.carrySteers(turn) : [];
+  runTurn(turn, steers.length ? { approved: [token], work_steer: steers } : { approved: [token] });
 }
 
 /** The next slice of a long task: the signed state the server sent, the notes it has not seen yet. */
@@ -4476,6 +5191,15 @@ function openDeliverables() {
 function stop() {
   syncBusy();
   if (!state.abort) return;
+  // the server goes on with a turn whose page left (docs/RESUME.md): « Arrêter » tells it to stop, too
+  const live = running.get(state.conv?.id)?.turn?.resume?.id;
+  if (live)
+    fetch("/api/chat/cancel", {
+      method: "POST",
+      headers: { ...requestHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ turn: live }),
+      keepalive: true,
+    }).catch(() => {});
   if (document.activeElement?.id === "btn-stop") keepFocus();
   state.abort.abort();
 }
@@ -4509,7 +5233,7 @@ function bind() {
           matches.length;
         return updateSlash();
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
         e.preventDefault();
         return pickSlash(matches[slashIndex].key);
       }
@@ -4561,7 +5285,13 @@ function bind() {
     if (addAttachment(`${t("composer.pasted.name")}-${n}.txt`, text) === true)
       toast(t("composer.attach.pasted"), "ok");
   });
-  $("btn-attach").addEventListener("click", () => $("file-input").click());
+  $("btn-attach").addEventListener("click", () => {
+    // with Bird's remote computer, the picker also offers the files only it can open (a zip, a database…)
+    const input = $("file-input");
+    const more = (state.health?.computer_files || []).map((e) => `.${e}`).filter((e) => !input.accept.split(",").includes(e));
+    if (more.length) input.accept = [input.accept, ...more].join(",");
+    input.click();
+  });
   $("btn-tools").addEventListener("click", openTools);
   $("btn-tools").addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
   el.addEventListener("blur", () => {
@@ -4569,10 +5299,21 @@ function bind() {
       setTimeout(
         () =>
           document.activeElement !== el &&
+          !$("slash-menu").contains(document.activeElement) &&
           ((slashBrowse = false), updateSlash()),
         0,
       );
   });
+  // the search choice at the foot of « + Outils »: leaving it for anything but the message box closes the menu
+  $("slash-menu").addEventListener("focusout", () =>
+    setTimeout(() => {
+      const at = document.activeElement;
+      if (slashBrowse && at !== el && !$("slash-menu").contains(at)) {
+        slashBrowse = false;
+        updateSlash();
+      }
+    }, 0),
+  );
   for (const id of ["file-input", "photo-camera", "photo-library"])
     $(id).addEventListener("change", (e) => {
       onFiles([...e.target.files]);
@@ -4585,6 +5326,15 @@ function bind() {
     if (open) photoItems()[0]?.focus();
   });
   $("photo-take").addEventListener("click", () => $("photo-camera").click());
+  // the phone's « + » sheet: a file (the paperclip's picker) and the tools (« + Outils »' catalogue)
+  $("plus-file").addEventListener("click", () => {
+    setPhotoMenu(false);
+    $("btn-attach").click();
+  });
+  $("plus-tools").addEventListener("click", () => {
+    setPhotoMenu(false);
+    openTools();
+  });
   $("photo-pick").addEventListener("click", () => $("photo-library").click());
   // the scrim takes the tap that closes the sheet, so it never reaches the example card under it
   $("photo-scrim").addEventListener("click", (e) => {
@@ -4645,6 +5395,52 @@ function bind() {
   bindPageDrop();
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
+  // the hosted models' selector: hidden until /api/health lists a choice, so it never holds up the first screen
+  import("./chatux.js")
+    .then((m) => {
+      CU = m;
+      renderQueue();
+      updateComposer();
+      markScope();
+      // a reload while the last answer was being written: the server may still keep it, it goes on by itself
+      const turns = state.conv?.turns || [];
+      if (canResume(turns[turns.length - 1])) engine().then(() => resumeTurn(turns[turns.length - 1]), () => {});
+    })
+    .catch(() => {});
+  import("./model-picker.js")
+    .then((m) => {
+      MP = m;
+      m.mountModelPicker($("md-slot"), {
+        modes: modeRows,
+        chooseMode,
+        more: showModelSettings,
+        // the reasoning level: its own list stays the composer's « Auto » pill (reflexion.js); the menu links to it
+        reasoning: () => {
+          const rf = $("rf-button");
+          const name = rf?.querySelector(".rf-pill-name")?.textContent || rf?.textContent || "";
+          return rf && !rf.hidden ? { label: name.trim(), open: () => rf.click() } : null;
+        },
+        // a phone: « Conversation temporaire » lives in this menu, not in the top bar (C12)
+        temp: () => pz.tempControl(),
+        onClose: () => $("btn-model").setAttribute("aria-expanded", "false"),
+      });
+      m.updateModelPicker();
+      updateTop();
+    })
+    .catch(() => {});
+  // « Connecter un dépôt »: the small git button, loaded after the first screen like the model selector
+  import("./repo-picker.js")
+    .then((m) => {
+      RP = m;
+      m.mountRepoPicker($("rp-slot"), {
+        headers: () => requestHeaders(),
+        onChange: (conv) => {
+          saveIfStarted(); // an empty conversation keeps its choice in memory until its first message
+          if (conv === state.conv) input().focus({ preventScroll: true });
+        },
+      });
+    })
+    .catch(() => {});
   mountPicker($("rf-slot"), (choice) => {
     pz.noteHabit(`reflexion.${choice}`); // a level chosen by hand, counted (« Vos habitudes »)
     state.reflexion = choice;
@@ -4682,24 +5478,42 @@ function bind() {
   let searchTimer = 0;
   $("conv-search").addEventListener("input", (e) => {
     search = e.target.value;
+    $("conv-search-clear").hidden = !search;
     window.clearTimeout(searchTimer);
     if (!search.trim()) renderSidebar();
     else searchTimer = window.setTimeout(renderSidebar, 120);
   });
+  // N12: a quiet clear button of our own (the browser's blue one clashed with the grey icons)
+  $("conv-search-clear").addEventListener("click", () => {
+    const box = $("conv-search");
+    box.value = "";
+    search = "";
+    renderSidebar();
+    box.focus();
+  });
+  $("conv-list").addEventListener("scroll", () => menuFor !== null && closeConvMenu(false), { passive: true });
+  window.addEventListener("resize", () => menuFor !== null && closeConvMenu(false));
+  bindProfileMenu();
   $("btn-back").addEventListener("click", () => showView("chat") || el.focus());
-  // the model pill opens a small menu anchored to it (never the whole Settings page): HOME-07
-  $("btn-model").addEventListener("click", openModelMenu);
+  // the top bar's status dot opens the one model menu (N1), the composer's; on a page, the model settings
+  $("btn-model").addEventListener("click", () => openModelMenu($("btn-model")));
   $("btn-footprint").addEventListener("click", () => showView("footprint"));
   for (const [id, view] of [
     ["nav-studio", "studio"],
+    ["nav-knowledge", "knowledge"],
     ["nav-api", "api"],
     ["nav-footprint", "footprint"],
     ["nav-settings", "settings"],
   ])
-    $(id).addEventListener("click", () => showView(view));
+    $(id).addEventListener("click", () => (closeProfileMenu(false), showView(view)));
+  $("nav-shortcuts").addEventListener("click", () => {
+    closeProfileMenu(false);
+    engine().then(() => V.openShortcuts(), needEngine);
+  });
   // « À propos » opens Bird's own About site (the owner's choice, 29/11): in this tab when nothing is being written,
   // in a new tab while an answer streams (leaving would cut it, SET-02); the in-app page stays the fallback (no site)
   $("nav-about").addEventListener("click", () => {
+    closeProfileMenu(false);
     const site = state.health?.site_url;
     if (!site) return showView("about");
     const url = sitePage(site, state.prefs.lang) || site;
@@ -4714,7 +5528,17 @@ function bind() {
   // change (chips removed, a card drawn, the browser's own anchoring) moved scrollTop on its own and turned the
   // following off: the new question stayed under the message box (UX audit 03/12/2026)
   let userScrollAt = -1e9;
-  const byUser = () => (userScrollAt = performance.now());
+  const byUser = () => {
+    userScrollAt = performance.now();
+    if (state.busy) scrolledDuring = true; // the end of this answer leaves the view where they put it
+  };
+  // the thread's last lines always clear the message box: its height + 16 px, kept as it grows (a long text, files)
+  const dock = $("dock");
+  if (dock && globalThis.ResizeObserver)
+    new ResizeObserver(() => {
+      const hgt = dock.hidden ? 0 : Math.round(dock.getBoundingClientRect().height);
+      $("conversation")?.style.setProperty("--thread-pad", `${hgt + 16}px`);
+    }).observe(dock);
   for (const type of ["wheel", "touchmove", "pointerdown"])
     scroller().addEventListener(type, byUser, { passive: true });
   scroller().addEventListener("keydown", (e) => {
@@ -4789,14 +5613,27 @@ function bind() {
     const inline = !!a?.isContentEditable;
     const typing = inline || /^(INPUT|TEXTAREA|SELECT)$/.test(a?.tagName || "");
     const mod = e.ctrlKey || e.metaKey;
-    if (inline && mod && /^[bk]$/i.test(e.key)) return;
+    if (inline && mod && /^[bko]$/i.test(e.key)) return;
     // a module that took the shortcut for itself (the spreadsheet's grid: Ctrl+B is bold) keeps it: the sidebar
     // does not fold at the same time
-    if (mod && e.defaultPrevented && /^[bk]$/i.test(e.key)) return;
-    if (mod && e.key.toLowerCase() === "k") {
+    if (mod && e.defaultPrevented && /^[bko]$/i.test(e.key)) return;
+    // N7: Ctrl/⌘+K searches the conversations and Ctrl/⌘+Shift+O starts one, as people know them elsewhere;
+    // Ctrl/⌘+Shift+F (the former search) stays an alias
+    const searchKey = mod && !e.altKey && ((!e.shiftKey && e.key.toLowerCase() === "k") || (e.shiftKey && e.key.toLowerCase() === "f"));
+    if (mod && e.shiftKey && !e.altKey && (e.code === "KeyO" || e.key.toLowerCase() === "o")) {
       e.preventDefault();
+      if (state.view !== "chat") showView("chat");
       openConv(null);
       el.focus();
+    } else if (searchKey) {
+      e.preventDefault();
+      if (state.view !== "chat") showView("chat");
+      if (!document.body.classList.contains("side-open")) setSidebar(true);
+      const box = $("conv-search");
+      box.closest(".side-search").hidden = false;
+      box.disabled = false; // nothing to find yet: the box still takes the focus the key asked for
+      box.focus();
+      box.select();
     } else if (mod && e.key.toLowerCase() === "b") {
       e.preventDefault();
       setSidebar(!document.body.classList.contains("side-open"));
@@ -4806,20 +5643,15 @@ function bind() {
       const copy = [...document.querySelectorAll('#conversation .turn-bird [data-act="copy"]')].pop();
       if (copy) copy.click();
       else toast(t("keys.copy.none"), "error");
-    } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-      e.preventDefault();
-      if (state.view !== "chat") showView("chat");
-      if (!document.body.classList.contains("side-open")) setSidebar(true);
-      const box = $("conv-search");
-      box.closest(".side-search").hidden = false;
-      box.focus();
-      box.select();
     } else if (e.key === "Escape") {
       if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       const target = e.target;
       // Escape in another field (the conversation search, a rename box) never stops the answer that is being
       // written; it still closes the drawer or leaves a page view (the stop() branch below checks the target)
-      if (isNarrow() && document.body.classList.contains("side-open"))
+      // a floating menu on top (a row's ⋯, a phone's sheet; the profile menu) closes first, whatever has the focus
+      if (menuFor !== null) closeConvMenu(true);
+      else if (!$("side-menu").hidden) closeProfileMenu(true);
+      else if (isNarrow() && document.body.classList.contains("side-open"))
         setSidebar(false); // the open drawer is on top: Escape closes it first, an answer keeps streaming
       else if (state.busy) {
         const where = target?.id || (target === document.body ? "body" : "");
@@ -4833,19 +5665,30 @@ function bind() {
       e.preventDefault();
       if (state.view !== "chat") showView("chat");
       el.focus();
-    } else if (!typing && !mod && e.key === "?") {
+    } else if (!typing && !mod && e.key === "?" && !a?.closest?.("#canvas")) {
+      // (in the canvas, « ? » shows the canvas's own shortcuts: canvas.js showKeys)
       e.preventDefault();
       engine().then(() => V.openShortcuts(), needEngine);
     }
   });
+  // N15: #reglages, #empreinte… typed or followed while the app is open switch the view too (read only at start
+  // before); an entry the view already shows (Back and Forward, cx.onForward) is left alone
+  window.addEventListener("hashchange", () => {
+    const hash = location.hash;
+    if (!hash || hash.length < 2) return;
+    // Back and Forward between the app's own entries (a page, the Studio's workspace #studio/agent/…) carry their
+    // layer: conversation.js reopens them (cx.onForward); only an address typed or followed is opened here
+    if (history.state?.birdLayer) return;
+    openFromHash();
+  });
   window.addEventListener("online", () => {
     state.online = true;
-    toast(t("toast.online"), "ok");
+    toast(t("toast.online"), "ok", { key: "network" }); // replaces « Hors ligne » (C4): one network toast at a time
     updateComposer();
   });
   window.addEventListener("offline", () => {
     state.online = false;
-    toast(t("toast.offline"), "error");
+    toast(t("toast.offline"), "error", { key: "network" });
     updateComposer();
   });
   window
@@ -4922,9 +5765,14 @@ function syncFolders() {
 const foldersChip = () => renderFoldersChip({ onOpen: showComputerSettings });
 function showComputerSettings() {
   showView("settings");
-  const panel = document.getElementById("settings-computer");
-  panel?.scrollIntoView({ block: "start" });
-  document.getElementById("set-computer-title")?.focus({ preventScroll: true });
+  const go = () => {
+    const panel = V.revealInSettings("settings-computer"); // its section first (N4)
+    const scroller = $("scroll");
+    if (panel && scroller) scroller.scrollTop += panel.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    document.getElementById("set-computer-title")?.focus({ preventScroll: true });
+  };
+  if (V) go();
+  else engine().then(go, needEngine);
 }
 
 const REOPEN = "bird.reopen"; // the conversation open when the page reloaded for a newer version (sessionStorage)
@@ -5062,8 +5910,10 @@ async function init() {
     onEdit: editLast,
     onEditSend: editSend,
     onEditing: composerWaits,
-    onDrawn: markConvLang,
+    onDrawn: (turn) => (markConvLang(turn), adsMod?.place()), // a redrawn answer keeps its sponsored card
     onContinue: continueAnswer,
+    canResume, // « Reprendre »: the answer the server kept going while the connection was lost (docs/RESUME.md)
+    onResumeTurn: resumeTurn,
     onChange: (turn) => (updateTurn(turn), saveConv()),
     onOpenFootprint: () => showView("footprint"),
     onOpenSettings: () => showView("settings"),
@@ -5269,7 +6119,7 @@ async function init() {
     },
     showArchived: () => {
       showView("settings");
-      $("settings-archived")?.focus();
+      V?.revealInSettings("settings-archived")?.focus();
     },
   });
   pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »
@@ -5351,6 +6201,18 @@ async function init() {
   document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
   document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));
   document.addEventListener("bird:saveconv", () => saveConv()); // a workbook's patch log changed (workbook.js)
+  // « Comparer les modèles » from the model selector (arena.js, loaded on first use): the same message to two models
+  document.addEventListener("bird:arena", async () => {
+    const [arena, md] = await Promise.all([import("./arena.js"), import("./model-picker-data.js")]);
+    arena.openArena({
+      headers: () => requestHeaders(),
+      text: $("composer-input")?.value || "",
+      current: md.effectiveModel(state.prefs.hostedModel, state.health, activeMode()),
+      reflexion: normalizeChoice(state.reflexion),
+      tz: browserTz(),
+      back: $("md-button"),
+    });
+  });
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm()) send(text);
@@ -5375,7 +6237,9 @@ async function init() {
     if (busyImages()) return void (d.status = "busy");
     if ((state.conv.attachments || []).some((a) => a.lost)) return void (d.status = "lost");
     if (activeMode() === "server" && quotaStop()) return void (d.status = "quota");
-    const scope = { kind: "workbook", name: sc.name, sheet: sc.sheet, ...(sc.range ? { range: sc.range } : {}) };
+    const ranges = sc.range && Array.isArray(sc.ranges) ? sc.ranges.filter((r) => typeof r === "string" && A1_RANGE.test(r)).slice(0, 10) : [];
+    const scope = { kind: "workbook", name: sc.name, sheet: sc.sheet, ...(sc.range ? { range: sc.range } : {}),
+      ...(ranges.length > 1 ? { ranges } : {}) }; // prettier-ignore
     const before = state.conv.turns.length;
     send(text, { scope });
     d.status = state.conv.turns.length > before ? "sent" : !T ? "queued" : "refused";
@@ -5432,6 +6296,7 @@ async function init() {
   delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
   booted = true;
   projects().catch(() => null); // « Projets »: their section and chip come now (asked again at the next send if this failed)
+  knowledge().catch(() => null); // « Bases de connaissances »: the « # » of the message box and the attached bases' chips
   await loadHealth();
   healthSeenDone();
   renderChat();
@@ -5466,7 +6331,8 @@ async function init() {
   document.body.classList.add("ready");
   // the empty chat is drawn: the conversation's modules then the canvas's come while the page is idle, or at the
   // first touch, key or focus (a message is on its way)
-  const early = () => engine().catch(() => null);
+  // (with the connectors' hooks: « Réglages » and a connector card then call the server with this page's headers)
+  const early = () => (loadConnectorsData().catch(() => null), engine().catch(() => null));
   for (const type of ["pointerdown", "keydown", "focusin"])
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));

@@ -55,7 +55,7 @@ def test_give_up_chips_are_concrete_and_localised():
 
 
 def test_a_failed_tool_loop_ends_on_the_calm_line_not_on_reformulez(tmp_path):
-    run = Agent(FakeClient([BAD, BAD, ""]), Tok(), Config(workspace=tmp_path, max_steps=2)).run("Question ?", lang="fr")
+    run = Agent(FakeClient([BAD, BAD, ""]), Tok(), Config(workspace=tmp_path, max_steps=2, search_default="none")).run("Question ?", lang="fr")
     assert run.stop_reason in ("max_steps", "invalid_tool_calls") and run.answer == giveup.GIVE_UP["fr"]
     assert "reformul" not in run.answer.lower()
 

@@ -4,6 +4,8 @@
 //
 // Same rules as birds/canvas/code.py (names, languages, the entry file, the per-file change).
 
+import { vendoredScript, vendorize } from "./canvas-vendor.js";
+
 export const DEFAULT_NAME = {
   html: "index.html",
   css: "style.css",
@@ -215,7 +217,9 @@ const FR_NOTES = {
  * with ``//# sourceURL=<file>`` so an error names its file and line. External URLs are left as written: the frame's
  * CSP blocks them, and the console says so. A local file the page links but nobody wrote is left out: while the
  * files stream (``partial``) silently, it may still come; otherwise with a console warning (``missing(name)``).
- * ``skip``: names not to use (a file still being written). Returns {html, used: [names], previewable}.
+ * ``skip``: names not to use (a file still being written). ``page``: another HTML page of the site to show instead
+ * of the entry (a link followed in the preview: a project's site of several pages). Returns {html, used: [names],
+ * previewable}.
  */
 export function bundle(
   doc,
@@ -225,6 +229,7 @@ export function bundle(
     missing = (n) => `fichier absent : ${n}`,
     notes = FR_NOTES,
     assets = null,
+    page = null,
   } = {},
 ) {
   const files = filesOf(doc).filter((f) => !skip || !skip.has(f.name));
@@ -244,7 +249,8 @@ export function bundle(
   };
   if (!files.length) return { html: "", used: [], previewable: false };
   const byName = new Map(files.map((f) => [f.name.toLowerCase(), f]));
-  const entry = files[entryIndex(files)];
+  const other = page ? byName.get(String(page).toLowerCase()) : null;
+  const entry = other && other.lang === "html" ? other : files[entryIndex(files)];
   const css = files.filter((f) => f.lang === "css");
   const js = files.filter((f) => f.lang === "js");
   const used = new Set();
@@ -302,6 +308,7 @@ export function bundle(
     (tag, a1, s1, s2, s3, a2) => {
       const src = s1 ?? s2 ?? s3;
       const f = byName.get(base(src));
+      if (!f && vendoredScript(src)) return tag; // three.min.js: Bird's own copy (vendorize, below)
       if (!f && libraryOf(src)) return online(src, "script");
       if (!f && isLocal(src) && /\.m?js$/i.test(base(src))) return absent(src);
       if (!f || f.lang !== "js") return tag;
@@ -362,7 +369,43 @@ export function bundle(
     html = m ? html.slice(0, m.index + m[0].length) + lead + html.slice(m.index + m[0].length) : lead + html;
   }
   if (assets?.size) html = withAssets(html, assets);
-  return { html, used: [...used], previewable: true, external, shadowed };
+  // three.js and its addons: Bird's own copies (canvas-vendor.js); an addon Bird does not carry, or another library an
+  // import map points online, is named like any online library
+  const v = vendorize(html);
+  html = v.html;
+  const absentLibs = [...v.missing, ...(v.offline || [])];
+  for (const name of absentLibs) {
+    const lib = { name, host: name.startsWith("three/") ? "three.js" : "import map" };
+    if (!external.some((x) => x.name === name)) external.push({ ...lib, kind: "script" });
+  }
+  if (absentLibs.length && !partial) {
+    const lead2 = absentLibs
+      .map((n) => `<script>console.error(${JSON.stringify(notes.external(n, "script"))})</script>`)
+      .join("");
+    // after Bird's import map (an import map must come first), before the page's own scripts
+    const i = html.indexOf('data-bird-vendor="map"');
+    const m = i < 0 && (html.match(/<head\b[^>]*>/i) || html.match(/<html\b[^>]*>/i));
+    const at = i >= 0 ? html.indexOf("</script>", i) + 9 : m ? m.index + m[0].length : 0;
+    html = html.slice(0, at) + lead2 + html.slice(at);
+  }
+  return {
+    html,
+    used: [...used],
+    previewable: true,
+    external,
+    shadowed,
+    vendor: v.specs,
+    vendorGlobal: v.global,
+  };
+}
+
+/** The HTML page of ``doc`` a link of the preview points to (« about.html », « ./pages/team.html#top »), or null:
+ * only a file the document holds, never an address. */
+export function linkedPage(doc, href) {
+  const name = base(href);
+  if (!name || /^(?:[a-z][\w+.-]*:|\/)/i.test(name)) return null;
+  const f = filesOf(doc).find((x) => x.name.toLowerCase() === name && x.lang === "html");
+  return f ? f.name : null;
 }
 
 /**

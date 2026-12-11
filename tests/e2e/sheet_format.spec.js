@@ -360,13 +360,14 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       await page.keyboard.press("Alt+i");
       await page.waitForTimeout(300);
       if (!(await panel.locator(".wb-as-chip:not(.is-all)").count())) bad("Alt+I does not bring the selection's chip");
-      // several ranges: a request carries the active one only, and the chip says so in plain words
+      // several ranges: since 10/12/2026 a request carries all of them (attachments[].selection.ranges), the chip
+      // counts the others
       if (await panel.locator(".wb-as-chipnote").count()) bad("one range selected: the chip has a note about other ranges");
       await drag({ r: 4, c: 2 }, { r: 5, c: 2 });
       await drag({ r: 4, c: 4 }, { r: 5, c: 4 }, ["Control"]);
       await page.waitForTimeout(400);
       const multi = (await panel.locator(".wb-as-ctx").innerText().catch(() => "")).replace(/\s+/g, " ");
-      if (!/D4:D5 · Ventes/.test(multi) || !/plage active seule · 1 autre plage non transmise/.test(multi)) bad(`two ranges selected: the panel's context reads « ${multi} »`);
+      if (!/D4:D5 · Ventes/.test(multi) || !/et 1 autre plage sélectionnée/.test(multi)) bad(`two ranges selected: the panel's context reads « ${multi} »`);
       await page.screenshot({ path: path.join(OUT, `sheet-ask-multi-${name}.png`) });
     }
     if (!(await noSideScroll(page))) bad("the page scrolls sideways");

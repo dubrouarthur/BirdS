@@ -21,17 +21,29 @@ import { OPENDATA_RENDER, opendataAsks, opendataText, useMapFrame } from "./open
 import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote card
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
 import { DRAW_RENDER, drawText } from "./draw.js"; // Bird's drawings (draw_scene)
+import { DIAGRAM_RENDER, diagramText } from "./diagram.js"; // diagrams (make_diagram)
+import { QR_RENDER, qrText } from "./qr.js"; // QR codes (make_qr)
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
 import { LEDGER_RENDER, ledgerAsks, ledgerText } from "./ledger.js"; // « Mes comptes »: the FEC's accounts card
 import { ENERGY_RENDER, energyAsks, energyText } from "./energy.js"; // the electricity mix now (energy_now)
+import { AIR_RENDER, airAsks, airText } from "./air.js"; // the air and the pollens at a place (air_quality)
+import { RISKS_RENDER, risksAsks, risksText } from "./risks.js"; // known risks of a French place (natural_risks)
+import { DPE_RENDER, dpeAsks, dpeText } from "./dpe.js"; // energy labels of a commune or postcode (energy_label)
+import { MEDICINE_RENDER, medicineAsks, medicineText } from "./medicine.js"; // a medicine's official record (find_medicine)
+import { FUEL_RENDER, fuelAsks, fuelText } from "./fuel.js"; // the cheapest stations for a fuel near a place (fuel_prices)
+import { SCHOOLS_RENDER, schoolsAsks, schoolsText } from "./schools.js"; // the schools of a commune (find_school)
 import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public fiches: the « Fiche démarche » card
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
+import { CONNECTOR_RENDER, connectorAsks, connectorsText } from "./connectors.js"; // MCP connectors (connect_mcp)
+import { TERMINAL_RENDER, renderConsole, terminalText } from "./terminal.js"; // the runs on Bird's remote computer
+export { feedLive } from "./terminal.js"; // a running program's output, written in its console as it comes (app.js)
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
+import { KNOWLEDGE_RENDER, knowledgeText } from "./knowledge-card.js"; // the passages of the person's documents
 import { unknownTypes } from "./update-data.js"; // a card this page is too old to draw (a deployment since)
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
@@ -2569,17 +2581,34 @@ export function widgetAsks(w) {
       return plain(ledgerAsks(w));
     case "energy":
       return plain(energyAsks(w));
+    case "air":
+      return plain(airAsks(w));
+    case "risks":
+      return plain(risksAsks(w));
+    case "dpe":
+      return plain(dpeAsks(w));
+    case "medicine":
+      return plain(medicineAsks(w));
+    case "fuel":
+      return plain(fuelAsks(w));
+    case "schools":
+      return plain(schoolsAsks(w));
     case "recipe": // the recipe's next asks (tools/opendata/recipe.py asks): more people, vegetarian, shopping list
       return plain(w.asks);
     case "demarche": // the fiche's own next asks (tools/opendata/demarches.py asks): another situation, a delay, a question
       return plain(w.asks);
     case "brief":
       return plain(briefAsks(w));
+    case "connector": // add / remove / list a connector (birds/harness/tools/connectors.py asks)
+      return plain(connectorAsks(w));
     case "identifier":
       return plain(identifierAsks(w));
     case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
       // « Une autre version » can be asked again and again: the one chip offered under its own result
       return plain(w.asks).map((a) => (/^(?:une autre version|another version)$/i.test(a.prompt) ? { ...a, repeat: true } : a));
+    case "diagram": // the diagram's next changes (birds/harness/diagram.py asks)
+    case "qr": // the QR code's next asks (birds/harness/qrmake.py asks)
+      return plain(w.asks);
     case "plot": // the grapher's asks (tools/opendata/plot.py), as the quote's
     case "quote":
       return plain(w.asks); // written by the tool (tools/opendata/finance.py _asks)
@@ -2657,17 +2686,28 @@ const RENDER = {
   ...FINANCE_RENDER, // markets (finance.js)
   ...PLOT_RENDER, // the scientific graph (plot.js)
   ...DRAW_RENDER, // Bird's drawings (draw.js)
+  ...DIAGRAM_RENDER, // diagrams (diagram.js)
+  ...QR_RENDER, // QR codes (qr.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
   ...LEDGER_RENDER, // the FEC's accounts card (ledger.js)
   ...ENERGY_RENDER, // the electricity mix now (energy.js)
+  ...AIR_RENDER, // the air and the pollens (air.js)
+  ...RISKS_RENDER, // known risks of a French place (risks.js)
+  ...DPE_RENDER, // energy labels of a commune or postcode (dpe.js)
+  ...MEDICINE_RENDER, // a medicine's official record (medicine.js)
+  ...FUEL_RENDER, // the cheapest stations for a fuel near a place (fuel.js)
+  ...SCHOOLS_RENDER, // the schools of a commune or postcode (schools.js)
   ...DEMARCHE_RENDER, // Service-Public fiches (demarche.js)
   ...RECIPE_RENDER, // recipes read from a page's schema.org/Recipe (recipe.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
+  ...CONNECTOR_RENDER, // MCP connectors: the « Connecteur » card (connectors.js)
+  ...TERMINAL_RENDER, // a run on Bird's remote computer (terminal.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
   ...ASK_USER_RENDER, // Bird's clarifying question (ask-user.js)
   ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
+  ...KNOWLEDGE_RENDER, // « Bases de connaissances »: the passages kept (knowledge-card.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
@@ -2694,9 +2734,12 @@ export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   const newer = state.stale && unknownTypes(widgets, KNOWN).length ? newerNote() : null;
   if (!list.length) return newer && h("div", { class: "widgets" }, newer);
   const els = [];
+  // the runs on Bird's remote computer are the successive commands of one console (terminal.js), where the first is
+  const runs = list.filter((w) => w.type === "terminal");
   for (const w of list) {
+    if (w.type === "terminal" && w !== runs[0]) continue;
     try {
-      const el = RENDER[w.type](w, turn);
+      const el = w.type === "terminal" ? renderConsole(runs, turn) : RENDER[w.type](w, turn);
       if (el) els.push(el);
     } catch (err) {
       console.warn("widget", w.type, err);
@@ -2768,6 +2811,10 @@ export function widgetsText(turn, markdown = false) {
       out.push(plotText(w)); // the scientific graph (plot.js)
     } else if (w.type === "draw") {
       out.push(drawText(w)); // Bird's drawings (draw.js)
+    } else if (w.type === "diagram") {
+      out.push(diagramText(w)); // diagrams (diagram.js)
+    } else if (w.type === "qr") {
+      out.push(qrText(w)); // QR codes (qr.js): never the password or the full IBAN
     } else if (w.type === "brief") {
       out.push(briefText(w, markdown)); // the morning brief (brief.js)
     } else if (w.type === "identifier") {
@@ -2778,16 +2825,34 @@ export function widgetsText(turn, markdown = false) {
       out.push(ledgerText(w, markdown)); // the FEC's accounts card (ledger.js)
     } else if (w.type === "energy") {
       out.push(energyText(w, markdown)); // the electricity mix now (energy.js)
+    } else if (w.type === "air") {
+      out.push(airText(w, markdown)); // the air and the pollens (air.js)
+    } else if (w.type === "risks") {
+      out.push(risksText(w, markdown)); // known risks of a French place (risks.js)
+    } else if (w.type === "dpe") {
+      out.push(dpeText(w, markdown)); // energy labels of a commune or postcode (dpe.js)
+    } else if (w.type === "medicine") {
+      out.push(medicineText(w, markdown)); // a medicine's official record (medicine.js)
+    } else if (w.type === "fuel") {
+      out.push(fuelText(w, markdown)); // the cheapest stations for a fuel near a place (fuel.js)
+    } else if (w.type === "schools") {
+      out.push(schoolsText(w, markdown)); // the schools of a commune or postcode (schools.js)
     } else if (w.type === "demarche") {
       out.push(demarcheText(w, markdown)); // Service-Public fiches (demarche.js)
     } else if (w.type === "recipe") {
       out.push(recipeText(w, markdown)); // recipes (recipe.js)
+    } else if (w.type === "connector") {
+      out.push(connectorsText(w, markdown)); // MCP connectors (connectors.js): never a token
+    } else if (w.type === "terminal") {
+      out.push(terminalText(w)); // a run on Bird's remote computer (terminal.js)
     } else if (w.type === "unavailable" || w.type === "place_alts") {
       out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {
       out.push(routeText(w, markdown)); // road routes (route.js)
     } else if (w.type === "recall" || w.type === "memory_notes") {
       out.push(recallText(w)); // the personal recall (recall.js)
+    } else if (w.type === "knowledge") {
+      out.push(knowledgeText(w)); // the passages of the person's documents (knowledge-card.js)
     } else if (w.type === "ask_user") {
       out.push(askUserText(w)); // Bird's clarifying question (ask-user.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)

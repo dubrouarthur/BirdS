@@ -238,6 +238,11 @@ def draw_scene(args: dict, ctx) -> str:
             "drawing of something else; never describe or draw it in text"
         )
     drawer = getattr(ctx, "drawer", None)
+    if drawer is None and getattr(ctx, "agent_first", False) and callable(getattr(ctx, "drawer_of", None)):
+        try:
+            drawer = ctx.drawer_of()  # a native call (agent-first): the composer's model resolved now, as diagrams do
+        except Exception:  # noqa: BLE001 - the words alone then
+            drawer = None
     prev = getattr(ctx, "prev_drawing", None)
     style = str(args.get("style") or "")
     meta: dict = {}
@@ -261,9 +266,13 @@ def draw_scene(args: dict, ctx) -> str:
                 if scene is not None:
                     scene.pop("unmet", None)
         if scene is None:
+            # the examples in the person's language: the model copies them as they are (live 09/12/2026: « Reformule
+            # ce que tu veux changer (add a sun, a colour, bigger, …) »)
+            examples = ("add a sun, another colour, bigger, a night scene" if lang == "en"
+                        else "ajouter un soleil, une autre couleur, plus grand, de nuit")  # fmt: skip
             raise ToolError(
-                "this change could not be made to the drawing shown. Ask in one sentence what to change (add a sun, "
-                "a colour, bigger, night scene); never describe or draw it in text"
+                "this change could not be made to the drawing shown, which stays as it is. Say so in one sentence "
+                f"and offer the changes Bird makes ({examples}); never describe or draw it in text"
             )
         version, history = prev["version"] + 1, [*prev.get("history", []), prev["scene"]]
     else:

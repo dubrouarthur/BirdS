@@ -20,6 +20,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
+import { GIT_STRINGS } from "./canvas-git-data.js"; // the « Projet » tab (canvas-git.js, loaded on first use)
 import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
@@ -28,13 +29,21 @@ import { flowSvg, parseFlow } from "./canvas-flow.js";
 import { cleanQuery, missingPictures } from "./canvas-pictures.js";
 import * as sheet from "./canvas-sheet.js";
 import * as cc from "./canvas-code.js";
+import { GLOBAL_SPEC, VENDOR_BASE } from "./canvas-vendor.js";
+import { THREE_FILES } from "./vendor/three/manifest.js";
 import * as cm from "./canvas-media.js";
+import { mediaWithin } from "./made-data.js"; // the open deliverable's pictures, sent with a message that names a format
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import { hasInline, inlineSpans } from "./canvas-inline.js";
+import { hasRichMarks, markRuns } from "./canvas-marks.js"; // a document's italic, underline, links
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
 import { addVersion, canUndo } from "./canvas-history.js";
+import { autoGit, chipOf } from "./canvas-autogit.js"; // every page Bird writes becomes a project by itself
+import { diffBlocks } from "./canvas-docdiff.js";
+import { ariaKeys, isMac, keyLabel, outline, panelCommand, shortcutGroups, withKeys } from "./canvas-shortcuts.js";
+import { countMatches, docStats, matcher, replaceAll, toggleMark } from "./canvas-find.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -45,9 +54,12 @@ import {
   pick as pickLayout,
   sizeKey,
 } from "./canvas-layouts.js";
+import * as gridjs from "./canvas-grid.js";
 
 Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
+Object.assign(STRINGS.fr, GIT_STRINGS.fr);
+Object.assign(STRINGS.en, GIT_STRINGS.en);
 
 const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
 const HELD_DOC_CHARS = 300000; // the deliverable a phone sends whole, sheet closed (canvas_web.MAX_DOC_CHARS: 400 000)
@@ -88,7 +100,25 @@ export function setup(h_) {
   watchCiteTips();
   window.addEventListener("keydown", (e) => {
     if (!panel || panel.hidden || e.defaultPrevented) return;
+    // Ctrl+F with the focus in a document or a deck: Bird's own find and replace (the browser's cannot replace)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && findable() &&
+        panel.contains(document.activeElement)) {
+      e.preventDefault();
+      return toggleFind(true);
+    }
+    // Ctrl+S, Ctrl+P, Ctrl+Alt+Maj+H, « ? » with the focus in the panel: its own commands (canvas-shortcuts.js)
+    if (panel.contains(document.activeElement)) {
+      const el = document.activeElement;
+      const typing = !!el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || "");
+      const cmd = panelCommand(e, { editing: typing });
+      if (cmd && panelKey(cmd, el)) return e.preventDefault();
+    }
     if (e.key !== "Escape") return rove(e);
+    if (selBar && !selBar.hidden) {
+      // the bar over selected words goes first (the words stay selected: Escape again closes the panel)
+      e.preventDefault();
+      return hideSelBar();
+    }
     const el = document.activeElement;
     const inside = panel.contains(el);
     if (!inside && !isModal()) return; // on a laptop, Escape in the composer is the chat's (stop an answer)
@@ -111,6 +141,9 @@ export function setup(h_) {
     }
     close();
   });
+  document.addEventListener("selectionchange", selectionAsk);
+  // the bar follows nothing on a scroll: it goes (a new selection brings it back)
+  document.addEventListener("scroll", (e) => selBar && !selBar.hidden && !selBar.contains(e.target) && hideSelBar(), true);
   narrowMq()?.addEventListener?.("change", () => {
     if (isModal()) sheetFull = false; // a phone or a tablet: the sheet is full screen anyway
     panel?.classList.toggle("is-full", sheetFull);
@@ -129,6 +162,164 @@ export function setup(h_) {
     },
     true,
   );
+}
+
+// ------------------------------------------------------------------ words selected → « Demander à Bird »
+
+// Words selected in a document or a deck show a small bar over them (ChatGPT Canvas, Google Docs): « Demander à
+// Bird » opens a field there, and the next message carries the section and those words (payload: target + quote,
+// the server checks the section has them); « Copier » copies them. The bar lives in <body> (the panel is a size
+// container: a fixed child of it would be placed against the panel). The rich editor of a section has its own
+// « Demander à Bird » in its toolbar; the block's ✦ menu is the keyboard's way.
+let selBar = null;
+let selAt = null; // {aid, block, quote}
+let selTimer = 0;
+
+/** The block a node belongs to (a section of a document, a slide), or null (the document's own title, the cover). */
+function blockOfNode(node) {
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  if (!el || !panel?.contains(el)) return null;
+  const slide = el.closest(".cv-slide-wrap[data-block]");
+  if (slide) return slide.dataset.block;
+  const part = el.closest("[data-part]");
+  if (part) return part.dataset.part.split(":")[0];
+  const path = el.closest("[data-path]")?.dataset.path || "";
+  const id = path.split(":")[0];
+  return path.includes(":") && id ? id : el.closest(".cv-sec-head[data-bid]")?.dataset.bid || null;
+}
+
+function hideSelBar() {
+  if (selBar) selBar.hidden = true;
+  selAt = null;
+}
+
+function selectionAsk() {
+  clearTimeout(selTimer);
+  selTimer = setTimeout(placeSelBar, 120);
+}
+
+function placeSelBar() {
+  if (selBar && selBar.contains(document.activeElement)) return; // the person is typing in the bar
+  const a = art(view.aid);
+  const doc = current(a);
+  const sel = window.getSelection?.();
+  if (!panel || panel.hidden || !a || a.draft || viewingOld(a) || view.diff || !doc || !["doc", "deck"].includes(doc.kind) ||
+      !sel?.rangeCount || sel.isCollapsed)
+    return hideSelBar();
+  const range = sel.getRangeAt(0);
+  const host = range.commonAncestorContainer;
+  const el = host.nodeType === 1 ? host : host.parentElement;
+  if (!el?.closest(".cv-body") || el.closest(".cv-pm-host, input, textarea, .cv-pop, .cv-block-tools")) return hideSelBar();
+  const block = blockOfNode(range.startContainer);
+  const quote = sel.toString().replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!block || block !== blockOfNode(range.endContainer) || quote.length < 2) return hideSelBar();
+  selAt = { aid: a.aid, block, quote };
+  const bar = selBarEl();
+  bar.hidden = false;
+  bar.classList.remove("is-asking");
+  bar.querySelector("form").hidden = true;
+  const r = range.getBoundingClientRect();
+  const p = panel.getBoundingClientRect();
+  const w = bar.offsetWidth;
+  const hgt = bar.offsetHeight;
+  const touch = !finePointer(); // a phone's own selection menu sits above the words: the bar goes under them
+  let top = touch ? r.bottom + 10 : r.top - hgt - 8;
+  if (top < p.top + 4) top = r.bottom + 8;
+  if (top + hgt > window.innerHeight - 4) top = Math.max(4, r.top - hgt - 8);
+  const left = Math.min(Math.max(r.left + r.width / 2 - w / 2, p.left + 8), p.right - w - 8);
+  bar.style.top = `${Math.round(top)}px`;
+  bar.style.left = `${Math.round(Math.max(4, left))}px`;
+}
+
+function selBarEl() {
+  if (selBar?.isConnected) return selBar;
+  const keep = (e) => e.preventDefault(); // a press on the bar keeps the words selected
+  const form = h(
+    "form",
+    {
+      class: "cv-selbar-form",
+      hidden: true,
+      onsubmit: (e) => {
+        e.preventDefault();
+        const text = form.querySelector("input").value.trim();
+        if (!text || !selAt) return;
+        if (handlers.busy()) return toast(t("cv.ask.busy"), "error");
+        target = { ...selAt };
+        form.querySelector("input").value = "";
+        hideSelBar();
+        window.getSelection()?.removeAllRanges();
+        handlers.send(text);
+      },
+    },
+    h("p", { class: "cv-selbar-quote", "aria-hidden": "true" }),
+    h("label", { class: "sr-only", for: "cv-selbar-input", text: t("cv.sel.placeholder") }),
+    h("input", { id: "cv-selbar-input", type: "text", maxlength: "600", placeholder: t("cv.sel.placeholder"), autocomplete: "off" }),
+    button("btn-primary btn-small btn-icon", "send", t("cv.ask.send"), null, { type: "submit" }),
+  );
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      hideSelBar();
+    }
+  });
+  const ask = button("btn-quiet btn-small cv-selbar-ask", "spark", t("cv.ask"), () => {
+    selBar.classList.add("is-asking");
+    // the words the request is about, shown above the field (as a reply quotes a message)
+    form.querySelector(".cv-selbar-quote").textContent = selAt ? `« ${selAt.quote.length > 80 ? `${selAt.quote.slice(0, 78)}…` : selAt.quote} »` : "";
+    form.hidden = false;
+    form.querySelector("input").focus();
+  }, { "data-k": "sel-ask" });
+  const copy = button("btn-quiet btn-small btn-icon cv-selbar-copy", "copy", t("cv.sel.copy"), () => {
+    if (selAt) copyText(selAt.quote, t("cv.copied"));
+    hideSelBar();
+  }, { "data-k": "sel-copy" });
+  for (const b of [ask, copy]) b.addEventListener("mousedown", keep);
+  selBar = h("div", { class: "cv-selbar", role: "toolbar", "aria-label": t("cv.sel.bar"), hidden: true }, ask, copy, form);
+  document.body.append(selBar);
+  return selBar;
+}
+
+/** A panel command from the keyboard; true when it was the panel's (the browser's own is then prevented). */
+function panelKey(cmd, el) {
+  const a = art(view.aid);
+  const doc = current(a);
+  if (!a || !doc) return false;
+  if (cmd === "help") {
+    showKeys(doc.kind);
+    return true;
+  }
+  if (cmd === "compare") {
+    toggleDiff(!view.diff);
+    return true;
+  }
+  if (cmd === "print") {
+    if (doc.kind !== "doc" && doc.kind !== "deck") return false; // a sheet, code: the browser's own
+    exportAs(doc, "pdf");
+    return true;
+  }
+  // « save »: every change is already a version; Ctrl+S ends the typing in progress (it becomes its version) and
+  // says so, instead of the browser saving this page as a file
+  if (editing?.ed) editing.ed.flush();
+  else if (el?.isContentEditable && el.closest(".cv-body")) {
+    const k = focusPath(el);
+    el.blur(); // the field's own « leave »: its text becomes a version
+    if (k) restorePath(k);
+  } else if (el?.matches?.(".cv-title-input")) el.blur();
+  else if (doc.kind === "code") {
+    // code typed in the editor: Ctrl+S is « Appliquer » (the preview runs it, a version keeps it)
+    const apply = panel.querySelector('[data-k="apply"]:not(:disabled)');
+    if (apply) {
+      apply.click();
+      restorePath("code");
+    }
+  }
+  const now = art(view.aid);
+  if (!now?.versions.length) return true;
+  const msg = t("cv.saved", { n: now.versions.at(-1).n });
+  toast(msg, "info", { ms: 2500 });
+  announce(msg);
+  return true;
 }
 
 // On phones and tablets the panel is a full-screen sheet over the chat: a modal. What is behind it is inert (no
@@ -215,7 +406,145 @@ async function toJpeg(bmp, side, quality) {
 function pushVersion(a, doc, label, changes = null, opts = {}) {
   const prev = a.versions.at(-1)?.doc;
   if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
-  return addVersion(a, doc, label, { changes, ...opts });
+  const out = addVersion(a, doc, label, { changes, ...opts });
+  // a code project (docs/CODE_PROJECTS.md): every new version is a commit of its repository, a moment later; a
+  // page without one becomes one by itself, its first commit this version (canvas-autogit.js)
+  if (doc.kind === "code" && !gitQuiet) {
+    if (a.project?.id) gitSync(a, opts.manual ? "manual" : "bird", prev, doc);
+    else if (out?.v) autoProject.onVersion(a, out.v, lastWords());
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ code projects (git), canvas-git.js
+
+let git = null; // canvas-git.js, once loaded
+let gitQuiet = false; // a version that comes from the repository itself: nothing to commit
+const gitTimers = new Map();
+const gitPending = new Map(); // aid → the files changed since the last commit (only those are sent: a file the
+// model changed in the repository with its tools, open here unchanged, is never written back over its new text)
+const loadGit = () => (git ? Promise.resolve(git) : import("./canvas-git.js").then((m) => (git = m)));
+const lastWords = (c = conv) =>
+  String((c?.turns || []).filter((x) => x.role === "user").at(-1)?.content || "").slice(0, 2000);
+const gitFlushes = new Map(); // aid → the commit waiting for its timer, to send now (« Annuler » before it fires)
+
+const autoProject = autoGit({
+  config: () =>
+    fetch("/api/code/project/config", {
+      method: "POST",
+      headers: { ...handlers.headers(), "Content-Type": "application/json" },
+      body: "{}",
+    }).then((r) => (r.ok ? r.json() : null)),
+  loadGit,
+  ctxFor: (a, files) => gitCtx(a, conv, files),
+  filesOf: (doc) => cc.filesOf(doc),
+  save: () => handlers.save(conv),
+});
+
+function gitSync(a, source, prev, doc) {
+  const c = conv;
+  const before = new Map(prev ? cc.filesOf(prev).map((f) => [f.name, f.text]) : []);
+  const names = gitPending.get(a.aid) || new Set();
+  for (const f of cc.filesOf(doc)) if (before.get(f.name) !== f.text) names.add(f.name);
+  gitPending.set(a.aid, names);
+  if (!names.size) return;
+  clearTimeout(gitTimers.get(a.aid));
+  const send = () => {
+    clearTimeout(gitTimers.get(a.aid));
+    gitTimers.delete(a.aid);
+    gitFlushes.delete(a.aid);
+    const only = [...(gitPending.get(a.aid) || [])];
+    gitPending.delete(a.aid);
+    // the files as the page holds them now (what follows, a restore, never changes what this commit says)
+    const v = a.versions.at(-1);
+    const files = cc.filesOf(current(a));
+    return autoProject.queue(a.aid, () =>
+      loadGit()
+        .then((m) => m.sync(gitCtx(a, c, files), lastWords(c), source, only))
+        .then((got) => {
+          if (got?.state?.head && v) v.sha = got.state.head; // this version is that commit: « Annuler » restores it
+          return got;
+        }),
+    );
+  };
+  gitFlushes.set(a.aid, send);
+  gitTimers.set(a.aid, setTimeout(send, 1500)); // a run of typing is one commit
+}
+
+/** The commit waiting for its timer, sent now. */
+function gitFlush(a) {
+  const send = gitFlushes.get(a.aid);
+  return send ? send() : null;
+}
+
+/** What canvas-git.js may do with an artifact: read its files, make a version from the repository's, open a project.
+ *  ``files``: the files to commit, fixed when the commit was decided (else the page's files when it is sent). */
+function gitCtx(a, c = conv, files = null) {
+  const shown = () => !!panel && !panel.hidden && c === conv && view.aid === a.aid;
+  return {
+    a,
+    doc: () => current(a),
+    files: () => files || cc.filesOf(current(a)),
+    headers: () => handlers.headers(),
+    save: () => handlers.save(c),
+    render: () => shown() && render(),
+    focus: (sel) => panel?.querySelector(sel)?.focus(),
+    showFile: (name) => {
+      Object.assign(view, { file: name, userFile: true, tab: "code", userTab: true });
+      render();
+    },
+    /** A new version with these files (the others kept); from the repository, so not committed again. */
+    setFiles: (files, label, { show = null } = {}) => {
+      const doc = clone(current(a));
+      for (const f of files) cc.setFile(doc, f.name, f.text);
+      gitQuiet = true;
+      try {
+        pushVersion(a, doc, label);
+      } finally {
+        gitQuiet = false;
+      }
+      a.fresh = true;
+      if (show) Object.assign(view, { file: show, userFile: true, tab: "code", userTab: true });
+      handlers.save(c);
+      if (shown()) render();
+      handlers.changed?.(a.aid);
+    },
+    /** An imported project: a new code artifact bound to its repository, its first files open. */
+    newProject: (st, files) => {
+      const aid = `l${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`;
+      const list = files.map((f) => ({ name: f.name, lang: cc.nameLang(f.name), text: f.text }));
+      const e = list[cc.entryIndex(list)];
+      const doc = {
+        v: 1,
+        kind: "code",
+        title: st.name,
+        lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr",
+        code: { lang: e.lang, text: e.text, entry: e.name, files: list },
+        media: {},
+      };
+      const s = store(c);
+      const made = { aid, kind: "code", versions: [], cur: 0, draft: null };
+      made.project = { id: st.project, head: st.head, branch: st.branch, name: st.name };
+      s.list[aid] = made;
+      gitQuiet = true;
+      try {
+        pushVersion(made, doc, t("git.imp.label"));
+      } finally {
+        gitQuiet = false;
+      }
+      made.fresh = true;
+      s.active = aid;
+      handlers.save(c);
+      open(aid, { focus: true });
+      Object.assign(view, { tab: "project", userTab: true });
+      render();
+    },
+  };
+}
+
+/** « Importer un projet » (the « Projet » tab, the quick action): a Git URL or a .zip, opened in a new code canvas. */
+export function openImport(c = conv) {
+  return loadGit().then((m) => m.openImport(gitCtx({ aid: "", project: null }, c)));
 }
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -277,6 +606,7 @@ export function setConversation(c) {
   });
   closePops();
   const s = store(c);
+  if (s.deliver) setTimeout(() => pendingDeliver(c), 0); // a file asked while this conversation was not shown
   if (!panel || panel.hidden) return;
   if (hosted) {
     // a workbook shown beside the chat belongs to the conversation it came from; the same one loaded again keeps it
@@ -289,8 +619,74 @@ export function setConversation(c) {
   else open(s.active, { focus: false });
 }
 
+/** Bird saved a version of the open code project during its work loop (birds/canvas/work.py): the Projet tab and
+ *  the files open in the editor follow, at most every 2 s (the canvas gets the page's new version at the turn's end). */
+let projectTimer = 0;
+export function onProject(c, ev) {
+  const held = store(c).list[store(c).active];
+  if (!held?.project?.id || held.kind !== "code" || held.project.id !== ev.id || c !== conv || projectTimer) return;
+  projectTimer = setTimeout(() => {
+    projectTimer = 0;
+    loadGit().then((m) => m.refresh(gitCtx(held, c)));
+  }, 2000);
+}
+
+/** The project a canvas event binds its page to ({id, head, branch, name}), or null: only a project id of the
+ *  store's shape (codegit_web.TOKEN), the rest as short plain strings. */
+export function projectOf(ev) {
+  const p = ev?.project;
+  if (!p || typeof p.id !== "string" || !/^cp_[0-9a-f]{32}$/.test(p.id)) return null;
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
+  return { id: p.id, head: str(p.head, 64), branch: str(p.branch, 100), name: str(p.name, 80) || "Projet" };
+}
+
+/** « Exporte-le en .docx » (the router's « deliver »): the version shown, opened, and its file made here, with its
+ *  pictures; a Word file opened from the person's own .docx comes back patched (exportAs). The event can land while
+ *  another conversation is shown, or for a deliverable this browser no longer holds (the server sends the version
+ *  it handed over): the file waits on its conversation and is made when that conversation is shown again, never
+ *  lost and never downloaded from the wrong page (review finding 11, 10/12/2026). */
+function deliver(c, ev) {
+  const fmt = /^(docx|pptx|xlsx|pdf|md|html|csv)$/.test(ev.format || "") ? ev.format : "";
+  if (!fmt) return false;
+  const s = store(c);
+  let a = s.list[ev.aid];
+  if (!a?.versions?.length && ev.doc && typeof ev.doc === "object") {
+    a = s.list[ev.aid] ||= { aid: ev.aid, kind: ev.kind || ev.doc.kind, versions: [], cur: 0, draft: null };
+    pushVersion(a, ev.doc, t("cv.label.created"));
+  }
+  if (!a?.versions?.length) {
+    if (c === conv) toast(t("cv.deliver.missing"), "error");
+    return false;
+  }
+  if (c !== conv) {
+    s.deliver = { aid: ev.aid, format: fmt };
+    return false;
+  }
+  delete s.deliver;
+  const doc = a.versions[a.cur]?.doc || a.versions.at(-1)?.doc;
+  s.active = ev.aid;
+  if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+  exportAs(doc, fmt);
+  return false;
+}
+
+/** A file asked while another conversation was shown (deliver): made now that its conversation is back. */
+export function pendingDeliver(c) {
+  const s = store(c);
+  const d = s.deliver;
+  if (!d || c !== conv) return null;
+  delete s.deliver;
+  if (!s.list[d.aid]?.versions?.length) return null;
+  deliver(c, { type: "canvas", phase: "deliver", aid: d.aid, format: d.format });
+  return d;
+}
+
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
+  if (ev.type === "project") {
+    onProject(c, ev);
+    return false;
+  }
   if (ev.type === "canvas_media") {
     keepMedia(c, ev.aid, ev.media);
     const a = art(ev.aid, c);
@@ -298,6 +694,9 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   if (ev.type !== "canvas" || typeof ev.aid !== "string") return false;
+  if (ev.phase === "deliver") return deliver(c, ev);
+  // a version from Bird while a section is open in the rich editor: the typing is saved first, the new one on top
+  if (editing?.aid === ev.aid && c === conv) leaveEditor(false);
   const s = store(c);
   let a = s.list[ev.aid];
   if (!a) {
@@ -344,28 +743,48 @@ export function onEvent(c, turn, ev) {
     return false;
   }
   turn.canvasLive = { aid: ev.aid, phase: ev.phase };
+  a.draftWhole = false;
   if (ev.phase === "abort") {
     a.draft = null;
     if (!a.versions.length) delete s.list[ev.aid];
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
+    // a project Bird is building (canvas_work.stream_page): each draft is a version of its files saved whole, so the
+    // preview shows it at once (a page cut mid-generation waits for its end)
+    a.draftWhole = !!projectOf(ev);
   } else if (ev.phase === "final" && ev.doc) {
     const prev = a.versions.at(-1)?.doc;
     a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
     // a page: where its new version added lines (the preview scrolls there, the Code tab opens on them)
     a.changedCode = prev && ev.doc.kind === "code" ? cc.firstAdded(prev, ev.doc) : null;
-    pushVersion(
-      a,
-      ev.doc,
-      ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
-      Array.isArray(ev.changes) ? ev.changes : null,
-    );
+    // a project Bird built (canvas_work.run_new): the page is bound to its repository, which already holds these
+    // files (nothing to commit back); later turns send the project and Bird works in it again
+    const bind = projectOf(ev);
+    if (bind && !a.project) {
+      a.project = bind;
+      gitQuiet = true;
+    }
+    try {
+      pushVersion(
+        a,
+        ev.doc,
+        ev.label || (ev.base ? t("cv.edited") : t("cv.label.created")),
+        Array.isArray(ev.changes) ? ev.changes : null,
+      );
+    } finally {
+      if (bind) gitQuiet = false;
+    }
     turn.canvasLive = {
       aid: ev.aid,
       phase: "final",
       version: a.versions.at(-1).n,
     };
     madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
+    // « voir Bird agir »: the steps of a document's change (the harness's diff, docsteps.steps), replayed on its pages
+    // (kept beside the artifact, never saved with it)
+    if (ev.doc.kind === "doc" && Array.isArray(ev.steps) && ev.steps.length && a.versions.length > 1)
+      acting.set(a, { steps: ev.steps.slice(0, 12), n: a.versions.at(-1).n, prev: a.versions.at(-2).n });
+    else acting.delete(a);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -378,8 +797,10 @@ export function onEvent(c, turn, ev) {
     } else if (!shown)
       open(ev.aid, { focus: false, quiet: ev.phase === "stream" });
     else render();
-    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid)
-      showChanged(a);
+    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid) {
+      if (acting.has(a)) actOn(a);
+      else showChanged(a);
+    }
   } else if (view.aid === ev.aid) render();
   return true;
 }
@@ -390,6 +811,28 @@ export function restoreVersion(a, n) {
   const old = a?.versions?.find((x) => x.n === n);
   if (!old || old === a.versions.at(-1)) return null;
   a.changed = changedBlock(a.versions.at(-1).doc, old.doc);
+  if (a.kind === "code" && a.project?.id && old.sha) {
+    // a page in a project: its commit restored (« Restaure la version … », a new commit: the history keeps all),
+    // after the change waiting to be committed, so « Annuler » is a revert, never a lost edit
+    gitFlush(a);
+    gitQuiet = true;
+    try {
+      pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
+    } finally {
+      gitQuiet = false;
+    }
+    const v = a.versions.at(-1);
+    const c = conv;
+    autoProject.queue(a.aid, () =>
+      loadGit()
+        .then((m) => m.restoreTo(gitCtx(a, c), old.sha))
+        .then((got) => {
+          if (got?.state?.head) v.sha = got.state.head;
+          handlers.save(c);
+        }),
+    );
+    return old;
+  }
   pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
   return old;
 }
@@ -440,6 +883,43 @@ function showChanged(a) {
   });
 }
 
+let actor = null; // Bird's cursor on the document shown (bird-cursor.js, loaded on first use)
+const acting = new WeakMap(); // artifact -> the steps of its newest version, until they are replayed
+/** « Voir Bird agir » on a document: Bird's cursor goes to each section its change touched, selects the first new
+ * words, the section appears, then the next one; a live line with Stop, then a summary with « Annuler ce tour » (the
+ * version before it made the newest again, as « Annuler »). The steps are the harness's (docsteps.steps). */
+function actOn(a) {
+  const job = acting.get(a);
+  if (!job || !panel || panel.hidden || view.aid !== a.aid) return; // kept until the panel shows it (open)
+  acting.delete(a);
+  if (a.versions.at(-1)?.n !== job.n || viewingOld(a)) return; // a newer version, or an older one shown
+  a.changed = null; // the cursor shows where: no second scroll and flash
+  requestAnimationFrame(async () => {
+    let M;
+    try {
+      M = await import("./bird-cursor.js");
+    } catch {
+      return;
+    }
+    const doc = panel?.querySelector(".cv-doc");
+    const body = doc?.closest(".cv-body");
+    if (!doc || !body?.parentElement || view.aid !== a.aid) return;
+    actor?.dispose();
+    actor = M.playOnDoc(doc, body.parentElement, job.steps, {
+      lang: state.prefs?.lang === "en" ? "en" : "fr",
+      onUndo: async () => {
+        if (a.versions.at(-1)?.n !== job.n || !restoreVersion(a, job.prev)) return false;
+        a.versions.at(-1).you = true;
+        handlers.save(conv);
+        if (view.aid === a.aid) render();
+        handlers.changed?.(a.aid);
+        announce(t("cv.undo.done"));
+        return true;
+      },
+    });
+  });
+}
+
 let offers = 0;
 let offered = null; // the last « prête » toast: a newer version replaces it
 /** On a phone: « Présentation prête · Ouvrir » for a new artifact, « Version 2 prête · Voir la v2 » for a change. */
@@ -450,7 +930,9 @@ function offer(a) {
   // the card in the chat already says it with its own « Ouvrir »: no second call to action over it. The card is
   // drawn after this event, so it is looked for a moment later.
   setTimeout(() => {
-    if (seq === offers && !cardInView(a.aid)) showOffer(a);
+    // nor over the document itself once it is shown (review 10/12/2026: « Document prêt · Ouvrir » over its table)
+    const shown = panel && !panel.hidden && view.aid === a.aid;
+    if (seq === offers && !shown && !cardInView(a.aid)) showOffer(a);
   }, 600);
 }
 
@@ -524,6 +1006,10 @@ export function followBranch(c, dropped = null) {
 
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
 export function onAnswer(c, turn, ref) {
+  // a code project in hand: the model may have read, edited and committed it with its tools this turn
+  const held = store(c).list[store(c).active];
+  if (held?.project?.id && held.kind === "code" && c === conv)
+    setTimeout(() => loadGit().then((m) => m.refresh(gitCtx(held, c))), ref?.doc ? 1800 : 0);
   if (!ref || typeof ref.aid !== "string") return;
   // the card says the version the canvas numbered (after a regenerate the server's own count can lag behind)
   if (turn.canvasMade?.aid === ref.aid && turn.answer?.canvas?.aid === ref.aid)
@@ -600,10 +1086,16 @@ export function payload(c) {
     const ref = { aid: a.aid, version: v.n, kind: a.kind, open: false };
     // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
+    // a code project: its tools stay offered with the panel closed (codegit_tools)
+    if (a.kind === "code" && a.project?.id) ref.project = projectRef(a);
     return { canvas: ref };
   }
-  const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown };
+  // words selected in the editor, then the sheet closed to type (a phone): the question is about the document in
+  // hand, sent as shown so the section and the words go with it
+  const asked = !!tgt?.quote && tgt.aid === a.aid;
+  const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown || asked };
   if (fresh) out.fresh = true;
+  if (a.kind === "code" && a.project?.id) out.project = projectRef(a);
   // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
   out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
   // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
@@ -611,17 +1103,45 @@ export function payload(c) {
     const charts = shownCharts(c);
     if (charts.length) out.charts = charts;
   }
-  if (shown && tgt && tgt.aid === a.aid) {
+  if ((shown || asked) && tgt && tgt.aid === a.aid) {
     out.target = tgt.block;
+    if (tgt.quote) out.quote = tgt.quote; // the words selected in the editor (the server checks the section has them)
     if (tgt.variants) out.variants = 2; // ✦ on a section of a document: two variants to choose from
   }
   return { canvas: out };
 }
 
+/** The pictures of the deliverable the canvas shows, as the export sends them ({media id: base64}), within
+ *  `budget` characters: they go with a message that names a file format, so the file the server builds from the
+ *  document (« exporte en PDF ») holds them. */
+export function mediaFor(c, budget) {
+  const s = store(c);
+  const shown = !!panel && !panel.hidden && c === conv && view.aid;
+  const a = (shown || s.active) && s.list[shown || s.active];
+  const doc = a?.versions?.[a.cur]?.doc;
+  if (!doc || (a.kind !== "doc" && a.kind !== "deck")) return {};
+  const ids = (doc.blocks || []).flatMap((b) =>
+    (b.parts || []).filter((p) => p.t === "image" && p.media).map((p) => p.media),
+  );
+  if (doc.cover?.media && !doc.cover.off) ids.push(doc.cover.media);
+  const entries = [...new Set(ids)].map((id) => ({ id, data: cm.entryOf(c, a.aid, id, doc.media)?.data }));
+  return mediaWithin(entries, budget);
+}
+
+/** A file card of an earlier answer that no longer stands for its deliverable: the canvas sends that deliverable
+ *  whole with this message (`sentAid`: the server builds its current version), or it was edited since. */
+export function fileStale(c, turn, name, sentAid = null) {
+  const ref = turn?.answer?.canvas;
+  if (!ref?.aid || !(ref.files || []).includes(name)) return false;
+  if (ref.aid === sentAid) return true;
+  const a = store(c).list[ref.aid];
+  return !!a && a.versions.length > 1;
+}
+
 /** The last two charts shown in the conversation's answers (their data only), oldest first. */
 export function shownCharts(c) {
   const out = [];
-  for (const tn of c?.turns || []) {
+  for (const [at, tn] of (c?.turns || []).entries()) {
     if (tn.role !== "assistant") continue;
     const list = tn.answer?.charts?.length ? tn.answer.charts : tn.charts;
     for (const s of Array.isArray(list) ? list : []) {
@@ -632,6 +1152,7 @@ export function shownCharts(c) {
         unit: String(s.unit || "").slice(0, 8),
         columns: s.columns,
         rows: s.rows,
+        turn: at, // where it was shown: « ce graphique » is this chart or a later figure of a run (the newest)
         // an open-data series carries its source and licence (get_statistics, quotes): they go into the document
         // with it; the person's own figures say so (« Source : vos chiffres »), the model's own never get a source
         ...(s.data_source?.label
@@ -964,6 +1485,66 @@ export function openCode(c, lang, code, title = "") {
   open(aid, { focus: true });
 }
 
+/** The Word files opened here, by their SHA-256 (base64): the .docx downloaded later is that file with the changes
+ * written in (docx_round.patch). Kept for a reload too (IndexedDB, keep.js), in this browser only. */
+const originals = new Map();
+const ORIGINAL = "docx-src";
+
+/** A Word file attached to a message, opened in the canvas: its sections, lists, tables and pictures as a document
+ * the editor and Bird can change; its download is the person's own file with the changes written in. */
+export async function openDocx(c, att) {
+  if (!att?.content || att.encoding !== "base64") return false;
+  toast(t("cv.docx.opening"));
+  let j;
+  try {
+    const r = await fetch("/api/canvas/import", {
+      method: "POST",
+      headers: { ...handlers.headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ name: att.name, content: att.content, lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr" }),
+    });
+    if (!r.ok) {
+      let why = `HTTP ${r.status}`;
+      try {
+        why = (await r.json()).detail?.message || why;
+      } catch {
+        /* not JSON */
+      }
+      toast(t("cv.docx.failed", { why }), "error");
+      return false;
+    }
+    j = await r.json();
+  } catch (e) {
+    toast(t("cv.docx.failed", { why: String(e?.message || e) }), "error");
+    return false;
+  }
+  const sha = j.doc?.source?.sha;
+  if (!sha || typeof j.aid !== "string") return false;
+  originals.set(sha, att.content);
+  kept.keep(c.id, ORIGINAL, sha, { content: att.content, encoding: "base64", name: att.name, size: att.size || 0 });
+  const s = store(c);
+  if (!s.list[j.aid]) {
+    s.list[j.aid] = { aid: j.aid, kind: "doc", versions: [], cur: 0, draft: null };
+    pushVersion(s.list[j.aid], j.doc, t("cv.docx.opened"));
+  }
+  if (Array.isArray(j.media) && j.media.length) keepMedia(c, j.aid, j.media);
+  s.list[j.aid].fresh = true; // the next message carries it: « ajoute une conclusion » is about this file
+  s.active = j.aid;
+  handlers.save(c);
+  if (c === conv) open(j.aid, { focus: true });
+  return true;
+}
+
+/** The Word file a document was opened from (base64), or "" when this browser no longer holds it. */
+async function originalOf(doc) {
+  const sha = doc?.source?.kind === "docx" ? doc.source.sha : "";
+  if (!sha) return "";
+  if (originals.has(sha)) return originals.get(sha);
+  const rows = conv?.id ? await kept.load(conv.id) : new Map();
+  const got = rows.get(`${ORIGINAL}/${sha}`)?.content || "";
+  if (got) originals.set(sha, got);
+  return got;
+}
+
 // ------------------------------------------------------------------ the panel
 
 function ensurePanel() {
@@ -985,6 +1566,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (!a) return;
   ensurePanel();
   offered?.remove(); // the « prête » toast has done its job
+  offers += 1; // and one still to come is not shown
   if (hosted) dropHosted(); // one thing at a time beside the chat: the workbook gives way
   const was = view.aid;
   if (was !== aid && sheetFull) leaveSheetFull();
@@ -1011,6 +1593,8 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   if (first) handlers.onOpen?.(before);
   store().active = aid;
   render();
+  // a phone: the change made while the sheet was closed is replayed once it opens on it (« voir Bird agir »)
+  if (acting.has(a)) actOn(a);
   const modal = isModal();
   setModal(modal || sheetFull);
   if (first && !quiet)
@@ -1032,6 +1616,7 @@ export function close(refocus = true) {
   if (!panel || panel.hidden) return;
   if (sizing) sizeEnd({}); // closed mid-drag: no overlay, no pointer capture left behind
   panel.hidden = true;
+  hideSelBar();
   if (sheetFull) leaveSheetFull();
   setModal(false);
   document.documentElement.classList.remove("cv-open");
@@ -1167,6 +1752,8 @@ function fitPop(pop) {
 }
 
 function render() {
+  if (editing) leaveEditor(false); // a redraw (another version, a theme…) closes the editor, its typing saved
+  if (!selBar?.contains(document.activeElement)) hideSelBar(); // its words may be gone
   if (!panel || panel.hidden || hosted) return;
   const a = art(view.aid);
   if (!a) return close(false);
@@ -1196,6 +1783,7 @@ function render() {
     }
   }
   if (slot) syncStage();
+  mountFind(a, doc);
   for (const r of panel.querySelectorAll(".cv-doc")) {
     pages.paginate(r); // the pages are laid out once the paper has its width
     pages.watch(r);
@@ -1278,12 +1866,7 @@ function head(a, doc) {
         // the size line joins the subtitle on a phone (the status row is gone there)
         h("span", { class: "cv-sub", text: ` · ${sizeText(doc)}` }),
       ),
-      h("h2", {
-        id: "cv-title",
-        class: "cv-title",
-        tabindex: "-1",
-        text: doc.title || t(`cv.kind.${kind}`),
-      }),
+      titleOf(a, doc, kind),
     ),
     h(
       "div",
@@ -1295,6 +1878,16 @@ function head(a, doc) {
       },
       versions,
       themes,
+      kind === "deck" || kind === "doc"
+        ? sheetLabelled(
+            button("btn-quiet btn-icon cv-find-btn", "search", t("cv.find"), () => toggleFind(), {
+              "aria-pressed": String(!!view.find),
+              "aria-keyshortcuts": ariaKeys("Mod+F", MAC),
+              title: tipKeys(t("cv.find"), "Mod+F"),
+              "data-k": "find",
+            }),
+          )
+        : null,
       // in the phone sheet, a labelled row « Copier le texte » (its visible words are its name)
       sheetLabelled(
         button("btn-quiet btn-icon cv-copy", "copy", t("cv.copy.text"), () => copyDoc(doc), {
@@ -1324,9 +1917,254 @@ function head(a, doc) {
       "cross",
       t("cv.close"),
       () => close(),
-      { "data-k": "close" },
+      { "data-k": "close", title: tipKeys(t("cv.close"), "Escape"), "aria-keyshortcuts": "Escape" },
     ),
   );
+}
+
+const MAC = isMac();
+/** A tooltip with its shortcut in the person's language: « Rechercher et remplacer (Ctrl+F) », « (⌘F) » on a Mac. */
+const tipKeys = (label, combo) => withKeys(label, combo, { mac: MAC, lang: state.prefs.lang });
+const keysText = (combo) => keyLabel(combo, { mac: MAC, lang: state.prefs.lang });
+
+/** The panel's title. Click (or Entrée, F2) to rename it, as in a word processor: Entrée or leaving the field keeps
+ * the new name as a version (« Titre modifié »), Échap gives the old one back. Read only while Bird writes or an
+ * older version is shown. The <h2> stays the panel's name and the focus target when it opens. */
+function titleOf(a, doc, kind) {
+  const name = doc.title || t(`cv.kind.${kind}`);
+  const h2 = h("h2", { id: "cv-title", class: "cv-title", tabindex: "-1" });
+  if (a.draft || viewingOld(a)) {
+    h2.textContent = name;
+    return h2;
+  }
+  const btn = h("button", {
+    type: "button",
+    class: "cv-title-btn",
+    "data-k": "rename",
+    title: tipKeys(t("cv.rename"), "F2"),
+    "aria-describedby": renameHintId(),
+    text: name,
+  });
+  const start = () => {
+    const input = h("input", {
+      type: "text",
+      class: "cv-title-input",
+      value: doc.title || "",
+      maxlength: "200",
+      "aria-label": t("cv.rename.label"),
+      "data-k": "rename-input",
+      autocomplete: "off",
+      spellcheck: "true",
+    });
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      const value = input.value.replace(/\s+/g, " ").trim();
+      if (save && value && value !== (doc.title || "")) {
+        commit((d) => setPath(d, "title", value), t("cv.label.rename"), { kind: "title" });
+        announce(t("cv.renamed", { title: value }));
+        restorePath("rename");
+      } else {
+        h2.replaceChildren(btn);
+        btn.focus({ preventScroll: true });
+      }
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // « ? », « / » are letters of the title here
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(true));
+    h2.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+  btn.addEventListener("click", start);
+  btn.addEventListener("keydown", (e) => {
+    if (e.key === "F2") {
+      e.preventDefault();
+      start();
+    }
+  });
+  h2.append(btn);
+  return h2;
+}
+
+/** « Renommer (F2) », said after the title's own words (outside the <h2>: the panel's name stays its title). */
+function renameHintId() {
+  let hint = document.getElementById("cv-rename-hint");
+  if (!hint) {
+    hint = h("p", { id: "cv-rename-hint", class: "sr-only" });
+    document.body.append(hint);
+  }
+  hint.textContent = t("cv.rename.hint");
+  return "cv-rename-hint";
+}
+
+// ------------------------------------------------------------------ find and replace (documents and decks)
+
+const findable = () => {
+  const a = art(view.aid);
+  const k = a && current(a)?.kind;
+  return !!a && !a.draft && (k === "doc" || k === "deck");
+};
+
+function toggleFind(open = !view.find) {
+  if (!findable()) return;
+  if (open) {
+    view.find = view.find || { q: "", by: "", word: false, cs: false, at: 0 };
+    render();
+    const q = panel.querySelector(".cv-find [data-k='find-q']");
+    q?.focus();
+    q?.select();
+  } else {
+    view.find = null;
+    render();
+    panel.querySelector("[data-k='find']")?.focus();
+  }
+}
+
+const findOpts = () => ({ word: !!view.find?.word, caseSensitive: !!view.find?.cs });
+
+function clearFindMarks() {
+  globalThis.CSS?.highlights?.delete("cv-find");
+  globalThis.CSS?.highlights?.delete("cv-find-at");
+}
+
+/** The matches as they are drawn on the page (the words a reader sees), painted with the CSS highlight API: no
+ * element is added to the page, so nothing of the layout nor of the in-place editing changes. */
+function findRanges() {
+  const rx = view.find && matcher(view.find.q, findOpts());
+  const root = panel?.querySelector(".cv-body");
+  if (!rx || !root) return [];
+  const out = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) =>
+      n.parentElement?.closest(".cv-block-tools, .cv-pop, pre, code, button, [hidden], .cv-toc")
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let n = walk.nextNode(); n; n = walk.nextNode())
+    for (const m of n.nodeValue.matchAll(rx)) {
+      const r = document.createRange();
+      r.setStart(n, m.index);
+      r.setEnd(n, m.index + m[0].length);
+      out.push(r);
+    }
+  return out;
+}
+
+function paintFind(scroll = false) {
+  clearFindMarks();
+  const f = view.find;
+  if (!f) return;
+  const ranges = findRanges();
+  if (ranges.length && globalThis.Highlight && CSS.highlights) {
+    f.at = ((f.at % ranges.length) + ranges.length) % ranges.length;
+    CSS.highlights.set("cv-find", new Highlight(...ranges));
+    CSS.highlights.set("cv-find-at", new Highlight(ranges[f.at]));
+  }
+  if (scroll && ranges.length) {
+    const body = panel.querySelector(".cv-body");
+    const box = ranges[f.at].getBoundingClientRect();
+    const frame = body.getBoundingClientRect();
+    if (box.top < frame.top + 40 || box.bottom > frame.bottom - 40)
+      body.scrollTop += box.top - frame.top - frame.height / 3;
+  }
+}
+
+function mountFind(a, doc) {
+  panel.querySelector(".cv-find")?.remove();
+  if (!view.find || !findable() || viewingOld(a)) return clearFindMarks();
+  const f = view.find;
+  const count = h("span", { class: "cv-find-count", role: "status", "aria-live": "polite" });
+  const all = button("btn-outline btn-small", null, t("cv.find.all"), () => {
+    const n = countMatches(current(art(view.aid)), f.q, findOpts());
+    if (!n) return;
+    const { q, by } = f;
+    if (commit((d) => (replaceAll(d, q, by, findOpts()) ? undefined : false), t("cv.label.replaced"), { kind: "replace" }))
+      toast(t("cv.find.done", { n }));
+  }, { "data-k": "find-all" });
+  const step = (d) => {
+    f.at += d;
+    paintFind(true);
+    sync();
+  };
+  const prev = button("btn-quiet btn-icon", "chevron", t("cv.find.prev"), () => step(-1), { "data-k": "find-prev", class: "btn btn-quiet btn-icon cv-find-prev" });
+  const next = button("btn-quiet btn-icon", "chevron", t("cv.find.next"), () => step(1), { "data-k": "find-next", class: "btn btn-quiet btn-icon cv-find-next" });
+  const sync = () => {
+    const n = f.q.trim() ? countMatches(current(art(view.aid)), f.q, findOpts()) : 0;
+    const shown = findRanges().length;
+    count.textContent = !f.q.trim() ? "" : n ? (shown ? t("cv.find.at", { i: Math.min(f.at + 1, shown), n: shown }) : t("cv.find.count", { n })) : t("cv.find.none");
+    count.classList.toggle("cv-find-none", !!f.q.trim() && !n);
+    all.disabled = !n;
+    prev.disabled = next.disabled = shown < 2;
+  };
+  const field = (key, k, label) => {
+    const el = h("input", { class: "cv-find-in", type: "text", value: f[key], placeholder: label, "aria-label": label, "data-k": k, autocomplete: "off", spellcheck: "false", maxlength: "200" });
+    el.addEventListener("input", () => {
+      f[key] = el.value;
+      if (key === "q") {
+        f.at = 0;
+        paintFind(true);
+      }
+      sync();
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (key === "q") step(e.shiftKey ? -1 : 1);
+        else all.click();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleFind(false);
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) e.stopPropagation(); // text, never a shortcut
+    });
+    return el;
+  };
+  const opt = (key, label) => {
+    const b = button("btn-quiet btn-small cv-find-opt", null, label, () => {
+      f[key] = !f[key];
+      b.setAttribute("aria-pressed", String(f[key]));
+      f.at = 0;
+      paintFind();
+      sync();
+    }, { "aria-pressed": String(!!f[key]), "data-k": `find-${key}` });
+    return b;
+  };
+  const bar = h(
+    "div",
+    { class: "cv-find", role: "search", "aria-label": t("cv.find") },
+    h("div", { class: "cv-find-row" }, icon("search"), field("q", "find-q", t("cv.find.q")), count, prev, next,
+      button("btn-quiet btn-icon", "cross", t("cv.find.close"), () => toggleFind(false), { "data-k": "find-close" })),
+    h("div", { class: "cv-find-row" }, icon("edit"), field("by", "find-by", t("cv.find.by")), opt("word", t("cv.find.word")), opt("cs", t("cv.find.case")), all),
+  );
+  panel.querySelector(".cv-head")?.after(bar);
+  // the pages are painted after this call (pagination): the marks follow them
+  requestAnimationFrame(() => {
+    paintFind();
+    sync();
+  });
+  sync();
+}
+
+/** Ctrl+B / Ctrl+E while a text is edited in place: the marks around the selection, or taken away. */
+function markSelection(el, mark) {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return;
+  const picked = sel.toString();
+  if (picked.includes("\n")) return; // a mark never spans two paragraphs
+  const out = toggleMark(picked, 0, picked.length, mark);
+  if (out.text === picked) return;
+  document.execCommand("insertText", false, out.text);
+  if (!picked) for (let i = 0; i < mark.length; i++) sel.modify("move", "backward", "character");
 }
 
 /** An icon button that shows its name as text in the phone sheet (canvas.css .cv-sheet-label). */
@@ -1464,6 +2302,22 @@ function versionMenu(a) {
           }),
         ),
       ),
+    // « Afficher les modifications »: the version shown against the one before it (a word processor's comparison)
+    canCompare(a) &&
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitemcheckbox",
+          class: "cv-menu-item cv-ver-cmp",
+          "aria-checked": String(!!view.diff),
+          "data-k": "ver-compare",
+          onclick: () => toggleDiff(!view.diff),
+        },
+        icon("eye"),
+        h("span", { text: t("cv.cmp.show") }),
+        h("kbd", { class: "cv-menu-keys", "aria-hidden": "true", text: keysText("Mod+Alt+Shift+H") }),
+      ),
     old &&
       h(
         "div",
@@ -1524,7 +2378,12 @@ const hhmm = (at) =>
     : "";
 
 function status(a, doc) {
-  const what = sizeText(doc);
+  let what = sizeText(doc);
+  if (doc.kind === "doc" && !a.draft) {
+    // a document's size as a writer counts it: words, and the time to read them
+    const { words, minutes } = docStats(doc);
+    if (words) what += ` · ${t("cv.words", { n: words })} · ${t("cv.readtime", { n: minutes })}`;
+  }
   const old = !a.draft && a.cur < a.versions.length - 1 ? a.versions[a.cur] : null;
   return h(
     "div",
@@ -1545,8 +2404,20 @@ function status(a, doc) {
         what ? h("span", { class: "cv-old-what", text: ` · ${what}` }) : null,
       ],
     ),
+    // « Plan »: the sections or slides, one click away (a word processor's outline, a slide editor's rail)
+    !a.draft && !old && !view.diff && (doc.kind === "doc" || doc.kind === "deck") ? outlineMenu(doc) : null,
+    // « Modifications »: what this version changed from the one before, highlighted (Ctrl+Alt+Maj+H)
+    canCompare(a) && !view.diff
+      ? button("btn-quiet btn-small cv-compare-btn", "eye", t("cv.cmp.show.short"), () => toggleDiff(true), {
+          "data-k": "compare",
+          "aria-label": t("cv.cmp.show"),
+          title: tipKeys(t("cv.cmp.show"), "Mod+Alt+Shift+H"),
+          "aria-keyshortcuts": ariaKeys("Mod+Alt+Shift+H", MAC),
+        })
+      : null,
     // a deck: « Présenter » shows it one slide at a time over the whole screen
     doc.kind === "deck" &&
+      !view.diff &&
       !a.draft &&
       !old &&
       button(
@@ -1580,7 +2451,119 @@ function status(a, doc) {
         },
         { "data-k": "latest" },
       ),
+    // « ? »: the keyboard shortcuts of this kind of deliverable (a mouse and a keyboard only: a phone has neither)
+    finePointer() &&
+      button("btn-quiet btn-icon cv-keys-btn", "keyboard", t("cv.keys.title"), () => showKeys(doc.kind), {
+        "data-k": "keys",
+        title: tipKeys(t("cv.keys.title"), "?"),
+        "aria-keyshortcuts": "?",
+        "aria-haspopup": "dialog",
+      }),
   );
+}
+
+/** « Plan »: a menu of the document's sections (numbered as its pages number them) or the deck's slides; a pick
+ * brings it to the top of the pane. */
+function outlineMenu(doc) {
+  const rows = outline(doc, doc.kind === "doc" ? pages.numbering(doc).heads : null);
+  if (rows.length < 2) return null;
+  const go = (id) => {
+    closePops();
+    const root = panel?.querySelector(".cv-body");
+    if (!root) return;
+    const el =
+      id === "cover"
+        ? root.querySelector(".cv-slide-wrap")
+        : root.querySelector(`.cv-sec-head[data-bid="${CSS.escape(id)}"], .cv-slide-wrap[data-block="${CSS.escape(id)}"]`);
+    if (!el) return;
+    const strip = root.querySelector(".cv-doc-changes");
+    const top = el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+    root.scrollTo({ top: Math.max(0, top - (strip?.offsetHeight || 0) - 12), behavior: smooth() });
+    el.classList.add("is-changed");
+    setTimeout(() => el.classList.remove("is-changed"), 1200);
+    // the keyboard follows: the heading (or the slide) takes the focus, so Tab continues from there
+    const target = el.querySelector(".cv-ed, [tabindex]") || el;
+    target.focus?.({ preventScroll: true });
+  };
+  const pop = h(
+    "div",
+    { class: "cv-pop cv-menu cv-outline", role: "menu", "aria-label": t("cv.outline"), hidden: true },
+    rows.map((r) =>
+      h(
+        "button",
+        { type: "button", role: "menuitem", class: "cv-menu-item cv-outline-item", "data-k": `toc-${r.id}`, onclick: () => go(r.id) },
+        r.n ? h("span", { class: "cv-outline-n", text: r.n }) : null,
+        h("span", { class: "cv-outline-label", text: r.label || t("cv.slide.n", { n: r.n }) }),
+      ),
+    ),
+  );
+  const btn = button(
+    "btn-quiet btn-small cv-outline-btn",
+    "menu",
+    t("cv.outline"),
+    (e) => {
+      const openNow = pop.hidden;
+      closePops(e.currentTarget);
+      pop.hidden = !openNow;
+      if (openNow) fitPop(pop);
+      e.currentTarget.setAttribute("aria-expanded", String(openNow));
+      if (openNow) pop.querySelector("button")?.focus();
+    },
+    { "aria-haspopup": "menu", "aria-expanded": "false", "data-k": "outline" },
+  );
+  return h("div", { class: "cv-menu-wrap cv-outline-wrap" }, btn, pop);
+}
+
+/** The « ? » sheet: the shortcuts of this kind of deliverable, grouped, in a dialog over the panel (Échap or ×
+ * closes it, the focus goes back to what opened it). */
+function showKeys(kind) {
+  if (!panel || panel.hidden) return;
+  document.querySelector("body > .cv-keys")?.remove();
+  const back = document.activeElement;
+  const shut = () => {
+    dlg.remove();
+    (back?.isConnected ? back : panel.querySelector('[data-k="keys"]') || panel)?.focus?.({ preventScroll: true });
+  };
+  const closeBtn = button("btn-quiet btn-icon cv-keys-close", "cross", t("cv.keys.close"), shut, { "data-k": "keys-close" });
+  const dlg = h(
+    "div",
+    { class: "cv-keys", role: "dialog", "aria-modal": "true", "aria-labelledby": "cv-keys-title" },
+    h(
+      "div",
+      { class: "cv-keys-box" },
+      h("div", { class: "cv-keys-head" }, h("h3", { id: "cv-keys-title", text: t("cv.keys.title") }), closeBtn),
+      shortcutGroups(kind).map((g) =>
+        h(
+          "section",
+          { class: "cv-keys-group" },
+          h("h4", { text: t(g.key) }),
+          h(
+            "dl",
+            {},
+            g.rows.map((r) => [
+              h("dt", {}, h("kbd", { text: keysText(r.combo) })),
+              h("dd", { text: t(r.key) }),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      shut();
+    } else if (e.key === "Tab") {
+      e.preventDefault(); // one control inside: the focus stays on it (a modal dialog)
+      closeBtn.focus();
+    }
+  });
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) shut();
+  });
+  document.body.append(dlg); // over everything, as a modal dialog (the panel is a size container)
+  closeBtn.focus();
 }
 
 function downloadMenu(doc) {
@@ -1590,9 +2573,16 @@ function downloadMenu(doc) {
       ["pptx", t("cv.download.pptx")],
       ["docx", t("cv.download.docx")],
       ["pdf", t("cv.download.pdf")],
+      ["md", t("cv.download.md")],
+      ["html", t("cv.download.html")],
     );
   else if (doc.kind === "doc")
-    items.push(["docx", t("cv.download.docx")], ["pdf", t("cv.download.pdf")]);
+    items.push(
+      ["docx", t("cv.download.docx")],
+      ["pdf", t("cv.download.pdf")],
+      ["md", t("cv.download.md")],
+      ["html", t("cv.download.html")],
+    );
   else if (doc.kind === "sheet")
     items.push(["xlsx", t("cv.download.xlsx")], ["csv", t("cv.download.csv")]);
   else {
@@ -1619,8 +2609,11 @@ function downloadMenu(doc) {
             exportAs(doc, fmt);
           },
         },
-        icon(fmt === "pdf" ? "file" : "download"),
+        icon(fmt === "pdf" ? "file" : fmt === "md" ? "markdown" : fmt === "html" ? "code" : "download"),
         h("span", { text: label }),
+        fmt === "pdf" && (doc.kind === "doc" || doc.kind === "deck")
+          ? h("kbd", { class: "cv-menu-keys", "aria-hidden": "true", text: keysText("Mod+P") })
+          : null,
       ),
     ),
   );
@@ -1666,6 +2659,12 @@ function codeZip(doc) {
 
 async function exportAs(doc, fmt) {
   if (fmt === "pdf") return printDoc(doc);
+  // Markdown and a web page are written here, from the document itself: nothing is sent
+  if (fmt === "md") return download(`${slug(doc.title)}.md`, "text/markdown;charset=utf-8", docText(doc) + "\n");
+  if (fmt === "html") {
+    const { docHtml } = await import("./canvas-export.js"); // loaded at the first web page asked for
+    return download(`${slug(doc.title)}.html`, "text/html;charset=utf-8", pageOf(doc, docHtml));
+  }
   if (fmt === "file") {
     const files = cc.filesOf(doc);
     const f = files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
@@ -1695,12 +2694,15 @@ async function exportAs(doc, fmt) {
     const m = cm.entryOf(conv, aid, id, doc.media);
     if (m?.data) used[id] = m.data;
   }
+  // a Word file opened here: the download is that file with the changes written in (its pictures are already in it)
+  const original = fmt === "docx" ? await originalOf(doc) : "";
+  if (original) for (const id of Object.keys(used)) if (/^d\d/.test(id)) delete used[id];
   toast(t("cv.downloading"));
   try {
     const r = await fetch("/api/canvas/export", {
       method: "POST",
       headers: { ...handlers.headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({ doc, format: fmt, media: used }),
+      body: JSON.stringify({ doc, format: fmt, media: used, ...(original ? { original } : {}) }),
     });
     if (!r.ok) {
       let why = `HTTP ${r.status}`;
@@ -1712,7 +2714,10 @@ async function exportAs(doc, fmt) {
       return toast(t("cv.download.failed", { why }), "error");
     }
     const blob = await r.blob();
-    download(`${slug(doc.title)}.${fmt}`, blob.type, blob);
+    const patched = /^patched/.test(r.headers.get("X-Bird-Docx") || "");
+    // the person's own file, under its own name; a new file when the original is no longer here
+    if (doc.source?.kind === "docx" && fmt === "docx" && !patched) toast(t("cv.docx.rebuilt"));
+    download(patched ? doc.source.name || `${slug(doc.title)}.docx` : `${slug(doc.title)}.${fmt}`, blob.type, blob);
   } catch (e) {
     toast(t("cv.download.failed", { why: String(e?.message || e) }), "error");
   }
@@ -1744,6 +2749,32 @@ function copyDoc(doc) {
       t("cv.copied"),
     );
   return copyText(docText(doc), t("cv.copied"));
+}
+
+/** The document or the deck as one web page (canvas-export.js): its pictures embedded from the bytes this browser
+ * keeps, each with its credit; its notes and sources at the end. */
+function pageOf(doc, docHtml) {
+  const aid = aidOf(doc);
+  const en = (doc.lang || state.prefs.lang) === "en";
+  const word = (k) => CANVAS_STRINGS[en ? "en" : "fr"][k] || t(k);
+  return docHtml(doc, {
+    lang: en ? "en" : "fr",
+    notes: doc.kind === "doc" ? pages.footnotes(doc) : [],
+    image: (id) => {
+      const m = id && cm.entryOf(conv, aid, id, doc.media);
+      if (!m?.data) return null;
+      const fmt = m.fmt === "png" ? "png" : m.fmt === "webp" ? "webp" : "jpeg";
+      return { src: `data:image/${fmt};base64,${m.data}`, credit: mediaMeta(doc, id, aid)?.credit || "" };
+    },
+    words: {
+      credit: word("cv.credit"),
+      source: word("cv.html.source"),
+      notes: word("cv.html.notes"),
+      sources: word("cv.html.sources"),
+      speaker: word("cv.html.speaker"),
+      made: word("cv.html.made"),
+    },
+  });
 }
 
 /** The document as Markdown (copy, and what « Copier » puts in an e-mail or a note). */
@@ -1798,6 +2829,7 @@ export function docText(doc) {
 
 function bodyOf(a, doc) {
   const kind = doc.kind || a.kind;
+  if (view.diff && cmp && canCompare(a)) return compareView(a);
   if (kind === "code") return codeView(a, doc);
   if (kind === "sheet") return sheetView(a, doc);
   citeSources = doc.sources || []; // every view names its own sources in its chips, never another artifact's
@@ -1805,6 +2837,7 @@ function bodyOf(a, doc) {
     h(
       "div",
       { class: `cv-body cv-kind-${kind} cvt-${doc.theme || "corporate"}` },
+      kind === "doc" ? docChangeStrip(a) : null,
       kind === "deck" ? deckView(a, doc) : pages.docView(a, doc, docApi),
     ),
     doc,
@@ -1844,6 +2877,12 @@ function editHintId() {
 // the controls inside a slide that act by themselves (a source chip, a link, a credit's ⓘ): neither the editing of
 // the text around them nor a phone's « touch the slide to present » may swallow them
 const OWN_CONTROLS = "a, summary, details, .cv-cite, .cv-slide-src, button";
+
+/** Words of ``el`` selected by a drag (a click after it must not turn them into a caret). */
+function dragged(el) {
+  const sel = window.getSelection?.();
+  return !!sel && !sel.isCollapsed && sel.toString().trim().length > 0 && el.contains(sel.anchorNode);
+}
 
 function editable(
   tag,
@@ -1942,6 +2981,12 @@ function editable(
       } else if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         finish(true);
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && ["b", "e"].includes(e.key.toLowerCase())) {
+        // Ctrl+B: bold, Ctrl+E: code; the marks are typed around the selection (again: taken away), through the
+        // editing command, so Ctrl+Z undoes them
+        e.preventDefault();
+        e.stopPropagation();
+        markSelection(el, e.key.toLowerCase() === "b" ? "**" : "`");
       } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.stopPropagation(); // « / », « ? » are text here, never the page's shortcuts
       }
@@ -1980,6 +3025,9 @@ function editable(
   };
   // a source chip, a link or a credit inside the text is its own control: it opens, it never starts the editing
   el.addEventListener("click", (e) => {
+    // words selected by a drag stay selected (to read, copy or « Demander à Bird »), as in a document viewer: a
+    // click, not a drag, starts the editing
+    if (!el.isContentEditable && dragged(el)) return;
     if (!el.isContentEditable && e.target.closest?.(OWN_CONTROLS)) return;
     start(e); // the caret where the person clicked (never all of the text selected)
   });
@@ -2054,6 +3102,12 @@ function paintField(el, text, marks) {
  * never the stars themselves (canvas-inline.js). Built from text nodes: nothing is parsed as HTML. */
 function paintInline(el, text) {
   const s = String(text ?? "");
+  // a document's italic, underline and links (the rich editor's marks, drawn in the .docx too: docx_out); a deck
+  // keeps the painter below, as its .pptx
+  if (art(view.aid)?.kind === "doc" && hasRichMarks(s)) {
+    el.replaceChildren(...richRuns(s));
+    return;
+  }
   const runs = inlineSpans(s); // the Markdown first, then the citations in its runs (« **52 % [1]** » stays bold)
   if (!hasInline(s) && !runs.some((r) => r[0] === "cite")) {
     el.textContent = s;
@@ -2070,6 +3124,22 @@ function paintInline(el, text) {
             : document.createTextNode(chunk),
     ),
   );
+}
+
+/** The runs of a text with its marks as elements (text nodes inside; a link http(s) or mailto only, canvas-marks.js);
+ * a footnote call stays « [^key] » text, turned into its superscript by markTextNodes. */
+function richRuns(s) {
+  const TAG = { b: "strong", u: "u", i: "em", code: "code" };
+  return markRuns(s).map((r) => {
+    let node = document.createTextNode(r.fn ? `[^${r.fn}]` : r.text);
+    for (const k of [...r.marks].reverse()) {
+      const el = h(TAG[k]);
+      el.append(node);
+      node = el;
+    }
+    if (r.href) node = h("a", { href: r.href, target: "_blank", rel: "noopener noreferrer" }, node);
+    return node;
+  });
 }
 
 // the cited sources of the deck being drawn (doc.sources, birds/canvas/citations.py): a chip names its source
@@ -2302,6 +3372,9 @@ export function setPath(doc, path, value) {
   if (!p) return false;
   const leaf = bits[2];
   if (leaf === "text" || leaf === "by") p[leaf] = value.slice(0, 4000);
+  // a sidebar's or an exercise's title and an exercise's answer (free canvas, dsl.FREE_PARTS)
+  else if ((leaf === "title" || leaf === "answer") && ["aside", "exercise"].includes(p.t))
+    p[leaf] = value.slice(0, leaf === "title" ? 200 : 4000);
   else if (/^i\d+$/.test(leaf) && p.items) {
     const i = Number(leaf.slice(1));
     if (!value) p.items.splice(i, 1);
@@ -3162,6 +4235,7 @@ export function host({ node, label, opener = null, onClose = () => {}, onConvers
   dropHosted();
   hosted = { node, onClose, onConversation };
   view = { aid: null, tab: null, sel: null, chart: null, console: [], drafts: {} };
+  clearFindMarks();
   panel.classList.remove("is-old", "is-large");
   panel.classList.add("is-hosted");
   panel.removeAttribute("aria-labelledby");
@@ -3620,6 +4694,8 @@ function slide(doc, b, index, layout, sections) {
   const sideImg = img0 && mediaUrl(img0.media || "", doc) ? img0 : null;
 
   switch (layout) {
+    case "grid":
+      return gridSlide(doc, b, title, rule, foot);
     case "section":
       return h(
         "div",
@@ -3849,6 +4925,102 @@ function slide(doc, b, index, layout, sections) {
   return shell(textParts(b, text));
 }
 
+/** A slide the model composed on the 12 x 6 grid (canvas-grid.js, the mirror of birds/canvas/grid.py): each cell at
+ *  its rectangle, its fill, its text colour and its text size from the same plan the .pptx draws (deck_pptx.draw_grid),
+ *  1 in = 7.5 cqi and 1 pt = 7.5 / 72 cqi. The palette is the exporter's (doc.gridpal, sent by the server). */
+const PT = 7.5 / 72;
+function gridSlide(doc, b, title, rule, foot) {
+  const pal = doc.gridpal && doc.gridpal.theme === (doc.theme || "corporate") ? doc.gridpal.p : null;
+  const cells = gridjs.cells(b);
+  const plan = gridjs.plan(b, pal || {});
+  const put = (el, name, v) => {
+    el.style.setProperty(name, v);
+    return el;
+  };
+  const cellsEl = cells.map((cell, i) => {
+    const spec = plan[i];
+    const [x, y, w, hh] = spec.rect;
+    const fill = spec.fill;
+    const ink = fill && pal ? spec.ink || gridjs.on(pal[fill]) : null;
+    const part = cell.parts[0];
+    const k0 = b.parts.indexOf(part);
+    let body;
+    if (part.t === "image") body = picture(doc, b, part, { cls: "cv-gimg" });
+    else if (part.t === "chart") body = chartBox(part, doc.theme, true);
+    else if (part.t === "table") body = put(h("div", { class: "cv-gtable" }, tableOf(b, part, k0)), "font-size", `${spec.size * PT}cqi`);
+    else if (part.t === "kpi") {
+      const [vs, ls] = spec.sizes;
+      body = h(
+        "div",
+        { class: `cv-gkpis n${Math.min(4, part.items.length)}` },
+        part.items.slice(0, 4).map((it, j) =>
+          h(
+            "div",
+            { class: "cv-gkpi" },
+            put(editable("strong", "cv-gkpi-v", it.value, `${b.id}:p${k0}:k${j}:value`), "font-size", `${vs * PT}cqi`),
+            put(
+              h(
+                "span",
+                { class: "cv-gkpi-l" },
+                editable("span", "", it.label, `${b.id}:p${k0}:k${j}:label`),
+                it.delta ? h("span", { class: "cv-gkpi-d", text: ` ${it.delta}` }) : null,
+              ),
+              "font-size",
+              `${ls * PT}cqi`,
+            ),
+          ),
+        ),
+      );
+    } else body = put(h("div", { class: "cv-grows" }, gridRows(b, cell.parts)), "font-size", `${spec.size * PT}cqi`);
+    const el = h("div", { class: `cv-gcell cv-g-${part.t}${fill ? ` cv-gfill cv-gfill-${fill}` : ""}`, "data-box": spec.box.join(",") }, body);
+    put(el, "left", `${x * 7.5}cqi`);
+    put(el, "top", `${y * 7.5}cqi`);
+    put(el, "width", `${w * 7.5}cqi`);
+    put(el, "height", `${hh * 7.5}cqi`);
+    if (fill && pal) {
+      put(el, "background", `#${pal[fill]}`);
+      put(el, "color", `#${ink}`);
+      put(el, "--g-ink", `#${ink}`);
+    }
+    return el;
+  });
+  return h(
+    "div",
+    { class: "cv-slide cv-L-grid", "data-layout": "grid" },
+    title(),
+    rule(),
+    h("div", { class: "cv-slide-body cv-grid-room", "aria-hidden": "true" }),
+    h("div", { class: "cv-grid" }, cellsEl),
+    foot(),
+  );
+}
+
+/** A text cell's rows, drawn as deck_pptx.draw_grid draws them (heading 1.2 x, sub-items and signatures 0.85 x). */
+function gridRows(b, parts) {
+  return parts.map((p) => {
+    const k = b.parts.indexOf(p);
+    if (p.t === "list")
+      return h(
+        p.ordered ? "ol" : "ul",
+        { class: "cv-glist" },
+        p.items.map((it, i) =>
+          String(it).trim() ? editable("li", String(it).startsWith("  ") ? "cv-gsub" : "cv-gitem", String(it).trim(), `${b.id}:p${k}:i${i}`) : null,
+        ),
+      );
+    if (p.t === "heading") return editable("h4", "cv-ghead", p.text, `${b.id}:p${k}:text`);
+    if (p.t === "callout")
+      return h("div", { class: "cv-gcallout" }, editable("p", "", p.text, `${b.id}:p${k}:text`, { multiline: true }));
+    if (p.t === "quote")
+      return h(
+        "blockquote",
+        { class: "cv-gquote" },
+        editable("p", "", p.text, `${b.id}:p${k}:text`, { multiline: true }),
+        p.by ? editable("cite", "", p.by, `${b.id}:p${k}:by`) : null,
+      );
+    return editable("p", "cv-gtext", p.text, `${b.id}:p${k}:text`, { multiline: true });
+  });
+}
+
 function textParts(b, parts) {
   return parts.map((p) => {
     const k = b.parts.indexOf(p);
@@ -3974,52 +5146,80 @@ function dataTable(p) {
   );
 }
 
+const NUM_CELL = /^[-+−]?[\d\s  ,.]+\s?(?:%|€|k€|M€|\$|euros?|EUR)?$/i;
+
+/** The merged areas of a table (dsl: [[row, col, rowspan, colspan]]): the spans by top-left cell, the cells covered. */
+function spansOf(p) {
+  const spans = new Map();
+  const covered = new Set();
+  for (const [r, c, rs, cs] of Array.isArray(p.merge) ? p.merge : []) {
+    spans.set(`${r}:${c}`, [rs, cs]);
+    for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) if (i !== r || j !== c) covered.add(`${i}:${j}`);
+  }
+  return { spans, covered };
+}
+
 function tableOf(b, p, k) {
   const rows = p.rows || [];
+  const { spans, covered } = spansOf(p);
+  const heads = (rows[0] || []).map((c) => String(c ?? "").replace(/[*_`+]/g, "").trim());
+  // each cell of the grid that is not inside another's merged area, with its colspan / rowspan
+  const cells = (r, i, tag) =>
+    r.flatMap((c, j) => {
+      if (covered.has(`${i}:${j}`)) return [];
+      const el = editable(
+        tag,
+        tag === "td" && NUM_CELL.test(String(c).trim()) && /\d/.test(c) ? "is-num" : "",
+        c,
+        `${b.id}:p${k}:r${i}:c${j}`,
+      );
+      const [rs, cs] = spans.get(`${i}:${j}`) || [1, 1];
+      if (rs > 1) el.rowSpan = rs;
+      if (cs > 1) el.colSpan = cs;
+      // a narrow page reads each row as « column: value » (canvas.css), its first cell as the row's name
+      if (tag === "td" && heads[j]) el.setAttribute("data-label", heads[j]);
+      return [el];
+    });
   return h(
     "div",
     { class: "cv-table-wrap" },
     h(
       "table",
-      { class: "cv-table" },
-      rows.length
-        ? h(
-            "thead",
-            null,
-            h(
-              "tr",
-              null,
-              rows[0].map((c, j) =>
-                editable("th", "", c, `${b.id}:p${k}:r0:c${j}`),
-              ),
-            ),
-          )
-        : null,
+      { class: "cv-table", "data-cols": String(heads.length) },
+      rows.length ? h("thead", null, h("tr", null, cells(rows[0], 0, "th"))) : null,
       h(
         "tbody",
         null,
-        rows.slice(1).map((r, i) =>
-          h(
-            "tr",
-            null,
-            r.map((c, j) =>
-              editable(
-                "td",
-                /^[-+−]?[\d\s ,.]+\s?(?:%|€|k€|M€|\$)?$/.test(c)
-                  ? "is-num"
-                  : "",
-                c,
-                `${b.id}:p${k}:r${i + 1}:c${j}`,
-              ),
-            ),
-          ),
-        ),
+        rows.slice(1).map((r, i) => h("tr", null, cells(r, i + 1, "td"))),
       ),
     ),
   );
 }
 
 // ------------------------------------------------------------------ the document
+
+/** Each body cell of a text's table names its column (data-label): a narrow page reads every row as « label :
+ * value » pairs instead of cramped columns (canvas.css, review 10/12/2026). */
+function underlines(root) {
+  // « ++souligné++ » (the editor's underline) in a rendered text: an <u> around text nodes; the chat's Markdown
+  // (markdown.js) has no underline, a document's page and its .docx do
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  while (walker.nextNode()) if (walker.currentNode.nodeValue.includes("++")) hits.push(walker.currentNode);
+  for (const node of hits) {
+    const runs = markRuns(node.nodeValue);
+    if (!runs.some((r) => r.marks.includes("u"))) continue;
+    node.replaceWith(...runs.map((r) => (r.marks.includes("u") ? h("u", { text: r.text }) : document.createTextNode(r.fn ? `[^${r.fn}]` : r.text))));
+  }
+}
+
+function labelCells(root) {
+  for (const table of root.querySelectorAll("table")) {
+    const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    for (const tr of table.querySelectorAll("tbody tr"))
+      [...tr.children].forEach((td, j) => heads[j] && td.setAttribute("data-label", heads[j]));
+  }
+}
 
 function mdBlock(text, path) {
   // rendered Markdown (escaped by markdown.js); a click swaps it for the raw text, edited in place
@@ -4032,6 +5232,8 @@ function mdBlock(text, path) {
     "aria-describedby": editHintId(),
   });
   box.innerHTML = renderMarkdown(text);
+  labelCells(box);
+  underlines(box);
   const start = (e) => {
     if (box.isContentEditable || art(view.aid)?.draft) return;
     const raw = h("p", { class: "cv-para" });
@@ -4044,6 +5246,8 @@ function mdBlock(text, path) {
       unchanged: () => {
         const had = ed === document.activeElement;
         box.innerHTML = renderMarkdown(text);
+        labelCells(box);
+        underlines(box);
         const { marks } = noteMarks();
         if (marks.size) pages.markTextNodes(box, marks);
         box.classList.remove("is-raw");
@@ -4057,6 +5261,7 @@ function mdBlock(text, path) {
   box.addEventListener("click", (e) => {
     // a click inside the text being edited places the caret, it never starts the edit over
     if (e.target.closest("a") || box.classList.contains("is-raw")) return;
+    if (dragged(box)) return; // words selected by a drag stay selected (editable() does the same)
     start(e);
   });
   box.addEventListener("keydown", (e) => {
@@ -4066,6 +5271,60 @@ function mdBlock(text, path) {
     }
   });
   return box;
+}
+
+/** The exercise's number across the whole document (docx_out.outline numbers them the same way). */
+function exerciseNo(doc, part) {
+  let n = 0;
+  for (const b of doc.blocks || [])
+    for (const p of b.parts || []) {
+      if (p.t === "exercise") n += 1;
+      if (p === part) return n;
+    }
+  return n;
+}
+
+/** A sidebar (« encadré ») or an exercise with its answer (free canvas): a shaded box with an accent bar, as the
+ *  .docx draws it (docx_out._box); the answer folds under a native disclosure in the preview, printed in the file. */
+// in the document's own language, as the .docx writes them (docx_out.LABELS), whatever the interface's
+const FREE_LABELS = {
+  fr: { exercise: "Exercice", answer: "Corrigé", aside: "Encadré" },
+  en: { exercise: "Exercise", answer: "Answer", aside: "Sidebar" },
+};
+function freePart(doc, b, p, k) {
+  const path = `${b.id}:p${k}`;
+  const ex = p.t === "exercise";
+  const L = FREE_LABELS[doc.lang === "en" ? "en" : "fr"];
+  const label = ex ? `${L.exercise} ${exerciseNo(doc, p)}` : "";
+  const items = (p.items || []).filter((x) => String(x).trim());
+  return h(
+    "section",
+    { class: ex ? "cv-exercise" : "cv-aside", "aria-label": ex ? label : p.title || L.aside },
+    ex || p.title
+      ? h(
+          "p",
+          { class: ex ? "cv-exercise-title" : "cv-aside-title" },
+          ex ? h("span", { text: p.title ? `${label} — ` : label }) : null,
+          p.title ? editable("span", "", p.title, `${path}:title`) : null,
+        )
+      : null,
+    p.text ? mdBlock(p.text, `${path}:text`) : null,
+    items.length
+      ? h(
+          ex ? "ol" : "ul",
+          null,
+          (p.items || []).map((it, i) => (String(it).trim() ? editable("li", "", String(it).trim(), `${path}:i${i}`) : null)),
+        )
+      : null,
+    ex && p.answer
+      ? h(
+          "details",
+          { class: "cv-answer" },
+          h("summary", { text: L.answer }),
+          editable("p", "", p.answer, `${path}:answer`, { multiline: true }),
+        )
+      : null,
+  );
 }
 
 function docPart(doc, b, p, k) {
@@ -4101,6 +5360,7 @@ function docPart(doc, b, p, k) {
       ),
     );
   if (p.t === "table") return tableOf(b, p, k);
+  if (p.t === "aside" || p.t === "exercise") return freePart(doc, b, p, k);
   if (p.t === "timeline")
     return h(
       "ol",
@@ -4199,6 +5459,96 @@ const docApi = {
     a?.pending && a.pending.target === bid && !a.draft ? a.pending : null,
   variantsBox: (a, doc, b, pending) => variantsBox(a, doc, b, pending),
 };
+
+// ------------------------------------------------------------------ the rich editor (canvas-editor.js, ProseMirror)
+
+let editing = null; // {aid, bid, ed}: the section open in the rich editor
+
+/** A pause in the typing: the section's new parts as a version, saved, the chat's cards told, nothing redrawn (the
+ * editor stays where the person types). Typing on within 30 s stays one version (canvas-history.js, its kind). */
+function quietCommit(a, bid, parts) {
+  if (viewingOld(a)) return null;
+  const doc = clone(current(a));
+  const b = doc.blocks.find((x) => x.id === bid);
+  if (!b) return null;
+  b.parts = parts;
+  const { v } = pushVersion(a, doc, t("cv.label.text"), null, { kind: `rich:${bid}`, manual: true });
+  handlers.save(conv);
+  handlers.changed?.(a.aid);
+  return v;
+}
+
+/** Leaves the rich editor (its last words saved). ``redraw``: the page is drawn again from the new version. */
+function leaveEditor(redraw = true) {
+  const e = editing;
+  if (!e) return;
+  editing = null;
+  e.ed?.destroy();
+  if (redraw && panel && !panel.hidden) render();
+}
+
+/** « Modifier » on a section of a document: its parts in the rich editor, in place in the page. */
+async function editSection(a, bid) {
+  if (editing) leaveEditor(false);
+  if (viewingOld(a)) return toast(t("cv.readonly"));
+  const doc = current(a);
+  const b = doc.blocks.find((x) => x.id === bid);
+  const root = panel?.querySelector(".cv-doc");
+  if (!b || !root) return;
+  let mod;
+  try {
+    mod = await import("./canvas-editor.js");
+  } catch {
+    return toast(t("cv.pm.failed"), "error");
+  }
+  const els = [...root.querySelectorAll(`[data-part^="${bid}:"]`)].filter((x) => x.dataset.part.split(":")[0] === bid);
+  const head = root.querySelector(`.cv-sec-head[data-bid="${bid}"]`);
+  if (!head) return;
+  closePops(); // the section's « ⋯ » tools fold away: the editor's toolbar is the one in use
+  for (const x of panel.querySelectorAll(".cv-block-tools.is-more")) x.classList.remove("is-more");
+  const host = h("div", { class: "cv-pm-host", "data-bid": bid });
+  head.after(host);
+  // in the page flow: a new layout (the panel resized, a phone turned) keeps the editor where it is
+  const flow = root._layout?.flow;
+  if (flow) flow.splice(flow.indexOf(head) + 1, 0, host);
+  for (const x of els) x.hidden = true;
+  for (const c of root.querySelectorAll(".cv-cols")) if (![...c.children].some((x) => !x.hidden)) c.hidden = true;
+  editing = { aid: a.aid, bid, ed: null };
+  const byPart = new Map(els.map((x) => [Number(x.dataset.part.split(":")[1]), x]));
+  editing.ed = mod.openEditor({
+    host,
+    parts: b.parts,
+    labels: (p) => p.caption || p.title || t(`cv.pm.part.${p.t}`),
+    // a picture or a chart as the page draws it (a copy: no control inside it acts while it is edited)
+    figure: (pid) => {
+      const el = byPart.get(pid)?.cloneNode(true);
+      if (!el) return null;
+      el.hidden = false;
+      el.removeAttribute("data-part");
+      for (const x of el.querySelectorAll("button, a, summary, [tabindex], [contenteditable]")) {
+        x.setAttribute("tabindex", "-1");
+        x.removeAttribute("contenteditable");
+      }
+      el.setAttribute("inert", "");
+      return el;
+    },
+    save: (parts) => {
+      const v = quietCommit(a, bid, parts);
+      if (v) announce(t("cv.pm.saved", { n: v.n }));
+    },
+    ask: (quote) => {
+      target = { aid: a.aid, block: bid, quote };
+      toast(t("cv.pm.ask.on", { q: quote.length > 60 ? `${quote.slice(0, 58)}…` : quote }), "info", { ms: 5000 });
+      handlers.compose?.("");
+    },
+    close: () => {
+      if (editing?.bid === bid) {
+        editing = null;
+        render();
+      }
+    },
+  });
+}
 
 /** A new part for « Insérer » (placeholder text the person writes over: nothing is said for them). */
 function newPart(kind) {
@@ -4357,6 +5707,10 @@ function docTools(a, doc, b, index) {
       "aria-label": t("cv.section.n", { n: index + 1 }),
     },
     blockMore(b),
+    button("btn-quiet btn-icon btn-small cv-edit-sec", "edit", t("cv.pm.edit"), () => editSection(a, b.id), {
+      disabled: busy || viewingOld(a),
+      "data-k": `edit-${b.id}`,
+    }),
     button(
       "btn-quiet btn-icon btn-small cv-up",
       "down",
@@ -4553,6 +5907,7 @@ function codeView(a, doc) {
     [
       ["preview", t("cv.tab.preview")],
       ["code", t("cv.tab.code")],
+      ["project", t("git.tab")],
     ].map(([id, label]) =>
       h(
         "button",
@@ -4573,18 +5928,19 @@ function codeView(a, doc) {
             panel.querySelector(`#cv-tab-${id}`)?.focus();
           },
           onkeydown: (e) => {
-            if (!PREVIEW.has(lang)) return;
-            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-              view.userTab = true;
-              view.tab = view.tab === "preview" ? "code" : "preview";
-              render();
-              panel.querySelector(`#cv-tab-${view.tab}`)?.focus();
-            }
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            const ids = (PREVIEW.has(lang) ? ["preview"] : []).concat("code", "project");
+            const i = ids.indexOf(view.tab);
+            view.userTab = true;
+            view.tab = ids[(i + (e.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
+            render();
+            panel.querySelector(`#cv-tab-${view.tab}`)?.focus();
           },
         },
         label,
       ),
     ),
+    gitChip(a),
     view.tab === "preview" && WEB_PREVIEW.has(lang)
       ? deviceBar()
       : h("span", {
@@ -4596,9 +5952,11 @@ function codeView(a, doc) {
         }),
   );
   const pane =
-    view.tab === "preview"
-      ? previewPane(a, doc, lang, files, open)
-      : codePane(a, doc, files, open);
+    view.tab === "project"
+      ? projectPane(a)
+      : view.tab === "preview"
+        ? previewPane(a, doc, lang, files, open)
+        : codePane(a, doc, files, open);
   return h(
     "div",
     { class: "cv-body cv-codebody", "data-aid": a.aid, "data-tab": view.tab },
@@ -4609,6 +5967,50 @@ function codeView(a, doc) {
 }
 
 const WEB_PREVIEW = new Set(["html", "svg", "js", "css"]);
+
+/** The project behind a page, as the server reads it (codegit_tools.ref_in): ``auto`` when Bird made it by itself. */
+function projectRef(a) {
+  return { id: a.project.id, head: a.project.head || null, ...(a.project.auto ? { auto: true } : {}) };
+}
+
+/** The project, discreetly: its branch and last commit; a click opens the « Projet » tab. */
+function gitChip(a) {
+  const c = chipOf(a.project);
+  if (!c) return null;
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "cv-gitchip",
+      "data-k": "git-chip",
+      title: c.subject ? `${c.text} · ${c.subject}` : c.text,
+      "aria-label": t("git.chip", { branch: c.branch, sha: c.sha, subject: c.subject || "-" }),
+      onclick: () => {
+        Object.assign(view, { tab: "project", userTab: true });
+        render();
+        panel?.querySelector("#cv-tab-project")?.focus();
+      },
+    },
+    icon("branch"),
+    h("span", { class: "cv-gitchip-text num", text: c.short }),
+  );
+}
+
+/** The « Projet » tab: its files, its history, its branches, import and publish (canvas-git.js). */
+function projectPane(a) {
+  const box = h("div", {
+    class: "cv-pane cv-project",
+    id: "cv-pane-project",
+    role: "tabpanel",
+    "aria-labelledby": "cv-tab-project",
+  });
+  if (git) box.append(git.pane(gitCtx(a)));
+  else {
+    box.append(h("p", { class: "cg-note", role: "status", text: t("git.loading") }));
+    loadGit().then(() => view.aid === a.aid && view.tab === "project" && render());
+  }
+  return box;
+}
 
 function deviceBar() {
   view.device ||= "fit"; // the page at the panel's width; a device button shows it at that device's width
@@ -4649,6 +6051,9 @@ function deviceBar() {
       },
       { "data-k": "reload" },
     ),
+    button("btn-quiet btn-icon cv-full", "expand", t("cv.full"), fullScreen, {
+      "data-k": "fullscreen",
+    }),
   );
 }
 
@@ -4677,6 +6082,220 @@ function changeStrip(a) {
       : h("span", { class: "cv-muted", text: t("cv.changes.none") })].flat(),
   );
   return el;
+}
+
+/** A document's version strip: « v3 · Budget +12 −0 · Risques ajoutée » — each section a button that brings it
+ * into view. The server's list for a model edit (birds/canvas/docops.diff), diffBlocks for a change made by hand. */
+function docChangeStrip(a) {
+  const el = h("div", { class: "cv-changes cv-doc-changes", "data-k": "changes", role: "group",
+    "aria-label": t("cv.changes.label") });
+  if (a.draft) return el;
+  const v = a.versions[a.cur];
+  const prev = a.versions[a.cur - 1];
+  if (!v || !prev) return el;
+  const changes = Array.isArray(v.changes) && v.changes.every((c) => "plus" in c) ? v.changes : diffBlocks(prev.doc, v.doc);
+  const word = (n) => t(n === 1 ? "cv.changes.word" : "cv.changes.words", { n });
+  // a document renamed: « titre · Nouveau nom », a click goes back to its cover
+  const renamed =
+    (prev.doc.title || "") !== (v.doc.title || "") &&
+    h(
+      "button",
+      {
+        type: "button",
+        class: "cv-change cv-st-changed",
+        "data-k": "change-title",
+        onclick: (e) => (e.currentTarget.closest(".cv-body") || panel)?.scrollTo({ top: 0, behavior: smooth() }),
+      },
+      h("span", { class: "cv-change-what", text: t("cv.cmp.doctitle") }),
+      h("span", { class: "cv-change-name", text: v.doc.title || "" }),
+    );
+  el.append(
+    h("strong", { text: t("cv.version.n", { n: v.n }) }),
+    renamed || "",
+    ...(changes.length || renamed
+      ? changes.slice(0, 6).map((c) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: `cv-change cv-st-${c.status}`,
+              "aria-label": `${c.name} : ${t(`cv.changes.${c.status}`)}, ${word(c.plus)} +, ${word(c.minus)} −`,
+              "data-bid": c.id || null,
+              onclick: (e) => {
+                if (!c.id || c.status === "removed") return;
+                // the pages beside this strip (a phone's sheet is its own copy of the panel: never a stale one)
+                const root = e.currentTarget.closest(".cv-body") || panel;
+                const head = root?.querySelector(`.cv-sec-head[data-bid="${CSS.escape(c.id)}"]`);
+                if (!head) return;
+                // the pages scroll themselves, under the strip (a phone cut scrollIntoView short: live 10/12/2026)
+                const top = head.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+                root.scrollTo({ top: Math.max(0, top - e.currentTarget.parentElement.offsetHeight - 16), behavior: smooth() });
+                head?.classList.add("is-changed");
+                setTimeout(() => head?.classList.remove("is-changed"), 1500);
+              },
+            },
+            h("span", { class: "cv-change-name", text: c.name }),
+            c.status !== "changed"
+              ? h("span", { class: `cv-change-what cv-st-${c.status}`, text: t(`cv.changes.${c.status}`) })
+              : null,
+            c.plus ? h("span", { class: "cv-plus", text: `+${c.plus}` }) : null,
+            c.minus ? h("span", { class: "cv-minus", text: `−${c.minus}` }) : null,
+          ),
+        )
+      : [h("span", { class: "cv-muted", text: t("cv.changes.none") })]),
+  );
+  return el;
+}
+
+// ------------------------------------------------------------------ « Afficher les modifications »
+
+/** A version shown that has one before it (a document, a deck or code: a sheet's cells have their own history). */
+const canCompare = (a) => !!a && !a.draft && a.cur > 0 && a.kind !== "sheet" && current(a)?.kind !== "sheet";
+
+// the comparison's word and line diffs (canvas-compare.js), loaded the first time changes are shown
+let cmp = null;
+
+/** The comparison on or off (the version menu, the status row, Ctrl+Alt+Maj+H); said aloud. */
+async function toggleDiff(on = !view.diff) {
+  const a = art(view.aid);
+  if (on && !canCompare(a)) return announce(t("cv.cmp.none.first"));
+  if (on && !cmp) {
+    try {
+      cmp = await import("./canvas-compare.js");
+    } catch {
+      return toast(t("cv.cmp.failed"), "error");
+    }
+  }
+  view.diff = on;
+  if (on && view.find) view.find = null; // one view at a time: the comparison is read only
+  closePops();
+  render();
+  announce(t(on ? "cv.cmp.on" : "cv.cmp.off"));
+  restorePath(on ? "compare-off" : "compare");
+}
+
+/** One text with its changes: kept words as they are, removed ones struck through, added ones underlined (a word
+ * processor's « track changes »); the change is said to a screen reader, not only shown in colour. */
+function diffText(tag, cls, d) {
+  return h(
+    tag,
+    { class: cls },
+    d.map(([op, x]) =>
+      op === "=" || !x.trim()
+        ? x
+        : h(
+            op === "+" ? "ins" : "del",
+            {},
+            h("span", { class: "sr-only", text: `${t(op === "+" ? "cv.cmp.ins" : "cv.cmp.del")} ` }),
+            x,
+          ),
+    ),
+  );
+}
+
+/** The comparison view: what the version shown changed from the one before, section by section (a document, a
+ * deck: word by word) or file by file (code: line by line), with « Revenir à la vN » and « Masquer ». */
+function compareView(a) {
+  const v = a.versions[a.cur];
+  const prev = a.versions[a.cur - 1];
+  const kind = v.doc.kind || a.kind;
+  const items = [];
+  let plus = 0;
+  let minus = 0;
+  if (kind === "code") {
+    for (const f of cmp.compareFiles(cc.filesOf(prev.doc), cc.filesOf(v.doc))) {
+      const add = f.lines.filter((r) => r.op === "+").length;
+      const del = f.lines.filter((r) => r.op === "-").length;
+      plus += add;
+      minus += del;
+      items.push(
+        h(
+          "article",
+          { class: "cv-cmp-item", "data-file": f.name },
+          h(
+            "h3",
+            { class: "cv-cmp-name" },
+            h("span", { class: "cv-cmp-title", text: f.name }),
+            h("span", { class: `cv-change-what cv-st-${f.status}`, text: t(`cv.cmp.f.${f.status}`) }),
+            add ? h("span", { class: "cv-plus", text: `+${add}` }) : null,
+            del ? h("span", { class: "cv-minus", text: `−${del}` }) : null,
+          ),
+          h(
+            "pre",
+            { class: "cv-cmp-code", tabindex: "0", "aria-label": t("cv.cmp.file", { name: f.name }) },
+            f.lines.map((r) =>
+              r.op === "…"
+                ? h("span", { class: "cv-cmp-line is-fold", text: t("cv.cmp.fold", { n: r.n }) })
+                : h(
+                    "span",
+                    { class: `cv-cmp-line${r.op === "+" ? " cv-cmp-plus" : r.op === "-" ? " cv-cmp-minus" : ""}` },
+                    h("span", { class: "cv-cmp-ln", "aria-hidden": "true", text: String(r.b ?? r.a ?? "") }),
+                    h("span", { class: "cv-cmp-sign", "aria-hidden": "true", text: r.op === "=" ? " " : r.op === "+" ? "+" : "−" }),
+                    r.op !== "=" ? h("span", { class: "sr-only", text: `${t(r.op === "+" ? "cv.cmp.ins" : "cv.cmp.del")} ` }) : null,
+                    h("span", { class: "cv-cmp-text", text: r.text || " " }),
+                  ),
+            ),
+          ),
+        ),
+      );
+    }
+  } else {
+    for (const c of cmp.compareDocs(prev.doc, v.doc)) {
+      const n = cmp.diffCounts(c.body);
+      const nt = cmp.diffCounts(c.title);
+      plus += n.plus + nt.plus;
+      minus += n.minus + nt.minus;
+      items.push(
+        h(
+          "article",
+          { class: `cv-cmp-item cv-st-${c.status}`, "data-bid": c.id },
+          h(
+            "h3",
+            { class: "cv-cmp-name" },
+            diffText("span", "cv-cmp-title", c.title.length ? c.title : [["=", c.name || ""]]),
+            c.id === "title"
+              ? h("span", { class: "cv-change-what", text: t("cv.cmp.doctitle") })
+              : h("span", { class: `cv-change-what cv-st-${c.status}`, text: t(`cv.changes.${c.status}`) }),
+          ),
+          c.body.length ? diffText("p", "cv-cmp-body", c.body) : null,
+        ),
+      );
+    }
+  }
+  const word = (k) => (kind === "code" ? t("cv.cmp.lines", { n: k }) : t(k === 1 ? "cv.changes.word" : "cv.changes.words", { n: k }));
+  const summary = items.length
+    ? [plus ? `+${word(plus)}` : "", minus ? `−${word(minus)}` : ""].filter(Boolean).join(" · ")
+    : "";
+  return h(
+    "div",
+    { class: `cv-body cv-compare cv-kind-${kind}`, "data-k": "compare-view" },
+    h(
+      "div",
+      { class: "cv-cmp-bar", role: "group", "aria-label": t("cv.cmp.title", { n: v.n, p: prev.n }) },
+      h(
+        "p",
+        { class: "cv-cmp-head" },
+        h("strong", { text: t("cv.cmp.title", { n: v.n, p: prev.n }) }),
+        summary ? h("span", { class: "cv-cmp-sum", text: summary }) : null,
+      ),
+      h(
+        "div",
+        { class: "cv-cmp-actions" },
+        button("btn-outline btn-small", "retry", t("cv.cmp.restore", { n: prev.n }), () => {
+          view.diff = false;
+          restoreOld(a, prev);
+        }, { "data-k": "compare-restore" }),
+        button("btn-quiet btn-small", "eye", t("cv.cmp.hide"), () => toggleDiff(false), {
+          "data-k": "compare-off",
+          title: tipKeys(t("cv.cmp.hide"), "Mod+Alt+Shift+H"),
+          "aria-keyshortcuts": ariaKeys("Mod+Alt+Shift+H", MAC),
+        }),
+      ),
+    ),
+    items.length
+      ? h("div", { class: "cv-cmp-list" }, items)
+      : h("p", { class: "cv-cmp-empty", text: t("cv.cmp.empty", { n: v.n, p: prev.n }) }),
+  );
 }
 
 function fileTabs(files, open) {
@@ -4938,10 +6557,11 @@ function previewPane(a, doc, lang, files, open) {
   }
   // while Bird writes, the preview never shows a half page (bare HTML before its CSS and script): the last finished
   // version stays on screen, or, for a first version, an animated « Bird code… » until the code is complete
-  const done = a.draft ? a.versions[a.cur]?.doc || null : doc;
+  const done = a.draft && !a.draftWhole ? a.versions[a.cur]?.doc || null : doc;
   const b = done?.kind === "code" || done?.code
     ? cc.bundle(done, {
         assets: codeAssets(done, a.aid),
+        page: view.page?.aid === a.aid ? view.page.name : null, // a page of the site a link led to
         missing: (name) => t("cv.missing", { name }),
         notes: {
           external: (lib, kind) => t(kind === "script" ? "cv.ext.script" : "cv.ext.style", { lib }),
@@ -4950,7 +6570,14 @@ function previewPane(a, doc, lang, files, open) {
         },
       })
     : { previewable: false, html: "" };
-  view.pending = { html: b.previewable ? b.html : "", files, writing: a.draft ? open || entry?.name || "" : "", building: !!a.draft };
+  view.pending = {
+    html: b.previewable ? b.html : "",
+    files,
+    writing: a.draft ? open || entry?.name || "" : "",
+    building: !!a.draft,
+    vendor: b.vendor || [], // three.js files the page imports: Bird's own copies (canvas-vendor.js)
+    vendorGlobal: !!b.vendorGlobal,
+  };
   pane.append(
     h("div", { class: "cv-stage-slot" }),
     // a library the page loads from the web is not in the preview: said once, plainly, above the console
@@ -5051,7 +6678,12 @@ function syncStage() {
       loading: "eager",
     });
     st.querySelector(".cv-viewport").append(frame);
-    view.frames.set(frame, { html: p.html, focus: takeFocus(art(view.aid)) });
+    view.frames.set(frame, {
+      html: p.html,
+      focus: takeFocus(art(view.aid)),
+      vendor: p.vendor,
+      vendorGlobal: p.vendorGlobal,
+    });
     window.setTimeout(() => frame.isConnected && shown(frame), 2500); // a page that never says it is loaded
   }
   fitStage();
@@ -5206,6 +6838,50 @@ function gotoLine(file, line) {
   area.scrollTop = Math.max(0, (n - 4) * lh);
 }
 
+// three.js files fetched from Bird once per session (vendor/three/, canvas-vendor.js): spec -> text
+const vendorCache = new Map();
+async function vendorTexts(specs, global) {
+  const want = [...(specs || []), ...(global ? [GLOBAL_SPEC] : [])];
+  const out = {};
+  await Promise.all(
+    want.map(async (spec) => {
+      const file = THREE_FILES[spec]?.[0];
+      if (!file) return;
+      if (!vendorCache.has(spec))
+        vendorCache.set(
+          spec,
+          fetch(VENDOR_BASE + file)
+            .then((r) => (r.ok ? r.text() : null))
+            .catch(() => null),
+        );
+      const text = await vendorCache.get(spec);
+      if (text == null) vendorCache.delete(spec); // a failed fetch is tried again next time
+      else out[spec] = text;
+    }),
+  );
+  return out;
+}
+
+/** The page sent to the preview frame: with the three.js files it imports, if any. */
+async function sendRender(win, meta) {
+  const libs =
+    meta.vendor?.length || meta.vendorGlobal
+      ? await vendorTexts(meta.vendor, meta.vendorGlobal)
+      : null;
+  win.postMessage(
+    { bird: "render", html: meta.html, focus: meta.focus || null, libs },
+    "*",
+  );
+}
+
+/** The preview alone on the screen (the page's own controls keep working: same frame, same isolation). */
+function fullScreen() {
+  const st = view.stage;
+  if (!st) return;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else st.requestFullscreen?.().catch(() => toast(t("cv.full.blocked")));
+}
+
 function onFrameMessage(e) {
   const frame =
     view.frames &&
@@ -5218,13 +6894,19 @@ function onFrameMessage(e) {
     if (!meta || meta.sent) return; // the page asking again: it gets nothing more
     meta.sent = true;
     if (frame.classList.contains("cv-loading")) view.console = [];
-    frame.contentWindow.postMessage(
-      { bird: "render", html: meta.html, focus: meta.focus || null },
-      "*",
-    );
+    sendRender(frame.contentWindow, meta);
   } else if (e.data.bird === "console") {
     if (e.data.level === "ready") {
       shown(frame);
+      return;
+    }
+    // a link to another page of the site (a project of several pages): the preview opens that page
+    const link = e.data.level === "info" && /^link: /.test(String(e.data.text || ""));
+    const held = link && frame === [...view.frames.keys()].at(-1) ? art(view.aid) : null;
+    const target = held ? cc.linkedPage(current(held), String(e.data.text).slice(6, 300)) : null;
+    if (target) {
+      view.page = { aid: held.aid, name: target };
+      render();
       return;
     }
     if (frame === [...view.frames.keys()].at(-1)) {

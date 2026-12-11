@@ -1,0 +1,121 @@
+{
+ "meta": {
+  "arm": "after",
+  "py_state": "1",
+  "py_prompt": "1",
+  "repeat_ladder": "1",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "runner": "local deploy/runner/runner.py",
+  "packages": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "matplotlib": "3.11.2",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "python": "3.13.18"
+  },
+  "pythonpath": "",
+  "references": {
+   "welch_t": 4.369398921987513,
+   "welch_p": null,
+   "welch_p_window": [
+    0.0005,
+    0.003
+   ]
+  },
+  "warm_up_s": 0.7,
+  "server_log_tail": "ol_calls\": 1, \"bytes_fetched\": 0, \"energy_wh\": 0.145774, \"energy_kind\": \"estimated\", \"energy_source\": \"estimated from tokens: 169 output x 0.46 Wh/1k + 2958 input x 0.023 Wh/1k; 5973 prompt tokens from the prefix cache not counted (bird-35b-fast figures, whole service, GPU x 1.64)\", \"energy_method\": \"tokens\", \"energy_basis\": {\"input_tokens\": 8931, \"cached_tokens\": 5973, \"output_tokens\": 169, \"wh_per_1k_in\": 0.023, \"wh_per_1k_out\": 0.46, \"cached_share\": 0.0, \"low_wh\": 0.110706, \"high_wh\": 2.23958, \"serving_overhead\": 1.64, \"boundary\": \"serving\", \"model\": \"bird-35b-fast\", \"gpu_seconds\": 1.242}}\n"
+ },
+ "aggregate": {
+  "turns": 2,
+  "accuracy": 1.0,
+  "correct": 2,
+  "compute_cases": 2,
+  "partial": 1.0,
+  "python_use": 1.0,
+  "runs": 4,
+  "failed_runs": 0,
+  "failed_rate": 0.0,
+  "name_errors": 0,
+  "wall_median": 6.9,
+  "wall_p90": 8.2,
+  "generations_mean": 6,
+  "control_false_use": 0,
+  "controls": 0,
+  "denied_cap": 0
+ },
+ "rows": [
+  {
+   "id": "followup",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 6,
+   "other_calls": 10,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide",
+    "router.py:structured_kind"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 8.2,
+   "total_s": 8.2,
+   "output_tokens": 512,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est **20 958 500**."
+  },
+  {
+   "id": "followup",
+   "try": 1,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 6,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 5.7,
+   "total_s": 5.7,
+   "output_tokens": 482,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 2 à 500 est **20 958 500**."
+  }
+ ]
+}

@@ -124,6 +124,8 @@ def outcome(words: str, kind: str, shown: bool, holds: str) -> str:
         return "new"
     doc = DOCS[kind]
     if p.mode == "direct":
+        if any(o.get("op") == "data_chart" for o in p.ops or []):
+            return "edit"  # a chart of public data the harness fetches and places (turn.data_chart_plan)
         new, done, _ = patch.apply_all(p.base, p.ops or [])
         parts = [x for b in new["blocks"] for x in b["parts"]]
         old = [x for b in doc["blocks"] for x in b["parts"]]

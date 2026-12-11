@@ -149,7 +149,7 @@ def test_the_generic_fallback_stays_when_the_last_answer_is_empty_too(tmp_path):
     from birds.harness.agent import FALLBACK
 
     bad = "<tool_call>\n<function=web_search>\n<parameter=query>\n\n</parameter>\n</function>\n</tool_call>"
-    run = Agent(FakeClient([bad, bad, ""]), Tok(), Config(workspace=tmp_path, max_steps=2)).run("Question ?", lang="fr")
+    run = Agent(FakeClient([bad, bad, ""]), Tok(), Config(workspace=tmp_path, max_steps=2, search_default="none")).run("Question ?", lang="fr")
     assert not run.salvaged and run.answer == FALLBACK["fr"]
 
 

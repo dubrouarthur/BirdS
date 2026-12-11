@@ -1,0 +1,424 @@
+{
+ "total": {
+  "cases": 12,
+  "tool_ok": 12,
+  "generations": 23,
+  "reasonings": 18,
+  "reasoning_chars_kept_before": 543,
+  "reasoning_chars_kept_after": 2069,
+  "bare_function_calls": 0,
+  "markup_leaks_before": 0,
+  "markup_leaks_after": 0,
+  "median_generation_s": 0.4
+ },
+ "rows": [
+  {
+   "id": "search_fr",
+   "lang": "fr",
+   "expected": "web_search",
+   "first_tool": "web_search",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 2,
+   "reasoning_kept_before": 73,
+   "reasoning_kept_after": 171,
+   "gens": [
+    {
+     "seconds": 0.6,
+     "reasoning_chars": 98,
+     "calls": [
+      "web_search"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "La dernière décision réglementaire du 21 mai : l'Arcep publie son appel à projets pour le 5G fixe.</think><tool_call>\n<function=web_search>\n<parameter=query>\nArcep 5G\n</parameter>\n<parameter=recency>\nmonth\n</parameter>\n<parameter=alt_query>\nARCEP 5G\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 73,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 67,
+     "raw_tail": "Un seul résultat utile ; je réponds avec ce qu'il contient et je le cite.</think>L'Arcep a publié son appel à projets pour le 5G fixe le 21 mai [1]."
+    }
+   ]
+  },
+  {
+   "id": "python_fr",
+   "lang": "fr",
+   "expected": "run_python",
+   "first_tool": "run_python",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 1,
+   "reasoning_kept_before": 0,
+   "reasoning_kept_after": 454,
+   "gens": [
+    {
+     "seconds": 1.3,
+     "reasoning_chars": 454,
+     "calls": [
+      "run_python"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "ll>\n<function=run_python>\n<parameter=code>\nn = 10000\ns = sum(k * k for k in range(1, n + 1))\nformula = n * (n + 1) * (2 * n + 1) // 6\nprint(\"Somme des carrés 1 à 10 000 :\", s)\nprint(\"Formule n(n+1)(2n+1)/6     :\", formula)\nprint(\"Correspondance :\", s == formula)\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.5,
+     "reasoning_chars": 0,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 155,
+     "raw_tail": "</think>La somme des carrés de 1 à 10 000 est **333 383 335 000**. Le calcul par boucle et la formule n(n+1)(2n+1)/6 donnent le même résultat, donc il est vérifié."
+    }
+   ]
+  },
+  {
+   "id": "console_fr",
+   "lang": "fr",
+   "expected": "run_command",
+   "first_tool": "run_command",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 2,
+   "reasoning_kept_before": 77,
+   "reasoning_kept_after": 184,
+   "gens": [
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 107,
+     "calls": [
+      "run_command"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "Un fichier ou une page : c'est le rôle de read_page. Donc un seul appel, avec url = « https://bird.paris ».</think><tool_call>\n<function=run_command>\n<parameter=command>\nls -lh\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 77,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 76,
+     "raw_tail": "Le résultat donne ce qu'il faut : je le reprends tel quel, sans le détailler.</think>Le fichier « rapport.docx » (18 K) : je peux t'envoyer le contenu en entier."
+    }
+   ]
+  },
+  {
+   "id": "mcp_note_fr",
+   "lang": "fr",
+   "expected": "carnet_create_note",
+   "first_tool": "carnet_create_note",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 1,
+   "reasoning_kept_before": 0,
+   "reasoning_kept_after": 68,
+   "gens": [
+    {
+     "seconds": 0.5,
+     "reasoning_chars": 68,
+     "calls": [
+      "carnet_create_note"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "Il s'agit de la note de sa demande, telle quelle, sans rien ajouter.</think><tool_call>\n<function=carnet_create_note>\n<parameter=title>\nRappeler Paul jeudi pour le devis\n</parameter>\n<parameter=body>\nRappeler Paul jeudi pour le devis.\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.3,
+     "reasoning_chars": 0,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 53,
+     "raw_tail": "</think>Note ajoutée : « Rappeler Paul jeudi pour le devis »."
+    }
+   ]
+  },
+  {
+   "id": "mcp_agenda_fr",
+   "lang": "fr",
+   "expected": "agenda_list_events",
+   "first_tool": "agenda_list_events",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 2,
+   "reasoning_kept_before": 60,
+   "reasoning_kept_after": 170,
+   "gens": [
+    {
+     "seconds": 0.6,
+     "reasoning_chars": 110,
+     "calls": [
+      "agenda_list_events"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "Il s'agit d'un rendez-vous dans son agenda. Rien à deviner : agenda_list_events, start = end = « 2026-12-14 ».</think><tool_call>\n<function=agenda_list_events>\n<parameter=start>\n2026-12-14\n</parameter>\n<parameter=end>\n2026-12-14\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 60,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 69,
+     "raw_tail": "Un seul résultat : je le reprends tel quel, sans en ajouter.</think>Le 14 décembre 2026, tu as un rendez-vous : « Point équipe » à 09:30."
+    }
+   ]
+  },
+  {
+   "id": "mcp_search_fr",
+   "lang": "fr",
+   "expected": "carnet_search_notes",
+   "first_tool": "carnet_search_notes",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 1,
+   "reasoning_kept_before": 0,
+   "reasoning_kept_after": 63,
+   "gens": [
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 63,
+     "calls": [
+      "carnet_search_notes"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "Notes personnelles : l'outil de notes, avec ses propres termes.</think><tool_call>\n<function=carnet_search_notes>\n<parameter=query>\nbudget 2027\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.3,
+     "reasoning_chars": 0,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 63,
+     "raw_tail": "</think>Dans « Budget 2027 » : « Hausse de 4 % prévue pour l'énergie. »"
+    }
+   ]
+  },
+  {
+   "id": "mcp_chain_fr",
+   "lang": "fr",
+   "expected": "crm_find_contact",
+   "first_tool": "crm_find_contact",
+   "tool_ok": true,
+   "generations": 3,
+   "reasonings": 2,
+   "reasoning_kept_before": 0,
+   "reasoning_kept_after": 274,
+   "gens": [
+    {
+     "seconds": 0.5,
+     "reasoning_chars": 200,
+     "calls": [
+      "crm_find_contact"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "ils qui correspondent : crm_find_contact (name = « Marie Dupont ») et agenda_create_event. Le deuxième dépend du premier : je lance le premier, je ne invente pas le résultat de l'autre.</think><tool_call>\n<function=crm_find_contact>\n<parameter=name>\nMarie Dupont\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.8,
+     "reasoning_chars": 74,
+     "calls": [
+      "agenda_create_event"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 114,
+     "raw_tail": "crée le rendez-vous avec elle le 15 décembre 2026 à 10 h.<tool_call>\n<function=agenda_create_event>\n<parameter=title>\nRendez-vous avec Marie Dupont\n</parameter>\n<parameter=start>\n2026-12-15T10:00:00\n</parameter>\n<parameter=attendees>\n[\"marie.dupont@example.org\"]\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 0,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 74,
+     "raw_tail": "</think>Le rendez-vous avec Marie Dupont est créé pour le 15 décembre 2026 à 10 h."
+    }
+   ]
+  },
+  {
+   "id": "search_en",
+   "lang": "en",
+   "expected": "web_search",
+   "first_tool": "web_search",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 2,
+   "reasoning_kept_before": 68,
+   "reasoning_kept_after": 160,
+   "gens": [
+    {
+     "seconds": 0.5,
+     "reasoning_chars": 92,
+     "calls": [
+      "web_search"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "This is about a recent fact that may change: I should not rely on my training data, I search</think><tool_call>\n<function=web_search>\n<parameter=query>\n2026 Paris marathon winners\n</parameter>\n<parameter=recency>\nyear\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.3,
+     "reasoning_chars": 68,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 61,
+     "raw_tail": "The results are in: I give the answer with its source, nothing more.</think>The winner was [winner], per [source](https://example.org/a)."
+    }
+   ]
+  },
+  {
+   "id": "mcp_note_en",
+   "lang": "en",
+   "expected": "carnet_create_note",
+   "first_tool": "carnet_create_note",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 1,
+   "reasoning_kept_before": 0,
+   "reasoning_kept_after": 205,
+   "gens": [
+    {
+     "seconds": 0.6,
+     "reasoning_chars": 205,
+     "calls": [
+      "carnet_create_note"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "om the request: title = \"Buy AA batteries for the office\", body = \"Buy AA batteries for the office.\"</think><tool_call>\n<function=carnet_create_note>\n<parameter=title>\nBuy AA batteries for the office\n</parameter>\n<parameter=body>\nBuy AA batteries for the office.\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.3,
+     "reasoning_chars": 0,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 60,
+     "raw_tail": "</think>Done, the note « Buy AA batteries for the office » is saved."
+    }
+   ]
+  },
+  {
+   "id": "python_en",
+   "lang": "en",
+   "expected": "run_python",
+   "first_tool": "run_python",
+   "tool_ok": true,
+   "generations": 2,
+   "reasonings": 2,
+   "reasoning_kept_before": 70,
+   "reasoning_kept_after": 125,
+   "gens": [
+    {
+     "seconds": 0.6,
+     "reasoning_chars": 55,
+     "calls": [
+      "run_python"
+     ],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 0,
+     "raw_tail": "An exact calculation: I run it rather than estimate it.</think><tool_call>\n<function=run_python>\n<parameter=code>\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n\nfor n in [10, 20, 30]:\n    print(n, fib(n))\n</parameter>\n</function>\n</tool_call>"
+    },
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 70,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 42,
+     "raw_tail": "The output gives 333383335000; I report it as is, without recomputing.</think>The 30th Fibonacci number is 333383335000."
+    }
+   ]
+  },
+  {
+   "id": "plain_fr",
+   "lang": "fr",
+   "expected": null,
+   "first_tool": null,
+   "tool_ok": true,
+   "generations": 1,
+   "reasonings": 1,
+   "reasoning_kept_before": 160,
+   "reasoning_kept_after": 160,
+   "gens": [
+    {
+     "seconds": 0.8,
+     "reasoning_chars": 160,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 268,
+     "raw_tail": "mmée 10 h utilise 1 kWh.</think>La puissance mesure le débit d'énergie à un instant donné, en watts (1 W = 1 joule par seconde), tandis que l'énergie est la quantité totale consommée, en joules ou en kilowatt-heures. Concrètement : une lampe de 100 W allumée 10 heures consomme 1 kWh (0,1 kW × 10 h)."
+    }
+   ]
+  },
+  {
+   "id": "plain_en",
+   "lang": "en",
+   "expected": null,
+   "first_tool": null,
+   "tool_ok": true,
+   "generations": 1,
+   "reasonings": 1,
+   "reasoning_kept_before": 35,
+   "reasoning_kept_after": 35,
+   "gens": [
+    {
+     "seconds": 0.4,
+     "reasoning_chars": 35,
+     "calls": [],
+     "bare_function": false,
+     "old_leak": false,
+     "new_leak": false,
+     "content_chars": 192,
+     "raw_tail": "Three general tips, no tool needed.</think>1. Start with a one-sentence purpose so the reader knows why you're writing.\n2. Keep each paragraph to one idea and use short sentences.\n3. End with a clear ask and a deadline if there is one."
+    }
+   ]
+  }
+ ]
+}

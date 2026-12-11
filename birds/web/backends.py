@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import brandguard, guard
+from birds.harness import brandguard, codearms, guard, models
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -40,7 +41,11 @@ MIME = {
     ".md": "text/markdown",
     ".txt": "text/plain",
     ".csv": "text/csv",
-}
+    # what a run on the remote computer may give back (birds/harness/tools/actions.py)
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+    ".pdf": "application/pdf", ".zip": "application/zip", ".json": "application/json",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4",
+}  # fmt: skip
 
 
 MAX_WEB_IMAGES = 3
@@ -296,6 +301,9 @@ def api_record(workspace: Path, names: list[str], run, *, whole: bool = False) -
 def sanitize_filename(name: str) -> str:
     """Reduce an arbitrary name to a safe basename (letters, digits, ``._-``)."""
     base = str(name).replace("\\", "/").rsplit("/", 1)[-1]
+    # accents folded like the page does (app.js addAttachment): « Reçu d'été.pdf » is « Recu-d-ete.pdf », never
+    # « Re-u-d-t-.pdf », for a client that sends the name as typed (the API)
+    base = "".join(c for c in unicodedata.normalize("NFKD", base) if not unicodedata.combining(c))
     base = re.sub(r"[^A-Za-z0-9._-]+", "-", base).strip("-.")
     base = re.sub(r"\.{2,}", ".", base)[:120]
     return base if base and SAFE_NAME.match(base) else "fichier"
@@ -319,7 +327,10 @@ def workbook_selection(attachments) -> dict:
     """{file name: {"sheet", "range"}}: the range selected in the workbook's Bird panel (workbook.js, sheet-assist.js),
     sent with the turn the panel asks. Shape-checked by the API (server.Attachment), validated against the workbook by
     the planner (``planner.scope_of``), which ignores an invalid one."""
-    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"]}
+    return {sanitize_filename(a["name"]): {"sheet": a["selection"]["sheet"], "range": a["selection"]["range"],
+                                           **({"soft": True} if a["selection"].get("soft") is True else {}),
+                                           **({"ranges": [r for r in a["selection"]["ranges"] if isinstance(r, str)][:10]}
+                                              if isinstance(a["selection"].get("ranges"), list) else {})}
             for a in attachments or [] if isinstance(a, dict) and isinstance(a.get("selection"), dict)
             and isinstance(a["selection"].get("sheet"), str) and isinstance(a["selection"].get("range"), str)}  # fmt: skip
 
@@ -348,7 +359,18 @@ class ChatRequest:
     agent_plan: dict | None = None  # {"payload": verified plan token, "edits": typed edits}: « Lancer »
     agent_slice: dict | None = None  # verified state of the next slice of a long task
     agent_notes: list[dict] = field(default_factory=list)  # typed instructions not delivered live
+    work_steer: list[dict] = field(default_factory=list)  # the person's messages to a work loop, carried
     canvas: dict | None = None  # the artifact open in the canvas, validated (birds.web.canvas_web.canvas_in)
+    # the code repository attached to the conversation (« Connecter un dépôt »): {"id", "name", "branch", "files",
+    # "github", "note"} from birds.web.codegit_web.turn_repo; its note joins the system message, its id the tools
+    repo: dict | None = None
+    # who owns a code project this turn creates (codegit_web.WHO on the HTTP request, called only when one is made:
+    # canvas_work.run_new); None outside the web app
+    code_owner: object = None
+    # the files Bird delivered earlier in the conversation ([{"name", "content": base64, "turn"}], birds/web/made.py)
+    # and the open deliverable's pictures ({media id: base64}), both sent back by the app, both untrusted
+    made: list[dict] = field(default_factory=list)
+    canvas_media: dict = field(default_factory=dict)
     # Mode Réflexion (birds.harness.reflexion): "auto" or a bird level; None keeps ``thinking`` as sent (older API)
     reflexion: str | None = None
     # Bird local (birds.harness.capacity): the levels the model server can hold (« auto » chooses among them) and
@@ -361,8 +383,13 @@ class ChatRequest:
     personal: dict | None = None
     # Bird AI Studio (birds/web/studio): {"payload", "owner", "secrets", "cfg"} resolved by the server; None: Bird
     studio: dict | None = None
+    # the person's MCP connectors (birds/web/studio/chat_connectors.resolve_chat): {"items", "owner", "storage",
+    # "cfg"}; None: none (their tools join the turn, a few at a time; docs/MCP.md)
+    connectors: dict | None = None
     # the person's own recall (birds/web/workspace/recall.Recaller), bound by the server for this turn; None: off
     recall: object = None
+    # the turn's knowledge bases (birds/harness/tools/knowledge.Library, from birds/web/knowledge_api); None: none
+    knowledge: object = None
     # one proposal the page's habit counters made possible (personal.CANDIDATES): the next-steps call may keep it
     pref_candidate: str = ""
     # the Bird API (birds/web/api_v1.py): {"task": "run"|"extract"|"ask"|"summarize"|"ocr", "config": {allowed
@@ -371,6 +398,9 @@ class ChatRequest:
     # « Refaire autrement » (birds/harness/redo.py): "shorter" | "longer" | "web", and the previous version's words
     redo: str | None = None
     redo_words: int | None = None
+    # « + Outils » › Recherche: {"sources": "public"|"academic"|"web", "depth": "fast"|"deep"}, checked again by
+    # birds/harness/tools/scope.parse; None: the whole web, quick (as before)
+    search: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -403,6 +433,9 @@ class RunContext:
     sign_image: Callable[[str], str] | None = None  # image URL -> signed same-origin /api/img path (None: no images)
     secret: bytes = b""  # signs the same-origin map and icon URLs of the widgets (birds.web.mapimg)
     geo: dict = field(default_factory=dict)  # widget settings: on, layer, holiday_url, holiday_zone
+    # the conversation's pictures a document can take (birds/web/made.pictures), and what made.prepare put at hand
+    pictures: list = field(default_factory=list)
+    at_hand: dict = field(default_factory=dict)
 
     def check(self) -> None:
         if self.cancel.is_set():
@@ -433,6 +466,53 @@ def live_info(tool: str, arguments: dict | None) -> dict | None:
     from birds.harness.tools.opendata import about
 
     return {"first_party": 1} if about.match(str((arguments or {}).get("name") or "")) else None
+
+
+RUNNER_TOOLS = ("run_python", "file_job", "run_command")  # the tools that run on Bird's remote computer when one is configured
+# and the work loop's project_run (birds/canvas/work.py): its step carries ``info.runner`` from the start (work_tools),
+# its output is streamed; the chat's project_run (codegit_tools.tools, the 4B) is left as it was
+STREAM_TOOLS = (*RUNNER_TOOLS, "project_run")
+STEP_OUTPUT_CHARS = 48_000  # of one run's output sent to the page while it runs (its card then carries the end)
+
+
+def runner_mark(event: Event, cfg) -> Event:
+    """A step that runs on Bird Runner says so from its start (``info.runner``): the page shows it in the console
+    of the remote computer (birds/web/static/terminal.js), command first, while it runs. A run on the
+    application's own machine, a tool that is switched off or a call the harness turned down is not marked."""
+    if event.get("tool") in RUNNER_TOOLS and not event["info"].get("internal"):
+        from birds.harness import runner
+
+        if runner.configured(cfg):
+            event["info"].setdefault("runner", {"remote": True})
+    return event
+
+
+def file_job_alone(cfg, words: str, lang: str, names: Sequence[str]) -> bool:
+    """These words ask for a vetted job on the attached files and nothing about their content (the same hint the
+    agent starts the job on, ``intents.file_job``), on a deployment that has Bird Runner."""
+    from birds.harness import intents, runner
+
+    if not names or not runner.configured(cfg) or "file_job" not in cfg.allowed_tools:
+        return False
+    hit = intents.file_job(words, lang, [Path(n).name for n in names])
+    return hit is not None and hit.args is not None and intents.file_job_only(words)
+
+
+def step_output_hook(emit: Callable[[Event], None], offset: Callable[[], int]):
+    """``Hooks.on_step_output``: what a program prints on Bird Runner while it runs, sent as ``step_output``
+    events ({index, stream: "stdout" | "stderr", text}) numbered like its step. Bounded per run; the text is the
+    runner's, shown as text by the page."""
+    sent: dict[int, int] = {}
+
+    def on_output(index: int, tool: str, data: dict) -> None:
+        text, stream = str(data.get("text") or ""), "stderr" if data.get("stream") == "stderr" else "stdout"
+        left = STEP_OUTPUT_CHARS - sent.get(index, 0)
+        if tool not in STREAM_TOOLS or not text or left <= 0:
+            return
+        sent[index] = sent.get(index, 0) + len(text)
+        emit({"type": "step_output", "index": index + offset(), "stream": stream, "text": text[:left]})
+
+    return on_output
 
 
 def step_event(
@@ -492,6 +572,8 @@ def usage_event(
     first_token_seconds: float | None = None,
     history: dict | None = None,
     cached_tokens: int | None = None,
+    generation_seconds: float | None = None,
+    reasoning_tokens: int | None = None,
 ) -> Event:
     if energy_wh is None or energy_kind not in ("measured", "estimated"):
         energy_wh, energy_kind, energy_source, energy_method, energy_basis = None, None, None, None, None
@@ -503,10 +585,15 @@ def usage_event(
         "cached_tokens": None if cached_tokens is None else int(cached_tokens),  # prompt tokens from the prefix cache
         "busy_seconds": None if busy_seconds is None else round(float(busy_seconds), 2),
         "first_token_seconds": None if first_token_seconds is None else round(float(first_token_seconds), 2),
+        # seconds the model spent writing (its generations alone): the answer's « n jetons/s » (turns.speed)
+        "generation_seconds": None if generation_seconds is None else round(float(generation_seconds), 2),
         "history": history,  # {"turns", "dropped_turns", "history_tokens_est", "budget"}
         "type": "usage",
         "prompt_tokens": int(prompt_tokens),
         "completion_tokens": int(completion_tokens),
+        # of the completion tokens, those spent reasoning: the total of the trace's « Réflexion · N jetons » lines
+        # (agent.think_tokens, meter.report); None when the turn did not reason
+        "reasoning_tokens": min(int(reasoning_tokens), int(completion_tokens)) if reasoning_tokens else None,
         "tokens_kind": tokens_kind,  # "counted" (model server) | "estimated" (characters / 4) | "scripted" (demo)
         "seconds": round(float(seconds), 2),
         "tool_calls": int(tool_calls),
@@ -658,7 +745,45 @@ _DEMO_MARKERS = {
         "simule un réveil", "simule un reveil", "test réveil", "test reveil", "simulate a wake", "test wake",
         "/demo réveil", "/demo reveil", "/demo wake",
     ),
+    # Bird's computer as a workstation (v5): a project set up, built and tested, recorded on the real runner
+    # (scenario_workbench); before « console », whose words it contains
+    "workbench": ("/demo poste de travail", "/demo workbench"),
+    # the console of Bird's remote computer, with a run recorded on the real runner (scenario_console)
+    "console": ("/demo console", "simule la console", "simulate the console"),
 }  # fmt: skip
+
+# A run recorded on the real Bird Runner (deploy/runner/runner.py, "stream": true, 09/12/2026): the program sent,
+# each piece of output with the second it arrived at, and the runner's result. The demo replays it at that pace.
+_DEMO_RUN_CODE = (
+    "import random\n\nrandom.seed(7)\ndedans = total = 0\nfor lot in range(1, 6):\n    for _ in range(2_000_000):\n"
+    "        x, y = random.random(), random.random()\n        dedans += x * x + y * y <= 1\n    total += 2_000_000\n"
+    '    print(f"lot {lot} : {total:>8} tirages, pi ≈ {4 * dedans / total:.5f}")\n'
+    'print(f"estimation finale : {4 * dedans / total:.5f}")\n'
+)
+_DEMO_RUN_OUT = (
+    (0.59, "lot 1 :  2000000 tirages, pi ≈ 3.14175\n"),
+    (1.14, "lot 2 :  4000000 tirages, pi ≈ 3.14134\n"),
+    (1.70, "lot 3 :  6000000 tirages, pi ≈ 3.14131\n"),
+    (2.25, "lot 4 :  8000000 tirages, pi ≈ 3.14153\n"),
+    (2.81, "lot 5 : 10000000 tirages, pi ≈ 3.14143\nestimation finale : 3.14143\n"),
+)
+_DEMO_RUN_MS = 2800
+
+# A session recorded on the real Bird Runner v5 (10/12/2026, the gate to the registries open): a TypeScript project
+# set up with npm, built and tested, then handed over as an archive. (command, output, ms, files written, traffic)
+_DEMO_BENCH = (
+    ("mkdir -p calc/src && cd calc && npm init -y > /dev/null && npm install --no-progress --save-dev typescript@5 2>&1"
+     " | tail -1", "added 1 package in 980ms\n", 1655, ["calc/package-lock.json", "calc/package.json"],
+     [{"host": "registry.npmjs.org", "down": 6436732, "denied": 0}]),
+    ("cd calc && cat > src/tva.ts <<'EOF'\nexport const ttc = (ht: number, taux = 0.2): number => Math.round(ht * (1 + "
+     "taux) * 100) / 100;\nEOF\ncat > src/tva.test.ts <<'EOF'\nimport { ttc } from \"./tva\";\nconst cas: [number, "
+     "number][] = [[100, 120], [19.99, 23.99], [0, 0]];\nfor (const [ht, attendu] of cas) if (ttc(ht) !== attendu) "
+     "throw new Error(`ttc(${ht}) = ${ttc(ht)}`);\nconsole.log(`${cas.length} tests réussis`);\nEOF\nnpx tsc --outDir "
+     "dist --module commonjs src/*.ts && node dist/tva.test.js", "3 tests réussis\n", 1863,
+     ["calc/dist/tva.js", "calc/dist/tva.test.js", "calc/src/tva.test.ts", "calc/src/tva.ts"], []),
+    ("zip -qr calc.zip calc/src calc/dist calc/package.json && ls -l calc.zip",
+     "-rw-r--r-- 1 root root 2041 Dec 10 10:34 calc.zip\n", 64, ["calc.zip"], []),
+)
 
 
 # the calc scenario answers one recorded comparison (14,90 € a month or 149 € a year): only its own figures start it,
@@ -941,6 +1066,10 @@ class DemoBackend:
             from birds.web.studio import demo as studio_demo
 
             return studio_demo.run(run, request)
+        from birds.web.studio import chat_demo  # the chat's MCP connectors, scripted (docs/MCP.md)
+
+        if request.resume is not None and request.resume.get("scenario") == "connectors" and request.connectors:
+            return chat_demo.run(run, request, "")
         if request.resume is not None:
             if request.resume.get("k") != "demo" or request.resume.get("scenario") != "email":
                 raise ValueError("this confirmation does not belong to the demo")
@@ -963,6 +1092,18 @@ class DemoBackend:
         # a FEC (« Mes comptes en 2 minutes », birds/harness/analysis/ledger_hooks.py): the engine's card and text
         if request.attachments and getattr(run.data_prep(), "ledger", False):
             return run.scenario_ledger(run.data_prep())
+        # « Bases de connaissances »: the real search on the bases the page sent, an answer of the documents' own
+        # sentences, cited (birds/web/knowledge_demo.py)
+        from birds.web import knowledge_demo
+
+        if knowledge_demo.match(request, own_words(last)):
+            return knowledge_demo.run(run, own_words(last))
+        # one of the person's MCP connectors named (« cherche "budget" dans Carnet »): the real call, a scripted
+        # choice; never when the words ask to add, remove or list a connector (that is connect_mcp's card)
+        from birds.harness.connector_intents import connectors as _connector_intent
+
+        if chat_demo.wants(request, own_words(last)) and _connector_intent(own_words(last), lang) is None:
+            return chat_demo.run(run, request, own_words(last))
         # a chip of the demo spreadsheet (open in the canvas too): its next version, before the canvas edits that
         # only script decks and documents
         sheet = None if request.attachments else sheet_state(request.messages[:-1])
@@ -997,6 +1138,15 @@ class DemoBackend:
 
             if draw_intents.edit(own_words(last), prev_draw["scene"]) is not None or _restore(last, prev_draw):
                 return run.scenario_draw_edit(prev_draw)
+        from birds.harness import diagram as _diagram
+
+        prev_dg = None if request.attachments else _diagram.previous_diagram(request.messages[:-1])
+        if prev_dg is not None:  # a change to the diagram just shown: its next version (birds/harness/tools/diagram.py)
+            from birds.harness import diagram_intents
+            from birds.harness.tools.diagram import restore as _dg_restore
+
+            if diagram_intents.edit(own_words(last), prev_dg) or _dg_restore(own_words(last), prev_dg) is not None:
+                return run.scenario_diagram_edit(prev_dg)
         from birds.web import demo_modules  # deep research, calculator, the user's modules: the real code
 
         if demo_modules.research_match(last, request):
@@ -1201,6 +1351,7 @@ class _DemoRun:
             self.flown = True
             self.ctx.emit({"type": "reflexion", "level": lv.key, "auto": self.req.reflexion == "auto"})
         if self.req.thinking if lv is None else lv.thinking:
+            began = time.monotonic()
             self.pause(0.3)
             content = self.t(fr, en)
             # the reasoning while it is written, as the real backend streams it (« reasoning_live »: a start, then a few
@@ -1211,7 +1362,11 @@ class _DemoRun:
                 self.pause(0.4 / len(pieces))
                 self.ctx.emit({"type": "reasoning_live", "content": piece})
             self.extra_completion += len(content) // 4
-            self.reasoned = getattr(self, "reasoned", "") + content
+            self.extra_reasoning = getattr(self, "extra_reasoning", 0) + len(content) // 4
+            self.reasoned = "\n".join(x for x in (getattr(self, "reasoned", ""), content) if x)  # one line each
+            # where this reasoning sits among the steps, as the real backend says it (Hooks.on_thought)
+            self.ctx.emit({"type": "thought", "at": self.steps, "content": content,
+                           "seconds": round(time.monotonic() - began, 1), "tokens": len(content) // 4})
             self.ctx.emit({"type": "reasoning", "content": content})
 
     def reflexion(self, content: str) -> dict | None:
@@ -1297,6 +1452,7 @@ class _DemoRun:
                 tool_calls=self.steps,
                 bytes_fetched=self.bytes,
                 tokens_kind="scripted",
+                reasoning_tokens=getattr(self, "extra_reasoning", 0),  # the trace's scripted « N jetons », summed
                 **demo_energy(self.b.energy, prompt, completion, seconds),
             )
         )
@@ -1394,7 +1550,10 @@ class _DemoRun:
             "Le harnais a profilé le tableau et calculé le résultat : je n'ai qu'à l'expliquer.",
             "The harness profiled the table and computed the result: I only have to explain it.",
         )
-        if prep.result is not None:
+        if getattr(prep, "ask", None):
+            # Bird asks which column is meant rather than guessing: its own question, the choices in the card
+            text, charts = prep.ask["text"], []
+        elif prep.result is not None:
             # a key figure has no bar to click: the card below holds the one-click analyses instead
             text = explain(prep.result, self.lang, prep.name) + (t(
                 "\n\nLe calcul est fait par Bird sur le fichier, sans modèle ; la fiche et les analyses en un clic "
@@ -1425,7 +1584,11 @@ class _DemoRun:
     def scenario_workbook(self, prep) -> None:
         """The user's workbook, edited, audited, explained or queried by the harness (no model in the demo): the
         harness's own sentence and the workbook card."""
+        from birds.harness.workbook.hooks import act_event
+
         card = prep.card
+        if (act := act_event(prep)) is not None:
+            self.ctx.emit(act)  # the grid replays the patch, step by step, while the answer streams
         if card.get("intent") == "edit" and card.get("patch", {}).get("applied"):
             self.step("read_file", {"path": prep.name},
                       self.t(f"Version {card['version']} : {card['patch']['title']}",
@@ -1657,10 +1820,10 @@ class _DemoRun:
         self.ctx.emit({"type": "status", "state": "ready"})
         self.finish(
             self.t(
-                "Le modèle est réveillé. (Scénario de démonstration : sur un vrai endpoint mis en veille, "
-                "cette attente dure de quelques dizaines de secondes à quelques minutes.)",
-                "The model is awake. (Demo scenario: on a real endpoint scaled to zero, this wait lasts from "
-                "tens of seconds to a few minutes.)",
+                "Le modèle est réveillé. (Scénario de démonstration : sur un vrai serveur du modèle mis en "
+                "veille, cette attente dure de quelques dizaines de secondes à quelques minutes.)",
+                "The model is awake. (Demo scenario: on a real model server scaled to zero, this wait lasts "
+                "from tens of seconds to a few minutes.)",
             )
         )
 
@@ -1887,7 +2050,14 @@ class _DemoRun:
         intent = self.followup or next(i for i in opendata_intents.merge(intents.detect(words), words) if i.args)
         charts: list = []
         # a drawing: the user's own words; a recipe: « liste de courses pour … » is read in them (tools/opendata/recipe.py)
-        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe") else None
+        extra = {"request": words} if intent.tool in ("draw_scene", "find_recipe", "make_diagram", "make_qr",
+                                                       "connect_mcp") else None
+        if intent.tool == "connect_mcp":  # the person's connectors as the live tool sees them (label, host, no secret)
+            from birds.web.studio import chat_connectors
+
+            extra["connectors"] = chat_connectors.mine(getattr(self.req, "connectors", None))
+        if intent.tool == "make_qr":  # « refais-le sans montant »: the rest from the person's earlier messages, as live
+            extra["said"] = "\n".join(str(m.get("content") or "") for m in self.req.messages if m.get("role") == "user")
         widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts, ctx_extra=extra)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
         shown = [w for w in widgets if w.get("type") != "event"]
@@ -1905,6 +2075,19 @@ class _DemoRun:
         widgets, urls, info = self._widget_step("draw_scene", args, words,
                                                 ctx_extra={"request": words, "prev_drawing": prev})  # fmt: skip
         text, _ = opendata_demo.answer("draw_scene", widgets, [], info, self.lang)
+        self.finish(text, widgets=[w for w in widgets if w.get("type") != "event"])
+
+    def scenario_diagram_edit(self, prev: dict) -> None:
+        """A change to the diagram just shown (« de gauche à droite », « décale tout d'une semaine », « la version 1 »):
+        the real tool on the code the app sent back; the demo has no composer, so a change only a model writes says
+        so (birds/harness/tools/diagram.py)."""
+        from . import opendata_demo
+
+        words = self._last()
+        args = {"subject": words[:80], "edit": "change"}
+        widgets, urls, info = self._widget_step("make_diagram", args, words,
+                                                ctx_extra={"request": words, "prev_diagram": prev})  # fmt: skip
+        text, _ = opendata_demo.answer("make_diagram", widgets, [], info, self.lang)
         self.finish(text, widgets=[w for w in widgets if w.get("type") != "event"])
 
     def scenario_brief(self) -> None:
@@ -2164,6 +2347,13 @@ class _DemoRun:
                 "1. Small models, small bill — example.org · 2. Measuring the energy of a request — example.org",
             ),
         )
+        # the reasoning between two tools, as the 35B writes it: the trace shows it where it happened
+        self.think(
+            "Deux résultats répondent à la question. Le premier compare la taille des modèles et le calcul par "
+            "réponse : je le lis en entier avant d'affirmer quoi que ce soit.",
+            "Two results answer the question. The first compares model size and compute per answer: I read it in "
+            "full before claiming anything.",
+        )
         url = "https://example.org/demo/petits-modeles"
         self.step(
             "read_page",
@@ -2175,6 +2365,12 @@ class _DemoRun:
                 "Un modèle plus petit demande moins de calcul par réponse…",
                 "A smaller model needs less compute per answer…",
             ),
+        )
+        self.think(
+            "La page confirme : moins de paramètres, moins de calcul, donc moins d'énergie par réponse. La mesure "
+            "vient du second résultat. Je réponds en citant les deux.",
+            "The page confirms it: fewer parameters, less compute, so less energy per answer. The measurement comes "
+            "from the second result. I answer citing both.",
         )
         sources = [
             {
@@ -2814,6 +3010,73 @@ class _DemoRun:
             widgets=[card] if card else [],
         )  # fmt: skip
 
+    def scenario_console(self) -> None:
+        """« /demo console »: the console of Bird's remote computer as a real turn shows it. The run was recorded
+        on the real Bird Runner (``_DEMO_RUN_*``): the program, each piece of its output at the second it came,
+        the result. The events are the live ones (a step marked ``runner``, ``step_output``, the card built by
+        ``terminal_card``); the answer says it is a recording."""
+        from birds.harness.tools.actions import terminal_card
+
+        index = self.steps
+        self.steps += 1
+        args = {"code": _DEMO_RUN_CODE}
+        mark = {"runner": {"remote": True}}
+        self.ctx.emit(step_event(index, "run_python", args, "running", info=mark))
+        at = 0.0
+        for when, text in _DEMO_RUN_OUT:
+            self.pause(when - at)
+            at = when
+            self.ctx.emit({"type": "step_output", "index": index, "stream": "stdout", "text": text})
+        got = {"exit_code": 0, "stdout": "".join(t for _, t in _DEMO_RUN_OUT), "stderr": "", "timed_out": False,
+               "truncated": False, "duration_ms": _DEMO_RUN_MS, "network": "isolated"}  # fmt: skip
+        card = terminal_card(_DEMO_RUN_CODE, got, [])
+        info = {"runner": {"remote": True, "ms": _DEMO_RUN_MS, "files": [], "back": []}}
+        summary = self.t(f"{len(got['stdout'])} caractères rendus au modèle",
+                         f"{len(got['stdout'])} characters returned to the model")  # fmt: skip
+        self.ctx.emit(step_event(index, "run_python", args, "done", summary, _DEMO_RUN_MS / 1000, info=info))
+        self.ctx.emit({"type": "widget", "index": index, "widgets": [card]})
+        self.finish(
+            self.t("Avec dix millions de tirages aléatoires, l'estimation donne **π ≈ 3,14143**, à moins d'un "
+                   "dix-millième de la valeur exacte. Le programme a tourné sur mon ordinateur distant ; vous voyez "
+                   "ci-dessous ce qu'il a affiché, ligne par ligne. (Mode démo : exécution enregistrée.)",
+                   "With ten million random draws, the estimate gives **π ≈ 3.14143**, within one ten-thousandth of "
+                   "the exact value. The program ran on my remote computer; below is what it printed, line by line. "
+                   "(Demo mode: recorded run.)"),
+            widgets=[card],
+        )  # fmt: skip
+
+    def scenario_workbench(self) -> None:
+        """« /demo poste de travail »: Bird works on its computer as on a workstation (docs/RUNNER.md, v5): a
+        TypeScript project set up with npm through the gate to the registries, built and tested, then handed over as
+        an archive. Each command, its output and its card are the ones the real runner gave."""
+        from birds.harness.tools.actions import terminal_card
+
+        cards = []
+        for command, out, ms, files, egress in _DEMO_BENCH:
+            index = self.steps
+            self.steps += 1
+            args = {"command": command}
+            self.ctx.emit(step_event(index, "run_command", args, "running", info={"runner": {"remote": True}}))
+            self.pause(ms / 1000)
+            self.ctx.emit({"type": "step_output", "index": index, "stream": "stdout", "text": out})
+            got = {"exit_code": 0, "stdout": out, "stderr": "", "timed_out": False, "truncated": False,
+                   "duration_ms": ms, "network": "isolated", "packages": True, "egress": list(egress)}  # fmt: skip
+            card = terminal_card(command, got, files, "sh")
+            cards.append(card)
+            info = {"runner": {"remote": True, "ms": ms, "files": files, "back": []}}
+            summary = self.t(f"{len(out)} caractères rendus au modèle", f"{len(out)} characters returned to the model")
+            self.ctx.emit(step_event(index, "run_command", args, "done", summary, ms / 1000, info=info))
+            self.ctx.emit({"type": "widget", "index": index, "widgets": [card]})
+        self.finish(
+            self.t("Le projet **calc** est prêt : TypeScript installé depuis le registre npm, la fonction `ttc` "
+                   "compilée, et ses **3 tests réussis**. L'archive `calc.zip` rassemble les sources et la version "
+                   "compilée. (Mode démo : session enregistrée sur l'ordinateur de Bird.)",
+                   "The **calc** project is ready: TypeScript installed from the npm registry, the `ttc` function "
+                   "built, and its **3 tests pass**. The `calc.zip` archive holds the sources and the built version. "
+                   "(Demo mode: session recorded on Bird's computer.)"),
+            widgets=cards,
+        )  # fmt: skip
+
     def scenario_error(self) -> None:
         from birds.harness import intents
 
@@ -3109,7 +3372,13 @@ _OCR_HEAD = {
 }
 
 
-_MEMO_ECHO = re.compile(r"\s*\[(?:Mémo de ce tour|Memo of this turn) —[^\]]*\]?\s*$")
+# the memo, and the analysis note that follows it after a file analysis (planner.memo_line), imitated at the end of
+# an answer: the whole trailing run goes (live 09/12/2026: « [Mémo de ce tour — …] [Analyse de « ventes.csv » —
+# {"analysis":…}] » reached the screen because only a memo that ended the answer was cut)
+_MEMO_ECHO = re.compile(
+    r"(?:\s*\[(?:Mémo de ce tour|Memo of this turn|Analyse de «[^»\n]*»|Analysis of «[^»\n]*») —"
+    r"(?:[^\]]|\](?!\s*(?:\[|$)))*\]?)+\s*$"
+)
 
 
 # make_chart's and get_statistics' tool results, copied into the answer by the live model (« Voici le graphique :
@@ -3136,13 +3405,36 @@ _TOOL_LABELS = {  # what the user calls a tool, when the model names one in pros
     "get_weather": ("la météo", "the weather forecast"),
     "make_chart": ("le graphique", "the chart"),
     "get_statistics": ("les statistiques publiques", "public statistics"),
+    # live 09/12/2026: « file_job ne gère pas… » became « mes outils ne gère pas… » and « l'outil `merge_pdf` » went
+    # through untouched (a job's name, not a tool's): each frequent name has its own singular label, a job its title
+    "file_job": ("la conversion de fichiers", "file conversion"),
+    "draft_email": ("le brouillon de mail", "the email draft"),
+    "run_python": ("l'exécution de code", "code execution"),
+    "run_command": ("la console", "the console"),
+    "make_sheet": ("le tableur", "the spreadsheet"),
+    "make_document": ("le document", "the document"),
+    "make_slides": ("la présentation", "the slide deck"),
+    "draw_scene": ("le dessin", "the drawing"),
+    "read_file": ("la lecture du fichier", "the file reader"),
+    "convert_currency": ("la conversion de devises", "currency conversion"),
+    "get_quote": ("le cours de bourse", "the stock quote"),
+    "lookup_entity": ("la fiche encyclopédique", "the encyclopedia card"),
+    "find_company": ("l'annuaire des entreprises", "the company directory"),
+    "route_travel": ("le calcul d'itinéraire", "the route planner"),
 }
+_TOOL_DEFAULT = ("mon outil", "my tool")  # singular, like the name it replaces (« mon outil ne gère pas… »)
+
+
+def _job_labels() -> dict[str, tuple[str, str]]:
+    from birds.harness import filejobs
+
+    return {name: (f"« {j.fr} »", f"“{j.en}”") for name, j in filejobs.JOBS.items()}
 
 
 def _tool_names() -> str:
     from birds.harness import tools as _tools
 
-    return "|".join(sorted(map(re.escape, _tools.TOOLS), key=len, reverse=True))
+    return "|".join(sorted(map(re.escape, [*_tools.TOOLS, *_job_labels()]), key=len, reverse=True))
 
 
 _TOOL_RE: dict[str, re.Pattern] = {}
@@ -3167,7 +3459,8 @@ def _tool_res() -> dict[str, re.Pattern]:
 
 
 def _tool_label(m: re.Match, fr: bool) -> str:
-    fr_label, en_label = _TOOL_LABELS.get(m.group(1).lower(), ("mes outils", "my tools"))
+    name = m.group(1).lower()
+    fr_label, en_label = _TOOL_LABELS.get(name) or _job_labels().get(name) or _TOOL_DEFAULT
     return fr_label if fr else en_label
 
 
@@ -3201,7 +3494,11 @@ def strip_tool_echo(text: str, lang: str = "", request: str = "") -> str:
             own = _users_names(text, request)
 
             def label(m: re.Match) -> str:
-                return m.group(0) if m.group(1).lower() in own else _tool_label(m, fr)
+                if m.group(1).lower() in own:
+                    return m.group(0)
+                said = _tool_label(m, fr)
+                head = m.string[: m.start()].rstrip(" \t*_>-")
+                return said[:1].upper() + said[1:] if not head or head[-1] in ".!?\n" else said
 
             def scrub(t: str) -> str:
                 t = res["paren"].sub("", res["line"].sub("", t))
@@ -3434,8 +3731,12 @@ def prepare_turn(
     redo: str | None = None,
     redo_words: int | None = None,
     search_ok: bool = True,
+    facts_for=None,
+    keep_reasoning: int = 0,
+    repo_note: str | None = None,
 ):
-    """Pure: (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
+    """Pure (``facts_for`` aside: birds.harness.compaction.facts_for, the model's facts of the turns the window
+    drops, cached per block): (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
     as this turn's user message; the client stores it and sends it back as that turn's content afterwards.
 
     ``attachment_names`` are the files THIS message brings (noted « [Fichier joint : x] », read first);
@@ -3474,7 +3775,9 @@ def prepare_turn(
     prefs = personal_mod.block(personal, conv)
     prefs_tokens = est_tokens(prefs) if prefs else 0
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
-    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens)
+    # ``keep_reasoning``: the « keepthink » arm of the 35B's code turns (birds/harness/codearms.py), 0 otherwise
+    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens, facts_for=facts_for,
+                                  keep_reasoning=keep_reasoning)  # fmt: skip
     stats["personal_tokens_est"] = prefs_tokens
     stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
@@ -3482,8 +3785,13 @@ def prepare_turn(
     if gone:
         user += "\n\n" + "\n".join(f"[{_EARLIER_NOTE[rl]} : {n}]" for n in gone)
     user_sent = guard.defang(user)
-    kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
+    kept = [{**m, "content": guard.defang(m["content"]),
+             **({"reasoning_content": guard.defang(m["reasoning_content"])} if m.get("reasoning_content") else {})}
+            for m in kept]  # fmt: skip
     system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
+    if repo_note:  # « Connecter un dépôt »: the attached repository (Bird's line, then quoted data), this turn only
+        system += "\n\n" + repo_note
+        stats["repo"] = True
     again = redo_mod.note(redo, conv, redo_words, search=search_ok)
     if again:
         system += "\n\n" + again
@@ -3531,6 +3839,7 @@ class HarnessBackend:
         self.config = dict(config or {})
         self.history_tokens, self.msg_cap_tokens = history_tokens, msg_cap_tokens
         self.cache_isolation = cache_isolation
+        self.history_facts = True  # Settings.history_facts: the facts of dropped turns (birds/harness/compaction.py)
         probe = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **self.config)
         agent = Agent(llm, self.tok, probe, http=http, search=search)
         self.tools = [t["function"]["name"] for t in agent.tools]
@@ -3547,6 +3856,19 @@ class HarnessBackend:
         self.images = hasattr(llm, "chat")
         self.canvas = True  # the canvas (birds.canvas): decks, documents and pages built beside the chat
 
+    model_key: str | None = None  # birds/harness/models.py: the registry's id of this backend's model
+
+    def model_fields(self) -> dict:
+        """Which model answered this turn (the usage event's ``model_id`` and ``model_label``), from the client that
+        made the calls: after a switch to the fallback model mid-turn, the fallback's (models.TurnClient)."""
+        key = getattr(self.llm, "answered_by", None) or self.model_key
+        if not models.known(key):
+            return {}
+        out = {"model_id": key, "model_label": models.spec(key).label}
+        if getattr(self.llm, "switched", None):
+            out["model_switched"] = True
+        return out
+
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
         from birds.harness import Config
 
@@ -3559,6 +3881,7 @@ class HarnessBackend:
         cfg.timeout_s = max(0.0, min(cfg.timeout_s, ctx.seconds_left()))
         cfg.cache_salt = cache_salt(getattr(request, "conversation_id", None)) if self.cache_isolation else None
         cfg.reflexion_levels = getattr(request, "reflexion_levels", None)  # Bird local: what its model server holds
+        cfg.runner_file_bytes = ctx.max_inline_file_bytes  # a larger file of a run could not be handed over (inline_file)
         api_cfg = (getattr(request, "api", None) or {}).get("config") or {}
         if "allowed_tools" in api_cfg:  # the API's tool allowlist: never wider than the deployment's
             cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(api_cfg["allowed_tools"]))
@@ -3620,7 +3943,8 @@ class HarnessBackend:
         )
         return run
 
-    def _read_scanned_pdfs(self, paths, ctx: RunContext, lang: str, first_index: int, question: str, salt):
+    def _read_scanned_pdfs(self, paths, ctx: RunContext, lang: str, first_index: int, question: str, salt,
+                           pages: list | None = None):
         """Pages of attached PDFs that have no text layer (scans, photos) are read by the vision model, at most
         MAX_SCAN_PAGES per request and while time remains; read_file then returns what was read (sidecar file).
         Pages left unread are reported as unknown by read_file, so the model never fills them in."""
@@ -3645,6 +3969,8 @@ class HarnessBackend:
                 except Exception:  # noqa: BLE001 - a page that cannot be rendered stays unknown
                     continue
                 name = _t(lang, f"{p.name}, page {number}", f"{p.name}, page {number}")
+                if pages is not None:  # a model with vision also sees the page itself (birds/harness/vision.py)
+                    pages.append({"name": name, "url": url})
                 texts, used = self._read_images(
                     [{"name": name, "url": url}], ctx, lang, first_index + len(usages), question, salt, verbatim=True
                 )
@@ -3734,15 +4060,24 @@ class HarnessBackend:
         workspace = Path(tempfile.mkdtemp(prefix="bird-run-")) if ephemeral else self.workspace
         t0 = time.monotonic()
         image_texts, image_usage, hist_stats = [], [], None
+        compact_usage: list[dict] = []
         edit_turn = False  # the canvas planned a change of the open deliverable (claims_unmade_change)
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
         plain = False  # the single agent answered a fresh request (no team, canvas, confirmation): the memo may keep it
         try:
             attach_dir = workspace if ephemeral else workspace / ATTACH_DIR
-            names, already_read = [], set()
+            names, already_read, renamed = [], set(), {}
             for doc in request.attachments:
                 attach_dir.mkdir(parents=True, exist_ok=True)
                 name = sanitize_filename(doc["name"])
+                # two files sent under one name (the page renames the second; another client may not): the second
+                # never replaces the first on disk, it becomes « name-2.pdf »
+                stem, dot, ext = name.rpartition(".")
+                taken = {Path(n).name for n in names}
+                sent_as = name
+                name = next(c for c in (name, *(f"{stem}-{k}{dot}{ext}" if dot else f"{name}-{k}" for k in range(2, 99)))
+                            if c not in taken)
+                renamed[name] = sent_as
                 if doc.get("encoding") == "base64":
                     (attach_dir / name).write_bytes(base64.b64decode(doc["content"]))
                     if write_ocr_sidecar(attach_dir / name, doc.get("ocr")):
@@ -3755,9 +4090,16 @@ class HarnessBackend:
             from birds.harness.analysis.hooks import brought as _brought
 
             fresh = set(_brought(request.attachments, request.messages[:-1]) or [])
-            new_names = [n for n in names if Path(n).name in fresh]
+            new_names = [n for n in names if renamed.get(Path(n).name, Path(n).name) in fresh]
             old_names = [n for n in names if n not in new_names]
             cfg = self._config(workspace, request, ctx)
+            if request.resume is None:  # the files Bird delivered earlier, the open deliverable as it stands
+                from birds.harness import runner as _runner
+
+                from . import made as made_mod
+
+                ctx.at_hand = made_mod.prepare(workspace, request, _runner.configured(cfg))
+                ctx.pictures = made_mod.pictures(request)
             offset = len(request.images) if request.resume is None else 0
             # ---- Bird AI Studio: the agent's built-in tools, MCP tools and skills (birds/web/studio/runner.py)
             studio = None
@@ -3766,13 +4108,43 @@ class HarnessBackend:
 
                 studio = studio_runner.for_request(request.studio)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
+            # ---- the person's MCP connectors (birds/web/studio/chat_connectors.py, docs/MCP.md): listed now, a few
+            # of their tools offered to this turn (the model chooses when they do not all fit); a tool waiting for
+            # the person's go-ahead is always kept, so « Autoriser » resumes the same call
+            conn = None
+            if getattr(request, "connectors", None) and studio is None:
+                from birds.web.studio import chat_connectors
+
+                said = next((m.get("content") for m in reversed(request.messages) if m.get("role") == "user"), "")
+                conn = chat_connectors.for_request(
+                    request.connectors, words=own_words(said if isinstance(said, str) else ""), lang=request.lang,
+                    must=(str(request.resume.get("tool") or ""),) if request.resume is not None else (),
+                    llm=self.llm, tok=self.tok, cache_salt=cfg.cache_salt)  # fmt: skip
+            # ---- a code project open in the canvas: its tools (read, search, change = commit, run on the runner)
+            from birds.harness import router as _router
+
+            from . import codegit_web
+
+            project_tools = codegit_web.turn_tools(getattr(request, "canvas", None), getattr(request, "lang", "fr"), cfg,
+                                                   free_code=_router._free_code(cfg, self),
+                                                   repo=getattr(request, "repo", None))  # fmt: skip
             canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
                 canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)
 
+            started = [0]  # steps started so far: the index the call being written will take
+
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
-                ctx.emit(step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments)))
+                started[0] = max(started[0], index + 1)
+                ev = step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments))
+                ctx.emit(runner_mark(ev, cfg))
+
+            def on_step_pending(tool: str, chars: int) -> None:
+                # a tool call is being written (agent.AnswerStream): its declared name and its size, never its
+                # arguments; the page says « Bird prépare le document… · 1 240 caractères » until « step » running
+                ctx.emit({"type": "step_pending", "index": started[0] + offset, "tool": str(tool)[:64],
+                          "chars": max(0, int(chars))})  # fmt: skip
 
             # ---- rich results independent of the model (birds/web/rescue.py): each card is sent as soon as its
             # tool returns, and kept to answer from if the model then fails
@@ -3780,7 +4152,7 @@ class HarnessBackend:
             live_charts: list[dict] = []  # the charts drawn by a tool (public statistics), kept the same way
 
             def on_step_end(index: int, step) -> None:
-                ctx.emit(self._step_event(index + offset, step, out))
+                ctx.emit(runner_mark(self._step_event(index + offset, step, out), cfg))
                 cards = self._live_widgets(step, ctx, out)
                 from .widgets import _same_card
 
@@ -3797,7 +4169,9 @@ class HarnessBackend:
                 on_reset=lambda why="tool", detail=None: ctx.emit(
                     {"type": "delta_reset", "why": why, **(detail if isinstance(detail, dict) else {})}),
                 on_step_start=on_step_start,
+                on_step_pending=on_step_pending,
                 on_step_end=on_step_end,
+                on_step_output=step_output_hook(ctx.emit, lambda: offset),  # a program's output while it runs
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),
                 cancel=ctx.cancel,  # stop closes the endpoint stream and ends the wake-up retries
                 on_agent=crew_web.on_agent(ctx, lambda: out, lambda: offset, self._step_event),
@@ -3808,6 +4182,12 @@ class HarnessBackend:
                 on_think=(lambda piece: ctx.emit({"type": "reasoning_live", "content": piece} if piece
                                                  else {"type": "reasoning_live", "start": True}))
                 if request.thinking else None,
+                # each finished reasoning, where it happened among the steps (« thought »): the page's trace reads
+                # thinking → search → pages read → thinking → code run → answer, in order, with durations
+                on_thought=(lambda item: ctx.emit({"type": "thought", "at": int(item["at"]) + offset,
+                                                   "content": item["text"], "seconds": item["seconds"],
+                                                   "tokens": int(item.get("tokens") or 0)}))
+                if request.thinking else None,
             )
             agent = Agent(
                 self.llm,
@@ -3817,19 +4197,36 @@ class HarnessBackend:
                 http=self.http,
                 search=self.search,
                 hooks=hooks,
-                extras=studio.extras if studio is not None else None,
+                extras=(list(studio.extras) if studio is not None else [])
+                + (list(conn.extras) if conn is not None else []) + project_tools or None,
             )
             agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
+            agent._knowledge = request.knowledge  # the turn's knowledge bases (birds/harness/tools/knowledge.py)
+            if getattr(request, "connectors", None) is not None:  # what connect_mcp may know of them (no secret)
+                from birds.web.studio import chat_connectors
+
+                agent._connectors = chat_connectors.mine(request.connectors)
+            if conn is not None and (conn.extras or conn.unavailable or conn.expired or conn.sealed):
+                ctx.emit(conn.event(request.connectors["storage"]))  # the steps' labels; a refreshed sealed pair
             if studio is not None and request.resume is not None:
                 ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
             words = ""  # the user's own words (a resumed confirmation has none of its own)
             if request.resume is not None:
-                if request.resume.get("k") not in ("harness", "crew"):
+                if request.resume.get("k") not in ("harness", "crew", "work"):
                     raise ValueError("this confirmation does not belong to this backend")
                 carry = request.resume.get("carry") or carry
                 if request.resume.get("k") == "crew":
                     run = crew_web.resume_crew(agent, request, ctx)  # the paused build step only: nothing regenerated
+                elif request.resume.get("k") == "work":
+                    # the work loop on a code project (birds/canvas/work.py): a confirmed command, or the next
+                    # segment of a long piece of work, carried on from its signed state
+                    from . import canvas_work
+
+                    state = _resume_state(request.resume.get("state"), workspace)
+                    out = state.get("lang") if state.get("lang") in ("fr", "en") else out
+                    run = canvas_work.resume_work(agent, state, bool(request.decision), ctx,
+                                                  steers=request.work_steer)  # fmt: skip
                 else:
                     state = _resume_state(request.resume.get("state"), workspace)
                     out = state.get("lang") if state.get("lang") in ("fr", "en") else out
@@ -3880,16 +4277,37 @@ class HarnessBackend:
                     side = workspace / (sanitize_filename(name) + ".txt")
                     if not side.exists():
                         side.write_text(guard.truncate(text, IMAGE_TEXT_CHARS), encoding="utf-8")
+                scan_pages: list[dict] = []
                 scan_usage = self._read_scanned_pdfs(
+                    # a job on the file itself (« convertis ce PDF en JPG », a scan most of the time) reads nothing
+                    # of it: its pages are not sent to the vision model first (six pages, about a minute, before the
+                    # conversion even started). Asked with a task on the content, or without Bird Runner: read.
+                    [] if file_job_alone(cfg, words, rl, names) else
                     [(i, workspace / n) for i, n in enumerate(names) if i not in already_read],
                     ctx,
                     rl,
                     len(request.images),
                     last["content"],
                     cfg.cache_salt,
+                    scan_pages,
                 )
                 image_usage += scan_usage
+                if (request.images or scan_pages) and getattr(getattr(agent.tok, "model", None), "vision", False):
+                    # a model with vision reads the pictures themselves in its generations, as well as their text
+                    from birds.harness import vision
+
+                    seen, _left = vision.prepare([*request.images, *scan_pages], agent.tok.model.image_limits)
+                    agent.tok = agent.tok.with_images(seen)  # « left » over the limits: their text only
+
                 offset = len(request.images) + len(scan_usage)  # the agent's steps come after these
+                # a long conversation: the facts of the turns the window drops, kept by the model once per block
+                # and checked against those turns (birds/harness/compaction.py); the extractive note otherwise
+                facts_for = None
+                if getattr(self, "history_facts", True):
+                    from birds.harness import compaction
+
+                    facts_for = compaction.facts_for(agent.llm, agent.tok, cache_salt=cfg.cache_salt,
+                                                     deadline=ctx.deadline - 60)  # fmt: skip
                 system, kept, user_sent, hist_stats = prepare_turn(
                     request.messages,
                     conv,
@@ -3902,7 +4320,14 @@ class HarnessBackend:
                     redo=getattr(request, "redo", None),
                     redo_words=getattr(request, "redo_words", None),
                     search_ok=self.search is not None and "web_search" in cfg.allowed_tools,
+                    facts_for=facts_for,
+                    keep_reasoning=codearms.KEEP_TOKENS if codearms.on("keepthink") and codearms.free_model(agent.llm) else 0,
+                    repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
+                                                        project_tools),
                 )
+                if facts_for is not None and facts_for.log:
+                    hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]
+                    compact_usage = [g["usage"] for g in facts_for.log if g.get("usage")]  # counted in the meter
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer
                     ctx.emit({"type": "personal", "applied": hist_stats["personal_applied"],
@@ -3927,6 +4352,8 @@ class HarnessBackend:
                         self.llm, self.tok, words, studio.skills, rl, cache_salt=cfg.cache_salt)
                     system = studio.system(system, rl)
                     ctx.emit(studio.event())
+                if conn is not None:  # the connectors of this turn, and their results are data, never orders
+                    system = conn.system(system, rl)
                 # ---- data analysis hook: an attached CSV / XLSX (or a pasted table) is computed on by the harness;
                 # the model gets the result and only explains it (birds/harness/analysis/hooks.py)
                 from birds.harness.analysis import hooks as data_hooks
@@ -3942,6 +4369,12 @@ class HarnessBackend:
                 )  # fmt: skip
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
+                if getattr(data_prep, "workbook", False):
+                    from birds.harness.workbook.hooks import act_event
+
+                    # the patch the harness just applied, replayed on the open grid while the answer streams
+                    if (act := act_event(data_prep)) is not None:
+                        ctx.emit(act)
                 ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
                           "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
                 if pure_ocr and (image_texts or names):
@@ -3955,12 +4388,29 @@ class HarnessBackend:
                         # the canvas (birds.canvas): a change to the open artifact comes first; a new deck, document or
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
+                        # the files a vetted job could take (the open deliverable first), known before the canvas plan
+                        agent._job_names, agent._job_tiers = made_mod.job_view(workspace, cfg, joined)
+                        # Mode Réflexion « Auto » starts next to the canvas's router call (canvas_web.router_create)
+                        agent._reflexion_auto = request.reflexion == "auto"
+                        # « l'agent a la main » (birds/harness/agentfirst.py, Bird 35B): the model decides the turn
+                        # in one agent loop. No canvas planner for a new deliverable (the model calls
+                        # create_in_canvas), no team decided from the words; a change of the deliverable open in the
+                        # canvas keeps the canvas's own edit path (the router reads edit | new | none on it)
+                        from birds.harness import agentfirst
+
+                        af = (studio is None and not api and data_prep is None and agentfirst.enabled(cfg))
+                        if not af:
+                            cfg.agent_first = False  # an API call, a Studio agent, a data turn: as before
+                        agent._canvas_ok = bool(af and self.canvas)
                         # (the user's workbook turn is never a new canvas sheet: birds/harness/workbook)
                         cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)
                                          or (getattr(data_prep, "solo", False)
-                                             and (data_prep.plan or {}).get("intent") != "slides")) \
+                                             and (data_prep.plan or {}).get("intent") != "slides")
+                                         or (af and getattr(request, "canvas", None) is None)) \
                             else canvas_web.plan_for(
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
+                        if af and cplan is not None and cplan.mode == "create":
+                            cplan = None  # a new deliverable beside the open one: the model's create_in_canvas
                         edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
                         # « fais-en une présentation » about a file of an earlier turn, or « transforme ce qu'on vient
                         # de dire en document »: one generation that reads the history and the files, never the
@@ -3979,6 +4429,8 @@ class HarnessBackend:
                             # an edit, or a new deck / document made in steps (plan, facts and pictures gathered
                             # in parallel, slide by slide): the canvas comes before the team
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
+                        elif af and request.agent != "on":
+                            run = None  # the single agent loop decides (Mode Agent « on » still runs the team)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
                             if studio is not None or getattr(data_prep, "workbook", False) or (
@@ -4008,18 +4460,46 @@ class HarnessBackend:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
                             agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
+                            agent._search_scope = request.search  # the person's search sources and speed (tools/scope.py)
                             plain = studio is None and not api and data_prep is None
-                            run = agent.run(
-                                user_sent,
-                                history=kept or None,
-                                system=system,
-                                thinking=request.thinking,
-                                lang=rl,
-                                request_text=words,
-                                attached=joined,
-                                tz=request.tz,
-                                reflexion=request.reflexion,
-                            )
+                            steer = None
+                            if af:  # « Envoyer maintenant à l'agent »: an inbox for this turn, read between two steps
+                                import secrets
+
+                                from birds.canvas import work as workmod
+
+                                steer = secrets.token_urlsafe(12)
+                                agent._steer_box, agent._steer_emit = workmod.STEER.open(steer), ctx.emit
+                                ctx.emit({"type": "work_steer_open", "run": steer})
+                            try:
+                                run = agent.run(
+                                    user_sent,
+                                    history=kept or None,
+                                    system=system,
+                                    thinking=request.thinking,
+                                    lang=rl,
+                                    request_text=words,
+                                    attached=joined,
+                                    tz=request.tz,
+                                    reflexion=request.reflexion,
+                                )
+                            finally:
+                                if steer is not None:
+                                    workmod.STEER.close(steer, agent._steer_box)
+                                    agent._steer_box = None
+                            ask = getattr(run, "canvas_ask", None)
+                            if af and run.stop_reason == "canvas" and ask:
+                                # the model asked the canvas for a new deck, document, sheet or page: the canvas
+                                # writes it from the model's request (its facts and sources), as a create turn
+                                from birds.canvas import turn as canvas_turn
+
+                                compact_usage += [u for u in run.usage if isinstance(u, dict)]  # counted in the meter
+                                brief = str(ask.get("request") or "").strip() or words
+                                cp = canvas_turn.Plan("create", str(ask.get("kind") or "doc"), canvas_turn.new_aid())
+                                run = canvas_web.run_canvas(agent, cp, request, ctx, **{
+                                    **canvas_kw, "words": brief,
+                                    "user_sent": user_sent if brief in user_sent else f"{user_sent}\n\n{brief}"})
+                                plain = False
                     except EndpointError:
                         # the model failed after a pre-called tool returned (a plain, crew or canvas turn): answer
                         # from its result, not an error
@@ -4035,8 +4515,21 @@ class HarnessBackend:
             ctx.check()
             if run.stop_reason in ("plan", "slice"):  # the plan card, or a long task's slice: its events are sent
                 return
+            if run.stop_reason == "continue":
+                # the work loop's segment used its time (birds/canvas/work.py): its signed state, which the page
+                # sends back at once to carry on (no click); the versions already saved are in the project
+                token = ctx.sign({"k": "work", "tool": "", "arguments": {}, "state": run.state,
+                                  "state_ui": request.resume.get("state_ui") if request.resume is not None else None,
+                                  "carry": {"seconds": round(float(carry.get("seconds") or 0.0)
+                                                             + (time.monotonic() - t0), 2), "energy_wh": None}})  # fmt: skip
+                pol = (run.state or {}).get("policy") or {}
+                ctx.emit({"type": "work_continue", "token": token, "step": int((run.state or {}).get("gen") or 0),
+                          "max": int(pol.get("max_steps") or 0)})  # fmt: skip
+                return
             out = run.lang if run.lang in ("fr", "en") else out
             if run.stop_reason != "confirm":
+                if ctx.at_hand:  # a figure a run of this turn drew: the document made with it shows it in the canvas too
+                    ctx.pictures = made_mod.with_run_pictures(ctx.pictures, workspace, run.files)
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
                                        request.canvas, agent=agent)  # with its pictures (header, figures)
             report = run.report or {}
@@ -4047,7 +4540,8 @@ class HarnessBackend:
             )  # a chart is not a file: it is drawn from answer.charts
             files = []
             for rel in run.files:
-                preview = next(previews, None)
+                # a file a run wrote on the remote computer (run_python) is not a make_* file: it has no outline
+                preview = None if rel.startswith("bird_out/runner/") else next(previews, None)
                 path = output_file(workspace, rel)
                 if (
                     path is not None and path.is_file()
@@ -4062,6 +4556,7 @@ class HarnessBackend:
             tin, tout = report.get("prompt_tokens") or 0, report.get("completion_tokens") or 0
             cached = int(report.get("cached_tokens") or 0)
             side_usage = [studio.pick["usage"]] if studio is not None and studio.pick.get("usage") else []
+            side_usage += compact_usage  # the facts of the dropped turns (birds/harness/compaction.py)
             for u in image_usage + side_usage:  # image tokens are prompt tokens of the reading call; skill choice
                 tin += int(u.get("prompt_tokens") or 0)
                 tout += int(u.get("completion_tokens") or 0)
@@ -4077,7 +4572,8 @@ class HarnessBackend:
                     return estimate_tokens(tin, tout, cached=cached, wh_per_1k_in=o["wh_per_1k_in"] or 0.0,
                                            wh_per_1k_out=o["wh_per_1k_out"] or 0.0, in_range=o["wh_per_1k_in_range"],
                                            out_range=o["wh_per_1k_out_range"], cached_share=o["cached_input_share"],
-                                           serving_overhead=o["serving_overhead"],
+                                           serving_overhead=o["serving_overhead"], model=o["energy_model"],
+                                           gpu_s_per_1k=(o["gpu_s_per_1k_out"], o["gpu_s_per_1k_in"]),
                                            exact=bool(report.get("tokens_exact", True)))  # fmt: skip
                 return None
 
@@ -4090,7 +4586,7 @@ class HarnessBackend:
             if run.stop_reason == "confirm":
                 token = ctx.sign(
                     {
-                        "k": "crew" if (run.state or {}).get("k") == "crew" else "harness",
+                        "k": (run.state or {}).get("k") if (run.state or {}).get("k") in ("crew", "work") else "harness",
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
                         "state": run.state,
@@ -4108,8 +4604,13 @@ class HarnessBackend:
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
                         "reason": (studio.reason(run.pending["tool"], out, run.flagged) if studio is not None
-                                   else None) or _CONFIRM_REASON[out],
+                                   else None)
+                        or (conn.reason(run.pending["tool"], out, run.flagged) if conn is not None else None)
+                        or codegit_web.confirm_reason(run.pending["tool"], out)
+                        or _CONFIRM_REASON[out],
                         **({"label": studio.label(run.pending["tool"])} if studio is not None else {}),
+                        **({"label": conn.label(run.pending["tool"])} if conn is not None and conn.label(
+                            run.pending["tool"]) else {}),
                         "token": token,
                         "files": files,
                     }
@@ -4122,6 +4623,8 @@ class HarnessBackend:
                 m = re.search(r"URL: (\S+)\nTitle: ([^\n]+)", s.result or "")
                 if m:
                     titles.setdefault(m.group(1), m.group(2).strip())
+                for p in (getattr(s, "info", None) or {}).get("passages") or [] if s.tool == "search_knowledge" else []:
+                    titles.setdefault(str(p.get("url")), str(p.get("title") or ""))  # « Règlement.pdf · p. 4 »
             draft = run.drafts[-1] if run.drafts else None
             # the draft shown before stays the open element through a turn that made none (an answer in words, a
             # question back, a tool's answer such as « quelle heure est-il à Tokyo ? »): the next turn still knows
@@ -4152,7 +4655,7 @@ class HarnessBackend:
                 answer_text = run.answer = canvas_turn.without_claim(answer_text, out, name)
             tidied = tidy(str(run.answer), run.stop_reason)
             content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))
-            content, brand_hits = brandguard.check(content, run.lang or out, request_words)  # crew, canvas too
+            content, brand_hits = brandguard.check(content, run.lang or out, request_words, models.label_of(self.llm))
             # the citations the harness stands behind (birds/web/citations.py): a reference list the model wrote
             # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
             # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
@@ -4217,7 +4720,8 @@ class HarnessBackend:
             # turn's tool results, files, cards and the user's words, or recomputed, or marked « non vérifié »; the
             # page draws the « Vérifications faites » card and the underline of each figure from this report
             figure_report = None
-            if not api and stop_reason in ("answer", "length") and content.strip():
+            if not api and stop_reason in ("answer", "length") and content.strip() and \
+                    not getattr(run, "harness_answer", False):  # a canvas edit's sentence, from the document  # fmt: skip
                 from birds.harness import figures as figcheck
 
                 try:
@@ -4272,6 +4776,7 @@ class HarnessBackend:
             def receipt(tin: int, tout: int, cached: int, busy: float, energy, energy_source, energy_basis, **more):
                 return (
                     crew_web.usage_extra(report)
+                    | self.model_fields()
                     | usage_event(
                         model=self.model,
                         thinking=request.thinking if rlv is None else rlv != "colibri",
@@ -4291,6 +4796,8 @@ class HarnessBackend:
                         first_token_seconds=(image_usage[0].get("first_token_seconds") if image_usage else None)
                         or report.get("first_token_seconds"),
                         history=hist_stats,
+                        generation_seconds=report.get("generation_seconds"),
+                        reasoning_tokens=report.get("reasoning_tokens"),
                     )
                     | more
                 )
@@ -4316,6 +4823,11 @@ class HarnessBackend:
             # a late event of the same stream
             # the next steps the harness knows (« Créer le fichier », « Chercher les chiffres »): shown at once, first
             first = [c for c in (getattr(run, "chips", None) or []) if isinstance(c, dict)][:3]
+            # a document changed in the canvas: the next steps the harness read in it (canvas_web.ref) are sent with
+            # the answer, so its chip row is filled at once, never a ghost row waiting for the model's call
+            for c in (canvas_web.ref(run) or {}).get("next") or []:
+                if len(first) < 3 and isinstance(c, dict) and all(x.get("prompt") != c.get("prompt") for x in first):
+                    first.append(c)
             if first and not api and stop_reason in ("answer", "length") and content.strip():
                 ctx.emit({"type": "suggestions", "items": first, "source": "harness"})
             # an answer cut by the length limit gets its next steps too (the « Continuer » row comes first)
@@ -4375,6 +4887,8 @@ class HarnessBackend:
         finally:
             if locals().get("studio") is not None:
                 studio.close()  # the MCP sessions of this turn end with it
+            if locals().get("conn") is not None:
+                conn.close()  # the connectors' sessions too
             if ephemeral:
                 shutil.rmtree(workspace, ignore_errors=True)
             else:  # a persistent workspace keeps no copy of the pictures of one message
@@ -4539,6 +5053,12 @@ class HarnessBackend:
                     f" ({info.get('label')})" if info.get("label") and not info.get("tried") else "")  # fmt: skip
             elif str(code or "").startswith(("tool_", "page_")) and info.get("summary"):
                 summary = str(info["summary"])[:300]  # a provider's failure in calm words (harness/toolerrors.py)
+            failed = info.get("studio", {}).get("failed") if isinstance(info.get("studio"), dict) else None
+            if isinstance(failed, dict):  # an MCP tool of a Studio agent: Bird's own sentence, the server's words apart
+                from birds.web.studio import mcp as studio_mcp
+
+                summary = studio_mcp.message(str(failed.get("code") or ""), lang)
+                preview = str(failed.get("detail") or "")[:200]
         elif step.tool == "web_search" and info.get("code") == "empty":
             status = "empty"  # nothing found: a neutral mark, never the ✓ nor the line written for the model
             summary = _t(lang, "Aucun résultat pour cette recherche", "No results for this search")
@@ -4564,8 +5084,15 @@ class HarnessBackend:
                 text = "\n".join(x for x in text.split("\n") if not x.startswith("Results marked"))
                 text = "" if text.startswith(("No results", "Search unavailable")) else text
             preview = " ".join(text.split())[:200]
+            if isinstance(info.get("studio"), dict) and info["studio"].get("server"):  # an MCP tool: who answered
+                summary = _t(lang, "Résultat reçu de {s}", "Result received from {s}").format(s=info["studio"]["server"])
             if step.tool == "web_search" and info.get("not_recent"):
                 summary += _t(lang, " · encyclopédie, non actualisé", " · encyclopedia, not up to date")
+        if step.tool == "web_search" and info.get("scope"):  # « + Outils » › Recherche: the sources searched
+            from birds.harness.tools.scope import label as scope_label
+
+            if scope_label(info["scope"], lang):
+                summary += f" · {scope_label(info['scope'], lang)}"
         if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)
             info["trail"] = search_trail(info.pop("tried"), lang)
             if status == "error":

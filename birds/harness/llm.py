@@ -10,6 +10,7 @@ ourselves (birds.parse).
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 
@@ -297,6 +298,9 @@ class CompletionsClient:
     # the « waking » error goes to the page (calm card, « Me prévenir »), which sends the message again on its own
     # once the model is up, with a whole new budget.
     WAKE_SHARE = 0.6
+    # a dropped connection or a 5xx before any text: asked again this many times, RETRY_BASE_S x 2^n with jitter
+    RETRIES = 2
+    RETRY_BASE_S = 1.0
 
     def __init__(
         self,
@@ -318,6 +322,8 @@ class CompletionsClient:
         self.model, self.temperature, self.extra = model, temperature, extra or {}
         self.stream, self.egress, self.sleep, self.timeout = stream, egress, sleep, timeout
         self._auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        # route of the agent's generations (birds/harness/models.py ``route``): "raw" (default), "chat", "auto"
+        self.route, self.chat_ok = "raw", True
         # trust_env=False with an egress policy: a proxy variable must not reroute a pinned connection
         self.http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=False, trust_env=egress is None)
 
@@ -341,17 +347,26 @@ class CompletionsClient:
         return u.copy_with(host=f"[{ip}]" if ":" in ip else ip), headers, {"sni_hostname": u.host}
 
     def _post(
-        self, body: dict, read_timeout: float, on_piece, url: str | None = None, meta: dict | None = None
+        self, body: dict, read_timeout: float, on_piece, url: str | None = None, meta: dict | None = None,
+        piece=None,
     ) -> tuple[int | None, int | None]:
         import httpx
 
         target, headers, ext = self._target(url)
+        piece = piece or _piece  # the chat route reads reasoning and tool calls too (chatroute.ChatDeltas)
         timeout = httpx.Timeout(read_timeout, connect=min(15.0, read_timeout))
         try:
             with self.http.stream("POST", target, json=body, headers=headers, extensions=ext, timeout=timeout) as r:
                 if r.status_code >= 300:
                     detail = r.read()[:400].decode("utf-8", "replace")
-                    raise _http_error(r.status_code, detail)
+                    err = _http_error(r.status_code, detail)
+                    alias = _sole_alias(detail) if err.kind == "unknown_model" else None
+                    if not alias or body.get("model") == alias:
+                        raise err
+                    # the endpoint was restarted under another served name (vLLM names the model after its
+                    # repository when --served-model-name is dropped) and says which one: adopt it, retry once
+                    self.model = alias
+                    raise _Renamed(alias)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
                     raw = r.read() or b"{}"  # the server answered in one piece
                     try:
@@ -365,7 +380,7 @@ class CompletionsClient:
                         raise EndpointError("waking" if page else "server",
                                             "the endpoint answered a page, not a completion" if page
                                             else "the endpoint answered something that is not a completion", 200)  # fmt: skip
-                    on_piece(_piece(data))
+                    on_piece(piece(data))
                     _meta(data, meta)
                     return _usage(data)
                 tin = tout = None
@@ -387,9 +402,11 @@ class CompletionsClient:
                     _meta(obj, meta)
                     a, b = _usage(obj)
                     tin, tout = (a if a is not None else tin), (b if b is not None else tout)
-                    if on_piece(_piece(obj)) or obj.get("stop") is True:
+                    if on_piece(piece(obj)) or obj.get("stop") is True:
                         break
                 return tin, tout
+        except _Renamed as e:
+            return self._post({**body, "model": e.alias}, read_timeout, on_piece, url, meta, piece)
         except httpx.TimeoutException:
             raise EndpointError("timeout", "the model endpoint did not answer in time") from None
         except httpx.HTTPError as e:
@@ -415,7 +432,9 @@ class CompletionsClient:
             "max_tokens": max_tokens,
             "temperature": self.temperature,
             "stream": self.stream,
-            "chat_template_kwargs": {"enable_thinking": bool(thinking)},
+            # the model's own thinking switch (birds/harness/models.py); Bird S 4B: enable_thinking alone
+            "chat_template_kwargs": spec.template_kwargs(bool(thinking))
+            if (spec := getattr(self, "model_spec", None)) is not None else {"enable_thinking": bool(thinking)},
         }
         return self.generate(
             "",
@@ -446,11 +465,40 @@ class CompletionsClient:
         extra=None,
         cancel=None,
         think_limit=None,
+        _convert=None,
         **_,
     ) -> dict:
         """``deadline`` is a ``time.monotonic()`` value: waiting for a waking endpoint and reading stop before it.
         ``cancel`` (a ``threading.Event``) set by the caller closes the stream at the next piece (the server then
         aborts the request: the GPU stops) and ends any wait for a waking endpoint: ``Cancelled`` is raised."""
+        chat = getattr(prompt, "chat", None)
+        if _body is None and chat and self._chat_route(chat):
+            shown = {"n": 0}
+
+            def counted(piece, _f=on_token):
+                shown["n"] += len(piece or "")
+                return _f(piece) if _f else None
+
+            from birds.harness import chatroute
+
+            thinking = bool((chat.get("kwargs") or {}).get("enable_thinking"))
+            try:
+                return self.generate(
+                    "", max_tokens, stop, on_token=counted, on_status=on_status, deadline=deadline,
+                    _body=chatroute.body(self.model, chat, max_tokens, self.temperature, self.stream, self.extra),
+                    _url=self.url[: -len("/completions")] + "/chat/completions", _chars=chatroute.chars(chat),
+                    extra=extra, cancel=cancel, think_limit=think_limit,
+                    _convert=lambda: chatroute.ChatDeltas(thinking),
+                )
+            except EndpointError as e:
+                # a server without a tool parser, a chat template or vision refuses the request before a word: the
+                # raw route answers (the images' transcription is in the text), and this client remembers it
+                if shown["n"] or e.kind not in ("bad_request", "wrong_route", "server"):
+                    raise
+                if e.kind != "server":
+                    self.chat_ok = False
+                self.chat_fallback = e.kind
+        prompt = str(prompt)
         t0 = time.monotonic()
         body = _body or {
             "model": self.model,
@@ -472,12 +520,13 @@ class CompletionsClient:
             body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
-        attempt, conservative, waited, again = 0, False, 0.0, False
+        attempt, conservative, waited, again = 0, False, 0.0, 0
         while True:
             cutter = _StopCutter(stop, on_token)
             mark = {"start": time.monotonic(), "first": None}
             meta: dict = {}
             loop = _LoopGuard(think_limit=think_limit)
+            conv = _convert() if _convert is not None else None
 
             def on_piece(piece, cutter=cutter, mark=mark, loop=loop):
                 if cancel is not None and cancel.is_set():
@@ -495,7 +544,11 @@ class CompletionsClient:
             if left <= 1:
                 raise EndpointError("timeout", "no time left to call the model endpoint")
             try:
-                tin, tout = self._post(body, min(self.timeout, left), on_piece, _url, meta)
+                tin, tout = self._post(body, min(self.timeout, left), on_piece, _url, meta,
+                                       conv.feed if conv is not None else None)
+                if conv is not None and not cutter.done:
+                    conv.finish = conv.finish or meta.get("finish_reason")
+                    on_piece(conv.flush())  # held content, the reasoning closed, the calls in the model's format
                 if cancel is not None and cancel.is_set():
                     raise Cancelled
                 break
@@ -518,13 +571,18 @@ class CompletionsClient:
                     if "stop" in body:
                         body["stop"] = list(stop or [])[:4]
                     continue
-                if (e.kind in ("unreachable", "server") and e.status != 429 and not cutter.sent and not again
-                        and (deadline is None or deadline - time.monotonic() > 10)):  # fmt: skip
-                    # a connection that dropped, a 5xx of one request: asked once more before anything was shown
-                    again = True
+                pause = self.RETRY_BASE_S * 2**again * random.uniform(1.0, 1.5)  # exponential, with jitter
+                if (e.kind in ("unreachable", "server") and e.status != 429 and not cutter.sent
+                        and again < self.RETRIES
+                        and (deadline is None or deadline - time.monotonic() > 10 + pause)):  # fmt: skip
+                    # a connection that dropped, a 5xx of one request: asked again before anything was shown, twice at
+                    # most (1-1.5 s, then 2-3 s: two clients cut at once do not come back together). Never a 429:
+                    # the endpoint is busy (one request at a time on a shared card) or rate limiting, and asking again
+                    # at once only adds to its queue; the turn says it calmly instead (deliberate, kept 10/12/2026)
+                    again += 1
                     if cancel is None:
-                        self.sleep(1.0)
-                    elif cancel.wait(1.0):
+                        self.sleep(pause)
+                    elif cancel.wait(pause):
                         raise Cancelled from None
                     continue
                 if e.kind != "waking" or cutter.sent:
@@ -547,6 +605,8 @@ class CompletionsClient:
                 elif cancel.wait(wait):
                     raise Cancelled from None  # stopped while waiting for the endpoint to wake up: no more attempts
         text = cutter.finish()
+        if meta.get("finish_reason") == "tool_calls":
+            meta["finish_reason"] = "stop"  # the chat route's « ended on calls » is a generation that ended by itself
         if tin and tin > 200:  # what this endpoint's tokenizer really does with our prompts (never a fixed guess)
             self.chars_per_token = min(6.0, max(2.0, (_chars if _chars is not None else len(prompt)) / tin))
         if loop.cut is not None:
@@ -567,6 +627,15 @@ class CompletionsClient:
             "finish_reason": meta.get("finish_reason"),
             "cached_tokens": meta.get("cached_tokens"),
         }
+
+    def _chat_route(self, chat: dict) -> bool:
+        """This generation goes the chat route: « chat » always, « auto » when it carries images (the turn's, or a
+        tool result's); never once the server refused it."""
+        if not self.chat_ok:
+            return False
+        from birds.harness import chatroute
+
+        return self.route == "chat" or (self.route == "auto" and chatroute.carries_images(chat))
 
     def probe(self) -> dict:
         """One-token completion, to check that the endpoint is reachable and speaks /v1/completions."""
@@ -622,6 +691,26 @@ _GATEWAY_WAKE = re.compile(
     r"\b(?:app|application|deployment)\b.{0,40}\b(?:standby|scal(?:ing|ed to zero)|starting|not (?:yet )?(?:running|ready))",
     re.I,
 )
+
+
+class _Renamed(Exception):
+    """The endpoint serves the model under another name, which it gave: retry with it."""
+
+    def __init__(self, alias: str):
+        super().__init__(alias)
+        self.alias = alias
+
+
+_ALIASES = re.compile(r"valid aliases:\s*([^\s\"',]+?)\.?(?=[\s\"']|$)", re.I)
+
+
+def _sole_alias(detail: str) -> str | None:
+    """The one served name a vLLM 404 lists (« Valid aliases: org/name. »), None when there are several or none."""
+    m = _ALIASES.search(detail or "")
+    if not m or "," in detail[m.start():].split(".", 1)[0]:
+        return None
+    name = m.group(1).rstrip(".")
+    return name if re.fullmatch(r"[\w./:-]{1,120}", name) else None
 
 
 def _http_error(status: int, detail: str) -> EndpointError:

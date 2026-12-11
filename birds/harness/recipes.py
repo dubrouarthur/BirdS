@@ -596,6 +596,131 @@ def match(query: str, recipe: dict) -> float:
     return len(q & words(recipe.get("title", ""))) / len(q)
 
 
+
+# ---------------------------------------------------------------- a page that lists recipes
+
+_A = re.compile(
+    r"<a\b[^>]{0,800}?\bhref\s*=\s*(?:\"([^\"]{1,400})\"|'([^']{1,400})')[^>]{0,800}>(.{0,600}?)</a>", re.I | re.S
+)
+_LISTING_PATH = re.compile(
+    r"/(?:categor|recherche|search|tags?/|themes?/|dossiers?/|selections?|diaporamas?|videos?/|top-)", re.I
+)
+_LISTING_TITLE = re.compile(
+    r"\b\d[\d\s  .,]{0,9}\s*(?:recettes|recipes|id[ée]es)\b|\b(?:toutes|tous)\s+(?:les|nos)\b|\ball\s+(?:our\s+)?recipes\b"
+    r"|\b(?:nos|our)\s+(?:meilleures\s+)?(?:recettes|recipes)\b|\brecettes\s+(?:de|d'|du|des|aux?)\b|\brecipes\b",
+    re.I,
+)
+MAX_ANCHORS = 600  # links looked at in one listing page
+
+
+def listing_like(title: str, url: str) -> bool:
+    """A hint, used to order what is opened and never to drop a result: this search result reads like a page that
+    lists recipes (« 1184 recettes de crêpes », a category, a site search) rather than one recipe."""
+    try:
+        path = urlsplit(str(url or "")).path
+    except ValueError:
+        path = ""
+    return bool(_LISTING_TITLE.search(str(title or "")) or _LISTING_PATH.search(path))
+
+
+def _list_items(blocks: list) -> list[tuple[str, object]]:
+    """(name, url value) of the items of every JSON-LD ``ItemList`` of the page, in page order."""
+    out: list[tuple[str, object]] = []
+    seen = 0
+    stack = [(b, 0) for b in reversed(blocks)]
+    while stack and seen < MAX_NODES and len(out) < MAX_ANCHORS:
+        node, depth = stack.pop()
+        seen += 1
+        if isinstance(node, list):
+            stack.extend((x, depth) for x in reversed(node[:200]))
+        elif isinstance(node, dict):
+            items = node.get("itemListElement")
+            if isinstance(items, list):
+                for el in items[:200]:
+                    if isinstance(el, dict):
+                        item = el.get("item") if isinstance(el.get("item"), dict) else {}
+                        out.append((text(el.get("name") or item.get("name"), 200), el.get("url") or el.get("item")))
+            if depth < MAX_DEPTH:
+                for k in ("@graph", "mainEntity", "mainEntityOfPage", "hasPart"):
+                    if isinstance(node.get(k), (dict, list)):
+                        stack.append((node[k], depth + 1))
+    return out
+
+
+def listing_links(page: str, url: str, query: str, n: int = 3) -> list[dict]:
+    """The recipe pages a listing page links to for the dish asked, best first: ``[{"url", "title"}]``.
+
+    « recette crêpes » often finds a page that lists a thousand recipes and publishes none itself. Its links are
+    read (the JSON-LD ``ItemList`` first, then the anchors) and kept only when they stay on the same host, carry no
+    query string, are not another listing, and name every word of the dish in their text or their address. The
+    closest title wins (« Pâte à crêpes » before « Crêpes Suzette au Grand Marnier »), a page with a recipe number
+    in its address first. The caller still reads the page's own Recipe object: a link is only a place to look."""
+    page = str(page or "")[:MAX_PAGE_CHARS]
+    q = words(query)
+    try:
+        here = urlsplit(url)
+    except ValueError:
+        return []
+    if not q or not here.hostname:
+        return []
+    found: list[tuple[str, object]] = _list_items(jsonld_blocks(page)) if "ld+json" in page else []
+    for i, m in enumerate(_A.finditer(page)):
+        if i >= MAX_ANCHORS:
+            break
+        found.append((text(m.group(3), 200), html.unescape(m.group(1) or m.group(2) or "")))
+    scored: list[tuple[tuple, dict]] = []
+    seen: set[str] = set()
+    for i, (name, raw) in enumerate(found):
+        u = link(raw, url)
+        if not u:
+            continue
+        p = urlsplit(u)
+        path = p.path.rstrip("/")
+        if (p.hostname != here.hostname or p.scheme != here.scheme or p.query or len(path) > 160 or not path
+                or path == here.path.rstrip("/") or _LISTING_PATH.search(p.path) or _LISTING_TITLE.search(name)):  # fmt: skip
+            continue
+        u = u.split("#", 1)[0]
+        named = words(name)
+        slug = words(path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+        if not q <= named and not q <= slug:
+            continue
+        if u in seen:
+            continue
+        seen.add(u)
+        extra = len((named if q <= named else slug) - q)
+        numbered = bool(re.search(r"\d{3,}", path))
+        scored.append(((not numbered, extra, i), {"url": u, "title": name or path.rsplit("/", 1)[-1]}))
+    scored.sort(key=lambda x: x[0])
+    return [x[1] for x in scored[:n]]
+
+
+# Recipe sites' own search pages, tried when the web search found no recipe page (« recette pizza » that returns
+# only home pages): each one lists its recipes for the dish, and ``listing_links`` then picks the recipe page.
+# Data, not rules: a site is one line (its name, its search address with « {q} » for the dish).
+SITE_SEARCH = {
+    "fr": (
+        ("Marmiton", "https://www.marmiton.org/recettes/recherche.aspx?aqt={q}"),
+        ("CuisineAZ", "https://www.cuisineaz.com/recettes/recherche_terme.aspx?recherche={q}"),
+        ("750g", "https://www.750g.com/recherche/?q={q}"),
+    ),
+    "en": (
+        ("BBC Good Food", "https://www.bbcgoodfood.com/search?q={q}"),
+        ("Allrecipes", "https://www.allrecipes.com/search?q={q}"),
+    ),
+}
+
+
+def site_searches(query: str, lang: str) -> list[dict]:
+    """``[{"title", "url"}]``: the recipe sites' own search pages for the dish (its words only, URL-encoded)."""
+    from urllib.parse import quote_plus
+
+    q = " ".join(re.findall(r"[^\W_]+", str(query or ""), re.UNICODE))[:80]
+    if len(q) < 2:
+        return []
+    return [{"title": name, "url": url.replace("{q}", quote_plus(q))}
+            for name, url in SITE_SEARCH["en" if lang == "en" else "fr"]]  # fmt: skip
+
+
 def _size(w: dict) -> int:
     return len(json.dumps(w, ensure_ascii=False).encode("utf-8"))
 

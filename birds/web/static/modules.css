@@ -443,6 +443,12 @@ a.rs-link {
   font-size: 1rem;
   outline: none;
 }
+.calc-select {
+  min-block-size: 2.4rem;
+  padding-inline-end: 0;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+}
 .calc-unit {
   color: var(--muted);
   font-size: 0.9rem;
@@ -491,6 +497,135 @@ a.rs-link {
   font-size: 1.45rem;
   font-weight: 700;
   color: var(--brand);
+}
+/* computer algebra: typeset lines, the result first in weight, an editable ask underneath */
+.alg-sub {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+.alg-lines {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+.alg-line {
+  display: grid;
+  gap: 2px;
+  padding-block: 8px;
+  border-block-end: 1px dashed var(--line);
+}
+.alg-line:last-child {
+  border-block-end: 0;
+}
+.alg-line dt {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+.alg-line dd {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 2px;
+}
+.alg-line.is-main dd {
+  font-size: 1.2rem;
+  color: var(--brand);
+}
+.alg-check {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--t-pos, var(--ink-2));
+  font-size: 0.85rem;
+}
+.alg-check svg {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.alg-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.alg-form {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.alg-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.alg-op,
+.alg-in {
+  min-block-size: 2.4rem;
+  padding: 6px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  min-inline-size: 0;
+}
+.alg-in {
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.alg-op:focus-visible,
+.alg-in:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.alg-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.alg-opts:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.alg-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.alg-opt[hidden] {
+  display: none;
+}
+.alg-opt .alg-in {
+  inline-size: 6.5rem;
+}
+.alg-error {
+  margin: 0;
+  color: var(--danger, #b3261e);
+  font-size: 0.85rem;
+}
+@media (max-width: 520px) {
+  .alg-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .alg-op {
+    grid-column: 1 / -1;
+  }
+}
+@media (pointer: coarse) {
+  .alg-op,
+  .alg-in,
+  .alg-go {
+    min-block-size: 44px;
+  }
 }
 .calc-formula {
   margin: 0;
@@ -612,7 +747,8 @@ a.rs-link {
   cursor: pointer;
   transition:
     border-color var(--dur-1) var(--ease),
-    background-color var(--dur-1) var(--ease);
+    background-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
 }
 .mchip:hover {
   border-color: var(--control-line);
@@ -664,28 +800,30 @@ a.rs-link {
 .chips-row .mchip-research::before {
   display: none;
 }
-/* the next steps still on their way (followups.js chipsWaiting): two quiet placeholders hold the row's height, so
-   the chips land in place instead of pushing the receipt down */
-.chips-ghost {
-  pointer-events: none;
+/* the next steps fade in when they land (C5), once per answer written in this page (followups.js .chips-in): no
+   placeholder before them, and they come last, under the receipt line, so nothing above them moves */
+@media (prefers-reduced-motion: no-preference) {
+  .chips-row.chips-in .mchip {
+    animation: chip-in var(--dur-3) var(--ease-out) backwards;
+  }
+  .chips-row.chips-in .mchip:nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .chips-row.chips-in .mchip:nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .chips-row.chips-in .mchip:nth-child(n + 4) {
+    animation-delay: 180ms;
+  }
 }
-.chips-row .mchip-ghost {
-  inline-size: 9.5rem;
-  border-color: var(--line);
-  background: var(--surface-2);
-  cursor: default;
-  animation: chip-ghost 1.4s ease-in-out infinite alternate;
-}
-.chips-row .mchip-ghost + .mchip-ghost {
-  inline-size: 7rem;
-}
-@keyframes chip-ghost {
+@keyframes chip-in {
   from {
-    opacity: 0.45;
+    opacity: 0;
+    transform: translateY(6px);
   }
-  to {
-    opacity: 0.9;
-  }
+}
+.chips-row .mchip:active {
+  transform: scale(0.97);
 }
 .gr-filter[aria-pressed="false"] {
   opacity: 0.55;
@@ -930,8 +1068,8 @@ a.rs-link {
   .gr-node circle {
     transition: none;
   }
-  .chips-row .mchip-ghost {
-    animation: none;
+  .chips-row .mchip:active {
+    transform: none;
   }
 }
 /* touch screens: the next steps are the core of an exchange, 44 px to the thumb (WCAG 2.5.5; UX audit 03/12/2026) */
@@ -939,5 +1077,379 @@ a.rs-link {
   .mchip,
   .chips-row .mchip {
     min-block-size: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------- the table's bar (UI/UX batch A, C7) */
+/* where a pointer hovers, the tools show with the pointer or the focus on the table (the frame and its « Tableau »
+   stay); a touch screen keeps them always, as icons only (their names in aria-label and the tooltip) */
+.tbl-head .tbl-actions {
+  align-items: center;
+}
+@media (hover: hover) {
+  .tbl-head .tbl-actions {
+    opacity: 0;
+    transition: opacity var(--dur-1, 0.12s) ease;
+  }
+  .table-wrap:is(:hover, :focus-within) .tbl-actions,
+  .tbl-actions:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .tbl-head .tbl-btn .code-btn-t {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tbl-head .tbl-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+  .tbl-head .code-lang {
+    display: inline;
+  }
+}
+.tbl-caret {
+  inline-size: 12px !important;
+  block-size: 12px !important;
+  margin-inline-start: -2px;
+  opacity: 0.8;
+  transform: rotate(90deg); /* « ▾ »: the app's chevron points to the end */
+}
+.tbl-dl[aria-expanded="true"] .tbl-caret {
+  transform: rotate(-90deg);
+}
+.tbl-menu {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  min-inline-size: 11rem;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.tbl-menu[hidden] {
+  display: none;
+}
+.tbl-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: start;
+  cursor: pointer;
+}
+.tbl-menu-item .icon {
+  inline-size: 15px;
+  block-size: 15px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .tbl-menu-item:hover {
+    background: var(--surface-2);
+  }
+}
+.tbl-menu-item:focus-visible {
+  background: var(--surface-2);
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .tbl-menu-item {
+    min-block-size: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tbl-head .tbl-actions {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- the page check of the code canvas (pagecheck.js)
+   colours by tokens only (light and dark), each state said in words too (never by colour alone) */
+.pc-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.pc-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pc-row .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  stroke-width: 2.2;
+}
+.pc-row.is-ok .icon {
+  color: var(--eco);
+}
+.pc-row.is-ko .icon {
+  color: var(--warn-ink);
+}
+.mod-pagecheck .mod-title .icon {
+  color: var(--muted);
+}
+.pc-verified .mod-title .icon {
+  color: var(--eco);
+}
+.pc-issues .mod-title .icon {
+  color: var(--warn-ink);
+}
+.pc-errors {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.pc-errors li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  min-inline-size: 0;
+}
+.pc-where {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.pc-msg {
+  font: 0.8rem/1.4 var(--mono, ui-monospace, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: none;
+  color: inherit;
+}
+.pc-note {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+/* « Inspiration » card (sitelook.js): a site Bird looked at, offline, to draw inspiration from it. The screenshots are
+   blob: pictures served by the page itself; the colours are SVG fills (no inline style). */
+.mod-sitelook {
+  display: grid;
+  gap: 14px;
+}
+.sl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.sl-head .mod-title {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.sl-open {
+  flex: none;
+  max-inline-size: 45%;
+}
+.sl-open-host {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl-shots {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+}
+.sl-shots.has-two {
+  grid-template-columns: minmax(0, 74fr) minmax(0, 26fr);
+}
+/* both views as tall as each other: the desktop's top at 8:5, the phone's top cropped to the same height */
+.sl-fig-desktop .sl-img {
+  aspect-ratio: 8 / 5;
+  object-fit: cover;
+  object-position: top;
+}
+.has-two .sl-fig-mobile .sl-img {
+  aspect-ratio: 0.56;
+  object-fit: cover;
+  object-position: top;
+}
+.sl-fig {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.sl-img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+.sl-cap {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.sl-noshot {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+}
+.sl-part {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.sl-h {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sl-palette {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+.sl-swatch-btn {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  inline-size: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sl-swatch-btn:hover {
+  border-color: var(--line-strong);
+}
+.sl-swatch-btn:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.sl-chip {
+  grid-row: 1 / 3;
+  inline-size: 28px;
+  block-size: 28px;
+}
+.sl-chip rect {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.sl-hex {
+  font: 600 0.82rem/1.2 var(--mono, ui-monospace, monospace);
+}
+.sl-role {
+  font-size: 0.74rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.sl-dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.sl-dl-row {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.sl-dl dt {
+  color: var(--muted);
+}
+.sl-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sl-tags {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sl-tag {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+.sl-rule {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--mod-verdict);
+  color: var(--ink);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.sl-rule .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  color: var(--link);
+}
+@media (max-width: 520px) {
+  .sl-shots.has-two {
+    grid-template-columns: minmax(0, 70fr) minmax(0, 30fr);
+  }
+  .has-two .sl-fig-mobile .sl-img {
+    aspect-ratio: 0.69;
+  }
+  .sl-open-host {
+    display: none;
   }
 }

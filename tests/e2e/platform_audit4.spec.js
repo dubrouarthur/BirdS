@@ -13,6 +13,7 @@
 //   - the Studio's tabs fit or scroll on one row at 360 px; the owner's console with the code.
 // No CSP or script error, no third-party request, no horizontal scroll. Screenshots: look at them. ONLY narrows.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const path = require("path");
 const fs = require("fs");
 
@@ -179,7 +180,7 @@ async function noScroll(page, problems, where) {
     await page.waitForTimeout(300);
     if (await page.locator("#nav-api-item").isVisible().catch(() => false))
       problems.push(`${name}: « Bird API » in the menu with accounts off`);
-    await page.click("#nav-settings");
+    await navTo(page, "#nav-settings");
     await page.waitForTimeout(800);
     const sync = page.locator("#ws-sync, .ws-sync").first();
     if ((await sync.count()) && (await sync.isVisible()) && !(await sync.innerText()).trim())
@@ -191,7 +192,7 @@ async function noScroll(page, problems, where) {
     await page.goto(URL, { waitUntil: "networkidle" });
     await page.waitForTimeout(800);
     if (name.startsWith("m360")) await page.click("#btn-menu");
-    await page.click("#nav-studio");
+    await navTo(page, "#nav-studio");
     await page.waitForTimeout(1000);
     await noScroll(page, problems, `${name}/studio`);
     await shot(page, `studio-${name}.png`, false);

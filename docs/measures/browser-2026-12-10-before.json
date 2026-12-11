@@ -1,0 +1,204 @@
+{
+ "meta": {
+  "arm": "before",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "references": {
+   "total": 184,
+   "themes": 10,
+   "eco_quota": "50000",
+   "registre": 143712,
+   "conso": 260064,
+   "conso_licence": "Licence Ouverte v2.0 (Etalab)",
+   "registry_ok": true
+  },
+  "browser": "off"
+ },
+ "aggregate": {
+  "n": 6,
+  "text_ok": 0,
+  "correct": 0,
+  "browser_turns": 0,
+  "render_asked": 0,
+  "tool_s_median": 0.9,
+  "turn_s_median": 3.2
+ },
+ "tool": [
+  {
+   "id": "odre-catalogue",
+   "text_ok": false,
+   "missing": [
+    "\\b184\\b"
+   ],
+   "chars": 619,
+   "error": "",
+   "browser": false,
+   "s": 0.8
+  },
+  {
+   "id": "odre-accueil",
+   "text_ok": false,
+   "missing": [
+    "\\b184\\b",
+    "\\b10\\b"
+   ],
+   "chars": 602,
+   "error": "",
+   "browser": false,
+   "s": 0.8
+  },
+  {
+   "id": "odre-eco2mix",
+   "text_ok": false,
+   "missing": [
+    "quart d.heure|15 minutes",
+    "\\b50[\\s  .,]?000\\b"
+   ],
+   "chars": 657,
+   "error": "",
+   "browser": false,
+   "s": 0.9
+  },
+  {
+   "id": "odre-registre",
+   "text_ok": false,
+   "missing": [
+    "\\b143[\\s  .,]?712\\b"
+   ],
+   "chars": 821,
+   "error": "",
+   "browser": false,
+   "s": 0.9
+  },
+  {
+   "id": "odre-conso",
+   "text_ok": false,
+   "missing": [
+    "\\b260[\\s  .,]?064\\b",
+    "licence ouverte|etalab"
+   ],
+   "chars": 654,
+   "error": "",
+   "browser": false,
+   "s": 0.9
+  },
+  {
+   "id": "mcp-registry",
+   "text_ok": false,
+   "missing": [
+    "0/3 server names"
+   ],
+   "chars": 472,
+   "error": "",
+   "browser": false,
+   "s": 0.4
+  }
+ ],
+ "turns": [
+  {
+   "id": "odre-catalogue",
+   "correct": false,
+   "missing": [
+    "\\b184\\b"
+   ],
+   "s": 4.8,
+   "reads": 0,
+   "reads_ok": 0,
+   "browser": false,
+   "render_asked": false,
+   "tools": [
+    "web_search"
+   ],
+   "answer": "Je ne peux pas répondre précisément à cette question sans vérifier le site, car les résultats du catalogue varient selon la date. Je n'ai pas accès aux chiffres en temps réel.",
+   "errors": []
+  },
+  {
+   "id": "odre-accueil",
+   "correct": false,
+   "missing": [
+    "\\b184\\b",
+    "\\b10\\b"
+   ],
+   "s": 4.6,
+   "reads": 1,
+   "reads_ok": 1,
+   "browser": false,
+   "render_asked": false,
+   "tools": [
+    "read_page"
+   ],
+   "answer": "ODRÉ propose plus de 200 jeux de données gaz et électricité autour de 8 thèmes : Énergie, Infrastructure, Marché, Territoire, Mobilité, Stockage, Environnement et Météorologie [1].",
+   "errors": []
+  },
+  {
+   "id": "odre-eco2mix",
+   "correct": false,
+   "missing": [
+    "quart d.heure|15 minutes",
+    "\\b50[\\s  .,]?000\\b"
+   ],
+   "s": 3.7,
+   "reads": 1,
+   "reads_ok": 1,
+   "browser": false,
+   "render_asked": false,
+   "tools": [
+    "read_page"
+   ],
+   "answer": "Le pas de temps et le quota d'appels API ne figurent pas dans la page lue.",
+   "errors": []
+  },
+  {
+   "id": "odre-registre",
+   "correct": false,
+   "missing": [
+    "\\b143[\\s  .,]?712\\b"
+   ],
+   "s": 2.3,
+   "reads": 0,
+   "reads_ok": 0,
+   "browser": false,
+   "render_asked": false,
+   "tools": [
+    "web_search"
+   ],
+   "answer": "Je ne peux pas répondre précisément car la recherche en ligne n'a pas abouti.",
+   "errors": []
+  },
+  {
+   "id": "odre-conso",
+   "correct": false,
+   "missing": [
+    "\\b260[\\s  .,]?064\\b",
+    "licence ouverte|etalab"
+   ],
+   "s": 2.6,
+   "reads": 0,
+   "reads_ok": 0,
+   "browser": false,
+   "render_asked": false,
+   "tools": [
+    "web_search"
+   ],
+   "answer": "Je ne peux pas vérifier le nombre exact d’enregistrements ni la licence du jeu de données sans accès en ligne.",
+   "errors": []
+  },
+  {
+   "id": "mcp-registry",
+   "correct": false,
+   "missing": [
+    "0/3 server names"
+   ],
+   "s": 2.7,
+   "reads": 1,
+   "reads_ok": 1,
+   "browser": false,
+   "render_asked": false,
+   "tools": [
+    "read_page"
+   ],
+   "answer": "Le contenu affiché ne liste pas de serveurs ; il indique « Loading servers… ». La demande ne peut donc pas être satisfaite avec cette page [1].",
+   "errors": []
+  }
+ ]
+}

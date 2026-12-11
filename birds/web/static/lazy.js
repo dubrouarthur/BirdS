@@ -43,13 +43,23 @@ export function load(quiet = false) {
     sheet("finance.css"),
     sheet("plot.css"),
     sheet("draw.css"),
+    sheet("diagram.css"),
+    sheet("qr.css"),
     sheet("route.css"),
     sheet("identifier.css"),
     sheet("water.css"),
     sheet("ledger.css"),
     sheet("energy.css"),
+    sheet("air.css"),
+    sheet("risks.css"),
+    sheet("dpe.css"),
+    sheet("medicine.css"),
+    sheet("fuel.css"),
+    sheet("schools.css"),
     sheet("demarche.css"),
     sheet("recipe.css"),
+    sheet("knowledge.css"), // « Bases de connaissances »: the card under an answer, the chips, the viewer
+    sheet("terminal.css"),
     sheet("brief.css"),
   ]).then(([canvas, widgets, chart, editor]) => {
     Object.assign(mods, { canvas, widgets, chart, editor });

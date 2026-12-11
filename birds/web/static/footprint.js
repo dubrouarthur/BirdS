@@ -18,6 +18,8 @@ for (const [lang, strings] of Object.entries(FOOTPRINT_STRINGS))
 const GRID_KEY = "bird.footprint.grid";
 const LEDGER_KEY = "bird.ledger"; // views.js owns it; read here only to seed the device totals once
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
+// « 1 réponse », « 14 réponses »; "0 answers", "1 answer": the plural mark of a count
+const plural = (n) => ((lang() === "en" ? Number(n) !== 1 : Number(n) > 1) ? "s" : "");
 const operatorG = () => state.health?.grid_intensity_g_per_kwh;
 const grid = () => F.pickGrid(store.get(GRID_KEY), operatorG());
 const wh = (v) => F.fmtWh(v, lang());
@@ -298,6 +300,7 @@ export function footprintAnswer(u, conv, { onOpenPage } = {}) {
           class: "num",
           text: t("footprint.conv.line", {
             n: sum.n,
+            s: plural(sum.n),
             wh: approx(wh(sum.wh)),
             g: approx(grams(F.grams(sum.wh, grid().g_per_kwh))),
           }),
@@ -372,6 +375,7 @@ function hero(scope, sum, since, demo, rerender, list = []) {
         class: "fp-hero-sub num",
         text: t("footprint.hero.answers", {
           n: sum.n,
+          s: plural(sum.n),
           in: F.int(sum.tokensIn, L),
           out: F.int(sum.tokensOut, L),
         }),
@@ -522,7 +526,7 @@ function versusPanel(sum, refs) {
   if (!sum.energyN || !refs.length) return null;
   const rows = [
     {
-      label: t("footprint.vs.bird", { n: sum.energyN }),
+      label: t("footprint.vs.bird", { n: sum.energyN, s: plural(sum.energyN) }),
       value: sum.wh,
       low: sum.low,
       high: sum.high,
@@ -539,7 +543,9 @@ function versusPanel(sum, refs) {
   const main = F.versus(sum, refs[0]);
   const ratio = main.ratio;
   const saved =
-    main.savedLow >= 0
+    main.savedLow >= 0 && wh(main.savedLow) === wh(main.savedHigh)
+      ? t("footprint.vs.saved.one", { saved: wh(main.saved) }) // no range to show: never « de 3,83 Wh à 3,83 Wh »
+      : main.savedLow >= 0
       ? t("footprint.vs.saved", {
           saved: wh(main.saved),
           low: wh(main.savedLow),
@@ -593,7 +599,10 @@ function versusPanel(sum, refs) {
       }),
     ratio && ratioRange(main),
     h("p", { class: "fp-vs-saved num", text: saved }),
-    h("p", { class: "fp-note", text: t("footprint.vs.note") }),
+    h("p", {
+      class: "fp-note",
+      text: t("footprint.vs.note", { how: t(sum.measured ? "footprint.vs.how.measured" : "footprint.vs.how.tokens") }),
+    }),
   );
 }
 
@@ -917,8 +926,26 @@ function methodTable() {
       h("td", null, url ? link(url, source, "") : source),
       h("td", { text: licence ? t(`footprint.licence.${licence}`) : "" }),
     );
+  // each hosted model with its own figures (a Bird 35B turn is never priced with Bird S 4B's): one pair of rows each
+  const models = (Array.isArray(state.health?.models) ? state.health.models : []).filter(
+    (m) => m.energy?.status === "estimated" && Number(m.energy.wh_per_1k_out) > 0,
+  );
+  const page = sitePage(state.health?.site_url, state.prefs.lang, "footprint");
+  const modelRows = (m) => {
+    const e = m.energy;
+    const src = t(e.measured ? "footprint.method.tokens.measured" : "footprint.method.tokens.source", {
+      date: F.fmtDay(e.measured, L),
+    });
+    const url = page ? `${page}#methode` : (e.sources || [])[0]?.url;
+    return [
+      row(`${m.label} · ${t("footprint.method.tokens.out")}`, wh(e.wh_per_1k_out), src, url, "cite"),
+      row(`${m.label} · ${t("footprint.method.tokens.in")}`, wh(e.wh_per_1k_in), src, url, "cite"),
+    ];
+  };
   const rows = [
-    tok &&
+    ...(models.length > 1 ? models.flatMap(modelRows) : []),
+    models.length < 2 &&
+      tok &&
       row(
         t("footprint.method.tokens.out"),
         wh(tok.wh_per_1k_out),
@@ -926,7 +953,8 @@ function methodTable() {
         methodUrl(),
         "cite",
       ),
-    tok &&
+    models.length < 2 &&
+      tok &&
       row(
         t("footprint.method.tokens.in"),
         wh(tok.wh_per_1k_in),
@@ -1036,7 +1064,9 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
   if (!body) return;
   const children = [...body.children];
   const head = children.find((c) => c.classList.contains("segs"));
-  const rest = children.filter((c) => c !== head);
+  // the per-model figures (docs/MODELS.md) stay in view next to the method, not folded with the period's figures
+  const perModel = children.find((c) => c.classList.contains("fp-models"));
+  const rest = children.filter((c) => c !== head && c !== perModel);
   const { list, demo } = counted(usages);
   let sum = F.sumUsages(list);
   let since = null;
@@ -1076,6 +1106,7 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
       versusPanel(sum, refs),
       story(avg, !sum.n),
       methodTable(),
+      perModel,
       scope === "all" &&
         since &&
         h("button", {

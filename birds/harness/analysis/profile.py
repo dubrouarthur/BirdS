@@ -25,6 +25,7 @@ from birds.harness.analysis.cells import (
     parse_date,
     parse_number,
     plain,
+    unit_numbers,
 )
 from birds.harness.analysis.table import Table
 
@@ -48,6 +49,8 @@ class Column:
     duration: bool = False  # hours read from « 1:25 », « 1h25 » (unit « h »): shown « 1 h 25 », added up
     clock: bool = False  # times of day (« 08:15 » under « Heure Départ »): text, never a dimension of an analysis
     cumulative: bool = False  # a running total (« Total cumulé 123:45 »): never added up row by row
+    merged: dict = field(default_factory=dict)  # {« Lyon »: [« LYON », « lyon »]}: spellings read as one group
+    sheet: str = ""  # a column looked up in another sheet of the workbook (« Direction », sheet « Services »)
 
     @property
     def role(self) -> str:
@@ -66,6 +69,7 @@ class Frame:
     columns: list[Column]
     n: int
     meta: dict
+    others: list = field(default_factory=list)  # the other sheets of the workbook, as frames (budget beside actuals)
 
     def col(self, name: str) -> Column:
         for c in self.columns:
@@ -141,13 +145,33 @@ def type_column(name: str, raw: list, force_clock: bool = False) -> Column:
             return Column(name, "id", [None if is_gap(v) else _id_text(v) for v in raw])
         unit = units.most_common(1)[0][0] if units else _unit_from_name(name)
         return Column(name, "number", nums, unit=unit, decimal=style)
+    suffixed = unit_numbers(raw, style)  # « 1026 hPa », « 4 °C », « 0,6 mm »: a number and always the same unit
+    if suffixed is not None:
+        return Column(name, "number", suffixed[0], unit=suffixed[1], decimal=style)
     values = [None if is_gap(v) else " ".join(str(v).split()) for v in raw]
     if _ID_NAME.search(pname) or (distinct == n and n >= 20 and all(len(str(v)) <= 24 for v in filled)):
         return Column(name, "id", values, clock=clock)
     avg = sum(len(str(v)) for v in filled) / n
     if avg <= 40 and (distinct <= 30 or distinct <= 0.5 * n):
-        return Column(name, "category", values, clock=clock)
+        values, merged = _one_spelling(values)
+        return Column(name, "category", values, clock=clock, merged=merged)
     return Column(name, "text", values, clock=clock)
+
+
+def _one_spelling(values: list) -> tuple[list, dict]:
+    """« LYON », « lyon » and « Lyon » are one group, written the way most rows write it (the first one on a tie):
+    spellings that differ only by case, accents or spaces. Returns the values and {spelling kept: [the others]},
+    which the answer states (« libellés regroupés »). Codes of one or two letters are left as written."""
+    seen: dict[str, Counter] = {}
+    for v in values:
+        if v is not None and len(v) >= 3:
+            seen.setdefault(plain(v), Counter())[v] += 1
+    keep = {k: max(c, key=lambda s: (c[s], s[:1].isupper() and not s.isupper(), -list(c).index(s)))
+            for k, c in seen.items() if len(c) > 1}  # fmt: skip
+    if not keep:
+        return values, {}
+    merged = {keep[k]: sorted(s for s in seen[k] if s != keep[k]) for k in keep}
+    return [keep.get(plain(v), v) if v is not None and len(v) >= 3 else v for v in values], merged
 
 
 # a time of day (« Heure Départ 08:15 », « Début », « Fin ») is not a duration to add up; « Temps », « Durée »,
@@ -257,7 +281,43 @@ def frame_of(table: Table) -> Frame:
     for j in _clock_pairs(cols):  # « OFF 08:15 », « ON 09:40 » beside « Durée 1:25 »: times of day
         cols[j] = type_column(cols[j].name, raws[j], force_clock=True)
     _mark_running_totals(cols)
-    return Frame(table.name, cols, len(table.rows), dict(table.meta))
+    for j, unit in (table.meta.get("units") or {}).items():  # « # ##0,00 € »: the unit of an Excel number format
+        if j < len(cols) and cols[j].type == "number" and not cols[j].unit:
+            cols[j].unit = unit
+    f = Frame(table.name, cols, len(table.rows), {k: v for k, v in table.meta.items() if k not in ("others", "units")})
+    f.others = [frame_of(t) for t in table.meta.get("others") or []]
+    _join_lookups(f)
+    return f
+
+
+def _join_lookups(f: Frame) -> None:
+    """A workbook's reference sheet (« Services »: Service, Direction, Responsable) read beside the main table: when
+    one of its columns has the header of a main column, holds each value once and covers the main column's values,
+    its other category columns are added to the main table, looked up row by row (« Direction », from the sheet
+    « Services »). A star schema only: one key column, never a guess on a partial match."""
+    have = {plain(c.name) for c in f.columns}
+    for o in f.others:
+        for key in o.columns:
+            main = next((c for c in f.columns if plain(c.name) == plain(key.name) and c.type in ("category", "id")),
+                        None)  # fmt: skip
+            if main is None or key.type not in ("category", "id", "text"):
+                continue
+            index = {plain(v): i for i, v in enumerate(key.values) if v is not None}
+            filled = [v for v in key.values if v is not None]
+            wanted = {plain(v) for v in main.values if v is not None}
+            if len(index) != len(filled) or not wanted or len(wanted - set(index)) > 0.1 * len(wanted):
+                continue
+            for c in o.columns:
+                if c is key or c.type not in ("category", "bool", "text", "id") or plain(c.name) in have or \
+                        len(f.columns) >= 60:  # fmt: skip
+                    continue
+                vals = [c.values[index[plain(v)]] if v is not None and plain(v) in index else None for v in main.values]
+                kind = "category" if c.type in ("text", "id") and len({x for x in vals if x is not None}) <= 30 \
+                    else c.type  # fmt: skip
+                f.columns.append(Column(c.name, kind, vals, sheet=str(o.meta.get("sheet") or o.name),
+                                        merged=dict(c.merged)))  # fmt: skip
+                have.add(plain(c.name))
+            break
 
 
 def _clock_pairs(cols: list[Column]) -> set[int]:
@@ -365,6 +425,8 @@ def _period_key(d: dt.datetime, grain: str) -> dt.datetime:
         return dt.datetime(d.year, 1, 1)
     if grain == "quarter":
         return dt.datetime(d.year, 3 * ((d.month - 1) // 3) + 1, 1)
+    if grain == "half":
+        return dt.datetime(d.year, 1 if d.month <= 6 else 7, 1)
     if grain == "month":
         return dt.datetime(d.year, d.month, 1)
     if grain == "week":

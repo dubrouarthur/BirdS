@@ -40,6 +40,7 @@ USAGE_KEYS = {
     "type",
     "prompt_tokens",
     "completion_tokens",
+    "reasoning_tokens",  # of the completion tokens, the reasoning's (the trace's « Réflexion · N jetons », summed)
     "tokens_kind",
     "seconds",
     "tool_calls",
@@ -53,6 +54,7 @@ USAGE_KEYS = {
     "energy_method",
     "energy_basis",
     "busy_seconds",
+    "generation_seconds",  # the model's own generation time: « N jetons/s » under the answer (turns.speed)
     "first_token_seconds",
     "history",
     "cached_tokens",
@@ -189,11 +191,24 @@ def test_thinking_emits_reasoning_only_when_on(client):
     live = [e for e in on if e["type"] == "reasoning_live"]
     assert live and live[0] == {"type": "reasoning_live", "start": True}
     assert "".join(e["content"] for e in live[1:]) == one(on, "reasoning")["content"]
-    assert [t for t in types(on) if t != "reasoning_live"] == ["reasoning", "answer", "usage", "final", "suggestions", "done"]
+    assert [t for t in types(on) if t != "reasoning_live"] == ["thought", "reasoning", "answer", "usage", "final",
+                                                                "suggestions", "done"]  # fmt: skip
     assert types(on).index("reasoning") > max(i for i, t in enumerate(types(on)) if t == "reasoning_live")
+    # the finished reasoning, where it happened among the steps (the trace « Réflexion »): before any step here
+    thought = one(on, "thought")
+    assert thought["at"] == 0 and thought["content"] == one(on, "reasoning")["content"] and thought["seconds"] >= 0
     assert one(on, "usage")["thinking"] is True
     off = types(chat(client, "Bonjour", thinking=False))
-    assert "reasoning" not in off and "reasoning_live" not in off
+    assert "reasoning" not in off and "reasoning_live" not in off and "thought" not in off
+
+
+def test_the_trace_places_each_reasoning_between_the_steps(client):
+    """Search → thinking → page read → thinking → answer: each « thought » says the step it comes before."""
+    on = chat(client, "Cherche pourquoi les petits modèles consomment moins, cite tes sources", thinking=True)
+    order = [(e["type"], e.get("at", e.get("index"))) for e in on if e["type"] == "thought"
+             or (e["type"] == "step" and e["status"] == "done")]  # fmt: skip
+    assert order == [("thought", 0), ("step", 0), ("thought", 1), ("step", 1), ("thought", 2)]
+    assert all("<tool_call>" not in e["content"] for e in on if e["type"] == "thought")
 
 
 def test_search_scenario_steps_sources_citations(client):
@@ -246,8 +261,8 @@ def test_attachment_is_read_as_a_document(client):
     doc = {"name": "../../notes réunion.md", "content": "Point projet du 3 mars\nDécision : on décale.\n"}
     events = chat(client, "Résume ce document", attachments=[doc])
     steps = [e for e in events if e["type"] == "step"]
-    assert steps[-1]["tool"] == "read_file" and steps[-1]["arguments"] == {"path": "notes-r-union.md"}
-    assert "notes-r-union.md" in one(events, "answer")["content"]
+    assert steps[-1]["tool"] == "read_file" and steps[-1]["arguments"] == {"path": "notes-reunion.md"}
+    assert "notes-reunion.md" in one(events, "answer")["content"]
 
 
 def test_wake_scenario_reports_a_calm_status(client):
@@ -715,13 +730,29 @@ def test_static_payload_budget():
     fonts = STATIC_DIR / "fonts"
     vendor = STATIC_DIR / "vendor"
     brand_type = STATIC_DIR / "type"
-    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type} & set(p.parents))
+    media = STATIC_DIR / "media"
+    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media} & set(p.parents))
+    # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
+    # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
+    # the console, preload="none"), never with the chat: its own budget, outside the page's
+    assert sum(p.stat().st_size for p in media.iterdir()) < 2_300_000
     # the brand type (DM Sans + Plus Jakarta Sans, latin + latin-ext variable woff2, unicode-range: a page in French
     # loads two files), cached for a year: its own budget
     assert sum(p.stat().st_size for p in brand_type.iterdir()) < 160_000
     # the self-hosted KaTeX (vendor/katex: script, stylesheet, woff2 fonts, licence) loads only when an answer holds a
     # formula, then stays cached: its own budget, outside the page's
-    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file()) < 600_000
+    pm = vendor / "prosemirror"
+    three = vendor / "three"
+    own = (pm, three)
+    assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file() and not set(own) & set(p.parents)) < 600_000
+    # three.js for the code canvas's preview (docs/CANVAS.md § 20, scripts/vendor_three.mjs): the library, the
+    # addons a page may import (each its own file) and the classic global build, MIT, fetched only for a page that
+    # uses three, and only the files it imports; never with the chat: measured 1992688 bytes, ceiling 2100000
+    assert sum(p.stat().st_size for p in three.rglob("*") if p.is_file()) < 2_100_000
+    # the document's rich editor (10/12/2026, docs/measures/documents-2026-12-10.md): ProseMirror, pinned and
+    # vendored as one minified ES module (MIT, its LICENSE beside it), fetched only when « Modifier la section » is
+    # first used, never with the chat or the canvas: measured 265580 bytes (81 kB gzip), ceiling 270000
+    assert sum(p.stat().st_size for p in pm.rglob("*") if p.is_file()) < 270_000
     # Carlito (regular + bold, unmodified woff2) is fetched only when a file preview is drawn, then cached: its own
     # budget, outside the page's; with the brand fonts a design edit may name (Inter, Poppins, Source Serif 4: latin
     # woff2 regular + bold and their OFL licences, +120 kB, loaded only when a document names them, 03/12/2026):
@@ -926,7 +957,210 @@ def test_static_payload_budget():
     # its app.css section, the #a-propos-entreprise address: +14 kB, loaded with the pages): measured 3934005
     # the recipe card (07/12/2026: recipe.js +21.6 kB, recipe.css +4.1 kB loaded when a recipe card is shown, Bird's
     # two demo recipe pages +5.8 kB, strings and wiring +0.8 kB; +38.9 kB in all): measured 3972903
-    assert total < 3995000, f"static payload is {total} bytes"
+    # sums on dates in the calculator card (09/12/2026: modules.js +9 kB), the UX pass of the 8-configuration audit
+    # (+2 kB) and the document editor's find and replace, word count and Ctrl+B (canvas-find.js, canvas.js, canvas.css
+    # and its strings: +17 kB, loaded with the canvas on first need): measured 4003324
+    # the interactive grapher (09/12/2026: plot-eval.js +23 kB, plot-calc.js +16 kB, plot-live.js +16 kB, plot.js
+    # +34 kB and plot.css +5 kB, all loaded only when a « graphique scientifique » card is shown; +94.6 kB in all):
+    # measured 4097926
+    # computer algebra, everyday calculators and the « Exécution » card of Bird Runner (09/12/2026: modules.js
+    # computer algebra, everyday calculators and the « Exécution » card of Bird Runner (09/12/2026: modules.js
+    # +14 kB, terminal.js +5 kB and terminal.css +2 kB loaded with the cards), Bird Ads (ads.js +8 kB and ads.css
+    # +8 kB, fetched only when the deployment offers ads), the air quality and natural risks cards (air.js 14 kB,
+    # air.css 4 kB, risks.js 12 kB, risks.css 3 kB, each loaded with its card): ceiling 4195000
+    # the console of Bird Runner (09/12/2026: terminal.js +6 kB and terminal.css +2 kB loaded with the cards,
+    # terminal-data.js +7 kB with the page, the live step_output wiring +1 kB): measured 4200848, ceiling 4215000
+    # the energy-label and medicine cards (09/12/2026: dpe.js 11.4 kB, dpe.css 3.5 kB, medicine.js 18.6 kB,
+    # medicine.css 3.9 kB, each loaded lazily with the cards; icons, strings and wiring +1.8 kB; +39.2 kB in all):
+    # measured 4250201, ceiling 4255000
+    # the connector library of Bird AI Studio (09/12/2026: studio-connectors.js 24 kB, -i18n.js 11 kB, -data.js
+    # 7 kB and studio-connectors.css 7 kB, all fetched at the first opening of the library, never with the chat or
+    # the first Studio screen; studio.js and studio-i18n.js +6 kB; +54.7 kB in all): measured 4264898 once merged, ceiling 4280000
+    # both lots merged (energy labels, medicines, connector library): measured 4304881, ceiling 4310000
+    # the actions that follow the attached file's kind (photo, PDF, archive…), the recipe starter and the home cards
+    # that vary from visit to visit (09/12/2026: quick-actions.js +5 kB, strings +4 kB): measured 4315406, ceiling 4320000
+    # + the interface audit (app.css +3.3 kB, attach.js and i18n.js +0.6 kB): ceiling 4325000
+    # the fuel-price and schools cards (09/12/2026: fuel.js 11.7 kB, fuel.css 2.5 kB, schools.js 13.3 kB,
+    # schools.css 3.1 kB, each loaded lazily with its card; icons, strings and wiring +1.4 kB; +31.9 kB in all):
+    # measured 4351047 after the merge, ceiling 4355000
+    # the MCP path of Bird AI Studio (09/12/2026: mcp-step.js 6 kB and its styles 5 kB with the chat's steps, « Tester
+    # la connexion », « Utiliser dans un agent » and the friendlier error sentences in the Studio page, FR and EN;
+    # +29.8 kB in all): measured 4380808 after the merge, ceiling 4385000
+    # the document version strip (10/12/2026, docs/measures/documents-2026-12-10.md: canvas-docdiff.js 2.9 kB, the
+    # strip in canvas.js and canvas.css +5 kB, strings FR/EN +0.9 kB; +8.8 kB): measured 4389648, ceiling 4390000
+    # the document's rich editor around ProseMirror (10/12/2026: canvas-editor.js 19.7 kB and canvas-pmdoc.js
+    # 14.3 kB, fetched at the first « Modifier la section »; canvas-marks.js 5.3 kB, the document's italic, underline
+    # and links; the editor, narrow tables and section highlight in canvas.css, the wiring in canvas.js, strings FR/EN;
+    # +59.6 kB): measured 4449228, ceiling 4450000
+    # its review polish (10/12/2026: the « Tableau » menu, the one-row toolbar at 520 px, the quiet « ⋯ » on a
+    # phone, the table that scrolls while edited; +5.4 kB): measured 4454620, ceiling 4455000
+    # a Word file opened in Bird and saved back into itself (10/12/2026: « Modifier dans Bird » under a .docx sent,
+    # openDocx and the export with the original in canvas.js, the plain page of a Word file in canvas-doc.js, the
+    # numbered steps' size fix, strings FR/EN; +5.9 kB): measured 4460493, ceiling 4461000
+    # the hosted models' selector (10/12/2026, docs/MODELS.md: model-picker.js 7.8 kB loaded after the first screen,
+    # model-picker-data.js 3.5 kB fetched with the first message, its styles, strings, the « Par modèle » panel of
+    # the footprint and the model named on the receipt): measured 4398656, ceiling 4405000
+    # both merged (10/12/2026: model selector + documents editor): measured 4477479, ceiling 4478000
+    # the models' capabilities in the interface (10/12/2026, docs/MODELS.md: the selector's hints « Voit les images ·
+    # Réflexion · Outils · Contexte », the Réflexion pill only for a model that reasons, an image refused clearly for
+    # a model that does not read images, strings FR/EN; +4.7 kB): measured 4482167, ceiling 4483000
+    # the workbook's selection sent from the message box and from the panel without a chip, every range of a
+    # Ctrl + click, and the « calcul » card of the chat and of the panel (10/12/2026: +11.1 kB in app.js, core.js,
+    # workbook*.js, sheet-assist.js and workbook.css): measured 4391954, ceiling 4396000
+    # its editing gestures (10/12/2026: paste from Excel, Ctrl+D / Ctrl+R and the fill handle, a column's edge
+    # dragged, rows and columns inserted / deleted from their menus, Ctrl+Y, strings FR/EN; +16.5 kB in workbook.js,
+    # workbook-core.js and workbook.css, loaded with a workbook), merged with the two above: measured 4504394,
+    # ceiling 4505000
+    # all three merged (10/12/2026): measured 4508926, ceiling 4510000
+    # the chat's polish pass (10/12/2026, docs/UX_BACKLOG.md « Passe du 10/12/2026 »: the folded summary's parts, the
+    # step row and the toast at 360 px / on desktop, plural forms, minutes in durations, first-screen.css regenerated
+    # with the rules it had missed): measured 4482799, ceiling 4484000
+    # the polish pass merged with the above (10/12/2026): ceiling 4518000
+    # and « Contexte résumé » under the last answer of a long conversation (context-note.js, context-note-data.js,
+    # personal.css, turns.js: +7 kB raw, 10/12/2026): measured 4515990, ceiling 4517000
+    # merged with the compaction badge (10/12/2026, +7 kB): ceiling 4526000
+    # the diagram and QR code cards (10/12/2026: diagram.js 11.8 kB, qr.js 9.8 kB, their sheets, strings FR/EN, two
+    # icons; +32.4 kB): measured 4509869, ceiling 4511000
+    # merged with make_diagram / make_qr (10/12/2026, +32.4 kB): ceiling 4560000
+    # the code environment (10/12/2026, docs/RUNNER.md and docs/CANVAS.md § 20): the console card's run → observe →
+    # fix line and chips (terminal.js), canvas-vendor.js (three.js resolved to Bird's copies, 7.9 kB, loaded with the
+    # canvas only), the preview's fullscreen button and libraries hand-off (canvas.js), « jetons/s » under an answer,
+    # strings FR/EN; +21 kB: measured 4504173, ceiling 4505000
+    # merged with the code environment (10/12/2026, +21 kB): ceiling 4581000
+    # the runner's workbench in the console (10/12/2026, docs/RUNNER.md v5: the « Réseau » chips of the package gate,
+    # host refused, session blocked, multi-line commands and files in folders, strings FR/EN; +2.8 kB): measured
+    # 4484918, ceiling 4485500
+    # merged with the runner's workbench (10/12/2026, +2.8 kB): ceiling 4584000
+    # the free canvas of the larger model (10/12/2026, docs/CANVAS.md § 20: canvas-grid.js 7 kB, the grid slide, the
+    # sidebar and the exercise in canvas.js and canvas.css, the pages chosen by the model in canvas-doc.js, strings
+    # FR/EN; +19.5 kB): measured 4501658, ceiling 4503000
+    # merged with the free canvas (10/12/2026, +19.5 kB): ceiling 4604000
+    # the editors' standard pass (10/12/2026, docs/measures/editors-standard-2026-12-10.md: the title renamed in
+    # place, « Plan », « Modifications » and their comparison view, the « ? » shortcuts sheet, Ctrl+S / Ctrl+P /
+    # Ctrl+K, the bar over selected words, Markdown and web page downloads; canvas.js +25.7 kB and canvas.css
+    # +10.4 kB with the page, canvas-shortcuts.js 5 kB, canvas-compare.js 6.7 kB and canvas-export.js 8.5 kB
+    # fetched at their first use, strings FR/EN +5.8 kB; +63.5 kB in all): measured 4577775, ceiling 4579000
+    # merged with the standard editors (10/12/2026, +63.5 kB): ceiling 4670000
+    # Bird 35B's thinking and actions (10/12/2026, docs/measures/thinking-35b-2026-12-10.md: the trace « Réflexion »
+    # trace-data.js, the effort per bird, « Comparer les modèles » arena.js/-data.js/.css loaded on first use, the
+    # console's « Relancer »: +41.4 kB raw): measured 4555701 (4514302 before), ceiling 4560000
+    # merged with the thinking trace and the arena (10/12/2026, +41.4 kB): ceiling 4712000
+    # code projects with git (10/12/2026, docs/CODE_PROJECTS.md: canvas-git.js 38.9 kB and canvas-git.css 11.8 kB
+    # fetched at the first « Projet » tab, canvas-git-data.js 19.1 kB (strings FR/EN) with the canvas, github-done.js
+    # 1.7 kB only on GitHub's way back, the « Projet » tab and the sync in canvas.js +4.6 kB; +76 kB in all), and
+    # GitHub's MCP answers as cards in the chat's steps (mcp-step.js, studio-chip.css and strings FR/EN, +3 kB):
+    # measured 4601452, ceiling 4603000
+    # merged with the code projects (10/12/2026, +76 kB): ceiling 4790000
+    # and Bird 35B's measured energy (per-model rows, measurement line, its sources per turn: +4 kB raw,
+    # 10/12/2026): measured 4526424, ceiling 4530000
+    # merged with the 35B energy (10/12/2026, +4 kB): ceiling 4795000
+    # the knowledge bases and « Bird sur mesure » (10/12/2026, docs/KNOWLEDGE.md: knowledge.js 37.8 kB, its strings
+    # FR/EN 19 kB, knowledge-data.js 12.1 kB (the BM25 port), knowledge-card.js 3.4 kB, knowledge.css 12.2 kB, all
+    # loaded after the first screen, like the projects; the wiring in app.js, turns.js, answers.js, widgets.js; +86 kB):
+    # measured 4642877, ceiling 4644000
+    # merged with the knowledge bases (10/12/2026, +129 kB): ceiling 4925000
+    # the models switched on in the console and « Bird est en bêta » (10/12/2026, docs/MODELS.md: beta-pause.js
+    # 4.7 kB, beta-pause-data.js 2.5 kB and beta-pause.css 2.5 kB fetched only when every model is off, strings
+    # FR/EN, the wiring in app.js / core.js; +12 kB, the film in static/media budgeted above): measured 4894381,
+    # under the ceiling, unchanged
+    # the message queue while Bird answers (10/12/2026, docs/measures/chat-ux-2026-12-10.md: chatux.js, chatux-i18n.js,
+    # chatux.css and queue-data.js, loaded after the first screen; the wiring in app.js; +12.2 kB): measured 4571484,
+    # ceiling 4572000
+    # editing a sent question keeps every answer (10/12/2026, conversation-data.js holdsAnswer, +0.7 kB): measured
+    # 4572188, ceiling 4573000
+    # answers that pick up after a dropped connection (10/12/2026, docs/RESUME.md: reattach / resumeTurn in app.js,
+    # the « Reprendre » card in turns.js, rs.* strings; +8.9 kB): measured 4581103, ceiling 4582000
+    # importing a ChatGPT / Claude export (10/12/2026: history-import*.js and .css, loaded on the button's click but
+    # its strings; +27.1 kB): measured 4608222, ceiling 4609000
+    # search sources and speed in « + Outils » (10/12/2026: search-scope-data.js, chatux.js scopeFooter, ss.* strings,
+    # chatux.css; +9.9 kB): measured 4618084, ceiling 4619000
+    # merged with the chat UX batch (10/12/2026, +47 kB): ceiling 4975000
+    # the motion & depth pass (10/12/2026, docs/UX.md « Passe mouvement et profondeur »: the brand line and its wash
+    # on the empty chat, turns / cards / next steps that settle in, the composer's focus, presses, first-screen.css
+    # regenerated; app.css +7 kB, first-screen.css +3.9 kB, modules.css +1.4 kB, delight.js +1.2 kB, strings and
+    # index.html +0.3 kB; +13.7 kB): measured 4720352 (4706620 before), ceiling 4721000
+    # merged with the motion & depth pass (10/12/2026, +13.7 kB): ceiling 4989000
+    # the chat's MCP connectors (10/12/2026, docs/MCP.md: connectors.js 17.5 kB, its strings FR/EN 8.7 kB,
+    # connectors.css 5.4 kB, connector-done.js 1.9 kB, loaded on first need or on the authorization's return page
+    # only; connectors-data.js 9.6 kB at the first touch or turn, for what a turn sends and the server's event; the wiring
+    # in app.js, widgets.js, views.js, core.js, answers-i18n.js; the registry-down note FR/EN: +46.7 kB
+    # from 4881667): measured 4928408, ceiling 4929000
+    # merged with the MCP connectors (10/12/2026, +46.7 kB): ceiling 5036000
+    # « Connecter un dépôt » (10/12/2026, docs/CODE_PROJECTS.md: the composer's git button and its menu, repo-picker.js
+    # 22.9 kB loaded after the first screen like the model selector, repo-picker-data.js 10.5 kB with its FR/EN
+    # strings, repo-picker.css 3.9 kB, the slot in index.html and the wiring in app.js and canvas-git.js; +38.5 kB):
+    # measured 4930404 (4891928 before), ceiling 4963500
+    # merged with « Connecter un dépôt » (10/12/2026, +38.5 kB): ceiling 5075000
+    # Send always in view on a phone (10/12/2026: the pills shrink before Send, « + Outils » keeps its + while typing,
+    # the model's short name up to 480 px; +1.1 kB): measured 5075138, ceiling 5077000
+    # the code work loop (10/12/2026, docs/CODE_PROJECTS.md « Le modèle travaille en boucle »: the step's diff view in
+    # mcp-step.js and studio-chip.css, the project event and the automatic continuation in canvas.js and app.js, the
+    # strings FR/EN; +4.8 kB): measured 5078738, ceiling 5080000
+    # merged with the code work loop (10/12/2026, +4.8 kB): ceiling 5082000
+    # merged with the reasoning trim, the runner's Python state, the tool-call verifier and the tools' pictures
+    # (10/12/2026, +2.3 kB): measured 5084348, ceiling 5086000
+    # « Bird prépare le document… · N caractères écrits » while a tool call is written (unsloth2 lot A, 10/12/2026:
+    # turns.js applyStepPending / pendingNow and the activity line +3.1 kB, its strings FR/EN 0.1 kB, the wiring in
+    # app.js 0.2 kB; +3.4 kB): measured 5077258 (5073891 before), ceiling 5078500
+    # the composer's context meter « Conversation longue » (10/12/2026, docs/measures/unsloth2-lotB-2026-12-10.md:
+    # context-note.js +4.3 kB, context-note-data.js +2.4 kB with its FR/EN strings, personal.css +2.1 kB, app.js
+    # +1.0 kB, index.html slot; +9.8 kB): measured 5083720 after the merge, ceiling 5085000
+    # merged with the documents, the Unsloth arms and lots A and B (10/12/2026): measured 5098824, ceiling 5100500
+    # « Nous écrire » (10/12/2026, docs/ADMIN.md: the contact form in the « Bird est en bêta » dialog, the owner's
+    # address never in the page; beta-pause.js 12.5 kB, beta-pause-data.js 7.4 kB, beta-pause.css 5.2 kB, fetched only
+    # when every model is off; +15.4 kB): under its branch's ceiling, unchanged there
+    # merged with « Nous écrire » (10/12/2026, +16.1 kB): measured 5100465, ceiling 5102000
+    # « Voir Bird agir » (editor-actions E1, 10/12/2026, docs/SPREADSHEET.md: bird-cursor.js 17.7 kB and
+    # bird-cursor.css 6.1 kB, imported at the first action only, never on the first screen; the replay in workbook.js
+    # +6.5 kB, canvas.js +2.3 kB, sheet-assist.js +1.0 kB, the pending cells and blocks in workbook.css and canvas.css
+    # +1.1 kB, app.js and activity.js +0.4 kB; +35.1 kB): measured 5133942 after the merge, ceiling 5135500
+    # merged with « Nous écrire » and « Voir Bird agir » (10/12/2026): measured 5150059, ceiling 5151500
+    # background commands in the work loop's console (10/12/2026, runner v8, docs/CODE_PROJECTS.md: terminal-data.js
+    # bgOf, terminal.js the « arrière-plan » tag and states FR/EN, terminal.css, app.js the bg_task event; +3.8 kB):
+    # measured 5102577, ceiling 5104000
+    # « Envoyer maintenant à l'agent » while the code work loop runs (10/12/2026, docs/CODE_PROJECTS.md: queue-data.js
+    # steers, chatux.js the button and the sent list, chatux-i18n.js FR/EN, chatux.css, app.js the steer events and
+    # sendSteer; +9.4 kB): measured 5111948, ceiling 5113500
+    # merged with the background commands and « Envoyer maintenant à l'agent » (10/12/2026): measured 5163110,
+    # ceiling 5164500
+    # the documents agent (10/12/2026): a file asked while another conversation is shown waits for it (canvas.js
+    # deliver, +1.0 kB), the process slide's arrow heads (canvas.css +0.3 kB), FR/EN strings (+0.3 kB): measured
+    # 5100793, ceiling 5102000
+    # merged with the documents agent (10/12/2026): measured 5152022, ceiling 5153500
+    # merged with the background commands, « Envoyer maintenant à l'agent » and the documents agent (10/12/2026): measured 5165073, ceiling 5166500
+    # a new project built by the work loop (10/12/2026, docs/CODE_PROJECTS.md « Un projet neuf »: the canvas binds
+    # the page to its project, the preview follows links between the site's pages; canvas.js +1.6 kB, canvas-code.js
+    # +0.6 kB): measured 5101026, ceiling 5102500
+    # merged with the new project built by the work loop and the above (10/12/2026): measured 5167542, ceiling 5169000
+    # « Page lue dans un navigateur » (10/12/2026, docs/BROWSER.md: turns.js the card and its blob: thumbnail,
+    # activity-data.js browserRead, app.css .step-browser, i18n.js FR/EN; +5.0 kB): measured 5172524, ceiling 5174000
+    # UI/UX batch B (10/12/2026, docs/UX.md « Lot B : accueil, zone de saisie, navigation, réglages »: the centred
+    # welcome and its row of chips, one model control in the composer, the profile row and its menu, settings in
+    # sections, the conversation row's anchored menu, Ctrl/Cmd+K and Ctrl/Cmd+Shift+O, search snippets;
+    # app.css +16.7 kB, first-screen.css +9.9 kB, app.js +10.2 kB, views.js +9.5 kB, model-picker.js +6.5 kB,
+    # strings FR/EN +4.4 kB, index.html +3.4 kB, account/personal +2 kB; +62.6 kB): measured 4782952 on its branch (4720352 before)
+    # merged with UI/UX batch B (10/12/2026, +64.2 kB with first-screen.css regenerated): measured 5231692, ceiling 5233000
+    # merged with « Page lue dans un navigateur » (10/12/2026): measured 5236371, ceiling 5238000
+    # merged batch B follow-up (10/12/2026): measured 5236961, ceiling 5238000
+    # UI/UX batch A, the thread and the answer (10/12/2026, docs/UX.md « Passe fil et réponse »: one answer summary,
+    # « Réflexion… » in plain words, the picker's « Plus », keyed toasts, chips that fade in, the code fade, the table's
+    # « Télécharger »; modules.js/.css, reflexion.js/.css, turns.js, activity.js, app.js/.css; +17.0 kB): measured
+    # 4737334 (4720352 before, first-screen.css regenerated), ceiling 4738000
+    # merged with UI/UX batch A (10/12/2026, +17.0 kB, first-screen.css regenerated on the merged sheets: +18.0 kB in
+    # all): measured 5183097, ceiling 5184500
+    # merged again with the new project built by the work loop (10/12/2026, batch A +18.3 kB with first-screen.css
+    # regenerated): measured 5185869 (5167542 before), ceiling 5187000
+    # merged batch-A-thread-answer (10/12/2026): measured 5255006, ceiling 5256500
+    # the automatic project and « inspire-toi de ce site » (10/12/2026, docs/LOOK_AT_SITE.md: sitelook.js 13.1 kB and
+    # the card in modules.css, loaded with the card; canvas-autogit.js 4.0 kB, the project chip in canvas.js,
+    # canvas-git.js and canvas.css, strings FR/EN; +28.2 kB): merged with the above, measured 5195702, ceiling 5197000
+    # merged claude/autogit-look-at-site (10/12/2026): measured 5282863, ceiling 5284000
+    # « l'agent a la main » (10/12/2026, docs/measures/agent-first-2026-12-10.md): FR/EN labels of the agent's own
+    # tools, todo_write … create_in_canvas (answers-i18n.js +1.5 kB): measured 5169028, ceiling 5170500
+    # merged with UI/UX batch B and « l'agent a la main » (10/12/2026): measured 5232875, ceiling 5234500
+    # merged with « l'agent a la main » and its review (10/12/2026, calculate labels +0.1 kB): measured 5283418,
+    # ceiling 5285000
+    assert total < 5285000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -965,8 +1199,9 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(wake\.[\w.]+)":', wk, re.M))
     # Bird AI Studio too: the chat's few strings (studio-chip-i18n.js, merged at load by studio-pick.js) and the page's
-    # (studio-i18n.js, merged by studio.js when the page opens); parity in tests/js/studio.test.mjs
-    for name in ("studio-i18n.js", "studio-chip-i18n.js"):
+    # (studio-i18n.js, merged by studio.js when the page opens); parity in tests/js/studio.test.mjs; the connector
+    # library's (studio-connectors-i18n.js, merged when it is first opened; tests/js/studio-connectors.test.mjs)
+    for name in ("studio-i18n.js", "studio-chip-i18n.js", "studio-connectors-i18n.js"):
         sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
     # the Bird API: Réglages' block, the console's title and sidebar entry (api-keys-i18n.js, loaded with the app) and the
@@ -981,12 +1216,23 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # « Projets » (projects-i18n.js, prj.* keys, merged at load by projects.js; parity in tests/js/projects.test.mjs)
     pj = (STATIC_DIR / "projects-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(prj\.[\w.]+)":', pj, re.M))
+    # the chat's working comforts: queue, resume, search sources (chatux-i18n.js, qu.* rs.* ss.* keys, merged when
+    # chatux.js loads after the first screen; parity in tests/js/queue.test.mjs)
+    cu = (STATIC_DIR / "chatux-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"((?:qu|rs|ss)\.[\w.]+)":', cu, re.M))
+    # « Importer depuis ChatGPT ou Claude » (history-import-i18n.js, hi.* keys, merged by views.js; parity in
+    # tests/js/history-import.test.mjs)
+    hi = (STATIC_DIR / "history-import-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(hi\.[\w.]+)":', hi, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",
+                 "studio-connectors.js",
                  "api-keys.js", "api-console.js", "answer-menu.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
+    # a counted string lives as its plural forms (« files.notes.one » / « files.notes.other », i18n.js pluralText)
+    fr |= {k.rsplit(".", 1)[0] for k in fr if k.endswith(".other")}
     assert not used - fr, sorted(used - fr)
 
 
@@ -1326,7 +1572,10 @@ def test_harness_steps_files_and_draft_from_a_temporary_workspace(tmp_path, monk
     app, _ = harness_app(outputs)
     with TestClient(app) as client:
         events = chat(client, "Prépare le plan et un mail pour camille@example.org")  # an address the user gave
-    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # the deck made opens in the canvas and its next steps, read in the deck, come at once (templates.deck_next_steps)
+    assert types(events, skip=("delta", "user", "step_pending")) == ["step", "step", "step", "step", "answer", "usage",
+                                                                     "suggestions", "final", "done"]  # fmt: skip
+    assert one(events, "suggestions")["source"] == "harness"
     assert [(s["index"], s["tool"], s["status"]) for s in events if s["type"] == "step"] == [
         (0, "make_slides", "running"),
         (0, "make_slides", "done"),
@@ -1448,9 +1697,9 @@ def test_harness_default_energy_is_the_token_estimate_with_its_range():
         usage = one(chat(client, "hello"), "usage")
     tin, tout = usage["prompt_tokens"], usage["completion_tokens"]
     assert usage["energy_kind"] == "estimated" and usage["energy_method"] == "tokens"
-    assert usage["energy_wh"] == pytest.approx(tin / 1000 * 0.006 + tout / 1000 * 0.1, abs=1e-6)
+    assert usage["energy_wh"] == pytest.approx(tin / 1000 * 0.0055 + tout / 1000 * 0.091, abs=1e-6)
     basis = usage["energy_basis"]
-    assert basis["low_wh"] < usage["energy_wh"] < basis["high_wh"] and basis["serving_overhead"] == 1.72
+    assert basis["low_wh"] < usage["energy_wh"] < basis["high_wh"] and basis["serving_overhead"] == 1.64
     assert "tokens" in usage["energy_source"] and "upper bound" not in usage["energy_source"]
 
 

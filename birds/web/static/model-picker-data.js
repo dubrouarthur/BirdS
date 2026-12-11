@@ -1,0 +1,166 @@
+// The model selector's logic, without the DOM (tests/js/model-picker.test.mjs): which hosted models /api/health
+// lists (birds/harness/models.py), which can be chosen here, which one a message is sent with, and the name that
+// says which model answered a turn. The server checks the choice again (birds/web/models_web.py).
+
+export const DEFAULT_MODEL = "bird-s-4b";
+const ID = /^[a-z0-9-]{1,40}$/;
+
+const line = (v) =>
+  v && typeof v === "object"
+    ? { fr: String(v.fr || "").slice(0, 160), en: String(v.en || v.fr || "").slice(0, 160) }
+    : { fr: "", en: "" };
+
+/** The models /api/health lists, cleaned (an unknown shape is left out); [] when there is no choice to make. */
+export function hostedModels(health) {
+  const list = Array.isArray(health?.models) ? health.models : [];
+  return list
+    .filter((m) => m && typeof m.id === "string" && ID.test(m.id) && typeof m.label === "string")
+    .map((m) => ({
+      id: m.id,
+      label: m.label.slice(0, 40),
+      description: line(m.description),
+      available: m.available === true,
+      reason: typeof m.reason === "string" ? m.reason : null,
+      reasonText: m.reason_text ? line(m.reason_text) : null,
+      local: m.local !== false,
+      isDefault: m.default === true,
+      caps: caps(m.capabilities),
+    }));
+}
+
+/** What a model can do, from /api/health (birds/harness/models.py ``capabilities``); null for an older server. */
+function caps(c) {
+  if (!c || typeof c !== "object") return null;
+  const n = Number(c.context_tokens);
+  return {
+    images: c.images === "native" || c.images === "read" ? c.images : null,
+    thinking: c.thinking !== false,
+    effort: c.effort === true,
+    tools: c.tools !== false,
+    context: Number.isFinite(n) && n > 0 ? n : null,
+    effortLevels: efforts(c.effort_levels),
+  };
+}
+
+const EFFORTS = ["off", "low", "high", "xhigh"]; // the 35B template's own levels (chat_template_35b.jinja)
+
+/** The model's effort per Mode Réflexion level ({colibri: "off", faucon: "high", …}), null when it has none. */
+function efforts(v) {
+  if (!v || typeof v !== "object") return null;
+  const out = {};
+  for (const [k, e] of Object.entries(v)) if (/^[a-z]{1,20}$/.test(k) && EFFORTS.includes(e)) out[k] = e;
+  return Object.keys(out).length ? out : null;
+}
+
+/** « 8 k », « 128 k », « 1 M » (tokens of context, the way people read it). */
+export function shortTokens(n) {
+  if (!n) return "";
+  if (n >= 1_000_000) return `${Math.round(n / 104_857.6) / 10} M`.replace(".0 ", " ").replace(".", ",");
+  return `${Math.round(n / 1024)} k`;
+}
+
+const HINTS = {
+  fr: { native: "Voit les images", read: "Lit les images", deep: "Réflexion approfondie", think: "Réflexion",
+        tools: "Outils", ctx: "Contexte {n}" },
+  en: { native: "Sees images", read: "Reads images", deep: "Deep reasoning", think: "Reasoning",
+        tools: "Tools", ctx: "{n} context" },
+};
+
+/** The short capability hints of a selector row (« Voit les images · Réflexion approfondie · Outils · Contexte 1 M »),
+ *  [] for an older server that does not say. */
+export function capabilityHints(model, lang = "fr") {
+  const c = model?.caps;
+  if (!c) return [];
+  const w = HINTS[lang === "en" ? "en" : "fr"];
+  const out = [];
+  if (c.images) out.push(w[c.images]);
+  if (c.thinking) out.push(c.effort ? w.deep : w.think);
+  if (c.tools) out.push(w.tools);
+  if (c.context) out.push(w.ctx.replace("{n}", lang === "en" ? shortTokens(c.context).replace(" ", "").replace(",", ".") : shortTokens(c.context)));
+  return out;
+}
+
+/** The capabilities of the model the next message goes with (null: unknown, an older server: nothing is refused). */
+export function capsOf(chosen, health, mode) {
+  const id = effectiveModel(chosen, health, mode);
+  return hostedModels(health).find((m) => m.id === id)?.caps || null;
+}
+
+/** Images can be attached for this model: unknown capabilities (an older server, the demo) keep today's behaviour. */
+export const acceptsImages = (chosen, health, mode) => {
+  const c = capsOf(chosen, health, mode);
+  return !c || c.images !== null;
+};
+
+/** The Mode Réflexion pill is offered for this model (hidden for a model that cannot reason). */
+export const offersThinking = (chosen, health, mode) => {
+  const c = capsOf(chosen, health, mode);
+  return !c || c.thinking;
+};
+
+/** The selector is shown with the hosted model or Bird local, and only when there is more than one model. */
+export const pickerShown = (health, mode) =>
+  (mode === "server" || mode === "local") && hostedModels(health).length > 1;
+
+/** Bird chooses the model (/api/health ``model_choice: false``, birds/harness/models.py PRIORITY): the menu shows
+ *  the one in use and the others on standby, none can be picked, and no ``model`` is sent. */
+export const autoPicked = (health, mode) => mode === "server" && health?.model_choice === false;
+
+/** The rows of the selector for this way of running Bird: Bird local runs the models made for it only. */
+export function pickerRows(health, mode, lang = "fr") {
+  const lg = lang === "en" ? "en" : "fr";
+  const ONLINE = { fr: "En ligne uniquement", en: "Online only" };
+  const STANDBY = { fr: "En réserve", en: "On standby" };
+  const auto = autoPicked(health, mode);
+  const list = hostedModels(health);
+  const inUse = auto ? (list.find((m) => m.isDefault && m.available) || list.find((m) => m.available))?.id : null;
+  return list.map((m) => {
+    const offLocal = mode === "local" && !m.local;
+    // chosen by Bird: the model in use is the only one « on », the others wait in reserve (or say why they cannot)
+    const available = offLocal ? false : auto ? m.id === inUse : m.available;
+    const why = offLocal ? ONLINE : available ? null : auto && m.available ? STANDBY
+      : m.reasonText || { fr: "Bientôt disponible", en: "Coming soon" };
+    return {
+      id: m.id,
+      label: m.label,
+      line: m.description[lg],
+      disabled: !available,
+      isDefault: auto ? m.id === inUse : m.isDefault,
+      reason: why ? why[lg] : "",
+      reasonCode: offLocal ? "online_only" : available ? null : auto && m.available ? "standby" : m.reason || "not_configured",
+      hints: capabilityHints(m, lg),
+    };
+  });
+}
+
+/** The model the next message goes with: the stored choice when it can answer here, else the default. */
+export function effectiveModel(chosen, health, mode) {
+  const rows = pickerRows(health, mode);
+  const row = !autoPicked(health, mode) && rows.find((r) => r.id === chosen && !r.disabled);
+  if (row) return row.id;
+  // no choice made: the model the server starts conversations on (Bird 35B when it is ready), else the default
+  return (
+    (rows.find((r) => r.isDefault && !r.disabled) ||
+      rows.find((r) => r.id === DEFAULT_MODEL && !r.disabled) ||
+      rows.find((r) => !r.disabled))?.id || DEFAULT_MODEL
+  );
+}
+
+/** The request body's ``model``: only for the hosted model, and only when there is a choice (an older server or one
+ *  with a single model gets nothing new). */
+export function modelForRequest(chosen, health, mode) {
+  return mode === "server" && pickerShown(health, mode) && !autoPicked(health, mode)
+    ? effectiveModel(chosen, health, mode)
+    : undefined;
+}
+
+/** The product name of ``id`` from /api/health, or ``fallback``. */
+export function labelOf(id, health, fallback = "") {
+  return hostedModels(health).find((m) => m.id === id)?.label || fallback;
+}
+
+/** The name of the model that answered a turn (its usage event), or ``fallback`` (older turns, other modes). */
+export function answeredBy(usage, fallback = "") {
+  const label = usage && typeof usage.model_label === "string" ? usage.model_label.slice(0, 40) : "";
+  return label || fallback;
+}

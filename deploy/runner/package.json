@@ -1,0 +1,9 @@
+{
+  "name": "bird-runner-check",
+  "private": true,
+  "description": "The page check of Bird Runner (check_page.cjs): the Chromium driver, nothing else.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  }
+}

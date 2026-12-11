@@ -255,7 +255,9 @@ function inline(raw, ctx, mode = {}) {
     .replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^\w*])\*([^*\s][^*\n]*?)\*(?![\w*])/g, "$1<em>$2</em>")
     .replace(/(^|[^\w_])__([^_\n]+?)__(?![\w_])/g, "$1<strong>$2</strong>")
-    .replace(/(^|[^\w_])_([^_\s][^_\n]*?)_(?![\w_])/g, "$1<em>$2</em>");
+    .replace(/(^|[^\w_])_([^_\s][^_\n]*?)_(?![\w_])/g, "$1<em>$2</em>")
+    // ~~struck~~ (GFM): two tildes on each side, text that starts and ends on a character
+    .replace(/(^|[^~])~~(?=[^\s~])([^~\n]*?[^\s~])~~(?!~)/g, "$1<del>$2</del>");
 
   // Citations [n] -> link to the matching entry of the sources list.
   // The badge stays with the word before it and the punctuation after it: the space before it becomes a no-break

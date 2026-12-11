@@ -30,6 +30,7 @@ const CASES = {
     legend: /y = x² − 4x \+ 3/,
     points: 3,
     text: /x = 1[\s\S]*x = 3/,
+    edit: true,
   },
   polar: {
     ask: "trace la cardioïde r = 1 + cos θ",
@@ -120,6 +121,77 @@ async function ask(page, text) {
   await waitTurn(page);
 }
 
+// The card as a grapher: the first picture is the harness's; then the keyboard zooms, moves and follows the curve,
+// a formula is edited in place (a free letter becomes a slider, a formula that does not parse says why and keeps the
+// last curve) and « Réinitialiser » returns to the harness's picture.
+async function grapher(page, card, label, c) {
+  const area = card.locator(".plot-area");
+  const meta = () => card.locator(".plot-meta").innerText();
+  const first = await card.locator("svg .plot-curve").first().getAttribute("d");
+  const moved = /vue déplacée|view moved/;
+  const edited = /modifié dans la fiche|edited in the card/;
+  check(!moved.test(await meta()) && !edited.test(await meta()), `${label}: first picture untouched`);
+  const inputs = card.locator(".plot-rows .plot-input");
+  check((await inputs.count()) >= 1, `${label}: formulas editable in the card`);
+  const formula = await inputs.first().inputValue();
+  const title = await card.locator(".plot-name").innerText();
+  check(formula.length > 2 && title.includes(formula), `${label}: the box holds the readable formula (${formula})`);
+  await area.focus();
+  await page.keyboard.press("+");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(450);
+  check(moved.test(await meta()), `${label}: + and arrows zoom and move the view`);
+  check((await card.locator("svg .plot-curve").count()) >= 1, `${label}: curves re-sampled on the new window`);
+  check((await card.locator("svg .chart-tick").count()) >= 4, `${label}: axes follow`);
+  await page.keyboard.press("t");
+  await page.waitForTimeout(150); // the window follows the point when it would leave the frame
+  const t1 = await card.locator(".plot-tip").innerText();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(150);
+  const t2 = await card.locator(".plot-tip").innerText();
+  check(t1.length > 5 && t2.length > 5 && t1 !== t2, `${label}: T follows the curve (${t2.slice(0, 44)})`);
+  check((await card.locator("svg .plot-trace").count()) === 1, `${label}: the traced point is drawn`);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("0");
+  await page.waitForTimeout(450);
+  check(!moved.test(await meta()), `${label}: 0 returns to the first view`);
+  check((await card.locator("svg .plot-curve").first().getAttribute("d")) === first, `${label}: and to the harness's own curve`);
+  // drag with the pointer
+  const box = await card.locator("svg.plot-svg").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2 + 10, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+  check(moved.test(await meta()), `${label}: drag moves the view`);
+  if (c.edit) {
+    await inputs.first().fill("a x^2 + 1");
+    await page.waitForTimeout(450);
+    check(edited.test(await meta()), `${label}: an edited formula is marked as edited`);
+    check((await card.locator(".plot-range").count()) === 1, `${label}: a free letter becomes a slider`);
+    const before = await card.locator("svg .plot-curve").first().getAttribute("d");
+    await card.locator(".plot-range").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(450);
+    check((await card.locator("svg .plot-curve").first().getAttribute("d")) !== before, `${label}: the curve follows the slider`);
+    await inputs.first().fill("a x^2 + (");
+    await page.waitForTimeout(300);
+    const err = await card.locator(".plot-err").first().innerText();
+    check(err.length > 5, `${label}: a clear inline error (${err})`);
+    check((await inputs.first().getAttribute("aria-invalid")) === "true", `${label}: the box is marked invalid`);
+    check((await card.locator("svg .plot-curve").count()) >= 1, `${label}: the last valid curve stays`);
+    await card.locator(".plot-area").scrollIntoViewIfNeeded();
+    await card.screenshot({ path: path.join(SHOTS, `${label}-edited.png`) });
+  }
+  await card.locator('[data-act="plot-reset"]').click();
+  await page.waitForTimeout(450);
+  check(!moved.test(await meta()) && !edited.test(await meta()), `${label}: « Réinitialiser » returns to Bird's graph`);
+  check((await card.locator("svg .plot-curve").first().getAttribute("d")) === first, `${label}: the harness's curve again`);
+  check((await inputs.first().inputValue()) === formula, `${label}: and its formula`);
+  check(await card.locator('[data-act="plot-reset"]').isHidden(), `${label}: nothing left to reset`);
+}
+
 async function run(browser, name, c, width, scheme) {
   const { ctx, page } = await open(browser, { width, scheme, lang: c.lang });
   const label = `${name}-${width}-${scheme}`;
@@ -196,7 +268,7 @@ async function run(browser, name, c, width, scheme) {
       await card.screenshot({ path: path.join(SHOTS, `${label}-card.png`) });
       if (pts > 0) {
         await card.locator(".plot-area").focus();
-        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("PageDown");
         const tip = await card.locator(".plot-tip").innerText();
         check(
           tip.length > 3,
@@ -204,6 +276,7 @@ async function run(browser, name, c, width, scheme) {
         );
         await page.keyboard.press("Escape");
       }
+      await grapher(page, card, label, c);
       if (c.next && width === 1280 && scheme === "light") {
         const next = page.locator(".chips-row .mchip"); // the card's asks, in the chip row under the answer
         check((await next.count()) >= 2, `${label}: 2-3 next asks`);

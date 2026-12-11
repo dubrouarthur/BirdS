@@ -190,8 +190,8 @@ export class SheetAssist {
         icon("make_sheet"), h("span", { class: "wb-as-chiptext", text: chip.label }),
         h("button", { type: "button", class: "wb-as-chipx", "aria-label": fill(a.chipRemove, { range: chip.label }),
           onclick: () => { this.useSel = false; this.selectionChanged(); this.focus(); } }, icon("cross"))), // prettier-ignore
-        // a turn carries ONE range (the server's planner reads {sheet, range}): with several ranges selected, the
-        // chip says in plain words that Bird gets the active one only — nothing is sent that the chip does not show
+        // a turn carries every range of a Ctrl + click selection (the active one, and « ranges »): the chip says
+        // so in plain words — nothing is sent as the request's range that the chip does not show
         ctx.extra > 0 ? h("span", { class: "wb-as-chipnote", role: "note", text: ctx.extra === 1 ? a.chipOnlyOne : fill(a.chipOnly, { n: ctx.extra }) }) : null);
       this.input.placeholder = a.placeholder;
     } else {
@@ -242,7 +242,10 @@ export class SheetAssist {
     const chip = scoped && this.useSel ? this.chip : null;
     const sheet = scope?.sheet || this.ctx?.sheet || this.v.sheet?.name;
     const range = scope ? scope.range : chip?.range;
-    const detail = { text, scope: { kind: "workbook", name: this.name, sheet, ...(range ? { range } : {}) } };
+    // a selection in several parts (Ctrl + click): every range goes with the turn, the active one last
+    const many = !scope && chip && this.v.extra?.length ? this.v.ranges().map((x) => K.rangeName("", x)) : scope?.ranges || [];
+    const detail = { text, scope: { kind: "workbook", name: this.name, sheet, ...(range ? { range } : {}),
+      ...(range && many.length > 1 ? { ranges: many } : {}) } }; // prettier-ignore
     document.dispatchEvent(new CustomEvent("bird:send-scoped", { detail }));
     const a = this.a;
     if (detail.status === "sent" || detail.status === "queued") {
@@ -380,6 +383,7 @@ export class SheetAssist {
     }
     if (card.explain) parts.push(this.explainNode(card));
     if (card.query) parts.push(this.queryNode(card));
+    if (card.calc) parts.push(this.calcNode(card));
     if (card.intent === "audit" && !card.nofix) parts.push(this.auditNode(card, scope));
     return h("div", { class: "wb-as-card" }, parts);
   }
@@ -451,7 +455,9 @@ export class SheetAssist {
         this.v.saveLog();
         await this.v.after(res, { scrollTo: true });
         const applied = { ...card, version: res.version, patch: { ...p, applied: true, confirm: null, id: res.patch.id,
-          ops: res.patch, lines: res.lines, diff: res.diff }, next: res.next }; // prettier-ignore
+          ops: res.patch, lines: res.lines, diff: res.diff, steps: res.steps }, next: res.next }; // prettier-ignore
+        // the change consented to, replayed step by step like any other (« voir Bird agir »)
+        if (res.steps?.length) this.v.replay({ steps: res.steps, onUndo: () => this.undoTurn(applied) }, res.diff?.changed);
         if (tid) settled.set(tid, applied);
         const node = this.appliedNode(applied);
         box.replaceWith(node);
@@ -478,6 +484,17 @@ export class SheetAssist {
       h("div", { class: "wb-row" }, preview, apply, skip),
     );
     return box;
+  }
+
+  /** One figure of the selected cells: the value, and the range as a button that shows it in the grid. */
+  calcNode(card) {
+    const c = card.calc;
+    const first = String(c.range).split(",")[0].trim();
+    return h("div", { class: "wb-as-calc" },
+      h("p", { class: "wb-as-calc-head" }, h("span", { text: c.label }),
+        h("button", { type: "button", class: "wb-as-ref", text: c.range, title: this.w.showIn, onclick: () => this.v.goTo(first) })),
+      h("p", { class: "wb-calc-value" }, h("strong", { text: c.text ?? K.fmtNumber(c.value, this.lang) })),
+      h("p", { class: "wb-as-small", text: fill(this.w.calcCount, { numbers: K.fmtNumber(c.numbers, this.lang, 0), cells: K.fmtNumber(c.cells, this.lang, 0) }) })); // prettier-ignore
   }
 
   explainNode(card) {
@@ -526,10 +543,12 @@ export class SheetAssist {
   }
 
   // ---------------------------------------------------------------- acting on the grid
-  /** A change the harness applied in a turn asked from this panel: into the file's log (once), then onto the grid. */
-  async adopt(turn) {
+  /** A change the harness applied in a turn asked from this panel: into the file's log (once), then onto the grid,
+   * Bird's steps replayed there (« voir Bird agir »). `given`: the card of the stream's ``act`` event (workbook.js),
+   * which comes before the answer is written; the turn's own card later finds it adopted. */
+  async adopt(turn, given = null) {
     if (!this.live.has(turn.id)) return;
-    const card = K.cardOf(turn);
+    const card = given || K.cardOf(turn);
     const p = card?.patch;
     if (!p?.applied || !p.ops) return;
     const key = `${p.id}:${card.version}`;
@@ -537,11 +556,20 @@ export class SheetAssist {
     this.adopted.add(key);
     if (K.appendPatch(this.v.att, { ...p.ops, id: p.id }, card.version)) this.v.saveLog();
     const chart = (p.ops.ops || []).some((o) => o.op === "add_chart");
-    await this.v.reload({ changed: p.diff?.changed, at: chart ? null : p.diff?.cells?.[0], chartSheet: chart ? opSheet(p.ops) : null });
+    const steps = Array.isArray(p.steps) && p.steps.length ? p.steps : null;
+    const act = steps ? { steps, onUndo: () => this.undoTurn(card) } : null;
+    await this.v.reload({ changed: p.diff?.changed, at: chart ? null : p.diff?.cells?.[0], chartSheet: chart ? opSheet(p.ops) : null, act });
     const box = this.drawn.get(turn.id)?.querySelector(`[data-patch="${p.id}"]`);
     box?._redraw?.(); // its « Annuler » follows the log
     this.collapsePeek(box); // the card (count, Voir, Annuler) in view once the grid is drawn again
     this.tell(fill(this.a.applied, { n: card.version, what: chart && !K.diffCount(p.diff) ? fill(this.a.chart, { sheet: opSheet(p.ops) }) : this.countText(p.diff) }));
+  }
+
+  /** « Annuler ce tour » of the replay's summary card: the same undo as the card's « Annuler »; true once undone. */
+  async undoTurn(card) {
+    if (K.patchState(this.v.att, card.patch.id, card.version) !== "last") return false;
+    await this.undo(card);
+    return K.patchState(this.v.att, card.patch.id, card.version) === "undone";
   }
 
   async undo(card) {

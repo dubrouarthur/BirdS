@@ -20,6 +20,8 @@ MAX_ROWS = 50_000
 MAX_COLS = 60
 MAX_CELL = 400
 TABULAR = (".csv", ".tsv", ".tab", ".xlsx", ".xlsm")
+MAX_OTHER_SHEETS = 6
+MAX_OTHER_ROWS = 5_000
 _TOTAL = re.compile(r"^\s*(?:total|totaux|sous-total|somme|ensemble|grand total|sum)\b", re.I)
 
 
@@ -116,7 +118,6 @@ def read_text_table(text: str, name: str = "table.csv") -> Table:
 def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
     from birds.harness.tools.files import _check_zip, _need
     from birds.harness.workbook.model import WorkbookError, open_book
-    from birds.harness.workbook.values import XLError
 
     _check_zip(path)
     _need("openpyxl", "openpyxl")
@@ -138,7 +139,30 @@ def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
             best, best_n = s, n
     if best is None:
         raise TableError("this workbook has no sheet")
-    s = best
+    grid, meta = _sheet_grid(book, best)
+    meta["sheets"] = [w.name for w in book.sheets]
+    # the other sheets that hold a table (a budget beside the actuals, a list of services): read too, bounded, so a
+    # question can be answered across them (profile._join_lookups, query « against »); never an error for them
+    others = []
+    for w in book.sheets:
+        if w is best or len(others) >= MAX_OTHER_SHEETS or not 2 <= w.max_row <= MAX_OTHER_ROWS:
+            continue
+        try:
+            g, m = _sheet_grid(book, w)
+            others.append(_shape(g, w.name, m))
+        except TableError:
+            continue
+        except Exception:  # noqa: BLE001 - a sheet Bird cannot shape is only left out
+            continue
+    if others:
+        meta["others"] = others
+    return grid, meta
+
+
+def _sheet_grid(book, s) -> tuple[list[list], dict]:
+    """One sheet as a grid of values (cached or computed formulas, merged headers filled) and its meta."""
+    from birds.harness.workbook.values import XLError
+
     width = min(s.max_col, MAX_COLS)
     height = min(s.max_row, MAX_ROWS + 50)
     computed = 0
@@ -172,10 +196,40 @@ def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
         for r in range(r0, min(r1, len(grid) - 1) + 1):
             for c in range(c0, min(c1, width - 1) + 1):
                 grid[r][c] = v
-    meta = {"source": "xlsx", "sheet": s.name, "sheets": [w.name for w in book.sheets]}
+    meta = {"source": "xlsx", "sheet": s.name}
+    units = _currency_columns(s, grid, width, height)
+    if units:
+        meta["col_units"] = units
     if computed:
         meta["computed"] = computed  # formula values computed by Bird (the file had no cached value)
     return grid, meta
+
+
+_FMT_CURRENCY = (("€", "€"), ("EUR", "€"), ("$", "$"), ("£", "£"), ("CHF", "CHF"))
+
+
+def _currency_columns(s, grid: list[list], width: int, height: int) -> dict:
+    """{column of the grid: « € »} for the columns whose numbers are mostly shown with a currency by their Excel
+    number format (« # ##0,00 € »): the unit the answer writes, as the file does."""
+    seen: dict[int, dict] = {}
+    for (r, c), fmt in s.fmts.items():
+        if r > height or c > width or not fmt or fmt in ("General", "@"):
+            continue
+        v = grid[r - 1][c - 1]
+        if not isinstance(v, int | float) or isinstance(v, bool):
+            continue
+        text = re.sub(r"\[[^\]]*\]", "", str(fmt))
+        unit = next((u for mark, u in _FMT_CURRENCY if mark in text), "")
+        if unit:
+            seen.setdefault(c - 1, {}).setdefault(unit, 0)
+            seen[c - 1][unit] += 1
+    out = {}
+    for c, units in seen.items():
+        unit, k = max(units.items(), key=lambda kv: kv[1])
+        nums = sum(isinstance(row[c], int | float) and not isinstance(row[c], bool) for row in grid)
+        if k >= 0.5 * nums:
+            out[c] = unit
+    return out
 
 
 def _time_fmt(fmt) -> bool:
@@ -306,6 +360,10 @@ def _shape(grid: list[list], name: str, meta: dict) -> Table:
         raise TableError("this table has a header but no data rows")
     meta = {**meta, "skipped": skipped, "header_rows": n, "truncated": truncated,
             "total_row": total_row is not None}  # fmt: skip
+    col_units = meta.pop("col_units", None) or {}
+    units = {k: col_units[j] for k, j in enumerate(keep) if j in col_units}
+    if units:
+        meta["units"] = units
     t = Table(columns, rows, name, meta)
     t.meta["total_cells"] = total_row
     return t

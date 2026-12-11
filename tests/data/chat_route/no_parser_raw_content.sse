@@ -1,0 +1,10 @@
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"bird-35b","choices":[{"index":0,"delta":{"role":"assistant","content":"Je compare"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"bird-35b","choices":[{"index":0,"delta":{"content":" les deux barres.</think>Les ventes de mars"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"bird-35b","choices":[{"index":0,"delta":{"content":" dépassent celles de février.\n<tool_call>\n<function=make_chart>\n<parameter=title>\nVentes\n</parameter>\n</function>\n</tool_call>"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-3","object":"chat.completion.chunk","model":"bird-35b","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":60,"total_tokens":960}}
+
+data: [DONE]
+

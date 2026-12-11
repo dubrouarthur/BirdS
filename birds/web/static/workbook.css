@@ -845,6 +845,25 @@
   color: var(--muted);
   cursor: pointer;
 }
+/* a column's right edge: drag to resize, double-click to fit */
+.wb-rsz {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.wb-rsz:hover,
+.wb-ch.is-wbresizing .wb-rsz {
+  background: var(--accent);
+  opacity: 0.55;
+}
+.wb-ch.is-wbresizing {
+  z-index: 2;
+  background: var(--surface-2);
+  box-shadow: 1px 0 0 var(--accent);
+}
 .wb-cmenu:hover,
 .wb-cmenu:focus-visible {
   background: var(--line);
@@ -1051,6 +1070,10 @@
 .wb-grid {
   user-select: none; /* a drag draws a range, never a text selection */
 }
+.wb-viewer.is-wbdragging,
+.wb-viewer.is-wbdragging * {
+  user-select: none; /* the fill handle or a column edge dragged over a chart: nothing selected on the way */
+}
 /* at the selection's corner: « Demander à Bird sur … », and the grip a finger drags to extend the range */
 .wb-selfloat {
   position: absolute;
@@ -1088,6 +1111,21 @@
 .wb-askfloat .icon {
   inline-size: 15px;
   block-size: 15px;
+}
+.wb-fillh {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1px solid var(--surface);
+  border-radius: 2px;
+  background: var(--accent);
+  cursor: crosshair;
+  touch-action: none;
+}
+.wb-fillh[hidden] {
+  display: none;
 }
 .wb-selgrip {
   inline-size: 22px;
@@ -2072,4 +2110,58 @@
     animation: none;
     opacity: 0.7;
   }
+}
+
+/* One figure of a range (« somme de la sélection »): the value first, the cells it was read from beside it. */
+.wb-calc .wb-h,
+.wb-as-calc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+}
+.wb-calc-range {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.wb-calc-value {
+  margin: 0.25rem 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.wb-as-calc {
+  display: grid;
+  gap: 0.125rem;
+}
+.wb-as-calc .wb-calc-value {
+  font-size: 1.375rem;
+}
+.wb-calc-cols {
+  margin: 0 0 0.25rem;
+}
+
+/* « Voir Bird agir » (bird-cursor.js, bird-cursor.css): Bird's pointer and selections scroll with the cells, its live
+   line and summary card sit over the grid's bottom */
+.wb-actlayer {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 6;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+.wb-actbar {
+  display: contents;
+}
+
+/* « Voir Bird agir » (bird-cursor.js): the cells Bird has not reached yet, drawn as before the change until its step */
+.wb-c.is-bird-pending .wb-t {
+  opacity: 0;
+}
+.wb-c.is-bird-pending.has-bg {
+  background: transparent;
 }

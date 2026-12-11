@@ -163,6 +163,92 @@ OPENDATA_SCHEMAS.append(
         ["commune"],
     )
 )  # fmt: skip
+# the air and the pollens (birds/harness/tools/opendata/air.py): Open-Meteo Air Quality API, CAMS forecasts
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "air_quality",
+        "The outdoor air quality and the pollens at a place, now and for the next four days (Open-Meteo, CAMS / "
+        "Copernicus forecasts): the European Air Quality Index and its band, PM2.5, PM10, NO2, ozone, and six "
+        "pollens (Europe only). A modelled landmark: never medical advice, never indoor air.",
+        {"place": {**_S, "description": "A town or place, e.g. Lyon, Berlin."}},
+        ["place"],
+    )
+)  # fmt: skip
+# known risks of a place (birds/harness/tools/opendata/risks.py): Géorisques' report « risques près de chez moi »
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "natural_risks",
+        "The natural and technological risks known at a French address or in a French commune (Géorisques, "
+        "Ministry for the Ecological Transition / BRGM): flood, groundwater, earthquake zone, clay shrink-swell, "
+        "ground movement, radon, avalanche, wildfire, industrial sites, polluted soils…, each with its official "
+        "status, and the link to the full report. Information only, not the regulatory risk statement; France "
+        "only; never live alerts or news.",
+        {"place": {**_S, "description": "A French address or commune, e.g. 20 avenue de Ségur 75007 Paris, "
+                   "Roubaix."}},
+        ["place"],
+    )
+)  # fmt: skip
+# energy labels of a place (birds/harness/tools/opendata/dpe.py): ADEME's DPE open data, aggregates only
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "energy_label",
+        "How the energy performance diagnostics (DPE) of existing dwellings spread over the labels A to G in a French "
+        "commune or postcode (ADEME open data, diagnostics since July 2021): count and share per label, the share of "
+        "labels F and G ('passoires énergétiques'), median energy use and emissions per m², period covered. "
+        "Aggregates only: never the diagnostic of one address or dwelling; diagnosed dwellings only, France only.",
+        {"place": {**_S, "description": "A French commune or a five-digit postcode, e.g. Roubaix, 75011. Never an "
+                   "address."}},
+        ["place"],
+    )
+)  # fmt: skip
+# a medicine's official record (birds/harness/tools/opendata/medicine.py): the public medicines database, local
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "find_medicine",
+        "The official reference record of a medicine sold in France, by its name (French public medicines database: "
+        "ANSM, HAS, UNCAM): form and route, active substances and strengths, holder, marketing status, prescription "
+        "conditions, reimbursement rate and price, generic group, HAS opinions (SMR/ASMR), ANSM safety notices, link "
+        "to the official page. Reference information only, never medical advice: call it only when the user names a "
+        "medicine; never to choose a treatment, a dose or a combination.",
+        {"name": {**_S, "description": "The medicine's name as the user wrote it, with its strength and form when "
+                  "given, e.g. Doliprane 1000 mg comprimé; or a CIS / CIP code."}},
+        ["name"],
+    )
+)  # fmt: skip
+# fuel prices near a place (birds/harness/tools/opendata/fuel.py): the government's instant feed of station prices
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "fuel_prices",
+        "The cheapest fuel stations near a French commune, postcode or address (French government open data 'Prix des "
+        "carburants', the prices the stations declare, refreshed every ten minutes): price per litre, the day each "
+        "price was declared, address, distance. For 'prix du gazole à Lyon', 'station la moins chère près de Nantes "
+        "pour du SP95'. France only, prices now: never a price history, a forecast, a national average or the cost "
+        "of a trip.",
+        {"place": {**_S, "description": "A French commune, a five-digit postcode or an address, e.g. Lyon, 44000."},
+         "fuel": {"type": "string", "enum": ["gazole", "e10", "sp95", "sp98", "e85", "gplc"],
+                  "description": "gazole (diesel), e10 (SP95-E10; also for plain 'essence' or 'sans plomb'), sp95, "
+                  "sp98, e85 (superéthanol), gplc (GPL). Omit when the user names no fuel."}},
+        ["place"],
+    )
+)  # fmt: skip
+# the schools of a place (birds/harness/tools/opendata/schools.py): the Ministry of Education's directory
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "find_school",
+        "The schools of a French commune or postcode (Ministry of Education open directory 'Annuaire de l'éducation'): "
+        "nursery and primary schools, collèges, lycées, public or private, with name, address, telephone, website and "
+        "the counts by type. For 'les collèges de Roubaix', 'écoles maternelles à Annecy', 'lycées publics à Brest'. "
+        "A directory only: never a ranking, exam results, the catchment area of an address, school holidays "
+        "(work_calendar) or higher education.",
+        {"place": {**_S, "description": "A French commune or a five-digit postcode, e.g. Roubaix, 74000."},
+         "kind": {"type": "string", "enum": ["ecole", "maternelle", "elementaire", "college", "lycee"],
+                  "description": "ecole (nursery and primary schools), maternelle, elementaire, college, lycee. Omit "
+                  "for every kind."},
+         "sector": {"type": "string", "enum": ["public", "prive"], "description": "Only when the user asks for public "
+                    "or private schools."}},
+        ["place"],
+    )
+)  # fmt: skip
 # the morning brief (birds/harness/tools/opendata/brief.py): weather, sun, the day, headlines, markets in one card
 OPENDATA_SCHEMAS.append(
     _fn(
@@ -183,7 +269,7 @@ OPENDATA_SCHEMAS.append(
     _fn(
         "about_bird",
         "Bird's official facts as a card (Bird Models' press kit): who makes Bird (Bird Models, co-founded by Arthur "
-        "Dubrou, headquartered in Paris), the model (Bird S 4B), where to use it, the press contact. For any "
+        "Dubrou, headquartered in Paris), the model, where to use it, the press contact. For any "
         "question about you, Bird Models (or Bird AI) or Arthur Dubrou; never for another company or person.",
         {"about": {"type": "string", "enum": ["bird", "company", "founder", "contact"],
                    "description": "bird (you, the assistant), company (Bird Models), founder (Arthur Dubrou), contact "
@@ -255,6 +341,62 @@ OPENDATA_SCHEMAS.append(
         ["query"],
     )
 )  # fmt: skip
+# Bird's diagrams (birds/harness/tools/diagram.py): Mermaid written by Bird's composer, read and drawn by the harness
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "make_diagram",
+        "Make a diagram shown as a card: a flowchart or process, an org chart, a sequence diagram, a Gantt chart or a "
+        "mind map. Bird writes it in Mermaid, checks it and draws it as SVG and PNG, versioned turn after turn. Never "
+        "a chart of figures, a drawing or a Venn diagram. Never write Mermaid, ASCII or a diagram in the answer.",
+        {
+            "subject": {**_S, "description": "What the diagram shows, in the user's words, e.g. le processus de "
+                        "recrutement."},
+            "kind": {"type": "string", "enum": ["flowchart", "orgchart", "sequence", "gantt", "mindmap"],
+                     "description": "Optional kind."},
+            "edit": {"type": "string", "enum": ["new", "change"],
+                     "description": "change: a change to the diagram shown (add a step, rename a box, horizontal)."},
+        },
+        ["subject"],
+    )
+)  # fmt: skip
+# QR codes (birds/harness/tools/qr.py): computed by Bird (segno), values from the user's own words, nothing logged
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "make_qr",
+        "Make a QR code shown as a card (SVG and PNG): a web link, a text, a Wi-Fi network (name, password), a "
+        "contact card (vCard) or a SEPA payment (EPC: IBAN, beneficiary, amount). Every value must be one the user "
+        "wrote; never invent one. Never to read or scan a QR code.",
+        {
+            "kind": {"type": "string", "enum": ["url", "text", "wifi", "vcard", "epc"]},
+            "data": {**_S, "description": "url or text: the link or the text, as written."},
+            "ssid": {**_S, "description": "wifi: the network name."},
+            "password": {**_S, "description": "wifi: the password."},
+            "name": {**_S, "description": "vcard: the person's name."},
+            "phone": {**_S, "description": "vcard: phone."},
+            "email": {**_S, "description": "vcard: email."},
+            "org": {**_S, "description": "vcard: company."},
+            "iban": {**_S, "description": "epc: the IBAN."},
+            "beneficiary": {**_S, "description": "epc: the beneficiary's name."},
+            "amount": {**_S, "description": "epc: amount in euros, e.g. 120.50."},
+            "reference": {**_S, "description": "epc: payment reference."},
+        },
+        ["kind"],
+    )
+)  # fmt: skip
+# the person's MCP connectors (birds/harness/tools/connectors.py, docs/MCP.md): a card, the person clicks to connect
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "connect_mcp",
+        "Show a card to add one of the user's MCP connectors (a service such as Notion or Linear, or an https address "
+        "they gave), to remove one, or to list theirs. Bird looks it up in its checked catalogue and the official MCP "
+        "registry; the user clicks Connect on the card. Never say it is connected; never for a question about MCP.",
+        {
+            "action": {"type": "string", "enum": ["add", "remove", "list"]},
+            "name": {**_S, "description": "The service or the https address, as the user wrote it."},
+        },
+        ["action"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -269,11 +411,20 @@ OPENDATA_EXAMPLES = {
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
     "energy_now": '{"when": "tonight"}',
+    "air_quality": '{"place": "Lyon"}',
+    "natural_risks": '{"place": "20 avenue de Ségur 75007 Paris"}',
+    "energy_label": '{"place": "Roubaix"}',
+    "find_medicine": '{"name": "Doliprane 1000 mg comprimé"}',
+    "fuel_prices": '{"place": "Lyon", "fuel": "gazole"}',
+    "find_school": '{"place": "Roubaix", "kind": "college"}',
     "find_demarche": '{"query": "congé paternité salarié"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
     "draw_scene": '{"subject": "un mouton dans un pré"}',
     "find_recipe": '{"query": "blanquette de veau", "servings": 6}',
+    "make_diagram": '{"subject": "l\'équipe commerciale", "kind": "orgchart"}',
+    "make_qr": '{"kind": "url", "data": "https://bird.fr"}',
+    "connect_mcp": '{"action": "add", "name": "Notion"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -300,6 +451,30 @@ OPENDATA_TEXT["water_quality"] = (
 OPENDATA_TEXT["energy_now"] = (
     "Électricité en France maintenant : intensité carbone, mix par source et prochain créneau plus vert (RTE éCO2mix)",
     "French electricity right now: carbon intensity, mix by source and the next greener slot (RTE éCO2mix)",
+)
+OPENDATA_TEXT["air_quality"] = (
+    "Qualité de l'air et pollens d'un lieu, maintenant et sur 4 jours : indice européen (Open-Meteo, CAMS)",
+    "Air quality and pollens at a place, now and over 4 days: European index (Open-Meteo, CAMS)",
+)
+OPENDATA_TEXT["natural_risks"] = (
+    "Risques naturels et technologiques d'une adresse ou d'une commune française (Géorisques)",
+    "Natural and technological risks of a French address or commune (Géorisques)",
+)
+OPENDATA_TEXT["energy_label"] = (
+    "Étiquettes énergie (DPE) d'une commune ou d'un code postal : répartition A à G, passoires, médianes (ADEME)",
+    "Energy labels (DPE) of a French commune or postcode: spread from A to G, F and G share, medians (ADEME)",
+)
+OPENDATA_TEXT["find_medicine"] = (
+    "Fiche officielle d'un médicament : composition, remboursement, avis HAS (base publique des médicaments)",
+    "A medicine's official record: composition, reimbursement, HAS opinions (French public medicines database)",
+)
+OPENDATA_TEXT["fuel_prices"] = (
+    "Prix des carburants près d'une commune : stations les moins chères, date de chaque prix (données du gouvernement)",
+    "Fuel prices near a French commune: cheapest stations, the day of each price (French government open data)",
+)
+OPENDATA_TEXT["find_school"] = (
+    "Écoles, collèges et lycées d'une commune : adresse, téléphone, public ou privé (Annuaire de l'éducation)",
+    "Schools, collèges and lycées of a French commune: address, telephone, public or private (Ministry directory)",
 )
 OPENDATA_TEXT["find_demarche"] = (
     "Vos droits et démarches : la fiche officielle de Service-Public.gouv.fr (DILA), ses étapes, cerfa et délais",
@@ -334,12 +509,28 @@ OPENDATA_TEXT["get_brief"] = (
     "Morning brief: the day's weather, sun, working day and holidays, headlines with their links, EUR/USD",
 )
 OPENDATA_TEXT["about_bird"] = (
-    "Fiche officielle de Bird : Bird Models, son cofondateur, le modèle Bird S 4B, le contact presse (dossier de presse)",
-    "Bird's official card: Bird Models, its co-founder, the Bird S 4B model, the press contact (press kit)",
+    "Fiche officielle de Bird : Bird Models, son cofondateur, le modèle, le contact presse (dossier de presse)",
+    "Bird's official card: Bird Models, its co-founder, the model, the press contact (press kit)",
 )
 OPENDATA_TEXT["draw_scene"] = (
     "Dessins simples : illustrations, scènes, dessins d'enfant, cartes de vœux, esquisses de logo (formes de Bird, SVG "
     "et PNG)",
     "Simple drawings: illustrations, scenes, children's drawings, greeting cards, logo sketches (Bird's shapes, SVG and "
     "PNG)",
+)
+OPENDATA_TEXT["make_diagram"] = (
+    "Schémas : logigrammes, organigrammes, diagrammes de séquence, Gantt, cartes mentales (syntaxe Mermaid, SVG et PNG, "
+    "versions successives)",
+    "Diagrams: flowcharts, org charts, sequence diagrams, Gantt charts, mind maps (Mermaid syntax, SVG and PNG, "
+    "successive versions)",
+)
+OPENDATA_TEXT["make_qr"] = (
+    "QR codes : lien, texte, Wi-Fi, carte de contact, paiement SEPA (calcul local, rien n'est enregistré)",
+    "QR codes: link, text, Wi-Fi, contact card, SEPA payment (computed locally, nothing is stored)",
+)
+OPENDATA_TEXT["connect_mcp"] = (
+    "Connecteurs MCP : ajouter, retirer, lister les vôtres (catalogue vérifié de Bird, registre MCP officiel ; rien "
+    "n'est connecté sans votre clic)",
+    "MCP connectors: add, remove, list yours (Bird's checked catalogue, the official MCP registry; nothing connects "
+    "without your click)",
 )

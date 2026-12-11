@@ -330,6 +330,18 @@ function explainSection(card, lang) {
           h("li", null, h("span", { class: "wb-ref", text: p.ref }), h("span", { text: p.text }))))) : null))); // prettier-ignore
 }
 
+/** One figure of a range (« somme de la sélection »): the value Bird computed, the cells it read. */
+function calcSection(card, lang) {
+  const w = L(lang);
+  const c = card.calc;
+  if (!c) return null;
+  return h("section", { class: "wb-sec wb-calc" },
+    h("h4", { class: "wb-h" }, h("span", { text: c.label }), h("span", { class: "wb-ref wb-calc-range", text: c.range })),
+    h("p", { class: "wb-calc-value" }, h("strong", { text: c.text ?? K.fmtNumber(c.value, lang) })),
+    c.headers?.length ? h("p", { class: "wb-muted wb-calc-cols", text: c.headers.join(" · ") }) : null,
+    h("p", { class: "wb-cite" }, icon("shield"), h("span", { text: fill(w.calcCite, { numbers: K.fmtNumber(c.numbers, lang, 0), cells: K.fmtNumber(c.cells, lang, 0), name: card.name }) }))); // prettier-ignore
+}
+
 function queryGrid(q, lang, limit) {
   const cols = q.columns || [];
   const rows = (q.rows || []).slice(0, limit);
@@ -395,7 +407,8 @@ export function renderWorkbookCard(card, turn) {
   const att = record(card.name);
   if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version)) {
     save(); // the version this turn made joins the file's log (the next turn, the grid and the download see it)
-    refreshViewer(card.name, card.patch.diff?.changed, turn); // the grid beside the chat shows it at once
+    // the grid beside the chat shows it at once, Bird's steps replayed on it (« voir Bird agir », bird-cursor.js)
+    refreshViewer(card.name, card.patch.diff?.changed, turn, actOf(card, att));
   }
   const live = h("p", { class: "wb-live", "aria-live": "polite" });
   const root = h("article", { class: "card widget wb-card", "data-card": card.id, lang });
@@ -407,6 +420,7 @@ export function renderWorkbookCard(card, turn) {
   if (card.intent === "audit") parts.push(auditSection(card, lang, true));
   if (card.explain) parts.push(explainSection(card, lang));
   if (card.query) parts.push(querySection(card, lang, att, live));
+  if (card.calc) parts.push(calcSection(card, lang));
   if (card.intent !== "audit" && card.audit?.line && !card.patch?.confirm) parts.push(auditSection(card, lang, false));
   const keep = K.preservationLines(card.preservation, lang);
   if (keep.length) parts.push(h("div", { class: "wb-keep" }, keep.map((x) => h("p", null, icon("info"), h("span", { text: x })))));
@@ -423,6 +437,7 @@ export function workbookText(card) {
   const lang = langOf(card);
   const out = [`${card.name} — ${K.statsLine(card.stats, lang)}`];
   for (const x of card.patch?.lines || []) out.push(`- ${x}`);
+  if (card.calc) out.push(`${card.calc.label} ${card.calc.range} : ${card.calc.text ?? card.calc.value}`);
   if (card.audit?.line) out.push(card.audit.line);
   return out.join("\n");
 }
@@ -433,6 +448,12 @@ export function workbookText(card) {
 // choice is remembered in this browser. Phones and tablets keep the full-screen dialog.
 
 let viewer = null;
+
+if (typeof document !== "undefined")
+  document.addEventListener("bird:selection-request", (e) => {
+    const scope = K.openSelection(viewer, { any: !!e.detail?.any });
+    if (scope && e.detail && typeof e.detail === "object") e.detail.scope = scope;
+  });
 let seq = 0;
 let openSeq = 0; // two quick clicks on two cards: only the last one opens
 
@@ -440,13 +461,52 @@ let openSeq = 0; // two quick clicks on two cards: only the last one opens
  * chat shows it at once, never a stale version whose « Annuler » would undo a change the person has not seen. A turn
  * asked from the open Bird panel is the panel's to show (sheet-assist.js adopt: one reload, its cells selected, its
  * chart in view), never reloaded twice. */
-function refreshViewer(name, changed = null, turn = null) {
+function refreshViewer(name, changed = null, turn = null, act = null) {
   const v = viewer;
   if (!v?.root?.isConnected || v.att.name !== name || !v.sheet) return;
   if (turn && v.assistOpen && v.assist?.live.has(turn.id)) return;
   v.rebind();
-  v.reload({ changed, focus: false, say: true }).catch(() => {});
+  v.reload({ changed, focus: false, say: !act?.steps?.length, act }).catch(() => {});
 }
+
+/** The replay of a card's applied change on the grid (« voir Bird agir »): its steps (the harness's facts,
+ * birds/harness/workbook/steps.py) and « Annuler ce tour » (the change taken out of the file's log, while it is the
+ * last one). Null when the change has no steps. */
+function actOf(card, att) {
+  const p = card?.patch;
+  const steps = Array.isArray(p?.steps) ? p.steps : [];
+  if (!p?.applied || !steps.length) return null;
+  return {
+    steps,
+    onUndo: async () => {
+      const a = record(card.name) || att;
+      if (!usable(a) || !K.undoPatch(a, p.id)) return false;
+      save();
+      const v = viewer;
+      if (v?.root?.isConnected && v.att.name === card.name) {
+        v.rebind();
+        await v.reload({ focus: false });
+      }
+      return true;
+    },
+  };
+}
+
+// « voir Bird agir » while the answer streams: the server sends the patch it applied (an ``act`` event, hooks.act_event)
+// before the model writes; the grid open beside the chat adopts it and replays its steps at once. The card the turn
+// ends with carries the same patch: it joins the log only once (appendPatch keeps one copy).
+if (typeof document !== "undefined")
+  document.addEventListener("bird:act", (e) => {
+    const { turn, act } = e.detail || {};
+    const v = viewer;
+    if (act?.kind !== "workbook" || !act.patch?.applied || !act.patch.ops || !v?.root?.isConnected || v.att.name !== act.name) return;
+    const card = { type: "workbook", name: act.name, version: act.version, patch: act.patch };
+    if (turn && v.assistOpen && v.assist?.live.has(turn.id)) return v.assist.adopt(turn, card);
+    const att = record(act.name);
+    if (!att || !K.appendPatch(att, { ...act.patch.ops, id: act.patch.id }, act.version)) return;
+    save();
+    refreshViewer(act.name, act.patch.diff?.changed, null, actOf(card, att));
+  });
 const FULL_KEY = "bird.wb.full";
 const ASSIST_COLUMN = 760; // the viewer's width from which the Bird panel is a column (a bottom sheet below)
 const narrow = (px) => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches;
@@ -634,6 +694,8 @@ class Viewer {
   }
 
   gone() {
+    this.actor?.dispose();
+    this.actor = null;
     this.ro?.disconnect();
     this.endDrag?.();
     if (this.fmtAway) document.removeEventListener("pointerdown", this.fmtAway, true);
@@ -669,6 +731,11 @@ class Viewer {
       e.preventDefault();
       if (inPanel) this.grid.focus({ preventScroll: true });
       else this.assist.focus();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey)) && document.activeElement !== this.fbar && !inPanel) {
+      e.preventDefault(); // Ctrl+Y, Ctrl+Maj+Z: the version just undone comes back
+      this.redo();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && k === "z" && document.activeElement !== this.fbar && !inPanel) {
@@ -817,9 +884,28 @@ class Viewer {
       onpointerdown: (e) => e.stopPropagation(), onclick: () => this.askSelection() }, icon("spark")); // prettier-ignore
     this.grip = h("button", { type: "button", class: "wb-selgrip", tabindex: "-1", "aria-label": w.selGrip, title: w.selGrip,
       onpointerdown: (e) => this.gripDown(e) }); // prettier-ignore
-    this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.askSel);
-    this.grid.append(this.colHead, this.canvas, this.float);
+    // the fill handle (a mouse; the keyboard has Ctrl+D / Ctrl+R): the range's last row or column recopied
+    this.fillH = h("span", { class: "wb-fillh", title: w.fillHandle, "aria-hidden": "true", onpointerdown: (e) => this.fillFrom(e) });
+    this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.fillH, this.askSel);
+    // Bird's cursor and selections (bird-cursor.js) scroll with the cells; its live line sits over the grid's bottom
+    this.actLayer ||= h("div", { class: "wb-actlayer", "aria-hidden": "true" });
+    this.actBar ||= h("div", { class: "wb-actbar" });
+    this.grid.append(this.colHead, this.canvas, this.float, this.actLayer);
     this.grid.addEventListener("pointerdown", (e) => this.pointer(e));
+    // paste a range copied from Excel, LibreOffice or Google Sheets at the active cell (the grid has the focus)
+    this.grid.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text/plain");
+      if (!text || document.activeElement === this.fbar) return;
+      e.preventDefault();
+      this.paste(text);
+    });
+    // a row's own actions: right click (or the menu key) on its number
+    this.grid.addEventListener("contextmenu", (e) => {
+      const rh = e.target.closest?.(".wb-rh");
+      if (!rh) return;
+      e.preventDefault();
+      this.rowMenu(Number(rh.dataset.r), e.clientX, e.clientY);
+    });
     this.grid.addEventListener("dblclick", (e) => this.pointer(e, true));
     this.tabs = h("div", { class: "wb-tabs", role: "tablist", "aria-label": w.sheetsTabs, onkeydown: (e) => this.tabKey(e) });
     this.tabSel = h("select", { class: "wb-tabsel", "aria-label": w.sheetsTabs, onchange: (e) => this.switchSheet(e.target.value) });
@@ -830,7 +916,7 @@ class Viewer {
     // banner of a change previewed before it is applied
     this.chartLayer = h("div", { class: "wb-charts", role: "region", "aria-label": w.chartsOn });
     this.banner = h("div", { class: "wb-preview", hidden: true, role: "status" });
-    const wrap = h("div", { class: "wb-gridwrap" }, this.grid, this.chartLayer, this.banner);
+    const wrap = h("div", { class: "wb-gridwrap" }, this.grid, this.chartLayer, this.banner, this.actBar);
     // the Bird panel stays where it is (never moved: the person may be typing in it)
     const panel = this.assistOpen ? this.assist?.root : null;
     for (const el of [...this.root.children]) if (el !== panel) el.remove();
@@ -1239,7 +1325,10 @@ class Viewer {
         "data-c": String(c), title: info ? info[0] : L_ },
         h("span", { class: "wb-letter", text: L_ }), info ? h("span", { class: "wb-hname", text: info[0] }) : null,
         h("button", { type: "button", class: "wb-cmenu", "aria-label": fill(this.w.colMenu, { col: L_ }), tabindex: "-1",
-          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron"))); // prettier-ignore
+          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron")),
+        h("span", { class: "wb-rsz", title: fill(this.w.resize, { col: L_ }), "aria-hidden": "true",
+          onpointerdown: (e) => this.resizeFrom(e, c, el),
+          ondblclick: (e) => { e.stopPropagation(); this.commit({ op: "col_width", sheet: s.name, cols: `${L_}:${L_}`, width: "auto" }); } })); // prettier-ignore
       this.place(el, c);
       if (c <= freezeC) fixHead.append(el);
       else heads.push(el);
@@ -1261,7 +1350,7 @@ class Viewer {
         const id = `wbc-${r}-${c}`;
         const edges = K.rangeEdges(rs, r, c);
         const look = this.styles.get(`${r}:${c}`);
-        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") || look?.b ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${look ? lookClass(look) : ""}${selClass(edges, this.cur.r === r && this.cur.c === c)}`,
+        const el = h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") || look?.b ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${this.pending?.has(`${r}:${c}`) ? " is-bird-pending" : ""}${look ? lookClass(look) : ""}${selClass(edges, this.cur.r === r && this.cur.c === c)}`,
           role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(edges !== null),
           "data-r": String(r), "data-c": String(c) },
           flags.includes("e") ? icon("alert", "wb-erricon") : null,
@@ -1365,6 +1454,8 @@ class Viewer {
     const cornerIn = xr <= X1 && yb <= Y1 && xr >= X0 - 1 && yb >= Y0 - 1;
     this.grip.hidden = !(touch && cornerIn);
     if (!this.grip.hidden) this.grip.style.transform = `translate(${xr - 11}px, ${yb - 11}px)`;
+    this.fillH.hidden = touch || !cornerIn || this.extra.length > 0;
+    if (!this.fillH.hidden) this.fillH.style.transform = `translate(${xr - 6}px, ${yb - 6}px)`;
     const bx = Math.max(X0 + 2, Math.min(xr + gap, X1 - size - 6));
     const by = Math.max(Y0 + 2, Math.min(yb + gap, Y1 - size - 6));
     this.askSel.style.transform = `translate(${bx}px, ${by}px)`;
@@ -1400,6 +1491,7 @@ class Viewer {
     const r = Math.min(Math.max(1, at.r), s.rows);
     const c = Math.min(Math.max(1, at.c), s.cols);
     if (!extend && !this.keepRanges(add)) return false; // ten ranges already: the selection stays as it is
+    this.picks = (this.picks || 0) + 1; // past the opening cell, the selection is the person's
     this.cur = { r, c };
     if (extend) {
       this.sel.r1 = r;
@@ -1563,6 +1655,21 @@ class Viewer {
       this.selectAll();
       return;
     }
+    if (ctrl && !e.altKey && !e.shiftKey && (low === "d" || low === "r")) {
+      e.preventDefault(); // Ctrl+D / Ctrl+R: the first row / column of the range recopied over the rest
+      this.fill(low === "d" ? "down" : "right");
+      return;
+    }
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      // the menu key: the row's actions (Maj+Espace selects it first), at its number
+      const rh = this.grid.querySelector(`.wb-rh[data-r="${this.cur.r}"]`);
+      if (rh) {
+        e.preventDefault();
+        const box = rh.getBoundingClientRect();
+        this.rowMenu(this.cur.r, box.right, box.bottom);
+      }
+      return;
+    }
     if (e.key === " " && (ctrl || e.shiftKey) && !e.altKey) {
       // Maj+Espace: the rows of the active range; Ctrl+Espace: its columns (both: the sheet)
       e.preventDefault();
@@ -1617,7 +1724,7 @@ class Viewer {
    * extends it. */
   pointer(e, edit = false) {
     const t = e.target;
-    if (t.closest?.(".wb-selfloat, .wb-cmenu")) return;
+    if (t.closest?.(".wb-selfloat, .wb-cmenu, .wb-rsz")) return;
     const add = (e.ctrlKey || e.metaKey) && !edit;
     const touch = e.pointerType === "touch";
     if (e.type === "pointerdown") {
@@ -1729,6 +1836,38 @@ class Viewer {
     window.addEventListener("pointercancel", up, true);
   }
 
+  /** The fill handle dragged down or right: the range grows with the pointer, its last row (or column) is
+   * recopied over the new cells on release: one patch, one version. */
+  fillFrom(e) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const base = K.normRange(this.sel);
+    let goal = null;
+    this.root.classList.add("is-wbdragging"); // no text selected on the way (a chart, a menu under the pointer)
+    const move = (ev) => {
+      goal = K.fillTarget(base, this.cellAt(ev.clientX, ev.clientY));
+      this.sel = { ...(goal ? goal.sel : base) };
+      this.nameBox.textContent = this.selName();
+      this.paintSel();
+    };
+    const up = (ev) => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      this.root.classList.remove("is-wbdragging");
+      this.grid.focus({ preventScroll: true });
+      if (!goal || ev.type === "pointercancel") return;
+      const from = goal.dir === "down" ? { ...goal.sel, r0: base.r1 } : { ...goal.sel, c0: base.c1 };
+      const made = K.fillOps(this.sheet.name, from, goal.dir, (r, c) => this.editText(this.cell(r, c)));
+      if (made.error) return toast(made.error === "tooMany" ? this.w.pasteMany : this.w.fillOne, "info");
+      return this.commit(made.ops, this.lang === "en" ? "Fill" : "Recopie");
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  }
+
   /** The grip at the selection's corner (a finger): dragging it extends the active range. */
   gripDown(e) {
     e.preventDefault();
@@ -1796,6 +1935,7 @@ class Viewer {
         return;
       }
       K.appendPatch(this.att, res.patch, res.version);
+      this.redos = []; // a new edit: nothing left to redo
       save();
       this.after(res, { plain });
     } catch (err) {
@@ -1888,8 +2028,10 @@ class Viewer {
    * version from the chat (refreshViewer). `changed`: [[sheet, r, c]] to mark; `at`: a diff cell {sheet, ref} to show;
    * `chartSheet`: a chart just added; `focus`: false when the news came from elsewhere (the grid keeps its scroll and
    * takes the focus only if it had it); `say`: announced. One reload at a time: a newer one wins. */
-  async reload({ changed = null, at = null, chartSheet = null, focus = true, say = false } = {}) {
+  async reload({ changed = null, at = null, chartSheet = null, focus = true, say = false, act = null } = {}) {
     const my = (this.reloads = (this.reloads || 0) + 1);
+    // Bird's steps to replay: the cursor module loads while the file is read (never before: no payload up front)
+    const cursor = act?.steps?.length ? import("./bird-cursor.js").then(async (M) => (await M.ensureCss(), M)).catch(() => null) : null;
     const keep = { ...this.cur };
     const sel = { ...this.sel, extra: this.extra };
     const was = this.sheet?.name;
@@ -1899,8 +2041,16 @@ class Viewer {
     const sheet = at?.sheet || chartSheet || this.sheet.name;
     const d = await (await call("open", this.att, this.lang, { sheet, r0: 1, r1: 160 })).json();
     if (my !== this.reloads || !this.root) return; // a newer reload, or closed meanwhile
+    const M = cursor ? await cursor : null;
+    if (my !== this.reloads || !this.root) return;
     this.previewing = false;
+    if (M || this.actor?.playing) {
+      this.actor?.dispose(); // a newer state: an older replay ends where it is (its summary stays otherwise)
+      this.actor = null;
+    }
     this.load(d);
+    // the cells Bird's steps will reach: drawn as they were until their step comes (bird-cursor.css)
+    this.pending = M ? new Set((changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`)) : null;
     this.changedFrom = changed;
     this.marks();
     this.build(); // a new frame: no « Aperçu » banner over the real state
@@ -1910,8 +2060,13 @@ class Viewer {
     }
     const ref = at && at.sheet === this.sheet.name ? K.parseRef(at.ref) : null;
     const box = ref ? K.changedBox(changed, this.sheet.name) : null;
-    if (box) this.keepSelection(box, ref, this.sheet.name); // the changed cells become the selection
-    else if (ref) this.select(ref, false, true);
+    // the changed cells become the selection: at once, or once Bird's replay is over (its own selection shows
+    // each step meanwhile, the grid stays where the person was)
+    const pick = (scroll) => {
+      if (box) this.keepSelection(box, ref, this.sheet.name, scroll);
+      else if (ref) this.select(ref, false, scroll);
+    };
+    if (ref && !M) pick(true);
     else this.keepSelection(sel, keep, was);
     if (chartSheet && chartSheet === this.sheet.name) this.revealChart();
     this.assist?.syncCards?.(); // the panel's « Annuler » / « Rétablir » follow the log
@@ -1921,10 +2076,186 @@ class Viewer {
       this.live.textContent = msg;
       announce(msg);
     }
+    if (M) this.play(M, act, ref ? () => pick(false) : null);
+  }
+
+  /** Bird's steps replayed on what the grid already draws (a change applied after a preview, workbook.js render). */
+  async replay(act, changed) {
+    if (!act?.steps?.length) return;
+    let M;
+    try {
+      M = await import("./bird-cursor.js");
+      await M.ensureCss();
+    } catch {
+      return;
+    }
+    if (!this.root?.isConnected || !this.sheet) return;
+    this.actor?.dispose();
+    this.pending = new Set((changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`));
+    this.paint();
+    return this.play(M, act);
+  }
+
+  /** The box of an A1 range of the shown sheet in the grid's own pixels ({x, y, w, h}), or null. */
+  rangeBox(ref) {
+    const [a, b] = String(ref || "").split(":");
+    const p = K.parseRef(a);
+    const q = K.parseRef(b || a);
+    const s = this.sheet;
+    if (!p || !q || !s || !this.left) return null;
+    const c0 = Math.min(p.c, q.c, this.ws.length);
+    const c1 = Math.min(Math.max(p.c, q.c), this.ws.length);
+    const r0 = Math.min(p.r, q.r, s.rows);
+    const r1 = Math.min(Math.max(p.r, q.r), s.rows);
+    return { r0, c0, r1, c1, x: this.headW + this.left[c0], y: this.rowH * r0, w: this.left[c1 + 1] - this.left[c0], h: (r1 - r0 + 1) * this.rowH };
+  }
+
+  /** « Voir Bird agir »: Bird's cursor glides to each step's cells, selects them, the cells change, then the next
+   * step (bird-cursor.js). Steps on another sheet are said, not shown. Every cell appears in the end, even stopped. */
+  play(M, act, after = null) {
+    const actor = (this.actor = new M.Actor({ layer: this.actLayer, bar: this.actBar, lang: this.lang, onUndo: act.onUndo || null }));
+    const show = (keys) => {
+      for (const k of keys) {
+        if (!this.pending?.delete(k)) continue;
+        const [r, c] = k.split(":");
+        this.canvas?.querySelector(`#wbc-${r}-${c}`)?.classList.remove("is-bird-pending");
+      }
+    };
+    return actor
+      .play(act.steps, {
+        locate: (st) => {
+          if (this.actor !== actor || (st.sheet && st.sheet !== this.sheet.name)) return null;
+          const box = this.rangeBox(st.ref);
+          if (!box) return null;
+          this.reveal(box.r0, box.c0);
+          // the live line sits at the bottom of the grid, or at its top when Bird works in the lower half
+          const g = this.grid;
+          actor.box.classList.toggle("is-top", box.y - g.scrollTop + box.h / 2 > g.clientHeight / 2);
+          return box;
+        },
+        reveal: (st) => {
+          if (this.actor !== actor || !this.pending?.size) return;
+          if (st.sheet && st.sheet !== this.sheet.name) return;
+          const box = this.rangeBox(st.ref);
+          if (!box) return;
+          show([...this.pending].filter((k) => {
+            const [r, c] = k.split(":").map(Number);
+            return r >= box.r0 && r <= box.r1 && c >= box.c0 && c <= box.c1;
+          }));
+        },
+      })
+      .then(() => {
+        if (this.actor !== actor) return;
+        show([...(this.pending || [])]); // what no step named (a recalculated total)
+        this.pending = null;
+        after?.();
+      });
+  }
+
+  /** Paste a range copied from a spreadsheet (or plain text) at the active cell: one validated patch, one version. */
+  paste(text) {
+    const { rows, cut } = K.parseTsv(text);
+    const made = K.pasteOps(this.sheet.name, this.cur, rows);
+    if (made.error) return toast(made.error === "tooMany" ? this.w.pasteMany : this.w.pasteEmpty, "info");
+    if (cut) toast(this.w.pasteCut, "info");
+    this.setRange({ r0: this.cur.r, c0: this.cur.c, r1: this.cur.r + rows.length - 1, c1: this.cur.c + rows[0].length - 1 }, this.cur);
+    return this.commit(made.ops, this.lang === "en" ? "Paste" : "Collage");
+  }
+
+  fill(dir) {
+    if (this.extra.length) return toast(this.w.copyMulti, "info");
+    const made = K.fillOps(this.sheet.name, this.sel, dir, (r, c) => this.editText(this.cell(r, c)));
+    if (made.error) return toast(made.error === "tooMany" ? this.w.pasteMany : this.w.fillOne, "info");
+    return this.commit(made.ops, this.lang === "en" ? "Fill" : "Recopie");
+  }
+
+  /** A column's edge dragged in its header: the header follows the pointer, the width is one version on release
+   * (the keyboard's way: the column menu, « Largeur automatique »). */
+  resizeFrom(e, c, el) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const x0 = e.clientX;
+    const w0 = el.getBoundingClientRect().width;
+    const size = (ev) => Math.max(K.widthPx(4), Math.min(K.widthPx(80), w0 + ev.clientX - x0));
+    const handle = e.currentTarget;
+    handle.setPointerCapture?.(e.pointerId);
+    el.classList.add("is-wbresizing");
+    this.root.classList.add("is-wbdragging");
+    const move = (ev) => (el.style.inlineSize = `${size(ev)}px`);
+    const up = (ev) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      el.classList.remove("is-wbresizing");
+      this.root.classList.remove("is-wbdragging");
+      const px = size(ev);
+      if (ev.type === "pointercancel" || Math.abs(px - w0) < 3) return this.paint();
+      const L_ = K.colLetter(c);
+      return this.commit({ op: "col_width", sheet: this.sheet.name, cols: `${L_}:${L_}`, width: K.widthChars(px) });
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+
+  /** Whole rows or columns inserted or deleted at the selection (a deletion asks first: commit's confirmation). */
+  lines(what, how, sel = this.sel) {
+    return this.commit(K.lineOp(this.sheet.name, sel, what, how));
+  }
+
+  rowMenu(r, x, y) {
+    const w = this.w;
+    const sel = K.normRange(this.sel);
+    const whole = sel.c0 === 1 && sel.c1 >= this.sheet.cols && sel.r0 <= r && r <= sel.r1;
+    const at = whole ? sel : { r0: r, c0: 1, r1: r, c1: 1 }; // the whole rows selected, else this one
+    this.menu([[w.rowAbove, () => this.lines("rows", "before", at)], [w.rowBelow, () => this.lines("rows", "after", at)],
+      [w.deleteRow, () => this.lines("rows", "delete", at)]], x, y, fill(w.rowMenu, { n: r })); // prettier-ignore
+  }
+
+  /** A small menu at a point of the viewer (the row header's): Escape and a press elsewhere close it. */
+  menu(items, x, y, label) {
+    this.root.querySelector(".wb-menu")?.remove();
+    const menu = h("div", { class: "wb-menu", role: "menu", "aria-label": label },
+      items.map(([text, fn]) => h("button", { type: "button", role: "menuitem", class: "wb-menu-item", text,
+        onclick: () => { menu.remove(); fn(); } }))); // prettier-ignore
+    const box = this.root.getBoundingClientRect();
+    menu.style.top = `${Math.max(8, y - box.top)}px`;
+    menu.style.left = `${Math.max(8, Math.min(x - box.left, box.width - 236))}px`;
+    const away = (e) => {
+      if (!menu.contains(e.target)) {
+        menu.remove();
+        document.removeEventListener("pointerdown", away, true);
+      }
+    };
+    document.addEventListener("pointerdown", away, true);
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        menu.remove();
+        this.grid.focus();
+      }
+    });
+    this.root.append(menu);
+    menu.querySelector("button")?.focus();
+  }
+
+  async redo() {
+    const back = (this.redos || []).pop();
+    // only on the version it was undone from: a turn of the chat in between makes another history (nothing to redo)
+    if (!back || back.at !== K.logOf(this.att).length) return (this.redos = []), undefined;
+    if (!K.appendPatch(this.att, back.patch, back.at + 2, { redo: true })) return;
+    save();
+    await this.reload();
+    const msg = fill(this.w.redone, { n: this.version });
+    this.live.textContent = msg;
+    announce(msg);
   }
 
   async undo() {
-    if (!K.undoPatch(this.att)) return;
+    const gone = K.undoPatch(this.att);
+    if (!gone) return;
+    (this.redos ||= []).push({ patch: gone, at: K.logOf(this.att).length }); // Ctrl+Y brings it back, until something else is done
     save();
     await this.reload();
     const msg = fill(this.w.undone, { n: this.version + 1, m: this.version });
@@ -1952,31 +2283,13 @@ class Viewer {
       items.push([w.sortDesc, () => this.commit({ op: "sort_range", region: s.region, by: [{ col: heads[L_][0], dir: "desc" }] })]);
     }
     items.push([w.autoWidth, () => this.commit({ op: "col_width", sheet: s.name, cols: `${L_}:${L_}`, width: "auto" })]);
+    const one = { r0: 1, c0: c, r1: 1, c1: c };
+    items.push([w.insertBefore, () => this.lines("cols", "before", one)], [w.insertAfter, () => this.lines("cols", "after", one)],
+      [w.deleteCol, () => this.lines("cols", "delete", one)]); // prettier-ignore
     for (const [label, fmt] of [[w.fmtMoney, "currency_eur"], [w.fmtPercent, "percent_1"], [w.fmtDate, "date_fr"], [w.fmtInt, "integer"]])
       items.push([`${w.format} : ${label}`, () => this.commit({ op: "number_format", range: col, format: fmt })]);
-    const menu = h("div", { class: "wb-menu", role: "menu" },
-      items.map(([label, fn]) => h("button", { type: "button", role: "menuitem", class: "wb-menu-item", text: label,
-        onclick: () => { menu.remove(); fn(); } }))); // prettier-ignore
     const r = anchor.getBoundingClientRect();
-    const box = this.root.getBoundingClientRect();
-    menu.style.top = `${r.bottom - box.top + 4}px`;
-    menu.style.left = `${Math.max(8, Math.min(r.left - box.left - 160, box.width - 236))}px`;
-    const away = (e) => {
-      if (!menu.contains(e.target)) {
-        menu.remove();
-        document.removeEventListener("pointerdown", away, true);
-      }
-    };
-    document.addEventListener("pointerdown", away, true);
-    menu.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        menu.remove();
-        this.grid.focus();
-      }
-    });
-    this.root.append(menu);
-    menu.querySelector("button")?.focus();
+    this.menu(items, r.left - 160, r.bottom + 4, fill(w.colMenu, { col: L_ }));
   }
 }
 

@@ -168,6 +168,25 @@ def oval(slide, x, y, d, color: str):
     return o._shape(slide, MSO_SHAPE.OVAL, x, y, d, d, color)
 
 
+def arrow(slide, x1, x2, y, color: str):
+    """A straight connector from (x1, y) to (x2, y) ending in a triangle head: an arrow PowerPoint edits as one."""
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_CONNECTOR
+    from pptx.oxml.ns import qn
+    from pptx.util import Pt
+
+    if x2 <= x1:
+        return None
+    cn = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, int(x1), int(y), int(x2), int(y))
+    cn.line.color.rgb = RGBColor.from_string(color)
+    cn.line.width = Pt(2.25)
+    ln = cn.line._get_or_add_ln()
+    tail = ln.makeelement(qn("a:tailEnd"), {"type": "triangle", "w": "med", "len": "med"})
+    ln.append(tail)
+    cn.name = "step-arrow"
+    return cn
+
+
 def title_box(c: _Ctx, slide, value: str, x, y, w, h, size, color, anchor="b", align=None, caps=False):
     """The slide's title in its title placeholder (moved to the frame, drawn above the decoration)."""
     t = slide.shapes.title
@@ -574,9 +593,10 @@ def draw_steps(c, s, b, n):
     gw = CW // k
     d = _i(0.7)
     y = _i(2.25)
-    box(s, M + d // 2, y + d // 2 - _i(0.02), CW - gw + 0, _i(0.04), c.p["hair"])
     for j, it in enumerate(items):
         x = M + j * gw
+        if j:  # a process reads left to right: a real arrow from one step to the next (a connector PowerPoint keeps)
+            arrow(s, x - gw + d + _i(0.12), x - _i(0.12), y + d // 2, c.p["muted"])
         oval(s, x, y, d, c.p["accent"])
         text(s, x, y, d, d, str(j + 1), 22, "FFFFFF", bold=True, align=PP_ALIGN.CENTER, anchor=od._anchor("m"),
              font=c.head_font)  # fmt: skip
@@ -765,6 +785,113 @@ def draw_code(c, s, b, n):
         par(tb.text_frame, ln or " ", size, "E8ECF5", first=k == 0, font=MONO)
 
 
+def _table_at(c: _Ctx, s, rows: list[list[str]], x, y, w, h, size: float) -> None:
+    """A table in a rectangle: the header row on the heading colour, banded rows (draw_table's look)."""
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Pt
+
+    ncol = max(len(r) for r in rows)
+    shape = s.shapes.add_table(len(rows), ncol, x, y, w, min(h, int(size * 2.1 / 72 * IN) * len(rows)))
+    tbl = shape.table
+    _plain_table(tbl)
+    for r, row in enumerate(rows):
+        for k in range(ncol):
+            cell = tbl.cell(r, k)
+            val = row[k] if k < len(row) else ""
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = o._rgb(c.p["head"] if r == 0 and c.theme != "night" else
+                                              c.p["soft"] if r == 0 else
+                                              (c.p["tint"] if r % 2 == 0 else c.p["bg"]))  # fmt: skip
+            tf = cell.text_frame
+            tf.margin_left = tf.margin_right = _i(0.1)
+            tf.margin_top = tf.margin_bottom = _i(0.03)
+            num = r > 0 and bool(re.fullmatch(r"[+\-−]?[\d\s  .,]+\s?(?:%|€|k€|M€|\$|pts?)?", val.strip() or "x"))
+            par(tf, val, size, "FFFFFF" if r == 0 and c.theme != "night" else c.p["ink"], bold=r == 0,
+                align=PP_ALIGN.RIGHT if num else PP_ALIGN.LEFT)  # fmt: skip
+            for p in tf.paragraphs:
+                for run in p.runs:
+                    run.font.size = Pt(size)
+
+
+def draw_grid(c, s, b, n):
+    """A slide the model composed on the 12 x 6 grid (birds/canvas/grid.py): each cell at its rectangle, its fill,
+    its text colour and its text size from ``grid.plan``, the same numbers the preview uses (canvas-grid.js)."""
+    from pptx.enum.text import PP_ALIGN
+
+    from . import grid
+
+    head(c, s, b.get("title"))
+    cells = grid.cells(b)
+    for cell, spec in zip(cells, grid.plan(b, c.p), strict=True):
+        x, y, w, h = (_i(v) for v in spec["rect"])
+        fill = spec["fill"]
+        ink = spec["ink"] or tokens.on(c.p[{"soft": "soft", "accent": "accent", "dark": "dark"}.get(fill, "bg")])
+        if fill:
+            box(s, x, y, w, h, c.p[fill], 0.04)
+        pad = _i(grid.PAD) if fill else 0
+        ix, iy, iw, ih = x + pad, y + pad, w - 2 * pad, h - 2 * pad
+        part = cell["parts"][0]
+        kind = part.get("t")
+        if kind == "image":
+            picture(c, s, part.get("media"), x, y, w, h)
+        elif kind == "chart":
+            spec_c = {k: part[k] for k in ("type", "columns", "rows", "unit", "title", "source", "look", "alt", "src")
+                      if part.get(k)}  # fmt: skip
+            src = source_of(part)
+            token = o._THEME.set(c.office)
+            try:
+                od.native_chart(s, spec_c, ix, iy, iw, ih - (_i(0.32) if src else 0), {}, f"{b.get('id')}g", c.lang)
+            finally:
+                o._THEME.reset(token)
+            if src:
+                text(s, ix, iy + ih - _i(0.28), iw, _i(0.28), ("Source: " if c.lang == "en" else "Source : ") + src,
+                     10, c.p["muted"] if not fill else ink)  # fmt: skip
+        elif kind == "table":
+            rows = [r for r in part.get("rows") or [] if r]
+            if rows:
+                _table_at(c, s, rows, ix, iy, iw, ih, spec["size"])
+        elif kind == "kpi":
+            items = [k for k in part.get("items") or [] if isinstance(k, dict)][:4]
+            vs, ls = spec["sizes"]
+            each = iw // max(1, len(items))
+            vh = int(vs * 1.15 / 72 * IN)
+            top = iy + max(0, (ih - vh - int(ls * 2.6 / 72 * IN)) // 2)
+            for j, it in enumerate(items):
+                xx = ix + j * each
+                text(s, xx, top, each - _i(0.1), vh, str(it.get("value") or ""), vs,
+                     c.p["accent"] if not fill else ink, bold=True, font=c.head_font)  # fmt: skip
+                label = " ".join(v for v in (str(it.get("label") or ""), str(it.get("delta") or "")) if v)
+                text(s, xx, top + vh, each - _i(0.1), int(ls * 2.6 / 72 * IN), label, ls,
+                     c.p["muted"] if not fill else ink)  # fmt: skip
+        else:
+            size = spec["size"]
+            cy = iy
+            for kind_r, val in grid.rows_of(cell["parts"]):
+                sz = size * (0.85 if kind_r in ("sub", "by") else 1.2 if kind_r == "head" else 1)
+                indent = 0.35 if kind_r in ("item", "sub") else 0.0
+                ww = iw - _i(indent) - (_i(0.3) if kind_r == "callout" else 0)
+                hh = int(grid.lines(val, sz, ww / IN) * sz * 1.2 / 72 * IN)
+                if kind_r == "callout":
+                    box(s, ix, cy, iw, hh + _i(0.2), c.p["tint"])
+                    box(s, ix, cy, _i(0.06), hh + _i(0.2), c.p["accent"])
+                    text(s, ix + _i(0.2), cy + _i(0.1), ww, hh + _i(0.05), val, sz, c.p["ink"], spacing=1.0)
+                    cy += hh + _i(0.32)
+                    continue
+                if kind_r in ("item", "sub"):
+                    d = _i(0.09)
+                    dot = oval(s, ix + _i(0.06 if kind_r == "item" else 0.2), cy + int(sz * 0.62 / 72 * IN) - d // 2, d,
+                               (c.p["accent"] if not fill else ink) if kind_r == "item" else None)  # fmt: skip
+                    if kind_r == "sub":
+                        dot.line.color.rgb = o._rgb(c.p["accent"] if not fill else ink)
+                text(s, ix + _i(indent), cy, ww, hh + _i(0.05), val, sz,
+                     (c.p["head"] if kind_r == "head" and not fill else c.p["muted"] if kind_r in ("sub", "by")
+                      and not fill else ink),
+                     bold=kind_r == "head", italic=kind_r == "quote", spacing=1.0,
+                     font=c.head_font if kind_r in ("head", "quote") else FONT,
+                     align=PP_ALIGN.RIGHT if kind_r == "by" else None)  # fmt: skip
+                cy += hh + _i(0.12)
+
+
 DRAW = {
     "bullets": draw_bullets, "columns": draw_columns, "statement": draw_statement, "section": draw_section,
     "closing": draw_closing, "agenda": draw_agenda, "figure": draw_figure, "kpis": draw_kpis, "versus": draw_versus,
@@ -946,6 +1073,8 @@ def build(path, doc: dict, media: list[Media]) -> dict:
         c.block = b  # the footer's « Source : … » line reads the slide's citation
         if b.get("role") == "sources":
             draw_sources(c, s, b, n)
+        elif name == "grid":
+            draw_grid(c, s, b, n)
         else:
             DRAW[name](c, s, b, n)
         if name not in OWN_FOOTER and name != "image-grid":

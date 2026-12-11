@@ -4,6 +4,7 @@
 import { blobs as keptBlobs } from "./keep.js";
 import {
   $,
+  activeMode,
   announce,
   fmtBytes,
   fmtInt,
@@ -35,8 +36,22 @@ export const KINDS = {
   md: { label: "Markdown", cls: "k-text" },
   markdown: { label: "Markdown", cls: "k-text" },
   json: { label: "JSON", cls: "k-text" },
-  txt: { label: "Texte", cls: "k-text" },
+  txt: { label: "Texte", key: "att.kind.text", cls: "k-text" },
   image: { label: "Image", cls: "k-image" },
+  zip: { label: "Archive", cls: "k-text" },
+  tar: { label: "Archive", cls: "k-text" },
+  gz: { label: "Archive", cls: "k-text" },
+  tgz: { label: "Archive", cls: "k-text" },
+  doc: { label: "Word", cls: "k-word" },
+  odt: { label: "Document", cls: "k-word" },
+  rtf: { label: "Document", cls: "k-word" },
+  xls: { label: "Excel", cls: "k-excel" },
+  ods: { label: "Tableur", key: "att.kind.sheet", cls: "k-excel" },
+  ppt: { label: "PowerPoint", cls: "k-ppt" },
+  odp: { label: "Diapos", key: "att.kind.slides", cls: "k-ppt" },
+  db: { label: "Base", key: "att.kind.db", cls: "k-sheet" },
+  sqlite: { label: "Base", key: "att.kind.db", cls: "k-sheet" },
+  epub: { label: "EPUB", cls: "k-text" },
 };
 export const extOf = (name) =>
   (String(name).match(/\.([A-Za-z0-9]{1,8})$/) || ["", ""])[1].toLowerCase();
@@ -176,6 +191,13 @@ const fit = (w, h, side) => {
 };
 
 export async function addImage(file, onChange) {
+  // the model the message goes with must read images (/api/health capabilities); said plainly, never sent unread
+  const md = await import("./model-picker-data.js");
+  if (!md.acceptsImages(state.prefs.hostedModel || md.DEFAULT_MODEL, state.health, activeMode())) {
+    const id = md.effectiveModel(state.prefs.hostedModel || md.DEFAULT_MODEL, state.health, activeMode());
+    toast(t("att.img.model", { name: md.labelOf(id, state.health, "Bird") }), "error");
+    return;
+  }
   const lim = state.health?.image_limits || {};
   const minPixels = lim.min_pixels || 200_000;
   const minSide = lim.min_side || 300;
@@ -376,9 +398,14 @@ export function decodeText(bytes, again = true) {
   }
 }
 
+/** A file only Bird's remote computer can open (a zip, a database, an old Office file): accepted when this
+ *  deployment has that computer (/api/health « computer_files »), sent as it is. */
+export const computerFile = (name, health = state.health) =>
+  Array.isArray(health?.computer_files) && health.computer_files.includes(extOf(name));
+
 export async function readDocument(file) {
   const name = safeName(file.name, "document.txt");
-  if (BINARY_EXT.test(name)) {
+  if (BINARY_EXT.test(name) || computerFile(name)) {
     if (file.size > MAX_BINARY)
       return {
         error: /\.(xlsx|xlsm)$/i.test(name) ? "att.sheet.toolarge" : "att.doc.toolarge",
@@ -454,11 +481,11 @@ export function docCard(doc, { onRemove, status, compact, excerpt, onOpen } = {}
         "span",
         { class: "att-sub" },
         [
-          k.label,
+          k.key ? t(k.key) : k.label, // a kind with a common name is shown in the reader's language
           doc.size
             ? fmtBytes(doc.size)
             : doc.content
-              ? `${fmtInt(doc.content.length)} car.`
+              ? t("att.chars", { n: fmtInt(doc.content.length) })
               : "",
         ]
           .filter(Boolean)

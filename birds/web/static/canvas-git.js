@@ -1,0 +1,896 @@
+// The « Projet » tab of the code canvas (docs/CODE_PROJECTS.md): the project's files as a tree, its history (commit
+// list, the changes of each version, « Restaurer »), its branches, « Importer un projet » and « Publier sur GitHub ».
+// Loaded on first use (canvas.js imports it when the tab is opened, a project is imported or a version is committed).
+// Everything shown comes from the server's answers (the repository), never from the model's text; every string of a
+// project (file names, commit messages, a stranger's repository) is set as text.
+
+import { announce, b64ToBytes, button, download, h, icon, state, t, toast } from "./core.js";
+import { dialogShell } from "./conversation.js";
+import * as gd from "./canvas-git-data.js";
+import { STRINGS } from "./i18n.js";
+
+for (const [lang, strings] of Object.entries(gd.GIT_STRINGS)) Object.assign(STRINGS[lang], strings);
+
+(function sheet() {
+  if (typeof document === "undefined") return;
+  const href = new URL("./canvas-git.css", import.meta.url).href;
+  if (!document.querySelector(`link[href="${href}"]`))
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
+})();
+
+const GH_KEY = "bird.github"; // {sealed, login}: the sealed value only (the server's, bound to this owner); never the token
+const MAX_UPLOAD = 3 * 1024 * 1024;
+const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
+let ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+
+async function api(ctx, path, body, { raw = false } = {}) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { ...ctx.headers(), "Content-Type": "application/json" },
+    body: JSON.stringify({ lang: lang(), ...body }),
+  });
+  if (!r.ok) {
+    let detail = {};
+    try {
+      detail = (await r.json()).detail || {};
+    } catch {
+      /* not JSON */
+    }
+    const err = new Error(detail.message || `HTTP ${r.status}`);
+    err.code = detail.code || `http_${r.status}`;
+    err.status = r.status;
+    err.detail = detail;
+    throw err;
+  }
+  return raw ? r : r.json();
+}
+
+// ------------------------------------------------------------------ keeping the artifact in step with the repository
+
+function remember(ctx, st, auto = false) {
+  const top = st.log?.[0];
+  ctx.a.project = {
+    id: st.project,
+    head: st.head,
+    branch: st.branch,
+    name: st.name,
+    // the last commit, shown discreetly by the canvas (canvas-autogit.js chipOf)
+    ...(top?.sha === st.head ? { last: { sha: top.sha, subject: String(top.subject || "").slice(0, 160) } } : {}),
+    // made by Bird by itself for a page (canvas-autogit.js): its tools go to the model that codes freely only
+    ...(auto || (ctx.a.project?.auto && ctx.a.project.id === st.project) ? { auto: true } : {}),
+  };
+  ui = { ...ui, aid: ctx.a.aid, st, lost: false, error: "" };
+  ctx.save();
+  // the project joins « Connecter un dépôt »'s recent list (repo-picker.js, already loaded with the composer)
+  import("./repo-picker.js").then((m) => m.rememberRepo(st)).catch(() => {});
+}
+
+/** The repository for the canvas's current files: its first commit. ``auto``: made by Bird by itself for a page
+ *  (canvas-autogit.js), said to screen readers only, and a failure is silent (the page stays a page). The state, or
+ *  null when it could not be made. */
+export async function create(ctx, { auto = false } = {}) {
+  const files = ctx.files().map((f) => ({ path: f.name, text: f.text }));
+  try {
+    const st = await api(ctx, "/api/code/project/new", { name: ctx.doc().title || "", files });
+    remember(ctx, st, auto);
+    if (auto) announce(t("git.auto.made", { branch: st.branch || "main" }));
+    else toast(t("git.created"));
+    ctx.render();
+    return st;
+  } catch (e) {
+    if (!auto) toast(t("git.error", { why: e.message }), "error");
+    return null;
+  }
+}
+
+/** « Annuler », « Restaurer » a version of the canvas whose commit is known: that commit restored (a new commit, the
+ *  history keeps everything); the canvas already shows its files. The answer, or null. */
+export async function restoreTo(ctx, sha) {
+  const p = ctx.a.project;
+  if (!p?.id || !/^[0-9a-f]{40}$/.test(String(sha || ""))) return null;
+  try {
+    const got = await api(ctx, "/api/code/project/restore", { project: p.id, rev: sha });
+    remember(ctx, got.state);
+    announce(t("git.restored", { sha: sha.slice(0, 7) }));
+    if (ui.aid === ctx.a.aid) ctx.render();
+    return got;
+  } catch (e) {
+    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    else toast(t("git.commit.failed", { why: e.message }), "error");
+    return null;
+  }
+}
+
+/** A new version of the canvas (Bird's or the person's): committed on the branch, the message written by the model
+ *  (``words``: the request that made it). Nothing when the files are the repository's already. */
+export async function sync(ctx, words = "", source = "bird", only = null) {
+  const p = ctx.a.project;
+  if (!p?.id) return null;
+  const want = only ? new Set(only) : null;
+  const files = ctx.files().filter((f) => !want || want.has(f.name)).map((f) => ({ path: f.name, text: f.text }));
+  if (!files.length) return null;
+  try {
+    const got = await api(ctx, "/api/code/project/commit", { project: p.id, files, words, source });
+    if (got.state) remember(ctx, got.state);
+    if (got.commit) {
+      announce(t("git.committed", { subject: got.commit.subject }));
+      if (ui.aid === ctx.a.aid) ctx.render();
+    }
+    return got;
+  } catch (e) {
+    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+    else toast(t("git.commit.failed", { why: e.message }), "error");
+    return null;
+  }
+}
+
+/** After a turn in which the model changed the project with its tools: the state again, and the files open in the
+ *  editor read again from the new head (a new canvas version when they changed). */
+export async function refresh(ctx) {
+  const p = ctx.a.project;
+  if (!p?.id) return;
+  try {
+    const st = await api(ctx, "/api/code/project/state", { project: p.id });
+    const moved = st.head !== p.head;
+    remember(ctx, st);
+    if (moved) await reloadOpen(ctx, st, "git.committed");
+    ctx.render();
+  } catch (e) {
+    if (e.status === 404) ui = { ...ui, aid: ctx.a.aid, lost: true };
+  }
+}
+
+async function reloadOpen(ctx, st, label) {
+  const open = ctx.files().map((f) => f.name);
+  const known = new Set(st.files.map((f) => f.path));
+  const paths = open.filter((p) => known.has(p));
+  if (!paths.length) return;
+  const got = await api(ctx, "/api/code/project/files", { project: st.project, paths });
+  const files = got.files.filter((f) => typeof f.text === "string").map((f) => ({ name: f.path, text: f.text }));
+  const same = files.every((f) => ctx.files().find((x) => x.name === f.name)?.text === f.text);
+  if (files.length && !same)
+    ctx.setFiles(files, t(label, { subject: st.log?.[0]?.subject || "" }).slice(0, 80), { commit: false });
+}
+
+// ------------------------------------------------------------------ the tab
+
+/** The « Projet » tab's content for the open artifact (``ctx`` from canvas.js). */
+export function pane(ctx) {
+  const a = ctx.a;
+  if (!a.project?.id) return emptyState(ctx);
+  if (ui.aid !== a.aid) ui = { aid: a.aid, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+  if (ui.lost) return lostState(ctx);
+  if (!ui.st && !ui.loading) load(ctx);
+  if (!ui.st) return h("div", { class: "cg cg-loading", role: "status" }, h("span", { class: "cg-spin", "aria-hidden": "true" }), t("git.loading"));
+  return projectView(ctx, ui.st);
+}
+
+async function load(ctx) {
+  ui.loading = true;
+  try {
+    const st = await api(ctx, "/api/code/project/state", { project: ctx.a.project.id });
+    remember(ctx, st);
+  } catch (e) {
+    if (e.status === 404) ui.lost = true;
+    else ui.error = e.message;
+  } finally {
+    ui.loading = false;
+    ctx.render();
+  }
+}
+
+function emptyState(ctx) {
+  return h(
+    "div",
+    { class: "cg cg-empty" },
+    h("span", { class: "cg-empty-icon", "aria-hidden": "true" }, icon("code")),
+    h("h3", { class: "cg-empty-title", text: t("git.empty.title") }),
+    h("p", { class: "cg-empty-text", text: t("git.empty.text") }),
+    h(
+      "div",
+      { class: "cg-empty-acts" },
+      h("button", { type: "button", class: "btn btn-primary", "data-k": "git-create", text: t("git.empty.create"), onclick: () => create(ctx) }),
+      h("button", { type: "button", class: "btn btn-outline", "data-k": "git-import", text: t("git.import"), onclick: () => openImport(ctx) }),
+    ),
+  );
+}
+
+function lostState(ctx) {
+  return h(
+    "div",
+    { class: "cg cg-empty" },
+    h("p", { class: "cg-empty-text", role: "status", text: t("git.lost") }),
+    h(
+      "div",
+      { class: "cg-empty-acts" },
+      h("button", {
+        type: "button",
+        class: "btn btn-primary",
+        "data-k": "git-recreate",
+        text: t("git.lost.recreate"),
+        onclick: () => {
+          ctx.a.project = null;
+          ui.lost = false;
+          create(ctx);
+        },
+      }),
+      h("button", { type: "button", class: "btn btn-outline", text: t("git.import"), onclick: () => openImport(ctx) }),
+    ),
+  );
+}
+
+function projectView(ctx, st) {
+  const nFiles = st.files.length;
+  const nLog = st.log.length;
+  const seg = (id, label, n) =>
+    h(
+      "button",
+      {
+        type: "button",
+        role: "tab",
+        id: `cg-tab-${id}`,
+        class: "cg-seg-btn",
+        "aria-selected": String(ui.sub === id && !ui.diff),
+        "aria-controls": "cg-body",
+        "data-k": `git-${id}`,
+        tabindex: ui.sub === id ? "0" : "-1",
+        onclick: () => {
+          ui.sub = id;
+          ui.diff = null;
+          ctx.render();
+          ctx.focus(`[data-k="git-${id}"]`);
+        },
+        onkeydown: (e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          ui.sub = ui.sub === "files" ? "history" : "files";
+          ui.diff = null;
+          ctx.render();
+          ctx.focus(`[data-k="git-${ui.sub}"]`);
+        },
+      },
+      h("span", { text: label }),
+      h("span", { class: "cg-count", text: String(n) }),
+    );
+  const notes = [];
+  if (st.github?.url)
+    notes.push(h("p", { class: "cg-note cg-note-gh" }, icon("check"), h("span", { text: `${t("git.gh.published")} · ` }), h("a", { href: st.github.url, target: "_blank", rel: "noopener noreferrer", text: `${st.github.full_name} (${st.github.branch})` })));
+  if (!st.persistent) notes.push(h("p", { class: "cg-note", text: t("git.temp") }));
+  return h(
+    "div",
+    { class: "cg" },
+    bar(ctx, st),
+    h("div", { class: "cg-seg", role: "tablist", "aria-label": t("git.tab") }, seg("files", t("git.files"), nFiles), seg("history", t("git.history"), nLog)),
+    ...notes,
+    h(
+      "div",
+      { class: "cg-body", id: "cg-body", role: "tabpanel", "aria-labelledby": `cg-tab-${ui.sub}` },
+      ui.diff ? diffView(ctx, st, ui.diff) : ui.sub === "history" ? historyView(ctx, st) : treeView(ctx, st),
+    ),
+  );
+}
+
+function bar(ctx, st) {
+  const select = h(
+    "select",
+    {
+      class: "cg-branch",
+      "aria-label": t("git.branch.label"),
+      "data-k": "git-branch",
+      onchange: async (e) => {
+        try {
+          const got = await api(ctx, "/api/code/project/branch", { project: st.project, name: e.target.value, switch: true });
+          remember(ctx, got);
+          await reloadOpen(ctx, got, "git.branch.switched");
+          announce(t("git.branch.switched", { name: got.branch }));
+          ctx.render();
+        } catch (err) {
+          toast(t("git.error", { why: err.message }), "error");
+        }
+      },
+    },
+    st.branches.map((b) => h("option", { value: b.name, selected: b.current, text: b.name })),
+  );
+  const pop = h(
+    "div",
+    { class: "cv-pop cv-menu cg-menu", role: "menu", "aria-label": t("git.more"), hidden: true },
+    menuItem("git-new-branch", "plus", t("git.branch.new"), () => newBranch(ctx, st)),
+    menuItem("git-zip", "download", t("git.export.zip"), () => exportAs(ctx, st, "zip")),
+    menuItem("git-bundle", "download", t("git.export.bundle"), () => exportAs(ctx, st, "bundle")),
+    menuItem("git-import-2", "upload", t("git.import"), () => openImport(ctx)),
+  );
+  const more = button(
+    "btn-quiet btn-icon",
+    "more",
+    t("git.more"),
+    (e) => {
+      const on = pop.hidden;
+      pop.hidden = !on;
+      e.currentTarget.setAttribute("aria-expanded", String(on));
+      if (on) pop.querySelector("button")?.focus();
+    },
+    { "aria-haspopup": "menu", "aria-expanded": "false", "data-k": "git-more" },
+  );
+  pop.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      pop.hidden = true;
+      more.setAttribute("aria-expanded", "false");
+      more.focus();
+    }
+  });
+  return h(
+    "div",
+    { class: "cg-bar" },
+    h("span", { class: "cg-branch-wrap" }, icon("branch"), select),
+    h("span", { class: "cg-spacer" }),
+    h("button", { type: "button", class: "btn btn-small btn-primary cg-publish", "data-k": "git-publish", onclick: () => openPublish(ctx) }, icon("upload"), h("span", { text: t("git.publish") })),
+    h("span", { class: "cv-menu-wrap" }, more, pop),
+  );
+}
+
+function menuItem(k, ic, label, fn) {
+  return h(
+    "button",
+    {
+      type: "button",
+      role: "menuitem",
+      class: "cv-menu-item",
+      "data-k": k,
+      onclick: (e) => {
+        e.currentTarget.closest(".cv-pop").hidden = true;
+        fn();
+      },
+    },
+    icon(ic),
+    h("span", { text: label }),
+  );
+}
+
+async function newBranch(ctx, st) {
+  const dialog = dialogShell("cg-dialog", t("git.branch.new"));
+  const input = h("input", { class: "cg-input", type: "text", maxlength: "100", value: gd.branchFor(st.log?.[0]?.subject || ""), "aria-label": t("git.branch.name"), autocomplete: "off", spellcheck: "false" });
+  const go = h("button", { type: "submit", class: "btn btn-primary", text: t("git.branch.new") });
+  const form = h(
+    "form",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        try {
+          const got = await api(ctx, "/api/code/project/branch", { project: st.project, name: input.value.trim(), switch: true });
+          remember(ctx, got);
+          dialog.close();
+          toast(t("git.branch.made", { name: got.branch }));
+          ctx.render();
+        } catch (err) {
+          errorLine(form, err.message);
+        }
+      },
+    },
+    h("label", { class: "cg-label" }, h("span", { text: t("git.branch.name") }), input),
+    h("div", { class: "cx-dialog-acts" }, h("button", { type: "button", class: "btn btn-outline", text: t("git.imp.cancel"), onclick: () => dialog.close() }), go),
+  );
+  dialog.append(h("h2", { class: "cx-dialog-title", text: t("git.branch.new") }), form);
+  show(dialog, input);
+}
+
+async function exportAs(ctx, st, format) {
+  try {
+    const r = await api(ctx, "/api/code/project/export", { project: st.project, format }, { raw: true });
+    const blob = await r.blob();
+    const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "")?.[1] || `project.${format}`;
+    download(name, blob.type, blob);
+  } catch (e) {
+    toast(t("git.error", { why: e.message }), "error");
+  }
+}
+
+// ---- files
+
+function treeView(ctx, st) {
+  const tree = gd.buildTree(st.files);
+  const inEditor = new Set(ctx.files().map((f) => f.name));
+  const fileRow = (f) =>
+    h(
+      "li",
+      { class: "cg-file" },
+      f.kind === "file"
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: `cg-file-btn${inEditor.has(f.path) ? " is-open" : ""}`,
+              "data-k": `git-file-${f.path}`,
+              "aria-label": t("git.open", { path: f.path }),
+              onclick: () => openFile(ctx, st, f.path),
+            },
+            h("span", { class: `cv-file-dot lang-${langOf(f.path)}`, "aria-hidden": "true" }),
+            h("span", { class: "cg-file-name", text: f.name }),
+            inEditor.has(f.path) && h("span", { class: "cg-tag", text: t("git.in.editor") }),
+            h("span", { class: "cg-size", text: size(f.size) }),
+          )
+        : h("span", { class: "cg-file-btn is-static" }, h("span", { class: "cg-file-name", text: f.name }), h("span", { class: "cg-tag", text: t(f.kind === "submodule" ? "git.submodule" : "git.link") })),
+    );
+  const dirNode = (d, depth) =>
+    h(
+      "li",
+      { class: "cg-dir" },
+      h(
+        "details",
+        { open: depth < 1 },
+        h("summary", { class: "cg-dir-name" }, icon("folder"), h("span", { text: d.name }), h("span", { class: "cg-size", text: String(gd.countFiles(d)) })),
+        list(d, depth + 1),
+      ),
+    );
+  const list = (node, depth) => h("ul", { class: "cg-tree", role: depth ? null : "list" }, node.dirs.map((d) => dirNode(d, depth)), node.files.map(fileRow));
+  return h(
+    "div",
+    { class: "cg-files" },
+    st.shallow && h("p", { class: "cg-note", text: t("git.shallow") }),
+    list(tree, 0),
+  );
+}
+
+const langOf = (path) => {
+  const ext = String(path).split(".").pop().toLowerCase();
+  return { html: "html", css: "css", js: "js", mjs: "js", ts: "ts", py: "python", json: "json", md: "markdown", svg: "svg", sh: "bash", yml: "yaml", yaml: "yaml", sql: "sql" }[ext] || "text";
+};
+
+function size(n) {
+  if (n == null) return "";
+  if (n < 1024) return `${n} o`.replace(" o", lang() === "en" ? " B" : " o");
+  return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} ${lang() === "en" ? "kB" : "ko"}`;
+}
+
+async function openFile(ctx, st, path) {
+  const open = ctx.files();
+  if (open.some((f) => f.name === path)) return ctx.showFile(path);
+  if (open.length >= 8) return toast(t("git.open.full"));
+  try {
+    const got = await api(ctx, "/api/code/project/files", { project: st.project, paths: [path] });
+    const f = got.files[0];
+    if (typeof f?.text !== "string") return toast(t(f?.why === "large" ? "git.open.large" : "git.open.binary", { path }));
+    ctx.setFiles([...open.map((x) => ({ name: x.name, text: x.text })), { name: path, text: f.text }], t("git.opened", { path }).slice(0, 80), { show: path, commit: false });
+    announce(t("git.opened", { path }));
+  } catch (e) {
+    toast(t("git.error", { why: e.message }), "error");
+  }
+}
+
+// ---- history
+
+function historyView(ctx, st) {
+  return h(
+    "ol",
+    { class: "cg-log", "aria-label": t("git.history") },
+    st.log.map((c, i) =>
+      h(
+        "li",
+        { class: "cg-commit" },
+        h(
+          "button",
+          {
+            type: "button",
+            class: "cg-commit-btn",
+            "data-k": `git-commit-${c.short}`,
+            onclick: () => {
+              ui.diff = c.sha;
+              ctx.render();
+              ctx.focus(".cg-diff-head h3");
+            },
+          },
+          h("span", { class: `cg-avatar cg-src-${gd.sourceOf(c)}`, "aria-hidden": "true", text: gd.sourceOf(c) === "you" ? "V" : gd.sourceOf(c) === "import" ? "↓" : "B" }),
+          h(
+            "span",
+            { class: "cg-commit-main" },
+            h("span", { class: "cg-commit-subject", text: c.subject }),
+            h(
+              "span",
+              { class: "cg-commit-meta" },
+              h("span", { text: t(`git.src.${gd.sourceOf(c)}`) }),
+              h("span", { "aria-hidden": "true", text: " · " }),
+              h("code", { text: c.short }),
+              h("span", { "aria-hidden": "true", text: " · " }),
+              h("time", { datetime: new Date(c.time * 1000).toISOString(), text: gd.ago(c.time, Date.now() / 1000, lang()) }),
+            ),
+          ),
+          i === 0 && h("span", { class: "cg-tag cg-tag-head", text: t("git.current") }),
+        ),
+      ),
+    ),
+  );
+}
+
+let diffCache = new Map();
+
+function diffView(ctx, st, sha) {
+  const box = h("div", { class: "cg-diff" });
+  const c = st.log.find((x) => x.sha === sha);
+  const isHead = st.head === sha;
+  const head = h(
+    "div",
+    { class: "cg-diff-head" },
+    button("btn-quiet btn-icon btn-small", "back", t("git.diff.back"), () => {
+      ui.diff = null;
+      ctx.render();
+      ctx.focus(`[data-k="git-commit-${c?.short || ""}"]`);
+    }, { "data-k": "git-back" }),
+    h("div", { class: "cg-diff-title" }, h("h3", { tabindex: "-1", text: c?.subject || sha.slice(0, 7) }), h("p", { class: "cg-commit-meta" }, h("span", { text: t(`git.src.${gd.sourceOf(c)}`) }), h("span", { text: " · " }), h("code", { text: sha.slice(0, 7) }), c?.source === "model" ? h("span", { text: ` · ${t("git.msg.model")}` }) : c?.source === "fallback" ? h("span", { text: ` · ${t("git.msg.fallback")}` }) : null)),
+    !isHead &&
+      h("button", {
+        type: "button",
+        class: "btn btn-small btn-outline",
+        "data-k": "git-restore",
+        text: t("git.restore"),
+        onclick: () => restore(ctx, st, sha),
+      }),
+  );
+  box.append(head);
+  if (c?.body) box.append(h("p", { class: "cg-body-text", text: c.body }));
+  const body = h("div", { class: "cg-diff-files", "aria-live": "polite" });
+  box.append(body);
+  const paint = (d) => {
+    body.replaceChildren();
+    if (!d.changes.length) return body.append(h("p", { class: "cg-note", text: t("git.diff.none") }));
+    const sum = gd.sums(d.changes);
+    body.append(h("p", { class: "cg-sum" }, h("span", { text: t(d.changes.length === 1 ? "git.n.files.one" : "git.n.files", { n: d.changes.length }) }), h("span", { class: "cg-plus", text: ` +${sum.plus}` }), h("span", { class: "cg-minus", text: ` −${sum.minus}` })));
+    const parsed = new Map(gd.parseDiff(d.patch).map((f) => [f.path, f]));
+    for (const ch of d.changes) {
+      const f = parsed.get(ch.path);
+      body.append(
+        h(
+          "details",
+          { class: "cg-diff-file", open: d.changes.length <= 4 },
+          h("summary", null, h("span", { class: `cg-status cg-status-${ch.status}`, text: ch.status === "added" ? "A" : ch.status === "removed" ? "D" : "M", "aria-hidden": "true" }), h("span", { class: "cg-diff-path", text: ch.path }), h("span", { class: "cg-plus", text: `+${ch.plus}` }), h("span", { class: "cg-minus", text: `−${ch.minus}` })),
+          ch.binary || f?.binary
+            ? h("p", { class: "cg-note", text: t("git.diff.binary") })
+            : h(
+                "div",
+                { class: "cg-lines", tabindex: "0", role: "group", "aria-label": ch.path },
+                (f?.lines || []).map((ln) =>
+                  h(
+                    "div",
+                    { class: `cg-line cg-${ln.kind}` },
+                    h("span", { class: "cg-ln", "aria-hidden": "true", text: ln.kind === "hunk" || ln.kind === "note" ? "" : String(ln.kind === "add" ? ln.b : ln.a) }),
+                    h("span", { class: "cg-mark", "aria-hidden": "true", text: ln.kind === "add" ? "+" : ln.kind === "del" ? "−" : "" }),
+                    ln.kind === "add" || ln.kind === "del" ? h("span", { class: "sr-only", text: `${t(ln.kind === "add" ? "git.diff.add" : "git.diff.del")} : ` }) : null,
+                    h("code", { text: ln.text || " " }),
+                  ),
+                ),
+              ),
+        ),
+      );
+    }
+    if (d.cut) body.append(h("p", { class: "cg-note", text: t("git.diff.cut") }));
+  };
+  const key = `${st.project}:${sha}`;
+  if (diffCache.has(key)) paint(diffCache.get(key));
+  else {
+    body.append(h("p", { class: "cg-note", role: "status", text: t("git.loading") }));
+    api(ctx, "/api/code/project/diff", { project: st.project, rev: sha })
+      .then((d) => {
+        if (diffCache.size > 30) diffCache = new Map();
+        diffCache.set(key, d);
+        paint(d);
+      })
+      .catch((e) => body.replaceChildren(h("p", { class: "cg-note", role: "alert", text: t("git.error", { why: e.message }) })));
+  }
+  return box;
+}
+
+async function restore(ctx, st, sha) {
+  try {
+    const got = await api(ctx, "/api/code/project/restore", { project: st.project, rev: sha });
+    remember(ctx, got.state);
+    await reloadOpen(ctx, got.state, "git.restored");
+    ui.diff = null;
+    ui.sub = "history";
+    toast(t("git.restored", { sha: sha.slice(0, 7) }));
+    ctx.render();
+    ctx.focus('[data-k="git-history"]');
+  } catch (e) {
+    toast(t("git.error", { why: e.message }), "error");
+  }
+}
+
+// ------------------------------------------------------------------ dialogs
+
+function show(dialog, focus) {
+  dialog.returnTo = document.activeElement;
+  document.body.append(dialog);
+  dialog.showModal();
+  focus?.focus();
+}
+
+function errorLine(form, text) {
+  let p = form.querySelector(".cg-error");
+  if (!p) {
+    p = h("p", { class: "cg-error", role: "alert" });
+    form.querySelector(".cx-dialog-acts")?.before(p);
+  }
+  p.textContent = text;
+}
+
+/** « Importer un projet »: a public Git URL, or a .zip / .bundle file. Opens the project in a new code canvas. */
+export function openImport(ctx) {
+  const dialog = dialogShell("cg-dialog", t("git.imp.title"));
+  const url = h("input", { class: "cg-input", type: "url", inputmode: "url", placeholder: t("git.imp.url.ph"), autocomplete: "off", spellcheck: "false", "data-k": "imp-url", "aria-describedby": "cg-imp-note" });
+  const branch = h("input", { class: "cg-input", type: "text", autocomplete: "off", spellcheck: "false", maxlength: "100", "data-k": "imp-branch" });
+  const file = h("input", { type: "file", accept: ".zip,.bundle,application/zip", class: "sr-only", id: "cg-imp-file", "data-k": "imp-file" });
+  const fileName = h("span", { class: "cg-file-chosen" });
+  file.addEventListener("change", () => {
+    fileName.textContent = file.files?.[0]?.name || "";
+    if (file.files?.[0]) url.value = "";
+  });
+  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "imp-go", text: t("git.imp.go") });
+  const form = h(
+    "form",
+    {
+      class: "cg-form",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const f = file.files?.[0];
+        const u = url.value.trim();
+        if (!f && !u) return errorLine(form, t("git.imp.need"));
+        if (f && f.size > MAX_UPLOAD) return errorLine(form, t("git.imp.toolarge"));
+        go.disabled = true;
+        go.textContent = t("git.imp.working");
+        try {
+          let body;
+          if (f) {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            let bin = "";
+            for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            body = { kind: f.name.toLowerCase().endsWith(".bundle") ? "bundle" : "zip", name: f.name.replace(/\.(zip|bundle)$/i, ""), content: btoa(bin) };
+          } else body = { kind: "url", url: u, branch: branch.value.trim() || null };
+          const st = await api(ctx, "/api/code/project/import", body);
+          dialog.close();
+          await opened(ctx, st);
+        } catch (err) {
+          errorLine(form, err.message);
+          go.disabled = false;
+          go.textContent = t("git.imp.go");
+        }
+      },
+    },
+    h("label", { class: "cg-label" }, h("span", { text: t("git.imp.url") }), url),
+    h("label", { class: "cg-label" }, h("span", { text: t("git.imp.branch") }), branch),
+    h("div", { class: "cg-label" }, h("span", { text: t("git.imp.file") }), h("span", { class: "cg-file-row" }, h("label", { class: "btn btn-outline btn-small", for: "cg-imp-file", text: t("git.imp.file.btn") }), file, fileName)),
+    h("p", { class: "cg-note", id: "cg-imp-note", text: t("git.imp.note") }),
+    h("div", { class: "cx-dialog-acts" }, h("button", { type: "button", class: "btn btn-outline", text: t("git.imp.cancel"), onclick: () => dialog.close() }), go),
+  );
+  dialog.append(h("header", { class: "cx-dialog-head" }, h("h2", { class: "cx-dialog-title", text: t("git.imp.title") })), form);
+  show(dialog, url);
+}
+
+async function opened(ctx, st) {
+  const paths = gd.firstFiles(st.files);
+  let files = [];
+  if (paths.length) {
+    const got = await api(ctx, "/api/code/project/files", { project: st.project, paths });
+    files = got.files.filter((f) => typeof f.text === "string").map((f) => ({ name: f.path, text: f.text }));
+  }
+  if (!files.length) files = [{ name: "README.md", text: `# ${st.name}\n` }];
+  ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+  ctx.newProject(st, files);
+  const bits = [t("git.imp.done", { name: st.name, n: st.files.length })];
+  if (st.skipped?.length) bits.push(t("git.imp.skipped", { n: st.skipped.length }));
+  if (st.submodules?.length) bits.push(t("git.imp.submodules", { list: st.submodules.slice(0, 3).join(", ") }));
+  if (st.lfs?.length) bits.push(t("git.imp.lfs", { list: st.lfs.slice(0, 3).join(", ") }));
+  toast(bits.join(" "));
+}
+
+// ---- « Publier sur GitHub »
+
+const ghGet = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(GH_KEY) || "null");
+    return v && typeof v.sealed === "string" ? v : null;
+  } catch {
+    return null;
+  }
+};
+const ghSet = (v) => {
+  try {
+    if (v) localStorage.setItem(GH_KEY, JSON.stringify({ sealed: v.sealed, login: v.login }));
+    else localStorage.removeItem(GH_KEY);
+  } catch {
+    /* private window: for this page only */
+  }
+};
+
+export async function openPublish(ctx) {
+  const st = ui.st;
+  if (!st) return;
+  const dialog = dialogShell("cg-dialog cg-pub", t("git.pub.title"));
+  const content = h("div", { class: "cg-pub-body" });
+  dialog.append(
+    h("header", { class: "cx-dialog-head" }, h("h2", { class: "cx-dialog-title cg-pub-title" }, icon("upload"), h("span", { text: t("git.pub.title") })), button("btn-quiet btn-icon btn-small cx-dialog-x", "cross", t("git.imp.cancel"), () => dialog.close())),
+    content,
+  );
+  show(dialog, null);
+  const gh = ghGet();
+  if (gh) {
+    try {
+      const me = await api(ctx, "/api/code/github/connect", { sealed: gh.sealed });
+      ghSet(me);
+      return targetStep(ctx, st, content, me);
+    } catch {
+      ghSet(null);
+    }
+  }
+  connectStep(ctx, st, content);
+}
+
+async function connectStep(ctx, st, content) {
+  let oauth = false;
+  try {
+    oauth = !!(await (await fetch("/api/code/github/config", { headers: ctx.headers() })).json()).oauth;
+  } catch {
+    /* no OAuth */
+  }
+  const token = h("input", { class: "cg-input", type: "password", autocomplete: "off", spellcheck: "false", "data-k": "gh-token", "aria-describedby": "cg-gh-help" });
+  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-connect", text: t("git.pub.connect") });
+  const form = h(
+    "form",
+    {
+      class: "cg-form",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        go.disabled = true;
+        try {
+          const me = await api(ctx, "/api/code/github/connect", { token: token.value.trim() });
+          token.value = "";
+          ghSet(me);
+          targetStep(ctx, st, content, me);
+        } catch (err) {
+          errorLine(form, err.message);
+          go.disabled = false;
+        }
+      },
+    },
+    oauth &&
+      h("button", {
+        type: "button",
+        class: "btn btn-primary cg-oauth",
+        "data-k": "gh-oauth",
+        text: t("git.pub.connect.oauth"),
+        onclick: () => {
+          sessionStorage.setItem("bird.github.back", location.href);
+          location.assign("/api/code/github/oauth/start");
+        },
+      }),
+    h("label", { class: "cg-label" }, h("span", { text: t("git.pub.token") }), token),
+    h("p", { class: "cg-note", id: "cg-gh-help" }, h("span", { text: `${t("git.pub.token.help")} ` }), h("a", { href: "https://github.com/settings/personal-access-tokens/new", target: "_blank", rel: "noopener noreferrer", text: t("git.pub.token.link") })),
+    h("div", { class: "cx-dialog-acts" }, go),
+  );
+  content.replaceChildren(form);
+  (oauth ? form.querySelector(".cg-oauth") : token).focus();
+}
+
+function targetStep(ctx, st, content, me, keep = null) {
+  const mode = keep?.mode || (st.github ? "existing" : "new");
+  const radio = (v, label) =>
+    h("label", { class: "cg-radio" }, h("input", { type: "radio", name: "cg-mode", value: v, checked: mode === v, "data-k": `gh-mode-${v}`, onchange: () => targetStep(ctx, st, content, me, { ...read(), mode: v }) }), h("span", { text: label }));
+  const name = h("input", { class: "cg-input", type: "text", maxlength: "90", value: keep?.repo ?? gd.repoName(st.name), "data-k": "gh-name" });
+  const priv = h("input", { type: "checkbox", checked: keep?.private ?? true, "data-k": "gh-private" });
+  const repoSel = h("select", { class: "cg-input", "data-k": "gh-repo" }, h("option", { value: st.github?.full_name || "", text: st.github?.full_name || t("git.pub.repo.loading") }));
+  const branch = h("input", { class: "cg-input", type: "text", maxlength: "100", value: keep?.branch ?? (st.github?.branch || gd.branchFor(st.log?.[0]?.subject || "")), "data-k": "gh-branch" });
+  const pr = h("input", { type: "checkbox", checked: keep?.pr ?? true, "data-k": "gh-pr" });
+  const base = h("input", { class: "cg-input cg-input-short", type: "text", maxlength: "100", value: keep?.base ?? "main", "aria-label": t("git.pub.pr"), "data-k": "gh-base" });
+  const read = () => ({ mode, repo: mode === "new" ? name.value.trim() : repoSel.value, private: priv.checked, branch: branch.value.trim(), base: base.value.trim() || "main", pr: pr.checked });
+  if (mode === "existing")
+    api(ctx, "/api/code/github/repos", { sealed: ghGet()?.sealed || "" })
+      .then((got) => {
+        const want = keep?.repo || st.github?.full_name || "";
+        repoSel.replaceChildren(...got.repos.map((r) => h("option", { value: r.full_name, selected: r.full_name === want, text: `${r.full_name}${r.private ? " 🔒" : ""}` })));
+        const r = got.repos.find((x) => x.full_name === repoSel.value);
+        if (r && !keep?.base) base.value = r.default_branch;
+      })
+      .catch((e) => repoSel.replaceChildren(h("option", { value: "", text: e.message })));
+  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-check", text: t("git.pub.check") });
+  const form = h(
+    "form",
+    {
+      class: "cg-form",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        go.disabled = true;
+        const want = read();
+        try {
+          const card = await api(ctx, "/api/code/github/prepare", { project: st.project, sealed: ghGet()?.sealed || "", ...want });
+          cardStep(ctx, st, content, me, want, card);
+        } catch (err) {
+          errorLine(form, err.message);
+          go.disabled = false;
+        }
+      },
+    },
+    h("p", { class: "cg-gh-who" }, h("span", { text: t("git.pub.as", { login: me.login }) }), h("button", { type: "button", class: "btn btn-quiet btn-small", "data-k": "gh-disconnect", text: t("git.pub.disconnect"), onclick: () => (ghSet(null), connectStep(ctx, st, content)) })),
+    h("fieldset", { class: "cg-modes" }, h("legend", { class: "sr-only", text: t("git.pub.title") }), radio("new", t("git.pub.new")), radio("existing", t("git.pub.existing"))),
+    mode === "new"
+      ? [h("label", { class: "cg-label" }, h("span", { text: t("git.pub.name") }), name), h("label", { class: "cg-check" }, priv, h("span", { text: t("git.pub.private") }))]
+      : [
+          h("label", { class: "cg-label" }, h("span", { text: t("git.pub.repo") }), repoSel),
+          h("label", { class: "cg-label" }, h("span", { text: t("git.pub.branch") }), branch),
+          h("div", { class: "cg-check" }, h("label", { class: "cg-check" }, pr, h("span", { text: t("git.pub.pr") })), base),
+        ],
+    h("div", { class: "cx-dialog-acts" }, go),
+  );
+  content.replaceChildren(form);
+  (mode === "new" ? name : repoSel).focus();
+}
+
+function cardStep(ctx, st, content, me, want, card) {
+  const tg = card.target;
+  const ticks = [];
+  const tickBox = (kind, label) => {
+    const box = h("input", { type: "checkbox", "data-k": `gh-ack-${kind}`, onchange: () => (publish.disabled = !ticks.every((b) => b.checked)) });
+    ticks.push(box);
+    return h("label", { class: "cg-check cg-ack" }, box, h("span", { text: label }));
+  };
+  const warnList = (items) => h("ul", { class: "cg-warn-list" }, items.slice(0, 8).map((x) => h("li", null, h("code", { text: x.path }), h("span", { text: ` — ${t(`git.pub.why.${x.why}`)}` }))));
+  const rows = [
+    [t("git.pub.card.repo"), `${card.full_name}${tg.mode === "new" ? ` (${t("git.pub.card.new", { vis: t(tg.private ? "git.pub.vis.private" : "git.pub.vis.public") })})` : ""}`],
+    [t("git.pub.card.branch"), tg.branch],
+    [t("git.pub.card.msg"), card.message],
+    [t("git.pub.card.files"), `${t(card.count === 1 ? "git.n.files.one" : "git.n.files", { n: card.count })} · ${size(card.bytes)}`],
+  ];
+  if (tg.pr) rows.push([t("git.pub.card.pr"), t("git.pub.card.pr.to", { base: tg.base })]);
+  const sum = gd.sums(card.last_changes);
+  const publish = h("button", { type: "button", class: "btn btn-primary", "data-k": "gh-publish", text: t("git.pub.go"), disabled: card.ack.length > 0 });
+  const status = h("p", { class: "cg-note", role: "status" });
+  publish.addEventListener("click", async () => {
+    publish.disabled = true;
+    status.textContent = t("git.pub.working");
+    const ack = [];
+    if (card.ack.includes("secrets")) ack.push("secrets");
+    if (card.ack.includes("executables")) ack.push("executables");
+    try {
+      const got = await api(ctx, "/api/code/github/publish", { project: st.project, sealed: ghGet()?.sealed || "", ...want, confirm: card.confirm, ack });
+      doneStep(ctx, content, got);
+      load(ctx);
+    } catch (err) {
+      status.textContent = err.code === "confirm_stale" || err.code === "confirm_invalid" ? t("git.pub.expired") : err.message;
+      status.setAttribute("role", "alert");
+      publish.disabled = false;
+    }
+  });
+  content.replaceChildren(
+    h(
+      "section",
+      { class: "cg-card", "aria-labelledby": "cg-card-title" },
+      h("h3", { id: "cg-card-title", class: "cg-card-title", text: t("git.pub.card") }),
+      h("dl", { class: "cg-kv" }, rows.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })])),
+      h("p", { class: "cg-sum", text: t("git.pub.card.changes", { n: card.last_changes.length, plus: sum.plus, minus: sum.minus }) }),
+      h("details", { class: "cg-card-files" }, h("summary", { text: t("git.pub.card.files") }), h("ul", null, card.files.map((p) => h("li", null, h("code", { text: p }))))),
+      card.report.secrets.length > 0 && h("div", { class: "cg-warn", role: "group", "aria-label": t("git.pub.secrets") }, h("p", { class: "cg-warn-title" }, icon("alert"), h("span", { text: t("git.pub.secrets") })), warnList(card.report.secrets), tickBox("secrets", t("git.pub.secrets.ack"))),
+      card.report.executables.length > 0 && h("div", { class: "cg-warn", role: "group", "aria-label": t("git.pub.execs") }, h("p", { class: "cg-warn-title" }, icon("alert"), h("span", { text: t("git.pub.execs") })), warnList(card.report.executables), tickBox("executables", t("git.pub.execs.ack"))),
+      card.report.binary.length > 0 && h("p", { class: "cg-note", text: t("git.pub.binary", { list: card.report.binary.slice(0, 4).join(", ") }) }),
+      h("p", { class: "cg-note", text: t("git.pub.removed") }),
+      h("p", { class: "cg-source" }, icon("shield"), h("span", { text: t("git.pub.source") })),
+    ),
+    status,
+    h("div", { class: "cx-dialog-acts" }, h("button", { type: "button", class: "btn btn-outline", "data-k": "gh-back", text: t("git.pub.back"), onclick: () => targetStep(ctx, st, content, me, want) }), publish),
+  );
+  (ticks[0] || publish).focus();
+}
+
+function doneStep(ctx, content, got) {
+  const links = [h("a", { class: "btn btn-primary", href: got.url, target: "_blank", rel: "noopener noreferrer", "data-k": "gh-open", text: t("git.pub.open") })];
+  if (got.pr?.url) links.push(h("a", { class: "btn btn-outline", href: got.pr.url, target: "_blank", rel: "noopener noreferrer", "data-k": "gh-pr-open", text: t("git.pub.pr.open") }));
+  const parts = [h("p", { class: "cg-done", role: "status" }, icon("check"), h("span", { text: t("git.pub.done", { repo: got.full_name, branch: got.branch }) }))];
+  if (got.skipped_binary?.length)
+    parts.push(h("p", { class: "cg-note", text: t("git.pub.binary", { list: got.skipped_binary.slice(0, 4).join(", ") }) }));
+  parts.push(h("div", { class: "cx-dialog-acts" }, ...links));
+  content.replaceChildren(...parts); // (replaceChildren writes a null as the word « null »)
+  announce(t("git.pub.done", { repo: got.full_name, branch: got.branch }));
+  links[0].focus();
+}
+
+/** For tests and canvas.js: the state shown, reset when another conversation opens. */
+export function reset() {
+  ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
+  diffCache = new Map();
+}
+
+export const _bytes = b64ToBytes; // kept for symmetry with canvas-code (download of a project's file)

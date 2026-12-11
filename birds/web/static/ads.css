@@ -1,0 +1,399 @@
+/* Bird Ads (ads.js, birds/web/ads_api.py, docs/ADS.md): the sponsored card under an answer, and the advertisers'
+   page /ads. The app's tokens only (app.css): light and dark follow on their own. Loaded on first need. */
+
+/* ------------------------------------------------------------ the card */
+.ad-card {
+  display: grid;
+  gap: 6px;
+  max-inline-size: 36rem;
+  padding: 10px 14px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.ad-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ad-tag {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.ad-by {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere; /* the advertiser's name is always whole, on two lines on a phone if it must */
+}
+.ad-hide {
+  flex: none;
+  min-block-size: 32px;
+  margin-inline-end: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.ad-hide:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.ad-link {
+  display: grid;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-s);
+}
+.ad-title {
+  color: var(--ink);
+  font: 600 var(--fs-m) / 1.35 var(--sans);
+  overflow-wrap: anywhere;
+}
+a.ad-link:hover .ad-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ad-text {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ad-host {
+  margin-block-start: 4px;
+  color: var(--link);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.ad-why {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ad-why summary {
+  inline-size: fit-content;
+  padding-block: 7px;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  border-radius: 6px;
+}
+.ad-why summary:hover {
+  color: var(--ink);
+}
+.ad-why p {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.ad-why a {
+  color: var(--link);
+}
+@media (forced-colors: active) {
+  .ad-card,
+  .ad-tag {
+    border-color: CanvasText;
+  }
+}
+@media print {
+  .ad-card {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ the advertisers' page (/ads) */
+html.ad-html,
+html.ad-html body {
+  block-size: auto;
+  min-block-size: 100%;
+  overflow: visible;
+}
+.ad-page {
+  --ad-gutter: 20px;
+}
+.ad-skip {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: -60px;
+  z-index: 10;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.ad-skip:focus {
+  inset-block-start: 8px;
+}
+.ad-top {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px max(var(--ad-gutter), calc((100vw - 60rem) / 2 + var(--ad-gutter)));
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border-block-end: 1px solid var(--line);
+}
+.ad-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  color: var(--ink);
+  font: 700 1.05rem/1 var(--display, var(--sans));
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.ad-brand-sub {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ad-mark {
+  inline-size: 28px;
+  block-size: 24px;
+  fill: currentColor;
+}
+.ad-top-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ad-main {
+  display: grid;
+  gap: 56px;
+  max-inline-size: 60rem;
+  margin: 0 auto;
+  padding: 56px var(--ad-gutter) 40px;
+}
+.ad-main h1,
+.ad-main h2,
+.ad-main h3,
+.ad-main p {
+  margin: 0;
+}
+.ad-hero {
+  display: grid;
+  gap: 16px;
+  max-inline-size: 46rem;
+}
+.ad-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font: 600 var(--fs-s) / 1.2 var(--sans);
+}
+.ad-beta {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font: 600 var(--fs-xs) / 1.4 var(--sans);
+}
+.ad-hero h1 {
+  font: 700 clamp(1.9rem, 1.2rem + 3vw, 3rem) / 1.1 var(--display, var(--sans));
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.ad-lead {
+  color: var(--ink-2);
+  font-size: 1.125rem;
+  line-height: 1.55;
+}
+.ad-sec {
+  display: grid;
+  gap: 20px;
+}
+.ad-sec h2,
+.ad-cta h2 {
+  font: 700 1.5rem/1.2 var(--display, var(--sans));
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.ad-sec > p,
+.ad-sec-sample p {
+  color: var(--ink-2);
+  max-inline-size: 44rem;
+}
+.ad-sec-sample {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 32px;
+}
+.ad-sec-sample > div:first-child {
+  display: grid;
+  gap: 12px;
+}
+.ad-sample {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-2);
+}
+.ad-sample-q {
+  justify-self: end;
+  max-inline-size: 85%;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--user-bg);
+  color: var(--ink);
+  font-size: var(--fs-s);
+}
+.ad-sample .ad-card-static {
+  max-inline-size: none;
+  padding-block-end: 12px;
+}
+.ad-why-static {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.ad-sample-note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: end;
+}
+.ad-steps,
+.ad-prices,
+.ad-promises {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ad-steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ad-prices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ad-promises {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ad-step,
+.ad-price,
+.ad-promise {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.ad-step h3,
+.ad-promise h3 {
+  font: 600 var(--fs-m) / 1.3 var(--sans);
+}
+.ad-step p,
+.ad-price p,
+.ad-promise p {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  line-height: 1.5;
+}
+.ad-step-n {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  margin-block-end: 4px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font: 600 var(--fs-s) / 1 var(--sans);
+}
+.ad-price strong {
+  font: 700 2rem/1.1 var(--display, var(--sans));
+  letter-spacing: -0.02em;
+}
+.ad-price-l {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ad-sec > .ad-note {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: var(--fs-s);
+  max-inline-size: none;
+}
+.ad-note .ad-beta {
+  flex: none;
+}
+.ad-measure {
+  font-size: 1.05rem;
+}
+.ad-cta {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+}
+.ad-cta p {
+  color: var(--ink-2);
+  max-inline-size: 40rem;
+}
+.ad-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block-start: 20px;
+  border-block-start: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ad-foot .ad-mark {
+  flex: none;
+  inline-size: 22px;
+  block-size: 19px;
+}
+@media (max-width: 760px) {
+  .ad-page {
+    --ad-gutter: 16px;
+  }
+  .ad-main {
+    gap: 40px;
+    padding-block-start: 32px;
+  }
+  .ad-sec-sample,
+  .ad-steps,
+  .ad-prices,
+  .ad-promises {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ad-sample {
+    padding: 14px;
+  }
+  .ad-cta {
+    padding: 20px;
+  }
+}
+@media (min-width: 761px) and (max-width: 980px) {
+  .ad-promises {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

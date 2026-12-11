@@ -19,6 +19,12 @@ réseau.
 | **Commune / adresse** | `find_commune` | « code postal de Roubaix », « normalise l'adresse 8 bd du port 95000 cergy » | geo.api.gouv.fr ; Base Adresse Nationale (Géoplateforme IGN) | Licence Ouverte 2.0 |
 | **Eau du robinet** : dernier contrôle sanitaire, verdict officiel, résultats clés et limites, 12 mois de prélèvements, réseau | `water_quality` (famille `water`) | « l'eau du robinet est-elle potable à Lille ? », « nitrates dans l'eau de Quimper », « tap water quality in Lyon » | Hub'Eau, qualité de l'eau potable (contrôle sanitaire des ARS, ministère de la Santé) ; geo.api.gouv.fr | Licence Ouverte 2.0 |
 | **Énergie maintenant** (« L'heure verte ») : intensité carbone du mix électrique national, verdict par rapport à la semaine, mix par source, 24 h mesurées puis estimées, créneau plus vert estimé | `energy_now` (famille `energy`) | « l'électricité est-elle verte en ce moment ? », « quand lancer ma machine ce soir ? », « is the French grid green right now? » | RTE éCO2mix, données nationales temps réel (ODRÉ, jeu `eco2mix-national-tr`) | Licence Ouverte 2.0 |
+| **Qualité de l'air et pollens** : indice européen dit en mots, polluant dominant, PM2,5, PM10, NO₂, O₃, 24 prochaines heures, 4 jours, pollens (Europe) | `air_quality` (famille `air`) | « qualité de l'air à Lyon », « pollens à Nantes cette semaine », « air quality in Berlin today » | Open-Meteo Air Quality API (prévisions CAMS, Copernicus) ; géocodeur de Bird | CC BY 4.0 (attribution Open-Meteo.com et CAMS affichée) ; voir la réserve sur l'usage commercial plus bas |
+| **Risques naturels et technologiques** d'une adresse ou d'une commune française : chaque risque et son statut dans les mots de Géorisques, à l'adresse et dans la commune, lien vers le rapport officiel | `natural_risks` (famille `risks`) | « risques naturels au 20 avenue de Ségur 75007 Paris », « risque d'inondation à Marseille », « flood risk in Nice » | Géorisques (ministère de la Transition écologique, BRGM) ; geo.api.gouv.fr ; Base Adresse Nationale | Licence Ouverte 2.0 |
+| **Étiquettes énergie (DPE)** d'une commune ou d'un code postal : répartition des diagnostics de A à G, part des passoires (F et G), consommation et émissions médianes, période couverte ; jamais un logement, rien sous 30 diagnostics | `energy_label` (famille `dpe`) | « répartition des étiquettes énergie dans le 75011 », « combien de passoires thermiques à Lille ? », « energy labels in Roubaix » | ADEME, « DPE Logements existants (depuis juillet 2021) » (data.ademe.fr, API data-fair) ; géocodeur de Bird pour une commune | Licence Ouverte 2.0 |
+| **Médicament** : fiche officielle de référence d'un médicament nommé (forme, substances actives et dosages, titulaire, statut, prescription, présentations avec remboursement et prix, groupe générique, avis SMR / ASMR de la HAS dans ses mots, informations de sécurité, lien vers la fiche officielle) ; jamais un conseil | `find_medicine` (famille `medicine`) | « le Doliprane 1000 mg est-il remboursé ? », « fiche du médicament Spasfon », « is Clamoxyl 1 g prescription-only? » | Base de données publique des médicaments (ANSM, HAS, UNCAM), index local importé | Licence Ouverte (source et date de mise à jour affichées) |
+| **Prix des carburants** près d'une commune, d'un code postal ou d'une adresse : les stations les moins chères pour un carburant (gazole, SP95-E10, SP95, SP98, E85, GPLc), le prix, le jour où il a été déclaré, l'adresse, la distance ; un prix ancien est dit, une station qui ne déclare plus n'est jamais « la moins chère » | `fuel_prices` (famille `fuel`) | « prix du gazole à Lyon », « station la moins chère près de Nantes pour du SP95 », « cheapest diesel near Lille » | « Prix des carburants en France, flux instantané v2 » (data.economie.gouv.fr, Opendatasoft Explore v2.1) ; géocodeur de Bird pour une commune ou une adresse | Licence Ouverte 2.0 |
+| **Écoles, collèges, lycées** d'une commune ou d'un code postal : décompte par type (public, privé), puis nom, nature, adresse, téléphone et site quand l'annuaire les donne ; un annuaire, ni classement ni carte scolaire | `find_school` (famille `schools`) | « les collèges de Roubaix », « écoles maternelles à Annecy », « lycées publics à Brest », « high schools in Lille » | « Annuaire de l'éducation » (data.education.gouv.fr, `fr-en-annuaire-education`, Opendatasoft Explore v2.1) ; géocodeur de Bird pour une commune | Licence Ouverte 2.0 |
 
 Chaque fiche : clair et sombre, 360 px et bureau, structure accessible (titres, `dl`, tableaux avec en-têtes, listes
 ordonnées, textes alternatifs, contrastes du thème), ligne « Données : source · licence » avec les deux liens, et
@@ -74,7 +80,7 @@ attendu de la famille `charts`.
 | Légifrance (API PISTE), Insee Sirene, France Travail, API Entreprise | clé ou compte obligatoire (PISTE / habilitation) |
 | recherche-entreprises.api.gouv.fr, taux BCE | déjà intégrées (fiche entreprise, conversion de devises) |
 | Hub'Eau hydrométrie (hauteurs des rivières), data.gouv.fr (catalogue) | sans clé et ouvertes : prochain lot (Hub'Eau eau potable : fait, voir plus bas) |
-| Qualité de l'air : Open-Meteo, Atmo France, OpenAQ | Open-Meteo interdit l'usage commercial sans abonnement ; l'API Atmo France et OpenAQ v3 demandent un compte ou une clé ; les fichiers LCSQA de data.gouv.fr (Licence Ouverte) sont des CSV quotidiens en masse : demande un index local |
+| Qualité de l'air : Atmo France, OpenAQ, LCSQA | l'API Atmo France et OpenAQ v3 demandent un compte ou une clé ; les fichiers LCSQA de data.gouv.fr (Licence Ouverte) sont des CSV quotidiens en masse : demande un index local. Open-Meteo est intégrée depuis le 09/12/2026 (`air_quality`), avec une réserve à lever avant tout usage commercial : voir « Qualité de l'air et pollens » plus bas |
 | Google Scholar, Semantic Scholar sans clé | pas d'API ouverte (Scholar) ; quota anonyme partagé trop bas pour un service (Semantic Scholar) |
 | DILA Légi / JORF en open data | archives en masse (XML), pas d'API de requête : demande un index local |
 
@@ -271,8 +277,288 @@ Non vérifié en direct : ODRÉ était injoignable depuis l'environnement de dé
 échantillon au schéma publié, marqué comme tel (`tests/fixtures/eco2mix_national_tr_sample.json`) ; la démo n'affiche
 la fiche qu'après un enregistrement réel (`scripts/opendata_live.py`).
 
+## Qualité de l'air et pollens (09/12/2026) : `air_quality`, Open-Meteo (CAMS)
+
+« Qualité de l'air à Lille », « pollens à Nantes cette semaine », « air quality in Berlin today » : le lieu est trouvé
+avec le géocodeur de Bird (celui de la météo), puis **une** requête à l'API Air Quality d'Open-Meteo
+(`https://air-quality-api.open-meteo.com/v1/air-quality`, coordonnées arrondies à deux décimales, `timezone=auto`,
+`forecast_days=4`) donne l'heure courante et quatre jours horaires. La fiche : l'**indice européen de qualité de l'air**
+(`european_aqi`) et sa **classe dite en mots** avec une icône (Bon, Moyen, Dégradé, Mauvais, Très mauvais, Extrêmement
+mauvais), l'échelle des six classes où la classe courante est nommée, le polluant dominant (le plus fort des
+sous-indices `european_aqi_pm2_5`, `_pm10`, `_nitrogen_dioxide`, `_ozone`), les quatre polluants en µg/m³ avec leur
+classe, les 24 prochaines heures (barres et une phrase : mini, maxi, heure du pic), une ligne par jour (mini, maxi,
+classe du maxi, pollen principal), les six pollens (aulne, bouleau, graminées, armoise, olivier, ambroisie, en
+grains/m³) quand il y en a, « Copier le résultat », 2 demandes suivantes (météo ; risques naturels en France, carte
+ailleurs) et la ligne « Données : Open-Meteo.com · CAMS (Copernicus Atmosphere Monitoring Service) · CC BY 4.0 ».
+Hors d'Europe l'API renvoie `null` pour les pollens : la fiche le dit (« disponibles en Europe seulement ») ; hors
+saison elle renvoie 0 : la fiche dit « aucun pollen modélisé ». Bird n'ajoute aucun seuil : un pollen a une
+concentration, jamais un « niveau de risque » ; la note dit « Repère, pas un avis médical : prévision modélisée (CAMS),
+pas une mesure de station ». Cache : 1 heure (famille `air`). Erreurs comme les autres clients : un nouvel essai après
+un 429 ou un 5xx, aucun après un délai dépassé, puis le message calme « source indisponible » ; jamais de fiche vide.
+
+Le modèle décide (entrée de catalogue `air_quality`, famille `air`, lieu ancré dans les mots de l'utilisateur) ;
+l'analyseur `birds/harness/air_intents.py` n'est qu'un indice et un repli, et son veto écarte les quasi-pièges connus :
+air intérieur, purificateur, capteur, climatisation, Air France, MacBook Air, autres pollutions (eau, sols, bruit),
+pollen d'abeille, traitements et symptômes (jamais d'avis médical), classements, historiques et statistiques,
+vignette Crit'Air, rédaction, code, leçon ou définition sans lieu. « qualité de l'air à Lyon » et « air quality in
+Paris today », jusque-là des « non » de la famille `water`, sont maintenant des « oui » de la famille `air` (et
+restent des « non » pour la fiche de l'eau).
+
+**Réserve de licence, à lever avant un usage commercial.** Les données sont sous CC BY 4.0, mais l'API gratuite
+d'Open-Meteo est réservée par ses conditions à l'usage non commercial (c'est la raison pour laquelle cette source
+figurait jusqu'ici dans « Écartées ») ; un service commercial doit prendre l'abonnement API d'Open-Meteo (hôte et clé
+dédiés) ou héberger lui-même le moteur open source. L'intégration a été demandée telle quelle ; l'hôte est une seule
+ligne de `http.HOSTS` et la base une constante de `air.py`. Les pages de documentation et de licence d'open-meteo.com
+étaient injoignables depuis l'environnement de développement : le texte d'attribution, les conditions d'usage et la
+table des classes de l'indice (0-20 bon, 20-40 moyen, 40-60 dégradé, 60-80 mauvais, 80-100 très mauvais, au-delà
+extrêmement mauvais, borne haute exclue) sont repris de mémoire et **restent à relire sur le site**.
+
+Vérifié en direct le 09/12/2026 : l'API elle-même (Lille, New York, Delhi, et Lyon en mai 2026 par `start_date` /
+`end_date`), enregistrée dans `tests/fixtures/openmeteo_air_*.json` : champs et unités, `current.time` à l'heure locale
+(« 21:30 » à Delhi), pollens `null` hors d'Europe et à 0 hors saison, HTTP 400 `{"error": true, "reason": …}` sur une
+coordonnée fausse, en-têtes de quota (600 appels/min). Le chemin réel `http.get` → garde d'egress a répondu pour cet
+hôte, résolution DNS simulée (le bac à sable n'a pas de DNS local). La démo rejoue l'enregistrement de Lille
+(`birds/web/demo_data/air.json`) et dit « pas dans l'enregistrement » pour tout autre lieu. Non vérifié : le géocodeur
+en direct (injoignable ici ; réponses enregistrées), une fiche avec pollens en saison à l'écran (testée sur la fenêtre
+de mai 2026, non capturée), et le routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici : seuls les
+analyseurs, le veto et l'ancrage sont mesurés, banc `air` 57/57, `air_veto` 60/60, `air_cross` 1 604/1 604).
+
+## Risques naturels et technologiques (09/12/2026) : `natural_risks`, Géorisques
+
+« Risques naturels au 20 avenue de Ségur 75007 Paris », « risque d'inondation à Marseille », « flood risk in Nice » :
+**une** requête Géorisques, le rapport « Connaître les risques près de chez moi »
+(`https://georisques.gouv.fr/api/v1/resultats_rapport_risque`, un seul paramètre parmi `code_insee`, `latlon` et
+`adresse`). Pour une commune, Bird la trouve sur geo.api.gouv.fr et envoie son `code_insee` ; pour une adresse, il la
+géocode sur la Base Adresse Nationale (le géocodeur d'adresses de `find_commune` ; un score inférieur à 0,5 n'affiche
+rien plutôt qu'une autre adresse) et envoie `latlon=lon,lat`. La réponse liste 12 risques naturels (inondation,
+remontée de nappe, risques côtiers, séisme, mouvements de terrain, recul du trait de côte, retrait-gonflement des
+argiles, avalanche, feu de forêt, volcan, vent violent, radon) et 6 technologiques (ICPE, nucléaire, canalisations de
+matières dangereuses, pollution des sols, rupture de barrage, risques miniers), chacun avec `present` et deux statuts
+dans les mots de Géorisques, à l'adresse et dans la commune (« Risque Existant - faible | modéré | important »,
+« Risque Concerne », « Risque non Concerne », « Risque non Connu », « Risque Inconnu »).
+
+La fiche : le lieu, la commune et la date de consultation, un résumé (« 4 risques identifiés à cette adresse · 9
+recensés dans la commune »), chaque risque présent avec son **statut en mots** (une icône et trois petites marches
+pour le niveau doublent le mot, jamais la couleur seule), le statut de la commune à côté pour une adresse, les risques
+non signalés derrière un repli, le bouton « Rapport complet sur Géorisques » (l'adresse du rapport officiel que
+Géorisques renvoie pour ce lieu même ; tout autre hôte est remplacé par la page d'accueil du service), « Copier le
+résultat », 2 demandes suivantes et la ligne « Données : Géorisques (ministère de la Transition écologique, BRGM) ·
+Licence Ouverte 2.0 ». La note dit : « Information reprise de Géorisques : ce n'est pas l'état des risques
+réglementaire (vente, location). « Non connu » ou « inconnu » ne veut pas dire « sans risque ». » Bird ne calcule
+aucun niveau ni score ; un libellé de statut inconnu du code est affiché tel que Géorisques l'a écrit. En anglais, les
+18 risques du rapport ont un nom anglais ; le rapport officiel reste en français, et la fiche le dit.
+
+Le modèle décide (entrée de catalogue `natural_risks`, famille `risks`, adresse ou commune ancrée dans les mots de
+l'utilisateur) ; l'analyseur `birds/harness/risks_intents.py` n'est qu'un indice et un repli, et son veto écarte les
+quasi-pièges connus : les autres « risques » (crédit, projet, psychosociaux, santé, cyber, bourse), l'actualité et les
+alertes en cours (« séisme au Japon hier », « vigilance crues aujourd'hui » : un registre d'exposition connue, jamais
+ce qui se passe maintenant), assurance et indemnisation, prix et travaux, un autre pays, rédaction, leçon ou
+définition sans lieu.
+
+Vérifié en direct le 09/12/2026 : l'API (quatre adresses par `latlon` : Paris 7e, Marseille, Chamonix, Pointe-à-Pitre ;
+Roubaix par `code_insee` ; le 404 `{"message": "Les paramètres saisis ne sont pas correct."}` d'un point hors de
+France), enregistrée dans `tests/fixtures/georisques_rapport_*.json` ; le schéma OpenAPI (`/api/v3/api-docs`) ;
+l'en-tête `Cache-Control: no-store` (donc **aucune réponse gardée**, la famille de cache `risks` ne sert qu'à la
+console). Le chemin réel `http.get` → garde d'egress a répondu pour cet hôte, résolution DNS simulée.
+**Défaut connu de la source** : Géorisques ferme environ une connexion sur trois sans répondre, par rafales ; le client
+fait deux tours de deux essais (0,4 s entre les deux), puis rend le message calme « source indisponible ». Un 404 est
+« pas de rapport pour ce lieu », jamais une erreur. La démo rejoue Roubaix et le 20 avenue de Ségur
+(`birds/web/demo_data/risks.json`). Non vérifié : geo.api.gouv.fr et la Base Adresse Nationale en direct
+(injoignables ici ; réponses enregistrées de la démo), le paramètre `adresse` de Géorisques (non utilisé), les
+conditions de réutilisation relues sur le site (Licence Ouverte 2.0 reprise de la documentation publique), et le
+routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici ; banc `risks` 56/56, `risks_veto` 59/59,
+`risks_cross` 1 605/1 605).
+
+Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 20 724/20 724 → 24 165/24 165, toutes
+les lignes à 0 manqué et 0 faux. Tests : `tests/test_air.py`, `tests/test_risks.py`, `tests/js/air.test.mjs`,
+`tests/js/risks.test.mjs`. Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de
+défilement horizontal, aucun tiers contacté, aucune erreur CSP.
+
+## Étiquettes énergie des logements (09/12/2026) : `energy_label`, ADEME
+
+« Répartition des étiquettes énergie dans le 75011 », « combien de passoires thermiques à Lille ? », « energy labels in
+Roubaix » : la répartition des diagnostics de performance énergétique (DPE) d'une **commune** ou d'un **code postal**
+sur les étiquettes A à G. Source : le jeu « DPE Logements existants (depuis juillet 2021) » de l'ADEME
+(`https://data.ademe.fr/datasets/dpe03existant`, identifiant `meg-83tjwtg8dyz4vv7h1dqe`, 16 140 637 lignes, mis à jour
+le 02/12/2026, **Licence Ouverte 2.0**), lu par son API data-fair
+(`https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/`), sans clé. Faits établis par appels réels le
+09/12/2026 : `values_agg?field=etiquette_dpe&size=0&agg_size=10&code_insee_ban_eq=59512` rend le nombre de diagnostics
+par étiquette ; `simple_metrics_agg?fields=conso_5_usages_par_m2_ep,emission_ges_5_usages_par_m2,date_etablissement_dpe`
+`&metrics=min,max,percentiles` rend les médianes (approchées : elles varient d'un appel à l'autre, d'où des entiers) et
+la période ; filtres `code_insee_ban_eq`, `code_insee_ban_in`, `code_postal_ban_eq` ; un code inconnu rend
+`{"total":0,"aggs":[]}` ; `Cache-Control: max-age=300` ; limites anonymes de la documentation de l'API : 600 requêtes
+par minute et 20 s de calcul cumulé par minute, 429 au-delà. Les autres jeux (logements neufs, tertiaire, DPE d'avant
+juillet 2021) ne sont pas lus.
+
+**Vie privée : des agrégats seulement.** Le jeu contient des adresses ; Bird ne lit jamais une ligne (`/lines`), ne
+filtre jamais sur une adresse et n'envoie que deux requêtes d'agrégat (trois pour un code postal : les noms de ses
+communes viennent de l'agrégat `nom_commune_ban`, sans géocodeur). Une adresse ou un numéro de DPE dans la demande est
+refusé avant toute requête (outil, analyseur et veto). **Seuil : sous 30 diagnostics** (`MIN_TOTAL`), la fiche n'affiche
+ni répartition, ni médiane, ni même le nombre, et les médianes ne sont pas demandées. Paris, Lyon et Marseille sont
+interrogées par leurs arrondissements (le code 75056 seul ne contient que 419 lignes, les codes 75101 à 75120 en
+contiennent 874 032).
+
+La fiche : le lieu (et les communes d'un code postal), le nombre de diagnostics et la période, quatre repères
+(étiquette la plus fréquente, part et nombre de passoires F et G, consommation médiane en kWh/m²/an d'énergie primaire,
+émissions médianes en kg CO₂/m²/an), une barre par étiquette avec **sa lettre, sa part et son nombre en texte** (les
+sept couleurs officielles de l'étiquette ne font qu'appuyer ; phrase complète pour les lecteurs d'écran), la réserve
+(« Seuls les logements diagnostiqués depuis juillet 2021 sont comptés : ce n'est pas tout le parc, et un logement
+diagnostiqué deux fois compte deux fois. Bird n'affiche jamais le DPE d'une adresse. »), « Copier le résultat », 2
+demandes suivantes, source et licence en lien. Il n'existe pas de « DPE moyen » : la fiche et le texte de l'outil
+donnent l'étiquette la plus fréquente et des médianes.
+
+Le modèle décide (`energy_label` au catalogue, famille `dpe`, argument `place` ancré dans les mots de la personne) ;
+`birds/harness/dpe_intents.py` préremplit les demandes claires et nomme les quasi-pièges : un logement précis (adresse,
+« mon DPE », numéro de DPE), le diagnostic comme prestation (prix, diagnostiqueur, validité), la loi et les travaux,
+l'étiquette d'un appareil, les définitions, la rédaction, un autre pays, et les fichiers à analyser (« analyse ce CSV
+de DPE » revient aux outils d'analyse ou à Bird Runner, jamais à cette fiche). Banc : `dpe` 49/49, `dpe_veto` 52/52,
+`dpe_cross` 1 703/1 703.
+
+Vérifié : l'API en direct le 09/12/2026 (réponses réelles dans `tests/fixtures/ademe_dpe_*.json` : Roubaix, Lille,
+Paris par arrondissements, 75011, 48000, une commune de 3 diagnostics, une de 33, un code inconnu), la démo
+(`birds/web/demo_data/dpe.json` : Roubaix et 75011). **Non vérifié** : geo.api.gouv.fr en direct (injoignable ici : la
+commune est trouvée avec la réponse enregistrée de Roubaix ; le chemin par code postal ne l'utilise pas), l'outil en
+direct à travers le garde d'egress de Bird (le proxy de la session refuse les connexions épinglées par IP ; les
+mêmes URL ont été appelées avec curl), et le routeur avec le vrai modèle (aucune mesure réelle ni fine-tuning ici).
+
+## Médicaments : fiche officielle de référence (09/12/2026) : `find_medicine`, base de données publique des médicaments
+
+« Le Doliprane 1000 mg est-il remboursé ? », « fiche du médicament Spasfon », « is Clamoxyl 1 g prescription-only? » :
+la fiche de référence d'un médicament **nommé**, lue dans la base de données publique des médicaments
+(`https://base-donnees-publique.medicaments.gouv.fr/`, ANSM, HAS, UNCAM). Faits établis le 09/12/2026 : le site n'a pas
+d'API (`/api` répond 404) ; `robots.txt` autorise tout ; la page `/telechargement` publie onze fichiers texte tabulés
+sans en-tête (`CIS_bdpm.txt` 12 colonnes et 15 884 spécialités, `CIS_CIP_bdpm.txt` présentations, prix et taux,
+`CIS_COMPO_bdpm.txt` compositions, `CIS_CPD_bdpm.txt` conditions de prescription, `CIS_GENER_bdpm.txt` groupes
+génériques, `CIS_HAS_SMR_bdpm.txt` et `CIS_HAS_ASMR_bdpm.txt` avis, `HAS_LiensPageCT_bdpm.txt` liens des avis,
+`CIS_InfoImportantes.txt` informations de sécurité, `CIS_CIP_Dispo_Spec.txt` ruptures et tensions, `CIS_MITM.txt`),
+aux **encodages mélangés** (UTF-8 pour certains, Windows-1252 pour d'autres) ; la base est mise à jour chaque mois (la
+page dit « Dernière mise à jour le 30/11/2026 ») ; chaque spécialité a sa page `/medicament/<CIS>/extrait`.
+
+**Licence.** « Licence Ouverte », avec les conditions écrites sur la page de téléchargement : ne pas altérer les
+données ni en dénaturer le sens, mentionner la source **et sa date de mise à jour**, ne pas laisser croire que l'ANSM,
+la HAS ou l'UNCAM cautionnent la réutilisation, tenir les données à jour. Ce que Bird en fait : la source et la licence
+sont en lien sur chaque fiche avec « base mise à jour le … · importée le … » ; les libellés (forme, statut, conditions
+de prescription, avis de la HAS) sont affichés **dans les mots de la source**, en français quelle que soit la langue de
+l'interface (`lang="fr"`), jamais réécrits ; un avis trop long est coupé par « … » et renvoie à l'avis complet ; un
+import de plus de 45 jours est signalé sur la fiche (« Import ancien : vérifiez sur la fiche officielle »).
+
+**Index local, jamais de téléchargement à la demande** (comme « Vos droits et démarches ») :
+`scripts/medicines_import.py` télécharge les fichiers par le garde d'egress (seul hôte permis : celui de la base),
+lit la date de mise à jour sur la page, construit `index.zip` (15 884 spécialités, 14,7 Mo, 3,5 s) et l'écrit de façon
+atomique dans `$BIRD_HOME/medicines/` ou `BIRD_MEDICINES_INDEX` ; **l'index précédent est gardé** si un fichier
+essentiel manque, si le téléchargement est tronqué (moins de 5 000 spécialités) ou si la date de mise à jour est
+introuvable. À lancer une fois par mois (après la mise à jour de la base). Le module **n'est proposé au modèle que si
+l'index existe** (`router.available_names`, `Agent._allowed`). La recherche est exacte (mots du nom ou d'une substance,
+code CIS ou CIP) : aucun rapprochement approximatif, un nom voisin n'est pas le médicament.
+
+**Ce n'est jamais un avis médical.** La fiche porte toujours la note « Information officielle de référence, pas un avis
+médical. Bird ne donne ni posologie ni conseil de prise. Pour tout usage, demandez à votre médecin ou à votre
+pharmacien. » ; le texte de l'outil impose au modèle de ne reprendre que la fiche, sans posologie, conseil de prise,
+association, interaction ni affirmation médicale ajoutée, et de finir par la même phrase. Un nom qui correspond à
+plusieurs spécialités (dosages, formes) affiche une **liste** : la personne choisit, Bird ne choisit jamais un dosage
+à sa place. **Veto** (`birds/harness/medicine_intents.py`) : une demande de conseil sans médicament nommé (« que
+prendre contre le mal de tête ? », « quelle dose pour un enfant de 20 kg ? », « quel médicament contre la toux ? »)
+n'obtient aucune fiche, quoi que propose le modèle ; une demande de conseil qui nomme un médicament (« puis-je prendre
+du Doliprane avec de l'alcool ? ») n'est jamais préremplie par l'analyseur : le modèle peut afficher la fiche de
+référence du médicament nommé, dont le texte interdit le conseil. Le nom doit être dans les mots de la personne, dosage
+compris (un dosage inventé par le modèle est refusé) ; un nom lu dans un fichier joint (une ordonnance) n'est jamais
+cherché. Les réponses ne sont ni mises en cache de réponses ni comptées dans les statistiques de demandes répétées.
+Banc : `medicine` 49/49, `medicine_veto` 53/53, `medicine_cross` 1 704/1 704.
+
+Vérifié : les onze fichiers réels du 09/12/2026 (import complet depuis les fichiers téléchargés avec curl ; 53
+spécialités réelles gardées dans `tests/fixtures/bdpm/`, octets et encodages intacts ; l'index de la démo et des tests,
+`birds/web/demo_data/medicines.zip`, en est construit). **Non vérifié** : le téléchargement par `medicines_import.py`
+à travers le garde d'egress (le proxy de la session refuse les connexions épinglées par IP ; le chemin d'échec a été
+vu : index précédent gardé, code de sortie 2), la stabilité des noms de fichiers dans le temps, et le routeur avec le
+vrai modèle (aucune mesure réelle ni fine-tuning ici). Défauts connus : pas de recherche approximative (une faute de
+frappe ne trouve rien, la fiche le dit et demande le nom exact de la boîte) ; un taux de remboursement vide dans la
+base est affiché « non indiqué dans la base », sans l'interpréter ; la base ne couvre que les médicaments à usage humain
+autorisés en France.
+
+Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 25 642/25 642 → 29 297/29 297, toutes les lignes à
+0 manqué et 0 faux, dont `native_not_file_job` 45/45 (les demandes de ces deux outils natifs ne lancent jamais une
+tâche de fichier de Bird Runner). Tests : `tests/test_dpe.py`, `tests/test_medicine.py`, `tests/js/dpe.test.mjs`,
+`tests/js/medicine.test.mjs`. Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de
+défilement horizontal, aucun tiers contacté, aucune erreur CSP.
+
+## Prix des carburants et annuaire des écoles (09/12/2026) : `fuel_prices`, `find_school`
+
+Deux outils sans clé, sur le modèle de `energy_label` : un outil (`birds/harness/tools/opendata/fuel.py`,
+`schools.py`), une fiche (`static/fuel.js` / `.css`, `static/schools.js` / `.css`, chargées avec la fiche), une entrée
+de catalogue, des indices et un veto (`birds/harness/fuel_intents.py`, `school_intents.py`), des exemples
+d'entraînement (`birds/synth/tools_v2.py`, `scripts/build_tools_mix.py`, formulés à part du banc) et des cas
+d'évaluation (`scripts/bench_fuel.py`, `scripts/bench_schools.py`).
+
+**Non vérifié en direct, et c'est le point à lever avant la mise en production.** La session qui a écrit ces outils
+n'avait aucune route vers `data.economie.gouv.fr` ni `data.education.gouv.fr` (refus du proxy de sortie). Les requêtes
+et la forme des réponses viennent des noms de champs publiés des deux jeux, tels que des clients réels les utilisent ;
+aucune réponse n'a été enregistrée. En conséquence :
+
+- `tests/fixtures/fuel_gazole_sample.json` et `tests/fixtures/annuaire_*_sample.json` sont des **échantillons écrits
+  à la main dans la forme publiée** (champ `bird_fixture_note`), pas des réponses enregistrées ;
+- la démo (`birds/web/demo_data/fuel.json`, `schools.json`, produits par `scripts/opendata_samples.py`) montre des
+  stations et des établissements **fictifs, marqués `bird_sample`** : la fiche affiche « Exemple de démonstration :
+  … fictifs » et la phrase de démo le dit en gras. Aucune vraie adresse ni vrai établissement n'y porte un chiffre
+  inventé ;
+- à faire dès que les deux hôtes sont joignables : `scripts/opendata_live.py` (cas « Prix des carburants » et
+  « Annuaire de l'éducation »), puis `--record birds/web/demo_data/fuel.json` et `schools.json` pour remplacer les
+  échantillons par de vrais enregistrements (le drapeau `bird_sample` disparaît avec eux), et remplacer les fixtures.
+
+### `fuel_prices`
+
+Le lieu est trouvé comme pour les autres fiches (commune sur geo.api.gouv.fr, adresse sur la BAN ; un code postal est
+demandé tel quel sur le champ `cp`), puis **une requête** : les stations qui vendent ce carburant dans un rayon de
+10 km, les moins chères d'abord (`where=distance(geom, geom'POINT(lon lat)', 10km) and <carburant>_prix is not null`,
+`order_by=<carburant>_prix`, `limit=40`). Un cercle vide est redemandé une fois à 25 km, jamais plus loin. Sur un
+HTTP 400, l'autre écriture du filtre (`within_distance`) est essayée une fois : laquelle des deux le portail accepte
+reste à constater en direct. Rien de ce que tape la personne n'entre dans la requête : une clé de carburant fixe, cinq
+chiffres ou deux nombres ; une adresse ne part vers le jeu que sous la forme d'un point arrondi à environ 100 m.
+
+Ce que la fiche dit, et pas plus que les données :
+
+- chaque prix avec **le jour où la station l'a déclaré** ; au-delà de 3 jours (`OLD_DAYS`) le prix est signalé
+  « ancien » en toutes lettres ; au-delà de 30 jours (`MAX_DAYS`) la station est comptée et dite, jamais classée ;
+- le jour seulement, jamais « il y a 25 minutes » : le flux écrit ses heures avec un suffixe `+00:00` que des
+  réutilisateurs disent être l'heure de Paris ; une ancienneté à l'heure près serait une supposition ;
+- adresse, commune, distance à vol d'oiseau, automate 24 h/24 ; le jeu ne publie **ni enseigne ni nom de station** :
+  aucun n'est affiché, et le modèle a consigne de n'en inventer aucun ;
+- sans carburant nommé, le gazole est montré et la fiche comme la réponse le disent ; « essence » se lit SP95-E10 ;
+- cache : 10 minutes (le rythme du flux) ; les réponses ne sont pas gardées dans le cache de réponses.
+
+Limites : seulement ce que les stations déclarent au flux officiel ; pas d'historique, de moyenne, de prévision, de
+coût de trajet, de fioul ni de bornes de recharge (veto) ; pas de marque. Banc : `fuel` 50/50, `fuel_veto` 50/50,
+`fuel_cross` 1 801/1 801.
+
+### `find_school`
+
+La commune est trouvée par son nom (code INSEE ; Paris, Lyon et Marseille par leurs arrondissements), un code postal
+est demandé tel quel, puis **deux requêtes** : le décompte par `type_etablissement` et `statut_public_prive`
+(`group_by`), qui donne les chiffres de la fiche **et l'orthographe propre de l'annuaire** pour chaque type ; puis la
+liste demandée (un type, un secteur, ou tout), par ordre alphabétique, 50 au plus, filtrée sur ces mots-là et jamais
+sur un mot deviné (un filtre sur un type mal orthographié répondrait « aucune école » là où il y en a vingt). Les
+maternelles et élémentaires se lisent sur les drapeaux `ecole_maternelle` / `ecole_elementaire`.
+
+La fiche donne ce que l'annuaire contient : nom, nature (ses mots, accents et apostrophes remis), public ou privé et
+contrat, adresse, téléphone, site web (https seulement), fiche Onisep, effectif quand il est publié, état quand il
+n'est pas « ouvert ». Six établissements d'abord, les autres à un clic, et le nombre restant dans l'annuaire. C'est un
+annuaire : **ni classement, ni résultats, ni avis, ni carte scolaire** (de quel collège dépend une adresse) ; la
+fiche le dit, et ces demandes sont refusées par le veto, comme les vacances scolaires (`work_calendar`),
+l'enseignement supérieur, les écoles de commerce ou de conduite. « Écoles à Versailles », sans type, reste la carte
+(`find_places`) ; le modèle peut toujours choisir l'annuaire. Cache : un jour (l'annuaire est mis à jour chaque jour),
+avec sa propre catégorie, à part du calendrier scolaire servi par le même hôte. Banc : `schools` 53/53,
+`schools_veto` 54/54, `schools_cross` 1 798/1 798.
+
+Mesure avant / après des deux outils (09/12/2026, `scripts/trigger_bench.py`) : 29 297/29 297 → 33 150/33 150, toutes
+les lignes à 0 manqué et 0 faux, dont `native_not_file_job` 90/90. Catalogue : 6 827 → 7 284 caractères (FR), 6 656 →
+7 097 (EN), soit environ +120 jetons ESTIMÉS (pas de tokenizer ici). Statique : +31,9 ko, chargés seulement avec les
+fiches. Tests : `tests/test_fuel.py`, `tests/test_schools.py`, `tests/js/fuel.test.mjs`, `tests/js/schools.test.mjs`.
+Captures regardées (démo, 360 px sombre et 1 280 px clair, français et anglais) : pas de défilement horizontal, rien
+ne déborde, aucun tiers contacté, aucune erreur de page.
+
 ## Non vérifié
 
+- `fuel_prices` et `find_school` en direct : les deux hôtes étaient injoignables (voir la section ci-dessus) ; fixtures
+  et démo sont des échantillons étiquetés, à remplacer par des enregistrements réels.
 - Faits Wikidata et images Commons en direct de façon répétée : la sortie partagée de l'environnement reçoit des 429 ;
   la fiche Unesco de la démo a été enregistrée lors d'une fenêtre où Wikidata a répondu (faits, sans image).
 - Le commentaire de tendance écrit par le modèle sous un graphique (sens d'un écart) n'est pas contrôlé.
@@ -286,3 +572,9 @@ suivantes, copie), `scripts/trigger_bench.py` familles `opendata` (118) et `open
 familles), `scripts/opendata_ui_smoke.js` (11 demandes × 360 / 1 280 px × clair / sombre : fiche, source et licence
 liées, pas de défilement horizontal, aucun tiers contacté, aucune erreur CSP ; « Pour continuer » lance la fiche
 suivante).
+
+### Qualité de l'air : en attente (09/12/2026)
+
+`air_quality` n'est offert sur un déploiement que si `BIRD_AIR_QUALITY=1` : l'API gratuite d'Open-Meteo est réservée
+à un usage non commercial. Décision du propriétaire en attente (offre payante ou instance auto-hébergée, par exemple
+sur Railway avec les jeux CAMS). Sans la variable, l'outil et sa fiche ne sont ni proposés ni annoncés.

@@ -1,0 +1,50 @@
+62004984	réservé à l'usage HOSPITALIER
+65329132	réservé à l'usage HOSPITALIER
+65329132	médicament nécessitant une surveillance particulière pendant le traitement
+62004984	prescription réservée aux spécialistes et services MEDECINE INTERNE
+60904643	prescription limitée à 12 semaines
+62049552	prescription limitée à 12 semaines
+62351650	prescription limitée à 12 semaines
+64406362	prescription limitée à 12 semaines
+60696651	prescription limitée à 4 semaines
+61227030	prescription limitée à 4 semaines
+63175461	prescription limitée à 4 semaines
+68573960	prescription limitée à 4 semaines
+69666321	prescription limitée à 4 semaines
+62004984	prescription réservée aux spécialistes et services HEMATOLOGIE
+65329132	prescription réservée aux spécialistes et services HEMATOLOGIE
+60904643	liste I
+61400703	liste I
+61634827	liste I
+62004984	liste I
+62049552	liste I
+62351650	liste I
+62998997	liste I
+63066063	liste I
+63210923	liste I
+64406362	liste I
+64539416	liste I
+65247087	liste I
+65329132	liste I
+65766192	liste I
+67222296	liste I
+68204269	liste I
+69166540	liste I
+69256767	liste I
+60696651	prescription en toutes lettres sur ordonnance sécurisée
+60904643	prescription en toutes lettres sur ordonnance sécurisée
+61227030	prescription en toutes lettres sur ordonnance sécurisée
+62049552	prescription en toutes lettres sur ordonnance sécurisée
+62351650	prescription en toutes lettres sur ordonnance sécurisée
+63175461	prescription en toutes lettres sur ordonnance sécurisée
+64406362	prescription en toutes lettres sur ordonnance sécurisée
+68573960	prescription en toutes lettres sur ordonnance sécurisée
+69666321	prescription en toutes lettres sur ordonnance sécurisée
+65143010	liste II
+60696651	stupéfiants
+61227030	stupéfiants
+63175461	stupéfiants
+68573960	stupéfiants
+69666321	stupéfiants
+62004984	prescription réservée aux médecins compétents en maladie du sang
+65329132	prescription réservée aux médecins compétents en maladie du sang

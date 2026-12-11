@@ -51,7 +51,13 @@ ALIASES = {
 CONSTS = {"pi": math.pi, "π": math.pi, "e": math.e, "tau": math.tau, "τ": math.tau}
 VARS = {"x": "x", "t": "t", "θ": "θ", "theta": "θ", "φ": "θ", "phi": "θ"}
 _NAMES = sorted({*FUNCS, *ALIASES, *CONSTS, *VARS}, key=len, reverse=True)
-_SUPER = {"²": "^2", "³": "^3", "⁴": "^4", "⁻¹": "^(-1)", "½": "(1/2)"}
+_SUP_RUN = re.compile("⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+")  # « x⁵ », « x⁻² », « x¹⁰ »: what ``pretty`` writes is read back
+_SUP_ASCII = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+
+
+def _sup_run(m: re.Match) -> str:
+    run = m.group(0)
+    return f"^(-{run[1:].translate(_SUP_ASCII)})" if run[0] == "⁻" else "^" + run.translate(_SUP_ASCII)
 
 
 def normalise(text: str) -> str:
@@ -59,8 +65,7 @@ def normalise(text: str) -> str:
     s = unicodedata.normalize("NFC", str(text or ""))
     for a, b in (("−", "-"), ("–", "-"), ("×", "*"), ("·", "*"), ("÷", "/"), ("**", "^"), ("⋅", "*"), ("∗", "*")):
         s = s.replace(a, b)
-    for a, b in _SUPER.items():
-        s = s.replace(a, b)
+    s = _SUP_RUN.sub(_sup_run, s).replace("½", "(1/2)")
     s = re.sub(r"(?<=\d),(?=\d)", ".", s)  # a French decimal comma between two digits
     s = re.sub(r"(?:(?<=\s)|^)[xtθ]\s*(?:↦|->|→)\s*", "", s)  # « x ↦ x² − 1 » is the function x² − 1
     return " ".join(s.split())

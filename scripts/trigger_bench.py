@@ -29,6 +29,7 @@ from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_about  # noqa: E402  (Bird's own facts: who made Bird, Bird AI, Arthur Dubrou, press contact)
+import bench_air  # noqa: E402  (air quality and pollens at a place: Open-Meteo, CAMS)
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo, layout words: review 02/12/2026)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
@@ -38,26 +39,37 @@ import bench_charts  # noqa: E402  (chart type from the data, edits of the chart
 import bench_clarify  # noqa: E402  (Bird's clarifying question: kept when it is needed, dropped when it over-asks)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_compile  # noqa: E402  (« fais pour tous les episodes »: a table compiled from public sources, 04/12/2026)
+import bench_connectors  # noqa: E402  (the chat's MCP connectors: add, remove, list; 10/12/2026)
+import bench_console  # noqa: E402  (the console of Bird's remote computer: the words that offer run_command)
 import bench_correction  # noqa: E402  (« pas du tout, c'est … », « non »: re-research, never a replay; 04/12/2026)
 import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_demarches  # noqa: E402  (« Vos droits et démarches »: the Service-Public fiche of a procedure)
+import bench_diagram  # noqa: E402  (Bird's diagrams: flowcharts, org charts, sequence, Gantt, mind maps; 10/12/2026)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
+import bench_dpe  # noqa: E402  (energy labels of a French commune or postcode: ADEME's diagnostics, aggregated)
 import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
 import bench_energy  # noqa: E402  (the electricity mix now and the greener slot: RTE éCO2mix)
 import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
+import bench_fuel  # noqa: E402  (fuel prices at the stations near a French place: the official instant feed)
 import bench_giveup  # noqa: E402  (answers that give up: the retry ladder of birds/harness/persist.py)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
+import bench_knowledge  # noqa: E402  (the person's knowledge bases: « # » base searched, never small talk; 10/12/2026)
 import bench_ledger  # noqa: E402  (« Mes comptes en 2 minutes »: the user's FEC, the SIG, cash, tiers, balance)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
+import bench_medicine  # noqa: E402  (official reference card of a named medicine: BDPM; never advice)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
+import bench_python_verify  # noqa: E402  (a Python program to fix or test: run it, fix it, run it again)
+import bench_qr  # noqa: E402  (QR codes made by Bird: link, text, Wi-Fi, contact card, SEPA payment; 10/12/2026)
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_recipes  # noqa: E402  (recipes: the schema.org/Recipe of a web page as a card; never « recette fiscale »)
+import bench_risks  # noqa: E402  (known natural and technological risks of a French place: Géorisques)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
+import bench_schools  # noqa: E402  (schools of a French commune: the Ministry's directory)
 import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
 import bench_spelling  # noqa: E402  (near typos of a name, citation tokens; owner report 04/12/2026)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
@@ -608,6 +620,27 @@ CARD_YES = [  # (ask with its data, the kind the parsers must hint)
     ("quel jour de la semaine tombe le 14 juillet 2027 ?", "calc"),
     ("on est quelle semaine ?", "calc"),
     ("How many days until Christmas?", "calc"),
+    ("quel est mon IMC pour 70 kg et 1,75 m ?", "calc"),
+    ("bmi for 60 kg and 165 cm", "calc"),
+    # everyday sums: computed by the harness (daily.py), shown in the calculator card
+    ("quel est mon besoin calorique ? homme, 80 kg, 1,80 m, 35 ans", "calc"),
+    ("ma fréquence cardiaque max à 40 ans ?", "calc"),
+    ("si je place 10 000 € à 3 % pendant 10 ans, combien j'aurai ?", "calc"),
+    ("on partage une addition de 86,40 € à 4", "calc"),
+    ("combien coûte un trajet de 450 km avec 6,5 L/100 et l'essence à 1,85 €", "calc"),
+    ("quelle allure pour 10 km en 50 min ?", "calc"),
+    ("split a 120 $ bill between 5 people with a 15% tip", "calc"),
+    # symbolic maths: worked out by the harness (algebra.py), shown in the calculator card
+    ("dérive x² sin(x)", "calc"),
+    ("résous x² − 5x + 6 = 0", "calc"),
+    ("primitive de 1/(1+x²)", "calc"),
+    ("factorise x³ − 1", "calc"),
+    ("développe (x+1)⁴", "calc"),
+    ("limite de sin(x)/x en 0", "calc"),
+    ("peux-tu résoudre 2x + y = 7 et x − y = 2 ?", "calc"),
+    ("x^2 - 4 > 0", "calc"),
+    ("differentiate ln(x)/x", "calc"),
+    ("solve x^2 + 1 = 0", "calc"),
     ("donne-moi les sources de ta réponse", "sources"),
 ]
 CARD_NO = [  # the words of a card without its data, or another request: no card
@@ -642,6 +675,18 @@ CARD_NO = [  # the words of a card without its data, or another request: no card
     "combien de jours de congés me reste-t-il au 31 décembre",
     "quel temps fera-t-il dans 3 jours ?",
     "The loan committee meets on 12 March.",
+    # the verbs of algebra without algebra after them: prose, no card
+    "développe ton idée en trois paragraphes",
+    "simplifie ce texte pour un enfant de 10 ans",
+    "résous ce conflit entre Paul et Marie",
+    "factorise ce code en plusieurs fonctions",
+    "la dérive des continents",
+    "limite de vitesse en ville",
+    "intègre l'équipe marketing au projet",
+    "expand on that idea",
+    "simplify the wording of this email",
+    "solve this for me",
+    "x = 3",
 ]
 
 # the exact calculator reads the figures in the user's language (« 1,200 » is 1200 in English, 1.2 in French)
@@ -662,6 +707,28 @@ CALC_VALUES_YES = [  # (ask, lang, text the computed facts must contain)
     ("What day of the week was 6/6/1944?", "en", "Day: Tuesday"),
     ("how many days between 2026-03-03 and 2026-06-15?", "en", "Duration: 104 days"),
     ("what is the date 6 months after March 3, 2026?", "en", "Date: Thursday 3 September 2026"),
+    ("quel est mon IMC pour 70 kg et 1,75 m ?", "fr", "IMC : 22,9 ; Catégorie (OMS, adulte) : Corpulence normale"),
+    ("bmi for 60 kg and 165 cm", "en", "BMI: 22 ; Category (WHO, adult): Normal weight"),
+    # everyday sums (daily.py)
+    ("quel est mon besoin calorique ? homme, 80 kg, 1,80 m, 35 ans", "fr", "Dépense quotidienne estimée : 2 106 kcal/jour"),
+    ("ma fréquence cardiaque max à 40 ans ?", "fr", "Fréquence cardiaque maximale estimée : 180 bpm"),
+    ("si je place 10 000 € à 3 % pendant 10 ans, combien j'aurai ?", "fr", "Capital final : 13 439,16 €"),
+    ("on partage une addition de 86,40 € à 4", "fr", "Part de chacun : 21,60 €"),
+    ("combien coûte un trajet de 450 km avec 6,5 L/100 et l'essence à 1,85 €", "fr", "Coût du trajet : 54,11 €"),
+    ("quelle allure pour 10 km en 50 min ?", "fr", "Allure : 5:00 min/km ; Vitesse moyenne : 12 km/h"),
+    ("split a 120 $ bill between 5 people with a 15% tip", "en", "Each person pays: 27.60 $"),
+    # symbolic maths (algebra.py): exact, and checked by the harness itself
+    ("dérive x^3 - 2x + 1", "fr", "f'(x) = 3*x^2 - 2"),
+    ("résous x² − 5x + 6 = 0", "fr", "x = 2 ou x = 3. Vérifié"),
+    ("primitive de 1/(1+x²)", "fr", "atan(x) + C. Vérifié"),
+    ("intégrale de x e^x de 0 à 1", "fr", "= 1"),
+    ("factorise 360", "fr", "360 = 2^3 × 3^2 × 5"),
+    ("développe (x+1)⁴", "fr", "x^4 + 4*x^3 + 6*x^2 + 4*x + 1"),
+    ("simplifie sin(x)² + cos(x)²", "fr", "Résultat : 1"),
+    ("limite de (1+1/x)^x en +infini", "fr", "= e"),
+    ("résous 3x + 2 <= 11", "fr", "x ∈ ]-∞ ; 3]"),
+    ("solve 2x + y = 7 and x - y = 2", "en", "x = 3 and y = 1. Checked"),
+    ("taylor series of cos(x) at 0 order 6", "en", "1 - x^2/2 + x^4/24 - x^6/720 + o(x^6)"),
 ]
 CALC_VALUES_NO = [  # figures without a sum to do: no calculator card, in English too
     ("We grew revenue to 1,200,000 € this year.", "en"),
@@ -670,6 +737,16 @@ CALC_VALUES_NO = [  # figures without a sum to do: no calculator card, in Englis
     ("rédige un mail pour la réunion du 14 juillet", "fr"),
     ("combien de jours entre le 31/02/2026 et le 15/06/2026 ?", "fr"),  # a date that does not exist: no sum
     ("écris une fonction python qui calcule le nombre de jours entre deux dates", "fr"),
+    ("développe une application en python", "fr"),
+    ("c'est quoi l'IMC ?", "fr"),
+    ("combien de calories dans une pomme ?", "fr"),
+    ("c'est quoi les intérêts composés ?", "fr"),
+    ("je cours 10 km chaque dimanche", "fr"),
+    ("on était 4 au restaurant hier", "fr"),
+    ("ma voiture consomme 6,5 L/100", "fr"),
+    ("je pèse 70 kg et je mesure 1,75 m", "fr"),
+    ("résous mon problème de voisinage", "fr"),
+    ("simplify the onboarding process", "en"),
 ]
 
 # ---------------------------------------------------------------- follow-ups, pictures, and realistic phrasings
@@ -1495,6 +1572,8 @@ def quick_ok(item) -> bool:
         return bench_brief.started((q, {"day": "today", "place": "Lyon"}))
     if key == "weather":
         return "get_weather" in started
+    if key == "recipe":  # the recipe card (find_recipe): the dish in the person's words
+        return bool((_regex_calls(q).get("find_recipe") or {}).get("query"))
     if key == "mail":
         return kind is None and not started and "draft_email" not in route(q)
     if key == "search":  # a figure of history, a place: the Wikipedia card (lookup_entity), never the open web
@@ -1747,7 +1826,69 @@ def recipes_cross_no() -> list[str]:
     return out
 
 
-DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
+def air_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a forecast, tap water, a route, a recipe, known risks…):
+    never the air card."""
+    out = [q for q in recipes_cross_no() if q not in bench_air.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_recipes.RECIPE_YES + bench_recipes.RECIPE_NO
+             + bench_risks.RISKS_YES + bench_risks.RISKS_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_air.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def risks_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a forecast, tap water, a route, a recipe, the air…): never
+    the risks card."""
+    out = [q for q in recipes_cross_no() if q not in bench_risks.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_recipes.RECIPE_YES + bench_recipes.RECIPE_NO
+             + bench_air.AIR_YES + bench_air.AIR_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_risks.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def directory_cross_no(mine) -> list[str]:
+    """Every "no" and every ask of the other families (energy labels, medicines, risks, the air, a recipe, and the
+    other of the two families of 09/12/2026, fuel prices and schools): never the fuel card, never the schools card."""
+    out = [q for q in labels_cross_no(bench_dpe) if q not in mine.OTHER_FAMILIES_YES]
+    seen = set(out)
+    theirs = (bench_schools.SCHOOL_YES + bench_schools.SCHOOL_NO + bench_schools.SCHOOL_PARSER_NO
+              if mine is bench_fuel else bench_fuel.FUEL_YES + bench_fuel.FUEL_NO + bench_fuel.FUEL_PARSER_NO)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_dpe.DPE_YES + bench_dpe.DPE_NO + theirs]
+    for q in extra:
+        if q not in seen and q not in mine.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def labels_cross_no(mine) -> list[str]:
+    """Every "no" and every ask of the other families (risks, the air, a recipe, the grid's mix, and the other of the
+    two families of 09/12/2026): never the energy-label card, never the medicine card."""
+    other = bench_medicine if mine is bench_dpe else bench_dpe
+    out = [q for q in risks_cross_no() if q not in mine.OTHER_FAMILIES_YES]
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_risks.RISKS_YES + bench_risks.RISKS_NO
+             + (bench_medicine.MED_YES + bench_medicine.MED_NO + bench_medicine.MED_ADVICE_NAMED
+                if other is bench_medicine else bench_dpe.DPE_YES + bench_dpe.DPE_NO)]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in mine.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+DIAGRAM_ASKS = {q for q, _ in bench_diagram.DIAGRAM_YES}  # a diagram asked in another family's "no"
+QR_ASKS = {q for q, _ in bench_qr.QR_YES}
+DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}
+CONNECT_ASKS = {q for q, _, _ in bench_connectors.CONNECT_YES + bench_connectors.HELD_OUT_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
 
 
 def draw_alone(item) -> bool:
@@ -1766,6 +1907,20 @@ def draw_cross_no() -> list[str]:
     seen = set(out)
     extra = [q if isinstance(q, str) else q[0] for q in bench_plot.PLOT_YES + CHART_YES + CHART_YES2 + CANVAS_YES
              + bench_about.ABOUT_YES + bench_person.PRIVATE_YES]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
+def tools_cross_no(mine: set[str]) -> list[str]:
+    """Every "no" and every ask of the other families (a drawing, a chart, a formula, a canvas page, a map, the
+    other of the two office tools of 10/12/2026): never a diagram card, never a QR code card."""
+    out, seen = [], set(mine)
+    extra = [q if isinstance(q, str) else q[0] for q in draw_cross_no() + bench_draw.DRAW_YES + bench_draw.DRAW_NO
+             + bench_diagram.DIAGRAM_YES + bench_diagram.DIAGRAM_NO + bench_qr.QR_YES + bench_qr.QR_NO
+             + bench_identifier.IDENT_YES + bench_identifier.IDENT_NO]  # fmt: skip
     for q in extra:
         if isinstance(q, str) and q not in seen:
             seen.add(q)
@@ -2034,6 +2189,11 @@ if __name__ == "__main__":
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
+        # the console of Bird's remote computer (scripts/bench_console.py): offered on the words that call for it
+        ("console", bench_console.CONSOLE_YES, bench_console.CONSOLE_NO, bench_console.wanted),
+        # a Python program pasted to fix, test or run (scripts/bench_python_verify.py): Bird runs it, fixes it, runs
+        # it again (run → observe → fix); never a program in another language, nor a question with no program
+        ("python_verify", bench_python_verify.VERIFY_YES, bench_python_verify.VERIFY_NO, bench_python_verify.wanted),
         ("data_earlier", DATA_EARLIER_YES, DATA_EARLIER_NO, data_earlier, data_earlier_touched),
         # the user's own workbook (scripts/bench_workbook.py): an edit, an audit, a formula explained is the workbook
         # module's turn; the false friends without a file, an unrelated turn and a plain computation never are
@@ -2050,7 +2210,9 @@ if __name__ == "__main__":
             bench_opendata.touched,
         ),
         # every "no" of the other families, office prompts first: none may start an open-data card
-        ("opendata_cross", [], opendata_cross_no(), bench_opendata.touched),
+        # a diagram asked in another family's "no" (« fais une carte mentale du projet » is no map, no chart) is the
+        # diagram card (an open-data family tool since 10/12/2026): out of this list, in scripts/bench_diagram.py
+        ("opendata_cross", [], [q for q in opendata_cross_no() if q not in DIAGRAM_ASKS], bench_opendata.touched),
         # « c'est quoi … ? » typed loosely (scripts/bench_entity_define.py, owner report 02/12/2026): the card for a
         # name the user capitalised, never for « ton nom », « la suite », « un KPI »; lowercase breeds are the router's
         ("entity_variants", [(q, "lookup_entity", {"name": n}) for q, n in bench_entity_define.PARSER_YES],
@@ -2087,6 +2249,30 @@ if __name__ == "__main__":
         # a change to the drawing shown, read and applied (continuity); an ordinary reply after it is no change
         ("draw_edit", bench_draw.DRAW_EDIT, bench_draw.EDIT_NO, bench_draw.edited, bench_draw.edit_false),
         ("draw_cross", [], [q for q in draw_cross_no() if q not in DRAW_ASKS], bench_draw.touched),
+        # Bird's diagrams (scripts/bench_diagram.py): flowcharts, org charts, sequence, Gantt, mind maps, pasted
+        # Mermaid; never a how-to, a chart of figures, a deliverable, code, Venn or Ishikawa
+        ("diagram", bench_diagram.DIAGRAM_YES, bench_diagram.DIAGRAM_NO, bench_diagram.started, bench_diagram.touched),
+        # a change to the diagram shown (continuity); an ordinary reply after it is no change
+        ("diagram_edit", bench_diagram.DIAGRAM_EDIT, bench_diagram.EDIT_NO, bench_diagram.edited,
+         bench_diagram.edit_false),
+        ("diagram_cross", [], tools_cross_no(DIAGRAM_ASKS), bench_diagram.touched),
+        # QR codes made by Bird (scripts/bench_qr.py): never reading one, a how-to, code, a poster that holds one
+        ("qr", bench_qr.QR_YES, bench_qr.QR_NO, bench_qr.started, bench_qr.touched),
+        ("qr_fields", bench_qr.QR_FIELDS, [], bench_qr.read_ok),
+        ("qr_cross", [], tools_cross_no(QR_ASKS), bench_qr.touched),
+        # the chat's MCP connectors (scripts/bench_connectors.py, docs/MCP.md): add one by name or address, remove,
+        # list; never a question about MCP, code, a comparison, grammar's « connecteurs », a cable, a document edit
+        ("connectors", bench_connectors.CONNECT_YES, bench_connectors.CONNECT_NO, bench_connectors.started,
+         bench_connectors.touched),
+        ("connectors_held_out", bench_connectors.HELD_OUT_YES, bench_connectors.HELD_OUT_NO, bench_connectors.started,
+         bench_connectors.touched),
+        # the router's veto keeps the look-alikes away even when the model picks connect_mcp
+        ("connectors_veto", bench_connectors.CONNECT_YES + bench_connectors.HELD_OUT_YES,
+         bench_connectors.CONNECT_NO + bench_connectors.HELD_OUT_NO, bench_connectors.not_vetoed,
+         lambda q: not bench_connectors.vetoed(q)),
+        # every ask and every "no" of the other families: never a connector card
+        ("connectors_cross", [], [q for q in tools_cross_no(CONNECT_ASKS) + opendata_cross_no()
+                                  if q not in CONNECT_ASKS], bench_connectors.touched),
         # identifiers to verify (scripts/bench_identifier.py): an IBAN, a VAT number, a SIREN or SIRET
         ("identifier", bench_identifier.IDENT_YES, bench_identifier.IDENT_NO, bench_identifier.started,
          bench_identifier.touched),
@@ -2119,6 +2305,51 @@ if __name__ == "__main__":
              if q not in bench_water.OTHER_FAMILIES_YES],
             bench_water.touched,
         ),
+        # the air and the pollens at a place (scripts/bench_air.py, 09/12/2026): never the air indoors, an
+        # airline, another pollution, a treatment, a ranking, a lesson
+        ("air", bench_air.AIR_YES, bench_air.AIR_NO, bench_air.started, bench_air.touched),
+        # the router's veto keeps the look-alikes away even when the model picks the air tool
+        ("air_veto", bench_air.AIR_YES + bench_air.AIR_ROUTER_YES, bench_air.AIR_NO, bench_air.not_vetoed,
+         lambda q: not bench_air.vetoed(q)),
+        ("air_cross", [], air_cross_no(), bench_air.touched),
+        # known natural and technological risks of a French place (scripts/bench_risks.py, 09/12/2026): never the
+        # other « risques », the news or a live alert, insurance, another country, a lesson
+        ("risks", bench_risks.RISKS_YES, bench_risks.RISKS_NO, bench_risks.started, bench_risks.touched),
+        ("risks_veto", bench_risks.RISKS_YES + bench_risks.RISKS_ROUTER_YES, bench_risks.RISKS_NO,
+         bench_risks.not_vetoed, lambda q: not bench_risks.vetoed(q)),
+        ("risks_cross", [], risks_cross_no(), bench_risks.touched),
+        # energy labels of a commune or postcode (scripts/bench_dpe.py, 09/12/2026): an aggregate only, never one
+        # dwelling (an address, « mon DPE »), the diagnostic as a service, the law, an appliance, a file to analyse
+        ("dpe", bench_dpe.DPE_YES, bench_dpe.DPE_NO, bench_dpe.started, bench_dpe.touched),
+        ("dpe_veto", bench_dpe.DPE_YES + bench_dpe.DPE_ROUTER_YES, bench_dpe.DPE_NO, bench_dpe.not_vetoed,
+         lambda q: not bench_dpe.vetoed(q)),
+        ("dpe_cross", [], labels_cross_no(bench_dpe), bench_dpe.touched),
+        # the reference card of a NAMED medicine (scripts/bench_medicine.py, 09/12/2026): never advice (what to
+        # take, a dose, a symptom), a definition, another drug; advice that names a medicine is never prefilled
+        ("medicine", bench_medicine.MED_YES, bench_medicine.MED_NO + [q for q, _ in bench_medicine.MED_ADVICE_NAMED],
+         bench_medicine.started, bench_medicine.touched),
+        ("medicine_veto", bench_medicine.MED_YES + bench_medicine.MED_ROUTER_YES + bench_medicine.MED_ADVICE_NAMED,
+         bench_medicine.MED_NO, bench_medicine.not_vetoed, lambda q: not bench_medicine.vetoed(q)),
+        ("medicine_cross", [], labels_cross_no(bench_medicine), bench_medicine.touched),
+        # fuel prices near a French place (scripts/bench_fuel.py, 09/12/2026): today's prices at the pump only, never
+        # a history, an average, a forecast, a trip's cost, another energy, another country
+        ("fuel", bench_fuel.FUEL_YES, bench_fuel.FUEL_NO + bench_fuel.FUEL_PARSER_NO, bench_fuel.started,
+         bench_fuel.touched),
+        ("fuel_veto", bench_fuel.FUEL_YES + bench_fuel.FUEL_ROUTER_YES, bench_fuel.FUEL_NO, bench_fuel.not_vetoed,
+         lambda q: not bench_fuel.vetoed(q)),
+        ("fuel_cross", [], directory_cross_no(bench_fuel), bench_fuel.touched),
+        # schools of a French commune (scripts/bench_schools.py, 09/12/2026): the directory only, never holidays, a
+        # ranking, the catchment area, higher education, a map
+        ("schools", bench_schools.SCHOOL_YES, bench_schools.SCHOOL_NO + bench_schools.SCHOOL_PARSER_NO,
+         bench_schools.started, bench_schools.touched),
+        ("schools_veto", bench_schools.SCHOOL_YES + bench_schools.SCHOOL_ROUTER_YES, bench_schools.SCHOOL_NO,
+         bench_schools.not_vetoed, lambda q: not bench_schools.vetoed(q)),
+        ("schools_cross", [], directory_cross_no(bench_schools), bench_schools.touched),
+        # both are native: their asks never start a file job of Bird Runner, even with every kind of file at hand
+        ("native_not_file_job", [], [q for q, _ in bench_dpe.DPE_YES + bench_dpe.DPE_ROUTER_YES + bench_medicine.MED_YES
+                                     + bench_medicine.MED_ROUTER_YES + bench_fuel.FUEL_YES + bench_fuel.FUEL_ROUTER_YES
+                                     + bench_schools.SCHOOL_YES + bench_schools.SCHOOL_ROUTER_YES],
+         __import__("bench_filejob").touched),
         # « Vos droits et démarches » (scripts/bench_demarches.py): the official fiche of a procedure in France
         ("demarches", bench_demarches.DEMARCHE_YES, bench_demarches.DEMARCHE_NO, bench_demarches.started,
          bench_demarches.touched),
@@ -2228,6 +2459,9 @@ if __name__ == "__main__":
         ("recall_veto", [], bench_recall.RECALL_NO, lambda q: not bench_recall.vetoed_everywhere(q)),
         # every "no" and every ask of the other families: never the person's past
         ("recall_cross", [], about_cross_no(), bench_recall.touched),
+        # the person's knowledge bases (scripts/bench_knowledge.py, docs/KNOWLEDGE.md): with a base attached by « # »,
+        # a question is searched with the person's words; never a greeting, a thanks, « traduis ta réponse », a paste
+        ("knowledge", bench_knowledge.KNOWLEDGE_YES, bench_knowledge.KNOWLEDGE_NO, bench_knowledge.searched),
         # Bird's clarifying question (scripts/bench_clarify.py, birds/harness/clarify.py): the model decides to ask;
         # its question reaches the person on an ambiguous request and is dropped on known over-asks (a named subject,
         # a date, small talk, « fais au mieux », a knowledge question); never twice in a row
@@ -2240,6 +2474,10 @@ if __name__ == "__main__":
         # every ask a module fills (weather, routes, maps, clocks, pictures) and small talk: an over-ask is dropped
         ("ask_user_cross", [], [q for q, _ in WEATHER_YES] + [q for q, _ in bench_route.ROUTE_YES] + list(MAP_YES)
          + [q for q, _ in CLOCK_YES] + [q for q, _ in IMAGES_YES] + list(SMALL_TALK_YES), bench_clarify.overasked),
+        # file jobs on Bird's remote computer (scripts/bench_filejob.py, docs/RUNNER.md): a conversion, a merge, pages
+        # to keep start the right vetted job; a how-to, a task on the document's content, the chat's own text and
+        # every ask of the other families never do, even with every kind of file at hand. One block, imported here.
+        *__import__("bench_filejob").families(about_cross_no() + list(CHART_YES) + list(CHART_NO) + list(MAP_NO)),
     ):
         ok, n = bench(*args)
         total[0] += ok

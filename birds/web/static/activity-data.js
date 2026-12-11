@@ -109,6 +109,28 @@ export function stepTarget(step) {
   );
 }
 
+// a thumbnail Bird's server made of the page (Bird Browser): a JPEG in base64, never an address to load
+const THUMB = /^data:image\/jpeg;base64,([A-Za-z0-9+/]{16,}={0,2})$/;
+const THUMB_MAX = 90_000; // characters of base64 (about 66 KB once decoded)
+
+/**
+ * A page read in Bird's browser (birds/harness/tools/web.py `info.browser`): `{ site, url, title, thumb, consent }`
+ * with `thumb` the base64 of the JPEG (or ""), `url` only an http(s) address; null for any other step.
+ */
+export function browserRead(step) {
+  const b = step?.tool === "read_page" && step?.info?.browser;
+  if (!b || typeof b !== "object") return null;
+  const url = hostOf(b.url) ? str(b.url) : "";
+  const m = typeof b.thumb === "string" && b.thumb.length <= THUMB_MAX ? THUMB.exec(b.thumb) : null;
+  return {
+    site: str(b.site) || hostOf(url),
+    url,
+    title: str(b.title).slice(0, 150),
+    thumb: m ? m[1] : "",
+    consent: b.consent === "refused",
+  };
+}
+
 /** The turn's draft is being re-read (delta_reset « check »): it stays on screen, named « Premier jet ». */
 export const reviewing = (turn) => !!turn?.redraft;
 
@@ -324,6 +346,15 @@ export function applyThinkEvent(turn, event) {
   return true;
 }
 
+/**
+ * The activity line, opened on a reasoning being written, folds by itself when the answer starts streaming: the
+ * reader reads the answer, the reasoning is one click away (« Réflexion · 4 s · 310 jetons »). Opened again while
+ * the answer writes, it stays open. Kimi Code's ThinkingBlock closes the same way (MoonshotAI, MIT); no code taken.
+ */
+export function foldsOnAnswer(before, now) {
+  return before === "thinking" && now === "writing";
+}
+
 /** The live reasoning is over (the whole one is in, the answer came, the turn failed or was stopped). */
 export function endThinking(turn) {
   if (turn) delete turn.thinkingLive;
@@ -332,7 +363,7 @@ export function endThinking(turn) {
 /**
  * The freshest thoughts of a reasoning that is still being written, as plain words: no tags (an unfinished one
  * neither), no bullets' marks, no code; the TAIL of the text, cut at a word, « … » in front when something came
- * before. The line shows its last three lines (CSS).
+ * before. The line shows its last two lines (CSS).
  */
 export function thinkingTail(text, max = 280) {
   const flat = String(text || "")

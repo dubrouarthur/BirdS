@@ -113,21 +113,21 @@ Format : nom — pourquoi — source — effort.
 1. **Fait (30/11)** `route_travel` : itinéraire, durée et distance (voiture, à pied ; vélo en estimation dite comme telle), tracé sur la carte, principaux axes, lien OpenStreetMap — Itinéraire IGN Géoplateforme `data.geopf.fr/navigation/itineraire` (bdtopo-osrm, sans clé, Licence Ouverte 2.0 ; démo OSRM écartée, usage interdit en service). France et DROM ; hors réseau : distance à vol d'oiseau seule. Mesures : `docs/measures/tools-2026-11-30.md`. Reste : itinéraire cyclable mesuré (service à trouver sous licence compatible), étranger.
 2. **Fait (30/11)** Vacances scolaires (zones A, B, C, Corse, outre-mer, académie ou ville) dans `work_calendar` (argument `school`) : périodes, reprise des cours, jours ouvrés à poser, grille du mois, export `.ics` des vacances comme des jours fériés — data.education.gouv.fr, `fr-en-calendrier-scolaire` (sans clé, Licence Ouverte 2.0) et calendrier.api.gouv.fr. Mesures : `docs/measures/tools-2026-11-30.md`. **Fait (30/11)** aussi : jours ouvrés entre deux dates (argument `until`, bornes comprises, fériés retirés, deux grilles de mois). Créneau de réunion entre fuseaux (module `clock`) : jour demandé pris en compte, export `.ics` du créneau, week-end dit.
 3. **Fait (30/11)** `check_identifier` : IBAN (pays, longueur, mod 97, code banque et clé RIB en France, banque nommée seulement si le code est dans la courte liste hors ligne), SIREN / SIRET (clé de Luhn, règle de La Poste, puis Annuaire des entreprises, n° de TVA calculé), TVA intracommunautaire (format par État membre, clé française, puis VIES de la Commission ; VIES indisponible : « format correct, non confirmé »). Aucun identifiant journalisé, réponse VIES jamais mise en cache, un IBAN ne quitte pas le serveur. Mesures : `docs/measures/tools-2026-11-30.md`.
-4. **(en cours)** Bac à sable Python dans le navigateur (Pyodide auto-hébergé) — tous les concurrents l'offrent, débloque `data_analysis` et le Canevas code — Pyodide (MPL-2.0) servi par Bird, CSP `'wasm-unsafe-eval'`, résultat rendu au harnais comme résultat d'outil — M.
+4. **Fait (10/12), autrement que prévu** Environnement de code : exécution isolée **côté serveur** (Bird Runner) plutôt que Pyodide dans le navigateur. Le harnais ne peut vérifier que ce que son propre ordinateur a exécuté, la boucle d'agent tourne côté serveur, l'image du runner a toute la pile scientifique, LibreOffice et Tesseract, et un paquet Pyodide pèserait sur le budget des fichiers statiques. Boucle exécuter → observer → corriger bornée à 3 échecs, erreur localisée avec un conseil de correction, fiche « Exécution » avec historique des corrections, suites cliquables, module `run_code`, données `python_fix`, banc `python_verify`. Détail et mesures : docs/RUNNER.md, « Environnement de code ». Canevas code (10/12) : création libre pour Bird 35B (pages entières, three.js servi par Bird hors ligne, kit jamais imposé à une page qui a son propre design, budgets 16 384 jetons), jeu fixe de 10 demandes vérifiées dans le vrai aperçu : 3/10 → 5/10 en ligne (docs/CANVAS.md § 20). Reste : le taux de réparation mesuré en ligne, le relais de Bird local, la décision de canevas par le modèle pour une création, l'aperçu en direct d'une page écrite dans le chat.
 5. Simulateur salaire brut/net, coût employeur, impôt sur le revenu — question RH fréquente où le modèle se trompe — OpenFisca France (API sans clé, moteur AGPL-3.0 à auto-héberger ; avertissement « simulation ») — M.
 6. Annonces BODACC dans `find_company` — savoir si un fournisseur est en redressement — bodacc-datadila.opendatasoft.com, `annonces-commerciales` (DILA, Licence Ouverte 2.0 ; RGPD : personnes morales) — S.
 7. Agenda .ics : lire un fichier joint, plusieurs événements, créneaux libres — la fiche event ne fait qu'écrire — calcul local RFC 5545 (icalendar BSD, dateutil.rrule) — S.
 8. Prix des carburants autour d'un lieu — question française courante — data.economie.gouv.fr, `prix-des-carburants-en-france-flux-instantane-v2` (Licence Ouverte) — S.
 9. Traduction de documents avec mise en page conservée (.docx, .pptx, .xlsx, PDF texte) — DeepL, Copilot, Le Chat le font — calcul local (python-docx, python-pptx, openpyxl) + modèle Bird par segment, banc de qualité fixe — M.
 10. Vigilance et alertes météo dans `get_weather` — attente de sécurité pour les déplacements — MeteoAlarm Atom CAP France (sans clé, conditions à valider ; Météo-France demande une clé) — S.
-11. (Livré à côté, 02/12/2026 : les dessins simples `draw_scene`, docs/DRAW.md.) `diagram` : module Mermaid (organigramme, séquence, Gantt, carte mentale) — rendu en ligne chez les concurrents — mermaid (MIT) déjà servi par Bird, code validé par le harnais comme résultat d'outil, SVG + PNG — S.
+11. **Fait (10/12/2026)** `make_diagram` : logigramme, organigramme, séquence, Gantt, carte mentale ; code Mermaid écrit par un appel structuré, relu et mis en page par le harnais (`birds/harness/diagram.py`, nœuds SVG en liste blanche, aucune bibliothèque dans le navigateur), SVG, PNG, code .mmd, versions et 2-3 suites ; collé par la personne, il est dessiné tel quel. Mesures : banc des déclenchements 33 150 / 33 150 → 36 279 / 36 279 (familles diagram 74, diagram_edit 17, diagram_cross 1 485) ; `tests/test_diagram.py` (48) ; captures `docs/screenshots/tools-2026-12-10/` ; docs/HARNESS.md § 33. Demande initiale : (Livré à côté, 02/12/2026 : les dessins simples `draw_scene`, docs/DRAW.md.) `diagram` : module Mermaid (organigramme, séquence, Gantt, carte mentale) — rendu en ligne chez les concurrents — mermaid (MIT) déjà servi par Bird, code validé par le harnais comme résultat d'outil, SVG + PNG — S.
 12. Extraction de tableaux PDF et OCR des scans — point faible pour factures et relevés — pdfplumber (MIT), pypdfium2, tesseract fra (Apache-2.0) sur l'hôte du modèle, sortie vers `analyze_table` — M.
 13. Annuaire de l'administration (mairies, préfectures, CAF) — « horaires de la mairie de Cergy » — api-lannuaire.service-public.fr (DILA, Licence Ouverte, cache et réessai) — S.
 14. Trains SNCF : horaires, départs, retards — besoin quotidien des déplacements — transport.data.gouv.fr GTFS + GTFS-RT (ODbL), gares data.sncf.com ; index local à construire — L.
 15. Textes juridiques : codes, lois, JORF, droit de l'UE — demande quotidienne des juristes et RH — Légifrance API PISTE (clé gratuite) ou dumps DILA LEGI ; Cellar SPARQL et EUR-Lex pour l'UE — L.
 16. Risques d'une commune (Géorisques) — immobilier, implantation — georisques.gouv.fr/api/v1/gaspar/risques (sans clé, Licence Ouverte) — S.
 17. Convertisseur d'inflation — calcul exact et sourcé — Insee IPC via Melodi ou HICP BCE (Licence Ouverte, mention BCE) — S.
-18. Génération de QR code (URL, vCard, Wi-Fi, IBAN EPC) — petit outil de bureau local — segno (BSD), SVG ou PNG — S.
+18. **Fait (10/12/2026)** `make_qr` : lien, texte, Wi-Fi, carte de contact, virement SEPA (EPC069-12, IBAN vérifié mod 97) calculés sur le serveur avec segno (BSD), valeurs lues dans les mots de la personne seulement, mot de passe et IBAN masqués dans la fiche et jamais journalisés ni mis en cache ; SVG et PNG (dont impression). Mesures : familles qr 49, qr_fields 8, qr_cross 1 501 du banc ; `tests/test_qr.py` (34) ; docs/HARNESS.md § 34. Demande initiale : Génération de QR code (URL, vCard, Wi-Fi, IBAN EPC) — petit outil de bureau local — segno (BSD), SVG ou PNG — S.
 19. Calculs de dates (écart, âge, semaine ISO, date + N mois) — à confirmer dans `calc.py`, ajouter si absent — dateutil — S.
 20. Actualité : dépêches récentes avec sources — vue « actualités » chez Perplexity, Copilot, Gemini — catégorie news de SearXNG (titre, extrait court, lien ; droits voisins) — M.
 21. Dictée vocale et lecture à voix haute — la voix est partout chez les concurrents ; Web Speech interdit (CSP) — faster-whisper et Piper (MIT) côté serveur Bird, rien conservé — M.
@@ -140,9 +140,12 @@ Format : nom — pourquoi — source — effort.
 28. Dictionnaire et synonymes (Wiktionnaire) — plus mineur, le modèle couvre l'essentiel — fr.wiktionary.org REST (CC BY-SA, quotas) — S.
 29. Scores et calendriers sportifs — peu de valeur pour le bureau — OpenLigaDB ou TheSportsDB (licences restrictives) — M.
 30. **Classeur (tableur)** — fait le 03/12/2026 (`birds/harness/workbook`, `docs/SPREADSHEET.md`) : le fichier Excel
-    de la personne interrogé, audité, corrigé et amélioré par patchs validés, rendu en .xlsx versionné. Reste : la
-    mesure en ligne du planificateur (`scripts/workbook_eval.py --cases live8`), l'écriture OOXML chirurgicale pour
-    garder formes et segments, 20 Mo avec Bird local, filtres en vue seule dans la grille — M.
+    de la personne interrogé, audité, corrigé et amélioré par patchs validés, rendu en .xlsx versionné. 10/12/2026 :
+    opérations typées, calcul sur la plage, sélection transmise du chat et du panneau, lecture avant d'agir
+    (`workbook/look.py`), collage / recopie / largeur / lignes et colonnes / Ctrl+Y dans la grille. Reste : la
+    mesure en ligne du planificateur (`scripts/workbook_eval.py --cases live8`, cas `m_look_*`) et du banc externe
+    (`scripts/spreadsheet_rl_eval.py`), l'écriture OOXML chirurgicale pour garder formes et segments, 20 Mo avec
+    Bird local, filtres en vue seule dans la grille, recopie en série — M.
 31. **Mes comptes en 2 minutes (FEC)** — fait le 04/12/2026 (`birds/harness/analysis/ledger_*.py`, `docs/LEDGER.md`) :
     le FEC de la personne lu en flux (tabulation ou barre verticale, UTF-8 ou Windows-1252, jusqu'à 200 000 lignes),
     SIG par une table PCG → SIG versionnée, trésorerie du 512 mois par mois, DSO / DPO, top 10 clients et
@@ -170,6 +173,25 @@ Un affinage court du modèle actuel, pas un nouvel entraînement complet.
    - recherche : chercher quand la question porte sur le présent, dater ce qui est affirmé.
 3. **Un affinage léger**, puis **après** sur les mêmes bancs ; déployer seulement sans régression, chiffres notés dans
    `docs/measures/`. Les filets écrits à la main restent comme garde-fous, allégés seulement après mesure.
+
+## Bases de connaissances et « Bird sur mesure » (10/12/2026)
+
+**Fait** (docs/KNOWLEDGE.md) : bases nommées (PDF, Word, Excel, CSV, Markdown, texte) gardées sur l'appareil, `#` dans
+la zone de saisie ou base de projet, `search_knowledge` décidé par le modèle, réponses citées au passage avec
+visionneuse ; « Bird sur mesure » : exemples proposés et vérifiés, export JSONL + manifeste. Mesures :
+`docs/measures/knowledge-2026-12-10.md` (hit@5 0,847 sur 50 documents ; banc 36 329 / 36 329). **Reste** :
+synchronisation scellée des bases, quotas des propositions, embeddings, passage du routeur sur le vrai point d'accès,
+OCR des PDF scannés. **Entraînement personnalisé** : plan et coût (< 10 € HT par personnalisation) dans
+docs/PERSONALIZATION_TRAINING.md, **à lancer seulement avec l'accord du propriétaire sur le coût**.
+
+## Connecteurs MCP dans le chat (10/12/2026)
+
+**Fait** (docs/MCP.md) : « ajoute le connecteur Notion » ou une adresse https → carte Connecteur (liste vérifiée de
+Bird + registre officiel MCP), « Connecter » signé, jeton scellé ou OAuth (DCR + PKCE), outils utilisés dans les tours
+ordinaires (6 par tour au plus, écritures confirmées, résultats en cartes, injection neutralisée), « retire … »,
+« mes connecteurs », Réglages · Connecteurs ; outil `connect_mcp` du catalogue + exemples + cas d'évaluation + famille
+du banc. **Reste** : essayer OAuth contre de vrais services, révocation à la suppression, appliquer la migration
+`0015` en production, Bird local par le relais.
 
 ## Plus tard
 

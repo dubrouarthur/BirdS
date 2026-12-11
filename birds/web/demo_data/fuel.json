@@ -1,0 +1,434 @@
+{
+"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?select=id%2Cadresse%2Cville%2Ccp%2Cgeom%2Clatitude%2Clongitude%2Ce10_prix%2Ce10_maj%2Choraires_automate_24_24&where=distance%28geom%2C+geom%27POINT%283.184+50.689%29%27%2C+10km%29+and+e10_prix+is+not+null&order_by=e10_prix&limit=40": {
+"bird_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"bird_sample": true,
+"results": [
+{
+"adresse": "7 avenue de l'Exemple",
+"cp": "59390",
+"e10_maj": "2026-10-15T08:17:00+00:00",
+"e10_prix": 1.659,
+"geom": {
+"lat": 50.67341,
+"lon": 3.24144
+},
+"horaires_automate_24_24": "Non",
+"id": 99000007,
+"latitude": "5067341",
+"longitude": "324144",
+"ville": "Lys-lez-Lannoy"
+},
+{
+"adresse": "2 avenue de l'Exemple",
+"cp": "59100",
+"e10_maj": "2026-12-08T08:12:00+00:00",
+"e10_prix": 1.689,
+"geom": {
+"lat": 50.67881,
+"lon": 3.19716
+},
+"horaires_automate_24_24": "Non",
+"id": 99000002,
+"latitude": "5067881",
+"longitude": "319716",
+"ville": "Roubaix"
+},
+{
+"adresse": "1 avenue de l'Exemple",
+"cp": "59100",
+"e10_maj": "2026-12-09T08:11:00+00:00",
+"e10_prix": 1.699,
+"geom": {
+"lat": 50.6941,
+"lon": 3.19001
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000001,
+"latitude": "5069410",
+"longitude": "319001",
+"ville": "Roubaix"
+},
+{
+"adresse": "4 avenue de l'Exemple",
+"cp": "59150",
+"e10_maj": "2026-12-02T08:14:00+00:00",
+"e10_prix": 1.705,
+"geom": {
+"lat": 50.70579,
+"lon": 3.22859
+},
+"horaires_automate_24_24": "Non",
+"id": 99000004,
+"latitude": "5070579",
+"longitude": "322859",
+"ville": "Wattrelos"
+},
+{
+"adresse": "3 avenue de l'Exemple",
+"cp": "59200",
+"e10_maj": "2026-12-09T08:13:00+00:00",
+"e10_prix": 1.712,
+"geom": {
+"lat": 50.72287,
+"lon": 3.18716
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000003,
+"latitude": "5072287",
+"longitude": "318716",
+"ville": "TOURCOING"
+},
+{
+"adresse": "5 avenue de l'Exemple",
+"cp": "59170",
+"e10_maj": "2026-12-07T08:15:00+00:00",
+"e10_prix": 1.719,
+"geom": {
+"lat": 50.66892,
+"lon": 3.16144
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000005,
+"latitude": "5066892",
+"longitude": "316144",
+"ville": "Croix"
+},
+{
+"adresse": "6 avenue de l'Exemple",
+"cp": "59510",
+"e10_maj": "2026-12-08T08:16:00+00:00",
+"e10_prix": 1.735,
+"geom": {
+"lat": 50.65812,
+"lon": 3.22001
+},
+"horaires_automate_24_24": "Non",
+"id": 99000006,
+"latitude": "5065812",
+"longitude": "322001",
+"ville": "Hem"
+}
+],
+"total_count": 7
+},
+"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?select=id%2Cadresse%2Cville%2Ccp%2Cgeom%2Clatitude%2Clongitude%2Ce85_prix%2Ce85_maj%2Choraires_automate_24_24&where=distance%28geom%2C+geom%27POINT%283.184+50.689%29%27%2C+10km%29+and+e85_prix+is+not+null&order_by=e85_prix&limit=40": {
+"bird_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"bird_sample": true,
+"results": [
+{
+"adresse": "1 avenue de l'Exemple",
+"cp": "59100",
+"e85_maj": "2026-12-08T08:11:00+00:00",
+"e85_prix": 0.829,
+"geom": {
+"lat": 50.6941,
+"lon": 3.19001
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000001,
+"latitude": "5069410",
+"longitude": "319001",
+"ville": "Roubaix"
+},
+{
+"adresse": "3 avenue de l'Exemple",
+"cp": "59200",
+"e85_maj": "2026-12-09T08:13:00+00:00",
+"e85_prix": 0.845,
+"geom": {
+"lat": 50.72287,
+"lon": 3.18716
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000003,
+"latitude": "5072287",
+"longitude": "318716",
+"ville": "TOURCOING"
+},
+{
+"adresse": "6 avenue de l'Exemple",
+"cp": "59510",
+"e85_maj": "2026-12-06T08:16:00+00:00",
+"e85_prix": 0.859,
+"geom": {
+"lat": 50.65812,
+"lon": 3.22001
+},
+"horaires_automate_24_24": "Non",
+"id": 99000006,
+"latitude": "5065812",
+"longitude": "322001",
+"ville": "Hem"
+}
+],
+"total_count": 3
+},
+"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?select=id%2Cadresse%2Cville%2Ccp%2Cgeom%2Clatitude%2Clongitude%2Cgazole_prix%2Cgazole_maj%2Choraires_automate_24_24&where=distance%28geom%2C+geom%27POINT%283.184+50.689%29%27%2C+10km%29+and+gazole_prix+is+not+null&order_by=gazole_prix&limit=40": {
+"bird_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"bird_sample": true,
+"results": [
+{
+"adresse": "7 avenue de l'Exemple",
+"cp": "59390",
+"gazole_maj": "2026-10-15T08:17:00+00:00",
+"gazole_prix": 1.599,
+"geom": {
+"lat": 50.67341,
+"lon": 3.24144
+},
+"horaires_automate_24_24": "Non",
+"id": 99000007,
+"latitude": "5067341",
+"longitude": "324144",
+"ville": "Lys-lez-Lannoy"
+},
+{
+"adresse": "1 avenue de l'Exemple",
+"cp": "59100",
+"gazole_maj": "2026-12-09T08:11:00+00:00",
+"gazole_prix": 1.629,
+"geom": {
+"lat": 50.6941,
+"lon": 3.19001
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000001,
+"latitude": "5069410",
+"longitude": "319001",
+"ville": "Roubaix"
+},
+{
+"adresse": "2 avenue de l'Exemple",
+"cp": "59100",
+"gazole_maj": "2026-12-08T08:12:00+00:00",
+"gazole_prix": 1.645,
+"geom": {
+"lat": 50.67881,
+"lon": 3.19716
+},
+"horaires_automate_24_24": "Non",
+"id": 99000002,
+"latitude": "5067881",
+"longitude": "319716",
+"ville": "Roubaix"
+},
+{
+"adresse": "3 avenue de l'Exemple",
+"cp": "59200",
+"gazole_maj": "2026-12-09T08:13:00+00:00",
+"gazole_prix": 1.652,
+"geom": {
+"lat": 50.72287,
+"lon": 3.18716
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000003,
+"latitude": "5072287",
+"longitude": "318716",
+"ville": "TOURCOING"
+},
+{
+"adresse": "4 avenue de l'Exemple",
+"cp": "59150",
+"gazole_maj": "2026-12-02T08:14:00+00:00",
+"gazole_prix": 1.659,
+"geom": {
+"lat": 50.70579,
+"lon": 3.22859
+},
+"horaires_automate_24_24": "Non",
+"id": 99000004,
+"latitude": "5070579",
+"longitude": "322859",
+"ville": "Wattrelos"
+},
+{
+"adresse": "5 avenue de l'Exemple",
+"cp": "59170",
+"gazole_maj": "2026-12-07T08:15:00+00:00",
+"gazole_prix": 1.668,
+"geom": {
+"lat": 50.66892,
+"lon": 3.16144
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000005,
+"latitude": "5066892",
+"longitude": "316144",
+"ville": "Croix"
+},
+{
+"adresse": "6 avenue de l'Exemple",
+"cp": "59510",
+"gazole_maj": "2026-12-08T08:16:00+00:00",
+"gazole_prix": 1.689,
+"geom": {
+"lat": 50.65812,
+"lon": 3.22001
+},
+"horaires_automate_24_24": "Non",
+"id": 99000006,
+"latitude": "5065812",
+"longitude": "322001",
+"ville": "Hem"
+}
+],
+"total_count": 7
+},
+"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?select=id%2Cadresse%2Cville%2Ccp%2Cgeom%2Clatitude%2Clongitude%2Cgplc_prix%2Cgplc_maj%2Choraires_automate_24_24&where=distance%28geom%2C+geom%27POINT%283.184+50.689%29%27%2C+10km%29+and+gplc_prix+is+not+null&order_by=gplc_prix&limit=40": {
+"bird_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"bird_sample": true,
+"results": [
+{
+"adresse": "3 avenue de l'Exemple",
+"cp": "59200",
+"geom": {
+"lat": 50.72287,
+"lon": 3.18716
+},
+"gplc_maj": "2026-12-07T08:13:00+00:00",
+"gplc_prix": 0.989,
+"horaires_automate_24_24": "Oui",
+"id": 99000003,
+"latitude": "5072287",
+"longitude": "318716",
+"ville": "TOURCOING"
+}
+],
+"total_count": 1
+},
+"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?select=id%2Cadresse%2Cville%2Ccp%2Cgeom%2Clatitude%2Clongitude%2Csp95_prix%2Csp95_maj%2Choraires_automate_24_24&where=distance%28geom%2C+geom%27POINT%283.184+50.689%29%27%2C+10km%29+and+sp95_prix+is+not+null&order_by=sp95_prix&limit=40": {
+"bird_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"bird_sample": true,
+"results": [
+{
+"adresse": "2 avenue de l'Exemple",
+"cp": "59100",
+"geom": {
+"lat": 50.67881,
+"lon": 3.19716
+},
+"horaires_automate_24_24": "Non",
+"id": 99000002,
+"latitude": "5067881",
+"longitude": "319716",
+"sp95_maj": "2026-12-08T08:12:00+00:00",
+"sp95_prix": 1.729,
+"ville": "Roubaix"
+},
+{
+"adresse": "5 avenue de l'Exemple",
+"cp": "59170",
+"geom": {
+"lat": 50.66892,
+"lon": 3.16144
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000005,
+"latitude": "5066892",
+"longitude": "316144",
+"sp95_maj": "2026-12-07T08:15:00+00:00",
+"sp95_prix": 1.749,
+"ville": "Croix"
+}
+],
+"total_count": 2
+},
+"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?select=id%2Cadresse%2Cville%2Ccp%2Cgeom%2Clatitude%2Clongitude%2Csp98_prix%2Csp98_maj%2Choraires_automate_24_24&where=distance%28geom%2C+geom%27POINT%283.184+50.689%29%27%2C+10km%29+and+sp98_prix+is+not+null&order_by=sp98_prix&limit=40": {
+"bird_note": "hand-written sample in the dataset's published shape (scripts/opendata_samples.py), not a recorded answer",
+"bird_sample": true,
+"results": [
+{
+"adresse": "1 avenue de l'Exemple",
+"cp": "59100",
+"geom": {
+"lat": 50.6941,
+"lon": 3.19001
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000001,
+"latitude": "5069410",
+"longitude": "319001",
+"sp98_maj": "2026-12-09T08:11:00+00:00",
+"sp98_prix": 1.789,
+"ville": "Roubaix"
+},
+{
+"adresse": "4 avenue de l'Exemple",
+"cp": "59150",
+"geom": {
+"lat": 50.70579,
+"lon": 3.22859
+},
+"horaires_automate_24_24": "Non",
+"id": 99000004,
+"latitude": "5070579",
+"longitude": "322859",
+"sp98_maj": "2026-12-02T08:14:00+00:00",
+"sp98_prix": 1.795,
+"ville": "Wattrelos"
+},
+{
+"adresse": "2 avenue de l'Exemple",
+"cp": "59100",
+"geom": {
+"lat": 50.67881,
+"lon": 3.19716
+},
+"horaires_automate_24_24": "Non",
+"id": 99000002,
+"latitude": "5067881",
+"longitude": "319716",
+"sp98_maj": "2026-12-08T08:12:00+00:00",
+"sp98_prix": 1.799,
+"ville": "Roubaix"
+},
+{
+"adresse": "3 avenue de l'Exemple",
+"cp": "59200",
+"geom": {
+"lat": 50.72287,
+"lon": 3.18716
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000003,
+"latitude": "5072287",
+"longitude": "318716",
+"sp98_maj": "2026-12-07T08:13:00+00:00",
+"sp98_prix": 1.809,
+"ville": "TOURCOING"
+},
+{
+"adresse": "5 avenue de l'Exemple",
+"cp": "59170",
+"geom": {
+"lat": 50.66892,
+"lon": 3.16144
+},
+"horaires_automate_24_24": "Oui",
+"id": 99000005,
+"latitude": "5066892",
+"longitude": "316144",
+"sp98_maj": "2026-12-07T08:15:00+00:00",
+"sp98_prix": 1.819,
+"ville": "Croix"
+},
+{
+"adresse": "6 avenue de l'Exemple",
+"cp": "59510",
+"geom": {
+"lat": 50.65812,
+"lon": 3.22001
+},
+"horaires_automate_24_24": "Non",
+"id": 99000006,
+"latitude": "5065812",
+"longitude": "322001",
+"sp98_maj": "2026-12-08T08:16:00+00:00",
+"sp98_prix": 1.835,
+"ville": "Hem"
+}
+],
+"total_count": 6
+}
+}

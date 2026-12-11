@@ -3,9 +3,9 @@
 // (docs/UX.md « Pendant que Bird travaille »). The rules are in activity-data.js (pure, tested with node); here is
 // the element. It is built once per turn and then updated in place: the dot keeps turning, the reader's focus and the
 // open state stay, and only a text that really changed fades in. Every word comes from the stream's events.
-import { elapsed, h, icon, state, stepTool, t, toolLabel } from "./core.js";
+import { elapsed, fmtSeconds, h, icon, state, stepTool, t, toolLabel } from "./core.js";
 import * as A from "./activity-data.js";
-import { flyingText } from "./reflexion.js";
+import { flyingSub, flyingText } from "./reflexion.js";
 
 const say = (part) => {
   const text = t(part.key, part.vars);
@@ -33,6 +33,38 @@ export function summaryText(turn) {
     .join(" · ");
 }
 
+/** A duration in the summary line: blank under half a second (never « 0,0 s »), « 1,3 s » under 10 s, then whole
+ * seconds (« 12 s », « 1 min 05 »). */
+export function sumDuration(seconds) {
+  const s = Number(seconds) || 0;
+  if (!(s >= 0.5)) return "";
+  return s < 9.95 ? fmtSeconds(s) : duration(s);
+}
+
+/**
+ * The one summary of an answer's work (C3), the same grammar for every kind: `action · n sources · durée` (the
+ * chevron is the caller's). The parts of the folded line (« 1 recherche · Fiche encyclopédique · 1 source »), else
+ * `fallback` (« Réflexion », « 2 étapes »); then the time the steps took when no part already says a time.
+ */
+export function answerSummary(turn, { fallback = "", seconds = 0 } = {}) {
+  const parts = A.activitySummary(turn);
+  const timed = parts.some((p) => p.key === "act.sum.thought" || p.key === "act.sum.worked");
+  return [summaryText(turn) || fallback, timed ? "" : sumDuration(seconds)].filter(Boolean).join(" · ");
+}
+
+/** The folded line as nodes: each part on one piece (« 2 sources » never split), the « · » kept with the part before
+ * it (`.sum-part` does not wrap), so a line wrapped at 360 px breaks only between parts and never starts with a
+ * separator. The same text as summaryText. */
+export function summaryNodes(text) {
+  const parts = String(text || "").split(" · ");
+  const last = parts.length - 1;
+  // the last part ends in a word joiner (U+2060): the chevron after it never goes alone to a new line
+  return parts.flatMap((part, i) => [
+    h("span", { class: "sum-part", text: i < last ? `${part} ·` : `${part}\u2060` }),
+    i < last ? " " : null,
+  ]);
+}
+
 /** What Bird is doing now, in words: `{ state, tool, text, ctx }` (ctx: the quiet line under it). */
 export function activityText(turn) {
   const now = A.activityNow(turn);
@@ -47,6 +79,8 @@ export function activityText(turn) {
   // a Bird AI Studio agent answers: its name, not Bird's (« Assistant réunions complète sa réponse… »)
   if (turn.studio?.name) text = text.replace(/^Bird\b/, turn.studio.name);
   const ctx = now.ctx.map(say);
+  // while Bird reasons, the level and the bird are the quiet line under « Réflexion… » (C2), never the line itself
+  if (now.key === "rf.flying" && flyingSub(turn)) ctx.push(flyingSub(turn));
   if (
     now.tool === "web_search" &&
     !ctx.length &&
@@ -169,12 +203,15 @@ export function activityEl(turn, entry, body) {
   const a = entry.act || (entry.act = build(turn));
   a.turn = turn;
   a.fill = body;
+  // opened on the reasoning while it was written: folded again once the answer streams (reopened, it stays open)
+  if (A.foldsOnAnswer(a.el.dataset.state, view.state) && turn.ui.steps === true) turn.ui.steps = undefined;
   a.el.dataset.state = view.state;
   a.box.className = `steps act${writing ? " act-folded" : " act-live"}${work ? "" : " act-flat"}`;
   a.summary.tabIndex = work ? 0 : -1;
   const text = writing ? summaryText(turn) || t("steps.title") : view.text;
   if (a.text !== text) {
-    a.now.textContent = text;
+    if (writing) a.now.replaceChildren(...summaryNodes(text).filter(Boolean)); // (a null child would read « null »)
+    else a.now.textContent = text;
     a.now.title = text;
     if (a.text !== null) {
       // the new words fade in over the old ones' place (no jump: the line keeps its height)
@@ -207,12 +244,12 @@ export function activityEl(turn, entry, body) {
   a.auto.hidden = !slow;
   // while the reasoning is written (« reasoning_live »), its freshest lines; then the summary of the whole one
   const live = !writing && typeof turn.thinkingLive === "string";
-  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive) : A.reasoningPeek(turn.reasoning);
+  const peek = writing ? "" : live ? A.thinkingTail(turn.thinkingLive, 200) : A.reasoningPeek(turn.reasoning);
   if (a.peekText.textContent !== peek) a.peekText.textContent = peek;
   a.peek.classList.toggle("act-peek-live", live);
   if (live) a.peek.setAttribute("aria-hidden", "true");
   else a.peek.removeAttribute("aria-hidden");
-  a.peek.hidden = !peek && !live; // a live reasoning keeps its three lines from its first word: nothing jumps
+  a.peek.hidden = !peek && !live; // a live reasoning keeps its two lines from its first word: nothing jumps
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;
   a.note.hidden = !note;

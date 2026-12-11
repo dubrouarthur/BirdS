@@ -314,3 +314,83 @@ test("the words of the format bar and of the selection exist in both languages",
   assert.equal(K.L("en").openWb, "Open in the spreadsheet");
   assert.equal(K.fill(K.L("fr").askSel, { range: "B2:D14" }), "Demander à Bird sur B2:D14");
 });
+
+// ---- 10/12/2026: paste a range, fill down / right, insert and delete rows and columns
+test("a range copied from a spreadsheet is read cell by cell (tabs, quotes, line breaks, CRLF)", () => {
+  assert.deepEqual(K.parseTsv("a\tb\r\n1\t2\r\n").rows, [["a", "b"], ["1", "2"]]);
+  assert.deepEqual(K.parseTsv('x\t"deux\nlignes"\t"il dit ""oui"""\n3').rows, [["x", "deux\nlignes", 'il dit "oui"'], ["3", "", ""]]);
+  assert.deepEqual(K.parseTsv("seul").rows, [["seul"]]);
+  assert.deepEqual(K.parseTsv('5" écran\tb').rows, [['5" écran', "b"]]); // a quote inside a cell is a quote
+  assert.deepEqual(K.parseTsv(K.toTsv([["a", "b\tc"], ["1", 'x"y']])).rows, [["a", "b\tc"], ["1", 'x"y']]); // what Bird copies, Bird pastes
+  const big = K.parseTsv(Array.from({ length: 300 }, (_, i) => `${i}\tv`).join("\n"));
+  assert.equal(big.rows.length, K.PASTE_ROWS);
+  assert.equal(big.cut, true);
+  assert.equal(K.parseTsv("a\tb").cut, false);
+});
+
+test("a paste is one patch: values by blocks, each formula checked as a formula", () => {
+  const { ops } = K.pasteOps("Ventes", { r: 2, c: 3 }, [["Nord", "12"], ["Sud", "=D2*2"]]);
+  assert.deepEqual(ops, [
+    { op: "set_values", range: "Ventes!C2:D3", values: [["Nord", "12"], ["Sud", ""]] },
+    { op: "set_formula", range: "Ventes!D3", formula: "=D2*2", fill: "none" },
+  ]);
+  const long = K.pasteOps("Ventes", { r: 1, c: 1 }, Array.from({ length: 120 }, (_, i) => [String(i)])).ops;
+  assert.deepEqual(long.map((o) => o.range), ["Ventes!A1:A50", "Ventes!A51:A100", "Ventes!A101:A120"]);
+  assert.equal(K.pasteOps("Ventes", { r: 1, c: 1 }, [[""]]).error, "empty");
+  assert.equal(K.pasteOps("Ventes", { r: 1, c: 1 }, []).error, "empty");
+  assert.equal(K.pasteOps("Ventes", { r: 1, c: 1 }, Array.from({ length: 30 }, () => ["=A1"])).error, "tooMany");
+  assert.equal(K.pasteOps("Ventes", { r: 1, c: 1 }, [["="]]).ops[0].values[0][0], "="); // a lone « = » is text
+});
+
+test("Ctrl+D / Ctrl+R: a formula is filled with relative references, a value is repeated", () => {
+  const cells = { "2,4": "=B2*C2", "2,5": "12", "2,6": "" };
+  const edit = (r, c) => cells[`${r},${c}`] ?? "";
+  assert.deepEqual(K.fillOps("Ventes", { r0: 2, c0: 4, r1: 5, c1: 6 }, "down", edit).ops, [
+    { op: "set_formula", range: "Ventes!D2:D5", formula: "=B2*C2", fill: "down" },
+    { op: "set_values", range: "Ventes!E3:E5", values: [["12"], ["12"], ["12"]] },
+    { op: "clear", range: "Ventes!F3:F5" },
+  ]);
+  assert.deepEqual(K.fillOps("Ventes", { r0: 2, c0: 4, r1: 2, c1: 6 }, "right", edit).ops, [
+    { op: "set_formula", range: "Ventes!D2:F2", formula: "=B2*C2", fill: "right" },
+  ]);
+  assert.deepEqual(K.fillOps("Ventes", { r0: 2, c0: 5, r1: 2, c1: 7 }, "right", edit).ops, [
+    { op: "set_values", range: "Ventes!F2:G2", values: [["12", "12"]] },
+  ]);
+  assert.equal(K.fillOps("Ventes", { r0: 2, c0: 4, r1: 2, c1: 4 }, "down", edit).error, "one");
+  assert.equal(K.fillOps("Ventes", { r0: 2, c0: 4, r1: 2, c1: 6 }, "down", edit).error, "one");
+});
+
+test("rows and columns are inserted or deleted where the selection is, as many as it spans", () => {
+  const sel = { r0: 4, c0: 2, r1: 6, c1: 3 };
+  assert.deepEqual(K.lineOp("Ventes", sel, "rows", "before"), { op: "insert_rows", sheet: "Ventes", at: 4, count: 3 });
+  assert.deepEqual(K.lineOp("Ventes", sel, "rows", "after"), { op: "insert_rows", sheet: "Ventes", at: 7, count: 3 });
+  assert.deepEqual(K.lineOp("Ventes", sel, "rows", "delete"), { op: "delete_rows", sheet: "Ventes", at: 4, count: 3 });
+  assert.deepEqual(K.lineOp("Ventes", sel, "cols", "before"), { op: "insert_cols", sheet: "Ventes", at: "B", count: 2 });
+  assert.deepEqual(K.lineOp("Ventes", sel, "cols", "after"), { op: "insert_cols", sheet: "Ventes", at: "D", count: 2 });
+  assert.deepEqual(K.lineOp("Ventes", sel, "cols", "delete"), { op: "delete_cols", sheet: "Ventes", at: "B", count: 2 });
+});
+
+test("redo: the patch just undone comes back as the next version", () => {
+  const att = { wb: { patches: [{ id: "p1" }] } };
+  const gone = K.undoPatch(att);
+  assert.deepEqual(K.logOf(att), []);
+  assert.equal(K.appendPatch(att, gone, K.logOf(att).length + 2, { redo: true }), true);
+  assert.deepEqual(K.logOf(att).map((p) => p.id), ["p1"]);
+  assert.deepEqual(K.undoneOf(att), []);
+});
+
+test("the fill handle grows the range down or right, a dragged column edge gives an Excel width", () => {
+  const base = { r0: 2, c0: 4, r1: 3, c1: 4 };
+  assert.equal(K.fillTarget(base, { r: 3, c: 4 }), null);
+  assert.equal(K.fillTarget(base, { r: 1, c: 2 }), null);
+  assert.deepEqual(K.fillTarget(base, { r: 8, c: 5 }), { dir: "down", sel: { r0: 2, c0: 4, r1: 8, c1: 4 } });
+  assert.deepEqual(K.fillTarget(base, { r: 4, c: 7 }), { dir: "right", sel: { r0: 2, c0: 4, r1: 3, c1: 7 } });
+  assert.equal(K.widthChars(K.widthPx(12)), 12);
+  assert.equal(K.widthChars(5), 4);
+  assert.equal(K.widthChars(5000), 80);
+});
+
+test("a copied cell that starts with a quote is pasted back as it was", () => {
+  const rows = [['"Bonjour" dit-il', "b"], ['"', "x"]];
+  assert.deepEqual(K.parseTsv(K.toTsv(rows)).rows, rows);
+});

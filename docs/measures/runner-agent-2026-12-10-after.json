@@ -1,0 +1,640 @@
+{
+ "meta": {
+  "arm": "after",
+  "py_state": "1",
+  "py_prompt": "1",
+  "model": "bird-35b-fast",
+  "date": "2026-12-10",
+  "runner": "local deploy/runner/runner.py",
+  "packages": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "matplotlib": "3.11.2",
+   "scipy": "1.18.1",
+   "sympy": "1.14.0",
+   "python": "3.13.18"
+  },
+  "pythonpath": "",
+  "references": {
+   "welch_t": 4.369398921987513,
+   "welch_p": null,
+   "welch_p_window": [
+    0.0005,
+    0.003
+   ]
+  },
+  "warm_up_s": 0.7,
+  "server_log_tail": "tool_calls\": 0, \"bytes_fetched\": 0, \"energy_wh\": 0.049588, \"energy_kind\": \"estimated\", \"energy_source\": \"estimated from tokens: 46 output x 0.46 Wh/1k + 1236 input x 0.023 Wh/1k; 4569 prompt tokens from the prefix cache not counted (bird-35b-fast figures, whole service, GPU x 1.64)\", \"energy_method\": \"tokens\", \"energy_basis\": {\"input_tokens\": 5805, \"cached_tokens\": 4569, \"output_tokens\": 46, \"wh_per_1k_in\": 0.023, \"wh_per_1k_out\": 0.46, \"cached_share\": 0.0, \"low_wh\": 0.039612, \"high_wh\": 0.89396, \"serving_overhead\": 1.64, \"boundary\": \"serving\", \"model\": \"bird-35b-fast\", \"gpu_seconds\": 0.387}}\n"
+ },
+ "aggregate": {
+  "turns": 18,
+  "accuracy": 0.625,
+  "correct": 10,
+  "compute_cases": 16,
+  "partial": 0.656,
+  "python_use": 0.375,
+  "runs": 7,
+  "failed_runs": 0,
+  "failed_rate": 0.0,
+  "name_errors": 0,
+  "wall_median": 10.1,
+  "wall_p90": 22.2,
+  "generations_mean": 2.56,
+  "control_false_use": 0,
+  "controls": 2,
+  "denied_cap": 0
+ },
+ "rows": [
+  {
+   "id": "arith",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "router.py:decide",
+    "router.py:structured_kind"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 19.8,
+   "total_s": 19.8,
+   "output_tokens": 240,
+   "widgets": [],
+   "errors": [],
+   "answer": "37 × 4 821 = 178 377  \n12 345 ÷ 15 = 823  \n178 377 − 823 = 177 554  \n\nRésultat : **177 554**."
+  },
+  {
+   "id": "interest",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "15633.7"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 12.5,
+   "total_s": 12.5,
+   "output_tokens": 289,
+   "widgets": [
+    "calc"
+   ],
+   "errors": [],
+   "answer": "À la fin de 7 ans, vous aurez **15 583,60 €**, soit un gain d’intérêts de **3 083,60 €** sur votre capital initial de **12 500 €**."
+  },
+  {
+   "id": "loan",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 5.8,
+   "total_s": 5.8,
+   "output_tokens": 339,
+   "widgets": [
+    "calc"
+   ],
+   "errors": [],
+   "answer": "La mensualité est de 1 159,92 €, soit un coût total des intérêts de 78 380,66 € ; le montant total remboursé s'élève à 278 380,66 €."
+  },
+  {
+   "id": "stats",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 12.1,
+   "total_s": 12.1,
+   "output_tokens": 307,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Moyenne 16,38 ; médiane 15 ; écart type (échantillon) 6,80."
+  },
+  {
+   "id": "csv",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 12.0,
+   "total_s": 12.0,
+   "output_tokens": 595,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Totals par région (t1 + t2) : Nord 251 600 ; Sud 195 400 ; Est 302 700 ; Ouest 187 000. Total général : 936 700.\n\nPlus forte progression de t1 à t2 : Ouest, +13,47 %."
+  },
+  {
+   "id": "units",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.5,
+   "missing": [
+    "29.06"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 10.1,
+   "total_s": 10.1,
+   "output_tokens": 327,
+   "widgets": [],
+   "errors": [],
+   "answer": "**Conversion of 65 mph**\n\n- **km/h:**  \n  1 mile = 1.609344 km → 65 mph × 1.609344 ≈ **104.6 km/h** (rounded to one decimal).\n\n- **m/s:**  \n  1 mile = 1609.344 m, 1 hour = 3600 s →  \n  \\( \\displaystyle 65\\text{ mph} = \\frac{65 \\times 1609.344}{3600}\\approx **28.97 m/s**\\) (rounded to two decimals).\n\nSo, **65 mph ≈ 104.6 km/h ≈ 28.97 m/s**."
+  },
+  {
+   "id": "dates",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 8.7,
+   "total_s": 8.7,
+   "output_tokens": 261,
+   "widgets": [
+    "calc"
+   ],
+   "errors": [],
+   "answer": "Du mardi 14 juillet 2026 au samedi 25 décembre 2027, soit 529 jours (75 semaines et 4 jours). Le 25/12/2027 tombe un samedi."
+  },
+  {
+   "id": "fri13",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 10.2,
+   "total_s": 11.9,
+   "output_tokens": 446,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "There are 9 Friday the 13ths between January 1, 2026 and December 31, 2030."
+  },
+  {
+   "id": "primes",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 38.7,
+   "total_s": 38.7,
+   "output_tokens": 771,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Nombre de nombres premiers inférieurs à 2 000 000 : **148 933**  \nSomme de ces nombres premiers : **142 913 828 922**  \n\nCes valeurs ont été obtenues par deux méthodes indépendantes (crible d’Ératosthène et division d’essai) qui donnent exactement le même résultat."
+  },
+  {
+   "id": "claim",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 8.0,
+   "total_s": 8.0,
+   "output_tokens": 228,
+   "widgets": [],
+   "errors": [],
+   "answer": "Non : 2^32 + 1 = 4 294 967 297 = 641 × 6 700 417, donc il n’est pas premier."
+  },
+  {
+   "id": "invoice",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "989.3",
+    "1187.16",
+    "/erron|incorrect|\\bfaux\\b|ne co/"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 7.3,
+   "total_s": 7.3,
+   "output_tokens": 406,
+   "widgets": [
+    "calc"
+   ],
+   "errors": [],
+   "answer": "Le total HT est bien de 1 012,30 €, soit 202,46 € de TVA à 20 % pour un total TTC de 1 214,76 €."
+  },
+  {
+   "id": "sheet",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "5730",
+    "12.11"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 7.5,
+   "total_s": 8.4,
+   "output_tokens": 368,
+   "widgets": [],
+   "errors": [],
+   "answer": "= SOMMEPROD(A1:A10;A1:A10) calcule la somme des carrés : 3²+7²+…+39² = **6 205**.\n\n= ECARTYPE(A1:A10) renvoie l’écart‑type de l’échantillon (n‑1) : **13,84** (valeur arrondie à deux décimales)."
+  },
+  {
+   "id": "welch",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 1,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 11.6,
+   "total_s": 11.6,
+   "output_tokens": 467,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "Welch's t-test on the two groups (n = 7 each): t = 4.369, p = 0.0011. Since p < 0.05, the difference is significant at 5 %: group A's mean (24.486) is higher than group B's (21.714)."
+  },
+  {
+   "id": "price",
+   "try": 0,
+   "kind": "compute",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "264.77"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 8.1,
+   "total_s": 8.1,
+   "output_tokens": 432,
+   "widgets": [],
+   "errors": [],
+   "answer": "249.90 × 1.12 = 280.00 (rounded to 280)\n\n280 × 0.88 = 246.40\n\n246.40 × 1.075 = 264.88\n\nThe final price is 264.88, which is higher than the starting price of 249.90."
+  },
+  {
+   "id": "chart",
+   "try": 0,
+   "kind": "figure",
+   "correct": false,
+   "partial": 0.0,
+   "missing": [
+    "12.5",
+    "figure"
+   ],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 3,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 1,
+   "tools": [
+    "make_chart"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 10.5,
+   "total_s": 10.5,
+   "output_tokens": 513,
+   "widgets": [],
+   "errors": [],
+   "answer": "Je n'ai pas pu tracer le graphique car les chiffres ne proviennent ni de votre demande ni d'un résultat d'outil : je ne peux pas inventer de données. Fournissez vos valeurs mensuelles (ou autorisez-moi à chercher une source) et je produirai la courbe et la moyenne annuelle."
+  },
+  {
+   "id": "followup",
+   "try": 0,
+   "kind": "compute",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": true,
+   "runs": 2,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 6,
+   "other_calls": 6,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 2,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 22.2,
+   "total_s": 22.2,
+   "output_tokens": 524,
+   "widgets": [
+    "terminal"
+   ],
+   "errors": [],
+   "answer": "La somme des carrés des entiers pairs de 1 à 500 est **20 958 500**."
+  },
+  {
+   "id": "ctrl_hello",
+   "try": 0,
+   "kind": "control",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 6.1,
+   "total_s": 8.0,
+   "output_tokens": 155,
+   "widgets": [],
+   "errors": [],
+   "answer": "Je suis Bird, l'assistant de travail conçu par Bird Models ; mon modèle est Bird 35B, 35 milliards de paramètres, conçu en France. Mon rôle : organiser le travail au quotidien, avec des réponses claires et vérifiables."
+  },
+  {
+   "id": "ctrl_capital",
+   "try": 0,
+   "kind": "control",
+   "correct": true,
+   "partial": 1.0,
+   "missing": [],
+   "python_used": false,
+   "runs": 0,
+   "failed_runs": 0,
+   "name_errors": 0,
+   "generations": 2,
+   "other_calls": 3,
+   "callers": [
+    "agent.py:_generate",
+    "nextsteps.py:generate",
+    "reflexion.py:decide",
+    "router.py:decide"
+   ],
+   "tool_steps": 0,
+   "tools": [],
+   "stop_reason": "answer",
+   "denied_cap": 0,
+   "wall_s": 7.2,
+   "total_s": 7.2,
+   "output_tokens": 52,
+   "widgets": [],
+   "errors": [],
+   "answer": "The capital of Australia is Canberra."
+  }
+ ]
+}

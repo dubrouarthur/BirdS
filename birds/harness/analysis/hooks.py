@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from birds.harness.analysis import planner
-from birds.harness.analysis.ask import refers_to_table
+from birds.harness.analysis.ask import clarify, refers_to_table
 from birds.harness.analysis.card import build_card, explain, profile_text, result_text
 from birds.harness.analysis.cells import plain
 from birds.harness.analysis.charts import chart_from_result
@@ -34,12 +34,22 @@ log = logging.getLogger(__name__)
 
 NOTE = {
     "fr": "\n\n[Bird a analysé « {name} » ({rows} lignes × {cols} colonnes) et calculé, à partir du fichier :\n"
-    "{title}\n{table}\nÉcris 2 à 4 phrases qui commentent ce résultat, en reprenant ces chiffres uniquement "
+    "{title}\n{table}\nMéthode (affichée sous le résultat) : {method}\nÉcris 2 à 4 phrases qui commentent ce "
+    "résultat, en reprenant ces chiffres uniquement "
     "(arrondis si tu veux) ; n'en calcule et n'en invente aucun autre, ne refais pas le tableau : il est affiché, "
     "avec son graphique.]",
     "en": "\n\n[Bird analysed '{name}' ({rows} rows × {cols} columns) and computed, from the file:\n{title}\n{table}\n"
+    "Method (shown under the result): {method}\n"
     "Write 2 to 4 sentences commenting on this result, quoting these figures only (rounded if you like); do not "
     "compute or invent any other, do not redo the table: it is shown, with its chart.]",
+}
+ASK_NOTE = {
+    "fr": "\n\n[Bird a lu « {name} » mais ne calcule rien pour l'instant : la demande ne dit pas sur quelle colonne. "
+    "Bird pose cette question à la personne, avec les choix possibles :\n{question}\nReprends cette question telle "
+    "quelle, sans chiffre et sans choisir à sa place.]",
+    "en": "\n\n[Bird read '{name}' but computes nothing yet: the request does not say which column. Bird asks the "
+    "person this question, with the possible choices:\n{question}\nRepeat this question as it is, with no figure "
+    "and without choosing for them.]",
 }
 PROFILE_NOTE = {
     "fr": "\n\n[Bird a lu « {name} » et affiche sa fiche (colonnes, types, valeurs) avec des analyses en un clic. "
@@ -110,6 +120,7 @@ class Prep:
     plan: dict | None = None  # the analysis spec computed this turn (planner.py), written in the memo
     planned: dict = field(default_factory=dict)  # how it was chosen: source (model, hybrid, rules, fallback), meta
     about: bool = True  # the turn is about the table (a computed result, or a question naming it): numbers checked
+    ask: dict | None = None  # what Bird asks instead of guessing a column (ask.clarify): the answer is this question
 
 
 def _load(workspace: Path, names: list[str], words: str) -> tuple[str, object, str] | None:
@@ -209,16 +220,22 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                                      cache_salt=cache_salt)  # fmt: skip
         plan = planned.plan
         result = chart = None
+        # a computation is asked, but on a column the question does not settle (no such column, two that fit):
+        # Bird asks, with the choices one click away, rather than compute on a guess
+        ask = clarify(f, question or "", lang, name, plan["query"]) if plan else None
+        if ask:
+            plan = None
         if plan:
             try:
                 result = run_query(f, plan["query"], lang)
                 chart = chart_from_result(result, lang, "analysis", name, type_=_chart_type(plan, result))
-                chart["id"] = "a1"
+                if chart is not None:
+                    chart["id"] = "a1"
             except (QueryError, ToolError):
                 result = chart = plan = None
         if result is not None:
             result["breakdowns"] = breakdowns(f, result, lang)
-        if result is None and not new:
+        if result is None and not new and not ask:
             return None  # a table of an earlier message, and no analysis asked of it: not this turn's topic
         previous = planner.previous_spec(history)
         version = int(previous.get("version") or 1) + 1 if plan and _edits(plan, previous) else 1
@@ -229,10 +246,18 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         card = build_card(f, prof, sugg, name=name, origin=origin, lang=lang, answer=answer)
         if answer and version > 1:
             card["compact"] = True  # a follow-up that edits the chart: the chart first, the profile folded
+        if ask:
+            card["ask"] = {k: ask[k] for k in ("kind", "question", "options")}
+            return Prep(name, f, prof, card, ASK_NOTE[lang].format(name=name, question=ask["text"]), None, None,
+                        _profile_numbers(prof), lang, None, {"source": planned.source, **planned.meta,
+                                                             "asked": ask["kind"]}, True, ask)  # fmt: skip
         if result:
             note = NOTE[lang].format(name=name, rows=f.n, cols=len(f.columns), title=result["title"],
-                                     table=result_text(result, lang))  # fmt: skip
-            allowed = result_numbers(result)
+                                     table=result_text(result, lang), method=result.get("method") or "")  # fmt: skip
+            from birds.harness.analysis.verify import numbers_in
+
+            # the figures of the method line (« 1,5 × écart interquartile », the rows counted) may be repeated
+            allowed = result_numbers(result) + [float(v) for v, _ in numbers_in(result.get("method") or "")]
         else:
             note = PROFILE_NOTE[lang].format(name=name, profile=profile_text(prof, lang))
             allowed = _profile_numbers(prof)
@@ -303,9 +328,11 @@ def _from_handoff(handoff, f: Frame, question: str, history, lang: str):
         got = planner.decide(None, None, f, question, history=history, lang=lang, mode="rules")
         return planner.Planned(got.plan, "fallback", {**handoff.meta, "fallback": why, "invalid": True})
     base = planner.rule_plan(f, question, planner.previous_spec(history))
+    plan = planner.keep_written(f, plan, base)
+    kept = plan.pop("kept", None) if plan else None
     if plan is not None and not plan.get("chart") and base and base.get("query") == plan["query"]:
         plan["chart"] = base.get("chart")
-    meta = {**handoff.meta, "model": {"analysis": plan["query"] if plan else None,
+    meta = {**handoff.meta, **({"kept": kept} if kept else {}), "model": {"analysis": plan["query"] if plan else None,
                                       "chart": plan.get("chart") if plan else None}}  # fmt: skip
     return planner.Planned(plan, "model", meta)
 
@@ -331,7 +358,7 @@ def _chart_type(plan: dict, result: dict) -> str | None:
     kind = result.get("kind")
     if not want:
         return None
-    if kind == "scatter" or kind == "scalar":
+    if kind in ("scatter", "scalar", "grouped", "outliers", "versus"):
         return None
     if kind == "describe":
         return want if want in ("box", "histogram") else None
@@ -471,6 +498,13 @@ def finish(run, prep: Prep | None, request: str = "") -> None:
         workbook_hooks.finish(run, prep, request)
         return
     lang = prep.lang
+    if prep.ask:  # Bird's own question (which column?), word for word: never a figure, never a choice made for them
+        run.answer = prep.ask["text"]
+        run.report = {**(getattr(run, "report", None) or {}), "data_check": {"asked": prep.ask["kind"]}}
+        if getattr(run, "stop_reason", "answer") in GAVE_UP:
+            run.stop_reason = "answer"
+        _settle(run)
+        return
     said = str(getattr(run, "answer", "") or "")
     kept_loop = getattr(run, "stop_reason", "") == "repetition" and said.strip() and \
         not check_numbers(said, prep.allowed + [float(prep.frame.n)], request) and \

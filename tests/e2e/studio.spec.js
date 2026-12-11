@@ -3,7 +3,7 @@
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/studio.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // At 1440 px and 360 px, light and dark, French and English:
-//   - the happy path « modèle → test → utiliser » from the chat home, in 5 clicks at most (desktop);
+//   - the happy path « modèle → test → utiliser » from the chat home, in 6 clicks at most (desktop; the profile menu's click included);
 //   - the tool switches: 36×20 at least, a different track colour on and off;
 //   - a skill written with the simple form (Nom, Quand l'utiliser, Méthode), saved once on a double click;
 //   - an MCP server (Streamable HTTP, SSE answers, bearer token) from the Servers tab: a private address refused by
@@ -19,6 +19,7 @@
 //     (« Autoriser »), then the note created on the MCP server; delete with « Annuler ».
 // No CSP or script error, no third-party request, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
+const { navTo } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -103,7 +104,7 @@ async function shot(page, cfg, name) {
 
 async function openStudio(page, mobile) {
   if (mobile) await page.click("#btn-menu");
-  await page.click("#nav-studio");
+  await navTo(page, "#nav-studio");
   await page.waitForSelector("#view-studio-body .sd-tabs, #view-studio-body .sd-top");
 }
 
@@ -138,6 +139,7 @@ async function run(browser, cfg) {
   let clicks = 0;
   const click = async (sel) => ((clicks += 1), page.click(sel));
   if (mobile) await click("#btn-menu");
+  await click("#side-profile"); // « Studio et MCP » is in the profile row's menu since UI/UX batch B (one more click)
   await click("#nav-studio");
   await page.waitForSelector(".sd-tpl-btn");
   check(tx.where.test(await page.locator("#sd-where").innerText()), "the storage is said: this browser only");
@@ -176,7 +178,7 @@ async function run(browser, cfg) {
   await sleep(100);
   const chatFocus = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
   check(mobile ? chatFocus !== "composer-input" : chatFocus === "composer-input", `« Utiliser » lands on the chat ${mobile ? "with the keyboard down" : "ready to type"} (${chatFocus})`);
-  check(clicks <= (mobile ? 6 : 5), `template → test → use in ${clicks} clicks`);
+  check(clicks <= (mobile ? 7 : 6), `template → test → use in ${clicks} clicks`);
   check((await page.locator("#sd-pick").count()) === 1, "the composer shows the agent chip");
   // the agent stays in sight (a phone's one-row composer too) and its placeholder does not rotate to Bird's examples
   check(await page.locator("#sd-pick").isVisible(), "the agent chip is visible in the composer");
@@ -291,7 +293,9 @@ async function run(browser, cfg) {
   await page.waitForFunction(() => /Réunion budget 2027/.test(document.getElementById("sd-test-log")?.textContent || ""), null, { timeout: 15000 });
   check(true, "« Tester » answers with the MCP tool's result");
   await page.click(".sd-step-card > summary");
-  check(await page.locator(".sd-step-args").first().isVisible(), "a tool step unfolds: its arguments");
+  const card = page.locator(".sd-step-card .mcp-card").first();
+  check((await card.isVisible()) && (await card.getAttribute("data-mcp-server")) === "Carnet" && /search_notes/.test(await card.innerText()) && /Réunion budget 2027/.test(await card.innerText()) && !/[{}]/.test(await card.innerText()),
+    "an MCP step unfolds as a card: the server, the tool, what was sent and the answer in words, no raw JSON");
   await shot(page, cfg, "tester-mcp");
   if (mobile) await page.click("#sd-ptab-edit");
 

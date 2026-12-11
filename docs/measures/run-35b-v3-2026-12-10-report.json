@@ -1,0 +1,62 @@
+{
+ "args": {
+  "data": "/workspace/data/mix_d",
+  "bench": "/workspace/data/bench/bench.jsonl",
+  "old_adapter": "/workspace/data/old-adapter",
+  "out": "/workspace/output",
+  "model": "Qwen/Qwen4-35B-A3B",
+  "tokenizer": "sub:tokenizer-compat",
+  "trust_remote_code": false,
+  "model_class": "causal",
+  "lora_targets": "in_proj_qkv,in_proj_z,out_proj,q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj",
+  "lora_exclude": ".*(visual|vision|mtp).*",
+  "cpu_modules": "model.layers.1.ple.ple_embedding.ngram_embedding",
+  "min_max_len": 4096,
+  "priority_sources": "bird_tools,bird_personal_v3,bird_pref_gen5",
+  "priority_span": 0.5,
+  "bench_minutes": 25.0,
+  "gguf_name": "",
+  "epochs": 0.773,
+  "time_budget": 263.0,
+  "max_steps": -1,
+  "max_examples": 0,
+  "max_len": 8192,
+  "batch_tokens": 16384,
+  "grad_accum": 1,
+  "lr": 0.0001,
+  "warmup": 0.03,
+  "no_grad_checkpointing": false,
+  "baseline": "",
+  "old_model": "",
+  "head_records": 0,
+  "gpus": 0,
+  "log_steps": 10,
+  "lora_r": 64,
+  "lora_alpha": 64.0,
+  "eval_steps": 300,
+  "bench_limit": 240,
+  "tolerance": 0.01,
+  "max_suite_drop": 0.05,
+  "merge": "never",
+  "gguf": false,
+  "skip_bench": false
+ },
+ "phases": {
+  "train": {
+   "rc": 0,
+   "minutes": 248.6
+  },
+  "bench": {
+   "minutes": 4.4,
+   "tags": [
+    "new"
+   ],
+   "stopped_at_cap": []
+  }
+ },
+ "gate": {
+  "deploy": true,
+  "reason": "no old adapter to compare with",
+  "new_overall": 0.77
+ }
+}

@@ -80,6 +80,7 @@ TARGETS = {
     "chart_edit": 1000,
     "data_plan": 1500,
     "workbook": 2000,
+    "workbook_look": 200,  # read before acting: find a label the map does not show, then plan (look.py)
     "memory": 1600,
     "codekit": 500,
     "code_pictures": 600,
@@ -1410,6 +1411,80 @@ def gen_workbook(rng):
         yield ask + " |" + g.sheet + str(g.r1), record("workbook", "workbook_plan", lang, msgs, template=f"wb_{kind}")
 
 
+def gen_workbook_look(rng):
+    """Reading before acting (birds/harness/workbook/look.py): a label the workbook map does not show (an
+    « Objectif annuel » or a « Taux de TVA » beside the table). The model asks to find it, Bird's reading comes back
+    (``planner.look_turns``, the text it sees at inference), then the plan on the cell it read. Asks the map answers
+    alone stay in ``workbook`` (no look)."""
+    import tempfile
+
+    from openpyxl import load_workbook
+
+    from birds.harness.workbook import audit as A
+    from birds.harness.workbook import look as LK
+    from birds.harness.workbook import planner as P
+    from birds.harness.workbook.model import map_text, open_book
+    from birds.harness.workbook.ops import State
+
+    labels = [("Objectif annuel", "annual target", 50000, "currency_eur"), ("Taux de TVA", "VAT rate", 0.2, "percent_1"),
+              ("Seuil d'alerte", "alert threshold", 1500, "currency_eur"),
+              ("Taux de remise", "discount rate", 0.05, "percent_1")]
+    asks = [  # (fr, en, what the plan does)
+        ("mets {lab} en gras", "make the {lab} bold", "bold"),
+        ("surligne {lab} en jaune", "highlight the {lab} in yellow", "fill"),
+        ("mets la valeur de {lab} au bon format", "give the {lab} value the right number format", "format"),
+        ("où est {lab} ? mets-le en évidence", "where is the {lab}? make it stand out", "fill"),
+    ]
+    tmp = Path(tempfile.mkdtemp(prefix="bird_wblook_"))
+    books = []
+    for i in range(12):
+        path = tmp / f"classeur_{i}.xlsx"
+        r2 = random.Random(f"wbl-{i}-{rng.random()}")
+        _make_workbook(r2, path)
+        wb = load_workbook(path)
+        ws = wb.active
+        col, row = ws.max_column + 2, r2.randint(2, 6)
+        picked = r2.sample(labels, 2)
+        en = ws.title == "Sales" or r2.random() < 0.3  # the labels and the ask in one language
+        for k, lab in enumerate(picked):
+            ws.cell(row + k, col, (lab[1][0].upper() + lab[1][1:]) if en else lab[0])
+            ws.cell(row + k, col + 1, lab[2])
+        wb.save(path)
+        st = State(open_book(path))
+        books.append((st, A.run(st.book, st.map), picked, "en" if en else "fr"))
+    while True:
+        st, findings, picked, lang = rng.choice(books)
+        fr_lab, en_lab, _v, fmt = rng.choice(picked)
+        said = fr_lab if lang == "fr" else en_lab  # what the person types, what the model searches
+        hits = LK.find(st, said)
+        if not hits or hits[0]["match"] != "exact":
+            continue
+        ref = hits[0]["ref"]
+        sheet, cell = ref.rsplit("!", 1)
+        letters = re.match(r"[A-Z]+", cell).group(0)
+        num = cell[len(letters):]
+        value_cell = f"{sheet}!{chr(ord(letters) + 1)}{num}"
+        fr, en, what = rng.choice(asks)
+        lab_fr = ("l'" if fr_lab[0].lower() in "aeiouéèh" else "le ") + fr_lab[0].lower() + fr_lab[1:]
+        ask = fr.format(lab=lab_fr) if lang == "fr" else en.format(lab=en_lab)
+        if what == "bold":
+            op = {"op": "style", "range": f"{ref}:{value_cell.split('!')[1]}", "bold": True}
+        elif what == "fill":
+            op = {"op": "style", "range": f"{ref}:{value_cell.split('!')[1]}", "fill": "accent"}
+        else:
+            op = {"op": "number_format", "range": value_cell, "format": fmt}
+        title = {"bold": ("Gras", "Bold"), "fill": ("Surlignage", "Highlight"), "format": ("Format", "Number format")}[what]
+        target = {"intent": "edit", "query": None, "patch": {"title": title[lang == "en"], "ops": [op]}, "explain": None,
+                  "chart": "none"}  # fmt: skip
+        if P.check(st, target)[1]:
+            continue
+        look = {"find": [said], "read": []}
+        msgs = P.messages(map_text(st.map, findings, lang), ask, lang=lang)
+        msgs += P.look_turns(st, look, lang)
+        msgs.append({"role": "assistant", "content": _dump(target)})
+        yield ask + " |" + ref, record("workbook_look", "workbook_plan", lang, msgs, template=f"wbl_{what}")
+
+
 # ================================================================ memory (extraction and typed notes)
 def gen_memory(rng):
     from birds.harness import memory as M
@@ -1682,6 +1757,7 @@ GENERATORS = {
     "chart_edit": gen_chart_edit,
     "data_plan": gen_data_plan,
     "workbook": gen_workbook,
+    "workbook_look": gen_workbook_look,
     "memory": gen_memory,
     "codekit": gen_codekit,
     "code_pictures": gen_code_pictures,

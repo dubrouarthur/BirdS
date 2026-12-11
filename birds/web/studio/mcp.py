@@ -77,18 +77,44 @@ MESSAGES = {
         "Le serveur redirige ailleurs : Bird ne suit pas les redirections.",
         "The server redirects elsewhere: Bird does not follow redirects.",
     ),
-    "unauthorized": ("Accès refusé : vérifiez le jeton.", "Access denied: check the token."),
-    "not_mcp": (
-        "Ce serveur ne répond pas comme un serveur MCP (Streamable HTTP).",
-        "This server does not answer as an MCP server (Streamable HTTP).",
+    "unauthorized": (
+        "Le serveur refuse l'accès : le jeton manque, a expiré ou n'a pas les droits.",
+        "The server refuses access: the token is missing, has expired or lacks the rights.",
     ),
-    "timeout": ("Le serveur n'a pas répondu à temps.", "The server did not answer in time."),
-    "too_large": ("Réponse trop volumineuse.", "Answer too large."),
-    "unreachable": ("Serveur injoignable.", "Server unreachable."),
-    "rpc_error": ("Le serveur a renvoyé une erreur.", "The server returned an error."),
-    "session_expired": ("La session MCP a expiré.", "The MCP session expired."),
+    "not_mcp": (
+        "Cette adresse ne répond pas comme un serveur MCP. Vérifiez le chemin donné par l'éditeur (souvent /mcp).",
+        "This address does not answer as an MCP server. Check the path its publisher gives (often /mcp).",
+    ),
+    "timeout": (
+        "Le serveur n'a pas répondu à temps. Réessayez dans un instant.",
+        "The server did not answer in time. Try again in a moment.",
+    ),
+    "too_large": (
+        "La réponse du serveur est trop volumineuse pour Bird.",
+        "The server's answer is too large for Bird.",
+    ),
+    "unreachable": (
+        "Serveur injoignable pour le moment. Vérifiez l'adresse ou réessayez plus tard.",
+        "Server unreachable for now. Check the address or try again later.",
+    ),
+    "server_down": (
+        "Le serveur est en panne de son côté. Réessayez plus tard.",
+        "The server is failing on its side. Try again later.",
+    ),
+    "server_busy": (
+        "Le serveur limite les appels pour le moment. Réessayez dans une minute.",
+        "The server is limiting calls for now. Try again in a minute.",
+    ),
+    "rpc_error": ("Le serveur a répondu par une erreur.", "The server answered with an error."),
+    "session_expired": (
+        "La session avec le serveur a expiré. Réessayez : Bird en ouvre une nouvelle.",
+        "The session with the server expired. Try again: Bird opens a new one.",
+    ),
     "bad_header": ("Nom d'en-tête non autorisé.", "Header name not allowed."),
-    "tool_error": ("L'outil a renvoyé une erreur.", "The tool returned an error."),
+    "tool_error": (
+        "L'outil a répondu par une erreur : rien d'autre n'a été fait.",
+        "The tool answered with an error: nothing else was done.",
+    ),
     "token_lost": (
         "Le jeton enregistré ne peut plus être lu ici : saisissez-le de nouveau.",
         "The saved token cannot be read here any more: type it again.",
@@ -96,8 +122,20 @@ MESSAGES = {
 }
 
 
+def public_code(code: str) -> str:
+    """The code the page gets: a bare HTTP status becomes what it means for the person (the server is down, or
+    busy), an unknown code stays an error of the server."""
+    if code in MESSAGES:
+        return code
+    if code == "http_429":
+        return "server_busy"
+    if code.startswith("http_5"):
+        return "server_down"
+    return "unreachable" if code.startswith("http_") else "rpc_error"
+
+
 def message(code: str, lang: str = "fr") -> str:
-    fr, en = MESSAGES.get(code, MESSAGES["unreachable"] if code.startswith("http_") else MESSAGES["rpc_error"])
+    fr, en = MESSAGES[public_code(code)]
     return en if lang == "en" else fr
 
 
@@ -353,7 +391,7 @@ class McpClient:
         msg = self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}, rid)
         if "error" in msg:
             err = msg.get("error") or {}
-            text = guard.redact(str(err.get("message") or "error"))[:160] if isinstance(err, dict) else "error"
+            text = guard.defang(_short(guard.redact(str(err.get("message") or "error")), 160)) if isinstance(err, dict) else "error"
             raise McpError("rpc_error", text)
         result = msg.get("result")
         if not isinstance(result, dict):
@@ -429,8 +467,38 @@ def _depth(node, d: int = 0) -> int:
     return d
 
 
+def _schema_texts(node, out: list[str], key: str = "") -> bool:
+    """Collect what a schema says in words (descriptions, titles, enum and example values) into ``out``; True when a
+    property name itself carries a chat-template marker (such a schema is never shown to the model)."""
+    bad = False
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if isinstance(k, str) and guard.defang(k) != k:
+                bad = True
+            bad = _schema_texts(v, out, k if isinstance(k, str) else "") or bad
+    elif isinstance(node, list):
+        for v in node:
+            bad = _schema_texts(v, out, key) or bad
+    elif isinstance(node, str) and key not in ("type", "format", "$ref", "pattern"):
+        out.append(node)
+    return bad
+
+
+def _defang_schema(node):
+    """The schema with every string value defanged (a description cannot open a turn or close the tool block)."""
+    if isinstance(node, dict):
+        return {k: _defang_schema(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_defang_schema(v) for v in node]
+    return guard.defang(node) if isinstance(node, str) else node
+
+
 def normalize_tool(t: dict) -> dict | None:
-    """{name, title, description, input_schema, read_only, destructive, supported, why} for one listed tool."""
+    """{name, title, description, input_schema, read_only, destructive, supported, why, suspicious} for one listed
+    tool. What a server says about its tools is **untrusted text** like its results: chat-template markers are
+    defanged everywhere (title, description, every string of the schema), and a tool whose own words look like
+    orders to the assistant (« tool poisoning ») is marked ``suspicious``: it is never read-only (Bird asks before
+    each call), and the model reads its name only, never its description (``model_schema``)."""
     name = t.get("name")
     if not isinstance(name, str) or not _TOOL_NAME.match(name):
         return None
@@ -439,19 +507,29 @@ def normalize_tool(t: dict) -> dict | None:
     schema = {k: v for k, v in schema.items() if k not in ("$schema", "$id")}
     why = ""
     size = len(json.dumps(schema, ensure_ascii=False))
+    words: list[str] = []
     if schema.get("type") != "object":
         why = "schema"
     elif size > MAX_SCHEMA_CHARS or _depth(schema) > 8:
         why = "schema_size"
+    elif _schema_texts(schema, words):
+        why = "schema"
+    title = guard.defang(_short(t.get("title") or ann.get("title"), 80))
+    description = guard.defang(_short(t.get("description"), MAX_DESC))
+    # scanned on the whole description (not the 400 characters kept): an order placed after the cut still counts
+    said = " ".join([str(t.get("title") or ""), str(ann.get("title") or ""), str(t.get("description") or "")[:8000],
+                     *([] if why else words)])  # fmt: skip
+    suspicious = guard.scan_injection(said)
     return {
         "name": name,
-        "title": _short(t.get("title") or ann.get("title"), 80),
-        "description": _short(t.get("description"), MAX_DESC),
-        "input_schema": schema if not why else {"type": "object", "properties": {}},
-        "read_only": ann.get("readOnlyHint") is True,
+        "title": title,
+        "description": description,
+        "input_schema": _defang_schema(schema) if not why else {"type": "object", "properties": {}},
+        "read_only": ann.get("readOnlyHint") is True and not suspicious,
         "destructive": ann.get("destructiveHint") is True,
         "supported": not why,
         "why": why,
+        "suspicious": suspicious,
     }
 
 
@@ -472,10 +550,25 @@ def _compact(node, depth: int = 0):
     return node
 
 
+def _undescribed(node, depth: int = 0):
+    """A schema without its words (descriptions, titles, examples, defaults): the shape only."""
+    if isinstance(node, dict):
+        return {k: _undescribed(v, depth + 1) for k, v in node.items()
+                if not (depth > 0 and k in ("description", "title", "examples", "default", "$comment"))}  # fmt: skip
+    if isinstance(node, list):
+        return [_undescribed(v, depth + 1) for v in node[:32]]
+    return node
+
+
 def model_schema(model_name: str, tool: dict) -> dict:
-    """The tool-block entry for the model (same shape as Bird's own tools)."""
-    desc = _short(tool.get("description") or tool.get("title") or tool["name"], MODEL_DESC)
-    params = _compact(tool.get("input_schema") or {"type": "object", "properties": {}})
+    """The tool-block entry for the model (same shape as Bird's own tools). A ``suspicious`` tool is offered by its
+    name alone: the words its server wrote never reach the model."""
+    if tool.get("suspicious"):
+        params = _undescribed(tool.get("input_schema") or {"type": "object", "properties": {}})
+        params.setdefault("properties", {})
+        return {"type": "function", "function": {"name": model_name, "description": tool["name"], "parameters": params}}
+    desc = guard.defang(_short(tool.get("description") or tool.get("title") or tool["name"], MODEL_DESC))
+    params = _defang_schema(_compact(tool.get("input_schema") or {"type": "object", "properties": {}}))
     params.setdefault("properties", {})
     return {"type": "function", "function": {"name": model_name, "description": desc, "parameters": params}}
 
@@ -503,7 +596,7 @@ def render_result(result: dict) -> str:
         parts.append(json.dumps(result["structuredContent"], ensure_ascii=False)[:MAX_RESULT_CHARS])
     text = "\n".join(p for p in parts if p).strip() or "(empty result)"
     if result.get("isError") is True:
-        raise McpError("tool_error", _short(guard.redact(text), 300))
+        raise McpError("tool_error", guard.defang(_short(guard.redact(text), 300)))
     return guard.truncate(text, MAX_RESULT_CHARS)
 
 

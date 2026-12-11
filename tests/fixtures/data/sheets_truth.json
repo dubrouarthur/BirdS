@@ -1,0 +1,9008 @@
+{
+"ventes": [
+{
+"Date": "2024-01-03",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 5,
+"Prix unitaire": 310.0,
+"CA": 1395.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-04",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 8,
+"Prix unitaire": 120.0,
+"CA": 960.0,
+"Remise": null
+},
+{
+"Date": "2024-01-06",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Nathan",
+"Quantité": 4,
+"Prix unitaire": 85.5,
+"CA": 307.8,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-06",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 9,
+"Prix unitaire": 120.0,
+"CA": 1080.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-08",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 37,
+"Prix unitaire": 310.0,
+"CA": 10896.5,
+"Remise": 5.0
+},
+{
+"Date": "2024-01-09",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 29,
+"Prix unitaire": 19.9,
+"CA": 577.1,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-11",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 26,
+"Prix unitaire": 85.5,
+"CA": 2111.85,
+"Remise": null
+},
+{
+"Date": "2024-01-13",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 6,
+"Prix unitaire": 85.5,
+"CA": 461.7,
+"Remise": 10.0
+},
+{
+"Date": "2024-01-15",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 39,
+"Prix unitaire": 64.0,
+"CA": 2496.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-16",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 27,
+"Prix unitaire": 42.0,
+"CA": 1134.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-18",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 38,
+"Prix unitaire": 64.0,
+"CA": 2310.4,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-18",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 4,
+"Prix unitaire": 310.0,
+"CA": 1116.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-01-21",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 2,
+"Prix unitaire": 64.0,
+"CA": 121.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-01-21",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 19,
+"Prix unitaire": 120.0,
+"CA": 2166.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-01-23",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 11,
+"Prix unitaire": 310.0,
+"CA": 3239.5,
+"Remise": null
+},
+{
+"Date": "2024-01-25",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 27,
+"Prix unitaire": 310.0,
+"CA": 7951.5,
+"Remise": null
+},
+{
+"Date": "2024-01-26",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 15,
+"Prix unitaire": 120.0,
+"CA": 1620.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-01-27",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 19,
+"Prix unitaire": 19.9,
+"CA": 378.1,
+"Remise": 5.0
+},
+{
+"Date": "2024-01-30",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 14,
+"Prix unitaire": 42.0,
+"CA": 529.2,
+"Remise": 0.0
+},
+{
+"Date": "2024-01-31",
+"Région": "Île-de-France",
+"Produit": "Delta",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 31,
+"Prix unitaire": 310.0,
+"CA": 9610.0,
+"Remise": null
+},
+{
+"Date": "2024-02-02",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 29,
+"Prix unitaire": 85.5,
+"CA": 2479.5,
+"Remise": 0.0
+},
+{
+"Date": "2024-02-03",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 42,
+"Prix unitaire": 120.0,
+"CA": 5040.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-02-05",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 45,
+"Prix unitaire": 120.0,
+"CA": 5130.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-02-06",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 8,
+"Prix unitaire": 19.9,
+"CA": 159.2,
+"Remise": null
+},
+{
+"Date": "2024-02-08",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Robert Conseil",
+"Commercial": "Camille",
+"Quantité": 10,
+"Prix unitaire": 310.0,
+"CA": 3100.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-09",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 14,
+"Prix unitaire": 64.0,
+"CA": 806.4,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-10",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 11,
+"Prix unitaire": 120.0,
+"CA": 1188.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-12",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 15,
+"Prix unitaire": 42.0,
+"CA": 567.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-02-13",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 34,
+"Prix unitaire": 64.0,
+"CA": 2067.2,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-14",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 13,
+"Prix unitaire": 42.0,
+"CA": 491.4,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-17",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 7,
+"Prix unitaire": 42.0,
+"CA": 294.0,
+"Remise": null
+},
+{
+"Date": "2024-02-18",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 31,
+"Prix unitaire": 85.5,
+"CA": 2385.45,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-19",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 310.0,
+"CA": 9610.0,
+"Remise": null
+},
+{
+"Date": "2024-02-22",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 26,
+"Prix unitaire": 64.0,
+"CA": 1497.6,
+"Remise": 0.0
+},
+{
+"Date": "2024-02-22",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 38,
+"Prix unitaire": 85.5,
+"CA": 3086.55,
+"Remise": 5.0
+},
+{
+"Date": "2024-02-25",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 2,
+"Prix unitaire": 85.5,
+"CA": 171.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-02-25",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1453.5,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-27",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 14,
+"Prix unitaire": 42.0,
+"CA": 588.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-02-29",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 40,
+"Prix unitaire": 19.9,
+"CA": 796.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-02",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 12,
+"Prix unitaire": 19.9,
+"CA": 238.8,
+"Remise": null
+},
+{
+"Date": "2024-03-02",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 12,
+"Prix unitaire": 120.0,
+"CA": 1296.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-04",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 33,
+"Prix unitaire": 42.0,
+"CA": 1316.7,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-05",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 18,
+"Prix unitaire": 42.0,
+"CA": 718.2,
+"Remise": null
+},
+{
+"Date": "2024-03-07",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 34,
+"Prix unitaire": 42.0,
+"CA": 1428.0,
+"Remise": null
+},
+{
+"Date": "2024-03-08",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 16,
+"Prix unitaire": 310.0,
+"CA": 4712.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-10",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 10,
+"Prix unitaire": 120.0,
+"CA": 1140.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-03-12",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Martin & Fils",
+"Commercial": "Nathan",
+"Quantité": 32,
+"Prix unitaire": 64.0,
+"CA": 2048.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-03-13",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 27,
+"Prix unitaire": 19.9,
+"CA": 537.3,
+"Remise": 10.0
+},
+{
+"Date": "2024-03-15",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 22,
+"Prix unitaire": 64.0,
+"CA": 1267.2,
+"Remise": null
+},
+{
+"Date": "2024-03-17",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 33,
+"Prix unitaire": 310.0,
+"CA": 10230.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-17",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Léa",
+"Quantité": 3,
+"Prix unitaire": 120.0,
+"CA": 360.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-03-19",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 10,
+"Prix unitaire": 64.0,
+"CA": 576.0,
+"Remise": null
+},
+{
+"Date": "2024-03-21",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 28,
+"Prix unitaire": 42.0,
+"CA": 1176.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-03-22",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 5,
+"Prix unitaire": 42.0,
+"CA": 199.5,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-24",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Nathan",
+"Quantité": 18,
+"Prix unitaire": 42.0,
+"CA": 680.4,
+"Remise": 5.0
+},
+{
+"Date": "2024-03-25",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 16,
+"Prix unitaire": 64.0,
+"CA": 972.8,
+"Remise": 0.0
+},
+{
+"Date": "2024-03-26",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 34,
+"Prix unitaire": 42.0,
+"CA": 1428.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-03-29",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 28,
+"Prix unitaire": 64.0,
+"CA": 1792.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-03-29",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 33,
+"Prix unitaire": 120.0,
+"CA": 3762.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-01",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 32,
+"Prix unitaire": 64.0,
+"CA": 1843.2,
+"Remise": null
+},
+{
+"Date": "2024-04-03",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 9,
+"Prix unitaire": 85.5,
+"CA": 731.02,
+"Remise": 10.0
+},
+{
+"Date": "2024-04-03",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 28,
+"Prix unitaire": 120.0,
+"CA": 3360.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-04-05",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 39,
+"Prix unitaire": 19.9,
+"CA": 776.1,
+"Remise": 10.0
+},
+{
+"Date": "2024-04-06",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 29,
+"Prix unitaire": 85.5,
+"CA": 2479.5,
+"Remise": 10.0
+},
+{
+"Date": "2024-04-09",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 3,
+"Prix unitaire": 19.9,
+"CA": 56.71,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-10",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 684.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-04-11",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 17,
+"Prix unitaire": 19.9,
+"CA": 338.3,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-13",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Camille",
+"Quantité": 25,
+"Prix unitaire": 120.0,
+"CA": 2850.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-14",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 26,
+"Prix unitaire": 19.9,
+"CA": 465.66,
+"Remise": null
+},
+{
+"Date": "2024-04-15",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 3,
+"Prix unitaire": 64.0,
+"CA": 172.8,
+"Remise": null
+},
+{
+"Date": "2024-04-17",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 43,
+"Prix unitaire": 19.9,
+"CA": 770.13,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-18",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 7,
+"Prix unitaire": 120.0,
+"CA": 798.0,
+"Remise": null
+},
+{
+"Date": "2024-04-20",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 32,
+"Prix unitaire": 64.0,
+"CA": 1945.6,
+"Remise": 0.0
+},
+{
+"Date": "2024-04-22",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 34,
+"Prix unitaire": 64.0,
+"CA": 2176.0,
+"Remise": null
+},
+{
+"Date": "2024-04-24",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 15,
+"Prix unitaire": 42.0,
+"CA": 567.0,
+"Remise": null
+},
+{
+"Date": "2024-04-25",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 3,
+"Prix unitaire": 120.0,
+"CA": 324.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-26",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 25,
+"Prix unitaire": 85.5,
+"CA": 1923.75,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-27",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 7,
+"Prix unitaire": 120.0,
+"CA": 756.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-04-30",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 30,
+"Prix unitaire": 64.0,
+"CA": 1824.0,
+"Remise": null
+},
+{
+"Date": "2024-04-30",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Robert Conseil",
+"Commercial": "Camille",
+"Quantité": 36,
+"Prix unitaire": 85.5,
+"CA": 3078.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-03",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 25,
+"Prix unitaire": 19.9,
+"CA": 497.5,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-03",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 29,
+"Prix unitaire": 120.0,
+"CA": 3480.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-05",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 26,
+"Prix unitaire": 85.5,
+"CA": 2223.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-06",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 20,
+"Prix unitaire": 64.0,
+"CA": 1152.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-09",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 22,
+"Prix unitaire": 310.0,
+"CA": 6820.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-10",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 19,
+"Prix unitaire": 120.0,
+"CA": 2166.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-11",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 24,
+"Prix unitaire": 310.0,
+"CA": 7068.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-12",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 10,
+"Prix unitaire": 120.0,
+"CA": 1200.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-15",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 33,
+"Prix unitaire": 42.0,
+"CA": 1386.0,
+"Remise": null
+},
+{
+"Date": "2024-05-15",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 29,
+"Prix unitaire": 120.0,
+"CA": 3132.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-18",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 11,
+"Prix unitaire": 120.0,
+"CA": 1254.0,
+"Remise": null
+},
+{
+"Date": "2024-05-20",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Robert Conseil",
+"Commercial": "Léa",
+"Quantité": 26,
+"Prix unitaire": 42.0,
+"CA": 982.8,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-21",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 8,
+"Prix unitaire": 19.9,
+"CA": 159.2,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-22",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 29,
+"Prix unitaire": 19.9,
+"CA": 548.24,
+"Remise": null
+},
+{
+"Date": "2024-05-24",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 6,
+"Prix unitaire": 19.9,
+"CA": 119.4,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-25",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 37,
+"Prix unitaire": 85.5,
+"CA": 3163.5,
+"Remise": 0.0
+},
+{
+"Date": "2024-05-27",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 25,
+"Prix unitaire": 310.0,
+"CA": 7362.5,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-28",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 9,
+"Prix unitaire": 42.0,
+"CA": 340.2,
+"Remise": 5.0
+},
+{
+"Date": "2024-05-29",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 29,
+"Prix unitaire": 85.5,
+"CA": 2355.53,
+"Remise": 10.0
+},
+{
+"Date": "2024-05-31",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 38,
+"Prix unitaire": 120.0,
+"CA": 4332.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-06-01",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 16,
+"Prix unitaire": 19.9,
+"CA": 318.4,
+"Remise": 5.0
+},
+{
+"Date": "2024-06-03",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 30,
+"Prix unitaire": 19.9,
+"CA": 597.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-06-04",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 20,
+"Prix unitaire": 85.5,
+"CA": 1710.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-06-07",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 34,
+"Prix unitaire": 120.0,
+"CA": 3672.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-06-08",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 1,
+"Prix unitaire": 85.5,
+"CA": 76.95,
+"Remise": 10.0
+},
+{
+"Date": "2024-06-10",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 42.0,
+"CA": 1171.8,
+"Remise": 5.0
+},
+{
+"Date": "2024-06-10",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Lefebvre Tech",
+"Commercial": "Léa",
+"Quantité": 4,
+"Prix unitaire": 310.0,
+"CA": 1240.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-06-13",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 28,
+"Prix unitaire": 120.0,
+"CA": 3192.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-06-14",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 24,
+"Prix unitaire": 64.0,
+"CA": 1382.4,
+"Remise": null
+},
+{
+"Date": "2024-06-15",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 14,
+"Prix unitaire": 42.0,
+"CA": 558.6,
+"Remise": 5.0
+},
+{
+"Date": "2024-06-17",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1380.83,
+"Remise": 0.0
+},
+{
+"Date": "2024-06-19",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Nathan",
+"Quantité": 32,
+"Prix unitaire": 85.5,
+"CA": 2462.4,
+"Remise": 0.0
+},
+{
+"Date": "2024-06-19",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 39,
+"Prix unitaire": 120.0,
+"CA": 4680.0,
+"Remise": null
+},
+{
+"Date": "2024-06-21",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 21,
+"Prix unitaire": 85.5,
+"CA": 1615.95,
+"Remise": 0.0
+},
+{
+"Date": "2024-06-22",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 34,
+"Prix unitaire": 42.0,
+"CA": 1285.2,
+"Remise": null
+},
+{
+"Date": "2024-06-24",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 24,
+"Prix unitaire": 64.0,
+"CA": 1459.2,
+"Remise": null
+},
+{
+"Date": "2024-06-25",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 684.0,
+"Remise": null
+},
+{
+"Date": "2024-06-27",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 25,
+"Prix unitaire": 85.5,
+"CA": 2030.62,
+"Remise": 0.0
+},
+{
+"Date": "2024-06-28",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 13,
+"Prix unitaire": 85.5,
+"CA": 1055.92,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-01",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 26,
+"Prix unitaire": 64.0,
+"CA": 1664.0,
+"Remise": null
+},
+{
+"Date": "2024-07-02",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 13,
+"Prix unitaire": 120.0,
+"CA": 1404.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-07-04",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 17,
+"Prix unitaire": 42.0,
+"CA": 642.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-06",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 2,
+"Prix unitaire": 120.0,
+"CA": 240.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-07-07",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 32,
+"Prix unitaire": 310.0,
+"CA": 9920.0,
+"Remise": null
+},
+{
+"Date": "2024-07-08",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 39,
+"Prix unitaire": 64.0,
+"CA": 2496.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-10",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 33,
+"Prix unitaire": 42.0,
+"CA": 1386.0,
+"Remise": null
+},
+{
+"Date": "2024-07-11",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 31,
+"Prix unitaire": 310.0,
+"CA": 8649.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-12",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 40,
+"Prix unitaire": 120.0,
+"CA": 4800.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-07-14",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 12,
+"Prix unitaire": 310.0,
+"CA": 3720.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-07-16",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 35,
+"Prix unitaire": 19.9,
+"CA": 626.85,
+"Remise": 0.0
+},
+{
+"Date": "2024-07-18",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 24,
+"Prix unitaire": 42.0,
+"CA": 957.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-18",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 16,
+"Prix unitaire": 85.5,
+"CA": 1368.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-20",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 16,
+"Prix unitaire": 120.0,
+"CA": 1728.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-07-21",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 31,
+"Prix unitaire": 120.0,
+"CA": 3720.0,
+"Remise": null
+},
+{
+"Date": "2024-07-24",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 4,
+"Prix unitaire": 42.0,
+"CA": 168.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-07-24",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 39,
+"Prix unitaire": 19.9,
+"CA": 737.29,
+"Remise": 0.0
+},
+{
+"Date": "2024-07-26",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 19,
+"Prix unitaire": 64.0,
+"CA": 1216.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-28",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 3,
+"Prix unitaire": 120.0,
+"CA": 324.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-07-29",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 12,
+"Prix unitaire": 310.0,
+"CA": 3348.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-07-30",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 5,
+"Prix unitaire": 120.0,
+"CA": 570.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-08-02",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 16,
+"Prix unitaire": 85.5,
+"CA": 1299.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-08-03",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 4,
+"Prix unitaire": 64.0,
+"CA": 243.2,
+"Remise": 10.0
+},
+{
+"Date": "2024-08-05",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 26,
+"Prix unitaire": 120.0,
+"CA": 2808.0,
+"Remise": null
+},
+{
+"Date": "2024-08-05",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 8,
+"Prix unitaire": 310.0,
+"CA": 2480.0,
+"Remise": null
+},
+{
+"Date": "2024-08-08",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 4,
+"Prix unitaire": 85.5,
+"CA": 307.8,
+"Remise": 5.0
+},
+{
+"Date": "2024-08-09",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 33,
+"Prix unitaire": 19.9,
+"CA": 656.7,
+"Remise": 5.0
+},
+{
+"Date": "2024-08-11",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 5,
+"Prix unitaire": 85.5,
+"CA": 427.5,
+"Remise": null
+},
+{
+"Date": "2024-08-12",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 31,
+"Prix unitaire": 42.0,
+"CA": 1236.9,
+"Remise": 0.0
+},
+{
+"Date": "2024-08-14",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 15,
+"Prix unitaire": 64.0,
+"CA": 864.0,
+"Remise": null
+},
+{
+"Date": "2024-08-14",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 3,
+"Prix unitaire": 85.5,
+"CA": 243.67,
+"Remise": 5.0
+},
+{
+"Date": "2024-08-17",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 13,
+"Prix unitaire": 120.0,
+"CA": 1560.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-08-19",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 36,
+"Prix unitaire": 310.0,
+"CA": 10044.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-08-20",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Bernard Industries",
+"Commercial": "Nathan",
+"Quantité": 25,
+"Prix unitaire": 19.9,
+"CA": 447.75,
+"Remise": 10.0
+},
+{
+"Date": "2024-08-22",
+"Région": "Île-de-France",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 6,
+"Prix unitaire": 310.0,
+"CA": 1674.0,
+"Remise": null
+},
+{
+"Date": "2024-08-23",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 12,
+"Prix unitaire": 310.0,
+"CA": 3534.0,
+"Remise": null
+},
+{
+"Date": "2024-08-24",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 24,
+"Prix unitaire": 85.5,
+"CA": 2052.0,
+"Remise": null
+},
+{
+"Date": "2024-08-25",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 21,
+"Prix unitaire": 64.0,
+"CA": 1209.6,
+"Remise": 0.0
+},
+{
+"Date": "2024-08-27",
+"Région": "Île-de-France",
+"Produit": "Delta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 7,
+"Prix unitaire": 310.0,
+"CA": 2170.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-08-28",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 15,
+"Prix unitaire": 310.0,
+"CA": 4650.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-08-31",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 30,
+"Prix unitaire": 42.0,
+"CA": 1260.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-09-01",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 21,
+"Prix unitaire": 19.9,
+"CA": 397.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-02",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 21,
+"Prix unitaire": 310.0,
+"CA": 6184.5,
+"Remise": 5.0
+},
+{
+"Date": "2024-09-04",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 29,
+"Prix unitaire": 19.9,
+"CA": 519.39,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-06",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 22,
+"Prix unitaire": 64.0,
+"CA": 1337.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-09-06",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Martin & Fils",
+"Commercial": "Nathan",
+"Quantité": 15,
+"Prix unitaire": 42.0,
+"CA": 630.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-09",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Robert Conseil",
+"Commercial": "Léa",
+"Quantité": 6,
+"Prix unitaire": 42.0,
+"CA": 226.8,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-09",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 27,
+"Prix unitaire": 42.0,
+"CA": 1020.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-09-11",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 2,
+"Prix unitaire": 310.0,
+"CA": 620.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-13",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 35,
+"Prix unitaire": 120.0,
+"CA": 4200.0,
+"Remise": null
+},
+{
+"Date": "2024-09-15",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 45,
+"Prix unitaire": 85.5,
+"CA": 3655.12,
+"Remise": 5.0
+},
+{
+"Date": "2024-09-15",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 29,
+"Prix unitaire": 85.5,
+"CA": 2479.5,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-17",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Robert Conseil",
+"Commercial": "Camille",
+"Quantité": 4,
+"Prix unitaire": 310.0,
+"CA": 1116.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-09-19",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 21,
+"Prix unitaire": 19.9,
+"CA": 417.9,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-20",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Nathan",
+"Quantité": 12,
+"Prix unitaire": 19.9,
+"CA": 238.8,
+"Remise": 5.0
+},
+{
+"Date": "2024-09-21",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 10,
+"Prix unitaire": 120.0,
+"CA": 1140.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-09-24",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 10,
+"Prix unitaire": 85.5,
+"CA": 812.25,
+"Remise": 0.0
+},
+{
+"Date": "2024-09-25",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 120.0,
+"CA": 4200.0,
+"Remise": null
+},
+{
+"Date": "2024-09-26",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 3,
+"Prix unitaire": 120.0,
+"CA": 360.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-09-28",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 42.0,
+"CA": 1356.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-09-29",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 19.9,
+"CA": 338.3,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-01",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 39,
+"Prix unitaire": 85.5,
+"CA": 3334.5,
+"Remise": null
+},
+{
+"Date": "2024-10-03",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 2,
+"Prix unitaire": 19.9,
+"CA": 37.81,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-05",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 37,
+"Prix unitaire": 310.0,
+"CA": 11470.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-05",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 23,
+"Prix unitaire": 120.0,
+"CA": 2760.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-10-07",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 5,
+"Prix unitaire": 85.5,
+"CA": 384.75,
+"Remise": 0.0
+},
+{
+"Date": "2024-10-08",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 30,
+"Prix unitaire": 42.0,
+"CA": 1260.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-10",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 648.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-10-12",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 19,
+"Prix unitaire": 85.5,
+"CA": 1543.27,
+"Remise": 10.0
+},
+{
+"Date": "2024-10-14",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 19,
+"Prix unitaire": 120.0,
+"CA": 2280.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-10-15",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 45,
+"Prix unitaire": 19.9,
+"CA": 805.95,
+"Remise": 0.0
+},
+{
+"Date": "2024-10-17",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 23,
+"Prix unitaire": 310.0,
+"CA": 6773.5,
+"Remise": 0.0
+},
+{
+"Date": "2024-10-17",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 28,
+"Prix unitaire": 19.9,
+"CA": 557.2,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-20",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 7,
+"Prix unitaire": 120.0,
+"CA": 798.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-21",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 42,
+"Prix unitaire": 42.0,
+"CA": 1764.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-10-22",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 6,
+"Prix unitaire": 310.0,
+"CA": 1767.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-10-24",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 684.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-10-26",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 42.0,
+"CA": 1323.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-27",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 23,
+"Prix unitaire": 310.0,
+"CA": 6417.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-10-28",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 11,
+"Prix unitaire": 64.0,
+"CA": 668.8,
+"Remise": null
+},
+{
+"Date": "2024-10-30",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 35,
+"Prix unitaire": 85.5,
+"CA": 2693.25,
+"Remise": 5.0
+},
+{
+"Date": "2024-10-31",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 10,
+"Prix unitaire": 42.0,
+"CA": 420.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-11-02",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1308.15,
+"Remise": 0.0
+},
+{
+"Date": "2024-11-03",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 10,
+"Prix unitaire": 85.5,
+"CA": 812.25,
+"Remise": 10.0
+},
+{
+"Date": "2024-11-05",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 18,
+"Prix unitaire": 85.5,
+"CA": 1539.0,
+"Remise": null
+},
+{
+"Date": "2024-11-07",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 15,
+"Prix unitaire": 120.0,
+"CA": 1620.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-11-08",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 1,
+"Prix unitaire": 85.5,
+"CA": 76.95,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-10",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 20,
+"Prix unitaire": 19.9,
+"CA": 358.2,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-10",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 17,
+"Prix unitaire": 310.0,
+"CA": 4743.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-11-13",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 310.0,
+"CA": 5006.5,
+"Remise": null
+},
+{
+"Date": "2024-11-14",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 21,
+"Prix unitaire": 19.9,
+"CA": 417.9,
+"Remise": null
+},
+{
+"Date": "2024-11-16",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 11,
+"Prix unitaire": 120.0,
+"CA": 1188.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-18",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 19.9,
+"CA": 555.21,
+"Remise": 0.0
+},
+{
+"Date": "2024-11-19",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 19,
+"Prix unitaire": 42.0,
+"CA": 718.2,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-21",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Lefebvre Tech",
+"Commercial": "Léa",
+"Quantité": 9,
+"Prix unitaire": 120.0,
+"CA": 1026.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-11-22",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 27,
+"Prix unitaire": 120.0,
+"CA": 3078.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-11-24",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 85.5,
+"CA": 2907.0,
+"Remise": null
+},
+{
+"Date": "2024-11-25",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 13,
+"Prix unitaire": 85.5,
+"CA": 1055.92,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-26",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 30,
+"Prix unitaire": 64.0,
+"CA": 1824.0,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-28",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1380.83,
+"Remise": 5.0
+},
+{
+"Date": "2024-11-30",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Robert Conseil",
+"Commercial": "Léa",
+"Quantité": 16,
+"Prix unitaire": 64.0,
+"CA": 921.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-12-01",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Dubois Logistique",
+"Commercial": "Camille",
+"Quantité": 24,
+"Prix unitaire": 310.0,
+"CA": 7440.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-12-03",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 9,
+"Prix unitaire": 120.0,
+"CA": 972.0,
+"Remise": 10.0
+},
+{
+"Date": "2024-12-03",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1308.15,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-05",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 10,
+"Prix unitaire": 85.5,
+"CA": 855.0,
+"Remise": null
+},
+{
+"Date": "2024-12-06",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 41,
+"Prix unitaire": 64.0,
+"CA": 2361.6,
+"Remise": 10.0
+},
+{
+"Date": "2024-12-08",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 29,
+"Prix unitaire": 64.0,
+"CA": 1670.4,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-09",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 310.0,
+"CA": 9129.5,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-12",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 16,
+"Prix unitaire": 85.5,
+"CA": 1299.6,
+"Remise": 5.0
+},
+{
+"Date": "2024-12-12",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 19,
+"Prix unitaire": 42.0,
+"CA": 758.1,
+"Remise": 10.0
+},
+{
+"Date": "2024-12-15",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 24,
+"Prix unitaire": 64.0,
+"CA": 1382.4,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-15",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 12,
+"Prix unitaire": 120.0,
+"CA": 1296.0,
+"Remise": null
+},
+{
+"Date": "2024-12-18",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Bernard Industries",
+"Commercial": "Nathan",
+"Quantité": 9,
+"Prix unitaire": 120.0,
+"CA": 1026.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-19",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 19,
+"Prix unitaire": 310.0,
+"CA": 5595.5,
+"Remise": 10.0
+},
+{
+"Date": "2024-12-21",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 19,
+"Prix unitaire": 19.9,
+"CA": 359.19,
+"Remise": null
+},
+{
+"Date": "2024-12-22",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Robert Conseil",
+"Commercial": "Léa",
+"Quantité": 14,
+"Prix unitaire": 19.9,
+"CA": 250.74,
+"Remise": null
+},
+{
+"Date": "2024-12-23",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 9,
+"Prix unitaire": 85.5,
+"CA": 692.55,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-24",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 64.0,
+"CA": 2016.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-27",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 13,
+"Prix unitaire": 120.0,
+"CA": 1482.0,
+"Remise": 0.0
+},
+{
+"Date": "2024-12-28",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 19,
+"Prix unitaire": 85.5,
+"CA": 1624.5,
+"Remise": null
+},
+{
+"Date": "2024-12-29",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 27,
+"Prix unitaire": 64.0,
+"CA": 1728.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-01",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 23,
+"Prix unitaire": 42.0,
+"CA": 966.0,
+"Remise": null
+},
+{
+"Date": "2025-01-01",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Camille",
+"Quantité": 36,
+"Prix unitaire": 120.0,
+"CA": 3888.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-03",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 33,
+"Prix unitaire": 19.9,
+"CA": 656.7,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-05",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 40,
+"Prix unitaire": 19.9,
+"CA": 756.2,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-06",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 32,
+"Prix unitaire": 85.5,
+"CA": 2736.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-07",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 35,
+"Prix unitaire": 85.5,
+"CA": 2992.5,
+"Remise": 10.0
+},
+{
+"Date": "2025-01-09",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 5,
+"Prix unitaire": 64.0,
+"CA": 304.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-01-10",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 64.0,
+"CA": 1958.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-01-12",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 45,
+"Prix unitaire": 120.0,
+"CA": 5400.0,
+"Remise": null
+},
+{
+"Date": "2025-01-14",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 36,
+"Prix unitaire": 64.0,
+"CA": 2073.6,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-16",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 19.9,
+"CA": 626.85,
+"Remise": 5.0
+},
+{
+"Date": "2025-01-16",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 42.0,
+"CA": 1236.9,
+"Remise": null
+},
+{
+"Date": "2025-01-19",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 21,
+"Prix unitaire": 19.9,
+"CA": 417.9,
+"Remise": 10.0
+},
+{
+"Date": "2025-01-19",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 18,
+"Prix unitaire": 19.9,
+"CA": 340.29,
+"Remise": null
+},
+{
+"Date": "2025-01-22",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 7,
+"Prix unitaire": 85.5,
+"CA": 568.57,
+"Remise": 10.0
+},
+{
+"Date": "2025-01-23",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 22,
+"Prix unitaire": 85.5,
+"CA": 1881.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-01-25",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 45,
+"Prix unitaire": 64.0,
+"CA": 2880.0,
+"Remise": null
+},
+{
+"Date": "2025-01-26",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 44,
+"Prix unitaire": 64.0,
+"CA": 2816.0,
+"Remise": null
+},
+{
+"Date": "2025-01-28",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 29,
+"Prix unitaire": 42.0,
+"CA": 1157.1,
+"Remise": 0.0
+},
+{
+"Date": "2025-01-29",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 39,
+"Prix unitaire": 85.5,
+"CA": 3167.77,
+"Remise": null
+},
+{
+"Date": "2025-01-30",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 14,
+"Prix unitaire": 85.5,
+"CA": 1077.3,
+"Remise": 10.0
+},
+{
+"Date": "2025-02-01",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 44,
+"Prix unitaire": 19.9,
+"CA": 875.6,
+"Remise": 5.0
+},
+{
+"Date": "2025-02-02",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 34,
+"Prix unitaire": 42.0,
+"CA": 1428.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-02-04",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 44,
+"Prix unitaire": 120.0,
+"CA": 4752.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-02-05",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 43,
+"Prix unitaire": 85.5,
+"CA": 3308.85,
+"Remise": 5.0
+},
+{
+"Date": "2025-02-07",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Martin & Fils",
+"Commercial": "Nathan",
+"Quantité": 43,
+"Prix unitaire": 310.0,
+"CA": 11997.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-02-09",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 29,
+"Prix unitaire": 42.0,
+"CA": 1218.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-02-09",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 36,
+"Prix unitaire": 19.9,
+"CA": 716.4,
+"Remise": null
+},
+{
+"Date": "2025-02-11",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 7,
+"Prix unitaire": 42.0,
+"CA": 264.6,
+"Remise": null
+},
+{
+"Date": "2025-02-12",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1453.5,
+"Remise": 0.0
+},
+{
+"Date": "2025-02-15",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 5,
+"Prix unitaire": 120.0,
+"CA": 570.0,
+"Remise": null
+},
+{
+"Date": "2025-02-16",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 15,
+"Prix unitaire": 85.5,
+"CA": 1154.25,
+"Remise": 10.0
+},
+{
+"Date": "2025-02-18",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 20,
+"Prix unitaire": 310.0,
+"CA": 5890.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-02-20",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 18,
+"Prix unitaire": 310.0,
+"CA": 5580.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-02-21",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 648.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-02-22",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Dubois Logistique",
+"Commercial": "Camille",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 684.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-02-24",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 12,
+"Prix unitaire": 310.0,
+"CA": 3534.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-02-25",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 33,
+"Prix unitaire": 64.0,
+"CA": 2112.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-02-27",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 21,
+"Prix unitaire": 85.5,
+"CA": 1615.95,
+"Remise": 10.0
+},
+{
+"Date": "2025-03-01",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 24,
+"Prix unitaire": 42.0,
+"CA": 957.6,
+"Remise": null
+},
+{
+"Date": "2025-03-01",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 41,
+"Prix unitaire": 19.9,
+"CA": 775.1,
+"Remise": 10.0
+},
+{
+"Date": "2025-03-03",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 20,
+"Prix unitaire": 85.5,
+"CA": 1710.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-03-04",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 5,
+"Prix unitaire": 42.0,
+"CA": 189.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-03-06",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 37,
+"Prix unitaire": 310.0,
+"CA": 11470.0,
+"Remise": null
+},
+{
+"Date": "2025-03-07",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 37,
+"Prix unitaire": 42.0,
+"CA": 1554.0,
+"Remise": null
+},
+{
+"Date": "2025-03-09",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 14,
+"Prix unitaire": 19.9,
+"CA": 250.74,
+"Remise": 5.0
+},
+{
+"Date": "2025-03-10",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 44,
+"Prix unitaire": 19.9,
+"CA": 788.04,
+"Remise": null
+},
+{
+"Date": "2025-03-13",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Hugo",
+"Quantité": 43,
+"Prix unitaire": 85.5,
+"CA": 3492.67,
+"Remise": 5.0
+},
+{
+"Date": "2025-03-13",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 5,
+"Prix unitaire": 64.0,
+"CA": 288.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-03-16",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 2,
+"Prix unitaire": 64.0,
+"CA": 121.6,
+"Remise": null
+},
+{
+"Date": "2025-03-16",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 4,
+"Prix unitaire": 85.5,
+"CA": 342.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-03-18",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 9,
+"Prix unitaire": 19.9,
+"CA": 170.14,
+"Remise": 5.0
+},
+{
+"Date": "2025-03-20",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 8,
+"Prix unitaire": 19.9,
+"CA": 143.28,
+"Remise": null
+},
+{
+"Date": "2025-03-22",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 8,
+"Prix unitaire": 120.0,
+"CA": 960.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-03-22",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 28,
+"Prix unitaire": 85.5,
+"CA": 2274.3,
+"Remise": 0.0
+},
+{
+"Date": "2025-03-24",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 20,
+"Prix unitaire": 64.0,
+"CA": 1280.0,
+"Remise": null
+},
+{
+"Date": "2025-03-25",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 14,
+"Prix unitaire": 120.0,
+"CA": 1680.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-03-27",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 9,
+"Prix unitaire": 310.0,
+"CA": 2790.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-03-29",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 19.9,
+"CA": 338.3,
+"Remise": null
+},
+{
+"Date": "2025-03-31",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 31,
+"Prix unitaire": 120.0,
+"CA": 3348.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-04-02",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 18,
+"Prix unitaire": 42.0,
+"CA": 718.2,
+"Remise": null
+},
+{
+"Date": "2025-04-03",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 39,
+"Prix unitaire": 19.9,
+"CA": 776.1,
+"Remise": 10.0
+},
+{
+"Date": "2025-04-04",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 27,
+"Prix unitaire": 64.0,
+"CA": 1728.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-05",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 17,
+"Prix unitaire": 310.0,
+"CA": 5270.0,
+"Remise": null
+},
+{
+"Date": "2025-04-08",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 4,
+"Prix unitaire": 64.0,
+"CA": 230.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-04-09",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 25,
+"Prix unitaire": 120.0,
+"CA": 3000.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-04-11",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Camille",
+"Quantité": 23,
+"Prix unitaire": 120.0,
+"CA": 2622.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-11",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 7,
+"Prix unitaire": 19.9,
+"CA": 132.33,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-14",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 31,
+"Prix unitaire": 19.9,
+"CA": 555.21,
+"Remise": 10.0
+},
+{
+"Date": "2025-04-15",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Martin & Fils",
+"Commercial": "Léa",
+"Quantité": 34,
+"Prix unitaire": 64.0,
+"CA": 1958.4,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-17",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Léa",
+"Quantité": 34,
+"Prix unitaire": 19.9,
+"CA": 608.94,
+"Remise": 10.0
+},
+{
+"Date": "2025-04-18",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 25,
+"Prix unitaire": 42.0,
+"CA": 1050.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-20",
+"Région": "Île-de-France",
+"Produit": "Delta",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 18,
+"Prix unitaire": 310.0,
+"CA": 5580.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-04-21",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 22,
+"Prix unitaire": 42.0,
+"CA": 924.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-04-22",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 38,
+"Prix unitaire": 120.0,
+"CA": 4104.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-04-24",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 39,
+"Prix unitaire": 42.0,
+"CA": 1638.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-26",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 15,
+"Prix unitaire": 64.0,
+"CA": 864.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-04-26",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 42.0,
+"CA": 1302.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-04-29",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Martin & Fils",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 19.9,
+"CA": 626.85,
+"Remise": 5.0
+},
+{
+"Date": "2025-04-30",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 29,
+"Prix unitaire": 19.9,
+"CA": 548.24,
+"Remise": null
+},
+{
+"Date": "2025-05-02",
+"Région": "Est",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 39,
+"Prix unitaire": 42.0,
+"CA": 1474.2,
+"Remise": null
+},
+{
+"Date": "2025-05-03",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 33,
+"Prix unitaire": 64.0,
+"CA": 2006.4,
+"Remise": 5.0
+},
+{
+"Date": "2025-05-05",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 43,
+"Prix unitaire": 310.0,
+"CA": 13330.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-06",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 16,
+"Prix unitaire": 19.9,
+"CA": 302.48,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-07",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 23,
+"Prix unitaire": 42.0,
+"CA": 869.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-05-09",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 19.9,
+"CA": 642.77,
+"Remise": 10.0
+},
+{
+"Date": "2025-05-10",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 7,
+"Prix unitaire": 64.0,
+"CA": 403.2,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-11",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 41,
+"Prix unitaire": 310.0,
+"CA": 11439.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-05-13",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 45,
+"Prix unitaire": 310.0,
+"CA": 12555.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-05-14",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 6,
+"Prix unitaire": 42.0,
+"CA": 239.4,
+"Remise": 5.0
+},
+{
+"Date": "2025-05-16",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 13,
+"Prix unitaire": 64.0,
+"CA": 748.8,
+"Remise": 10.0
+},
+{
+"Date": "2025-05-18",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 10,
+"Prix unitaire": 85.5,
+"CA": 769.5,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-20",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 36,
+"Prix unitaire": 64.0,
+"CA": 2304.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-22",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 13,
+"Prix unitaire": 120.0,
+"CA": 1404.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-22",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Léa",
+"Quantité": 40,
+"Prix unitaire": 85.5,
+"CA": 3078.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-05-24",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 13,
+"Prix unitaire": 19.9,
+"CA": 232.83,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-25",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 120.0,
+"CA": 3672.0,
+"Remise": null
+},
+{
+"Date": "2025-05-27",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 12,
+"Prix unitaire": 64.0,
+"CA": 691.2,
+"Remise": 5.0
+},
+{
+"Date": "2025-05-29",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 8,
+"Prix unitaire": 85.5,
+"CA": 615.6,
+"Remise": 0.0
+},
+{
+"Date": "2025-05-31",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 3,
+"Prix unitaire": 310.0,
+"CA": 930.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-06-01",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 50,
+"Prix unitaire": 120.0,
+"CA": 6000.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-06-02",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 24,
+"Prix unitaire": 85.5,
+"CA": 2052.0,
+"Remise": null
+},
+{
+"Date": "2025-06-04",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 6,
+"Prix unitaire": 19.9,
+"CA": 119.4,
+"Remise": null
+},
+{
+"Date": "2025-06-05",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Dubois Logistique",
+"Commercial": "Nathan",
+"Quantité": 3,
+"Prix unitaire": 42.0,
+"CA": 126.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-06-06",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Dubois Logistique",
+"Commercial": "Hugo",
+"Quantité": 2,
+"Prix unitaire": 42.0,
+"CA": 79.8,
+"Remise": null
+},
+{
+"Date": "2025-06-09",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Nathan",
+"Quantité": 25,
+"Prix unitaire": 42.0,
+"CA": 997.5,
+"Remise": 0.0
+},
+{
+"Date": "2025-06-09",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 29,
+"Prix unitaire": 42.0,
+"CA": 1218.0,
+"Remise": null
+},
+{
+"Date": "2025-06-12",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Camille",
+"Quantité": 21,
+"Prix unitaire": 85.5,
+"CA": 1615.95,
+"Remise": 0.0
+},
+{
+"Date": "2025-06-13",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 7,
+"Prix unitaire": 85.5,
+"CA": 598.5,
+"Remise": 10.0
+},
+{
+"Date": "2025-06-14",
+"Région": "Île-de-France",
+"Produit": "Delta",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 18,
+"Prix unitaire": 310.0,
+"CA": 5301.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-06-15",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 23,
+"Prix unitaire": 310.0,
+"CA": 6773.5,
+"Remise": 5.0
+},
+{
+"Date": "2025-06-17",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 44,
+"Prix unitaire": 64.0,
+"CA": 2675.2,
+"Remise": 10.0
+},
+{
+"Date": "2025-06-18",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 11,
+"Prix unitaire": 19.9,
+"CA": 218.9,
+"Remise": 0.0
+},
+{
+"Date": "2025-06-21",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 23,
+"Prix unitaire": 120.0,
+"CA": 2760.0,
+"Remise": null
+},
+{
+"Date": "2025-06-21",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 8,
+"Prix unitaire": 85.5,
+"CA": 684.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-06-24",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Lefebvre Tech",
+"Commercial": "Léa",
+"Quantité": 7,
+"Prix unitaire": 120.0,
+"CA": 840.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-06-24",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 42.0,
+"CA": 1285.2,
+"Remise": 5.0
+},
+{
+"Date": "2025-06-27",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 31,
+"Prix unitaire": 120.0,
+"CA": 3720.0,
+"Remise": null
+},
+{
+"Date": "2025-06-27",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 14,
+"Prix unitaire": 42.0,
+"CA": 558.6,
+"Remise": 0.0
+},
+{
+"Date": "2025-06-30",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Bernard Industries",
+"Commercial": "Camille",
+"Quantité": 35,
+"Prix unitaire": 64.0,
+"CA": 2240.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-07-02",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 4,
+"Prix unitaire": 42.0,
+"CA": 151.2,
+"Remise": 10.0
+},
+{
+"Date": "2025-07-02",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 44,
+"Prix unitaire": 85.5,
+"CA": 3573.9,
+"Remise": null
+},
+{
+"Date": "2025-07-05",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 4,
+"Prix unitaire": 120.0,
+"CA": 432.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-07-05",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 26,
+"Prix unitaire": 120.0,
+"CA": 2808.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-07-08",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 21,
+"Prix unitaire": 64.0,
+"CA": 1209.6,
+"Remise": 0.0
+},
+{
+"Date": "2025-07-09",
+"Région": "Ouest",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 37,
+"Prix unitaire": 310.0,
+"CA": 11470.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-07-11",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 9,
+"Prix unitaire": 85.5,
+"CA": 692.55,
+"Remise": 10.0
+},
+{
+"Date": "2025-07-11",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 45,
+"Prix unitaire": 85.5,
+"CA": 3655.12,
+"Remise": 5.0
+},
+{
+"Date": "2025-07-13",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 7,
+"Prix unitaire": 42.0,
+"CA": 294.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-07-14",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 64.0,
+"CA": 2240.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-07-16",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 31,
+"Prix unitaire": 64.0,
+"CA": 1785.6,
+"Remise": 10.0
+},
+{
+"Date": "2025-07-17",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 25,
+"Prix unitaire": 19.9,
+"CA": 447.75,
+"Remise": 0.0
+},
+{
+"Date": "2025-07-20",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 44,
+"Prix unitaire": 64.0,
+"CA": 2675.2,
+"Remise": null
+},
+{
+"Date": "2025-07-20",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Robert Conseil",
+"Commercial": "Camille",
+"Quantité": 27,
+"Prix unitaire": 64.0,
+"CA": 1641.6,
+"Remise": 5.0
+},
+{
+"Date": "2025-07-22",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Robert Conseil",
+"Commercial": "Hugo",
+"Quantité": 9,
+"Prix unitaire": 42.0,
+"CA": 340.2,
+"Remise": 10.0
+},
+{
+"Date": "2025-07-24",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 34,
+"Prix unitaire": 85.5,
+"CA": 2616.3,
+"Remise": 10.0
+},
+{
+"Date": "2025-07-26",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 2,
+"Prix unitaire": 19.9,
+"CA": 37.81,
+"Remise": null
+},
+{
+"Date": "2025-07-26",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 8,
+"Prix unitaire": 64.0,
+"CA": 460.8,
+"Remise": null
+},
+{
+"Date": "2025-07-29",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 2,
+"Prix unitaire": 85.5,
+"CA": 162.45,
+"Remise": 0.0
+},
+{
+"Date": "2025-07-30",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 23,
+"Prix unitaire": 64.0,
+"CA": 1472.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-07-31",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 27,
+"Prix unitaire": 310.0,
+"CA": 8370.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-08-01",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 29,
+"Prix unitaire": 64.0,
+"CA": 1856.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-08-04",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 20,
+"Prix unitaire": 42.0,
+"CA": 840.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-04",
+"Région": "Nord",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 5,
+"Prix unitaire": 19.9,
+"CA": 99.5,
+"Remise": null
+},
+{
+"Date": "2025-08-07",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 44,
+"Prix unitaire": 64.0,
+"CA": 2534.4,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-07",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 30,
+"Prix unitaire": 85.5,
+"CA": 2565.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-10",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 2,
+"Prix unitaire": 85.5,
+"CA": 171.0,
+"Remise": null
+},
+{
+"Date": "2025-08-10",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 37,
+"Prix unitaire": 120.0,
+"CA": 3996.0,
+"Remise": null
+},
+{
+"Date": "2025-08-13",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 13,
+"Prix unitaire": 310.0,
+"CA": 3828.5,
+"Remise": 10.0
+},
+{
+"Date": "2025-08-13",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 42,
+"Prix unitaire": 19.9,
+"CA": 835.8,
+"Remise": null
+},
+{
+"Date": "2025-08-15",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Nathan",
+"Quantité": 37,
+"Prix unitaire": 42.0,
+"CA": 1398.6,
+"Remise": 5.0
+},
+{
+"Date": "2025-08-18",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 30,
+"Prix unitaire": 19.9,
+"CA": 537.3,
+"Remise": 10.0
+},
+{
+"Date": "2025-08-19",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 23,
+"Prix unitaire": 310.0,
+"CA": 6773.5,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-20",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 7,
+"Prix unitaire": 64.0,
+"CA": 448.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-08-22",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Bernard Industries",
+"Commercial": "Nathan",
+"Quantité": 30,
+"Prix unitaire": 19.9,
+"CA": 567.15,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-23",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 17,
+"Prix unitaire": 85.5,
+"CA": 1380.83,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-24",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 22,
+"Prix unitaire": 64.0,
+"CA": 1267.2,
+"Remise": null
+},
+{
+"Date": "2025-08-26",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 42,
+"Prix unitaire": 19.9,
+"CA": 752.22,
+"Remise": 0.0
+},
+{
+"Date": "2025-08-28",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Camille",
+"Quantité": 37,
+"Prix unitaire": 310.0,
+"CA": 11470.0,
+"Remise": null
+},
+{
+"Date": "2025-08-30",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Nathan",
+"Quantité": 12,
+"Prix unitaire": 85.5,
+"CA": 1026.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-08-30",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 4,
+"Prix unitaire": 85.5,
+"CA": 342.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-02",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Lefebvre Tech",
+"Commercial": "Hugo",
+"Quantité": 32,
+"Prix unitaire": 120.0,
+"CA": 3840.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-02",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 2,
+"Prix unitaire": 85.5,
+"CA": 162.45,
+"Remise": 0.0
+},
+{
+"Date": "2025-09-04",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Léa",
+"Quantité": 36,
+"Prix unitaire": 19.9,
+"CA": 716.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-09-05",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 4,
+"Prix unitaire": 19.9,
+"CA": 71.64,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-08",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 3,
+"Prix unitaire": 85.5,
+"CA": 230.85,
+"Remise": null
+},
+{
+"Date": "2025-09-08",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 20,
+"Prix unitaire": 310.0,
+"CA": 6200.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-11",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Simon Retail",
+"Commercial": "Léa",
+"Quantité": 40,
+"Prix unitaire": 85.5,
+"CA": 3078.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-09-12",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 36,
+"Prix unitaire": 120.0,
+"CA": 3888.0,
+"Remise": null
+},
+{
+"Date": "2025-09-13",
+"Région": "Nord",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 35,
+"Prix unitaire": 120.0,
+"CA": 4200.0,
+"Remise": null
+},
+{
+"Date": "2025-09-15",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 27,
+"Prix unitaire": 19.9,
+"CA": 510.43,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-17",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 16,
+"Prix unitaire": 19.9,
+"CA": 318.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-09-18",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 26,
+"Prix unitaire": 19.9,
+"CA": 491.53,
+"Remise": 0.0
+},
+{
+"Date": "2025-09-20",
+"Région": "Île-de-France",
+"Produit": "Delta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 8,
+"Prix unitaire": 310.0,
+"CA": 2480.0,
+"Remise": null
+},
+{
+"Date": "2025-09-20",
+"Région": "Sud",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 21,
+"Prix unitaire": 64.0,
+"CA": 1276.8,
+"Remise": 10.0
+},
+{
+"Date": "2025-09-22",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 9,
+"Prix unitaire": 42.0,
+"CA": 340.2,
+"Remise": 0.0
+},
+{
+"Date": "2025-09-23",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Camille",
+"Quantité": 27,
+"Prix unitaire": 64.0,
+"CA": 1641.6,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-25",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 37,
+"Prix unitaire": 42.0,
+"CA": 1398.6,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-27",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 10,
+"Prix unitaire": 64.0,
+"CA": 576.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-09-29",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 18,
+"Prix unitaire": 19.9,
+"CA": 340.29,
+"Remise": 5.0
+},
+{
+"Date": "2025-09-30",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 30,
+"Prix unitaire": 120.0,
+"CA": 3420.0,
+"Remise": null
+},
+{
+"Date": "2025-10-02",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Martin & Fils",
+"Commercial": "Hugo",
+"Quantité": 23,
+"Prix unitaire": 19.9,
+"CA": 411.93,
+"Remise": 10.0
+},
+{
+"Date": "2025-10-04",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Michel Agro",
+"Commercial": "Léa",
+"Quantité": 11,
+"Prix unitaire": 19.9,
+"CA": 218.9,
+"Remise": 0.0
+},
+{
+"Date": "2025-10-04",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Nathan",
+"Quantité": 26,
+"Prix unitaire": 19.9,
+"CA": 465.66,
+"Remise": null
+},
+{
+"Date": "2025-10-06",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 20,
+"Prix unitaire": 42.0,
+"CA": 756.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-10-07",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 16,
+"Prix unitaire": 85.5,
+"CA": 1368.0,
+"Remise": null
+},
+{
+"Date": "2025-10-10",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Robert Conseil",
+"Commercial": "Camille",
+"Quantité": 15,
+"Prix unitaire": 19.9,
+"CA": 298.5,
+"Remise": 0.0
+},
+{
+"Date": "2025-10-10",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 47,
+"Prix unitaire": 120.0,
+"CA": 5358.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-10-12",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 24,
+"Prix unitaire": 42.0,
+"CA": 1008.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-10-14",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Durand SA",
+"Commercial": "Nathan",
+"Quantité": 30,
+"Prix unitaire": 64.0,
+"CA": 1728.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-10-15",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 45,
+"Prix unitaire": 310.0,
+"CA": 13252.5,
+"Remise": null
+},
+{
+"Date": "2025-10-17",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Durand SA",
+"Commercial": "Camille",
+"Quantité": 24,
+"Prix unitaire": 310.0,
+"CA": 6696.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-10-18",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Lefebvre Tech",
+"Commercial": "Léa",
+"Quantité": 13,
+"Prix unitaire": 19.9,
+"CA": 258.7,
+"Remise": 0.0
+},
+{
+"Date": "2025-10-19",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Camille",
+"Quantité": 26,
+"Prix unitaire": 85.5,
+"CA": 2111.85,
+"Remise": null
+},
+{
+"Date": "2025-10-22",
+"Région": "Île-de-France",
+"Produit": "Zeta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 49,
+"Prix unitaire": 64.0,
+"CA": 2822.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-10-22",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Lefebvre Tech",
+"Commercial": "Nathan",
+"Quantité": 9,
+"Prix unitaire": 42.0,
+"CA": 340.2,
+"Remise": 10.0
+},
+{
+"Date": "2025-10-25",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 16,
+"Prix unitaire": 42.0,
+"CA": 638.4,
+"Remise": 0.0
+},
+{
+"Date": "2025-10-26",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 64.0,
+"CA": 1033.6,
+"Remise": 0.0
+},
+{
+"Date": "2025-10-27",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 45,
+"Prix unitaire": 85.5,
+"CA": 3462.75,
+"Remise": 5.0
+},
+{
+"Date": "2025-10-28",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 14,
+"Prix unitaire": 19.9,
+"CA": 250.74,
+"Remise": 5.0
+},
+{
+"Date": "2025-10-30",
+"Région": "Est",
+"Produit": "Zeta",
+"Client": "Bernard Industries",
+"Commercial": "Nathan",
+"Quantité": 36,
+"Prix unitaire": 64.0,
+"CA": 2304.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-11-01",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 8,
+"Prix unitaire": 85.5,
+"CA": 615.6,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-02",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 17,
+"Prix unitaire": 64.0,
+"CA": 979.2,
+"Remise": null
+},
+{
+"Date": "2025-11-04",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Michel Agro",
+"Commercial": "Hugo",
+"Quantité": 3,
+"Prix unitaire": 64.0,
+"CA": 182.4,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-06",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Léa",
+"Quantité": 16,
+"Prix unitaire": 85.5,
+"CA": 1299.6,
+"Remise": null
+},
+{
+"Date": "2025-11-07",
+"Région": "Est",
+"Produit": "Delta",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 35,
+"Prix unitaire": 310.0,
+"CA": 10307.5,
+"Remise": 5.0
+},
+{
+"Date": "2025-11-09",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Camille",
+"Quantité": 36,
+"Prix unitaire": 120.0,
+"CA": 4320.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-11-10",
+"Région": "Île-de-France",
+"Produit": "Epsilon",
+"Client": "Moreau Santé",
+"Commercial": "Hugo",
+"Quantité": 48,
+"Prix unitaire": 19.9,
+"CA": 955.2,
+"Remise": 5.0
+},
+{
+"Date": "2025-11-12",
+"Région": "Nord",
+"Produit": "Delta",
+"Client": "Petit SARL",
+"Commercial": "Nathan",
+"Quantité": 11,
+"Prix unitaire": 310.0,
+"CA": 3239.5,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-12",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Petit SARL",
+"Commercial": "Léa",
+"Quantité": 12,
+"Prix unitaire": 120.0,
+"CA": 1296.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-11-14",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 7,
+"Prix unitaire": 310.0,
+"CA": 2061.5,
+"Remise": 10.0
+},
+{
+"Date": "2025-11-17",
+"Région": "Est",
+"Produit": "Alpha",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 15,
+"Prix unitaire": 120.0,
+"CA": 1620.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-17",
+"Région": "Sud",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 42,
+"Prix unitaire": 19.9,
+"CA": 794.01,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-19",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 9,
+"Prix unitaire": 42.0,
+"CA": 359.1,
+"Remise": 5.0
+},
+{
+"Date": "2025-11-21",
+"Région": "Nord",
+"Produit": "Beta",
+"Client": "Bernard Industries",
+"Commercial": "Hugo",
+"Quantité": 40,
+"Prix unitaire": 85.5,
+"CA": 3078.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-23",
+"Région": "Ouest",
+"Produit": "Alpha",
+"Client": "Richard Énergie",
+"Commercial": "Hugo",
+"Quantité": 17,
+"Prix unitaire": 120.0,
+"CA": 1836.0,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-24",
+"Région": "Sud",
+"Produit": "Alpha",
+"Client": "Robert Conseil",
+"Commercial": "Léa",
+"Quantité": 6,
+"Prix unitaire": 120.0,
+"CA": 720.0,
+"Remise": 5.0
+},
+{
+"Date": "2025-11-25",
+"Région": "Ouest",
+"Produit": "Epsilon",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 2,
+"Prix unitaire": 19.9,
+"CA": 37.81,
+"Remise": 0.0
+},
+{
+"Date": "2025-11-27",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 36,
+"Prix unitaire": 42.0,
+"CA": 1360.8,
+"Remise": 10.0
+},
+{
+"Date": "2025-11-29",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Nathan",
+"Quantité": 29,
+"Prix unitaire": 42.0,
+"CA": 1218.0,
+"Remise": null
+},
+{
+"Date": "2025-11-30",
+"Région": "Ouest",
+"Produit": "Beta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 18,
+"Prix unitaire": 85.5,
+"CA": 1385.1,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-02",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Michel Agro",
+"Commercial": "Camille",
+"Quantité": 7,
+"Prix unitaire": 85.5,
+"CA": 538.65,
+"Remise": 0.0
+},
+{
+"Date": "2025-12-02",
+"Région": "Ouest",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Léa",
+"Quantité": 33,
+"Prix unitaire": 64.0,
+"CA": 1900.8,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-05",
+"Région": "Île-de-France",
+"Produit": "Alpha",
+"Client": "Moreau Santé",
+"Commercial": "Nathan",
+"Quantité": 42,
+"Prix unitaire": 120.0,
+"CA": 4788.0,
+"Remise": null
+},
+{
+"Date": "2025-12-05",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Lefebvre Tech",
+"Commercial": "Camille",
+"Quantité": 30,
+"Prix unitaire": 42.0,
+"CA": 1134.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-08",
+"Région": "Nord",
+"Produit": "Zeta",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 45,
+"Prix unitaire": 64.0,
+"CA": 2736.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-09",
+"Région": "Est",
+"Produit": "Epsilon",
+"Client": "Simon Retail",
+"Commercial": "Nathan",
+"Quantité": 42,
+"Prix unitaire": 19.9,
+"CA": 835.8,
+"Remise": 5.0
+},
+{
+"Date": "2025-12-10",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Laurent Bâtiment",
+"Commercial": "Hugo",
+"Quantité": 44,
+"Prix unitaire": 42.0,
+"CA": 1848.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-11",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Michel Agro",
+"Commercial": "Nathan",
+"Quantité": 14,
+"Prix unitaire": 85.5,
+"CA": 1077.3,
+"Remise": 0.0
+},
+{
+"Date": "2025-12-14",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Dubois Logistique",
+"Commercial": "Camille",
+"Quantité": 31,
+"Prix unitaire": 42.0,
+"CA": 1302.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-15",
+"Région": "Nord",
+"Produit": "Gamma",
+"Client": "Richard Énergie",
+"Commercial": "Léa",
+"Quantité": 33,
+"Prix unitaire": 42.0,
+"CA": 1247.4,
+"Remise": 0.0
+},
+{
+"Date": "2025-12-17",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Moreau Santé",
+"Commercial": "Camille",
+"Quantité": 33,
+"Prix unitaire": 42.0,
+"CA": 1247.4,
+"Remise": null
+},
+{
+"Date": "2025-12-17",
+"Région": "Île-de-France",
+"Produit": "Beta",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 32,
+"Prix unitaire": 85.5,
+"CA": 2599.2,
+"Remise": 5.0
+},
+{
+"Date": "2025-12-20",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 8,
+"Prix unitaire": 42.0,
+"CA": 302.4,
+"Remise": 5.0
+},
+{
+"Date": "2025-12-20",
+"Région": "Île-de-France",
+"Produit": "Gamma",
+"Client": "Durand SA",
+"Commercial": "Hugo",
+"Quantité": 28,
+"Prix unitaire": 42.0,
+"CA": 1058.4,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-23",
+"Région": "Est",
+"Produit": "Beta",
+"Client": "Robert Conseil",
+"Commercial": "Nathan",
+"Quantité": 7,
+"Prix unitaire": 85.5,
+"CA": 538.65,
+"Remise": null
+},
+{
+"Date": "2025-12-23",
+"Région": "Sud",
+"Produit": "Beta",
+"Client": "Dubois Logistique",
+"Commercial": "Léa",
+"Quantité": 45,
+"Prix unitaire": 85.5,
+"CA": 3655.12,
+"Remise": 0.0
+},
+{
+"Date": "2025-12-26",
+"Région": "Ouest",
+"Produit": "Gamma",
+"Client": "Durand SA",
+"Commercial": "Léa",
+"Quantité": 31,
+"Prix unitaire": 42.0,
+"CA": 1236.9,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-27",
+"Région": "Sud",
+"Produit": "Delta",
+"Client": "Simon Retail",
+"Commercial": "Hugo",
+"Quantité": 45,
+"Prix unitaire": 310.0,
+"CA": 13950.0,
+"Remise": 10.0
+},
+{
+"Date": "2025-12-28",
+"Région": "Sud",
+"Produit": "Gamma",
+"Client": "Martin & Fils",
+"Commercial": "Camille",
+"Quantité": 33,
+"Prix unitaire": 42.0,
+"CA": 1316.7,
+"Remise": null
+}
+],
+"rh": [
+{
+"Matricule": "M1001",
+"Nom": "Jules Martin",
+"Service": "Finance",
+"Poste": "Comptable",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2024-07-21",
+"Âge": 61,
+"Salaire brut": 4700.0,
+"Temps de travail": 50,
+"Cadre": true
+},
+{
+"Matricule": "M1002",
+"Nom": "Hugo Bernard",
+"Service": "Commercial",
+"Poste": "Assistant commercial",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2022-01-06",
+"Âge": 50,
+"Salaire brut": 3200.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1003",
+"Nom": "Manon Thomas",
+"Service": "RH",
+"Poste": "Chargé de recrutement",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2015-07-14",
+"Âge": 34,
+"Salaire brut": 2550.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1004",
+"Nom": "Louis Petit",
+"Service": "RH",
+"Poste": "Gestionnaire paie",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2012-09-03",
+"Âge": 40,
+"Salaire brut": 3450.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1005",
+"Nom": "Chloé Robert",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2013-11-27",
+"Âge": 36,
+"Salaire brut": 2550.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1006",
+"Nom": "Chloé Richard",
+"Service": "Commercial",
+"Poste": "Chargé d'affaires",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2013-07-29",
+"Âge": 26,
+"Salaire brut": null,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1007",
+"Nom": "Camille Durand",
+"Service": "Support",
+"Poste": "Responsable support",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2012-01-05",
+"Âge": 48,
+"Salaire brut": 2450.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1008",
+"Nom": "Louis Dubois",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2016-06-14",
+"Âge": 22,
+"Salaire brut": 2550.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1009",
+"Nom": "Camille Moreau",
+"Service": "Commercial",
+"Poste": "Chargé d'affaires",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2015-01-07",
+"Âge": 33,
+"Salaire brut": 3000.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1010",
+"Nom": "Paul Laurent",
+"Service": "Production",
+"Poste": "Opérateur",
+"Sexe": "H",
+"Site": null,
+"Date d'entrée": "2022-01-13",
+"Âge": 46,
+"Salaire brut": 2500.0,
+"Temps de travail": 80,
+"Cadre": true
+},
+{
+"Matricule": "M1011",
+"Nom": "Adam Simon",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2016-10-09",
+"Âge": 33,
+"Salaire brut": 3900.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1012",
+"Nom": "Léa Michel",
+"Service": "RH",
+"Poste": "Chargé de recrutement",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2024-12-09",
+"Âge": 22,
+"Salaire brut": 2600.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1013",
+"Nom": "Hugo Lefebvre",
+"Service": "R&D",
+"Poste": "Ingénieur",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2018-08-24",
+"Âge": 22,
+"Salaire brut": 3500.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1014",
+"Nom": "Jules Leroy",
+"Service": "R&D",
+"Poste": "Technicien",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2022-03-01",
+"Âge": 33,
+"Salaire brut": 5600.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1015",
+"Nom": "Nathan Roux",
+"Service": "R&D",
+"Poste": "Technicien",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2017-02-13",
+"Âge": 57,
+"Salaire brut": 5700.0,
+"Temps de travail": 50,
+"Cadre": true
+},
+{
+"Matricule": "M1016",
+"Nom": "Chloé David",
+"Service": "Finance",
+"Poste": "Comptable",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2022-10-27",
+"Âge": 24,
+"Salaire brut": 3100.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1017",
+"Nom": "Chloé Bertrand",
+"Service": "R&D",
+"Poste": "Chef de projet",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2017-05-07",
+"Âge": 40,
+"Salaire brut": 6100.0,
+"Temps de travail": 80,
+"Cadre": true
+},
+{
+"Matricule": "M1018",
+"Nom": "Jules Morel",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2013-07-17",
+"Âge": 35,
+"Salaire brut": 14500.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1019",
+"Nom": "Nathan Fournier",
+"Service": "Commercial",
+"Poste": "Chargé d'affaires",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2018-01-14",
+"Âge": 40,
+"Salaire brut": 4400.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1020",
+"Nom": "Léa Girard",
+"Service": "RH",
+"Poste": "Gestionnaire paie",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2014-12-13",
+"Âge": 59,
+"Salaire brut": 3250.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1021",
+"Nom": "Camille Bonnet",
+"Service": "Commercial",
+"Poste": "Chargé d'affaires",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2022-08-25",
+"Âge": 26,
+"Salaire brut": 3900.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1022",
+"Nom": "Jules Dupont",
+"Service": "R&D",
+"Poste": "Technicien",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2015-01-24",
+"Âge": 30,
+"Salaire brut": 3500.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1023",
+"Nom": "Jules Lambert",
+"Service": "R&D",
+"Poste": "Ingénieur",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2019-11-22",
+"Âge": 53,
+"Salaire brut": 6000.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1024",
+"Nom": "Camille Fontaine",
+"Service": "RH",
+"Poste": "Chargé de recrutement",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2020-07-29",
+"Âge": 29,
+"Salaire brut": 3700.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1025",
+"Nom": "Jules Rousseau",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2019-05-28",
+"Âge": 55,
+"Salaire brut": 5200.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1026",
+"Nom": "Jules Vincent",
+"Service": "Commercial",
+"Poste": "Chargé d'affaires",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2018-12-16",
+"Âge": 53,
+"Salaire brut": 2950.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1027",
+"Nom": "Louis Muller",
+"Service": "Support",
+"Poste": "Responsable support",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2022-11-27",
+"Âge": 55,
+"Salaire brut": 2000.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1028",
+"Nom": "Louis Lefèvre",
+"Service": "R&D",
+"Poste": "Chef de projet",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2021-11-29",
+"Âge": 49,
+"Salaire brut": 4200.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1029",
+"Nom": "Adam Faure",
+"Service": "Production",
+"Poste": "Chef d'équipe",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2016-10-20",
+"Âge": 30,
+"Salaire brut": 2550.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1030",
+"Nom": "Hugo André",
+"Service": "Commercial",
+"Poste": "Responsable grands comptes",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2013-06-09",
+"Âge": 35,
+"Salaire brut": 3300.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1031",
+"Nom": "Paul Mercier",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2023-08-30",
+"Âge": 24,
+"Salaire brut": 4100.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1032",
+"Nom": "Inès Blanc",
+"Service": "RH",
+"Poste": "Gestionnaire paie",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2012-12-05",
+"Âge": 30,
+"Salaire brut": 3950.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1033",
+"Nom": "Nathan Guérin",
+"Service": "Production",
+"Poste": "Opérateur",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2012-07-21",
+"Âge": 50,
+"Salaire brut": 2650.0,
+"Temps de travail": 50,
+"Cadre": true
+},
+{
+"Matricule": "M1034",
+"Nom": "Nathan Boyer",
+"Service": "RH",
+"Poste": "Chargé de recrutement",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2020-04-08",
+"Âge": 33,
+"Salaire brut": null,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1035",
+"Nom": "Léa Garnier",
+"Service": "Finance",
+"Poste": "Comptable",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2023-12-30",
+"Âge": 56,
+"Salaire brut": 2950.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1036",
+"Nom": "Léa Chevalier",
+"Service": "RH",
+"Poste": "Gestionnaire paie",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2023-03-23",
+"Âge": 48,
+"Salaire brut": 4050.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1037",
+"Nom": "Jules François",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2020-09-13",
+"Âge": 57,
+"Salaire brut": 2900.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1038",
+"Nom": "Sarah Legrand",
+"Service": "RH",
+"Poste": "Chargé de recrutement",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2019-09-11",
+"Âge": 35,
+"Salaire brut": 3150.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1039",
+"Nom": "Louis Gauthier",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "F",
+"Site": "Lille",
+"Date d'entrée": "2013-12-20",
+"Âge": 54,
+"Salaire brut": 5000.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1040",
+"Nom": "Inès Garcia",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2019-09-03",
+"Âge": 26,
+"Salaire brut": 4550.0,
+"Temps de travail": 80,
+"Cadre": true
+},
+{
+"Matricule": "M1041",
+"Nom": "Sarah Perrin",
+"Service": "Commercial",
+"Poste": "Chargé d'affaires",
+"Sexe": "H",
+"Site": null,
+"Date d'entrée": "2015-11-17",
+"Âge": 31,
+"Salaire brut": 3950.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1042",
+"Nom": "Jules Robin",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2023-08-16",
+"Âge": 55,
+"Salaire brut": 2900.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1043",
+"Nom": "Manon Clément",
+"Service": "Support",
+"Poste": "Responsable support",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2024-08-05",
+"Âge": 61,
+"Salaire brut": 2350.0,
+"Temps de travail": 80,
+"Cadre": true
+},
+{
+"Matricule": "M1044",
+"Nom": "Adam Morin",
+"Service": "Production",
+"Poste": "Chef d'équipe",
+"Sexe": "F",
+"Site": "Toulouse",
+"Date d'entrée": "2024-03-20",
+"Âge": 56,
+"Salaire brut": 2650.0,
+"Temps de travail": 80,
+"Cadre": true
+},
+{
+"Matricule": "M1045",
+"Nom": "Camille Nicolas",
+"Service": "Commercial",
+"Poste": "Assistant commercial",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2020-06-15",
+"Âge": 53,
+"Salaire brut": 4800.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1046",
+"Nom": "Chloé Henry",
+"Service": "Production",
+"Poste": "Chef d'équipe",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2013-06-23",
+"Âge": 52,
+"Salaire brut": 3050.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1047",
+"Nom": "Manon Roussel",
+"Service": "R&D",
+"Poste": "Chef de projet",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2021-09-22",
+"Âge": 48,
+"Salaire brut": 5150.0,
+"Temps de travail": 50,
+"Cadre": true
+},
+{
+"Matricule": "M1048",
+"Nom": "Camille Mathieu",
+"Service": "R&D",
+"Poste": "Ingénieur",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2014-11-26",
+"Âge": 22,
+"Salaire brut": 3300.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1049",
+"Nom": "Jules Gautier",
+"Service": "R&D",
+"Poste": "Ingénieur",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2019-12-21",
+"Âge": 54,
+"Salaire brut": 5750.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1050",
+"Nom": "Chloé Masson",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2016-06-07",
+"Âge": 55,
+"Salaire brut": 3100.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1051",
+"Nom": "Manon Marchand",
+"Service": "RH",
+"Poste": "Chargé de recrutement",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2016-07-31",
+"Âge": 36,
+"Salaire brut": 3800.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1052",
+"Nom": "Adam Duval",
+"Service": "Support",
+"Poste": "Responsable support",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2019-10-18",
+"Âge": 34,
+"Salaire brut": 2650.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1053",
+"Nom": "Hugo Denis",
+"Service": "Production",
+"Poste": "Chef d'équipe",
+"Sexe": "H",
+"Site": "Lyon",
+"Date d'entrée": "2017-05-14",
+"Âge": 49,
+"Salaire brut": 3600.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1054",
+"Nom": "Nathan Dumont",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2024-03-08",
+"Âge": 34,
+"Salaire brut": 3300.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1055",
+"Nom": "Manon Marie",
+"Service": "R&D",
+"Poste": "Technicien",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2020-02-07",
+"Âge": 26,
+"Salaire brut": 6100.0,
+"Temps de travail": 100,
+"Cadre": true
+},
+{
+"Matricule": "M1056",
+"Nom": "Adam Lemaire",
+"Service": "Commercial",
+"Poste": "Assistant commercial",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2012-11-02",
+"Âge": 34,
+"Salaire brut": 4850.0,
+"Temps de travail": 50,
+"Cadre": true
+},
+{
+"Matricule": "M1057",
+"Nom": "Inès Noël",
+"Service": "Production",
+"Poste": "Technicien qualité",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2015-11-14",
+"Âge": 30,
+"Salaire brut": 2400.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1058",
+"Nom": "Louis Meyer",
+"Service": "Finance",
+"Poste": "Contrôleur de gestion",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2013-09-27",
+"Âge": 54,
+"Salaire brut": 3200.0,
+"Temps de travail": 50,
+"Cadre": false
+},
+{
+"Matricule": "M1059",
+"Nom": "Paul Dufour",
+"Service": "Production",
+"Poste": "Opérateur",
+"Sexe": "F",
+"Site": "Nantes",
+"Date d'entrée": "2020-05-14",
+"Âge": 48,
+"Salaire brut": 3400.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1060",
+"Nom": "Adam Meunier",
+"Service": "Support",
+"Poste": "Technicien support",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2020-04-20",
+"Âge": 42,
+"Salaire brut": 2400.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1061",
+"Nom": "Manon Brun",
+"Service": "Support",
+"Poste": "Responsable support",
+"Sexe": "H",
+"Site": "Lille",
+"Date d'entrée": "2021-01-26",
+"Âge": 29,
+"Salaire brut": 2400.0,
+"Temps de travail": 80,
+"Cadre": false
+},
+{
+"Matricule": "M1062",
+"Nom": "Manon Blanchard",
+"Service": "Production",
+"Poste": "Technicien qualité",
+"Sexe": "H",
+"Site": "Toulouse",
+"Date d'entrée": "2021-02-04",
+"Âge": 33,
+"Salaire brut": 2800.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1063",
+"Nom": "Inès Giraud",
+"Service": "Support",
+"Poste": "Responsable support",
+"Sexe": "F",
+"Site": "Lyon",
+"Date d'entrée": "2016-02-23",
+"Âge": 44,
+"Salaire brut": 2700.0,
+"Temps de travail": 100,
+"Cadre": false
+},
+{
+"Matricule": "M1064",
+"Nom": "Sarah Joly",
+"Service": "RH",
+"Poste": "Gestionnaire paie",
+"Sexe": "H",
+"Site": "Nantes",
+"Date d'entrée": "2013-02-10",
+"Âge": 47,
+"Salaire brut": 3050.0,
+"Temps de travail": 100,
+"Cadre": false
+}
+],
+"budget": {
+"realise": [
+{
+"Date": "2025-01-03",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1747.41
+},
+{
+"Date": "2025-01-05",
+"Service": "RH",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 388.68
+},
+{
+"Date": "2025-01-08",
+"Service": "RH",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 333.14
+},
+{
+"Date": "2025-01-09",
+"Service": "RH",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 4313.77
+},
+{
+"Date": "2025-01-11",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1277.39
+},
+{
+"Date": "2025-01-13",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 223.95
+},
+{
+"Date": "2025-01-15",
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 335.44
+},
+{
+"Date": "2025-01-18",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 235.18
+},
+{
+"Date": "2025-01-20",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 439.25
+},
+{
+"Date": "2025-01-21",
+"Service": "RH",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 2506.96
+},
+{
+"Date": "2025-01-23",
+"Service": "RH",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 2380.03
+},
+{
+"Date": "2025-01-25",
+"Service": "Logistique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 623.14
+},
+{
+"Date": "2025-01-28",
+"Service": "Commercial",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1299.53
+},
+{
+"Date": "2025-01-29",
+"Service": "RH",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 858.48
+},
+{
+"Date": "2025-02-01",
+"Service": "RH",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 161.98
+},
+{
+"Date": "2025-02-03",
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 321.4
+},
+{
+"Date": "2025-02-05",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1720.73
+},
+{
+"Date": "2025-02-06",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 546.73
+},
+{
+"Date": "2025-02-08",
+"Service": "RH",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 856.74
+},
+{
+"Date": "2025-02-11",
+"Service": "Marketing",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 721.44
+},
+{
+"Date": "2025-02-13",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 453.07
+},
+{
+"Date": "2025-02-14",
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 187.46
+},
+{
+"Date": "2025-02-16",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 623.43
+},
+{
+"Date": "2025-02-19",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 1659.7
+},
+{
+"Date": "2025-02-20",
+"Service": "Production",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 817.18
+},
+{
+"Date": "2025-02-23",
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 161.74
+},
+{
+"Date": "2025-02-24",
+"Service": "Marketing",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 4926.62
+},
+{
+"Date": "2025-02-26",
+"Service": "Marketing",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 5764.4
+},
+{
+"Date": "2025-03-01",
+"Service": "RH",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 255.04
+},
+{
+"Date": "2025-03-02",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 883.94
+},
+{
+"Date": "2025-03-04",
+"Service": "Marketing",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 433.01
+},
+{
+"Date": "2025-03-06",
+"Service": "RH",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 2316.46
+},
+{
+"Date": "2025-03-09",
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 138.53
+},
+{
+"Date": "2025-03-11",
+"Service": "Marketing",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 2981.71
+},
+{
+"Date": "2025-03-13",
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 288.77
+},
+{
+"Date": "2025-03-15",
+"Service": "Marketing",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 220.89
+},
+{
+"Date": "2025-03-16",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 2243.18
+},
+{
+"Date": "2025-03-19",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 737.11
+},
+{
+"Date": "2025-03-20",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 393.9
+},
+{
+"Date": "2025-03-22",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1104.42
+},
+{
+"Date": "2025-03-24",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1643.85
+},
+{
+"Date": "2025-03-27",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 836.38
+},
+{
+"Date": "2025-03-28",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 286.95
+},
+{
+"Date": "2025-03-30",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 2350.87
+},
+{
+"Date": "2025-04-02",
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 335.79
+},
+{
+"Date": "2025-04-03",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 412.9
+},
+{
+"Date": "2025-04-05",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1787.3
+},
+{
+"Date": "2025-04-07",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1759.51
+},
+{
+"Date": "2025-04-09",
+"Service": "RH",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1304.27
+},
+{
+"Date": "2025-04-11",
+"Service": "Production",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 5121.33
+},
+{
+"Date": "2025-04-13",
+"Service": "Logistique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 4565.61
+},
+{
+"Date": "2025-04-15",
+"Service": "Marketing",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 192.17
+},
+{
+"Date": "2025-04-17",
+"Service": "Production",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 5079.29
+},
+{
+"Date": "2025-04-20",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 256.11
+},
+{
+"Date": "2025-04-22",
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1514.77
+},
+{
+"Date": "2025-04-24",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 2090.36
+},
+{
+"Date": "2025-04-25",
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1769.81
+},
+{
+"Date": "2025-04-28",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 2123.86
+},
+{
+"Date": "2025-04-29",
+"Service": "Logistique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 5868.59
+},
+{
+"Date": "2025-05-02",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1163.77
+},
+{
+"Date": "2025-05-03",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1493.5
+},
+{
+"Date": "2025-05-05",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 4369.75
+},
+{
+"Date": "2025-05-08",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 1950.46
+},
+{
+"Date": "2025-05-09",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1452.63
+},
+{
+"Date": "2025-05-12",
+"Service": "Production",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 217.58
+},
+{
+"Date": "2025-05-14",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 742.77
+},
+{
+"Date": "2025-05-15",
+"Service": "Commercial",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1314.47
+},
+{
+"Date": "2025-05-18",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 209.5
+},
+{
+"Date": "2025-05-19",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 3460.83
+},
+{
+"Date": "2025-05-22",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 2483.41
+},
+{
+"Date": "2025-05-23",
+"Service": "Marketing",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 765.15
+},
+{
+"Date": "2025-05-25",
+"Service": "Marketing",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 4629.48
+},
+{
+"Date": "2025-05-27",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 757.12
+},
+{
+"Date": "2025-05-29",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 2055.55
+},
+{
+"Date": "2025-05-31",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 766.21
+},
+{
+"Date": "2025-06-03",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 3173.77
+},
+{
+"Date": "2025-06-05",
+"Service": "RH",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 2131.1
+},
+{
+"Date": "2025-06-06",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 268.1
+},
+{
+"Date": "2025-06-08",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 5009.66
+},
+{
+"Date": "2025-06-10",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 336.31
+},
+{
+"Date": "2025-06-12",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1087.08
+},
+{
+"Date": "2025-06-14",
+"Service": "RH",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 2463.92
+},
+{
+"Date": "2025-06-16",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 791.46
+},
+{
+"Date": "2025-06-19",
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1093.89
+},
+{
+"Date": "2025-06-20",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 594.5
+},
+{
+"Date": "2025-06-22",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1098.74
+},
+{
+"Date": "2025-06-24",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 1647.77
+},
+{
+"Date": "2025-06-27",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1329.41
+},
+{
+"Date": "2025-06-29",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 832.92
+},
+{
+"Date": "2025-06-30",
+"Service": "Logistique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1127.88
+},
+{
+"Date": "2025-07-02",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 352.16
+},
+{
+"Date": "2025-07-05",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1561.99
+},
+{
+"Date": "2025-07-07",
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 677.27
+},
+{
+"Date": "2025-07-09",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1785.27
+},
+{
+"Date": "2025-07-10",
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 301.02
+},
+{
+"Date": "2025-07-12",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 237.5
+},
+{
+"Date": "2025-07-15",
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 320.99
+},
+{
+"Date": "2025-07-16",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 230.51
+},
+{
+"Date": "2025-07-18",
+"Service": "Production",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 3932.63
+},
+{
+"Date": "2025-07-21",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1299.62
+},
+{
+"Date": "2025-07-22",
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 162.24
+},
+{
+"Date": "2025-07-24",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 4684.86
+},
+{
+"Date": "2025-07-27",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 196.27
+},
+{
+"Date": "2025-07-28",
+"Service": "Marketing",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 363.05
+},
+{
+"Date": "2025-07-30",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1649.65
+},
+{
+"Date": "2025-08-02",
+"Service": "Production",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 370.25
+},
+{
+"Date": "2025-08-03",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 5952.82
+},
+{
+"Date": "2025-08-05",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1519.3
+},
+{
+"Date": "2025-08-08",
+"Service": "RH",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 508.09
+},
+{
+"Date": "2025-08-10",
+"Service": "RH",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 3624.56
+},
+{
+"Date": "2025-08-11",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 648.85
+},
+{
+"Date": "2025-08-13",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 251.41
+},
+{
+"Date": "2025-08-15",
+"Service": "Production",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 228.06
+},
+{
+"Date": "2025-08-17",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 4908.02
+},
+{
+"Date": "2025-08-19",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1757.81
+},
+{
+"Date": "2025-08-22",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 135.87
+},
+{
+"Date": "2025-08-23",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1220.15
+},
+{
+"Date": "2025-08-26",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 337.01
+},
+{
+"Date": "2025-08-27",
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1658.99
+},
+{
+"Date": "2025-08-29",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1352.44
+},
+{
+"Date": "2025-08-31",
+"Service": "Marketing",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 305.57
+},
+{
+"Date": "2025-09-02",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 3796.83
+},
+{
+"Date": "2025-09-04",
+"Service": "Marketing",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 317.94
+},
+{
+"Date": "2025-09-06",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 295.26
+},
+{
+"Date": "2025-09-08",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1311.39
+},
+{
+"Date": "2025-09-11",
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 215.74
+},
+{
+"Date": "2025-09-12",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 315.44
+},
+{
+"Date": "2025-09-15",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 832.1
+},
+{
+"Date": "2025-09-16",
+"Service": "Production",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 1371.92
+},
+{
+"Date": "2025-09-18",
+"Service": "Marketing",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 269.25
+},
+{
+"Date": "2025-09-21",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 585.15
+},
+{
+"Date": "2025-09-22",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 447.57
+},
+{
+"Date": "2025-09-25",
+"Service": "RH",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 3815.72
+},
+{
+"Date": "2025-09-26",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1310.69
+},
+{
+"Date": "2025-09-28",
+"Service": "Logistique",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 1356.33
+},
+{
+"Date": "2025-09-30",
+"Service": "Logistique",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 754.19
+},
+{
+"Date": "2025-10-02",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 232.03
+},
+{
+"Date": "2025-10-05",
+"Service": "Commercial",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 2380.56
+},
+{
+"Date": "2025-10-06",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1448.29
+},
+{
+"Date": "2025-10-08",
+"Service": "Production",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 4861.16
+},
+{
+"Date": "2025-10-11",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 819.07
+},
+{
+"Date": "2025-10-13",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 2304.65
+},
+{
+"Date": "2025-10-14",
+"Service": "Logistique",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 800.39
+},
+{
+"Date": "2025-10-17",
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 1421.35
+},
+{
+"Date": "2025-10-19",
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 411.08
+},
+{
+"Date": "2025-10-21",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 792.04
+},
+{
+"Date": "2025-10-22",
+"Service": "RH",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 354.81
+},
+{
+"Date": "2025-10-24",
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 145.07
+},
+{
+"Date": "2025-10-26",
+"Service": "Marketing",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 600.15
+},
+{
+"Date": "2025-10-28",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 203.87
+},
+{
+"Date": "2025-10-30",
+"Service": "Marketing",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 2586.69
+},
+{
+"Date": "2025-11-02",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 424.15
+},
+{
+"Date": "2025-11-03",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "OVHcloud",
+"Montant": 440.25
+},
+{
+"Date": "2025-11-06",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 682.61
+},
+{
+"Date": "2025-11-07",
+"Service": "Marketing",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1477.57
+},
+{
+"Date": "2025-11-10",
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1280.74
+},
+{
+"Date": "2025-11-12",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 2401.08
+},
+{
+"Date": "2025-11-13",
+"Service": "Logistique",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 242.38
+},
+{
+"Date": "2025-11-15",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 373.01
+},
+{
+"Date": "2025-11-17",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 5996.54
+},
+{
+"Date": "2025-11-20",
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Fournisseur": "Lyreco",
+"Montant": 317.49
+},
+{
+"Date": "2025-11-22",
+"Service": "RH",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 289.35
+},
+{
+"Date": "2025-11-23",
+"Service": "RH",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 2801.63
+},
+{
+"Date": "2025-11-25",
+"Service": "Commercial",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 4385.36
+},
+{
+"Date": "2025-11-27",
+"Service": "Logistique",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 5818.54
+},
+{
+"Date": "2025-11-29",
+"Service": "RH",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 354.83
+},
+{
+"Date": "2025-12-01",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 628.76
+},
+{
+"Date": "2025-12-04",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 577.79
+},
+{
+"Date": "2025-12-06",
+"Service": "Production",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 326.42
+},
+{
+"Date": "2025-12-08",
+"Service": "Logistique",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 5312.62
+},
+{
+"Date": "2025-12-10",
+"Service": "Production",
+"Poste": "Prestations",
+"Fournisseur": "Cabinet Atlas",
+"Montant": 1216.49
+},
+{
+"Date": "2025-12-12",
+"Service": "RH",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 765.84
+},
+{
+"Date": "2025-12-13",
+"Service": "RH",
+"Poste": "Déplacements",
+"Fournisseur": "Air France",
+"Montant": 862.86
+},
+{
+"Date": "2025-12-15",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "Hôtel Mercure",
+"Montant": 690.1
+},
+{
+"Date": "2025-12-17",
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Fournisseur": "Bureau Vallée",
+"Montant": 208.84
+},
+{
+"Date": "2025-12-20",
+"Service": "Production",
+"Poste": "Logiciels",
+"Fournisseur": "Microsoft",
+"Montant": 1537.48
+},
+{
+"Date": "2025-12-22",
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Fournisseur": "SNCF",
+"Montant": 381.87
+},
+{
+"Date": "2025-12-23",
+"Service": "Logistique",
+"Poste": "Formation",
+"Fournisseur": "Cegos",
+"Montant": 653.93
+},
+{
+"Date": "2025-12-25",
+"Service": "Informatique",
+"Poste": "Formation",
+"Fournisseur": "OpenClassrooms",
+"Montant": 1787.52
+},
+{
+"Date": "2025-12-27",
+"Service": "Informatique",
+"Poste": "Prestations",
+"Fournisseur": "Studio Nord",
+"Montant": 2336.67
+}
+],
+"budget": [
+{
+"Service": "Commercial",
+"Poste": "Déplacements",
+"Budget annuel": 2700.0
+},
+{
+"Service": "Commercial",
+"Poste": "Logiciels",
+"Budget annuel": 2200.0
+},
+{
+"Service": "Commercial",
+"Poste": "Fournitures",
+"Budget annuel": 300.0
+},
+{
+"Service": "Commercial",
+"Poste": "Prestations",
+"Budget annuel": 33900.0
+},
+{
+"Service": "Commercial",
+"Poste": "Formation",
+"Budget annuel": 9300.0
+},
+{
+"Service": "Marketing",
+"Poste": "Déplacements",
+"Budget annuel": 3500.0
+},
+{
+"Service": "Marketing",
+"Poste": "Logiciels",
+"Budget annuel": 5900.0
+},
+{
+"Service": "Marketing",
+"Poste": "Fournitures",
+"Budget annuel": 1900.0
+},
+{
+"Service": "Marketing",
+"Poste": "Prestations",
+"Budget annuel": 22400.0
+},
+{
+"Service": "Marketing",
+"Poste": "Formation",
+"Budget annuel": 5000.0
+},
+{
+"Service": "Production",
+"Poste": "Déplacements",
+"Budget annuel": 5400.0
+},
+{
+"Service": "Production",
+"Poste": "Logiciels",
+"Budget annuel": 3600.0
+},
+{
+"Service": "Production",
+"Poste": "Fournitures",
+"Budget annuel": 1100.0
+},
+{
+"Service": "Production",
+"Poste": "Prestations",
+"Budget annuel": 26600.0
+},
+{
+"Service": "Production",
+"Poste": "Formation",
+"Budget annuel": 2100.0
+},
+{
+"Service": "Logistique",
+"Poste": "Déplacements",
+"Budget annuel": 2300.0
+},
+{
+"Service": "Logistique",
+"Poste": "Logiciels",
+"Budget annuel": 8800.0
+},
+{
+"Service": "Logistique",
+"Poste": "Fournitures",
+"Budget annuel": 1600.0
+},
+{
+"Service": "Logistique",
+"Poste": "Prestations",
+"Budget annuel": 6000.0
+},
+{
+"Service": "Logistique",
+"Poste": "Formation",
+"Budget annuel": 4400.0
+},
+{
+"Service": "Informatique",
+"Poste": "Déplacements",
+"Budget annuel": 1400.0
+},
+{
+"Service": "Informatique",
+"Poste": "Logiciels",
+"Budget annuel": 9900.0
+},
+{
+"Service": "Informatique",
+"Poste": "Fournitures",
+"Budget annuel": 1800.0
+},
+{
+"Service": "Informatique",
+"Poste": "Prestations",
+"Budget annuel": 25500.0
+},
+{
+"Service": "Informatique",
+"Poste": "Formation",
+"Budget annuel": 2300.0
+},
+{
+"Service": "RH",
+"Poste": "Déplacements",
+"Budget annuel": 4000.0
+},
+{
+"Service": "RH",
+"Poste": "Logiciels",
+"Budget annuel": 8900.0
+},
+{
+"Service": "RH",
+"Poste": "Fournitures",
+"Budget annuel": 1600.0
+},
+{
+"Service": "RH",
+"Poste": "Prestations",
+"Budget annuel": 22400.0
+},
+{
+"Service": "RH",
+"Poste": "Formation",
+"Budget annuel": 3200.0
+}
+],
+"services": [
+{
+"Service": "Commercial",
+"Direction": "Ventes",
+"Responsable": "Claire Morel"
+},
+{
+"Service": "Marketing",
+"Direction": "Ventes",
+"Responsable": "Julien Faure"
+},
+{
+"Service": "Production",
+"Direction": "Opérations",
+"Responsable": "Nadia Benali"
+},
+{
+"Service": "Logistique",
+"Direction": "Opérations",
+"Responsable": "Marc Giraud"
+},
+{
+"Service": "Informatique",
+"Direction": "Support",
+"Responsable": "Sophie Blanc"
+},
+{
+"Service": "RH",
+"Direction": "Support",
+"Responsable": "Élodie Roux"
+}
+]
+},
+"magasins": [
+{
+"Mois": "2025-01",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 10598.26,
+"CA TTC": 11181.16,
+"Marge": 2813.24,
+"Taux de marge": 25.2,
+"Nb tickets": 1385
+},
+{
+"Mois": "2025-01",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 12407.72,
+"CA TTC": 13090.14,
+"Marge": 4030.04,
+"Taux de marge": 30.8,
+"Nb tickets": 810
+},
+{
+"Mois": "2025-01",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 7142.25,
+"CA TTC": 7535.07,
+"Marge": 3092.91,
+"Taux de marge": 41.0,
+"Nb tickets": 531
+},
+{
+"Mois": "2025-01",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 8251.91,
+"CA TTC": 8705.76,
+"Marge": 2243.35,
+"Taux de marge": 25.8,
+"Nb tickets": 1079
+},
+{
+"Mois": "2025-01",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 13863.21,
+"CA TTC": 14625.69,
+"Marge": 4601.01,
+"Taux de marge": 31.5,
+"Nb tickets": 326
+},
+{
+"Mois": "2025-01",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6421.04,
+"CA TTC": 6774.2,
+"Marge": 2526.91,
+"Taux de marge": 37.3,
+"Nb tickets": 672
+},
+{
+"Mois": "2025-01",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10342.37,
+"CA TTC": 10911.2,
+"Marge": 2757.86,
+"Taux de marge": 25.3,
+"Nb tickets": 626
+},
+{
+"Mois": "2025-01",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 15166.0,
+"CA TTC": 16000.13,
+"Marge": 4535.39,
+"Taux de marge": 28.3,
+"Nb tickets": 1211
+},
+{
+"Mois": "2025-01",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 4874.02,
+"CA TTC": 5142.09,
+"Marge": 1759.29,
+"Taux de marge": 34.2,
+"Nb tickets": 310
+},
+{
+"Mois": "2025-01",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 7628.72,
+"CA TTC": 8048.3,
+"Marge": 1821.68,
+"Taux de marge": 22.6,
+"Nb tickets": 639
+},
+{
+"Mois": "2025-01",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 15825.75,
+"CA TTC": 16696.17,
+"Marge": 4957.71,
+"Taux de marge": 29.7,
+"Nb tickets": 707
+},
+{
+"Mois": "2025-01",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 5929.76,
+"CA TTC": 6255.9,
+"Marge": 2461.79,
+"Taux de marge": 39.4,
+"Nb tickets": 719
+},
+{
+"Mois": "2025-02",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 8650.35,
+"CA TTC": 9126.12,
+"Marge": 2395.52,
+"Taux de marge": 26.2,
+"Nb tickets": 703
+},
+{
+"Mois": "2025-02",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 18846.22,
+"CA TTC": 19882.76,
+"Marge": 6649.03,
+"Taux de marge": 33.4,
+"Nb tickets": 911
+},
+{
+"Mois": "2025-02",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 5295.72,
+"CA TTC": 5586.98,
+"Marge": 2086.92,
+"Taux de marge": 37.4,
+"Nb tickets": 598
+},
+{
+"Mois": "2025-02",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 7837.38,
+"CA TTC": 8268.44,
+"Marge": 1917.69,
+"Taux de marge": 23.2,
+"Nb tickets": 306
+},
+{
+"Mois": "2025-02",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 14175.04,
+"CA TTC": 14954.67,
+"Marge": 4828.5,
+"Taux de marge": 32.3,
+"Nb tickets": 435
+},
+{
+"Mois": "2025-02",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 5343.02,
+"CA TTC": 5636.89,
+"Marge": 2278.47,
+"Taux de marge": 40.4,
+"Nb tickets": 1284
+},
+{
+"Mois": "2025-02",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 9498.1,
+"CA TTC": 10020.5,
+"Marge": 2253.3,
+"Taux de marge": 22.5,
+"Nb tickets": 1267
+},
+{
+"Mois": "2025-02",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 14824.09,
+"CA TTC": 15639.42,
+"Marge": 4418.67,
+"Taux de marge": 28.3,
+"Nb tickets": 346
+},
+{
+"Mois": "2025-02",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": -113.74,
+"CA TTC": -120.0,
+"Marge": -30.0,
+"Taux de marge": 25.0,
+"Nb tickets": 1127
+},
+{
+"Mois": "2025-02",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 6894.0,
+"CA TTC": 7273.17,
+"Marge": 1846.01,
+"Taux de marge": 25.4,
+"Nb tickets": 1049
+},
+{
+"Mois": "2025-02",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 12863.6,
+"CA TTC": 13571.1,
+"Marge": 4494.16,
+"Taux de marge": 33.1,
+"Nb tickets": 1227
+},
+{
+"Mois": "2025-02",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 4669.35,
+"CA TTC": 4926.16,
+"Marge": 1752.48,
+"Taux de marge": 35.6,
+"Nb tickets": 702
+},
+{
+"Mois": "2025-03",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 8373.78,
+"CA TTC": 8834.34,
+"Marge": 2012.57,
+"Taux de marge": 22.8,
+"Nb tickets": 1246
+},
+{
+"Mois": "2025-03",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 14573.51,
+"CA TTC": 15375.05,
+"Marge": 4627.85,
+"Taux de marge": 30.1,
+"Nb tickets": 1374
+},
+{
+"Mois": "2025-03",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 5970.64,
+"CA TTC": 6299.03,
+"Marge": 2375.85,
+"Taux de marge": 37.7,
+"Nb tickets": 1052
+},
+{
+"Mois": "2025-03",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 10124.89,
+"CA TTC": 10681.76,
+"Marge": 2326.04,
+"Taux de marge": 21.8,
+"Nb tickets": 486
+},
+{
+"Mois": "2025-03",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 11861.09,
+"CA TTC": 12513.45,
+"Marge": 3889.16,
+"Taux de marge": 31.1,
+"Nb tickets": 1042
+},
+{
+"Mois": "2025-03",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6899.37,
+"CA TTC": 7278.84,
+"Marge": 2677.43,
+"Taux de marge": 36.8,
+"Nb tickets": 488
+},
+{
+"Mois": "2025-03",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 8024.09,
+"CA TTC": 8465.42,
+"Marge": 1957.26,
+"Taux de marge": 23.1,
+"Nb tickets": 663
+},
+{
+"Mois": "2025-03",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 15386.04,
+"CA TTC": 16232.27,
+"Marge": 5159.62,
+"Taux de marge": 31.8,
+"Nb tickets": 933
+},
+{
+"Mois": "2025-03",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 7100.63,
+"CA TTC": 7491.16,
+"Marge": 2653.94,
+"Taux de marge": 35.4,
+"Nb tickets": 399
+},
+{
+"Mois": "2025-03",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 7135.43,
+"CA TTC": 7527.88,
+"Marge": 1843.06,
+"Taux de marge": 24.5,
+"Nb tickets": 1131
+},
+{
+"Mois": "2025-03",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 10806.17,
+"CA TTC": 11400.51,
+"Marge": 3704.19,
+"Taux de marge": 32.5,
+"Nb tickets": 1004
+},
+{
+"Mois": "2025-03",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 6664.45,
+"CA TTC": 7031.0,
+"Marge": 2648.09,
+"Taux de marge": 37.7,
+"Nb tickets": 1163
+},
+{
+"Mois": "2025-04",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 8491.25,
+"CA TTC": 8958.27,
+"Marge": 2355.98,
+"Taux de marge": 26.3,
+"Nb tickets": 367
+},
+{
+"Mois": "2025-04",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 17713.8,
+"CA TTC": 18688.06,
+"Marge": 5601.18,
+"Taux de marge": 30.0,
+"Nb tickets": 724
+},
+{
+"Mois": "2025-04",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 5616.52,
+"CA TTC": 5925.43,
+"Marge": 2355.99,
+"Taux de marge": 39.8,
+"Nb tickets": 571
+},
+{
+"Mois": "2025-04",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 9244.66,
+"CA TTC": 9753.12,
+"Marge": 2475.58,
+"Taux de marge": 25.4,
+"Nb tickets": 518
+},
+{
+"Mois": "2025-04",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 11624.24,
+"CA TTC": 12263.57,
+"Marge": 3705.14,
+"Taux de marge": 30.2,
+"Nb tickets": 420
+},
+{
+"Mois": "2025-04",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6711.64,
+"CA TTC": 7080.78,
+"Marge": 2580.28,
+"Taux de marge": 36.4,
+"Nb tickets": 1228
+},
+{
+"Mois": "2025-04",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10364.09,
+"CA TTC": 10934.11,
+"Marge": 2687.38,
+"Taux de marge": 24.6,
+"Nb tickets": 646
+},
+{
+"Mois": "2025-04",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 16444.41,
+"CA TTC": 17348.85,
+"Marge": 5328.17,
+"Taux de marge": 30.7,
+"Nb tickets": 1299
+},
+{
+"Mois": "2025-04",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 6312.67,
+"CA TTC": 6659.87,
+"Marge": 2438.48,
+"Taux de marge": 36.6,
+"Nb tickets": 861
+},
+{
+"Mois": "2025-04",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 7941.84,
+"CA TTC": 8378.64,
+"Marge": 1972.18,
+"Taux de marge": 23.5,
+"Nb tickets": 600
+},
+{
+"Mois": "2025-04",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 11288.27,
+"CA TTC": 11909.13,
+"Marge": 3929.62,
+"Taux de marge": 33.0,
+"Nb tickets": 1389
+},
+{
+"Mois": "2025-04",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 7006.16,
+"CA TTC": 7391.5,
+"Marge": 2880.09,
+"Taux de marge": 39.0,
+"Nb tickets": 1322
+},
+{
+"Mois": "2025-05",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 11679.4,
+"CA TTC": 12321.77,
+"Marge": 2768.03,
+"Taux de marge": 22.5,
+"Nb tickets": 1307
+},
+{
+"Mois": "2025-05",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 14078.57,
+"CA TTC": 14852.89,
+"Marge": 4864.1,
+"Taux de marge": 32.7,
+"Nb tickets": 1329
+},
+{
+"Mois": "2025-05",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 6295.66,
+"CA TTC": 6641.92,
+"Marge": 2668.31,
+"Taux de marge": 40.2,
+"Nb tickets": 1028
+},
+{
+"Mois": "2025-05",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 9491.11,
+"CA TTC": 10013.12,
+"Marge": 2481.98,
+"Taux de marge": 24.8,
+"Nb tickets": 926
+},
+{
+"Mois": "2025-05",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 12786.37,
+"CA TTC": 13489.62,
+"Marge": 4352.79,
+"Taux de marge": 32.3,
+"Nb tickets": 875
+},
+{
+"Mois": "2025-05",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6687.33,
+"CA TTC": 7055.13,
+"Marge": 2554.87,
+"Taux de marge": 36.2,
+"Nb tickets": 901
+},
+{
+"Mois": "2025-05",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10498.0,
+"CA TTC": 11075.39,
+"Marge": 2573.07,
+"Taux de marge": 23.2,
+"Nb tickets": 665
+},
+{
+"Mois": "2025-05",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 14083.56,
+"CA TTC": 14858.16,
+"Marge": 4156.09,
+"Taux de marge": 28.0,
+"Nb tickets": 813
+},
+{
+"Mois": "2025-05",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 5383.83,
+"CA TTC": 5679.94,
+"Marge": 2060.68,
+"Taux de marge": 36.3,
+"Nb tickets": 891
+},
+{
+"Mois": "2025-05",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 9959.76,
+"CA TTC": 10507.55,
+"Marge": 2596.17,
+"Taux de marge": 24.7,
+"Nb tickets": 1030
+},
+{
+"Mois": "2025-05",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 12693.53,
+"CA TTC": 13391.67,
+"Marge": 4271.03,
+"Taux de marge": 31.9,
+"Nb tickets": 1136
+},
+{
+"Mois": "2025-05",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 5445.61,
+"CA TTC": 5745.12,
+"Marge": 2332.86,
+"Taux de marge": 40.6,
+"Nb tickets": 1221
+},
+{
+"Mois": "2025-06",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 12157.62,
+"CA TTC": 12826.29,
+"Marge": 3359.37,
+"Taux de marge": 26.2,
+"Nb tickets": 1361
+},
+{
+"Mois": "2025-06",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 13182.71,
+"CA TTC": 13907.76,
+"Marge": 4725.48,
+"Taux de marge": 34.0,
+"Nb tickets": 706
+},
+{
+"Mois": "2025-06",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 7694.51,
+"CA TTC": 8117.71,
+"Marge": 3354.57,
+"Taux de marge": 41.3,
+"Nb tickets": 1277
+},
+{
+"Mois": "2025-06",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 7910.5,
+"CA TTC": 8345.58,
+"Marge": 1834.23,
+"Taux de marge": 22.0,
+"Nb tickets": 1153
+},
+{
+"Mois": "2025-06",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 11642.19,
+"CA TTC": 12282.51,
+"Marge": 4021.09,
+"Taux de marge": 32.7,
+"Nb tickets": 1357
+},
+{
+"Mois": "2025-06",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6253.08,
+"CA TTC": 6597.0,
+"Marge": 2467.15,
+"Taux de marge": 37.4,
+"Nb tickets": 854
+},
+{
+"Mois": "2025-06",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 9590.22,
+"CA TTC": 10117.68,
+"Marge": 2198.83,
+"Taux de marge": 21.7,
+"Nb tickets": 627
+},
+{
+"Mois": "2025-06",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 14118.12,
+"CA TTC": 14894.62,
+"Marge": 4731.91,
+"Taux de marge": 31.8,
+"Nb tickets": 670
+},
+{
+"Mois": "2025-06",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 5110.33,
+"CA TTC": 5391.4,
+"Marge": 2124.93,
+"Taux de marge": 39.4,
+"Nb tickets": 385
+},
+{
+"Mois": "2025-06",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 10611.56,
+"CA TTC": 11195.2,
+"Marge": 2944.66,
+"Taux de marge": 26.3,
+"Nb tickets": 639
+},
+{
+"Mois": "2025-06",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 10939.43,
+"CA TTC": 11541.1,
+"Marge": 3315.51,
+"Taux de marge": 28.7,
+"Nb tickets": 949
+},
+{
+"Mois": "2025-06",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 7027.06,
+"CA TTC": 7413.55,
+"Marge": 2807.38,
+"Taux de marge": 37.9,
+"Nb tickets": 373
+},
+{
+"Mois": "2025-07",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 9682.6,
+"CA TTC": 10215.14,
+"Marge": 2378.62,
+"Taux de marge": 23.3,
+"Nb tickets": 447
+},
+{
+"Mois": "2025-07",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 16261.36,
+"CA TTC": 17155.74,
+"Marge": 5039.44,
+"Taux de marge": 29.4,
+"Nb tickets": 1065
+},
+{
+"Mois": "2025-07",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 6542.71,
+"CA TTC": 6902.56,
+"Marge": 2573.33,
+"Taux de marge": 37.3,
+"Nb tickets": 870
+},
+{
+"Mois": "2025-07",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 10110.15,
+"CA TTC": 10666.21,
+"Marge": 2747.48,
+"Taux de marge": 25.8,
+"Nb tickets": 1065
+},
+{
+"Mois": "2025-07",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 16374.92,
+"CA TTC": 17275.54,
+"Marge": 5408.9,
+"Taux de marge": 31.3,
+"Nb tickets": 917
+},
+{
+"Mois": "2025-07",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 5990.54,
+"CA TTC": 6320.02,
+"Marge": null,
+"Taux de marge": null,
+"Nb tickets": 995
+},
+{
+"Mois": "2025-07",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10475.8,
+"CA TTC": 11051.97,
+"Marge": 2542.76,
+"Taux de marge": 23.0,
+"Nb tickets": 1020
+},
+{
+"Mois": "2025-07",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 15503.97,
+"CA TTC": 16356.69,
+"Marge": 4988.53,
+"Taux de marge": 30.5,
+"Nb tickets": 1056
+},
+{
+"Mois": "2025-07",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 7182.67,
+"CA TTC": 7577.72,
+"Marge": 2681.87,
+"Taux de marge": 35.4,
+"Nb tickets": 1083
+},
+{
+"Mois": "2025-07",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 8989.22,
+"CA TTC": 9483.63,
+"Marge": 2484.2,
+"Taux de marge": 26.2,
+"Nb tickets": 572
+},
+{
+"Mois": "2025-07",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 14250.46,
+"CA TTC": 15034.24,
+"Marge": 4521.84,
+"Taux de marge": 30.1,
+"Nb tickets": 301
+},
+{
+"Mois": "2025-07",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 6908.78,
+"CA TTC": 7288.76,
+"Marge": 2673.37,
+"Taux de marge": 36.7,
+"Nb tickets": 588
+},
+{
+"Mois": "2025-08",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 9285.06,
+"CA TTC": 9795.74,
+"Marge": 2528.01,
+"Taux de marge": 25.8,
+"Nb tickets": 1069
+},
+{
+"Mois": "2025-08",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 15155.98,
+"CA TTC": 15989.56,
+"Marge": 5429.32,
+"Taux de marge": 34.0,
+"Nb tickets": 1310
+},
+{
+"Mois": "2025-08",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 7612.66,
+"CA TTC": 8031.36,
+"Marge": 3340.3,
+"Taux de marge": 41.6,
+"Nb tickets": 1077
+},
+{
+"Mois": "2025-08",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 8298.35,
+"CA TTC": 8754.76,
+"Marge": 2250.31,
+"Taux de marge": 25.7,
+"Nb tickets": 625
+},
+{
+"Mois": "2025-08",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 14174.03,
+"CA TTC": 14953.6,
+"Marge": 4412.94,
+"Taux de marge": 29.5,
+"Nb tickets": 916
+},
+{
+"Mois": "2025-08",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 7274.91,
+"CA TTC": 7675.03,
+"Marge": 2867.22,
+"Taux de marge": 37.4,
+"Nb tickets": 953
+},
+{
+"Mois": "2025-08",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10453.04,
+"CA TTC": 11027.96,
+"Marge": 2544.81,
+"Taux de marge": 23.1,
+"Nb tickets": 886
+},
+{
+"Mois": "2025-08",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 11471.79,
+"CA TTC": 12102.74,
+"Marge": 3394.5,
+"Taux de marge": 28.0,
+"Nb tickets": 1208
+},
+{
+"Mois": "2025-08",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 6472.57,
+"CA TTC": 6828.56,
+"Marge": 2356.11,
+"Taux de marge": 34.5,
+"Nb tickets": 579
+},
+{
+"Mois": "2025-08",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 9998.64,
+"CA TTC": 10548.56,
+"Marge": 2285.17,
+"Taux de marge": 21.7,
+"Nb tickets": 1390
+},
+{
+"Mois": "2025-08",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 13962.08,
+"CA TTC": 14729.99,
+"Marge": 4332.02,
+"Taux de marge": 29.4,
+"Nb tickets": 1271
+},
+{
+"Mois": "2025-08",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 8188.57,
+"CA TTC": 8638.94,
+"Marge": 3115.81,
+"Taux de marge": 36.1,
+"Nb tickets": 848
+},
+{
+"Mois": "2025-09",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 11573.96,
+"CA TTC": 12210.53,
+"Marge": 3060.32,
+"Taux de marge": 25.1,
+"Nb tickets": 885
+},
+{
+"Mois": "2025-09",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 14221.94,
+"CA TTC": 15004.15,
+"Marge": 4751.79,
+"Taux de marge": 31.7,
+"Nb tickets": 1272
+},
+{
+"Mois": "2025-09",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 6757.41,
+"CA TTC": 7129.07,
+"Marge": 2905.98,
+"Taux de marge": 40.8,
+"Nb tickets": 542
+},
+{
+"Mois": "2025-09",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 6886.73,
+"CA TTC": 7265.5,
+"Marge": 1613.3,
+"Taux de marge": 22.2,
+"Nb tickets": 878
+},
+{
+"Mois": "2025-09",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 13801.93,
+"CA TTC": 14561.04,
+"Marge": 4365.98,
+"Taux de marge": 30.0,
+"Nb tickets": 907
+},
+{
+"Mois": "2025-09",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6421.28,
+"CA TTC": 6774.45,
+"Marge": 2330.57,
+"Taux de marge": 34.4,
+"Nb tickets": null
+},
+{
+"Mois": "2025-09",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 8210.63,
+"CA TTC": 8662.21,
+"Marge": 2180.81,
+"Taux de marge": 25.2,
+"Nb tickets": 571
+},
+{
+"Mois": "2025-09",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 10833.65,
+"CA TTC": 11429.5,
+"Marge": 3367.7,
+"Taux de marge": 29.5,
+"Nb tickets": 1233
+},
+{
+"Mois": "2025-09",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 6304.72,
+"CA TTC": 6651.48,
+"Marge": 2329.2,
+"Taux de marge": 35.0,
+"Nb tickets": 691
+},
+{
+"Mois": "2025-09",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 6880.54,
+"CA TTC": 7258.97,
+"Marge": 1839.15,
+"Taux de marge": 25.3,
+"Nb tickets": 1175
+},
+{
+"Mois": "2025-09",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 14168.55,
+"CA TTC": 14947.82,
+"Marge": 4809.0,
+"Taux de marge": 32.2,
+"Nb tickets": 1286
+},
+{
+"Mois": "2025-09",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 6747.36,
+"CA TTC": 7118.47,
+"Marge": 2889.61,
+"Taux de marge": 40.6,
+"Nb tickets": 1274
+},
+{
+"Mois": "2025-10",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 9578.3,
+"CA TTC": 10105.11,
+"Marge": 2595.91,
+"Taux de marge": 25.7,
+"Nb tickets": 702
+},
+{
+"Mois": "2025-10",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 18381.53,
+"CA TTC": 19392.51,
+"Marge": 5969.7,
+"Taux de marge": 30.8,
+"Nb tickets": 435
+},
+{
+"Mois": "2025-10",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 6125.91,
+"CA TTC": 6462.83,
+"Marge": 2211.87,
+"Taux de marge": 34.2,
+"Nb tickets": 1186
+},
+{
+"Mois": "2025-10",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 9059.3,
+"CA TTC": 9557.56,
+"Marge": 2361.89,
+"Taux de marge": 24.7,
+"Nb tickets": 1267
+},
+{
+"Mois": "2025-10",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 16054.27,
+"CA TTC": 16937.26,
+"Marge": 4875.33,
+"Taux de marge": 28.8,
+"Nb tickets": 1279
+},
+{
+"Mois": "2025-10",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6329.03,
+"CA TTC": 6677.13,
+"Marge": 2734.55,
+"Taux de marge": 41.0,
+"Nb tickets": 977
+},
+{
+"Mois": "2025-10",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 8889.74,
+"CA TTC": 9378.68,
+"Marge": 2217.37,
+"Taux de marge": 23.6,
+"Nb tickets": 399
+},
+{
+"Mois": "2025-10",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 11024.68,
+"CA TTC": 11631.04,
+"Marge": 3410.93,
+"Taux de marge": 29.3,
+"Nb tickets": 474
+},
+{
+"Mois": "2025-10",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 6576.05,
+"CA TTC": 6937.73,
+"Marge": 2722.6,
+"Taux de marge": 39.2,
+"Nb tickets": 352
+},
+{
+"Mois": "2025-10",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 8103.18,
+"CA TTC": 8548.86,
+"Marge": 2022.73,
+"Taux de marge": 23.7,
+"Nb tickets": 440
+},
+{
+"Mois": "2025-10",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 16577.73,
+"CA TTC": 17489.51,
+"Marge": 5639.97,
+"Taux de marge": 32.2,
+"Nb tickets": 400
+},
+{
+"Mois": "2025-10",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 4865.51,
+"CA TTC": 5133.11,
+"Marge": 1803.26,
+"Taux de marge": 35.1,
+"Nb tickets": 527
+},
+{
+"Mois": "2025-11",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 10993.55,
+"CA TTC": 11598.2,
+"Marge": 2580.16,
+"Taux de marge": 22.2,
+"Nb tickets": 899
+},
+{
+"Mois": "2025-11",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 17055.29,
+"CA TTC": 17993.33,
+"Marge": 5508.73,
+"Taux de marge": 30.6,
+"Nb tickets": 674
+},
+{
+"Mois": "2025-11",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 7029.34,
+"CA TTC": 7415.95,
+"Marge": 2769.55,
+"Taux de marge": 37.3,
+"Nb tickets": 630
+},
+{
+"Mois": "2025-11",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 7082.72,
+"CA TTC": 7472.27,
+"Marge": 1690.46,
+"Taux de marge": 22.6,
+"Nb tickets": 521
+},
+{
+"Mois": "2025-11",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 14558.61,
+"CA TTC": 15359.33,
+"Marge": 4995.2,
+"Taux de marge": 32.5,
+"Nb tickets": 873
+},
+{
+"Mois": "2025-11",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 4697.08,
+"CA TTC": 4955.42,
+"Marge": 1911.4,
+"Taux de marge": 38.6,
+"Nb tickets": 1116
+},
+{
+"Mois": "2025-11",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10196.92,
+"CA TTC": 10757.75,
+"Marge": 2393.04,
+"Taux de marge": 22.2,
+"Nb tickets": 1184
+},
+{
+"Mois": "2025-11",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 11162.14,
+"CA TTC": 11776.06,
+"Marge": 3786.0,
+"Taux de marge": 32.1,
+"Nb tickets": 1302
+},
+{
+"Mois": "2025-11",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 5802.72,
+"CA TTC": 6121.87,
+"Marge": 2530.35,
+"Taux de marge": 41.3,
+"Nb tickets": 1066
+},
+{
+"Mois": "2025-11",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 10336.42,
+"CA TTC": 10904.92,
+"Marge": 2427.82,
+"Taux de marge": 22.3,
+"Nb tickets": 903
+},
+{
+"Mois": "2025-11",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 11518.47,
+"CA TTC": 12151.99,
+"Marge": 3866.08,
+"Taux de marge": 31.8,
+"Nb tickets": 1335
+},
+{
+"Mois": "2025-11",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 5292.55,
+"CA TTC": 5583.64,
+"Marge": 2309.34,
+"Taux de marge": 41.4,
+"Nb tickets": 751
+},
+{
+"Mois": "2025-12",
+"Magasin": "Lyon",
+"Catégorie": "Épicerie",
+"CA HT": 11713.64,
+"CA TTC": 12357.89,
+"Marge": 2996.55,
+"Taux de marge": 24.2,
+"Nb tickets": 820
+},
+{
+"Mois": "2025-12",
+"Magasin": "Lyon",
+"Catégorie": "Frais",
+"CA HT": 23304.19,
+"CA TTC": 24585.92,
+"Marge": 7291.53,
+"Taux de marge": 29.7,
+"Nb tickets": 573
+},
+{
+"Mois": "2025-12",
+"Magasin": "Lyon",
+"Catégorie": "Boissons",
+"CA HT": 9893.47,
+"CA TTC": 10437.61,
+"Marge": 4254.64,
+"Taux de marge": 40.8,
+"Nb tickets": 1228
+},
+{
+"Mois": "2025-12",
+"Magasin": "Nantes",
+"Catégorie": "Épicerie",
+"CA HT": 12548.82,
+"CA TTC": 13239.0,
+"Marge": 2973.58,
+"Taux de marge": 22.5,
+"Nb tickets": 338
+},
+{
+"Mois": "2025-12",
+"Magasin": "Nantes",
+"Catégorie": "Frais",
+"CA HT": 18885.84,
+"CA TTC": 19924.56,
+"Marge": 5664.26,
+"Taux de marge": 28.4,
+"Nb tickets": 373
+},
+{
+"Mois": "2025-12",
+"Magasin": "Nantes",
+"Catégorie": "Boissons",
+"CA HT": 6218.05,
+"CA TTC": 6560.04,
+"Marge": 2305.75,
+"Taux de marge": 35.1,
+"Nb tickets": 1228
+},
+{
+"Mois": "2025-12",
+"Magasin": "Lille",
+"Catégorie": "Épicerie",
+"CA HT": 10062.7,
+"CA TTC": 10616.15,
+"Marge": 2739.95,
+"Taux de marge": 25.8,
+"Nb tickets": 1283
+},
+{
+"Mois": "2025-12",
+"Magasin": "Lille",
+"Catégorie": "Frais",
+"CA HT": 21279.08,
+"CA TTC": 22449.43,
+"Marge": 6413.12,
+"Taux de marge": 28.6,
+"Nb tickets": 1386
+},
+{
+"Mois": "2025-12",
+"Magasin": "Lille",
+"Catégorie": "Boissons",
+"CA HT": 6012.71,
+"CA TTC": 6343.41,
+"Marge": 2518.97,
+"Taux de marge": 39.7,
+"Nb tickets": 409
+},
+{
+"Mois": "2025-12",
+"Magasin": "Bordeaux",
+"Catégorie": "Épicerie",
+"CA HT": 13105.21,
+"CA TTC": 13826.0,
+"Marge": 3613.31,
+"Taux de marge": 26.1,
+"Nb tickets": 1179
+},
+{
+"Mois": "2025-12",
+"Magasin": "Bordeaux",
+"Catégorie": "Frais",
+"CA HT": 19088.45,
+"CA TTC": 20138.31,
+"Marge": 5897.13,
+"Taux de marge": 29.3,
+"Nb tickets": 537
+},
+{
+"Mois": "2025-12",
+"Magasin": "Bordeaux",
+"Catégorie": "Boissons",
+"CA HT": 6193.42,
+"CA TTC": 6534.06,
+"Marge": 2687.24,
+"Taux de marge": 41.1,
+"Nb tickets": 1306
+}
+]
+}

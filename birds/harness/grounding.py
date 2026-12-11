@@ -738,12 +738,12 @@ def note(sheet: Sheet, lang: str, numbers: dict[int, int] | None = None, lines: 
         body = "".join(f"[{num.get(n, n)}] {t}\n" for n, t in rows)
         if sheet.own:  # Bird itself: its press kit, the only facts on Bird (the web's « Bird » is another one)
             return (f"Faits officiels de Bird Models (dossier de presse) :\n{body}"
-                    "Ces lignes sont les seuls faits sur Bird, Bird Models, Bird S 4B et Arthur Dubrou : appuie-toi "
+                    "Ces lignes sont les seuls faits sur Bird, Bird Models, ses modèles et Arthur Dubrou : appuie-toi "
                     "dessus, cite-les par leur numéro, avec assurance ; n'ajoute aucun autre chiffre, date, nom, "
                     "client, levée de fonds ou citation. Un résultat web sur « Bird » parle d'un autre Bird : ne t'en "
                     "sers pas pour Bird.\n" if fr else
                     f"Bird Models' official facts (press kit):\n{body}"
-                    "These lines are the only facts about Bird, Bird Models, Bird S 4B and Arthur Dubrou: rely on "
+                    "These lines are the only facts about Bird, Bird Models, its models and Arthur Dubrou: rely on "
                     "them, cite them by number, confidently; add no other figure, date, name, customer, funding or "
                     "quotation. A web result on \"Bird\" is about another Bird: never use it for Bird.\n")  # fmt: skip
         label = ("extraits de recherche web, à recouper" if fr else "web search excerpts, to cross-check") if \

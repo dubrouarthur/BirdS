@@ -14,7 +14,7 @@ DEFAULT_ENDPOINT_HOSTS = ("endpoints.huggingface.cloud",)  # i.e. *.endpoints.hu
 # Energy per answer, default method "tokens": Wh = input/1000 x WH_PER_1K_IN + output/1000 x WH_PER_1K_OUT.
 # Bird S 4B (dense, bf16) served by vLLM on one NVIDIA L4 (72 W TDP, 300 GB/s). The values are central estimates at
 # the FULL serving boundary (GPU x SERVING_OVERHEAD), the boundary of the 0.24 Wh reference below.
-# Derivation (GPU only first, then x 1.72):
+# Derivation (GPU only first, then x 1.64):
 # - output tokens (decode, memory-bound): each step reads the ~8 GB of weights once for the whole batch. Alone on the
 #   card ~25 tok/s at 60-72 W = 2.4-2.9 J/token (the upper bound); at concurrency 8-16 ~250-400 tok/s at ~70 W =
 #   0.18-0.28 J/token; at concurrency 64 ~0.076 J/token. Central: 0.2 J/token. Cross-checks: Llama 3.1 8B under
@@ -23,27 +23,30 @@ DEFAULT_ENDPOINT_HOSTS = ("endpoints.huggingface.cloud",)  # i.e. *.endpoints.hu
 #   L4/A10 throughput under vLLM: https://www.truefoundry.com/blog/vllm-benchmark
 # - input tokens (prefill, compute-bound): 8 GFLOP/token at ~50 TFLOPS effective = ~6 000 tok/s at 72 W =
 #   0.012 J/token (ML.ENERGY measured 0.017 J per input token for 8B, so ~0.0085 J for 4B).
-# - serving boundary: Google measured the whole service (host CPU/DRAM, idle capacity, PUE 1.09) at 0.24 / 0.14 =
-#   1.72 x the active accelerators (https://arxiv.org/html/2508.15734v1).
-# - central: 0.2 J x 1.72 / 3.6 = 0.096 Wh per 1 000 output tokens; 0.012 J x 1.72 / 3.6 = 0.0057 per 1 000 input.
+# - serving boundary, the same as Bird 35B's (ENERGY_35B below): x HOST_FACTOR 1.43 for the host CPU/DRAM (Google:
+#   (0.14 + 0.06) / 0.14 Wh, https://arxiv.org/html/2508.15734v1) x PUE 1.15 = 1.64. Until 10/12/2026 it was 1.72,
+#   Google's whole 0.24 / 0.14, which also charged the idle machines of Google's fleet (0.02 Wh) and its PUE 1.09:
+#   the idle share is not this turn's compute ("on surestime tout", owner 10/12/2026), so it went (-4.5 %).
+# - central: 0.2 J x 1.64 / 3.6 = 0.091 Wh per 1 000 output tokens; 0.012 J x 1.64 / 3.6 = 0.0055 per 1 000 input.
 #   Independent top-down check, full boundary: Llama 3.1 8B ~0.17 Wh per 1k output and ~0.018 per 1k input
 #   (https://arxiv.org/html/2505.09598v5, Table 4), halved for 4B: 0.09 and 0.009.
-#   The central value ASSUMES 8-16 concurrent requests on the card; nothing measures it (vLLM's /metrics
-#   num_requests_running would). A quiet dedicated endpoint serving one request at a time sits near the high bound.
-# - range, same x 1.72 boundary as the central value: low = a well-batched L4 (0.076 J x 1.72 / 3.6 = 0.036 Wh per
+#   The central value ASSUMES 8-16 concurrent requests on the card; it is not measured on the 4B (its endpoint sleeps
+#   and was not woken for this). Bird 35B's endpoint, measured 10/12/2026, ran ~2 requests per step on average: if
+#   the 4B sees the same, its true value is ABOVE this central one (inside the range), not below.
+# - range, same x 1.64 boundary as the central value: low = a well-batched L4 (0.076 J x 1.64 / 3.6 = 0.035 Wh per
 #   1 000 output tokens); high = one request alone on the card at TDP (72 W x 40 s per 1 000 tokens = 0.8 Wh GPU,
-#   x 1.72 = 1.38). Input: 0.0085 J x 1.72 / 3.6 = 0.004 (low), 0.03 J x 1.72 / 3.6 = 0.0143 (high, long context).
+#   x 1.64 = 1.31). Input: 0.0085 J x 1.64 / 3.6 = 0.0039 (low), 0.03 J x 1.64 / 3.6 = 0.0137 (high, long context).
 # Prompt tokens served from vLLM's prefix cache (cached_tokens) skip prefill, so they count CACHED_INPUT_SHARE of an
 # input token: 0, their KV is reused, and attending to them during decode is already in the per-output-token figure
 # (measured with long contexts).
 # The former default, rated power x HTTP stream time, counted network, queueing and the whole card for one request:
 # up to 5-15 x high under batching; about 1.5 x when the card serves one request (it draws less than its TDP and
 # time to first token is ~0.6 s of ~10 s). It stays available only on request: BIRD_ENERGY_METHOD=power_time.
-WH_PER_1K_OUT = 0.10
-WH_PER_1K_IN = 0.006
-WH_PER_1K_OUT_RANGE = (0.036, 1.38)
-WH_PER_1K_IN_RANGE = (0.004, 0.0143)
-SERVING_OVERHEAD = 1.72  # already inside WH_PER_1K_*: the GPU-only share is these values / 1.72
+WH_PER_1K_OUT = 0.091
+WH_PER_1K_IN = 0.0055
+WH_PER_1K_OUT_RANGE = (0.035, 1.31)
+WH_PER_1K_IN_RANGE = (0.0039, 0.0137)
+SERVING_OVERHEAD = 1.64  # already inside WH_PER_1K_*: HOST_FACTOR 1.43 x PUE 1.15; GPU only = values / 1.64
 CACHED_INPUT_SHARE = 0.0
 ENERGY_SOURCES = (
     {"label": "ML.ENERGY Benchmark (2025)", "url": "https://arxiv.org/html/2505.06371v2"},
@@ -51,6 +54,78 @@ ENERGY_SOURCES = (
     {"label": "Google, AI inference at scale (2025)", "url": "https://arxiv.org/html/2508.15734v1"},
     {"label": "How Hungry is AI? (2025)", "url": "https://arxiv.org/html/2505.09598v5"},
 )
+# Bird 35B, MEASURED server-side on its vLLM endpoint (one NVIDIA H200 SXM 141 GB, 700 W TDP), 10/12/2026:
+# docs/measures/energy-35b-2026-12-10.md (method, raw /metrics deltas, sources). Wh = GPU power x GPU-busy time per
+# token x host factor x PUE, network, queue, tool time, idle time and wake-ups excluded.
+# - GPU time per output token (decode): step time / requests in the step. Measured alone 4.37 ms (b = 1); at the
+#   endpoint's observed mean concurrency (b ~ 2: generation_tokens / engine steps) 2.8 ms; well batched (b ~ 20) 0.64.
+# - GPU time per uncached input token (prefill): 24 us measured (20 us at 16k tokens, 90 us for a 1k prompt alone).
+# - GPU power: decode draws far below TDP on an H200 (137-300 W measured, Gated DeltaNet / GQA / MLA, batch <= 32:
+#   https://arxiv.org/abs/2605.11999): 220 W central, 300 W for the bounds. Prefill draws 75-100 % of TDP
+#   (https://arxiv.org/abs/2604.10852): 525 W central (75 %: at 20-24 us per token, ~6 GFLOP each, the card runs
+#   at ~30 % of its bf16 peak), 700 W for the high bound.
+# - host CPU/DRAM: x 1.43 = (0.14 + 0.06) / 0.14 Wh, Google's active accelerator + host share of its 0.24 Wh
+#   (https://arxiv.org/abs/2508.15734); idle machines are NOT attributed. PUE separate: 1.15 (AWS 2024 global),
+#   range 1.09 (Google fleet) - 1.25 (public-cloud average, IDC, as quoted by AWS).
+# - result: out 2.8 ms x 220 W x 1.43 x 1.15 / 3.6 = 0.28 Wh per 1 000; in 24 us x 525 W x 1.64 / 3.6 = 0.0058.
+#   Bounds: out 0.64 ms x 300 W x 1.43 x 1.09 (0.083) to 4.37 ms x 300 W x 1.43 x 1.25 (0.65); in 20 us x 525 W x
+#   1.56 (0.0045) to 90 us x 700 W x 1.79 (0.031).
+HOST_FACTOR = 1.43  # (active accelerators + active host CPU/DRAM) / active accelerators, Google 2025
+PUE_CENTRAL, PUE_RANGE = 1.15, (1.09, 1.25)
+ENERGY_35B = {
+    "wh_per_1k_out": 0.28,
+    "wh_per_1k_in": 0.0058,
+    "wh_per_1k_out_range": (0.083, 0.65),
+    "wh_per_1k_in_range": (0.0045, 0.031),
+    "gpu_s_per_1k_out": 2.8,  # GPU-busy seconds per 1 000 output tokens at the observed concurrency (measured)
+    "gpu_s_per_1k_in": 0.024,  # per 1 000 uncached input tokens (measured prefill time)
+    "serving_overhead": round(HOST_FACTOR * PUE_CENTRAL, 2),  # 1.64, already inside the values above
+    "host_factor": HOST_FACTOR,
+    "pue": PUE_CENTRAL,
+    "gpu": "NVIDIA H200, 700 W max",
+    "measured": "2026-12-10",  # the GPU time per token: vLLM's own clocks, network excluded
+    "sources": (
+        {"label": "NVIDIA H200 (TDP 700 W)", "url": "https://www.nvidia.com/en-us/data-center/h200/"},
+        {"label": "Power capping in LLM decode, H200 (2026)", "url": "https://arxiv.org/abs/2605.11999"},
+        {"label": "Google, AI inference at scale (2025)", "url": "https://arxiv.org/abs/2508.15734"},
+        {"label": "AWS, data-centre PUE (2024)", "url": "https://aws.amazon.com/sustainability/data-centers/"},
+        {"label": "The xPU-athalon, prefill power (2026)", "url": "https://arxiv.org/abs/2604.10852"},
+    ),
+}
+# Bird 35B Fast: the same model quantized (GGUF Q4_K_M, llama.cpp, one request at a time: --parallel 1) on its own
+# endpoint, an NVIDIA RTX PRO 6000 Blackwell Server Edition (600 W max). Measured 10/12/2026 with llama.cpp's own
+# clocks, network excluded (docs/measures/energy-35b-fast-2026-12-10.md, raw: the .json beside it):
+# - GPU time per output token: 5.37 ms median (5.34 - 5.63 over 6 requests); one request at a time, so the card's
+#   whole decode time belongs to the turn (no sharing).
+# - GPU time per uncached input token: 0.113 ms on a 5 900-token prompt (a chat turn reads 4-6k tokens); 1.9 - 2.2 ms
+#   on a prompt of 34-42 tokens (fixed cost), the high bound.
+# - GPU power: no published decode measurement on this card; the H200's measured decode share of its TDP (137-300 W of
+#   700 W, 31 % central: https://arxiv.org/abs/2605.11999) applied to 600 W: 189 W central, 117 W low, the full 600 W
+#   for the high bound. Prefill 75 % of TDP central (https://arxiv.org/abs/2604.10852): 450 W, 600 W high.
+# - serving boundary and PUE: the same as Bird 35B's (x 1.43 host, PUE 1.15, range 1.09 - 1.25).
+# - result: out 5.37 ms x 189 W x 1.43 x 1.15 / 3.6 = 0.46 Wh per 1 000 (0.27 - 1.7); in 0.113 ms x 450 W x 1.64 / 3.6 =
+#   0.023 (0.022 - 0.66). Higher per token than Bird 35B's (0.28): one request at a time, no batching to share the card.
+ENERGY_35B_FAST = {
+    "wh_per_1k_out": 0.46,
+    "wh_per_1k_in": 0.023,
+    "wh_per_1k_out_range": (0.27, 1.7),
+    "wh_per_1k_in_range": (0.022, 0.66),
+    "gpu_s_per_1k_out": 5.37,
+    "gpu_s_per_1k_in": 0.113,
+    "serving_overhead": round(HOST_FACTOR * PUE_CENTRAL, 2),
+    "host_factor": HOST_FACTOR,
+    "pue": PUE_CENTRAL,
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 600 W max",
+    "measured": "2026-12-10",  # llama.cpp's own clocks (timings of each response), network excluded
+    "sources": (
+        {"label": "NVIDIA RTX PRO 6000 Blackwell Server Edition (600 W max)",
+         "url": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"},
+        {"label": "Power capping in LLM decode, H200 (2026)", "url": "https://arxiv.org/abs/2605.11999"},
+        {"label": "Google, AI inference at scale (2025)", "url": "https://arxiv.org/abs/2508.15734"},
+        {"label": "AWS, data-centre PUE (2024)", "url": "https://aws.amazon.com/sustainability/data-centers/"},
+        {"label": "The xPU-athalon, prefill power (2026)", "url": "https://arxiv.org/abs/2604.10852"},
+    ),
+}
 ENERGY_METHODS = ("tokens", "power_time", "off")
 # Power x time, opt-in only (BIRD_ENERGY_METHOD=power_time): rated board power of the NVIDIA L4 of the Inference
 # Endpoint, 72 W TDP: https://www.nvidia.com/en-us/data-center/l4/ (specifications table).
@@ -116,6 +191,14 @@ def _num(value: str | None, default, cast=float, minimum=None):
     return default if n is not None and minimum is not None and n < minimum else n
 
 
+def _runner_url(raw: str | None) -> str | None:
+    """The runner's address: https only (the token travels in a header), or http on this very machine."""
+    u = (raw or "").strip().rstrip("/")
+    if u.startswith("https://") or u.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
+        return u
+    return None
+
+
 @dataclass
 class Settings:
     # the model endpoint configured by the operator (None: demo only, unless a user endpoint is allowed)
@@ -123,9 +206,34 @@ class Settings:
     model: str = "adubrou/Bird-S-4B"  # vLLM serves a repo under its own name unless --served-model-name is set
     model_label: str = "Bird S 4B"  # the product name shown in the interface
     api_key: str | None = None
+    # the other models of birds/harness/models.py, by key: their endpoint (BIRD_MODEL_35B_BASE_URL, BIRD_MODEL_35B,
+    # BIRD_MODEL_35B_API_KEY), only when configured; the default model keeps base_url / model / api_key above
+    model_endpoints: dict = field(default_factory=dict, repr=False)
+    # evaluations only (docs/MODELS.md « Mesurer »): the model a request that names none is answered by (a registry
+    # key, e.g. bird-35b), so the existing evals run a model with its own profile; unset = the default model
+    model_eval: str = ""
+    model_choice: bool = False  # BIRD_MODEL_CHOICE: people pick their model; off: the priority system does
+    # BIRD_MODELS_ENABLED: the hosted models switched on when the console's choice is not in Bird's database (a comma
+    # list of registry keys, « none » for none); unset: every model on (birds/web/model_switch.py)
+    models_enabled: str = ""
+    # the registry key of the model behind BIRD_BASE_URL (birds/harness/models.py): Bird S 4B everywhere, except a
+    # Bird local installed with Bird 35B (BIRD_SERVED_MODEL=bird-35b, set by install.sh): its profile, template,
+    # identity and vision then apply to this deployment's own model
+    served_model: str = "bird-s-4b"
     searxng_url: str | None = None
     searxng_urls: tuple[str, ...] = ()  # BIRD_SEARXNG_URL_2, _3 or BIRD_SEARXNG_URLS: more instances (a hedged pool)
     searxng_key: str | None = field(default=None, repr=False)  # BIRD_SEARXNG_KEY: the gate's key, never logged
+    # Bird Runner (deploy/runner): the remote computer run_python's code runs on; both set = the tool is offered
+    runner_url: str | None = None  # BIRD_RUNNER_URL (https://…)
+    runner_token: str | None = field(default=None, repr=False)  # BIRD_RUNNER_TOKEN, never logged
+    # Bird Browser (deploy/browser): the guarded Chromium read_page asks for a page plain fetching cannot read;
+    # both set = on (docs/BROWSER.md), unset = read_page as before
+    browser_url: str | None = None  # BIRD_BROWSER_URL (https://…, or http on this very machine)
+    browser_token: str | None = field(default=None, repr=False)  # BIRD_BROWSER_TOKEN, never logged
+    # air_quality (Open-Meteo): its free API is for non-commercial use, so a hosted deployment offers the tool only
+    # once the operator says the terms are met (paid plan or own instance): BIRD_AIR_QUALITY=1. On for a Settings
+    # built in code (tests, a private install).
+    air_quality: bool = True
     search_relay_url: str | None = None  # Bird local: the hosted chat's search relay (scripts/bird_local.py)
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
@@ -137,6 +245,9 @@ class Settings:
     # (BIRD_CANVAS_OFF=1): every turn is an ordinary one, the trained make_* tools make the files, and the canvas
     # only adopts them. A gate measured by scripts/canvas_eval.py (docs/CANVAS.md)
     canvas: bool = True
+    # long conversations: the model keeps the facts of the turns the history window drops (birds/harness/compaction.py);
+    # BIRD_HISTORY_FACTS_OFF=1: the extractive note alone, no extra call
+    history_facts: bool = True
     pin_dns: bool = True  # read_page connects to the validated IP; set False only behind a filtering egress proxy
     # user-supplied endpoints ("Mon endpoint" in the settings of the app)
     allow_user_endpoint: bool = False
@@ -163,6 +274,11 @@ class Settings:
     # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): signed-in accounts with one of these addresses
     # (BIRD_ADMIN_EMAILS, comma-separated) may open it, besides BIRD_ADMIN_CODE (16 characters at least)
     admin_emails: tuple[str, ...] = ()
+    # « Nous écrire » (birds/web/contact.py): each message is stored in Supabase and, with a Resend key, e-mailed to
+    # BIRD_CONTACT_TO (default: the first BIRD_ADMIN_EMAILS) from BIRD_CONTACT_FROM; never shown to a browser
+    resend_api_key: str | None = field(default=None, repr=False)
+    contact_to: str | None = field(default=None, repr=False)
+    contact_from: str | None = None
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
     # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md). 0 = no cap. A Settings built
@@ -219,6 +335,11 @@ class Settings:
     api_rate_per_min: int = 20  # per key, per instance (+ the shared minute counter when a store is configured)
     api_concurrency: int = 2  # calls running at once per account
     api_test_key_hashes: tuple[str, ...] = ()  # BIRD_API_TEST_KEY_HASHES: test keys without a database (CI, staging)
+    # Bird Ads (birds/web/ads.py, docs/ADS.md): contextual sponsored cards under an answer, off unless BIRD_ADS=1;
+    # BIRD_ADS_DEMO=1 adds sample campaigns in memory and shows them in the scripted demo too (screenshots, tests)
+    ads: bool = False
+    ads_demo: bool = False
+    ads_contact: str | None = None  # BIRD_ADS_CONTACT: an address or an https link shown on /ads (« Écrire à l'équipe »)
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
     max_messages: int = 60
     max_message_chars: int = 24_000
@@ -298,6 +419,7 @@ class Settings:
             "wh_per_1k_in_range": tuple(round(v * in_k, 6) for v in WH_PER_1K_IN_RANGE),
             "cached_input_share": CACHED_INPUT_SHARE,
             "serving_overhead": SERVING_OVERHEAD,
+            "energy_model": "bird-s-4b",  # the default model's figures (birds/harness/models.py)
         }
 
     @property
@@ -376,6 +498,7 @@ class Settings:
             search_contact=contact,
             pin_dns=_flag(get("BIRD_PIN_DNS"), default=True),
             canvas=not _flag(get("BIRD_CANVAS_OFF"), default=False),
+            history_facts=not _flag(get("BIRD_HISTORY_FACTS_OFF"), default=False),
             energy_method=method if method in ENERGY_METHODS else "tokens",
             wh_per_1k_out=_num(get("BIRD_WH_PER_1K_OUT"), WH_PER_1K_OUT, float, 0.0),
             wh_per_1k_in=_num(get("BIRD_WH_PER_1K_IN"), WH_PER_1K_IN, float, 0.0),
@@ -403,9 +526,19 @@ class Settings:
             model=get("BIRD_MODEL") or "adubrou/Bird-S-4B",
             model_label=get("BIRD_MODEL_LABEL") or "Bird S 4B",
             api_key=api_key,
+            model_endpoints=_model_endpoints(e),
+            model_eval=(get("BIRD_MODEL_EVAL") or "").strip().lower(),
+            model_choice=_flag(get("BIRD_MODEL_CHOICE"), default=False),
+            models_enabled=(get("BIRD_MODELS_ENABLED") or "").strip().lower()[:200],
+            served_model=_served(get("BIRD_SERVED_MODEL")),
             searxng_url=get("BIRD_SEARXNG_URL"),
             searxng_urls=searxng_list(get),
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
+            runner_url=_runner_url(get("BIRD_RUNNER_URL")),
+            runner_token=get("BIRD_RUNNER_TOKEN") or None,
+            browser_url=_runner_url(get("BIRD_BROWSER_URL")),
+            browser_token=get("BIRD_BROWSER_TOKEN") or None,
+            air_quality=_flag(get("BIRD_AIR_QUALITY"), default=False),
             allow_user_endpoint=allow_user,
             endpoint_allowed_hosts=DEFAULT_ENDPOINT_HOSTS + tuple(h for h in hosts if h not in DEFAULT_ENDPOINT_HOSTS),
             grid_intensity=_num(get("BIRD_GRID_INTENSITY"), None, float, 0.0),
@@ -415,6 +548,9 @@ class Settings:
             access_code=access,
             admin_code=get("BIRD_ADMIN_CODE") or None,
             admin_emails=tuple(e.strip().lower() for e in (get("BIRD_ADMIN_EMAILS") or "").split(",") if "@" in e),
+            resend_api_key=get("BIRD_RESEND_API_KEY"),
+            contact_to=(get("BIRD_CONTACT_TO") or "").strip().lower() or None,
+            contact_from=get("BIRD_CONTACT_FROM"),
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
             # the caps apply by default on the hosted deployment only (Vercel): one's own server has none
@@ -450,6 +586,9 @@ class Settings:
             sync_quota_pro=_pair(get("BIRD_SYNC_QUOTA_PRO"), (5000, 500_000_000)),
             memory_runs_per_day=_num(get("BIRD_MEMORY_RUNS_PER_DAY"), 2000, int, 0),
             api_enabled=_flag(get("BIRD_API_ENABLED"), False),
+            ads=_flag(get("BIRD_ADS"), False),
+            ads_demo=_flag(get("BIRD_ADS_DEMO"), False),
+            ads_contact=(get("BIRD_ADS_CONTACT") or "").strip() or None,
             api_key_pepper=get("BIRD_API_KEY_PEPPER"),
             api_rate_per_min=_num(get("BIRD_API_RATE_PER_MIN"), 20, int, 1),
             api_concurrency=_num(get("BIRD_API_CONCURRENCY"), 2, int, 1),
@@ -479,6 +618,37 @@ class Settings:
             trusted_proxies=_proxies(get("BIRD_TRUSTED_PROXIES"), bool(get("VERCEL"))),
             local_bird_port=_local_port(get("BIRD_LOCAL_BIRD_PORT")),
         )
+
+
+def _served(value: str | None) -> str:
+    """BIRD_SERVED_MODEL: a registry key; anything else keeps Bird S 4B."""
+    from birds.harness import models
+
+    v = (value or "").strip().lower()
+    return v if models.known(v) else models.DEFAULT
+
+
+def _model_endpoints(env: Mapping[str, str]) -> dict:
+    """The endpoints of the models other than the default one (birds/harness/models.py), configured in ``env``."""
+    import dataclasses
+    from urllib.parse import urlsplit
+
+    from birds.harness import models
+
+    def hf(url: str | None) -> bool:
+        host = (urlsplit(url or "").hostname or "").lower()
+        return urlsplit(url or "").scheme == "https" and host.endswith(".endpoints.huggingface.cloud")
+
+    out = {}
+    for key, m in models.REGISTRY.items():
+        if key != models.DEFAULT and (ep := models.endpoint(m, env)) is not None:
+            # two Inference Endpoints of the same account take the same access token: without a key of its own, a
+            # second model hosted there uses the default model's (never sent to any other kind of host)
+            own_key = (env.get("BIRD_API_KEY") or "").strip()
+            if ep.api_key is None and own_key and hf(ep.base_url) and hf(env.get("BIRD_BASE_URL")):
+                ep = dataclasses.replace(ep, api_key=own_key)
+            out[key] = ep
+    return out
 
 
 def _zone(value: str | None) -> str:

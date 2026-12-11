@@ -114,6 +114,7 @@ TOOLS_OF = {
     "read": ("read_file",),
     "chart": ("make_chart",),
 }
+ON_THE_COMPUTER = {"run_command", "run_python", "file_job"}  # Bird Runner works on the conversation's files itself
 # shown to the model, after a tool result, when the plan has two items or more
 WHAT_TO_DO = {
     "mail": "call draft_email",
@@ -242,7 +243,10 @@ def extract(request: str, lang: str = "fr", message: str = "", chart: bool = Fal
     m = _URL.search(text)
     if m and (_READ_LINK.search(text) or len(_URL.sub(" ", text).split()) <= 2):
         add("page", m.start())  # « résume https://… », « que dit cette page : https://… », or a link alone
-    names = [n.strip() for n in _ATTACHED.findall(message or "")]
+    from birds.harness.runner import computer_only
+
+    # an archive or a database is never « read »: the console opens it (no read_file owed, no reminder)
+    names = [n.strip() for n in _ATTACHED.findall(message or "") if not computer_only(n.strip())]
     if names:
         short = names[0].rsplit("/", 1)[-1]
         add("read", -1, LABELS["read"][en].format(name=short), names[0])
@@ -338,6 +342,10 @@ def status(items: list[Item], steps, text: str, offered: set[str], figures_ok: b
             if any(t in ok for t in tools):
                 st = "done"
             elif it.kind == "table" and (_table(text) or "make_sheet" in ok):
+                st = "done"
+            elif it.kind == "read" and ok & ON_THE_COMPUTER:
+                # a command or a program that ran on Bird's remote computer had the attached file in hand
+                # (« dézippe cette archive et compte les lignes »: no read_file is owed after unzip and wc)
                 st = "done"
             elif any(t in tried for t in tools):
                 st = "failed"
