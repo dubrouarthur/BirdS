@@ -139,6 +139,6 @@ def test_an_attached_file_is_opened_by_its_outline_and_keeps_its_styles(cfg):
         return EDIT_CODE
 
     made = officecode.make(cfg, model, "remplace progresse par double", "doc", attached=buf.getvalue(), session="t5")
-    assert made.ok and "[p2] paragraph (Normal): Le chiffre progresse." in seen["system"]
+    assert made.ok and "[p2] paragraph (Normal, bold): Le chiffre progresse." in seen["system"]  # its look shown
     p = Document(io.BytesIO(made.data)).paragraphs[1]
     assert p.text == "Le chiffre double." and p.runs[0].bold and p.runs[0].font.size.pt == 13

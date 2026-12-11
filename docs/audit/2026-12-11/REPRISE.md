@@ -233,3 +233,9 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - Relancés (reprise par cache) : agent multi-tours `wf_f44fa961-d5a`, conception Qwen Code / Atelier `wf_1fef5d32-20a`, Studio (revue) `wf_98ef2a88-b30`.
 - En attente d'un créneau : présentations natives `wf_582009b8-f03`, préparation Atelier `wf_00b07c5b-04d`.
 - Production inchangée : `bd38752`. Point d'étape programmé à 23:34 UTC.
+
+## 22:58 UTC — trois nouveaux chantiers demandés
+- **Bird Academy** `wf_8d659e14-307` (script bird-academy-*.js) : conception (UNESCO, docs/ACADEMY.md) → construction → captures → revue.
+- **Bibliothèque de connecteurs** `wf_8ab392ff-4fa` : collecte registre MCP officiel + éditeurs officiels, poignée de main vérifiée, icônes locales (simple-icons CC0 + logos éditeurs), interface pour des centaines d'entrées.
+- **Studio workflows + Cadrage + POC** `wf_6e803876-aec` : docs/STUDIO_WORKFLOWS.md, étapes, modèles de cas complexes, note de cadrage, POC évalué et partageable.
+- Reprise : `Workflow({scriptPath, resumeFromRunId})`.

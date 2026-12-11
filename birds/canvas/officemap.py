@@ -348,6 +348,104 @@ def _pptx_items(data: bytes) -> list[dict]:
 # ------------------------------------------------------------------ reading: .xlsx
 
 
+def _engine(wb):
+    """Bird's own formula engine over an openpyxl workbook (birds/harness/workbook/formula.py: bounded, no eval), or
+    False when the workbook cannot be read by it. A formula openpyxl wrote has no cached value: without this the map,
+    the report and the model saw « =SUM(Ventes!B3:B14) » and never the number it gives."""
+    try:
+        from birds.harness.workbook import formula as F
+        from birds.harness.workbook.model import book_from_openpyxl
+
+        return F.Engine(book_from_openpyxl(wb, "book.xlsx"), max_seconds=1.5)
+    except Exception:  # noqa: BLE001 - the values are a comfort: the formulas alone still read
+        return False
+
+
+def _value_text(v) -> str | None:
+    """A computed value as the map and the report write it: « 172450 », « 0.29 », « #DIV/0! », « Nord »."""
+    from birds.harness.workbook import values as V
+
+    if v is None:
+        return None
+    if isinstance(v, V.XLError):
+        return str(v.code) if hasattr(v, "code") else str(v)
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() and abs(v) < 1e15 else f"{v:.4g}" if abs(v) < 1 else f"{v:.2f}"
+    return _short(str(v), 40)
+
+
+def _formulas_of(wb) -> dict:
+    return {(ws.title, c.row, c.column): c.value for ws in wb.worksheets for c in ws._cells.values()
+            if isinstance(c.value, str) and c.value.startswith("=")}  # fmt: skip
+
+
+def _formula_notes(wb, before: dict, max_runs: int = 8) -> list[str]:
+    """What the formulas written by this edit give, computed by Bird's engine, for the operations' log: one
+    « values » line per run of cells (the model reads the numbers its formulas produce), and a « warning » for a
+    formula that gives an error or reads past the last value of a column (the signature of a range that shifted
+    when it was filled down: live 11/12/2026, second lot, « =SUM(Ventes!B2:B13) » filled down a summary became
+    B3:B14, B4:B15…, and the totals were wrong without a word). The harness says what it computed; the model
+    decides what to do with it."""
+    from openpyxl.utils import get_column_letter
+
+    from birds.harness.workbook import formula as F
+    from birds.harness.workbook import values as V
+
+    written = sorted(((k, f) for k, f in _formulas_of(wb).items() if before.get(k) != f),
+                     key=lambda x: (x[0][0], x[0][2], x[0][1]))  # a column's cells together, top to bottom
+    if not written:
+        return []
+    eng = _engine(wb)
+    if not eng:
+        return []
+    runs: list[list] = []  # [sheet, col, first row, last row, [values]]
+    warnings: list[str] = []
+    last_row: dict[tuple[str, int], int] = {}
+
+    def last_filled(sheet: str, col: int) -> int:
+        if (sheet, col) not in last_row:
+            s = eng.book.sheet(sheet)
+            last_row[(sheet, col)] = max((r for (r, c), v in s.cells.items() if c == col and v not in (None, "")),
+                                         default=0)  # fmt: skip
+        return last_row[(sheet, col)]
+
+    for (sheet, r, c), f in written[:400]:
+        try:
+            v = eng.value(sheet, r, c)
+        except Exception:  # noqa: BLE001 - a value Bird cannot compute is not reported
+            continue
+        text = _value_text(v)
+        ref = f"{sheet}!{get_column_letter(c)}{r}"
+        if runs and runs[-1][0] == sheet and runs[-1][1] == c and runs[-1][3] == r - 1:
+            runs[-1][3] = r
+            runs[-1][4].append(text)
+        else:
+            runs.append([sheet, c, r, r, [text]])
+        if isinstance(v, V.XLError) and len(warnings) < 6:
+            warnings.append(f"warning {ref}: {_short(f, 60)} gives {text}")
+            continue
+        for sh, r0, c0, r1, c1 in F.references(f, sheet):
+            if r1 - r0 < 1 or r1 > 1_000_000 or not eng.book.has_sheet(sh) or len(warnings) >= 6:
+                continue
+            sh = eng.book.sheet_name(sh)
+            past = [col for col in range(c0, c1 + 1) if r0 <= last_filled(sh, col) < r1]
+            if past:
+                col = past[0]
+                warnings.append(f"warning {ref}: {_short(f, 60)} reads {sh}!{get_column_letter(col)}"
+                                f"{last_filled(sh, col) + 1}:{get_column_letter(col)}{r1}, past the last value of "
+                                f"that column (row {last_filled(sh, col)}). If the range shifted when filled, fix it "
+                                f"with $ (e.g. ${get_column_letter(col)}$2) or write each cell's own formula")  # fmt: skip
+                break
+    lines = []
+    for sheet, c, r0, r1, vals in runs[:max_runs]:
+        where = f"{sheet}!{get_column_letter(c)}{r0}" + (f":{get_column_letter(c)}{r1}" if r1 > r0 else "")
+        shown = ", ".join(str(x) for x in vals[:8]) + (f", … ({len(vals)} cells)" if len(vals) > 8 else "")
+        lines.append(f"values {where} computed by Bird: {shown}")
+    return lines + warnings
+
+
 def _xlsx_items(data: bytes) -> list[dict]:
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
@@ -363,6 +461,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
         names.append(f"{key} = {getattr(dn, 'attr_text', '') or getattr(dn, 'value', '')}")
     items: list[dict] = [{"id": "workbook", "type": "workbook", "text": "", "sheets": wb.sheetnames, "names": names,
                           "theme": _theme_of(getattr(wb, "loaded_theme", None))}]  # fmt: skip
+    computed = None  # Bird's formula engine, built on the first formula without a cached value
     for ws in wb.worksheets:
         formats: dict[str, list[str]] = {}
         every: list[str] = []  # every formatted cell, for the report: a number format changed is a change
@@ -374,6 +473,9 @@ def _xlsx_items(data: bytes) -> list[dict]:
                     if v is not None:
                         values[(r, c)] = v
         formulas = 0
+        if computed is None and any(isinstance(c.value, str) and c.value.startswith("=") and (c.row, c.column) not in
+                                    values for row in ws.iter_rows() for c in row):  # fmt: skip
+            computed = _engine(wb)
         for row in ws.iter_rows():
             cells, first, last = [], None, None
             for c in row:
@@ -386,6 +488,8 @@ def _xlsx_items(data: bytes) -> list[dict]:
                 if text.startswith("="):
                     formulas += 1
                     v = values.get((c.row, c.column))
+                    if v is None and computed:  # written by openpyxl (no cached value): Bird's engine computes it
+                        v = _value_text(computed.value(ws.title, c.row, c.column))
                     text = f"{text} (= {v})" if v is not None else text
                 if c.number_format and c.number_format != "General":
                     formats.setdefault(c.number_format, []).append(c.column_letter)
@@ -1209,6 +1313,7 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(data))
+    formulas = _formulas_of(wb)
     for op in ops:
         # one operation that fails is refused by name with its reason; the others are applied (live 11/12/2026: one
         # invalid formula raised when the file was saved and the whole edit was lost, a valid chart included)
@@ -1217,6 +1322,10 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         except Exception as exc:  # noqa: BLE001
             log.append(f"refused {op['op']} on {op.get('id') or 'the file'}: {type(exc).__name__}: "
                        f"{_short(str(exc), 120)}")  # fmt: skip
+    try:
+        log.extend(_formula_notes(wb, formulas))
+    except Exception:  # noqa: BLE001 - the computed values are a comfort, never a reason to lose the edit
+        pass
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -1652,6 +1761,9 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                                                  and isinstance(fb.get(k), int) and fb[k] >= fa[k])}
                  for k in fa]  # fmt: skip
     log = list(log or [])
-    return {"kind": kind, "applied": [x for x in log if not x.startswith("refused")],
+    notes = ("values ", "warning ")  # what the harness computed on the result (``_formula_notes``): not operations
+    return {"kind": kind, "applied": [x for x in log if not x.startswith(("refused", *notes))],
             "refused": [x for x in log if x.startswith("refused")], "changes": changes, "counts": counts,
+            "values": [x for x in log if x.startswith("values ")],
+            "warnings": [x for x in log if x.startswith("warning ")],
             "preserved": preserved, "facts": fb, "same": before == after or not any(counts.values())}  # fmt: skip

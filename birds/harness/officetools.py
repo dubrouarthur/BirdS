@@ -345,6 +345,14 @@ def model_text(entry: dict) -> str:
         lines.append("Applied: " + "; ".join(rep["applied"][:20]))
     if rep["refused"]:
         lines.append("REFUSED (not done): " + "; ".join(rep["refused"][:20]))
+    if rep.get("values"):
+        lines.append("Values of the formulas written, computed by Bird: " + "; ".join(
+            x.removeprefix("values ") for x in rep["values"][:8]))  # fmt: skip
+    if rep.get("warnings"):
+        # (live 11/12/2026, second lot: a total filled down read B3:B14, B4:B15… and the summary was wrong without
+        # a word; the model now reads what its formulas give and fixes them in the same turn)
+        lines.append("CHECK THESE FORMULAS (written, but their values may not be what was asked; fix them now with "
+                     "set_value if so): " + "; ".join(x.removeprefix("warning ") for x in rep["warnings"][:6]))
     kept = ", ".join(f"{p['what']} {p['after']}" for p in rep["preserved"] if p["kept"])
     lines.append(f"Preserved: {kept}." if kept else "")
     lost = _lost(rep)
