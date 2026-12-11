@@ -1,0 +1,26 @@
+{
+  "about": "W1, workflow from words (docs/STUDIO_WORKFLOWS.md § 8): fixed cases, never trained on. shape: workflow | agent; steps [min, max]; kinds: output kinds that must appear; tools: tool families that must appear in the steps; check: a human check required; inputs: at least this many inputs.",
+  "cases": [
+    {"id": "f01", "lang": "fr", "text": "Lis l'appel d'offres, fais la matrice de conformité avec nos références, laisse-moi la valider, puis rédige le mémoire technique en Word.", "shape": "workflow", "steps": [3, 6], "kinds": ["table", "document"], "tools": [], "check": true, "inputs": 1},
+    {"id": "f02", "lang": "fr", "text": "Pour chaque contrat que je dépose, relève les clauses clés et les risques, puis fais-moi une synthèse Word avec un tableau des risques.", "shape": "workflow", "steps": [2, 5], "kinds": ["document"], "tools": [], "check": false, "inputs": 1},
+    {"id": "f03", "lang": "fr", "text": "Chaque semaine : cherche les nouveaux textes réglementaires sur les données de santé, trie-les par impact et écris une note de veille.", "shape": "workflow", "steps": [2, 5], "kinds": ["document"], "tools": ["web"], "check": false, "inputs": 0},
+    {"id": "f04", "lang": "fr", "text": "À partir de la transcription d'une réunion, fais le compte rendu en Word, la liste des actions avec responsables, puis prépare le mail aux participants que je relirai avant envoi.", "shape": "workflow", "steps": [3, 5], "kinds": ["document", "email"], "tools": [], "check": true, "inputs": 1},
+    {"id": "f05", "lang": "fr", "text": "Avec le classeur des ventes du mois : calcule les indicateurs clés, fais un graphique de l'évolution et des diapos pour le comité.", "shape": "workflow", "steps": [3, 5], "kinds": ["chart", "deck"], "tools": [], "check": false, "inputs": 1},
+    {"id": "f06", "lang": "fr", "text": "Vérifie l'identité d'un fournisseur (SIREN, état administratif), cherche les actualités négatives, et seulement s'il est actif rédige un rapport de due diligence.", "shape": "workflow", "steps": [3, 5], "kinds": ["document"], "tools": ["data", "web"], "check": false, "inputs": 1},
+    {"id": "f07", "lang": "fr", "text": "Prépare l'arrivée d'une nouvelle recrue à partir de la fiche de poste : parcours d'intégration, planning de la première semaine en Excel et diapos d'accueil.", "shape": "workflow", "steps": [3, 6], "kinds": ["sheet", "deck"], "tools": [], "check": false, "inputs": 1},
+    {"id": "f08", "lang": "fr", "text": "Analyse les réponses d'une enquête de satisfaction : classe les verbatims par thème dans un tableau, puis écris un rapport avec un graphique des thèmes.", "shape": "workflow", "steps": [2, 5], "kinds": ["table", "document"], "tools": [], "check": false, "inputs": 1},
+    {"id": "n01", "lang": "fr", "text": "Un agent qui répond aux questions sur la météo de ma ville.", "shape": "agent"},
+    {"id": "n02", "lang": "fr", "text": "Un assistant qui corrige l'orthographe de mes mails.", "shape": "agent"},
+    {"id": "n03", "lang": "fr", "text": "Un agent qui me donne des idées de recettes de saison.", "shape": "agent"},
+    {"id": "e01", "lang": "en", "text": "Read the tender, build the compliance matrix from our references, let me approve it, then write the technical proposal in Word.", "shape": "workflow", "steps": [3, 6], "kinds": ["table", "document"], "tools": [], "check": true, "inputs": 1},
+    {"id": "e02", "lang": "en", "text": "From the monthly sales workbook: compute the key figures, chart the trend and make a short slide deck for the board.", "shape": "workflow", "steps": [3, 5], "kinds": ["chart", "deck"], "tools": [], "check": false, "inputs": 1},
+    {"id": "e03", "lang": "en", "text": "Search new regulations on AI each week, rank them by impact and write a watch note.", "shape": "workflow", "steps": [2, 5], "kinds": ["document"], "tools": ["web"], "check": false, "inputs": 0},
+    {"id": "en1", "lang": "en", "text": "An agent that answers questions about my city's weather.", "shape": "agent"},
+    {"id": "en2", "lang": "en", "text": "A helper that rewrites my emails in a friendlier tone.", "shape": "agent"}
+  ],
+  "refine": [
+    {"id": "r01", "lang": "fr", "base": "tender", "text": "Ajoute une étape finale qui prépare le mail d'envoi du dossier, que je validerai.", "expect": "added"},
+    {"id": "r02", "lang": "fr", "base": "monthly", "text": "Retire la validation et ajoute un classeur Excel des indicateurs.", "expect": "changed"},
+    {"id": "r03", "lang": "en", "base": "contracts", "text": "Add an approval before the summary is written.", "expect": "changed"}
+  ]
+}
