@@ -76,7 +76,8 @@ varied (never three of the same in a row; bullets at most a third of the slides)
 every figure of the request on a slide, real facts only: from the request, your tools, or well-established \
 knowledge you are sure of (a famous monument's dates and height, a technology's principles); never an invented \
 figure about the person's own business, never a placeholder such as « à préciser » or [X]. 7 to 12 slides unless \
-the person asks for a number: a full deck, never a sketch.
+the person asks for a number: a full deck, never a sketch. A part the person named without details (« objectifs \
+2027 ») gets one slide of the questions to decide, never generic steps, « — » cells or repeated items.
 Script (every call is one slide, in order; d.save() last):
 from birddeck import Deck
 d = Deck(title, subtitle="one sentence: what the deck shows", theme="corporate", lang="fr")  # theme: corporate | \

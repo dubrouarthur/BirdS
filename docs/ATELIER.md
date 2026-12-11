@@ -206,6 +206,15 @@ du point de reprise** avec un **autre** jeton (machine 2), et dans `scripts/atel
   restées « en préparation », celles d'une autre politique, puis remplit dans la limite de la flotte.
 - **Plafond** : la réserve compte dans les 40 machines ; flotte pleine → une machine de réserve cède sa place à une
   personne (`_shrink_pool`).
+- **Retrait sans course (revue du 11/12/2026)** : retirer une machine de la réserve (`refill`, `_shrink_pool`)
+  supprime **d'abord** sa ligne (`pool_delete` dit si c'est cet appel qui l'a retirée), **puis** détruit la machine.
+  Avant, l'ordre inverse pouvait détruire une machine qu'un compte venait de prendre entre la lecture de la réserve et
+  le retrait (flotte pleine, deux comptes en même temps). Une machine créée mais non inscrite (base injoignable) est
+  détruite aussitôt. Si Railway refuse une destruction, la machine n'a plus de ligne mais n'a jamais reçu de
+  battement : son délai d'inactivité l'emporte en 30 min au plus. Tests : `tests/test_workshop_pool.py` (« review »),
+  dont une rafale de 20 comptes puis une heure de travail : 92 puis 154 appels Railway, pour 1 000 permis par heure.
+- **Ordre des migrations** : rejouer `0022` **seule** après `0023` recréerait la fonction sans la réserve ; toujours
+  rejouer les deux, dans l'ordre (vérifié deux fois de suite sur un Postgres jetable).
 - **Pas de battement pour une machine qui attend (choix)** : une machine de réserve est créée avec le délai
   d'inactivité du compte (30 min) et remplacée toutes les 25 min : ≈ 7 appels d'API par machine et par 25 min
   (création, 3-4 lectures d'état, démarrage, destruction), soit ≈ 34 appels par heure pour 2 machines sur 1 000

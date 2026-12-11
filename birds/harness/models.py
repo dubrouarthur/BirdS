@@ -583,6 +583,12 @@ class ModelTemplate:
 
 
 PERSONA_OPENING = ("Tu es Bird, l'assistant de travail conçu", "You are Bird, the work assistant built")
+# The work loop's own system message (birds/canvas/work.py PROTOCOL, then WEB_ENV for a web project): files are
+# written with tools, so the chat's code environment (« écris-la entière dans un bloc ```html index.html autonome »)
+# is not added there. Until 11/12/2026 it closed every code turn's system message and contradicted the creation
+# rule (docs/measures/multiturn-code-2026-12-11.md).
+WORK_LOOP_OPENING = ("Tu travailles sur le projet de code ouvert, avec tes outils",
+                     "You work on the open code project with your tools")
 
 
 def with_identity(messages, m: ModelSpec, lean: bool = False) -> list:
@@ -596,7 +602,7 @@ def with_identity(messages, m: ModelSpec, lean: bool = False) -> list:
     text = str(msgs[first].get("content") or "") if first is not None else ""
     lang = "en" if text.lstrip().startswith("You ") else "fr"
     line = m.identity[lang]
-    if m.code_env and text.lstrip().startswith(PERSONA_OPENING):
+    if m.code_env and text.lstrip().startswith(PERSONA_OPENING) and not any(w in text for w in WORK_LOOP_OPENING):
         line += "\n\n" + m.code_env[lang]  # the main answer: the persona's own system message
     if line in text:
         return msgs

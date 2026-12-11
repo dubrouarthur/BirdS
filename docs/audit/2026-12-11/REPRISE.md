@@ -248,3 +248,8 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 ## 23:35 UTC — deux lots ajoutés sur retours du propriétaire
 - `wf_7aee209b-aef` qualité du document en chat (cas Saint-Cloud vu en prod : 93 mots, graphique hors du document, faux sommaire, sources en ligne, axe trompeur).
 - `wf_1a13fc84-46c` audit de l'agent face à Qwen Code (source réelle) et Unsloth (réglages d'échantillonnage, format d'appel d'outils) sur 10 parcours réels, corrections mesurées.
+
+## 23:30 UTC — production et Academy
+- **Production f052f05** (`dpl_Fypx7Y4UY1nEjEUKruzsRm5igVm9`) : Studio (sources documentaires, « Améliorer », Testeur = chat ; revue OK) + le runner ne demande plus l'accord après une simple page lue (agent._gate_tainted ; seule une injection détectée ou le choix de la personne fait demander).
+- Academy : 13 nouvelles illustrations laine générées (Higgsfield seedream_5_5, ~19,5 crédits), converties dans birds/web/static/academy/img, manifest à jour (plus de pending_generation).
+- Lancés aussi : `wf_b2fdded2-852` console du runner seulement dans le détail (« ça pollue l'UI ») ; Atelier relancé avec une boîte à outils riche dans l'image (« Bird doit pouvoir faire plein de choses »).

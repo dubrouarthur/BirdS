@@ -1408,277 +1408,313 @@
     "fr": "Mortier de diplômé en feutre bleu avec son gland",
     "en": "Blue felt graduation cap with its tassel"
    }
-  }
- ],
- "pending_generation": [
+  },
   {
    "name": "oiseau-content",
+   "role": "guide",
    "use": "Guide « bonne réponse »",
-   "stand_in": "oiseau-academie",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     },
-     {
-      "role": "image_references",
-      "value": "eebcf6e1-1b61-4cb0-a5d1-cc23ed163462"
-     }
-    ],
-    "prompt": "The same small blue and cream needle-felted wool bird as the reference (blue cap, back, wings and tail, cream-white face and belly, dark beak, black bead eye, no hat), joyful, both wings slightly raised in a happy little hop, eyes squeezed in a smile. Handmade, visible wool fibres, same craft style and colours as the reference. One bird only, whole bird visible with margin. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "oiseau-content-480.webp",
+     "width": 480,
+     "height": 426,
+     "bytes": 33876,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "a1315299-d3a9-45e9-8f76-b2c9bfecf338",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau de laine bleu et crème, joyeux, ailes levées",
+    "en": "The blue and cream wool bird, joyful, wings raised"
    }
   },
   {
    "name": "oiseau-surpris",
+   "role": "guide",
    "use": "Guide « à revoir »",
-   "stand_in": "oiseau-pensif",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     },
-     {
-      "role": "image_references",
-      "value": "eebcf6e1-1b61-4cb0-a5d1-cc23ed163462"
-     }
-    ],
-    "prompt": "The same small blue and cream needle-felted wool bird as the reference (no hat), surprised, leaning back a little, wings lifted, beak slightly open, bead eye wide, a tiny cream felt puff above its head. Gentle and funny, never sad. Handmade, visible wool fibres, same craft style and colours as the reference. One bird only, whole bird visible with margin. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "oiseau-surpris-480.webp",
+     "width": 469,
+     "height": 480,
+     "bytes": 22536,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "12847e16-576b-4ce4-a832-118711ee836c",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau de laine, surpris, bec entrouvert",
+    "en": "The wool bird, surprised, beak half open"
    }
   },
   {
    "name": "oiseau-diplome",
+   "role": "guide",
    "use": "Certificat, page de réussite",
-   "stand_in": "oiseau-academie",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     },
-     {
-      "role": "image_references",
-      "value": "38f553ae-03d9-43de-9cdc-d98dd028ea83"
-     }
-    ],
-    "prompt": "The same small blue wool bird with the small blue felt square academic hat and tassel as the reference, standing proudly and holding with one wing a rolled cream felt parchment tied with a blue felt ribbon and a round blue seal, as in the second reference. Celebration mood, a few tiny cream felt confetti dots floating around. Handmade needle-felted craft, same wool texture as the reference. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "oiseau-diplome-480.webp",
+     "width": 480,
+     "height": 445,
+     "bytes": 27178,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "73b9744f-e641-4c03-b296-67ba7a6ae228",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau de laine coiffé d'un mortier, tenant son diplôme roulé",
+    "en": "The wool bird in a graduation cap, holding its rolled diploma"
    }
   },
   {
    "name": "new-jetons-perles",
+   "role": "spot",
    "use": "2.1",
-   "stand_in": "oiseau-pensif",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "4:3",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     },
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     }
-    ],
-    "prompt": "Handmade needle-felted wool scene, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference threads a long cream yarn through a row of round felt beads of different sizes and alternating blue and cream colours, like a necklace being made bead by bead. Clean, minimal, airy composition. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "new-jetons-perles-1024.webp",
+     "width": 1024,
+     "height": 623,
+     "bytes": 65896,
+     "quality": 88
+    },
+    {
+     "file": "new-jetons-perles-480.webp",
+     "width": 480,
+     "height": 292,
+     "bytes": 21376,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "ffed0ae6-6efe-4f7e-a666-9415a63d394b",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau de laine enfile des perles de feutre bleues et crème sur un fil",
+    "en": "The wool bird threads blue and cream felt beads on a yarn"
    }
   },
   {
    "name": "new-des",
+   "role": "spot",
    "use": "2.2",
-   "stand_in": "obj-pions",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     }
-    ],
-    "prompt": "A single small needle-felted wool object: two soft rounded dice, one blue and one cream, with felt dots of the opposite colour, one tumbling slightly, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin around it, transparent background, no scenery, no table, no shadow, no text, no letters."
+   "files": [
+    {
+     "file": "new-des-480.webp",
+     "width": 480,
+     "height": 404,
+     "bytes": 27662,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "dde2999a-958c-478a-80b3-c6adde5b6b41",
+   "generated": true,
+   "alt": {
+    "fr": "Deux dés de feutre, l'un bleu, l'autre crème",
+    "en": "Two felt dice, one blue, one cream"
    }
   },
   {
    "name": "new-panier",
+   "role": "spot",
    "use": "2.3",
-   "stand_in": "oiseau-valises",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     }
-    ],
-    "prompt": "A single small needle-felted wool object: a round woven basket in blue felt filled to the brim with small cream and blue wool balls, one ball tumbling out over the rim, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters."
+   "files": [
+    {
+     "file": "new-panier-480.webp",
+     "width": 480,
+     "height": 400,
+     "bytes": 34064,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "a9bf2a41-c04a-4074-8d24-47484eb3f254",
+   "generated": true,
+   "alt": {
+    "fr": "Un panier de laine bleue rempli de pelotes, l'une déborde",
+    "en": "A blue wool basket full of balls, one spilling over"
    }
   },
   {
    "name": "new-bulle-defaite",
+   "role": "spot",
    "use": "5.1",
-   "stand_in": "obj-loupe",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     },
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     }
-    ],
-    "prompt": "Handmade needle-felted wool scene, same wool texture as the reference. The same small blue wool bird as the reference, holding a tiny blue felt magnifying glass, inspects a large cream wool speech bubble whose edge is coming apart into a loose tangled thread. Curious, gentle, slightly humorous. Clean, minimal composition. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "new-bulle-defaite-480.webp",
+     "width": 480,
+     "height": 431,
+     "bytes": 22214,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "4fbb025c-a881-48ad-a422-b7724feb4c90",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau examine à la loupe une bulle de laine qui se défait",
+    "en": "The bird inspects an unravelling wool speech bubble with a magnifying glass"
    }
   },
   {
    "name": "new-cadres-jumeaux",
+   "role": "spot",
    "use": "5.5",
-   "stand_in": "oiseau-cadres",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "4:3",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     },
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     }
-    ],
-    "prompt": "Handmade needle-felted wool scene, same wool texture and blue and cream palette as the reference. Two identical small felt picture frames side by side, each holding a felted portrait of the same small blue bird; in the right frame the bird has a subtle oddity: three legs and a reflection that does not match. The same small blue wool bird as the reference stands in front, looking from one frame to the other. Clean, minimal. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "new-cadres-jumeaux-1024.webp",
+     "width": 1024,
+     "height": 648,
+     "bytes": 84432,
+     "quality": 88
+    },
+    {
+     "file": "new-cadres-jumeaux-480.webp",
+     "width": 480,
+     "height": 304,
+     "bytes": 27244,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "56b362cc-d293-4c3a-bafb-00fb37909585",
+   "generated": true,
+   "alt": {
+    "fr": "Deux cadres presque identiques : l'un cache une anomalie, l'oiseau compare",
+    "en": "Two near-identical frames, one hides an oddity; the bird compares"
    }
   },
   {
    "name": "new-pyramide",
+   "role": "spot",
    "use": "6.4",
-   "stand_in": "obj-histogramme",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     }
-    ],
-    "prompt": "A single small needle-felted wool object: a stepped pyramid of four stacked felt tiers, the bottom tier wide and cream, then light blue, then mid blue, the small top tier deep blue, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters."
+   "files": [
+    {
+     "file": "new-pyramide-480.webp",
+     "width": 480,
+     "height": 458,
+     "bytes": 28416,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "e6151f53-16a2-4d29-9a95-2c9694826bcd",
+   "generated": true,
+   "alt": {
+    "fr": "Une pyramide de feutre à quatre niveaux, du crème au bleu profond",
+    "en": "A four-tier felt pyramid, from cream to deep blue"
    }
   },
   {
    "name": "new-stethoscope",
+   "role": "spot",
    "use": "8.2",
-   "stand_in": "obj-bouclier",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "1:1",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     }
-    ],
-    "prompt": "A single small needle-felted wool object: a stethoscope with blue felt tubing and a cream felt chest piece, resting around a small soft cream wool heart, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters."
+   "files": [
+    {
+     "file": "new-stethoscope-480.webp",
+     "width": 480,
+     "height": 462,
+     "bytes": 37850,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "00b3f945-5487-46b6-9f8a-a579d4106deb",
+   "generated": true,
+   "alt": {
+    "fr": "Un stéthoscope de feutre posé autour d'un cœur de laine",
+    "en": "A felt stethoscope around a wool heart"
    }
   },
   {
    "name": "hero-decouvrir",
+   "role": "hero",
    "use": "Héros parcours 1",
-   "stand_in": "oiseau-pensif",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "16:9",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     },
-     {
-      "role": "image_references",
-      "value": "cf73ebf6-491d-444d-afa5-996277eaa142"
-     }
-    ],
-    "prompt": "Handmade needle-felted wool scene, front view, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference stands on the left, looking up at a large airy network of round cream felt nodes linked by blue yarn threads, arranged in three gentle layers like a neural network, a few nodes softly glowing. Clean, minimal, airy composition with empty space. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "hero-decouvrir-1024.webp",
+     "width": 1024,
+     "height": 507,
+     "bytes": 129190,
+     "quality": 88
+    },
+    {
+     "file": "hero-decouvrir-480.webp",
+     "width": 480,
+     "height": 238,
+     "bytes": 43738,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "58d0009b-9775-40c5-b74a-0f27d5c459a0",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau de laine devant un grand réseau de nœuds reliés par des fils bleus",
+    "en": "The wool bird before a large network of nodes linked by blue threads"
    }
   },
   {
    "name": "hero-limites",
+   "role": "hero",
    "use": "Héros parcours 5",
-   "stand_in": "robot-enveloppe",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "16:9",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     },
-     {
-      "role": "image_references",
-      "value": "c927377d-a042-4117-b767-921e6d6dc1ea"
-     }
-    ],
-    "prompt": "Handmade needle-felted wool scene, same wool texture as the reference. A huge grey wool robot proudly holds up a large cream wool speech bubble that is visibly tangled and knotted inside, while the same small blue wool bird as the reference, standing on a felt book at its feet, points at the knot with a tiny felt magnifying glass. Strong contrast of scale, humorous and gentle. Clean, minimal composition. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "hero-limites-1024.webp",
+     "width": 1024,
+     "height": 621,
+     "bytes": 85224,
+     "quality": 88
+    },
+    {
+     "file": "hero-limites-480.webp",
+     "width": 480,
+     "height": 291,
+     "bytes": 26286,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "ea4efec0-67f2-488a-8b2d-6b5cebb70dc6",
+   "generated": true,
+   "alt": {
+    "fr": "Un robot géant de laine brandit une bulle emmêlée ; l'oiseau montre le nœud",
+    "en": "A giant wool robot holds up a tangled bubble; the bird points at the knot"
    }
   },
   {
    "name": "hero-travail",
+   "role": "hero",
    "use": "Héros parcours 7",
-   "stand_in": "robot-bureau",
-   "params": {
-    "model": "seedream_5_5",
-    "resolution": "2k",
-    "background": "transparent",
-    "aspect_ratio": "16:9",
-    "medias": [
-     {
-      "role": "image_references",
-      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
-     },
-     {
-      "role": "image_references",
-      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
-     }
-    ],
-    "prompt": "Handmade needle-felted wool scene, front view, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference works at a tiny wooden desk with a felt laptop, a blue felt folder, a small felt bar chart and a cup of felt pencils; a small cute blue wool robot helper hands it a cream felt sheet. Calm, organised, cosy. Clean, minimal, airy composition. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light."
+   "files": [
+    {
+     "file": "hero-travail-1024.webp",
+     "width": 1024,
+     "height": 600,
+     "bytes": 91458,
+     "quality": 88
+    },
+    {
+     "file": "hero-travail-480.webp",
+     "width": 480,
+     "height": 281,
+     "bytes": 29968,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "70693ebe-a498-4ac9-a46e-032e4d33e3c8",
+   "generated": true,
+   "alt": {
+    "fr": "L'oiseau travaille à un petit bureau, aidé d'un petit robot de laine",
+    "en": "The bird works at a small desk, helped by a little wool robot"
    }
   }
  ]

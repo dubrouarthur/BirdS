@@ -1,0 +1,4 @@
+{"agents": [
+ {"id": "agent-v1aaaa01", "name": "Comptes rendus", "description": "Vos notes en compte rendu.", "instructions": "Tu rédiges des comptes rendus.\n- Sobre.", "starters": ["Rédige le compte rendu"], "reflexion": "auto", "color": "teal", "tools": ["read_file", "make_document"], "skills": [], "mcp": [], "knowledge": []},
+ {"id": "agent-v1aaaa02", "name": "Veille", "description": "", "instructions": "", "starters": [], "reflexion": "faucon", "color": "cobalt", "tools": ["web_search", "read_page"], "skills": [], "mcp": [{"server": "srv-aaaaaa01", "tools": ["search_notes"]}], "knowledge": [{"id": "kb1", "name": "Nos références"}]}
+]}

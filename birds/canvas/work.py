@@ -187,11 +187,6 @@ NEW_PROJECT = {
         "Méthode : ton plan avec todo_write (3 étapes ou plus) ; chaque fichier en entier avec project_write "
         "(plusieurs par réponse quand ils sont courts) ; puis vérifie : project_run pour les tests, check_page pour "
         "la page ; corrige avec project_edit et vérifie de nouveau, jusqu'à ce que tout passe.\n"
-        "L'aperçu n'a ni serveur ni réseau : aucune ressource en ligne (CDN, police, image distante) ; tes scripts "
-        "dans l'ordre avec <script src=\"js/…\" defer> ; un fichier qui utilise three.js est un module (<script "
-        "type=\"module\" src=\"js/…\">, il importe lui-même \"three\") placé après ; jamais d'import/export entre "
-        "tes fichiers (partage par globalThis.App) ; graphiques en SVG ou canvas écrits par toi ; localStorage "
-        "fonctionne le temps de la session. La page d'entrée charge au plus 12 fichiers.\n"
         "# Jeux\n"
         "- <canvas> 2D, ou 3D avec three.js 0.187, fourni hors ligne par Bird (import * as THREE from \"three\", "
         "extensions \"three/addons/…\") ; aucune autre bibliothèque. Le canvas tient dans 360 px.\n"
@@ -230,11 +225,6 @@ NEW_PROJECT = {
         "Method: your plan with todo_write (3 steps or more); each file whole with project_write (several per reply "
         "when they are short); then check: project_run for the tests, check_page for the page; fix with "
         "project_edit and check again, until everything passes.\n"
-        "The preview has no server and no network: no online resource (CDN, font, remote picture); your scripts in "
-        "order with <script src=\"js/…\" defer>; a file that uses three.js is a module (<script type=\"module\" "
-        "src=\"js/…\">, it imports \"three\" itself) placed after them; never import/export between your files "
-        "(share through globalThis.App); charts in SVG or canvas written by you; localStorage works for the "
-        "session. The entry page loads at most 12 files.\n"
         "# Games\n"
         "- A 2D <canvas>, or 3D with three.js 0.187, which Bird serves offline (import * as THREE from \"three\", "
         "addons \"three/addons/…\"); no other library. The canvas fits 360 px.\n"
@@ -254,6 +244,43 @@ NEW_PROJECT = {
         "fields, empty states, input validation, accessibility, 360 px as on a large screen, light and dark theme "
         "(prefers-color-scheme); never a minimal demo. Your final answer says in two or three sentences what the "
         "program does, how to use it, and what was checked."
+    ),
+}
+# The preview a web project runs in, told on EVERY turn of a project with a page (new or not), after the loop's
+# protocol. Until 11/12/2026 it lived in NEW_PROJECT only, so a later turn that added a file (« ajoute des missiles »
+# → js/missiles.js) did not have it, and the chat's own code environment (models.CODE_ENV: « écris-la entière dans un
+# bloc ```html index.html autonome ») closed the loop's system message instead — the owner's « Bird code tout dans un
+# seul html ». The split rule is the one the preview really runs (evals/multiturn_code/split3d, tests/
+# test_multiturn_code.py): classic deferred scripts share globalThis.App, three.js files are modules placed after them,
+# and no import/export between the project's own files (the bundler inlines each file: a relative import fails).
+WEB_ENV = {
+    "fr": (
+        "# La page dans l'aperçu de Bird\n"
+        "L'aperçu exécute la page telle que tu l'écris, sans serveur ni réseau :\n"
+        "- aucune ressource en ligne (CDN, police, image distante) : dessine les images dont la page a besoin ; une "
+        "API publique s'appelle dans try/catch, avec des données d'exemple signalées comme telles si l'appel échoue ;\n"
+        "- bibliothèques fournies hors ligne : three.js 0.187 (import * as THREE from \"three\", extensions "
+        "\"three/addons/…\") et lil-gui ; aucune autre ;\n"
+        "- tes scripts dans l'ordre avec <script src=\"js/…\" defer> ; un fichier qui utilise three.js est un module "
+        "(<script type=\"module\" src=\"js/…\">, il importe lui-même \"three\") placé après eux ; jamais "
+        "d'import/export entre tes propres fichiers : ils se partagent leurs fonctions par globalThis.App ;\n"
+        "- un nouveau fichier de script est ajouté à index.html, à sa place dans cet ordre ;\n"
+        "- graphiques en SVG ou canvas écrits par toi ; localStorage fonctionne le temps de la session ; la page "
+        "d'entrée charge au plus 12 fichiers ; la mise en page tient de 360 px au grand écran."
+    ),
+    "en": (
+        "# The page in Bird's preview\n"
+        "The preview runs the page exactly as you write it, with no server and no network:\n"
+        "- no online resource (CDN, font, remote picture): draw the pictures the page needs; a public API is called "
+        "in try/catch, with sample data labelled as such when the call fails;\n"
+        "- libraries served offline: three.js 0.187 (import * as THREE from \"three\", addons \"three/addons/…\") "
+        "and lil-gui; no other;\n"
+        "- your scripts in order with <script src=\"js/…\" defer>; a file that uses three.js is a module (<script "
+        "type=\"module\" src=\"js/…\">, it imports \"three\" itself) placed after them; never import/export "
+        "between your own files: they share their functions through globalThis.App;\n"
+        "- a new script file is added to index.html, at its place in that order;\n"
+        "- charts in SVG or canvas written by you; localStorage works for the session; the entry page loads at most "
+        "12 files; the layout holds from 360 px to a wide screen."
     ),
 }
 GATE_PAGE = {

@@ -735,10 +735,12 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     # as untrusted, and text that looks like orders makes every run ask (the same door as extras.call)
     overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, names))))
     body = ask + "\n\n" + guard.wrap_untrusted(overview, lg)
-    if not page and entry_of(_tree_text(repo)):
+    web = bool(entry_of(_tree_text(repo)))
+    if not page and web:
         body += "\n\n" + NO_RUNNER[lg]
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
-                            sys_text=_system(system, lg, PAGE_RULE[lg] if page else ""),
+                            sys_text=_system(system, lg, workmod.WEB_ENV[lg] if web else "",
+                                             PAGE_RULE[lg] if page else ""),
                             tainted=bool(guard.scan_injection(overview)), shown=overview)  # fmt: skip
     run = loop.run(messages)
     return finish(run, loop, ctx, lg)
@@ -804,7 +806,7 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     if not page:
         body += "\n\n" + NO_RUNNER[lg]
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
-                            sys_text=_system(system, lg, BUILD[lg], PAGE_RULE[lg] if page else ""),
+                            sys_text=_system(system, lg, BUILD[lg], workmod.WEB_ENV[lg], PAGE_RULE[lg] if page else ""),
                             tainted=tainted, shown=overview)  # fmt: skip
     run = loop.run(messages)
     out = finish(run, loop, ctx, lg)

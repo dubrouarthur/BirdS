@@ -239,3 +239,150 @@ courtes et délimitées : `officecode.ALLOWED` (+ `birddeck`), l'entrée du cata
 Les mêmes 5 demandes, le même banc (`scripts/decks_native_live.py --label after`), la même grille, les PNG dans
 `docs/screenshots/decks-after-2026-12-11/` ; banc des déclenchements à 38 565 / 38 565 ; temps et jetons par deck
 notés à côté de ceux d'avant (11-19 s, 0,6-1,1 k jetons écrits).
+
+## Après : `make_deck` construit, branché et mesuré (11/12/2026, soir)
+
+### Ce qui est livré
+
+- **`birds/canvas/birddeck.py`**, la bibliothèque. Elle est déposée sur le runner à chaque exécution et chargée par
+  une en-tête du harnais : rien n'est redéployé et `deploy/runner/` n'a pas été modifié.
+  - Ses 15 dispositions sont décrites dans `docs/CANVAS.md` § 26.
+  - Retouches de design après rendu et lecture des PNG :
+    - le style de forme par défaut est retiré, ce qui supprime l'ombre sous chaque carte dans LibreOffice ;
+    - l'interligne est exact, donc la hauteur mesurée est celle rendue (sur une couverture de 2 lignes, le
+      sous-titre touchait le titre) ;
+    - la couverture est un bloc centré ; une bande d'accent remplace l'image quand il n'y en a pas ;
+    - les points, les indicateurs, la frise et les étapes sont centrés verticalement et plus grands (texte des
+      étapes à 20 pt au lieu de 15 pt en gris) ;
+    - le format des étiquettes de graphique dépend des valeurs (« 3 », jamais « 3. ») ;
+    - « Photo : Photo : » ne se répète plus.
+- **`birds/harness/deckcode.py`**, le tour : le guide, le contrôle du script, l'exécution sur le runner, le rendu, le
+  contrôle et une seule correction, la livraison, et la continuité par la version suivante du même fichier.
+  - Le contrôle a sa propre liste blanche ; `officecode.py` n'a pas été modifié.
+  - Le guide (description de l'outil) demande au modèle :
+    - de raconter une histoire, avec des titres-assertions ;
+    - de choisir la disposition selon le contenu, et de mettre au plus un tiers de diapos à puces ;
+    - de faire 7 à 12 diapos ;
+    - d'utiliser les faits de la demande, des outils ou des connaissances sûres, jamais un chiffre inventé sur
+      l'entreprise de la personne ;
+    - pour une partie sans détails, de faire une diapo « questions à trancher ».
+  - Un script entouré de ```` ``` ```` est accepté.
+- **`birds/harness/deckrender.py`**, les contrôles sans modèle, plus deux ajouts :
+  - un deck de moins de 5 diapos de contenu est signalé, sauf si la personne a donné un nombre de diapos ;
+  - l'aperçu prend une clé par contenu : la page met les images en cache par clé, et la version 2 d'un deck aurait
+    affiché les diapos de la version 1.
+- **Branchement**, dans des fichiers partagés, avec des changements courts et délimités :
+  - `agentfirst.split(deck=)` : quand `make_deck` est offert, `make_slides` n'est plus en vue, mais reste
+    chargeable ;
+  - `_search` : une recherche « présentation » renvoie vers `make_deck` ;
+  - l'index de `search_tools` présente `make_slides` comme repli ;
+  - la description de `create_in_canvas` renvoie un nouveau deck vers `make_deck` ;
+  - dans `agent.py`, `deck_on` est calculé avant `split`.
+- **Le 4B et les déploiements sans runner** ne changent pas : `make_slides` et la DSL. Interrupteur :
+  `BIRD_DECK_NATIVE=0`.
+
+### Tests
+
+- `tests/test_birddeck.py` : 17 tests, dont 3 nouveaux refus (étiquette vide de sens, item répété, tableau de
+  « — »), le contrôle des panneaux sans ombre, le format des étiquettes et le bloc de couverture.
+- `tests/test_deckcode.py` : 14 tests, sur un runner local réel avec LibreOffice :
+  - script → .pptx rendu → rouvert avec python-pptx (titres, graphique natif, aperçu rendu) ;
+  - continuité : `replace` crée la version 2 du même deck, l'ordre des diapos est changé et la version 1 est
+    gardée ;
+  - défauts renvoyés une seule fois ;
+  - erreurs de la bibliothèque renvoyées avec la diapo concernée ;
+  - deck trop court ;
+  - `split` ;
+  - recherche « présentation ».
+- `tests/test_officecode.py` : inchangé, vert.
+- Banc des déclenchements : 38 565 / 38 565 (voir plus bas).
+
+### Mesures live
+
+Elles portent sur les 5 mêmes demandes, avec `scripts/decks_native_live.py` et le 35B rapide sur le créneau
+partagé. Il y a eu **2 passes, soit 10 tours de chat** : le plafond de 2 passes par demande est atteint. Le web est
+toujours coupé ici : aucune image et aucune source n'arrivent, donc « visuels » et « faits sourcés » restent
+sous-estimés, comme avant.
+
+**Passe « after1 », avec la bibliothèque et le guide d'origine :**
+
+| Deck | Résultat |
+|---|---|
+| Eiffel | 4 diapos |
+| PME | aucun deck |
+| Pitch | réponse texte pleine de [X] |
+| Cyber | 6 diapos, dont 4 à puces de suite |
+| Énergie | 4 diapos |
+
+Trois causes, toutes corrigées avant « after2 » :
+
+- **Rendu jamais fait.** Le dossier du runner de banc était sous le dépôt, et LibreOffice n'y enregistrait pas le
+  PDF. Dans ce cas, les contrôles ne tournaient pas non plus. Corrections :
+  - le banc utilise maintenant un dossier temporaire en 0755, comme les tests ;
+  - les contrôles tournent même sans rendu.
+- **Decks esquisses.** Le guide disait « pas de fait, pas de diapo » ; il dit maintenant « connaissances sûres
+  permises », 7 à 12 diapos, et le défaut « deck trop court » existe.
+- **PME passée par `make_slides`**, alors que les deux outils étaient en vue : d'où `split(deck=)`.
+
+**Passe « after2 » :**
+
+| Deck | Chemin | Diapos / dispositions | Temps | Jetons (entrée / sortie) | Note /32 (avant) |
+|---|---|---|---|---|---|
+| Tour Eiffel | make_deck, 1 appel | 7 / 7 | 46,6 s | 30,7 k / 0,56 k | **24** (13) |
+| PME | make_deck, 3 appels (1 défaut et 1 erreur corrigés) | 7 / 7, 1 graphique et 1 tableau natifs | 75,6 s | 48,8 k / 1,38 k | **23** (14) |
+| Cybersécurité | make_deck, 2 appels | 7 / 5 | 142,3 s | 55,3 k / 1,28 k | **21** (13) |
+| Pitch covoiturage | `search_tools` « presentation », puis make_slides | 11 / gabarit | 43,3 s | 42,9 k / 1,27 k | 11 (13) |
+| Solaire / éolien | `search_tools` « présentation », puis make_slides | 12 / gabarit | 44,5 s | 32,4 k / 0,87 k | 13 (13) |
+
+Détail des notes, dans l'ordre de la grille (variété, densité, hiérarchie, visuels, éditabilité, faits,
+débordement, cohérence) :
+
+| Deck | Variété | Densité | Hiérarchie | Visuels | Éditabilité | Faits | Débordement | Cohérence |
+|---|---|---|---|---|---|---|---|---|
+| Eiffel | 3 | 4 | 3 | 2 | 4 | 1 | 3 | 4 |
+| PME | 3 | 2 | 3 | 3 | 4 | 1 | 3 | 4 |
+| Cyber | 2 | 3 | 2 | 2 | 4 | 1 | 3 | 4 |
+| Pitch | 0 | 2 | 1 | 0 | 2 | 0 | 3 | 3 |
+| Énergie | 0 | 2 | 1 | 0 | 2 | 0 | 3 | 3 |
+
+Pitch et Énergie n'ont aucune note dans le .pptx, d'où 2 en éditabilité.
+
+Lecture des 3 decks `make_deck`, diapo par diapo :
+
+- **Moyenne de 22,7 / 32, contre 13,3 avant** pour les mêmes demandes.
+  - Variété : 2,7 contre 0,3.
+  - Hiérarchie : 2,7 contre 1.
+  - Visuels : 2,3 contre 0,3.
+  - Éditabilité, notes comprises : 4 contre 3. Les notes sont sur chaque diapo, contre 1 sur 48 avant.
+  - Rien n'est rogné et aucune forme ne sort de la diapo.
+- **Faits sourcés à 1**, sans changement : sans web ici, aucune source n'est arrivée.
+- **Une erreur factuelle** : Eiffel « 18 038 t de fer puddlé », alors que 18 038 est le nombre de pièces. C'est le
+  risque des connaissances non sourcées. En production, l'encyclopédie et le web arrivent avant le script.
+- **Le PME garde 3 diapos de remplissage** : tableau « — / 18 % », frise « T1 / Objectif » et étapes
+  « Étape 1 / Objectif 2027 » deux fois. D'où les nouveaux refus de la bibliothèque (étiquette vide de sens, item
+  répété, tableau surtout vide) et la consigne « questions à trancher ».
+  - **Rejoué hors ligne** sur le script réel du modèle : il est maintenant refusé, avec 5 lignes qui nomment les
+    diapos 4, 5 et 6.
+  - Les scripts Eiffel et Cyber passent sans changement.
+- **2 decks sur 5 n'ont pas pris `make_deck`.** Le modèle a cherché « présentation » dans `search_tools`, qui
+  chargeait `make_slides`. Correction : `_search` et l'index renvoient vers `make_deck`, et `make_slides` ne se
+  charge que par son nom exact. Cette correction est **testée, pas encore mesurée en live**, faute de passe
+  restante.
+
+**Cible non atteinte.** La cible était 24 / 32 sans critère sous 2 ; seul Eiffel atteint 24, et les faits restent
+à 1 partout faute de web.
+
+**À mesurer ensuite**, une passe sur les 5 demandes avec ce code :
+
+- le choix de l'outil pour Pitch et Énergie ;
+- les refus de remplissage sur PME ;
+- si possible, une machine avec le web, pour les sources et les images.
+
+### Captures
+
+Elles sont dans `docs/screenshots/decks-after-2026-12-11/`, issues de la passe « after2 » : 44 diapos en PNG
+1280 px et 5 planches `*-all.png`. Chaque diapo a été regardée.
+
+### Banc des déclenchements
+
+38 565 / 38 565, avant et après les changements de routage (`split` et `_search`).

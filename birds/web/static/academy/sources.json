@@ -1,0 +1,350 @@
+{
+ "unesco-2021": {
+  "title": "Recommandation sur l'éthique de l'intelligence artificielle",
+  "publisher": "UNESCO",
+  "year": 2021,
+  "url": "https://unesdoc.unesco.org/ark:/48223/pf0000380455_fre",
+  "licence": {
+   "fr": "CC BY-NC-SA 3.0 IGO : idées paraphrasées, citations courtes attribuées, lien ; pas de reproduction",
+   "en": "CC BY-NC-SA 3.0 IGO: ideas paraphrased, short attributed quotations, link; no reproduction"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "unesco-page": {
+  "title": "Éthique de l'intelligence artificielle : la Recommandation",
+  "publisher": "UNESCO",
+  "year": 2021,
+  "url": "https://www.unesco.org/fr/artificial-intelligence/recommendation-ethics",
+  "licence": {
+   "fr": "Lien",
+   "en": "Link"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "unesco-competences": {
+  "title": "Référentiels de compétences en IA pour les élèves et pour les enseignants",
+  "publisher": "UNESCO",
+  "year": 2024,
+  "url": "https://www.unesco.org/fr/digital-education/ai-future-learning/competency-frameworks",
+  "licence": {
+   "fr": "Lien",
+   "en": "Link"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "oecd-ai-unesco": {
+  "title": "Recommendation on the Ethics of Artificial Intelligence (fiche)",
+  "publisher": "OECD.AI",
+  "year": 2021,
+  "url": "https://oecd.ai/en/dashboards/policy-initiatives/recommendation-on-the-ethics-of-artificial-intelligence",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "oecd-ai-principles": {
+  "title": "Recommandation du Conseil sur l'intelligence artificielle (OECD/LEGAL/0449), révisée en 2024",
+  "publisher": "OCDE",
+  "year": 2024,
+  "url": "https://legalinstruments.oecd.org/en/instruments/OECD-LEGAL-0449",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "ai-act": {
+  "title": "Règlement (UE) 2024/1689 sur l'intelligence artificielle (AI Act)",
+  "publisher": "Union européenne, EUR-Lex",
+  "year": 2024,
+  "url": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+  "licence": {
+   "fr": "Réutilisation autorisée avec mention de la source",
+   "en": "Reuse allowed with the source named"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "rgpd": {
+  "title": "Règlement (UE) 2016/679 (RGPD)",
+  "publisher": "Union européenne, EUR-Lex",
+  "year": 2016,
+  "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
+  "licence": {
+   "fr": "Réutilisation autorisée avec mention de la source",
+   "en": "Reuse allowed with the source named"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "cnil": {
+  "title": "Intelligence artificielle",
+  "publisher": "CNIL",
+  "year": 2025,
+  "url": "https://www.cnil.fr/fr/intelligence-artificielle",
+  "licence": {
+   "fr": "Licence Ouverte 2.0 (à confirmer)",
+   "en": "Open Licence 2.0 (to be confirmed)"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "iea-2025": {
+  "title": "Energy and AI",
+  "publisher": "Agence internationale de l'énergie (AIE)",
+  "year": 2025,
+  "url": "https://www.iea.org/reports/energy-and-ai/executive-summary",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "google-2025": {
+  "title": "Measuring the environmental impact of AI inference",
+  "publisher": "Google",
+  "year": 2025,
+  "url": "https://cloud.google.com/blog/products/infrastructure/measuring-the-environmental-impact-of-ai-inference",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "altman-2025": {
+  "title": "The Gentle Singularity",
+  "publisher": "S. Altman",
+  "year": 2025,
+  "url": "https://blog.samaltman.com/the-gentle-singularity",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "kaplan-2020": {
+  "title": "Scaling Laws for Neural Language Models",
+  "publisher": "J. Kaplan et al., arXiv",
+  "year": 2020,
+  "url": "https://arxiv.org/abs/2001.08361",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "rte-2025": {
+  "title": "Bilan électrique 2025",
+  "publisher": "RTE",
+  "year": 2025,
+  "url": "https://analysesetdonnees.rte-france.com/en/annual-review-2025/keyfindings",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "ember-eu-2025": {
+  "title": "European Electricity Review 2025",
+  "publisher": "Ember",
+  "year": 2025,
+  "url": "https://ember-energy.org/latest-insights/european-electricity-review-2025/five-years-of-progress/",
+  "licence": {
+   "fr": "CC BY 4.0",
+   "en": "CC BY 4.0"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "ember-world-2025": {
+  "title": "Global Electricity Review 2025",
+  "publisher": "Ember",
+  "year": 2025,
+  "url": "https://ember-energy.org/latest-insights/global-electricity-review-2025/global-electricity-trends/",
+  "licence": {
+   "fr": "CC BY 4.0",
+   "en": "CC BY 4.0"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "ademe-impactco2": {
+  "title": "Impact CO2",
+  "publisher": "ADEME",
+  "year": 2026,
+  "url": "https://impactco2.fr",
+  "licence": {
+   "fr": "Réutilisation avec mention de l'ADEME",
+   "en": "Reuse with ADEME named"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "epa-2026": {
+  "title": "Greenhouse Gas Equivalencies Calculator",
+  "publisher": "US EPA",
+  "year": 2026,
+  "url": "https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references",
+  "licence": {
+   "fr": "Domaine public",
+   "en": "Public domain"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "lbnl-2024": {
+  "title": "2024 United States Data Center Energy Usage Report",
+  "publisher": "Lawrence Berkeley National Laboratory",
+  "year": 2024,
+  "url": "https://eta.lbl.gov/publications/2024-lbnl-data-center-energy-usage-report",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "bird-energie": {
+  "title": "Énergie et Empreinte",
+  "publisher": "Bird",
+  "year": 2026,
+  "url": "/a-propos/energie",
+  "licence": {
+   "fr": "Page de Bird",
+   "en": "Bird's own page"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "turing-1950": {
+  "title": "Computing Machinery and Intelligence",
+  "publisher": "A. M. Turing, Mind 59 (236)",
+  "year": 1950,
+  "url": "https://doi.org/10.1093/mind/LIX.236.433",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "dartmouth-1955": {
+  "title": "A Proposal for the Dartmouth Summer Research Project on Artificial Intelligence (1955), AI Magazine 27 (4)",
+  "publisher": "J. McCarthy, M. Minsky, N. Rochester, C. Shannon",
+  "year": 2006,
+  "url": "https://doi.org/10.1609/aimag.v27i4.1904",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "rosenblatt-1958": {
+  "title": "The Perceptron: a probabilistic model for information storage and organization in the brain",
+  "publisher": "F. Rosenblatt, Psychological Review 65 (6)",
+  "year": 1958,
+  "url": "https://doi.org/10.1037/h0042519",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "rumelhart-1986": {
+  "title": "Learning representations by back-propagating errors",
+  "publisher": "D. Rumelhart, G. Hinton, R. Williams, Nature 323",
+  "year": 1986,
+  "url": "https://doi.org/10.1038/323533a0",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "krizhevsky-2012": {
+  "title": "ImageNet classification with deep convolutional neural networks (NeurIPS 2012, repris dans Communications of the ACM 60 (6), 2017)",
+  "publisher": "A. Krizhevsky, I. Sutskever, G. Hinton",
+  "year": 2012,
+  "url": "https://doi.org/10.1145/3065386",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "vaswani-2017": {
+  "title": "Attention Is All You Need",
+  "publisher": "A. Vaswani et al., arXiv / NeurIPS 2017",
+  "year": 2017,
+  "url": "https://arxiv.org/abs/1706.03762",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "silver-2016": {
+  "title": "Mastering the game of Go with deep neural networks and tree search",
+  "publisher": "D. Silver et al., Nature 529",
+  "year": 2016,
+  "url": "https://doi.org/10.1038/nature16961",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "searle-1980": {
+  "title": "Minds, brains, and programs",
+  "publisher": "J. Searle, Behavioral and Brain Sciences 3 (3)",
+  "year": 1980,
+  "url": "https://doi.org/10.1017/S0140525X00005756",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "ai-index-2025": {
+  "title": "AI Index Report 2025",
+  "publisher": "Stanford HAI",
+  "year": 2025,
+  "url": "https://hai.stanford.edu/ai-index/2025-ai-index-report",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "bird-wool": {
+  "title": "Illustrations en laine feutrée de Bird (générées avec Higgsfield)",
+  "publisher": "Bird",
+  "year": 2026,
+  "url": "/academie",
+  "licence": {
+   "fr": "Générations du propriétaire de Bird, sans licence tierce",
+   "en": "Bird owner's own generations, no third-party licence"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ }
+}

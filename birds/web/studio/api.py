@@ -19,8 +19,9 @@ from pydantic import BaseModel, Field
 
 from . import connectors as connectors_mod
 from . import draft as draft_mod
-from . import identity, mcp, seal, spec
+from . import identity, mcp, seal, spec, workflow_draft, workflow_web
 from . import store as store_mod
+from . import workflow as wf_mod
 
 MAX_TOKEN = 4096
 
@@ -37,6 +38,17 @@ class SkillCheckBody(BaseModel):
 class DraftBody(BaseModel):
     description: str = Field(min_length=1, max_length=4000)
     current: dict | None = None
+    lang: str = "fr"
+
+
+class WorkflowCheckBody(BaseModel):
+    agent: dict
+
+
+class WorkflowDraftBody(BaseModel):
+    description: str = Field(min_length=1, max_length=4000)
+    agent: dict
+    current: dict | None = None  # the workflow to change (« Améliorer »); None: a new one
     lang: str = "fr"
 
 
@@ -184,6 +196,12 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
                        "mcp_tools": spec.MAX_ENABLED_TOOLS, "servers_per_agent": spec.MAX_SERVERS_PER_AGENT},
             "dev_mcp": cfg.policy.dev_origin,
             "connectors": connectors_mod.enabled(),  # the connector library is offered here (BIRD_STUDIO_LIBRARY)
+            # déroulés (BIRD_STUDIO_WORKFLOWS, docs/STUDIO_WORKFLOWS.md): off, the section is hidden and an agent's
+            # workflow is kept but never run
+            "workflows": workflow_web.enabled(settings),
+            "workflow_limits": {"steps": wf_mod.MAX_STEPS, "inputs": wf_mod.MAX_INPUTS, "uses": wf_mod.MAX_USES,
+                                "each": wf_mod.MAX_EACH, "deliverable": wf_mod.MAX_DELIVERABLE,
+                                "checks": wf_mod.HUMAN_ADVISED},
         }  # fmt: skip
 
     @app.get("/api/studio/connectors")
@@ -249,6 +267,81 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
                 await asyncio.to_thread(undo)
             raise HTTPException(422, {"code": "draft_unchanged", "message": DRAFT_MESSAGES["draft_unchanged"][lang],
                                       "suggestions": UNCHANGED_IDEAS[lang]}) from None
+        return JSONResponse(got, headers=headers or None)
+
+    @app.get("/api/studio/templates")
+    def studio_templates(request: Request) -> dict:
+        """The complex templates (agent + workflow), FR and EN, from their single source (workflow_templates.json);
+        the demo sets' labels and inputs, never their scripted outputs."""
+        guard_request(request)
+        got = workflow_web.templates()
+        out = []
+        for t in got["templates"]:
+            rec = {k: t[k] for k in ("key", "color", "reflexion", "tools")}
+            for lg in ("fr", "en"):
+                rec[lg] = {**{k: v for k, v in t[lg].items() if k != "demo"},
+                           "demo": [{"label": d["label"], "inputs": d["inputs"]} for d in t[lg]["demo"]]}
+            out.append(rec)
+        return {"templates": out, "licence": got.get("licence"), "workflows": workflow_web.enabled(settings)}
+
+    @app.post("/api/studio/workflow/check")
+    def workflow_check(body: WorkflowCheckBody, request: Request) -> dict:
+        """Validation only (an import, the editor offline): every problem with its path and code, the tools an
+        output kind adds, the steps that got a forced human check."""
+        guard_request(request)
+        a = body.agent if isinstance(body.agent, dict) else {}
+        try:
+            base = spec.clean_agent({**a, "workflow": None, "id": a.get("id") or "agent-check0", "name": a.get("name") or "x"})
+        except spec.SpecError as e:
+            return {"ok": False, "errors": [{"path": e.field, "code": e.code}], "warnings": []}
+        mcp_names = [f"mcp:{m['server']}:{n}" for m in base["mcp"] for n in m["tools"]]
+        flow, notes = wf_mod.clean_workflow(a.get("workflow"), tools=base["tools"], mcp_tools=mcp_names, strict=False)
+        return {"ok": not notes["problems"], "errors": notes["problems"], "warnings": notes["warnings"],
+                "forced_tools": notes["forced_tools"], "forced_checks": notes["forced_checks"],
+                "summary": wf_mod.summary(flow)}  # fmt: skip
+
+    wf_drafts = draft_mod.Limiter()
+
+    @app.post("/api/studio/workflow/draft")
+    async def workflow_draft_route(body: WorkflowDraftBody, request: Request) -> dict:
+        """« Décrire le déroulé avec Bird » / « Améliorer » (workflow_draft.py): the model decides the shape and the
+        steps under a schema, validated by clean_workflow; the demo gives a template's workflow, said as such."""
+        guard_request(request)
+        lang = lang_of(body.lang)
+        if not workflow_web.enabled(settings):
+            raise fail(404, "workflows_off")
+        model = getattr(backend, "llm", None) is not None and getattr(backend, "tok", None) is not None
+        if model:
+            access(request)
+        if not wf_drafts.allow(client_ip(request)):
+            raise fail(429, "rate_limited", "too many drafts: wait a minute")
+        a = body.agent if isinstance(body.agent, dict) else {}
+        try:
+            agent = spec.clean_agent({**a, "workflow": None, "id": a.get("id") or "agent-draft0", "name": a.get("name") or "draft"})
+        except spec.SpecError as e:
+            raise fail(422, e.code, e.field) from None
+        current = None
+        if body.current is not None:
+            mcp_names = [f"mcp:{m['server']}:{n}" for m in agent["mcp"] for n in m["tools"]]
+            current, _ = wf_mod.clean_workflow(body.current, tools=agent["tools"], mcp_tools=mcp_names, strict=False)
+        text, _ = draft_mod.clean_input(body.description)
+        if not text.strip():
+            raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang])
+        headers = dict((await asyncio.to_thread(quota_gate, request)) if model and quota_gate is not None else {})
+        undo = headers.pop("_undo", None)
+        try:
+            got = await asyncio.to_thread(workflow_draft.draft, backend, body.description, agent=agent, current=current, lang=lang)
+        except draft_mod.DraftFlagged:
+            raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang]) from None
+        except workflow_draft.DraftUnchanged:
+            if undo is not None:
+                await asyncio.to_thread(undo)
+            raise HTTPException(422, {"code": "workflow_unchanged", "message": workflow_draft.MESSAGES["workflow_unchanged"][lang],
+                                      "suggestions": workflow_draft.UNCHANGED_IDEAS[lang]}) from None
+        except workflow_draft.DraftFailed:
+            if undo is not None:
+                await asyncio.to_thread(undo)
+            raise fail(502 if model else 422, "workflow_failed", workflow_draft.MESSAGES["workflow_failed"][lang]) from None
         return JSONResponse(got, headers=headers or None)
 
     @app.post("/api/studio/mcp/connect")

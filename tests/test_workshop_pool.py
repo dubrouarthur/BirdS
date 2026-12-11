@@ -495,3 +495,26 @@ def test_a_pool_machine_created_but_not_recorded_is_destroyed():
     db.call = lost
     assert m.refill()["refused"] == "store"
     assert drv.machines == {}  # nobody would ever put it away: it goes at once, not at the provider's idle timeout
+
+
+def test_a_burst_of_twenty_accounts_and_their_hour_stay_far_under_the_railway_rate_limit():
+    # Railway: 1 000 API calls an hour (RateLimit-Policy q=1000;w=3600). 20 accounts arrive at once (pool of 2,
+    # boot ≈ 3 status reads as measured), then each works one turn a minute for an hour with a heartbeat helper,
+    # the reaper every 5 minutes. Counted: every call to the provider (measured 92 then 154 on 11/12/2026).
+    m, drv, db, first = rig(pool=2, boot_polls=3)
+    m.refill()
+    users = [first] + [f"user:{db.new_account()}" for _ in range(19)]
+    n0 = len(drv.calls)
+    got = [m.ensure(u, "proj", POL) for u in users]
+    assert all(g.ready for g in got) and sum(g.pooled for g in got) == 2
+    assert len({g.token for g in got}) == 20 and len({g.url for g in got}) == 20  # 20 machines, 20 tokens
+    burst = len(drv.calls) - n0
+    for minute in range(60):
+        db.now.t += 60
+        for u in users:
+            m.ensure(u, "proj", POL)
+            m.keepalive(u, "proj")
+        if minute % 5 == 4:
+            m.reap()
+    hour = len(drv.calls) - n0 - burst
+    assert burst <= 150 and hour <= 300 and burst + hour < 1000 / 2

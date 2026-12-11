@@ -1,0 +1,388 @@
+"""Bird Academy: pages and API (docs/ACADEMY.md § 3, § 6).
+
+Pages (``/academie/…`` in French, ``/en/academy/…`` in English) all return the one shell ``static/academy/shell.html``
+with the language set by the address, the page's title and a readable ``<noscript>`` copy of its text; the shell's
+modules draw the rest. The API grades the course quizzes and the final exam on the server (answers never reach the
+browser), returns signed receipts, issues certificates as signed tokens and checks them; nothing is stored, the
+learner's name is never logged. Same CSP and headers as every page of the chat (server.py middleware).
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from . import academy_cert as cert
+from . import assets
+from .academy_content import EXAM_PASS, EXAM_SIZE, ID, QUIZ_PASS, QUIZ_SIZE, Content, content
+
+SHELL = assets.STATIC_DIR / "academy" / "shell.html"
+MAX_BODY = 16 * 1024
+TOKEN_PATH = re.compile(r"^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$")
+PLEDGES = ("verifier", "sources", "donnees", "juste-taille", "sobriete", "humain", "transparence", "inclusion",
+           "apprendre", "partager")  # fmt: skip
+WORDS = {
+    "fr": {"home": "/academie", "exam": "examen", "cert": "certificat", "glossary": "glossaire",
+           "title": "Bird Academy", "tagline": "Comprendre l'IA, bien l'utiliser, savoir ce qu'elle consomme.",
+           "noscript": "Les exercices, les quiz et le certificat demandent JavaScript ; le texte des leçons reste lisible ici.",
+           "exam_t": "Examen final", "cert_t": "Certificat", "glossary_t": "Glossaire", "soon": "bientôt",
+           "goal": "Objectif", "takeaways": "Points clés"},
+    "en": {"home": "/en/academy", "exam": "exam", "cert": "certificate", "glossary": "glossary",
+           "title": "Bird Academy", "tagline": "Understand AI, use it well, know what it consumes.",
+           "noscript": "Exercises, quizzes and the certificate need JavaScript; the lessons' text stays readable here.",
+           "exam_t": "Final exam", "cert_t": "Certificate", "glossary_t": "Glossary", "soon": "coming soon",
+           "goal": "Goal", "takeaways": "Key takeaways"},
+}  # fmt: skip
+
+
+class _Seen:
+    """Tickets already graded by this process (best effort, bounded): the same served quiz cannot be posted again
+    to collect a receipt once its answers were shown. A new attempt draws a new quiz."""
+
+    def __init__(self, size: int = 20000):
+        self.size, self._d, self._lock = size, OrderedDict(), threading.Lock()
+
+    def first(self, nonce: str) -> bool:
+        with self._lock:
+            if nonce in self._d:
+                return False
+            self._d[nonce] = True
+            while len(self._d) > self.size:
+                self._d.popitem(last=False)
+            return True
+
+
+def _shell(lang: str, title: str, desc: str, body: str, *, noindex: bool, alt: str, cert_on: bool) -> HTMLResponse:
+    page = SHELL.read_text(encoding="utf-8")
+    base = f"/static/v/{assets.version()}/academy/"
+    other = "en" if lang == "fr" else "fr"
+    page = (page.replace("__LANG__", lang).replace("__BASE__", base).replace("__STATIC__", base[: -len("academy/")])
+            .replace("__TITLE__", html.escape(title)).replace("__DESC__", html.escape(desc, quote=True))
+            .replace("__ROBOTS__", "noindex, nofollow" if noindex else "index, follow")
+            .replace("__ALT__", html.escape(alt, quote=True)).replace("__OTHER__", other)
+            .replace("__CERT__", "on" if cert_on else "off").replace("__NOSCRIPT__", body))  # fmt: skip
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache", "Content-Language": lang})
+
+
+def _e(text: str) -> str:
+    return html.escape(text, quote=False)
+
+
+def _noscript_home(c: Content, lang: str) -> str:
+    w = WORDS[lang]
+    rows = []
+    for row in c.catalog()["courses"]:
+        name = _e(row["title"][lang])
+        rows.append(f'<li><a href="{w["home"]}/{row["id"]}">{name}</a></li>' if row["published"]
+                    else f"<li>{name} ({w['soon']})</li>")  # fmt: skip
+    return f"<h1>{w['title']}</h1><p>{_e(w['tagline'])}</p><ol>{''.join(rows)}</ol><p>{_e(w['noscript'])}</p>"
+
+
+def _noscript_course(c: Content, cid: str, lang: str) -> str:
+    w = WORDS[lang]
+    entry = next(e for e in c.plan["courses"] if e["id"] == cid)
+    course = c.courses.get(cid)
+    items = "".join(f'<li><a href="{w["home"]}/{cid}/{les["id"]}">{_e(les["title"][lang])}</a></li>'
+                    for les in (course or {}).get("lessons", []))  # fmt: skip
+    return (f"<h1>{_e(entry['title'][lang])}</h1><p>{_e(entry['lead'][lang])}</p>"
+            f"{f'<ol>{items}</ol>' if items else '<p>' + w['soon'] + '</p>'}"
+            f"<p>{_e(w['noscript'])}</p>")  # fmt: skip
+
+
+def _noscript_lesson(les: dict, lang: str) -> str:
+    w = WORDS[lang]
+    out = [f"<h1>{_e(les['title'][lang])}</h1>", f"<p><strong>{w['goal']}</strong> : {_e(les['goal'][lang])}</p>"
+           if lang == "fr" else f"<p><strong>{w['goal']}</strong>: {_e(les['goal'][lang])}</p>"]  # fmt: skip
+    for sec in les["sections"]:
+        out.append(f"<h2>{_e(sec['title'][lang])}</h2>")
+        for b in sec["blocks"]:
+            if b["kind"] in ("p", "tip", "unesco", "quote"):
+                out.append(f"<p>{_e(b['text'][lang])}</p>")
+            elif b["kind"] == "list":
+                out.append("<ul>" + "".join(f"<li>{_e(x[lang])}</li>" for x in b["items"]) + "</ul>")
+            elif b["kind"] == "figure":
+                out.append(f"<p><strong>{_e(b['value'][lang])}</strong> {_e(b['caption'][lang])}</p>")
+    out.append(f"<h2>{w['takeaways']}</h2><ul>" + "".join(f"<li>{_e(x[lang])}</li>" for x in les["takeaways"]) + "</ul>")
+    out.append(f"<p>{_e(w['noscript'])}</p>")
+    return "".join(out)
+
+
+def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], client_ip: Callable[[Request], str],
+             api_error: type[Exception], limiter: Any, store: Callable[[], Content] = content) -> None:  # fmt: skip
+    """Pages and API of the Academy. ``limiter``: a ``RateLimiter(30)`` of its own; ``store``: the content (tests)."""
+    seen = _Seen()
+
+    def key() -> bytes:
+        return cert.derive_key(s.signing_secret)
+
+    def cert_on() -> bool:
+        return getattr(s, "signing", "ephemeral") != "ephemeral"
+
+    def page(request: Request, lang: str, kind: str, cid: str = "", lid: str = "", token: str = "") -> HTMLResponse:
+        c = store()
+        w = WORDS[lang]
+        o = WORDS["en" if lang == "fr" else "fr"]
+        title, desc, body, alt = w["title"], w["tagline"], _noscript_home(c, lang), o["home"]
+        noindex = False
+        if kind == "course":
+            if cid not in c.plan_ids:
+                raise api_error(404, "not_found", "unknown course")
+            entry = next(e for e in c.plan["courses"] if e["id"] == cid)
+            title, desc = f"{entry['title'][lang]} · {w['title']}", entry["lead"][lang]
+            body, alt = _noscript_course(c, cid, lang), f"{o['home']}/{cid}"
+        elif kind == "lesson":
+            les = c.lesson(cid, lid)
+            if les is None:
+                raise api_error(404, "not_found", "unknown lesson")
+            title, desc = f"{les['title'][lang]} · {w['title']}", les["goal"][lang]
+            body, alt = _noscript_lesson(les, lang), f"{o['home']}/{cid}/{lid}"
+        elif kind in ("exam", "cert", "glossary"):
+            title = f"{w[kind + '_t']} · {w['title']}"
+            alt = f"{o['home']}/{o[kind]}"
+            noindex = kind == "cert"
+        elif kind == "verify":
+            if not TOKEN_PATH.match(token):
+                raise api_error(404, "not_found", "not a certificate")
+            title, alt, noindex = f"{w['cert_t']} · {w['title']}", f"{o['home']}/{o['cert']}/{token}", True
+            body = f"<h1>{w['cert_t']}</h1><p>{_e(w['noscript'])}</p>"
+        return _shell(lang, title, desc, body, noindex=noindex, alt=alt, cert_on=cert_on())
+
+    def ok_id(value: str) -> str:
+        if not ID.match(value or ""):
+            raise api_error(404, "not_found", "unknown page")
+        return value
+
+    for lang, w in WORDS.items():
+        home = w["home"]
+
+        def bind(lang=lang):
+            def p_home(request: Request):
+                return page(request, lang, "home")
+
+            def p_exam(request: Request):
+                return page(request, lang, "exam")
+
+            def p_cert(request: Request):
+                return page(request, lang, "cert")
+
+            def p_glossary(request: Request):
+                return page(request, lang, "glossary")
+
+            def p_verify(request: Request, token: str):
+                return page(request, lang, "verify", token=token)
+
+            def p_course(request: Request, course: str):
+                return page(request, lang, "course", ok_id(course))
+
+            def p_lesson(request: Request, course: str, lesson: str):
+                return page(request, lang, "lesson", ok_id(course), ok_id(lesson))
+
+            return p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson
+
+        p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson = bind()
+        opts = {"methods": ["GET", "HEAD"], "include_in_schema": False, "response_class": HTMLResponse}
+        app.add_api_route(home, p_home, **opts)
+        app.add_api_route(home + "/", p_home, **opts)
+        app.add_api_route(f"{home}/{w['exam']}", p_exam, **opts)
+        app.add_api_route(f"{home}/{w['cert']}", p_cert, **opts)
+        app.add_api_route(f"{home}/{w['glossary']}", p_glossary, **opts)
+        app.add_api_route(f"{home}/{w['cert']}/{{token}}", p_verify, **opts)
+        app.add_api_route(f"{home}/{{course}}", p_course, **opts)
+        app.add_api_route(f"{home}/{{course}}/{{lesson}}", p_lesson, **opts)
+
+    # ------------------------------------------------------------------ API
+
+    def guard(request: Request) -> None:
+        same_origin(request)
+        if not limiter.allow(client_ip(request)):
+            raise api_error(429, "rate_limited", "too many requests, wait a minute")
+
+    async def body_of(request: Request) -> dict:
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > MAX_BODY:
+            raise api_error(413, "too_large", "request body too large")
+        raw = await request.body()
+        if len(raw) > MAX_BODY:
+            raise api_error(413, "too_large", "request body too large")
+        try:
+            data = json.loads(raw or b"{}")
+        except ValueError as exc:
+            raise api_error(400, "bad_json", "the body is not JSON") from exc
+        if not isinstance(data, dict):
+            raise api_error(400, "bad_json", "the body is a JSON object")
+        return data
+
+    def bank_index(c: Content) -> dict[str, dict]:
+        return {q["id"]: q for qs in c.banks.values() for q in qs}
+
+    def serve(c: Content, scope: str, picked: list[dict]) -> dict:
+        rnd = secrets.SystemRandom()
+        perms = []
+        out = []
+        for q in picked:
+            order = list(range(len(q["choices"])))
+            rnd.shuffle(order)
+            perms.append(order)
+            out.append({"id": q["id"], "q": q["q"], "choices": [q["choices"][i] for i in order]})
+        ticket = cert.sign({"k": "ticket", "c": scope, "q": [q["id"] for q in picked], "o": perms,
+                            "iat": int(time.time()), "x": secrets.token_urlsafe(9)}, key())  # fmt: skip
+        return {"questions": out, "ticket": ticket}
+
+    def grade(c: Content, scope: str, data: dict, size_pass: float) -> tuple[int, int, list[dict], dict]:
+        try:
+            t = cert.verify(str(data.get("ticket") or ""), key(), kind="ticket", ttl=cert.TICKET_TTL)
+        except cert.BadToken as exc:
+            raise api_error(400, "bad_ticket", f"this quiz cannot be graded ({exc.reason}): start it again") from exc
+        if t.get("c") != scope:
+            raise api_error(400, "bad_ticket", "this ticket belongs to another quiz")
+        answers = data.get("answers")
+        ids, perms = t.get("q") or [], t.get("o") or []
+        if not isinstance(answers, list) or len(answers) != len(ids):
+            raise api_error(400, "bad_answers", "one answer per question")
+        index = bank_index(c)
+        score, details = 0, []
+        for qid, perm, ans in zip(ids, perms, answers, strict=True):
+            q = index.get(qid)
+            if q is None:
+                raise api_error(400, "bad_ticket", "this quiz changed since it was served: start it again")
+            right = perm.index(q["answer"])
+            chosen = ans if isinstance(ans, int) and not isinstance(ans, bool) and 0 <= ans < len(perm) else None
+            ok = chosen == right
+            score += ok
+            details.append({"id": qid, "ok": ok, "chosen": chosen, "answer": right, "why": q["why"]})
+        return score, len(ids), details, t
+
+    @app.get("/api/academy/quiz/{course}", include_in_schema=False)
+    def quiz_get(request: Request, course: str):
+        guard(request)
+        c = store()
+        if not ID.match(course) or not c.quiz_open(course):
+            raise api_error(404, "not_found", "no quiz for this course yet")
+        picked = secrets.SystemRandom().sample(c.banks[course], QUIZ_SIZE)
+        return {**serve(c, course, picked), "pass": QUIZ_PASS}
+
+    @app.post("/api/academy/quiz/{course}", include_in_schema=False)
+    async def quiz_post(request: Request, course: str):
+        guard(request)
+        data = await body_of(request)
+        c = store()
+        if not ID.match(course) or not c.quiz_open(course):
+            raise api_error(404, "not_found", "no quiz for this course yet")
+        score, total, details, t = grade(c, course, data, QUIZ_PASS)
+        passed = total > 0 and score / total >= QUIZ_PASS
+        first = seen.first(str(t.get("x")))
+        out = {"score": score, "total": total, "passed": passed and first, "explanations": details}
+        if passed and not first:
+            out["note"] = "already_graded"
+        if passed and first:
+            out["receipt"] = cert.sign({"k": "course", "c": course, "s": score, "n": total, "iat": int(time.time())},
+                                       key())  # fmt: skip
+        return out
+
+    @app.get("/api/academy/exam", include_in_schema=False)
+    def exam_get(request: Request):
+        guard(request)
+        c = store()
+        if not c.exam_open:
+            raise api_error(409, "exam_closed", "the final exam opens once every course is published")
+        rnd = secrets.SystemRandom()
+        pools = {cid: [q for q in c.banks[cid] if q.get("exam")] for cid in c.plan_ids}
+        per = EXAM_SIZE // len(pools)
+        picked = [q for qs in pools.values() for q in rnd.sample(qs, min(per, len(qs)))]
+        rest = [q for qs in pools.values() for q in qs if q not in picked]
+        picked += rnd.sample(rest, min(EXAM_SIZE - len(picked), len(rest)))
+        rnd.shuffle(picked)
+        return {**serve(c, "exam", picked), "pass": EXAM_PASS}
+
+    @app.post("/api/academy/exam", include_in_schema=False)
+    async def exam_post(request: Request):
+        guard(request)
+        data = await body_of(request)
+        c = store()
+        if not c.exam_open:
+            raise api_error(409, "exam_closed", "the final exam opens once every course is published")
+        score, total, details, t = grade(c, "exam", data, EXAM_PASS)
+        passed = total >= EXAM_SIZE and score / total >= EXAM_PASS
+        first = seen.first(str(t.get("x")))
+        out = {"score": score, "total": total, "passed": passed and first, "explanations": details}
+        if passed and first:
+            out["receipt"] = cert.sign({"k": "exam", "s": score, "n": total, "iat": int(time.time())}, key())
+        elif passed:
+            out["note"] = "already_graded"
+        return out
+
+    @app.post("/api/academy/certificate", include_in_schema=False)
+    async def certificate_post(request: Request):
+        guard(request)
+        data = await body_of(request)
+        if not cert_on():
+            raise api_error(503, "certificate_unavailable", "certificates are not available on this instance")
+        c = store()
+        if not c.exam_open:
+            raise api_error(409, "exam_closed", "the certificate opens once every course is published")
+        try:
+            name = cert.normalize_name(data.get("name"))
+        except ValueError as exc:
+            raise api_error(400, str(exc), "a name of 2 to 60 letters, without control characters") from exc
+        k = key()
+        courses: set[str] = set()
+        receipts = data.get("receipts")
+        if not isinstance(receipts, list) or len(receipts) > 16:
+            raise api_error(400, "bad_receipts", "one receipt per course")
+        for r in receipts:
+            try:
+                p = cert.verify(str(r), k, kind="course", ttl=cert.RECEIPT_TTL)
+            except cert.BadToken as exc:
+                raise api_error(400, "bad_receipt", f"a course receipt is not valid ({exc.reason})") from exc
+            if p.get("c") in c.plan_ids and p.get("n", 0) > 0 and p.get("s", 0) / p["n"] >= QUIZ_PASS:
+                courses.add(p["c"])
+        missing = [cid for cid in c.plan_ids if cid not in courses]
+        if missing:
+            raise api_error(400, "courses_missing", "every course quiz must be passed", missing=missing)
+        try:
+            ex = cert.verify(str(data.get("exam") or ""), k, kind="exam", ttl=cert.RECEIPT_TTL)
+        except cert.BadToken as exc:
+            raise api_error(400, "bad_exam", f"the exam receipt is not valid ({exc.reason})") from exc
+        if not (ex.get("n", 0) >= EXAM_SIZE and ex.get("s", 0) / ex["n"] >= EXAM_PASS):
+            raise api_error(400, "bad_exam", "the exam is passed with 80 %")
+        pledges = data.get("pledges") or []
+        if not isinstance(pledges, list) or len(pledges) > 3 or len(set(pledges)) != len(pledges) \
+                or any(p not in PLEDGES for p in pledges):  # fmt: skip
+            raise api_error(400, "bad_pledges", "up to three pledges of the list")
+        lang = "en" if data.get("lang") == "en" else "fr"
+        token = cert.sign({"k": "cert", "n": name, "l": lang, "s": ex["s"], "t": ex["n"], "iat": int(time.time()),
+                           "c": [cid for cid in c.plan_ids], "p": pledges}, k)  # fmt: skip
+        sid = cert.short_id(token, k)
+        path = f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}/{token}"
+        return JSONResponse({"token": token, "id": sid, "url": path})
+
+    @app.get("/api/academy/certificate/{token}", include_in_schema=False)
+    def certificate_get(request: Request, token: str):
+        guard(request)
+        if not cert_on():
+            return JSONResponse({"valid": False, "reason": "unavailable"}, status_code=503)
+        k = key()
+        try:
+            p = cert.verify(token, k, kind="cert")
+        except cert.BadToken as exc:
+            return {"valid": False, "reason": exc.reason}
+        sid = cert.short_id(token, k)
+        if sid in cert.revoked_ids(os.environ.get("BIRD_ACADEMY_REVOKED")):
+            return {"valid": False, "reason": "revoked", "id": sid}
+        c = store()
+        titles = {e["id"]: e["title"] for e in c.plan["courses"]}
+        return {"valid": True, "id": sid, "name": p.get("n"), "lang": p.get("l"),
+                "date": time.strftime("%Y-%m-%d", time.gmtime(p["iat"])), "score": p.get("s"), "total": p.get("t"),
+                "courses": [{"id": cid, "title": titles.get(cid, {"fr": cid, "en": cid})} for cid in p.get("c", [])],
+                "pledges": [x for x in p.get("p", []) if x in PLEDGES]}  # fmt: skip

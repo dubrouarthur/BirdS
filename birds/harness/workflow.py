@@ -136,7 +136,7 @@ def check_output(step: dict, value, outcome: Outcome, outputs: dict) -> tuple[An
         errs = wf.validate(value, sch)
         if not errs and kind == "table" and not value.get("rows"):
             errs = ["rows: the table is empty"]
-        if not errs and kind == "json" and all(v in (None, "", [], {}) for v in value.values()):
+        if not errs and kind == "json" and all(v is None or v == "" for v in value.values()):  # an empty list is an answer
             errs = ["the output is empty"]
         return value, errs
     if kind == "text":

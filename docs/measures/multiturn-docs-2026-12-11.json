@@ -1,0 +1,750 @@
+{
+ "before": {
+  "label": "before",
+  "checks_passed": 25,
+  "checks_judged": 46,
+  "sessions": [
+   {
+    "id": "MA",
+    "turns": [
+     {
+      "ask": "Fais une présentation sur la tour Eiffel",
+      "seconds": 152.2,
+      "loop": true,
+      "model_calls": 9,
+      "tokens": {
+       "in": 70567,
+       "out": 1542
+      },
+      "checks": {
+       "deck_delivered": true,
+       "slides_6_plus": true
+      },
+      "held_id": [
+       "canvas:",
+       1
+      ],
+      "files": [
+       "tour-eiffel-20261211-230421.pptx"
+      ],
+      "answer": "Voici ta présentation « Tour Eiffel » : 9 diapositives, du monument à ce qu'il faut retenir. Un point à corriger : les diapositives 5 et 6 portent le même titre (« Ce qu'il faut retenir »), à fusionner ou à renommer.",
+      "steps": [
+       "lookup_entity",
+       "web_search",
+       "web_search",
+       "make_deck",
+       "make_slides",
+       "make_slides",
+       "make_slides"
+      ],
+      "titles": [
+       "Tour Eiffel",
+       "Sommaire",
+       "Le monument",
+       "Une hauteur record",
+       "Construction",
+       "Statut",
+       "Ce qu'il faut retenir",
+       "Ce qu'il faut retenir",
+       "Sources",
+       "Merci"
+      ]
+     },
+     {
+      "ask": "ajoute une diapo sur sa construction avec des chiffres",
+      "seconds": 15.0,
+      "loop": true,
+      "model_calls": 3,
+      "tokens": {
+       "in": 6287,
+       "out": 128
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "one_more_slide": false,
+       "construction_slide_figures": true,
+       "earlier_slides_kept": false
+      },
+      "held_id": [
+       "canvas:",
+       2
+      ],
+      "files": [],
+      "answer": "Diapositive 5 « La construction en chiffres » ajoutée après « Construction » (8 diapositives).",
+      "steps": [],
+      "titles": [
+       "Tour Eiffel",
+       "Le monument",
+       "Une hauteur record",
+       "Construction",
+       "La construction en chiffres",
+       "Statut",
+       "Ce qu'il faut retenir",
+       "Ce qu'il faut retenir"
+      ]
+     },
+     {
+      "ask": "rends le style plus sobre",
+      "seconds": 1.2,
+      "loop": false,
+      "model_calls": 0,
+      "tokens": {
+       "in": 0,
+       "out": 0
+      },
+      "checks": {
+       "same_document_next_version": false,
+       "look_changed": true,
+       "titles_unchanged": false
+      },
+      "held_id": [
+       "canvas:",
+       2
+      ],
+      "files": [],
+      "answer": "La présentation est déjà ainsi : rien à changer, aucune nouvelle version.",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "mets la diapo 3 en premier",
+      "seconds": 2.2,
+      "loop": false,
+      "model_calls": 0,
+      "tokens": {
+       "in": 0,
+       "out": 0
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "slide3_first": true,
+       "others_order_kept": true
+      },
+      "held_id": [
+       "canvas:",
+       3
+      ],
+      "files": [],
+      "answer": "Diapositives 2 et 3 inversées : « Une hauteur record » passe avant « Le monument ».",
+      "steps": [],
+      "titles": [
+       "Tour Eiffel",
+       "Une hauteur record",
+       "Le monument",
+       "Construction",
+       "La construction en chiffres",
+       "Statut",
+       "Ce qu'il faut retenir",
+       "Ce qu'il faut retenir"
+      ]
+     },
+     {
+      "ask": "exporte en PowerPoint",
+      "seconds": 2.5,
+      "loop": false,
+      "model_calls": 0,
+      "tokens": {
+       "in": 0,
+       "out": 0
+      },
+      "checks": {
+       "pptx_delivered": true,
+       "same_document_kept": true,
+       "titles_unchanged": true
+      },
+      "held_id": [
+       "canvas:",
+       3
+      ],
+      "files": [
+       "tour-eiffel.pptx"
+      ],
+      "answer": "Voici la présentation « Tour Eiffel » en fichier .pptx : le téléchargement démarre, et le bouton ⬇ du canevas le refait à tout moment. Son contenu est inchangé.",
+      "steps": [],
+      "titles": [
+       "Tour Eiffel",
+       "Une hauteur record",
+       "Le monument",
+       "Construction",
+       "La construction en chiffres",
+       "Statut",
+       "Ce qu'il faut retenir",
+       "Ce qu'il faut retenir"
+      ]
+     }
+    ]
+   },
+   {
+    "id": "MB",
+    "turns": [
+     {
+      "ask": "ajoute une colonne total",
+      "seconds": 33.0,
+      "loop": true,
+      "model_calls": 3,
+      "tokens": {
+       "in": 5069,
+       "out": 97
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "total_column_right": false,
+       "data_kept": true
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       2
+      ],
+      "files": [],
+      "answer": "J'ai ajouté la colonne « Total » en D (=B4+C4).",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "fais un graphique des ventes par mois",
+      "seconds": 27.2,
+      "loop": true,
+      "model_calls": 4,
+      "tokens": {
+       "in": 7703,
+       "out": 252
+      },
+      "checks": {
+       "same_document_next_version": false,
+       "chart_added": false,
+       "chart_twelve_months": false,
+       "total_kept": false,
+       "data_kept": true
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       2
+      ],
+      "files": [],
+      "answer": "**Total Boutique par Mois** : Février arrive en tête avec 11 800, devant Janvier (12 400); total 189 500.\n\n_Chiffres recalculés par Bird à partir de « ventes_mensuelles_2026.xlsx »._",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "ajoute une feuille synthèse avec moyenne et max",
+      "seconds": 17.2,
+      "loop": true,
+      "model_calls": 3,
+      "tokens": {
+       "in": 5232,
+       "out": 121
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "summary_sheet": true,
+       "summary_mean_right": false,
+       "summary_max_right": false,
+       "total_kept": false,
+       "chart_kept": false
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       3
+      ],
+      "files": [],
+      "answer": "J'ai ajouté une feuille « Synthèse » à « ventes_mensuelles_2026.xlsx » : la moyenne par Boutique, avec le max à côté. C'est un aperçu : je peux affiner si tu veux.",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "mets en forme les montants en euros",
+      "seconds": 26.3,
+      "loop": true,
+      "model_calls": 4,
+      "tokens": {
+       "in": 6180,
+       "out": 118
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "euros_on_amounts": false,
+       "total_kept": false,
+       "chart_kept": false,
+       "summary_kept": false
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       4
+      ],
+      "files": [],
+      "answer": "Voici la version 4 de **ventes_mensuelles_2026.xlsx** :\n\n- Format monétaire (€) appliqué à Ventes!D2:D13",
+      "steps": [],
+      "titles": null
+     }
+    ]
+   },
+   {
+    "id": "MC",
+    "turns": [
+     {
+      "ask": "corrige les fautes",
+      "seconds": 38.9,
+      "loop": true,
+      "model_calls": 5,
+      "tokens": {
+       "in": 30860,
+       "out": 431
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "typos_fixed": true,
+       "structure_kept": true
+      },
+      "held_id": [
+       "contrat_prestation",
+       2
+      ],
+      "files": [
+       "contrat_prestation-v2.docx"
+      ],
+      "answer": "**contrat_prestation-v2.docx** — version 2, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- paragraphe : « Le prestataire s'engage a réaliser les prestation décrites … » → « Le prestataire s'engage à réaliser les prestations décrites … »\n- paragra",
+      "steps": [
+       "read_file",
+       "edit_office_file"
+      ],
+      "titles": null
+     },
+     {
+      "ask": "ajoute une section conclusion",
+      "seconds": 25.8,
+      "loop": true,
+      "model_calls": 5,
+      "tokens": {
+       "in": 31412,
+       "out": 276
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "conclusion_section": true,
+       "typos_still_fixed": true,
+       "structure_kept": true
+      },
+      "held_id": [
+       "contrat_prestation",
+       3
+      ],
+      "files": [
+       "contrat_prestation-v3.docx"
+      ],
+      "answer": "**contrat_prestation-v3.docx** — version 3, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- paragraphe — ajout : « Conclusion »\n- paragraphe — ajout : « Ce contrat fixe les obligations réciproques des deux parties : le prestataire réalise les pres",
+      "steps": [
+       "read_file",
+       "edit_office_file"
+      ],
+      "titles": null
+     },
+     {
+      "ask": "mets le titre en gras et centré",
+      "seconds": 16.1,
+      "loop": true,
+      "model_calls": 5,
+      "tokens": {
+       "in": 31967,
+       "out": 225
+      },
+      "checks": {
+       "same_document_next_version": false,
+       "title_bold_centered": false,
+       "conclusion_kept": false,
+       "typos_still_fixed": true,
+       "structure_kept": false
+      },
+      "held_id": [
+       "contrat_prestation",
+       3
+      ],
+      "files": [],
+      "answer": "**contrat_prestation-v3.docx** n'a pas été modifié.\n\nAucune modification à apporter : le titre était déjà en gras et centré.",
+      "steps": [
+       "read_file",
+       "edit_office_file"
+      ],
+      "titles": null
+     }
+    ]
+   }
+  ]
+ },
+ "after": {
+  "label": "after",
+  "checks_passed": 32,
+  "checks_judged": 46,
+  "sessions": [
+   {
+    "id": "MA",
+    "turns": [
+     {
+      "ask": "Fais une présentation sur la tour Eiffel",
+      "seconds": 150.5,
+      "loop": true,
+      "model_calls": 8,
+      "tokens": {
+       "in": 61079,
+       "out": 1351
+      },
+      "checks": {
+       "deck_delivered": true,
+       "slides_6_plus": true
+      },
+      "held_id": [
+       "canvas:",
+       1
+      ],
+      "files": [
+       "la-tour-eiffel-20261211-231720.pptx"
+      ],
+      "answer": "Voici ta présentation : 6 diapositives après la diapositive de titre, de « Une tour de fer puddlé de 330 m » à « Ce qu'il faut retenir ».",
+      "steps": [
+       "lookup_entity",
+       "web_search",
+       "make_deck",
+       "make_slides",
+       "make_slides",
+       "make_slides"
+      ],
+      "titles": [
+       "La tour Eiffel",
+       "Sommaire",
+       "Une tour de fer puddlé de 330 m",
+       "Construite en deux ans",
+       "Un record tenu quarante ans",
+       "Un site touristique de premier plan",
+       "Où la trouver",
+       "Ce qu'il faut retenir",
+       "Sources",
+       "Merci"
+      ]
+     },
+     {
+      "ask": "ajoute une diapo sur sa construction avec des chiffres",
+      "seconds": 22.5,
+      "loop": true,
+      "model_calls": 2,
+      "tokens": {
+       "in": 5901,
+       "out": 141
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "one_more_slide": false,
+       "construction_slide_figures": false,
+       "earlier_slides_kept": false
+      },
+      "held_id": [
+       "canvas:",
+       2
+      ],
+      "files": [],
+      "answer": "Diapositive 4 « Construite en deux ans » ajoutée après « Construite en deux ans » (8 diapositives).",
+      "steps": [],
+      "titles": [
+       "La tour Eiffel",
+       "Une tour de fer puddlé de 330 m",
+       "Construite en deux ans",
+       "Construite en deux ans",
+       "Un record tenu quarante ans",
+       "Un site touristique de premier plan",
+       "Où la trouver",
+       "Ce qu'il faut retenir"
+      ]
+     },
+     {
+      "ask": "rends le style plus sobre",
+      "seconds": 80.1,
+      "loop": true,
+      "model_calls": 9,
+      "tokens": {
+       "in": 26383,
+       "out": 769
+      },
+      "checks": {
+       "same_document_next_version": false,
+       "look_changed": true,
+       "titles_unchanged": false
+      },
+      "held_id": [
+       "canvas:",
+       2
+      ],
+      "files": [],
+      "answer": "Je n'ai pas modifié la présentation cette fois : aucune nouvelle version n'a été produite. Précisez le changement (la section, le fichier ou l'élément à modifier) et je l'applique.",
+      "steps": [
+       "run_python",
+       "run_python",
+       "run_command",
+       "run_command",
+       "run_python"
+      ],
+      "titles": null
+     },
+     {
+      "ask": "mets la diapo 3 en premier",
+      "seconds": 1.3,
+      "loop": false,
+      "model_calls": 0,
+      "tokens": {
+       "in": 0,
+       "out": 0
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "slide3_first": true,
+       "others_order_kept": true
+      },
+      "held_id": [
+       "canvas:",
+       3
+      ],
+      "files": [],
+      "answer": "Diapositives 2 et 3 inversées : « Construite en deux ans » passe avant « Une tour de fer puddlé de 330 m ».",
+      "steps": [],
+      "titles": [
+       "La tour Eiffel",
+       "Construite en deux ans",
+       "Une tour de fer puddlé de 330 m",
+       "Construite en deux ans",
+       "Un record tenu quarante ans",
+       "Un site touristique de premier plan",
+       "Où la trouver",
+       "Ce qu'il faut retenir"
+      ]
+     },
+     {
+      "ask": "exporte en PowerPoint",
+      "seconds": 1.4,
+      "loop": false,
+      "model_calls": 0,
+      "tokens": {
+       "in": 0,
+       "out": 0
+      },
+      "checks": {
+       "pptx_delivered": true,
+       "same_document_kept": true,
+       "titles_unchanged": true
+      },
+      "held_id": [
+       "canvas:",
+       3
+      ],
+      "files": [
+       "la-tour-eiffel.pptx"
+      ],
+      "answer": "Voici la présentation « La tour Eiffel » en fichier .pptx : le téléchargement démarre, et le bouton ⬇ du canevas le refait à tout moment. Son contenu est inchangé.",
+      "steps": [],
+      "titles": [
+       "La tour Eiffel",
+       "Construite en deux ans",
+       "Une tour de fer puddlé de 330 m",
+       "Construite en deux ans",
+       "Un record tenu quarante ans",
+       "Un site touristique de premier plan",
+       "Où la trouver",
+       "Ce qu'il faut retenir"
+      ]
+     }
+    ]
+   },
+   {
+    "id": "MB",
+    "turns": [
+     {
+      "ask": "ajoute une colonne total",
+      "seconds": 18.7,
+      "loop": true,
+      "model_calls": 3,
+      "tokens": {
+       "in": 5075,
+       "out": 73
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "total_column_right": true,
+       "data_kept": true
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       2
+      ],
+      "files": [],
+      "answer": "J'ai ajouté une colonne « total » en D, qui calcule le total de B et C pour chaque ligne (D2 = B2+C2). Le reste du classeur est inchangé.",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "fais un graphique des ventes par mois",
+      "seconds": 11.0,
+      "loop": true,
+      "model_calls": 4,
+      "tokens": {
+       "in": 7773,
+       "out": 108
+      },
+      "checks": {
+       "same_document_next_version": false,
+       "chart_added": false,
+       "chart_twelve_months": false,
+       "total_kept": true,
+       "data_kept": true
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       2
+      ],
+      "files": [],
+      "answer": "**Total Boutique par Mois** : Décembre arrive en tête avec 21 900, devant Juillet (18 250); total 189 500.\n\n_Chiffres recalculés par Bird à partir de « ventes_mensuelles_2026.xlsx »._",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "ajoute une feuille synthèse avec moyenne et max",
+      "seconds": 19.2,
+      "loop": true,
+      "model_calls": 3,
+      "tokens": {
+       "in": 5264,
+       "out": 74
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "summary_sheet": true,
+       "summary_mean_right": false,
+       "summary_max_right": false,
+       "total_kept": true,
+       "chart_kept": false
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       3
+      ],
+      "files": [],
+      "answer": "J'ai ajouté la feuille « Synthèse » : elle présente la moyenne de Boutique par Mois, avec le max dans la colonne B et la moyenne dans la colonne C.",
+      "steps": [],
+      "titles": null
+     },
+     {
+      "ask": "mets en forme les montants en euros",
+      "seconds": 19.4,
+      "loop": true,
+      "model_calls": 4,
+      "tokens": {
+       "in": 6225,
+       "out": 117
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "euros_on_amounts": false,
+       "total_kept": true,
+       "chart_kept": false,
+       "summary_kept": false
+      },
+      "held_id": [
+       "ventes_mensuelles_2026",
+       4
+      ],
+      "files": [],
+      "answer": "Voici la version 4 de **ventes_mensuelles_2026.xlsx** :\n\n- Format monétaire (€) appliqué à Ventes!D2:D13",
+      "steps": [],
+      "titles": null
+     }
+    ]
+   },
+   {
+    "id": "MC",
+    "turns": [
+     {
+      "ask": "corrige les fautes",
+      "seconds": 26.3,
+      "loop": true,
+      "model_calls": 5,
+      "tokens": {
+       "in": 31925,
+       "out": 393
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "typos_fixed": true,
+       "structure_kept": true
+      },
+      "held_id": [
+       "contrat_prestation",
+       2
+      ],
+      "files": [
+       "contrat_prestation-v2.docx"
+      ],
+      "answer": "**contrat_prestation-v2.docx** — version 2, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- paragraphe : « Le prestataire s'engage a réaliser les prestation décrites … » → « Le prestataire s'engage à réaliser les prestations décrites … »\n- paragra",
+      "steps": [
+       "read_file",
+       "edit_office_file"
+      ],
+      "titles": null
+     },
+     {
+      "ask": "ajoute une section conclusion",
+      "seconds": 12.0,
+      "loop": true,
+      "model_calls": 5,
+      "tokens": {
+       "in": 32509,
+       "out": 240
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "conclusion_section": true,
+       "typos_still_fixed": true,
+       "structure_kept": true
+      },
+      "held_id": [
+       "contrat_prestation",
+       3
+      ],
+      "files": [
+       "contrat_prestation-v3.docx"
+      ],
+      "answer": "**contrat_prestation-v3.docx** — version 3, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- paragraphe — ajout : « Conclusion »\n- paragraphe — ajout : « Ce contrat fixe la nature des prestations, leur durée, leur prix et les obligations de confide",
+      "steps": [
+       "read_file",
+       "edit_office_file"
+      ],
+      "titles": null
+     },
+     {
+      "ask": "mets le titre en gras et centré",
+      "seconds": 12.4,
+      "loop": true,
+      "model_calls": 4,
+      "tokens": {
+       "in": 21872,
+       "out": 244
+      },
+      "checks": {
+       "same_document_next_version": true,
+       "title_bold_centered": true,
+       "conclusion_kept": true,
+       "typos_still_fixed": true,
+       "structure_kept": true
+      },
+      "held_id": [
+       "contrat_prestation",
+       4
+      ],
+      "files": [
+       "contrat_prestation-v4.docx"
+      ],
+      "answer": "**contrat_prestation-v4.docx** — version 4, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- paragraphe : « plain: Contrat de prestation de services » → « centered, bold: Contrat de prestation de services »\n\nConservé : 1 tableau(x), 1 en-tête(s), 1",
+      "steps": [
+       "edit_office_file"
+      ],
+      "titles": null
+     }
+    ]
+   }
+  ]
+ }
+}

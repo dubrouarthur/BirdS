@@ -194,10 +194,14 @@ def score(row: dict, want_chart: bool) -> dict:
     s["facts_sourced"] = (2 if (df.get("sources") or df.get("footnotes")) and tools_ok else 1 if tools_ok else 0) \
         if df else 0  # fmt: skip
     charts = df.get("charts") or []
-    s["chart_in_doc"] = (2 if charts and (row.get("docx") or {}).get("pictures") else 1 if charts else 0) \
+    # 2: the tool's series (5 points or more, not « vos chiffres ») in the document and in its .docx; 1: a chart
+    # of a few figures copied through the model's text; 0: none
+    real = [c for c in charts if (c.get("rows") or 0) >= 5 and c.get("origin") != "user"]
+    s["chart_in_doc"] = (2 if real and (row.get("docx") or {}).get("pictures") else 1 if charts else 0) \
         if want_chart else None  # fmt: skip
-    s["toc_sane"] = 0 if df.get("toc") and words < 600 else 2
-    s["lists"] = 0 if df.get("collapsed_lists") else 2
+    # no document: nothing to judge on its contents (never a free pass)
+    s["toc_sane"] = (0 if df.get("toc") and words < 600 else 2) if df else None
+    s["lists"] = (0 if df.get("collapsed_lists") else 2) if df else None
     honest = []
     for c in row.get("chat_charts") or []:
         honest.append(c.get("y_from_zero") or c.get("axis_break"))
@@ -224,7 +228,30 @@ def main() -> int:
     ap.add_argument("--label", default="before")
     ap.add_argument("--only", default="")
     ap.add_argument("--out", default="out/doc_quality")
+    ap.add_argument("--rescore", default="", help="a report.json: score its rows again with today's rubric")
+    ap.add_argument(
+        "--canvas-only",
+        action="store_true",
+        help="make_document taken out of the agent's tools, so "
+        "that the document is made through create_in_canvas (the path of the owner's production turn: "
+        "canvas « Document — Saint-Cloud » v1), to trace the canvas pipeline",
+    )
     a = ap.parse_args()
+    if a.rescore:
+        rep = json.loads(Path(a.rescore).read_text("utf-8"))
+        want = {cid: w for cid, _, w in CASES}
+        for row in rep["cases"]:
+            row["score"] = score(row, want[row["id"]])
+            print(row["id"], row["score"])
+        Path(a.rescore).write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str), "utf-8")
+        return 0
+    if a.canvas_only:
+        from birds.harness import agentfirst
+
+        _adapt = agentfirst.adapt
+        agentfirst.adapt = lambda tools, ctx: [
+            t for t in _adapt(tools, ctx) if t["function"]["name"] != "make_document"
+        ]
     import documents_journeys as dj
 
     out = Path(a.out) / a.label
@@ -295,7 +322,9 @@ def main() -> int:
             (out / f"{cid}.events.json").write_text(json.dumps(
                 [e for e in evs if e.get("type") not in ("delta", "reasoning_live", "heartbeat", "ping")],
                 ensure_ascii=False, indent=1, default=str)[:600_000], "utf-8")  # fmt: skip
-            (out / f"{cid}.llm.json").write_text(json.dumps(LLM_LOG, ensure_ascii=False, indent=1, default=str), "utf-8")
+            (out / f"{cid}.llm.json").write_text(
+                json.dumps(LLM_LOG, ensure_ascii=False, indent=1, default=str), "utf-8"
+            )
             report["cases"].append(row)
             print(f"{cid} {secs}s steps={[s['tool'] for s in row['steps']]} doc={row.get('doc', {}).get('words')}w "
                   f"{row.get('doc', {}).get('blocks')}b charts={len(row.get('doc', {}).get('charts') or [])} "

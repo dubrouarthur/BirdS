@@ -26,7 +26,7 @@ from . import workflow as wf
 DRAFT_TOKENS = 2400
 BUDGET_S = 25.0
 STEP_IDS = [f"s{i}" for i in range(1, wf.MAX_STEPS + 1)]
-FIELD_TYPES = ("string", "integer", "number", "boolean", "enum", "list")
+FIELD_TYPES = ("string", "integer", "number", "boolean", "enum", "list", "objects")  # objects: a list of flat objects
 OUTPUT_TOOLS = tuple(wf.FORCED_TOOL.values())
 
 SYSTEM = {
@@ -107,11 +107,13 @@ class DraftUnchanged(Exception):
 
 def schema(tools: list[str]) -> dict:
     """The draft format's JSON schema, with the real enums."""
-    field = {"type": "object", "properties": {
+    flat = {"type": "object", "properties": {
         "key": {"type": "string", "maxLength": 32}, "label": {"type": "string", "maxLength": 40},
-        "type": {"type": "string", "enum": list(FIELD_TYPES)},
+        "type": {"type": "string", "enum": [t for t in FIELD_TYPES if t not in ("list", "objects")]},
         "values": {"type": "array", "items": {"type": "string", "maxLength": 40}, "maxItems": wf.MAX_ENUM}},
         "required": ["key", "label", "type"], "additionalProperties": False}  # fmt: skip
+    field = {**flat, "properties": {**flat["properties"], "type": {"type": "string", "enum": list(FIELD_TYPES)},
+                                    "item_fields": {"type": "array", "items": flat, "maxItems": 8}}}  # fmt: skip
     step = {"type": "object", "properties": {
         "id": {"type": "string", "enum": STEP_IDS},
         "title": {"type": "string", "maxLength": wf.MAX_TITLE},
@@ -126,7 +128,9 @@ def schema(tools: list[str]) -> dict:
         "check_ask": {"type": "string", "maxLength": wf.MAX_ASK},
         "when": {"type": "object", "properties": {
             "ref": {"type": "string", "maxLength": 60}, "op": {"type": "string", "enum": list(wf.OPS)},
-            "value": {"type": "string", "maxLength": 60}, "else": {"type": "string", "maxLength": 20}},
+            "value": {"type": "string", "maxLength": 60}, "else": {"type": "string", "maxLength": 20},
+            "field": {"type": "string", "maxLength": 32},  # op « any »: the field of each item, its operator
+            "field_op": {"type": "string", "enum": [o for o in wf.OPS if o not in ("any", "empty", "not_empty")]}},
             "required": ["ref", "op", "else"], "additionalProperties": False}},
         "required": ["id", "title", "instruction", "uses", "tools", "output", "check"],
         "additionalProperties": False}  # fmt: skip
@@ -188,6 +192,14 @@ def from_draft(raw: dict) -> dict:
                     props[key] = {"enum": f["values"]}
                 elif t == "list":
                     props[key] = {"type": "array", "items": {"type": "string"}}
+                elif t == "objects":
+                    sub = {}
+                    for g in f.get("item_fields") or []:
+                        if isinstance(g, dict):
+                            gk, gt = _slug(g.get("key") or g.get("label"), 32), g.get("type")
+                            sub[gk] = {"enum": g["values"]} if gt == "enum" and g.get("values") else \
+                                {"type": gt if gt in ("string", "integer", "number", "boolean") else "string"}  # fmt: skip
+                    props[key] = {"type": "array", "items": {"type": "object", "properties": sub or {"texte": {"type": "string"}}}}
                 elif t in ("string", "integer", "number", "boolean"):
                     props[key] = {"type": t}
                 else:
@@ -200,7 +212,9 @@ def from_draft(raw: dict) -> dict:
         if isinstance(s.get("when"), dict) and s["when"].get("ref"):
             w = s["when"]
             when = {"ref": str(w["ref"]), "op": w.get("op"), "else": w.get("else") or "skip"}
-            if w.get("op") not in ("empty", "not_empty"):
+            if w.get("op") == "any":
+                when["value"] = {"field": _slug(w.get("field"), 32), "op": w.get("field_op") or "eq", "value": _value(w.get("value"))}
+            elif w.get("op") not in ("empty", "not_empty"):
                 when["value"] = _value(w.get("value"))
         steps.append({"id": s.get("id"), "title": s.get("title"), "instruction": s.get("instruction"),
                       "uses": s.get("uses") or [], "tools": s.get("tools") or [], "each": s.get("each") or None,
@@ -212,7 +226,8 @@ def from_draft(raw: dict) -> dict:
         if isinstance(i, dict):
             inputs.append({"id": _slug(i.get("id") or i.get("label")), "kind": i.get("kind") if i.get("kind") in wf.INPUT_KINDS else "text",
                            "label": i.get("label") or i.get("id"), "required": i.get("required") is not False,
-                           **({"multiple": bool(i.get("multiple")), "accept": []} if i.get("kind") == "file" else {})})  # fmt: skip
+                           **({"multiple": bool(i.get("multiple")), "accept": i.get("accept") if isinstance(i.get("accept"), list) else []}
+                              if i.get("kind") == "file" else {})})  # fmt: skip
     return {"inputs": inputs, "steps": steps, "deliverable": raw.get("deliverable") or []}
 
 
@@ -226,9 +241,18 @@ def to_draft(flow: dict) -> dict:
             fields = [{"key": c["key"], "label": c["label"], "type": c["type"], **({"values": c["values"]} if c.get("values") else {})}
                       for c in out["columns"]]  # fmt: skip
         elif out["kind"] == "json" and out.get("schema"):
+            def flat(k, p):
+                t = "enum" if "enum" in p else p.get("type", "string")
+                return {"key": k, "label": k, "type": t, **({"values": p["enum"]} if "enum" in p else {})}
+
             for k, p in out["schema"]["properties"].items():
-                t = "enum" if "enum" in p else "list" if p.get("type") == "array" else p.get("type", "string")
-                fields.append({"key": k, "label": k, "type": t, **({"values": p["enum"]} if "enum" in p else {})})
+                if p.get("type") == "array" and p["items"].get("type") == "object":
+                    fields.append({"key": k, "label": k, "type": "objects",
+                                   "item_fields": [flat(gk, gp) for gk, gp in p["items"]["properties"].items()]})  # fmt: skip
+                elif p.get("type") == "array":
+                    fields.append({"key": k, "label": k, "type": "list"})
+                else:
+                    fields.append(flat(k, p))
         rec = {"id": s["id"], "title": s["title"], "instruction": s["instruction"], "uses": s["uses"],
                "tools": [t for t in s["tools"] if t not in OUTPUT_TOOLS], "output": out["kind"], "fields": fields,
                "check": s["check"]["kind"] == "human"}  # fmt: skip
@@ -240,18 +264,24 @@ def to_draft(flow: dict) -> dict:
             rec["each"] = s["each"]
         if s.get("when"):
             w = s["when"]
+            if w["op"] == "any":
+                v = w["value"]
+                rec["when"] = {"ref": w["ref"], "op": "any", "else": w.get("else", "skip"), "field": v["field"], "field_op": v["op"],
+                               "value": v["value"] if isinstance(v.get("value"), str) else json.dumps(v.get("value"), ensure_ascii=False)}  # fmt: skip
+                steps.append(rec)
+                continue
             rec["when"] = {"ref": w["ref"], "op": w["op"], "else": w.get("else", "skip"),
                            **({"value": json.dumps(w["value"], ensure_ascii=False) if not isinstance(w.get("value"), str) else w["value"]}
                               if "value" in w and w["op"] != "any" else {})}  # fmt: skip
         steps.append(rec)
-    return {"shape": "workflow", "inputs": [{k: v for k, v in i.items() if k != "accept"} for i in flow.get("inputs") or []],
+    return {"shape": "workflow", "inputs": [dict(i) for i in flow.get("inputs") or []],
             "steps": steps, "deliverable": list(flow.get("deliverable") or [])}  # fmt: skip
 
 
 def _scrub_flow(flow: dict, known: str = "") -> dict:
     """No address and no secret in a drafted workflow (titles, instructions, labels): ``draft._scrub``."""
     def clean(text: str) -> str:
-        return draft_mod._scrub(spec._TEMPLATE.sub("", spec._CONTROL.sub("", str(text or ""))), draft_mod.urls_of(known), known)
+        return draft_mod._scrub(spec._TEMPLATE.sub("", spec._CONTROL.sub("", str(text or ""))), draft_mod.urls_of(known), known).strip()
 
     for s in flow["steps"]:
         s["title"], s["instruction"] = clean(s["title"]), clean(s["instruction"])
