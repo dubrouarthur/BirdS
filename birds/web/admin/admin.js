@@ -1154,6 +1154,7 @@ function agentSystemsSection(data) {
     h("h2", { id: "agents-title", text: t("agents.title") }),
     h("p", { class: "muted svc-intro", text: t("agents.intro", { s: data.check_s || 30 }) }),
     data.shared ? null : h("p", { class: "note", text: t("agents.noshared") }),
+    data.shared && data.reachable === false ? h("p", { class: "note", role: "status", text: t("agents.unreachable") }) : null,
     h("ul", { class: "model-list" }, rows.map(agentCard)),
     h("p", { class: "muted cache-foot", text: t("agents.foot") }),
   ]);

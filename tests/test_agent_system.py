@@ -256,6 +256,50 @@ def test_store_reads_once_per_ttl_keeps_the_last_value_and_writes_one_model():
     assert st.get() == {"bird-35b": "agent"}
 
 
+def test_console_read_is_fresh_and_a_late_read_never_undoes_a_write():
+    """Several instances: the console reads the database at each view (never an instance's older copy), a chat turn
+    keeps the TTL, and a read that started before a write of this instance does not put the older value back."""
+    now, db, calls, hook = [0.0], {"systems": {}}, [], [None]
+
+    def rpc(name, args):
+        calls.append(args["op"])
+        if db.get("down"):
+            raise RuntimeError("away")
+        if args["op"] == "set":
+            db["systems"] = {**db["systems"], args["model_key"]: args["choice"]}
+            return {"systems": dict(db["systems"])}
+        seen = {"systems": dict(db["systems"])}
+        if hook[0]:
+            hook[0]()
+        return seen
+
+    st = agent_choice.Choices(monotonic=lambda: now[0])
+    st.attach(rpc)
+    assert st.get() == {} and st.reachable
+    db["systems"] = {"bird-35b": "guided"}  # saved through another instance
+    assert st.get() == {}  # a chat turn: within the TTL
+    assert st.get(fresh=True) == {"bird-35b": "guided"} and st.get() == {"bird-35b": "guided"}
+    # a read in flight while this instance writes: the write's answer stays
+    hook[0] = lambda: (hook.__setitem__(0, None), st.set("bird-35b", "agent"))
+    assert st.get(fresh=True) == {"bird-35b": "agent"} and st.get() == {"bird-35b": "agent"}
+    db["down"] = True
+    assert st.get(fresh=True) == {"bird-35b": "agent"} and st.reachable is False
+    db["down"] = False
+    assert st.get(fresh=True) == {"bird-35b": "agent"} and st.reachable is True
+
+
+def test_console_says_when_the_database_does_not_answer():
+    app, _fake = make()
+    c = signed(app)
+    assert c.get("/api/admin/agent-systems").json()["reachable"] is True
+    app.state.agent_choice.attach(lambda n, a: (_ for _ in ()).throw(RuntimeError("away")))
+    got = c.get("/api/admin/agent-systems").json()
+    assert got["shared"] is True and got["reachable"] is False
+    js = (ROOT / "birds/web/admin/admin.js").read_text(encoding="utf-8")
+    i18n = (ROOT / "birds/web/admin/admin-i18n.js").read_text(encoding="utf-8")
+    assert "agents.unreachable" in js and i18n.count('"agents.unreachable"') == 2  # FR and EN
+
+
 # ---------------------------------------------------------------- the console
 
 

@@ -55,6 +55,8 @@ class Choices:
         self.rpc: Callable[[str, dict], object] | None = None
         self._value: dict[str, str] = {}
         self._at = -1e18
+        self._gen = 0  # one more at each write: a read started before a write never puts the older value back
+        self.reachable = True  # False after a read or a write the database did not answer (the console says so)
         self._lock = threading.Lock()
 
     def attach(self, rpc) -> None:
@@ -75,19 +77,26 @@ class Choices:
             raise ChoiceUnavailable("unexpected answer")
         return clean(got or {})
 
-    def get(self) -> dict[str, str]:
+    def get(self, *, fresh: bool = False) -> dict[str, str]:
+        """The stored choices. ``fresh``: read the database now, whatever the TTL (the console: a choice saved
+        through another instance a second ago must show, never this instance's older copy)."""
         rpc = self.rpc
         if rpc is None:
             return dict(self._value)
         with self._lock:
-            if self.monotonic() - self._at < self.ttl:
+            if not fresh and self.monotonic() - self._at < self.ttl:
                 return dict(self._value)
             self._at = self.monotonic()  # one read per TTL, even when it fails (never a storm on a slow database)
+            gen = self._gen
         try:
             value = self._read(rpc("bird_agent_systems", {"op": "get", "model_key": None, "choice": None}))
         except Exception:  # noqa: BLE001 - the last value seen stays; never an error on the chat's path
+            self.reachable = False
             return dict(self._value)
         with self._lock:
+            self.reachable = True
+            if gen != self._gen:  # a write of this instance landed meanwhile: its answer is the newer one
+                return dict(self._value)
             self._value = value
         return dict(value)
 
@@ -98,15 +107,17 @@ class Choices:
         if self.rpc is not None:
             try:
                 out = self.rpc("bird_agent_systems", {"op": "set", "model_key": model, "choice": system})
+                value = self._read(out)
             except Exception:  # noqa: BLE001 - the store's words never go upward
+                self.reachable = False
                 raise ChoiceUnavailable("store unreachable") from None
-            value = self._read(out)
+            self.reachable = True
         else:
             value = {k: v for k, v in self._value.items() if k != model}
             if system is not None:
                 value[model] = system
         with self._lock:
-            self._value, self._at = value, self.monotonic()
+            self._value, self._at, self._gen = value, self.monotonic(), self._gen + 1
         return dict(value)
 
 
@@ -136,7 +147,7 @@ def state_of(m: models.ModelSpec, backend) -> dict:
 def view(hosted, store: Choices) -> dict:
     """The console's section: each model of the registry (priority order), its choices, the stored one, its
     environment variable, and what is in force."""
-    chosen = store.get()
+    chosen = store.get(fresh=True)  # the console never shows an instance's older copy; ``state`` below reads it
     rows = []
     for key, m in models.REGISTRY.items():
         backend = hosted.backend(key) if hosted is not None else None
@@ -149,7 +160,9 @@ def view(hosted, store: Choices) -> dict:
             "priority": models.PRIORITY.index(key) if key in models.PRIORITY else len(models.PRIORITY),
         })  # fmt: skip
     rows.sort(key=lambda r: r["priority"])
-    return {"models": rows, "shared": store.shared, "check_s": int(TTL_S)}
+    # ``reachable`` False: the database did not answer (the migration is not applied, an outage): what is shown is
+    # this instance's last copy and a choice cannot be saved
+    return {"models": rows, "shared": store.shared, "reachable": store.reachable, "check_s": int(TTL_S)}
 
 
 def register_admin(app, adm, *, api_error, audit, rpc=None) -> Choices:
