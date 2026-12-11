@@ -5,7 +5,8 @@
   never in it. The server keeps an ALLOWLIST of what an exchange may carry (``build``): the person's words, Bird's
   answer, its sources, its cards and charts as the tools returned them (stored results: no tool runs again), its
   pictures served by Bird, the energy receipt. Never: an attached file's content (« sent », ``attachments``), an image
-  of the person, the steps and their arguments, Bird's reasoning, a draft e-mail, a generated file, the personal cards
+  of the person, the steps and their arguments (a run's console too: only the pictures it drew), Bird's reasoning, a
+  draft e-mail, a generated file, the personal cards
   (brief, recall, memory notes), the model's name, the alternative versions.
 - **Privacy by default.** The person sees the preview the server will store (``POST /api/share/preview``) before the
   link exists; e-mail addresses, phone numbers, IBAN and card numbers are masked by default; the cards made from the
@@ -349,6 +350,17 @@ def _count(out_of: dict, key: str, n: int = 1) -> None:
 
 
 _CELL = (str, int, float, type(None))
+_PICTURES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})
+
+
+def _run_pictures(w: dict, opt: Options, found: dict) -> dict | None:
+    """A run on Bird Runner shares only the pictures it drew: its console (the program, what it printed, the files it
+    wrote) is a step's detail, never shared like the steps (the page shows the pictures as their own card). None when
+    it drew none."""
+    pics = [{"name": mask_text(_str(i.get("name"), 120), opt.lang, found, opt.mask), "mime": i["mime"], "data": i["data"]}
+            for i in _list(w.get("images"))
+            if isinstance(i, dict) and i.get("mime") in _PICTURES and isinstance(i.get("data"), str) and i["data"]]  # fmt: skip
+    return {"type": "terminal", "v": 1, "images": pics[:8]} if pics else None
 
 
 def _chart(c, opt: Options, found: dict, out_of: dict) -> dict | None:
@@ -399,10 +411,12 @@ def _assistant(turn: dict, opt: Options, found: dict, out_of: dict, ring=None) -
         if w["type"] in FILE_CARDS and not opt.files:
             out_of["file_cards"] = out_of.get("file_cards", 0) + 1
             continue
+        if w["type"] == "terminal" and not (w := _run_pictures(w, opt, found)):
+            continue
         if _json_size(w) > MAX_WIDGET_JSON:
             out_of["too_large"] = out_of.get("too_large", 0) + 1
             continue
-        widgets.append(_mask_deep(w, opt.lang, found, opt.mask))
+        widgets.append(w if w["type"] == "terminal" else _mask_deep(w, opt.lang, found, opt.mask))
     if widgets:
         answer["widgets"] = widgets[:12]
     charts = [c for c in (_chart(c, opt, found, out_of) for c in _list(ans.get("charts"))) if c]
@@ -628,7 +642,8 @@ MARK = ('<svg class="sh-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="
         '11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>')
 # the widgets' own sheets (lazy.js loads them in the chat): the page links them at once
 CARD_SHEETS = ("finance.css", "plot.css", "draw.css", "diagram.css", "qr.css", "route.css", "identifier.css", "water.css", "brief.css",
-               "ledger.css", "air.css", "risks.css", "dpe.css", "medicine.css", "fuel.css", "schools.css")
+               "ledger.css", "air.css", "risks.css", "dpe.css", "medicine.css", "fuel.css", "schools.css",
+               "terminal.css")  # the pictures a run on Bird Runner drew (its console stays out of the page)
 
 
 def _date(iso: str | None, lang: str) -> str:

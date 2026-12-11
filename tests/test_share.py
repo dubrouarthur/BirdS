@@ -445,6 +445,28 @@ def test_the_ledger_card_is_a_files_card():
     assert "ledger.css" in share.CARD_SHEETS
 
 
+def test_a_run_shares_only_the_pictures_it_drew():
+    """The console of Bird Runner is a step's detail (owner, 11/12/2026: never in the thread): a shared page carries
+    only the pictures a run drew, never its program, its output or the files it wrote; a run that drew none is out."""
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    run = {"type": "terminal", "v": 1, "lang": "python", "code": "secret_code = 'jean.dupont@example.org'",
+           "stdout": "salaire 98 000", "stderr": "", "exit_code": 0, "files": ["paie.xlsx"], "run": 0}  # fmt: skip
+    c = raw_conv()
+    c["turns"][1]["answer"]["widgets"] = [
+        {**run, "images": [{"name": "ventes.png", "mime": "image/png", "data": png},
+                           {"name": "x.svg", "mime": "image/svg+xml", "data": "PHN2Zz4="}]},
+        {**run, "code": "ls"},
+    ]  # fmt: skip
+    sign(c)
+    snap, _ = share.build(c, share.Options(), RING)
+    shown = snap["turns"][1]["answer"]["widgets"]
+    assert shown == [{"type": "terminal", "v": 1, "images": [{"name": "ventes.png", "mime": "image/png", "data": png}]}]
+    text = json.dumps(snap, ensure_ascii=False)
+    for never in ("secret_code", "salaire", "paie.xlsx", "image/svg+xml"):
+        assert never not in text, never
+    assert "terminal.css" in share.CARD_SHEETS
+
+
 def test_a_long_conversation_shares_its_latest_exchanges():
     c = {"id": "c1", "title": "Long", "turns": []}
     for i in range(260):
