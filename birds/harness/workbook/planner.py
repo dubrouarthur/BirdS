@@ -147,6 +147,10 @@ AGENT_EXAMPLES: tuple[tuple[str, dict], ...] = (
       "chart": "none"}),
     ("fusionne les cellules du titre, mets la feuille aux couleurs de notre charte et ajoute notre logo en haut",
      {"intent": "agent", "query": None, "patch": None, "explain": None, "chart": "none"}),
+    # a new sheet whose cells are formulas on another sheet: a patch cannot write in a sheet it creates (live
+    # 11/12/2026: the planner copied the values in a new sheet and left the totals and the shares out, silently)
+    ("crée une feuille Récap avec le CA total de chaque vendeur en formules, sa part du total en % et un graphique",
+     {"intent": "agent", "query": None, "patch": None, "explain": None, "chart": "none"}),
 )  # fmt: skip
 EXAMPLES: tuple[tuple[str, dict], ...] = (
     ("corrige les formules", {"intent": "edit", "patch": {"title": "Formules corrigées", "ops": [

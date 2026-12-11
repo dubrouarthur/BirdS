@@ -2933,6 +2933,23 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
                           "repairs": ["page written in the chat, opened in the canvas"]}  # fmt: skip
             run.answer = turn.chat_text("code", doc, lang, verb="create", version=1)
             return
+    if not docs:
+        site = _site_written(run, lang)
+        if site is not None:
+            # a whole web page handed over as a download (write_file index.html) on an ordinary turn (live
+            # 11/12/2026, « fais le site de ce restaurant à partir de ce document »: read_file, then write_file, a
+            # 7 kB file card and nothing to look at): a page belongs in the canvas with its live preview. The
+            # model's own answer stays; the canvas card replaces the file card (one deliverable, one card)
+            base = open_canvas if isinstance(open_canvas, dict) and (open_canvas.get("doc") or {}).get("kind") == "code" \
+                else None  # fmt: skip
+            run.canvas = {"aid": turn.new_aid(), "version": 1, "doc": site[0], "adopted": True, "files": site[1],
+                          "repairs": ["page written as a file, opened in the canvas"]}  # fmt: skip
+            if base is not None and base.get("aid"):
+                doc = turn.code_doc({"files": codefiles_of(site[0])}, lang, (base.get("doc") or {}).get("title") or
+                                    site[0]["title"], base=base.get("doc")) or site[0]  # fmt: skip
+                run.canvas.update(aid=str(base["aid"]), version=int(base.get("version") or 1) + 1, doc=doc,
+                                  base=int(base.get("version") or 1))
+            return
     # « crée un minisite » answered with a prose document, then index.html: the site is the deliverable, not the
     # draft text around it (code first, then the turn's order)
     docs.sort(key=lambda d: d["kind"] != "code")
@@ -3057,6 +3074,34 @@ def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:
 
 
 _WHOLE_PAGE = re.compile(r"(?is)```(?:html?|[\w.-]*\.html?)?[ \t]*\n\s*(?:<!doctype html|<html)")
+
+
+_WEB_FILE = re.compile(r"(?i)\.(?:html?|css|m?js|svg|json)$")
+
+
+def _site_written(run, lang: str):
+    """The web page the turn wrote with ``write_file`` (a whole HTML page of 15 lines or more, with the stylesheets
+    and scripts written beside it): (code document, the file names it replaces), or None. The last write of a
+    name wins; a text, CSV or Markdown file is not a page and stays a file."""
+    from birds.canvas import code as codefiles
+
+    written: dict[str, str] = {}
+    for s in getattr(run, "steps", []) or []:
+        a = s.arguments if isinstance(getattr(s, "arguments", None), dict) else {}
+        name = codefiles.safe_name(a.get("name")) if getattr(s, "tool", "") == "write_file" and not s.error else None
+        if name and _WEB_FILE.search(name) and isinstance(a.get("content"), str) and len(a["content"]) <= codefiles.MAX_FILE:
+            written.pop(name, None)
+            written[name] = a["content"]
+    pages = [n for n, t in written.items() if codefiles.name_lang(n) == "html" and t.count("\n") >= 14
+             and re.search(r"(?is)^\s*(?:<!doctype html|<html)", t)]  # fmt: skip
+    if not pages or len(written) > codefiles.MAX_FILES or sum(map(len, written.values())) > codefiles.MAX_TOTAL:
+        return None
+    files = [{"name": n, "lang": codefiles.name_lang(n), "text": t} for n, t in written.items()]
+    entry = "index.html" if "index.html" in written else pages[0]
+    m = re.search(r"(?is)<title>\s*([^<]{1,80}?)\s*</title>", written[entry])
+    title = m.group(1) if m else ("Page web" if lang != "en" else "Web page")
+    doc = turn.code_doc({"files": files}, lang, title)
+    return (doc, list(written)) if doc is not None else None
 
 
 def _page_in_answer(answer: str, lang: str):

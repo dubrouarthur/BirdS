@@ -957,7 +957,9 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                 log.append("refused set_theme: this workbook has no theme part")
             continue
         if name == "add_sheet":
-            title = sheet or oid
+            # « Synthèse! » as the id says, « Synthèse » or « Synthèse! » with a stray space (live 11/12/2026: the
+            # sheet was created as « Synthèse!  » and every cell written to « Synthèse!A1 » was then refused)
+            title = (sheet or oid).strip().rstrip("!").strip().strip("'")
             if not title or len(title) > 31 or title in wb.sheetnames or re.search(r"[\[\]:*?/\\]", title):
                 log.append(f"refused add_sheet « {title} »: a new name of 1 to 31 characters, without []:*?/\\")
             else:

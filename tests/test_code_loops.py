@@ -516,3 +516,33 @@ def test_the_chat_body_s_runner_ask_reaches_the_turn_s_config_both_ways(tmp_path
     assert guard.gate("run_command", {"command": "ls"}, cfg=cfg_of(), **kw) == "allow" and len(asked) == 1
     monkeypatch.setenv("BIRD_RUNNER_ASK", "1")  # the deployment asks; the person's « do not ask » still wins
     assert cfg_of().runner_ask is True and cfg_of(runner_ask=False).runner_ask is False
+
+
+def test_a_web_page_written_as_a_file_opens_in_the_canvas():
+    """Live 11/12/2026 (« fais le site de ce restaurant à partir de ce document »): read_file then write_file
+    index.html gave a download card and nothing to look at. The page opens in the canvas; a text file stays a file."""
+    from types import SimpleNamespace
+
+    from birds.web import canvas_web
+
+    page = "<!DOCTYPE html>\n<html lang=\"fr\">\n<head><title>Le Figuier</title></head>\n<body>\n" + "<p>x</p>\n" * 14 + "</body></html>"
+
+    def run_of(*writes, answer="Le site est prêt."):
+        steps = [SimpleNamespace(tool="write_file", arguments={"name": n, "content": c}, error=None) for n, c in writes]
+        return SimpleNamespace(steps=steps, answer=answer, canvas=None, files=[], chips=[])
+
+    run = run_of(("style.css", "body{margin:0}"), ("index.html", page))
+    canvas_web.adopt_files(run, None, "fr")
+    assert run.canvas and run.canvas["adopted"] and run.canvas["doc"]["kind"] == "code"
+    assert run.canvas["doc"]["title"] == "Le Figuier" and run.canvas["doc"]["code"]["entry"] == "index.html"
+    assert sorted(run.canvas["files"]) == ["index.html", "style.css"] and run.answer == "Le site est prêt."
+    ref = canvas_web.ref(run)
+    assert ref["open"] is True and ref["kind"] == "code" and sorted(ref["files"]) == ["index.html", "style.css"]
+    for writes in ([("notes.md", "# x\n" * 30)], [("data.json", "{}")], [("index.html", "<p>court</p>")]):
+        run = run_of(*writes)
+        canvas_web.adopt_files(run, None, "fr")
+        assert run.canvas is None
+    failed = run_of(("index.html", page))
+    failed.steps[0].error = "refused"
+    canvas_web.adopt_files(failed, None, "fr")
+    assert failed.canvas is None

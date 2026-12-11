@@ -61,7 +61,7 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
        "{\"do\":\"press\",\"key\":\"ArrowRight\",\"times\":3} (key names: ArrowUp/Down/Left/Right, Enter, Space, "
        "Escape, a letter or a digit), {\"do\":\"click\",\"target\":\"Start\"} (the visible text of a button, or a CSS "
        "selector), {\"do\":\"type\",\"target\":\"#task\",\"text\":\"Buy bread\",\"enter\":true} (a field by selector, "
-       "placeholder or label), {\"do\":\"wait\",\"ms\":500}. expect, what a person must then see: {\"text\":\"Buy "
+       "placeholder or label; on a <select> it picks the option with that label), {\"do\":\"wait\",\"ms\":500}. expect, what a person must then see: {\"text\":\"Buy "
        "bread\"} (text now on the page: DOM text, not text drawn in a <canvas>), {\"gone\":\"…\"} (text no longer "
        "there), {\"changed\":true} (the page visibly reacted: use it for a <canvas> game), {\"moving\":true} / "
        "{\"moving\":false} (after the steps the page keeps moving by itself, or is at rest: a game running, paused, "
@@ -70,7 +70,15 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
        "filter), check the way back too (paused: at rest; resumed: moving again). A site of several pages: a check "
        "plays on the entry page unless it names another one, {\"page\":\"order.html\", \"name\":…, \"steps\":…, "
        "\"expect\":…}; links between pages are not followed during a check, so state one check per page that has "
-       "something to do.")  # fmt: skip
+       "something to do. A check must fail when the feature is broken: end on a result only that feature produces "
+       "({\"text\"} / {\"gone\"}); {\"changed\":true} passes as soon as anything reacts, so keep it for a "
+       "<canvas>, and name each check for what its steps really do. A game: the first check proves it plays, "
+       "start it as a person would (the first key or the start button), then {\"do\":\"wait\",\"ms\":800} with "
+       "no other input and expect {\"moving\":true, \"gone\":\"<your game-over text>\"}: it runs by itself and "
+       "a player who does nothing for a second has not lost; a second one plays for a few seconds (keys between "
+       "waits) and the game is still not over. A change to an existing page: one check uses the new feature from "
+       "start to finish, beginning with what it needs (create the category before filtering by it) and ending on "
+       "what only it produces (the other item gone); one check replays something that worked before.")  # fmt: skip
 
 
 _PAGE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}\.html?")  # the runner's own rule (runner.py ``_PAGE``)

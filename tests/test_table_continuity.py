@@ -278,7 +278,7 @@ def test_the_training_examples_of_the_workbook_tool_are_executed_by_the_harness(
 
 def test_the_fixed_cases_hold_the_two_reports_of_the_owner():
     cases = {c["id"]: c for c in json.loads(open("evals/office_edit/cases.json", encoding="utf-8").read())}
-    assert [t["ask"] for t in cases["P"]["turns"]] == ["je voudrais apprendre le piano trouve moi des app", "ajoute une ligne"]
+    assert [t["ask"] for t in cases["P"]["turns"]] == ["je voudrais apprendre le piano trouve moi des app", "ajoute une ligne avec le prix moyen"]
     assert cases["P"]["turns"][1]["open_table"] and "no_new_canvas" in cases["P"]["turns"][1]["checks"]
     assert cases["F"]["turns"][0]["ask"] == "Fais une présentation sur la tour Eiffel"
     assert set(cases) == set("ABCDEPFGH")
