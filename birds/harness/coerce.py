@@ -6,6 +6,8 @@ value into the type the schema asks for when the intent is unambiguous:
 - an array or object written as a JSON string (``"slides": "[{...}]"``), even when the model forgot the last
   closing bracket(s) or left a trailing comma (the real make_slides failure seen on the live endpoint);
 - a number or boolean written as a string (``"5"``, ``"12,5"``, ``"true"``);
+- a boolean, number or null decoded by the call's parser where the schema wants text (the command ``true``): its
+  original text; an optional argument given as null is left out;
 - a single object or a single string where the schema wants a list of them;
 - a list of strings given as one string with one item per line or separated by commas (``to``, ``bullets``);
 - in ``make_sheet``, rows given as objects keyed by column name, or a row given as a JSON string.
@@ -104,6 +106,14 @@ def coerce(value, spec: dict, path: str, notes: list[str]):
         # de package.json », the same call refused four times with « is not of type 'string' »
         notes.append(f"{path}: JSON value kept as its text")
         return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    if types == ["string"] and (value is None or isinstance(value, bool | int | float)):
+        # a word that is also JSON (« true », « 42 », « null ») given for a text parameter: the call's parser decoded
+        # it (parse._value keeps only what json.dumps writes back identically, so the text is recovered exactly);
+        # the tool wants the text (qwen-code utils/schemaValidator.ts, pass « number/boolean to string »). Live
+        # 11/12/2026, journey s1 t2: project_run with the command « true » refused three times with « True is not of
+        # type 'string' », then the model gave up verifying
+        notes.append(f"{path}: {type(value).__name__} kept as its text")
+        return json.dumps(value)
     if isinstance(value, str) and ("array" in types or "object" in types):
         s = value.strip()
         if s[:1] in "[{" or s.startswith("```"):
@@ -361,6 +371,12 @@ def coerce_args(tool: str, args: dict, schema: dict) -> tuple[dict, list[str]]:
     props = schema.get("properties") or {}
     if tool == "make_chart":
         _chart_shape(args, notes)
+    required = set(schema.get("required") or [])
+    for k in [k for k, v in args.items() if v is None and k in props and k not in required
+              and "null" not in _types(props[k])]:  # fmt: skip
+        # « glob: null » for an optional argument means « none »: left out, never the text « null » as a filter
+        args.pop(k)
+        notes.append(f"{k}: null left out (optional)")
     out = {k: coerce(v, props[k], k, notes) if k in props else v for k, v in args.items()}
     if tool in _ALIASES:
         _rename(out, tool, notes)

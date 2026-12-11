@@ -352,14 +352,24 @@ def test_the_retry_chip_falls_back_to_the_original_request_when_it_cannot_be_res
     assert ("ma demande" if lang == "fr" else "my request") in canvas_web.RETRY_CHIP_FALLBACK[lang]
 
 
-def test_a_new_page_answered_with_prose_is_the_models_answer_never_retried():
-    # a clarifying question or the model's own reason is its decision: no second generation, its words stand
-    ask = "Quel thème voulez-vous pour le jeu : espace, jungle ou ville ? Et pour mobile, ordinateur ou les deux ?"
+def test_a_new_page_answered_with_prose_is_asked_once_for_the_file():
+    # Replaces "the model's prose stands" (2026-12-11): this morning's pomodoro journey ended on a description of
+    # the page with no code, shown as the result. A code turn with no file is asked once more, with the file contract.
+    ask = "Voici un minuteur : un grand cadran, un bouton Démarrer et un compteur de sessions, sobre et lisible."
     events, llm = _events([ask, PAGE])
-    answer = next(e for e in events if e["type"] == "answer")
-    assert answer["content"].startswith("Quel thème voulez-vous")
+    final = [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
+    assert final and any(f["name"] == "index.html" for f in final[-1]["doc"]["code"]["files"])
+    assert len(llm.prompts) == 2
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_a_new_page_described_twice_is_a_failure_said_plainly_never_the_description(lang):
+    ask = "Voici un minuteur : un grand cadran, un bouton Démarrer et un compteur de sessions, sobre et lisible."
+    words = GAME if lang == "fr" else "Code a mini game in HTML: catch a moving square, with a score"
+    events, llm = _events([ask, ask], words=words, lang=lang)
     assert not [e for e in events if e["type"] == "canvas" and e.get("phase") == "final"]
-    assert len(llm.prompts) == 1
+    answer = next(e for e in events if e["type"] == "answer")
+    assert answer["content"].startswith(canvas_web.CODE_CREATE_FAILED[lang]) and "cadran" not in answer["content"]
 
 
 def test_the_small_models_empty_creation_is_not_retried():

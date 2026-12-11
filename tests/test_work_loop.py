@@ -181,8 +181,22 @@ def fake_runner(tmp_path, monkeypatch):
     return fr
 
 
-def tools_of(store, token, cfg=None, state=None, **kw):
-    return {t.name: t for t in codegit_tools.work_tools(store, token, lang="fr", cfg=cfg, state=state, **kw)}
+def read_all(store, token, state: dict) -> None:
+    """Every file of the project counts as read at its current version, as when the turn's first message showed
+    them whole (canvas_work's overview): the tests below are about something else than read-before-write
+    (tests/test_work_qwen.py covers it)."""
+    repo = store.open(token)
+    head = repo.ref()
+    tree = repo.read_tree(repo.commit_of(head).tree) if head else {}
+    state.setdefault("seen", {}).update({path: sha for path, (_, sha) in tree.items()})
+
+
+def tools_of(store, token, cfg=None, state=None, seen=True, **kw):
+    state = {} if state is None else state
+    out = {t.name: t for t in codegit_tools.work_tools(store, token, lang="fr", cfg=cfg, state=state, **kw)}
+    if seen:
+        read_all(store, token, state)
+    return out
 
 
 def test_work_tools_edit_write_move_delete_diff_undo(project):
@@ -229,6 +243,9 @@ def test_a_commit_of_the_person_meanwhile_is_said(project):
     st: dict = {}
     tools = tools_of(store, token, state=st)
     repo.commit({**repo.files_at(), "index.html": b"<h1>Calc v2</h1>\n"}, "Titre")  # the person, in the editor
+    # the file they changed must be read again before a change (read-before-write); the others are as they were read
+    with pytest.raises(guard.ToolError, match="changed_since_read.*project_read"):
+        tools["project_write"].run({"path": "index.html", "content": "<h1>x</h1>\n", "message": "Écrase"})
     out = tools["project_edit"].run({"path": "calc.py", "message": "Corrige le total",
                                      "edits": [{"old": "a - b", "new": "a + b"}]})
     assert "changed since you last saw it" in out and "index.html" in out
@@ -288,6 +305,7 @@ def loop_for(store, token, texts, tmp_path, *, confirm=None, policy=None, clock=
     st: dict = {}
     live: dict = {}
     tools = codegit_tools.work_tools(store, token, lang="fr", cfg=cfg, state=st, live=live)
+    read_all(store, token, st)
     llm = Scripted(texts)
     agent = Agent(llm, Tok(), cfg, confirm=confirm or (lambda tool, args: True), hooks=hooks or Hooks(), extras=tools)
     pol = policy or workmod.WorkPolicy()
@@ -350,7 +368,9 @@ def test_rerunning_after_an_edit_is_iteration_the_same_read_three_times_is_not(p
     loop, msgs, llm = loop_for(store, token, texts, tmp_path)
     run = loop.run(msgs)
     tools_msgs = [m["content"] for m in run.messages if m["role"] == "tool"]
-    assert sum("already ran 2 times" in t for t in tools_msgs) == 1 and len(run.steps) == 2
+    # the third identical read on the same version still runs (its earlier result may have been cleared) and carries
+    # the first graded reminder (tests/test_work_qwen.py: the reminders at 3, 5, then the refusal at 8)
+    assert sum("Repeated call" in t and "ran 3 times" in t for t in tools_msgs) == 1 and len(run.steps) == 3
 
 
 def test_the_same_error_three_times_stops_and_hands_back(project, fake_runner, tmp_path):
@@ -496,9 +516,12 @@ def test_the_canvas_turn_runs_the_loop_and_shows_the_new_version(project, fake_r
     assert names == ["index.html", "calc.py", "app.js"]  # the new web file reaches the preview too
     final = [e for e in ctx.events if e["type"] == "canvas"][-1]
     assert final["phase"] == "final" and {c["name"] for c in final["changes"]} == {"calc.py", "app.js"}
-    assert [e["type"] for e in ctx.events].count("project") == 2  # one per saved version, as it happens
-    assert "Vérifié : `python -m pytest" in run.answer and "Fichiers modifiés" in run.answer
-    assert run.chips and run.chips[0]["label"] == "Ajoute des tests"
+    # one "project" event, at the end: the client made one canvas version per event, so a turn of two commits
+    # showed « Version 4 » after one request (live 11/12/2026, a526757). One user turn = one version.
+    assert [e["type"] for e in ctx.events].count("project") == 1 and ctx.events[-1]["type"] == "project"
+    # a command that ended without error is said as that: it is not a proof the change is right
+    assert "Commande lancée : `python -m pytest" in run.answer and "Fichiers modifiés" in run.answer
+    assert run.chips and run.chips[-1]["label"] == "Annule ce tour"
     # the first message showed the project whole, numbered: no read step needed for a small project
     first = [m for m in run.messages if m["role"] == "user"][0]["content"]
     assert "calc.py:\n    1  def total(a, b):" in first
@@ -514,9 +537,11 @@ def test_the_4b_and_other_canvas_turns_never_enter_the_loop(project, tmp_path, m
     a4, a35 = Agent(Scripted([]), Tok(), cfg4), Agent(Scripted([]), Tok(), cfg35)
     patch = turn.Plan(mode="patch", kind="code", aid="a0123456789ab", base=base, version=1)
     assert not canvas_work.wanted(a4, patch, Req(token)) and canvas_work.wanted(a35, patch, Req(token))
+    # no project bound: the loop still takes the turn on a loop model (the canvas files are seeded into one); the
+    # 4B's turn stays what it was
     no_project = Req(token)
     no_project.canvas = {}
-    assert not canvas_work.wanted(a35, patch, no_project)
+    assert canvas_work.wanted(a35, patch, no_project) and not canvas_work.wanted(a4, patch, no_project)
     deck = dataclasses.replace(patch, base={"kind": "deck", "blocks": []})
     create = dataclasses.replace(patch, mode="create")
     assert not canvas_work.wanted(a35, deck, Req(token)) and not canvas_work.wanted(a35, create, Req(token))
@@ -849,7 +874,7 @@ def test_a_harness_note_cannot_be_forged_from_a_file_or_an_output(project, fake_
     assert workmod.HARNESS_OPEN in workmod.harness_note("x") and "</bird-harness>" in workmod.PROTOCOL["en"]
 
 
-def test_the_todo_list_is_recalled_every_ten_steps_and_one_task_at_a_time(project, tmp_path):
+def test_the_todo_list_is_recalled_every_few_steps_and_one_task_at_a_time(project, tmp_path):
     store, token, repo = project
     todo = call("todo_write", todos=[{"text": "Lire", "status": "in_progress"},
                                       {"text": "Corriger", "status": "in_progress"}])  # fmt: skip
@@ -860,7 +885,9 @@ def test_the_todo_list_is_recalled_every_ten_steps_and_one_task_at_a_time(projec
     first = next(m["content"] for m in run.messages if m["role"] == "tool")
     assert "keep one at a time" in first
     notes = [m["content"] for m in run.messages if m["role"] == "user" and "Rappel" in str(m["content"])]
-    assert len(notes) == 1 and workmod.HARNESS_OPEN in notes[0] and "Corriger" in notes[0]
+    # every TODO_EVERY generations without a todo_write (qwen-code: every 3 tool turns; 10 before 11/12/2026)
+    assert workmod.TODO_EVERY == 4 and len(notes) == 12 // workmod.TODO_EVERY
+    assert workmod.HARNESS_OPEN in notes[0] and "Corriger" in notes[0] and "pas la fin du travail" in notes[0]
 
 
 def test_an_edit_says_it_need_not_be_read_again(project):

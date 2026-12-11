@@ -1,0 +1,124 @@
+"""Bird Runner v10's acceptance checks (deploy/runner/check_page.cjs ``accept``, runner.py ``accept_request``): the
+steps a person would do, stated by the model that wrote the page (birds/canvas/acceptance.py), played in the real
+headless Chromium of the sandbox, and what was observed. The service is started for real (tests/test_runner_check.py);
+the tests skip without Chromium. What they hold, each found on a page of this morning's journeys (11/12/2026):
+
+- a to-do list whose Enter key adds nothing fails « Enter adds the task » (the typed text in the field is not proof);
+- a button that does nothing fails, a control that does not exist is named with the controls the page has;
+- a canvas game: a handled key passes, a key no handler takes fails, however the canvas animates;
+- a pause that cannot be resumed fails « moving again » (the live snake of 11/12/2026);
+- the checks are data: unknown verbs, key names or fields are refused by the service (400)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from birds.canvas import acceptance
+from birds.web.canvas_web import FRAME_CSP, FRAME_HTML
+from tests.test_runner_check import CHROMIUM, NODE, PLAYWRIGHT, TOKEN, body, check, needs_browser, page, start, stop
+
+TODO = """<!doctype html><html lang=fr><head><meta charset=utf-8><title>Todo</title></head><body><h1>Tâches</h1>
+<input id=t placeholder="Nouvelle tâche"><button id=add>Ajouter</button><button id=clear>Tout effacer</button><ul id=l></ul>
+<script>const l=document.getElementById('l'),t=document.getElementById('t');
+function add(){ if(!t.value.trim())return; const li=document.createElement('li'); li.textContent=t.value;
+  const b=document.createElement('button'); b.textContent='Supprimer'; b.onclick=()=>li.remove(); li.append(b); l.append(li); t.value=''; }
+document.getElementById('add').onclick=add;</script></body></html>"""
+GAME = """<!doctype html><html><head><meta charset=utf-8><title>Jeu</title></head><body>
+<canvas id=c width=300 height=200></canvas><button id=start>Démarrer</button>
+<script>const c=document.getElementById('c').getContext('2d');let x=10,on=false,t=0;
+function draw(){c.fillStyle='#000';c.fillRect(0,0,300,200);c.fillStyle='#0f0';c.fillRect(x,90,20,20);}
+setInterval(()=>{ if(on){ x=(x+3)%280; draw(); } },30); draw();
+document.addEventListener('keydown',e=>{ if(e.key==='ArrowRight'){ on=true; } else if(e.key===' '){ on=false; } });</script></body></html>"""
+
+
+@pytest.fixture(scope="module")
+def service():
+    if not (CHROMIUM and PLAYWRIGHT and NODE):
+        pytest.skip("no Chromium / playwright-core here")
+    p, url, work = start(RUNNER_CHECKS_PER_MIN="60")
+    if not httpx.get(url + "/healthz", timeout=5).json().get("browser"):
+        stop(p, work)
+        pytest.skip("the runner found no browser here")
+    yield url, work
+    stop(p, work)
+
+
+def accept(url, html, checks, session):
+    r = check(url, body(page(html), session, widths=[1280], shot=0, clicks=False, accept=checks))
+    assert r.status_code == 200, r.text
+    return {row["name"]: row for row in r.json()["accept"]}
+
+
+@needs_browser
+def test_health_says_the_runner_plays_acceptance_checks(service):
+    url, _ = service
+    h = httpx.get(url + "/healthz", timeout=5).json()
+    assert h["version"] >= 10 and h["check"]["accept"] == {"max": 6, "steps": 8}
+    cfg = SimpleNamespace(runner_url=url, runner_token=TOKEN, conversation_id="acc-health")
+    assert acceptance.offered(cfg) == (True, "")
+
+
+@needs_browser
+def test_a_todo_list_whose_enter_key_adds_nothing_is_caught(service):
+    url, _ = service
+    got = accept(url, TODO, [
+        {"name": "bouton", "steps": [{"do": "type", "target": "Nouvelle tâche", "text": "Pain"},
+                                     {"do": "click", "target": "Ajouter"}], "expect": {"text": "Pain"}},
+        {"name": "entrée", "steps": [{"do": "type", "target": "#t", "text": "Lait", "enter": True}],
+         "expect": {"text": "Lait"}},
+        {"name": "supprimer", "steps": [{"do": "type", "target": "#t", "text": "Oeufs"}, {"do": "click", "target": "Ajouter"},
+                                        {"do": "click", "target": "Supprimer"}], "expect": {"gone": "Oeufs"}},
+        {"name": "inerte", "steps": [{"do": "click", "target": "Tout effacer"}], "expect": {"changed": True}},
+        {"name": "absent", "steps": [{"do": "click", "target": "Filtrer"}], "expect": {"changed": True}}], "acc-todo")  # fmt: skip
+    assert got["bouton"]["pass"] and got["supprimer"]["pass"]
+    assert not got["entrée"]["pass"] and "« Lait » is not on the page" in got["entrée"]["why"]
+    assert not got["inerte"]["pass"] and "nothing" in got["inerte"]["why"]
+    assert not got["absent"]["pass"] and "ajouter" in got["absent"]["facts"]["controls"]
+
+
+@needs_browser
+def test_a_canvas_game_is_judged_on_its_keys_and_on_whether_it_moves(service):
+    url, _ = service
+    got = accept(url, GAME, [
+        {"name": "droite lance", "steps": [{"do": "press", "key": "ArrowRight"}], "expect": {"moving": True}},
+        {"name": "au repos", "steps": [{"do": "wait", "ms": 200}], "expect": {"moving": False}},
+        {"name": "pause", "steps": [{"do": "press", "key": "ArrowRight"}, {"do": "press", "key": "Space"}],
+         "expect": {"moving": False}},
+        # the live snake of 11/12/2026: Space paused and nothing resumed
+        {"name": "reprise", "steps": [{"do": "press", "key": "ArrowRight"}, {"do": "press", "key": "Space"},
+                                      {"do": "press", "key": "Space"}], "expect": {"moving": True}},
+        {"name": "bouton inerte", "steps": [{"do": "click", "target": "Démarrer"}], "expect": {"changed": True}}], "acc-game")  # fmt: skip
+    assert got["droite lance"]["pass"] and got["au repos"]["pass"] and got["pause"]["pass"]
+    assert not got["reprise"]["pass"] and "not moving after the steps" in got["reprise"]["why"]
+    assert not got["bouton inerte"]["pass"]
+
+
+@needs_browser
+def test_the_harness_side_reads_the_same_run(service):
+    url, _ = service
+    cfg = SimpleNamespace(runner_url=url, runner_token=TOKEN, conversation_id="acc-harness")
+    doc = {"kind": "code", "code": {"files": [{"name": "index.html", "lang": "html", "text": TODO}]}}
+    res = acceptance.run(cfg, doc, (FRAME_HTML, FRAME_CSP), [
+        {"name": "entrée", "steps": [{"do": "type", "target": "#t", "text": "Lait", "enter": True}], "expect": {"text": "Lait"}},
+        {"name": "bouton", "steps": [{"do": "type", "target": "#t", "text": "Pain"}, {"do": "click", "target": "Ajouter"}],
+         "expect": {"text": "Pain"}}], session="acc-harness")  # fmt: skip
+    assert res.ran and res.passed == 1 and not res.ok
+    assert res.failures()[0].startswith("acceptance check « entrée » failed: the text « Lait » is not on the page")
+    assert res.as_dict()["failed"] == ["entrée"]
+
+
+@needs_browser
+def test_the_checks_are_data_checked_by_the_service(service):
+    url, _ = service
+    ok = {"name": "x", "steps": [{"do": "press", "key": "ArrowUp"}], "expect": {"changed": True}}
+    bad = [[{**ok, "steps": [{"do": "eval", "js": "fetch('/')"}]}],
+           [{**ok, "steps": [{"do": "press", "key": "rm -rf /"}]}],
+           [{**ok, "expect": {"script": "x"}}], [{**ok, "expect": {"moving": "yes"}}],
+           [{**ok, "extra": 1}], [ok] * 7, "checks", [{**ok, "steps": [ok["steps"][0]] * 9}]]  # fmt: skip
+    for accept_ in bad:
+        r = check(url, body(page(TODO), "acc-bad", widths=[1280], shot=0, accept=accept_))
+        assert r.status_code == 400, (accept_, r.text)
+    assert check(url, body(page(TODO), "acc-bad", widths=[1280], shot=0, accept=[ok])).status_code == 200

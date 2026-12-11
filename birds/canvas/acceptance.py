@@ -1,0 +1,244 @@
+"""Acceptance checks of a page, stated by the model that wrote it and run by the harness in a real browser.
+
+Why (live journeys of 11/12/2026 on Bird 35B, docs/measures/code-path-2026-12-11.md): the page check (pagecheck.py)
+says whether a page renders, throws or overflows; it cannot say whether it does what was asked. « Page vérifiée » was
+shown for a Tetris with no score, a snake whose Start button did nothing, a to-do list whose Enter key added nothing.
+No hand-written rule can know what a snake or a to-do list owes (CLAUDE.md: the model decides, not regexes). So the
+model that builds or changes a page also states 3 to 5 checks, each the steps a person would do (press a key, click,
+type) and the visible change expected; Bird Runner plays them in Chromium (deploy/runner/check_page.cjs ``acceptOne``,
+runner v10) and reports what the browser observed. A failure goes back to the model as a tool result: it fixes the
+page, or the check when the check was wrong. Nothing here judges a page by its words or its kind.
+
+``SCHEMA`` is what the model fills (the ``checks`` argument of ``check_page``, birds/web/canvas_work.py);
+``clean`` keeps what the runner accepts; ``run`` plays them; ``Result.lines()`` are the facts for the model.
+A runner older than v10 (no ``check.accept`` in /healthz) gives ``status="unavailable"``: said, never guessed.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+
+import httpx
+
+from birds.canvas import pagecheck
+from birds.harness import runner
+
+_LOG = logging.getLogger("birds.acceptance")
+MIN, MAX = 3, 5  # checks asked of the model; the runner takes up to 6
+STEPS = 8
+RUN_S = 15.0
+_KEY = re.compile(r"[A-Za-z0-9]|F[0-9]{1,2}|Arrow(?:Up|Down|Left|Right)|Enter|Space|Escape|Tab|Backspace|Delete|Home|End|"
+                  r"PageUp|PageDown|Shift|Control|Alt|Key[A-Z]|Digit[0-9]|[-+=,./;'\[\]]")  # = runner.py _KEY
+
+SCHEMA = {
+    "type": "array", "maxItems": MAX + 1,
+    "items": {
+        "type": "object", "additionalProperties": False, "required": ["name", "steps", "expect"],
+        "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 80},
+            "steps": {"type": "array", "maxItems": STEPS, "items": {
+                "type": "object", "additionalProperties": False, "required": ["do"],
+                "properties": {
+                    "do": {"type": "string", "enum": ["press", "click", "type", "wait"]},
+                    "key": {"type": "string", "maxLength": 12},
+                    "times": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "target": {"type": "string", "maxLength": 120},
+                    "text": {"type": "string", "maxLength": 200},
+                    "enter": {"type": "boolean"},
+                    "ms": {"type": "integer", "minimum": 0, "maximum": 1500}}}},
+            "expect": {"type": "object", "additionalProperties": False, "properties": {
+                "text": {"type": "string", "maxLength": 120},
+                "gone": {"type": "string", "maxLength": 120},
+                "changed": {"type": "boolean"}}}}},
+}  # fmt: skip
+
+HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, steps, expect}. steps, in order: "
+       "{\"do\":\"press\",\"key\":\"ArrowRight\",\"times\":3} (key names: ArrowUp/Down/Left/Right, Enter, Space, "
+       "Escape, a letter or a digit), {\"do\":\"click\",\"target\":\"Start\"} (the visible text of a button, or a CSS "
+       "selector), {\"do\":\"type\",\"target\":\"#task\",\"text\":\"Buy bread\",\"enter\":true} (a field by selector, "
+       "placeholder or label), {\"do\":\"wait\",\"ms\":500}. expect, what a person must then see: {\"text\":\"Buy "
+       "bread\"} (text now on the page: DOM text, not text drawn in a <canvas>), {\"gone\":\"…\"} (text no longer "
+       "there), {\"changed\":true} (the page visibly reacted: use it for a <canvas> game), {\"moving\":true} / "
+       "{\"moving\":false} (after the steps the page keeps moving by itself, or is at rest: a game running, paused, "
+       "over; a timer counting or stopped). Each check starts from a fresh load of the page. Cover the main actions "
+       "of the request (keyboard and buttons), not the layout; when an action switches a state (pause, a mode, a "
+       "filter), check the way back too (paused: at rest; resumed: moving again).")  # fmt: skip
+
+
+def clean(raw) -> list[dict]:
+    """The model's checks as the runner takes them: wrong steps dropped, a check with no step or no expectation
+    dropped, at most MAX + 1. Never raises."""
+    out: list[dict] = []
+    for c in raw if isinstance(raw, list) else []:
+        if not isinstance(c, dict):
+            continue
+        steps = []
+        for st in c.get("steps") if isinstance(c.get("steps"), list) else []:
+            if not isinstance(st, dict):
+                continue
+            do = st.get("do")
+            if do == "press":
+                key = "Space" if st.get("key") in (" ", "Spacebar") else st.get("key")
+                if isinstance(key, str) and len(key) == 1:
+                    key = key.lower() if key.isalpha() else key
+                times = st.get("times", 1)
+                times = times if isinstance(times, int) and not isinstance(times, bool) else 1
+                if isinstance(key, str) and _KEY.fullmatch(key):
+                    steps.append({"do": "press", "key": key, "times": max(1, min(20, times))})
+            elif do == "wait":
+                ms = st.get("ms", 300)
+                ms = ms if isinstance(ms, int) and not isinstance(ms, bool) else 300
+                steps.append({"do": "wait", "ms": max(0, min(1500, ms))})
+            elif do == "click" and str(st.get("target") or "").strip():
+                steps.append({"do": "click", "target": str(st["target"])[:120]})
+            elif do == "type":
+                steps.append({"do": "type", "target": str(st.get("target") or "")[:120],
+                              "text": str(st.get("text") or "")[:200], "enter": st.get("enter") is True})
+        ex = c.get("expect") if isinstance(c.get("expect"), dict) else {}
+        expect = {k: str(ex[k])[:120] for k in ("text", "gone") if isinstance(ex.get(k), str) and ex[k].strip()}
+        if ex.get("changed") is True:
+            expect["changed"] = True
+        if isinstance(ex.get("moving"), bool):
+            expect["moving"] = ex["moving"]
+        if not steps[:STEPS] or not expect:
+            continue
+        out.append({"name": " ".join(str(c.get("name") or "").split())[:80] or f"check {len(out) + 1}",
+                    "steps": steps[:STEPS], "expect": expect})
+        if len(out) > MAX:
+            break
+    return out
+
+
+@dataclass(frozen=True)
+class Outcome:
+    name: str
+    passed: bool
+    ran: bool
+    why: str = ""
+    facts: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Result:
+    """What the browser observed for each check. ``status``: « ran », or « unavailable » with ``reason``
+    (runner_off | runner_down | no_browser | runner_old | busy | quota | failed | none)."""
+
+    status: str
+    reason: str = ""
+    outcomes: tuple[Outcome, ...] = ()
+    seconds: float = 0.0
+
+    @property
+    def ran(self) -> bool:
+        return self.status == "ran"
+
+    @property
+    def passed(self) -> int:
+        return sum(o.passed for o in self.outcomes)
+
+    @property
+    def ok(self) -> bool:
+        return self.ran and bool(self.outcomes) and all(o.passed for o in self.outcomes)
+
+    def failures(self, limit: int = 6) -> list[str]:
+        """One factual line per failed check, for the model and the end gate (English, like pagecheck.problems)."""
+        out = []
+        for o in self.outcomes:
+            if o.passed:
+                continue
+            line = f"acceptance check « {o.name} » failed: {o.why or 'not run'}"
+            seen = o.facts.get("controls")
+            if seen:
+                line += f" (controls on the page: {', '.join(str(x) for x in seen[:8])})"
+            elif o.ran and o.facts.get("text_after"):
+                line += f" (page text then: « {str(o.facts['text_after'])[:160]} »)"
+            out.append(line)
+        return out[:limit]
+
+    def lines(self) -> str:
+        """The whole report as the tool result shows it."""
+        if not self.ran:
+            return f"Acceptance checks not run ({self.reason})."
+        rows = [f"Acceptance checks: {self.passed}/{len(self.outcomes)} passed."]
+        rows += [f"- ok: {o.name}" for o in self.outcomes if o.passed]
+        rows += [f"- {x}" for x in self.failures()]
+        return "\n".join(rows)
+
+    def as_dict(self) -> dict:
+        return {"status": self.status, "reason": self.reason, "passed": self.passed, "total": len(self.outcomes),
+                "failed": [o.name for o in self.outcomes if not o.passed][:6]}  # fmt: skip
+
+
+def unavailable(reason: str) -> Result:
+    return Result(status="unavailable", reason=reason)
+
+
+def offered(cfg, client=None) -> tuple[bool, str]:
+    """(the runner plays acceptance checks, why not)."""
+    ok, why = pagecheck.available(cfg, client)
+    if not ok:
+        return False, why
+    h = pagecheck.health(cfg, client) or {}
+    if not isinstance((h.get("check") or {}).get("accept"), dict):
+        return False, "runner_old"  # a runner from before v10
+    return True, ""
+
+
+def parse(got: dict, seconds: float = 0.0) -> Result:
+    if not isinstance(got, dict) or not got.get("ok") or not isinstance(got.get("accept"), list):
+        return unavailable("failed")
+    out = []
+    for row in got["accept"][: MAX + 1]:
+        if not isinstance(row, dict):
+            continue
+        facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
+        keep = {k: facts[k] for k in ("text_changed", "pixels_changed", "animated", "moving_after") if isinstance(facts.get(k), bool)}
+        if isinstance(facts.get("handlers"), int):
+            keep["handlers"] = facts["handlers"]
+        if isinstance(facts.get("text_after"), str):
+            keep["text_after"] = pagecheck._quote(facts["text_after"], 240)
+        if isinstance(facts.get("controls"), list):
+            keep["controls"] = [pagecheck._quote(x, 40) for x in facts["controls"][:10] if isinstance(x, str)]
+        out.append(Outcome(name=pagecheck._quote(row.get("name"), 80), passed=row.get("pass") is True,
+                           ran=row.get("ran") is True, why=pagecheck._quote(row.get("why"), 300), facts=keep))  # fmt: skip
+    return Result(status="ran", outcomes=tuple(out), seconds=float(got.get("duration_ms") or 0) / 1000 or seconds)
+
+
+def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None) -> Result:
+    """Play ``checks`` (``clean``'s) on ``doc`` in Bird Runner's browser. Never raises."""
+    checks = clean(checks)
+    if not checks:
+        return unavailable("none")
+    ok, why = offered(cfg, client)
+    if not ok:
+        return unavailable(why)
+    if not pagecheck.previewable(doc):
+        return unavailable("not_page")
+    t0 = time.monotonic()
+    try:
+        body = pagecheck.request_body(doc, frame, session or runner.session_of(cfg), 0, RUN_S)
+    except OSError:
+        return unavailable("failed")
+    body.update(widths=[1280], shot=0, clicks=False, accept=checks)
+    post = client.post if client is not None else httpx.post
+    kw = {} if client is not None else {"follow_redirects": False}
+    try:
+        r = post(str(cfg.runner_url).rstrip("/") + "/v1/check-page", json=body,
+                 headers={"Authorization": f"Bearer {cfg.runner_token}"},
+                 timeout=httpx.Timeout(RUN_S + 10.0, connect=runner.CONNECT_S), **kw)  # fmt: skip
+    except httpx.HTTPError as e:
+        _LOG.info("acceptance: runner unreachable (%s)", type(e).__name__)
+        return unavailable("runner_down")
+    try:
+        got = r.json()
+    except ValueError:
+        got = None
+    if r.status_code != 200 or not isinstance(got, dict) or not got.get("ok"):
+        code = (got or {}).get("error") if isinstance(got, dict) else ""
+        return unavailable({"busy": "busy", "session_quota": "quota", "no_browser": "no_browser"}.get(code or "", "failed"))
+    out = parse(got, time.monotonic() - t0)
+    _LOG.info("acceptance: %d/%d passed %.1fs", out.passed, len(out.outcomes), out.seconds)
+    return out

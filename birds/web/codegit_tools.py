@@ -266,9 +266,19 @@ WORK_DESC = {
     "project_edit": "Change one file of the open code project with exact replacements: each edit replaces the text "
                     "`old` (quoted exactly as in the file, without line numbers; it must match once unless "
                     "replace_all) by `new`. All edits apply or none. Saved as a new version (git commit) with "
-                    "`message`: one imperative line ≤ 72 characters. On failure the error shows the nearest lines.",
-    "project_write": "Create a file of the open code project, or replace a whole file, with `content`. Saved as a new "
-                     "version (git commit) with `message`. Prefer project_edit to change part of an existing file.",
+                    "`message`: one imperative line ≤ 72 characters. On failure the error shows the nearest lines. "
+                    "The file must have been read first (project_read).",
+    "project_files": "List the files of the open code project (path and size). `glob` filters (`js/*.js`, "
+                     "`**/*.test.js`); sort: \"recent\" lists the most recently changed first.",
+    "project_read": "Read a file of the open code project, with line numbers (from_line / to_line for a long file; "
+                    "the result gives the exact arguments of the next page). Read a file before you change it.",
+    "project_search": "Search the files of the open code project: `text` is a regular expression, case-insensitive "
+                      "(read as plain text when it is not a valid one). `glob` limits the files, `context` adds that "
+                      "many lines around each match, `limit` caps the matches (60). Returns path:line: line.",
+    "project_write": "Create a file of the open code project, or replace a whole file, with `content` (append: true "
+                     "adds `content` at the end of the file instead: write a long file in parts). Saved as a new "
+                     "version (git commit) with `message`. An existing file must have been read first; prefer "
+                     "project_edit to change part of it.",
     "project_delete": "Delete files of the open code project (`paths`). Saved as a new version with `message`.",
     "project_move": "Rename or move one file of the open code project (`from` → `to`). Saved as a new version.",
     "project_diff": "Show what changed in the open code project: since the start of this turn (default), or since a "
@@ -288,8 +298,8 @@ WORK_DESC = {
     "project_output": "Read output by pages: of a background task (its id, b…), or the whole output of a run that was "
                       "cut (its id, r…). Without offset, the next unread page; wait_s waits up to that many seconds "
                       "for a running task to print more or end, and says its state and exit code.",
-    "project_output_run": "Read by pages the whole output of a run that was cut (its id, r…, given with the cut). "
-                          "Without offset, the next unread page.",
+    "project_output_run": "Read by pages the whole output of a run or a result that was cut (its id, r…, given with "
+                          "the cut). Without offset, the next unread page.",
     "project_stop": "Stop a background task (its id, b…) and get its state and the end of its output.",
     "todo_write": "Keep your to-do list for this task (shown to the user): the whole list each time, each item with "
                   "a status pending | in_progress | done. Use it for work of 3 steps or more; tick items as you go.",
@@ -311,17 +321,197 @@ SYNC = ("python3 -c \"import zipfile,os,json\n"
 
 
 READ_LINE_CHARS = 2000  # of one line shown by the loop's project_read (a minified file: its lines are cut, and said)
+SEARCH_LIMIT = 200  # matches one project_search may ask for (HITS_MAX when it asks nothing)
+SEARCH_CONTEXT = 5  # lines around a match, at most
+SEARCH_LINE = 2000  # characters of one line a pattern is tried on (a minified file never stalls a search)
+SEARCH_FILE = 2_000_000  # bytes of one file searched
+RECENT_LOG = 200  # versions walked to sort the files by their last change
+SHOWN_FILE = 120_000  # characters of a file the first message may have shown whole (``mark_shown``)
+
+# One valid call of each tool, shown with a schema error (« tool errors as data », qwen-code coreToolScheduler: the
+# refusal names the argument and gives the model something right to copy, never only « is not of type »)
+EXAMPLES = {
+    "project_files": {"glob": "js/*.js", "sort": "recent"},
+    "project_read": {"path": "js/app.js", "from_line": 1, "to_line": 120},
+    "project_search": {"text": "function\\s+render\\w*", "glob": "*.js", "context": 2},
+    "project_edit": {"path": "js/app.js", "edits": [{"old": "let speed = 200;", "new": "let speed = 250;"}],
+                     "message": "Slow the game down"},
+    "project_write": {"path": "css/style.css", "content": "body { margin: 0; }\n", "message": "Add the stylesheet"},
+    "project_delete": {"paths": ["old.js"], "message": "Remove the unused script"},
+    "project_move": {"from": "main.js", "to": "js/app.js", "message": "Move the script into js/"},
+    "project_diff": {"since": "turn"},
+    "project_undo": {"to": "turn"},
+    "project_run": {"command": "node --test", "timeout_s": 60},
+    "project_output": {"id": "r1", "offset": 4000},
+    "project_stop": {"id": "b1a2b3c4"},
+    "todo_write": {"todos": [{"text": "Write js/game.js", "status": "in_progress"},
+                             {"text": "Check the page", "status": "pending"}]},
+}  # fmt: skip
+READ_FIRST = {
+    "never": "{path} exists and you have not read it in this turn: nothing was changed. Read it first with "
+             "project_read {args}, then change part of it with project_edit (or replace it whole with project_write).",
+    "stale": "{path} changed since you read it (it is another version now): nothing was changed. Read it again with "
+             "project_read {args}, then redo your change on what it really holds.",
+}  # fmt: skip
 
 
-def read_page(r, args: dict) -> str:
+def read_first() -> bool:
+    """Read-before-write is on (qwen-code ``priorReadEnforcement``), unless BIRD_WORK_READ_FIRST=0 (a measured arm)."""
+    return os.environ.get("BIRD_WORK_READ_FIRST", "").strip() != "0"
+
+
+def glob_match(path: str, pattern: str) -> bool:
+    """``pattern`` against a project path, as a developer writes globs: « *.js » and « **/*.js » match at any depth
+    (the root too), « js/*.js » under js/. Case-sensitive, like git."""
+    pat = pattern.strip().lstrip("/")
+    if pat.startswith("./"):
+        pat = pat[2:]
+    if not pat:
+        return True
+    if fnmatch.fnmatchcase(path, pat):
+        return True
+    while pat.startswith("**/"):  # « **/ » also means « no folder at all »
+        pat = pat[3:]
+        if fnmatch.fnmatchcase(path, pat):
+            return True
+    return "/" not in pat and fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pat)
+
+
+def compile_search(text: str):
+    """(compiled pattern, note). The text as a case-insensitive regular expression; one that does not compile is
+    searched as plain text, and the result says so (the model learns its pattern was not read as it meant)."""
+    try:
+        return re.compile(text, re.I), ""
+    except re.error as e:
+        return re.compile(re.escape(text), re.I), f"[not a valid regular expression ({e.msg}): searched as plain text]"
+
+
+def search_files(files: dict[str, bytes], args: dict) -> str:
+    """project_search of the work loop (the shape of qwen-code's grep: pattern, glob, context, limit) over
+    ``{path: bytes}``: « path:12: line » for a match, « path-11- line » for a line of context, groups parted by
+    « -- ». A regular expression that matches nothing is tried once as plain text (« a.b( » typed as text)."""
+    raw = str(args.get("text") or "")
+    if len(raw.strip()) < 2:
+        raise gitrepo.GitError("bad_search", "give at least 2 characters to search")
+    pat = str(args.get("glob") or "").strip()
+    ctx = args.get("context")
+    ctx = max(0, min(SEARCH_CONTEXT, int(ctx))) if isinstance(ctx, int) and not isinstance(ctx, bool) else 0
+    limit = args.get("limit")
+    limit = max(1, min(SEARCH_LIMIT, int(limit))) if isinstance(limit, int) and not isinstance(limit, bool) else HITS_MAX
+    rx, note = compile_search(raw)
+    texts = {}
+    for path in sorted(files):
+        data = files[path]
+        if (pat and not glob_match(path, pat)) or len(data) > SEARCH_FILE or gitrepo.is_binary(data):
+            continue
+        texts[path] = data.decode("utf-8", "replace").split("\n")
+
+    def scan(rx) -> tuple[list[str], int, int]:
+        rows, hits, in_files = [], 0, 0
+        for path, lines in texts.items():
+            at = [i for i, ln in enumerate(lines) if rx.search(ln[:SEARCH_LINE])]
+            if not at:
+                continue
+            in_files += 1
+            hit, shown_to = set(at), -1
+            for i in at:
+                hits += 1
+                if hits > limit:
+                    continue
+                a, b = max(0, i - ctx, shown_to + 1), min(len(lines) - 1, i + ctx)
+                if ctx and rows and a > shown_to + 1:
+                    rows.append("--")
+                for j in range(a, b + 1):
+                    mark = ":" if j in hit else "-"
+                    rows.append(f"{path}{mark}{j + 1}{mark} {lines[j].rstrip()[:240]}")
+                shown_to = max(shown_to, b)
+            if ctx and rows and rows[-1] != "--":
+                rows.append("--")
+        if rows and rows[-1] == "--":
+            rows.pop()
+        return rows, hits, in_files
+
+    rows, hits, in_files = scan(rx)
+    if not hits and not note and re.escape(raw) != raw:
+        rows, hits, in_files = scan(re.compile(re.escape(raw), re.I))
+        if hits:
+            note = "[no match as a regular expression: matches of the plain text shown]"
+    where = f" in files matching {pat}" if pat else ""
+    if not hits:
+        return (note + "\n" if note else "") + f"No match for {raw!r}{where} ({len(texts)} files searched)."
+    head = f"{min(hits, limit)} matches in {in_files} files{where}:"
+    more = ""
+    if hits > limit:
+        nxt = {"text": raw, **({"glob": pat} if pat else {}), "limit": min(SEARCH_LIMIT, limit * 2)}
+        more = (f"\n[{hits - limit} more matches not shown: narrow the pattern or the glob, or ask more with "
+                f"project_search {json.dumps(nxt, ensure_ascii=False)}]")  # fmt: skip
+    return (note + "\n" if note else "") + head + "\n" + "\n".join(rows) + more
+
+
+def list_files(r, args: dict) -> str:
+    """project_files of the work loop: path and size, filtered by a glob, by name or by last change (qwen-code's
+    glob sorts by modification time; here the project's own history says which version last touched each file)."""
+    head = r.ref()
+    tree = r.read_tree(r.commit_of(head).tree) if head else {}
+    pat = str(args.get("glob") or "").strip()
+    paths = [p for p in sorted(tree) if not pat or glob_match(p, pat)]
+    recent = str(args.get("sort") or "").strip().lower() == "recent"
+    age: dict[str, int] = {}
+    if recent and head:
+        newer = tree
+        for n, c in enumerate(r.log(None, limit=RECENT_LOG)):
+            older = r.read_tree(r.commit_of(c.parents[0]).tree) if c.parents and r.has(c.parents[0]) else {}
+            for p in newer:
+                if p in tree and p not in age and newer.get(p) != older.get(p):
+                    age[p] = n
+            newer = older
+            if len(age) >= len(tree):
+                break
+        paths.sort(key=lambda p: (age.get(p, RECENT_LOG + 1), p))
+    rows = []
+    for path in paths[:LIST_MAX]:
+        mode, sha = tree[path]
+        if mode == gitrepo.MODE_GITLINK:
+            rows.append(f"{path}  (submodule, not fetched)")
+            continue
+        size = len(r.get(sha)[1]) if mode in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) else 0
+        when = ""
+        if recent and path in age:
+            n = age[path]
+            when = ", changed in the current version" if n == 0 else f", changed {n} version{'s' if n > 1 else ''} ago"
+        rows.append(f"{path}  ({size} B{when})")
+    what = f" matching {pat}" if pat else ""
+    if not paths:
+        return f"No file{what} ({len(tree)} files in the project)."
+    more = ""
+    if len(paths) > LIST_MAX:
+        nxt = paths[LIST_MAX]
+        hint = {"glob": nxt.rsplit("/", 1)[0] + "/*"} if "/" in nxt else {"glob": "*." + nxt.rsplit(".", 1)[-1]}
+        more = (f"\n[{len(paths) - LIST_MAX} more files not shown: narrow with a glob, e.g. project_files "
+                f"{json.dumps(hint, ensure_ascii=False)}]")  # fmt: skip
+    order = ", most recently changed first" if recent else ""
+    return f"{len(paths)} files{what} on branch {r.head_branch()}{order}:\n" + "\n".join(rows) + more
+
+
+def blob_of(r, path: str) -> str | None:
+    """The blob a path holds at the head (what « this version of the file » means for read-before-write)."""
+    head = r.ref()
+    got = (r.read_tree(r.commit_of(head).tree) if head else {}).get(path)
+    return got[1] if got else None
+
+
+def read_page(r, args: dict, seen: dict | None = None) -> str:
     """A page of a file for the work loop, true to what it shows (kimi-code readTool): whole lines only, up to
-    ``READ_LINES`` lines and ``READ_CHARS`` characters; when the page stops before the asked end, the exact
+    ``READ_LINES`` lines and ``READ_CHARS`` characters; whenever lines are left after the page, the exact
     arguments of the next page are given, never a silent cut. A line longer than ``READ_LINE_CHARS`` is cut and
-    says so."""
+    says so. ``seen``: the turn's read record ({path: blob}); a page read counts as the file read (qwen-code
+    ``priorReadEnforcement``: asking for a full read deadlocks on a file longer than one page)."""
     path = gitrepo.clean_path(args.get("path"))
     data = r.files_at(None, paths=[path]).get(path)
     if data is None:
         raise gitrepo.GitError("not_found", path)
+    if seen is not None:
+        seen[path] = blob_of(r, path) or ""
     if gitrepo.is_binary(data):
         return f"{path} is a binary file ({len(data)} bytes): not shown."
     lines = data.decode("utf-8", "replace").split("\n")
@@ -350,7 +540,9 @@ def read_page(r, args: dict) -> str:
         more = (f"\n[page ends at line {b}: {want - b} more lines asked. Next page: project_read "
                 f"{json.dumps(nxt, ensure_ascii=False)}]")  # fmt: skip
     elif b < total:
-        more = f"\n[{total - b} more lines after line {b}]"
+        nxt = {"path": path, "from_line": b + 1}
+        more = (f"\n[{total - b} more lines after line {b}. To read on: project_read "
+                f"{json.dumps(nxt, ensure_ascii=False)}]")  # fmt: skip
     return head + "\n" + "\n".join(rows) + more
 
 
@@ -423,8 +615,12 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     st.setdefault("base", store.open(token).ref())
     st.setdefault("made", [])
     st.setdefault("head", st["base"])
+    # read-before-write (qwen-code priorReadEnforcement): {path: the blob the model read or wrote}, for the whole
+    # turn (its segments and pauses included)
+    seen: dict = st.setdefault("seen", {})
     server = base[0].info.get("server", "Projet")
     last: dict = {}  # what the latest call did, for its card (ExtraTool.after)
+    blobs: dict = {}  # {path: blob} of the head a change is being applied to (``commit``), for ``must_read``
     bg_offer = background_offer(cfg)  # the runner's background tasks ({max_s, per_session, join}), or None
 
     def repo():
@@ -445,14 +641,54 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         return (f"\nNote: the project changed since you last saw it (version {head[:7]}"
                 + (f": {', '.join(changed)}" if changed else "") + "). Re-read a file before editing it.")  # fmt: skip
 
-    def commit(mutate, message_arg) -> tuple[str | None, list[dict], str]:
+    def mark_shown(text: str) -> list[str]:
+        """The files the turn's first message showed whole (canvas_work ``_overview``: « path: » then every line,
+        numbered) count as read: found by their exact text, so a file the overview cut, redacted or left out does
+        not. Returns their paths."""
+        from birds.canvas import exactedit
+
+        r = repo()
+        head = r.ref()
+        tree = r.read_tree(r.commit_of(head).tree) if head else {}
+        got = []
+        for path, (mode, sha) in tree.items():
+            if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) or f"{path}:\n" not in text:
+                continue
+            data = r.get(sha)[1]
+            if len(data) > SHOWN_FILE or gitrepo.is_binary(data):
+                continue
+            lines = data.decode("utf-8", "replace").split("\n")
+            if f"{path}:\n{exactedit.numbered(lines, 0, len(lines))}" in text:
+                seen[path] = sha
+                got.append(path)
+        return got
+
+    live["shown"] = mark_shown
+    live["examples"] = EXAMPLES  # one valid call per tool, given by the loop with a schema error
+
+    def must_read(path: str, blob: str | None) -> None:
+        """Refuses a change of an existing file the model did not read at this version (never read, or changed
+        since): the refusal names the next call. A file the model wrote itself counts as read."""
+        if blob is None or not read_first():
+            return
+        known = seen.get(path)
+        if known == blob:
+            return
+        args = json.dumps({"path": path}, ensure_ascii=False)
+        raise gitrepo.GitError("not_read" if known is None else "changed_since_read",
+                               READ_FIRST["never" if known is None else "stale"].format(path=path, args=args))
+
+    def commit(mutate, message_arg, wrote: tuple = ()) -> tuple[str | None, list[dict], str]:
         """``mutate(files)`` applied to the head's files under the project's lock, then committed: (sha, or None when
-        nothing changed; the changes; a note when the head moved under the model)."""
+        nothing changed; the changes; a note when the head moved under the model). ``wrote``: the paths whose new
+        text is the model's own (they count as read at their new version)."""
         r = repo()
         with store.lock(token):
             head = r.ref()
             note = moved_note(r, head)
             tree = r.read_tree(r.commit_of(head).tree) if head else {}
+            blobs.clear()
+            blobs.update({p: s for p, (m, s) in tree.items()})
             files = {p: (m, r.get(s)[1]) for p, (m, s) in tree.items()
                      if m in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC, gitrepo.MODE_LINK)}  # fmt: skip
             gitlinks = {p: v for p, v in tree.items() if v[0] == gitrepo.MODE_GITLINK}
@@ -461,6 +697,9 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             entries = {p: (m, r.put("blob", d)) for p, (m, d) in files.items()}
             entries.update(gitlinks)
             new_tree = r.write_tree(entries) if entries else r.put("tree", b"")
+            for p in wrote:
+                if p in entries:
+                    seen[p] = entries[p][1]
             if head and new_tree == r.commit_of(head).tree:
                 st["head"] = head
                 return None, [], note
@@ -508,13 +747,14 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 raise gitrepo.GitError("not_found", f"{path} does not exist: create it with project_write")
             if gitrepo.is_binary(old[1]):
                 raise gitrepo.GitError("binary", path)
+            must_read(path, blobs.get(path))
             try:
                 got["res"] = exactedit.apply(old[1].decode("utf-8", "replace"), edits)
             except exactedit.EditError as e:
                 raise gitrepo.GitError("edit_failed", str(e)) from None
             files[path] = (old[0], got["res"].text.encode("utf-8"))
 
-        sha, changes, note = commit(mutate, args.get("message"))
+        sha, changes, note = commit(mutate, args.get("message"), (path,))
         if sha is None:
             return f"{path}: nothing changed.{note}"
         card(sha, changes, "edit")
@@ -530,19 +770,31 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         content = str(args.get("content") if args.get("content") is not None else "")
         if len(content) > WRITE_MAX:
             raise gitrepo.GitError("too_large", f"at most {WRITE_MAX} characters")
+        append = args.get("append") is True
         made: dict = {}
 
         def mutate(files):
             old = files.get(path)
             made["new"] = old is None
-            files[path] = (old[0] if old else gitrepo.MODE_FILE, content.encode("utf-8"))
+            if old is not None:
+                must_read(path, blobs.get(path))
+            data = content.encode("utf-8")
+            if append and old is not None:
+                if gitrepo.is_binary(old[1]):
+                    raise gitrepo.GitError("binary", path)
+                # the part goes after the file's last line (a file that does not end with a newline gets one)
+                data = old[1] + (b"" if not old[1] or old[1].endswith(b"\n") else b"\n") + data
+                if len(data) > WRITE_MAX * 4:
+                    raise gitrepo.GitError("too_large", f"{path} would pass {WRITE_MAX * 4} characters")
+            made["lines"] = data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1)
+            files[path] = (old[0] if old else gitrepo.MODE_FILE, data)
 
-        sha, changes, note = commit(mutate, args.get("message"))
+        sha, changes, note = commit(mutate, args.get("message"), (path,))
         if sha is None:
-            return f"{path}: already has exactly this content.{note}"
+            return f"{path}: " + ("nothing to append." if append else "already has exactly this content.") + note
         card(sha, changes, "write")
-        lines = content.count("\n") + (0 if content.endswith("\n") else 1)
-        return saved(sha, changes, note) + f" {path}: {lines} lines" + (" (new file)." if made["new"] else ".")
+        how = " (new file)." if made["new"] else " (appended at its end)." if append else "."
+        return saved(sha, changes, note) + f" {path}: {made['lines']} lines" + how
 
     def run_delete(args: dict) -> str:
         paths = [gitrepo.clean_path(p) for p in (args.get("paths") or [])][:DELETE_MAX]
@@ -575,6 +827,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         sha, changes, note = commit(mutate, args.get("message"))
         if sha is None:
             return f"Nothing moved.{note}"
+        if src in seen:
+            seen[dst] = seen.pop(src)  # the same text under another name: read it was, read it stays
         card(sha, changes, "move")
         return saved(sha, changes, note) + f" {src} → {dst}."
 
@@ -703,6 +957,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         return st.setdefault("outputs", {})
 
     def save_output(command: str, whole: str) -> str:
+        """``whole`` kept for project_output (its id): a run's output, or any tool result the loop had to cut
+        (``live["keep_output"]``, the label then says which call)."""
         n = int(st.get("outputs_n") or 0) + 1
         st["outputs_n"] = n
         rid = f"r{n}"
@@ -736,6 +992,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 if end < len(text) else "\n[end of the output]")  # fmt: skip
         return (f"Output {rid} of `{o['command'][:120]}`: {len(text)} characters, {start}-{end} shown:\n{page}"
                 + more)
+
+    live["keep_output"] = save_output
 
     # ---- background tasks (runner v8): started by project_run {background: true}, read, stopped; told when they end
 
@@ -945,10 +1203,13 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         st["todos"] = items
         last.clear()
         last.update({"work": {"kind": "todo", "todos": items}})
-        left = sum(i["status"] != "done" for i in items)
+        left = [i for i in items if i["status"] != "done"]
         busy = sum(i["status"] == "in_progress" for i in items)
-        return f"To-do list saved: {len(items)} items, {left} left." + (
-            f" {busy} items are in_progress: keep one at a time." if busy > 1 else "")
+        # the unfinished items said back (qwen-code todoWrite echoes the list): the plan stays in the latest
+        # results even after the older ones were cleared
+        rest = ("\nLeft: " + "; ".join(f"[{i['status']}] {i['text']}" for i in left[:TODO_MAX])) if left else ""
+        return f"To-do list saved: {len(items)} items, {len(left)} left." + (
+            f" {busy} items are in_progress: keep one at a time." if busy > 1 else "") + rest
 
     def after() -> dict:
         out = dict(last)
@@ -971,21 +1232,33 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
 
     msg = {"type": "string", "minLength": 3, "maxLength": commitmsg.SUBJECT_MAX}
     path_s = {"type": "string", "maxLength": gitrepo.MAX_PATH}
-    reads = {t.name: t for t in base}
-    for name in ("project_files", "project_read", "project_search"):
-        reads[name].risk = "read"
-    # the loop's read says exactly what it shows: whole lines, and the arguments of the next page when it stops early
-    reads["project_read"].run = wrap(lambda args: read_page(repo(), args))
+    labels_of = {t.name: (t.label, t.info.get("title", "")) for t in base}
 
-    def tool(name, props, required, fn, risk, labels, titles, desc=None):
+    def tool(name, props, required, fn, risk, labels, titles, desc=None, card=True):
         shown = info(name, titles[0] if fr else titles[1])
         if risk == "exec":  # a run on Bird Runner: the page opens its console from the step's start (runner_mark)
             shown["runner"] = {"remote": True}
         return ExtraTool(name, _schema(name, desc or WORK_DESC.get(name) or DESC[name], props, required), wrap(fn),
                          read_only=risk == "read", label=labels[0] if fr else labels[1], origin="project", risk=risk,
-                         after=after, info=shown)  # fmt: skip
+                         after=after if card else None, info=shown)  # fmt: skip
 
-    out = [reads["project_files"], reads["project_read"], reads["project_search"],
+    def plain(name, props, required, fn):
+        """A pure read (no card of its own, nothing kept in ``last``): the loop may run several at once."""
+        lab, title = labels_of[name]
+        return tool(name, props, required, fn, "read", (lab, lab), (title, title), card=False)
+
+    glob_s = {"type": "string", "maxLength": 100}
+    out = [
+        plain("project_files", {"glob": glob_s, "sort": {"type": "string", "enum": ["name", "recent"]}}, [],
+              lambda args: list_files(repo(), args)),
+        # the loop's read says exactly what it shows: whole lines, and the arguments of the next page
+        plain("project_read", {"path": path_s, "from_line": {"type": "integer", "minimum": 1},
+                               "to_line": {"type": "integer", "minimum": 1}}, ["path"],
+              lambda args: read_page(repo(), args, seen)),
+        plain("project_search", {"text": {"type": "string", "minLength": 2, "maxLength": 200}, "glob": glob_s,
+                                 "context": {"type": "integer", "minimum": 0, "maximum": SEARCH_CONTEXT},
+                                 "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT}}, ["text"],
+              lambda args: search_files(repo().files_at(), args)),
         tool("project_diff", {"since": {"type": "string", "maxLength": 40}}, [], run_diff, "read",
              ("Voir les changements", "See the changes"), ("Changements", "Changes")),
         tool("project_edit", {"path": path_s, "edits": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
@@ -994,7 +1267,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                      "new": {"type": "string", "maxLength": 60_000}, "replace_all": {"type": "boolean"}}}},
              "message": msg}, ["path", "edits", "message"], run_edit, "write",
              ("Modifier et enregistrer", "Change and save"), ("Modifier (commit)", "Change (commit)")),
-        tool("project_write", {"path": path_s, "content": {"type": "string", "maxLength": WRITE_MAX}, "message": msg},
+        tool("project_write", {"path": path_s, "content": {"type": "string", "maxLength": WRITE_MAX}, "message": msg,
+                               "append": {"type": "boolean"}},
              ["path", "content", "message"], run_write, "write",
              ("Écrire un fichier", "Write a file"), ("Écrire (commit)", "Write (commit)")),
         tool("project_delete", {"paths": {"type": "array", "minItems": 1, "maxItems": DELETE_MAX, "items": path_s},
@@ -1022,17 +1296,18 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         out.append(tool("project_run", props, ["command"], run_command, "exec", ("Lancer une commande", "Run a command"),
                         ("Commande (Bird Runner)", "Command (Bird Runner)"),
                         WORK_DESC["project_run_bg"] if bg_offer else None))  # fmt: skip
-        # the whole output of a run that was cut (r…), and with a v8 runner a background task's (b…)
-        rid = {"type": "string", "pattern": "^(r[0-9]{1,5}|b[0-9a-f]{8})$" if bg_offer else "^r[0-9]{1,5}$"}
-        oprops = {"id": rid, "offset": {"type": "integer", "minimum": 0}}
-        if bg_offer:
-            oprops["wait_s"] = {"type": "integer", "minimum": 0, "maximum": BG_WAIT_MAX}
-        out.append(tool("project_output", oprops, ["id"], run_output, "read", ("Lire la sortie", "Read the output"),
-                        ("Sortie", "Output"),
-                        WORK_DESC["project_output"] if bg_offer else WORK_DESC["project_output_run"]))  # fmt: skip
-        if bg_offer:
-            tid = {"type": "string", "pattern": "^b[0-9a-f]{8}$"}
-            out.append(tool("project_stop", {"id": tid}, ["id"], run_stop, "read", ("Arrêter la tâche", "Stop the task"),
-                            ("Arrêter (arrière-plan)", "Stop (background)")))  # fmt: skip
-            live["bg_poll"], live["bg_end"] = bg_poll, bg_end
+    # the whole output of a run or of a result that was cut (r…), and with a v8 runner a background task's (b…):
+    # offered on every turn, with or without a runner (the loop keeps any over-long result behind an id)
+    rid = {"type": "string", "pattern": "^(r[0-9]{1,5}|b[0-9a-f]{8})$" if bg_offer else "^r[0-9]{1,5}$"}
+    oprops = {"id": rid, "offset": {"type": "integer", "minimum": 0}}
+    if bg_offer:
+        oprops["wait_s"] = {"type": "integer", "minimum": 0, "maximum": BG_WAIT_MAX}
+    out.append(tool("project_output", oprops, ["id"], run_output, "read", ("Lire la sortie", "Read the output"),
+                    ("Sortie", "Output"),
+                    WORK_DESC["project_output"] if bg_offer else WORK_DESC["project_output_run"]))  # fmt: skip
+    if bg_offer:
+        tid = {"type": "string", "pattern": "^b[0-9a-f]{8}$"}
+        out.append(tool("project_stop", {"id": tid}, ["id"], run_stop, "read", ("Arrêter la tâche", "Stop the task"),
+                        ("Arrêter (arrière-plan)", "Stop (background)")))  # fmt: skip
+        live["bg_poll"], live["bg_end"] = bg_poll, bg_end
     return out

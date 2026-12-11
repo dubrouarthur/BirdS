@@ -1,9 +1,9 @@
-"""A new code request Bird calls a project is built by the work loop, file by file (birds/web/canvas_work.py « A new
-project », birds/canvas/work.py ``NEW_PROJECT``): the decision is the model's own (``codekit.decide``'s ``scope``),
-the project is opened in the store (or the repository the person attached), the page is checked in a browser
-(``check_page``) before the turn ends, the canvas follows the commits and ends bound to the project, and later turns
-work in the same repository. The 4B and the pages written at once stay exactly as they were. A scripted model plays
-the 35B; the runner is this machine's Python (tests/test_work_loop.py)."""
+"""A new code request is built by the work loop, file by file (birds/web/canvas_work.py « Every new code request »,
+``BUILD``): on a model that works in a loop every new code request is (since 11/12/2026: the kit call's ``scope`` no
+longer decides, tests/test_code_path.py), the project is opened in the store (or the repository the person
+attached), the page is checked in a browser (``check_page``) before the turn ends, the canvas follows the commits
+and ends bound to the project, and later turns work in the same repository. The 4B stays exactly as it was. A
+scripted model plays the 35B; the runner is this machine's Python (tests/test_work_loop.py)."""
 
 from __future__ import annotations
 
@@ -39,10 +39,14 @@ CSS = ":root { color-scheme: light dark; }\nbody { margin: 0; font: 16px system-
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
+    from birds.canvas import acceptance
+
     s = codegit_web.Store(tmp_path / "p", SECRET)
     monkeypatch.setattr(codegit_web, "STORE", s)
     monkeypatch.setattr(codegit_web, "WHO", lambda request: "user:42")
     monkeypatch.delenv("BIRD_WORK_LOOP", raising=False)
+    # a runner from before v10 (no acceptance checks: tests/test_code_path.py plays them)
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (False, "runner_old"))
     return s
 
 
@@ -162,13 +166,16 @@ def test_pick_kit_asks_the_scope_on_the_35b_only(store, tmp_path, monkeypatch):
     assert asked == [True, False]
 
 
-def test_only_a_project_on_a_loop_model_leaves_the_page_written_at_once(store, tmp_path, monkeypatch):
+def test_every_new_code_request_of_a_loop_model_is_built_by_the_loop(store, tmp_path, monkeypatch):
     big, small = agent_for(tmp_path, []), agent_for(tmp_path, [], BIRD_S_4B)
     assert canvas_work.new_wanted(big, plan(), Req())
     assert not canvas_work.new_wanted(small, plan(), Req())
-    assert not canvas_work.new_wanted(big, plan("page"), Req())
-    assert not canvas_work.new_wanted(big, plan(images=True), Req())  # pictures: their steps live on the page path
-    assert not canvas_work.new_wanted(big, plan(subject="Saint-Malo"), Req())  # researched first, on the page path
+    # since 11/12/2026 the loop builds every new code request of such a model, whatever the kit call said of its
+    # size, its pictures or its subject (prepared first by the harness: canvas_web.loop_brief)
+    assert canvas_work.new_wanted(big, plan("page"), Req())
+    assert canvas_work.new_wanted(big, plan(images=True), Req())
+    assert canvas_work.new_wanted(big, plan(subject="Saint-Malo"), Req())
+    assert not canvas_work.new_wanted(big, dataclasses.replace(plan(), variants=2), Req())
     assert not canvas_work.new_wanted(big, dataclasses.replace(plan(), mode="patch"), Req())
     monkeypatch.setenv("BIRD_WORK_LOOP", "0")
     assert not canvas_work.new_wanted(big, plan(), Req())
@@ -222,7 +229,7 @@ def test_a_new_project_is_built_file_by_file_checked_and_bound_to_the_canvas(sto
     assert len(repo.log()) == 5
     # the model was told it builds a real project, from an empty repository
     system = run.messages[0]["content"]
-    assert workmod.NEW_PROJECT["fr"] in system and workmod.PROTOCOL["fr"] in system
+    assert canvas_work.BUILD["fr"] in system and workmod.PROTOCOL["fr"] in system
     first = [m for m in run.messages if m["role"] == "user"][0]["content"]
     assert "Fais-moi un kanban" in first and "neuf et vide" in first
     # the harness checked the page itself before the turn ended (the model never called check_page)
@@ -348,9 +355,9 @@ def test_a_new_project_names_its_files_counted_never_cut_at_six():
     ch = [{"path": f"js/m{i}.js", "status": "added", "plus": 10} for i in range(12)]
     fr = canvas_work.created_line(ch, 9, True)
     assert fr.startswith("Projet créé : 12 fichiers, 120 lignes (js/m0.js") and "et 2 autres" in fr
-    assert "(9 versions enregistrées)" in fr
+    assert "(9 étapes dans l'historique du projet)" in fr
     en = canvas_work.created_line(ch[:1], 1, False)
-    assert en == "Project created: 1 file, 10 lines (js/m0.js) (1 version saved)"
+    assert en == "Project created: 1 file, 10 lines (js/m0.js) (1 step in the project history)"
 
 
 def test_a_store_that_refuses_a_new_project_gives_none_so_the_page_is_written_at_once(monkeypatch):
