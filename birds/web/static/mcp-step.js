@@ -18,6 +18,7 @@ export const isProjectStep = (step) => isMcpStep(step) && step.info.studio.proje
 const MAX = { rows: 12, cols: 4, cell: 200, text: 900 };
 const DIFF_ROWS = 200; // lines of a change shown on its card (the server sends at most this many)
 const cut = (v, n = MAX.cell) => String(v ?? "").slice(0, n);
+const count = (key, n) => t(n === 1 ? `${key}.one` : key, { n }); // « 1 ligne » / « 4 lignes »
 
 /** One argument's value as text: a string as it is, anything else as short JSON. */
 export function argText(value) {
@@ -146,8 +147,8 @@ export function editsEl(args) {
         h("span", { class: `mcp-diff-line ${sign[m]}` },
           // the first line of each side says what it is to a screen reader (the colour and the sign are for the eye)
           said[m] && (j === 0 || b.rows[j - 1][0] !== m) && h("span", { class: "sr-only", text: `${t(said[m])} : ` }),
-          m === "…" ? t("studio.proj.edit.cut", { n: Number(line) }) : `${m === "-" ? "−" : "+"} ${line}`, "\n"))))),
-    more > 0 && h("p", { class: "mcp-more", text: t("studio.proj.edit.more", { n: more }) }));
+          m === "…" ? count("studio.proj.edit.cut", Number(line)) : `${m === "-" ? "−" : "+"} ${line}`, "\n"))))),
+    more > 0 && h("p", { class: "mcp-more", text: count("studio.proj.edit.more", more) }));
 }
 
 /** Why a project step failed, in the person's words: the server's sentence built from the harness's own code
@@ -183,7 +184,7 @@ function projectCard(step, { flat = false } = {}) {
   const saved = view?.kind === "diff" ? view : null;
   const write = PROJECT_WRITES.test(tool);
   const rows = PROJECT_ARGS.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "").map((k) => [t(`studio.proj.arg.${k}`), projectArg(k, a[k]), k]);
-  if (typeof a.content === "string") rows.push([t("studio.proj.arg.content"), t("studio.proj.lines", { n: a.content.replace(/\n$/, "").split("\n").length }), "content"]);
+  if (typeof a.content === "string") rows.push([t("studio.proj.arg.content"), count("studio.proj.lines", a.content.replace(/\n$/, "").split("\n").length), "content"]);
   const where = failed ? failedLines(step) : "";
   return h("div", { class: `mcp-card mcp-project${flat ? " mcp-flat" : ""}${failed ? " mcp-failed" : ""}`, "data-project-tool": tool },
     h("p", { class: "mcp-head" },

@@ -110,3 +110,49 @@ test("planProgress: an item left running in a turn that no longer runs is not «
   assert.deepEqual(planProgress(plan, false), { done: 1, total: 2, current: -1, busy: false });
   assert.deepEqual(planProgress(plan, true), { done: 1, total: 2, current: 1, busy: true });
 });
+
+// ---- the same change refused again and again (owner, 11/12/2026: « A lu index.html », « Modification non
+// appliquée : index.html », four times over): one row with its count, the reason once
+const S = (failed) => ({ studio: { server: "Projet · Mini GTA 3D", tool: "project_edit", project: true, ...(failed ? { failed } : {}) } });
+const failEdit = (index, path, code = "edit_not_found", summary = `Le texte à remplacer n'a pas été trouvé dans ${path}.`) => ({ index, tool: "project_edit", status: "error", summary, arguments: { path, edits: [{ old: "a", new: "b" }], message: "m" }, info: S({ code }) });
+const reRead = (index, path) => ({ index, tool: "project_read", status: "done", arguments: { path }, info: S() });
+
+test("a change refused several times on the same file is ONE row with its count, re-readings folded inside", () => {
+  const steps = [reRead(0, "index.html"), failEdit(1, "index.html"), reRead(2, "index.html"), failEdit(3, "index.html"), reRead(4, "index.html"), failEdit(5, "index.html"), reRead(6, "index.html"), failEdit(7, "index.html")];
+  const rows = W.workRows(steps);
+  assert.deepEqual(rows.map((r) => [r.kind, r.status, r.steps.length]), [["read", "done", 1], ["edit", "error", 7]]);
+  assert.equal(rows[1].tries, 4);
+  assert.deepEqual(rows[1].steps.map((s) => s.index), [1, 2, 3, 4, 5, 6, 7]); // opened: every try and re-reading, in order
+  assert.equal(rows[1].error, "Le texte à remplacer n'a pas été trouvé dans index.html.");
+  // two tries with nothing between fold too; a single one keeps its plain line
+  assert.equal(W.workRows([failEdit(0, "a.js"), failEdit(1, "a.js")])[0].tries, 2);
+  assert.equal(W.workRows([failEdit(0, "a.js")])[0].tries, 1);
+});
+
+test("what does not fold: another file, another reason, a reading of another file, a change that went through", () => {
+  const n = (steps) => W.workRows(steps).filter((r) => r.kind === "edit" && r.status === "error").map((r) => r.tries);
+  assert.deepEqual(n([failEdit(0, "a.js"), failEdit(1, "b.js")]), [1, 1]);
+  assert.deepEqual(n([failEdit(0, "a.js"), failEdit(1, "a.js", "edit_many", "Le texte à remplacer apparaît 3 fois dans a.js.")]), [1, 1]);
+  assert.deepEqual(n([failEdit(0, "a.js"), reRead(1, "b.js"), failEdit(2, "a.js")]), [1, 1]);
+  assert.deepEqual(n([failEdit(0, "a.js"), reRead(1, "a.js"), { index: 2, tool: "project_search", status: "done", arguments: { text: "x" }, info: S() }, failEdit(3, "a.js")]), [1, 1]);
+  assert.deepEqual(n([failEdit(0, "a.js"), edit(1, "a.js", 1, 1), failEdit(2, "a.js")]), [1, 1]);
+  assert.deepEqual(n([failEdit(0, "a.js"), { ...failEdit(1, "a.js"), tool: "project_write" }]), [1, 1]);
+  // a reading still running between two tries is left where it is
+  const live = W.workRows([failEdit(0, "a.js"), { ...reRead(1, "a.js"), status: "running" }]);
+  assert.deepEqual(live.map((r) => r.kind), ["edit", "read"]);
+  // the rows of a turn that went well are untouched
+  assert.deepEqual(W.workRows([read(0, "a"), edit(1, "a", 1, 1), edit(2, "a", 2, 0)]).map((r) => [r.kind, r.tries]), [["read", undefined], ["edit", 1], ["edit", 1]]);
+});
+
+test("the folded row's words, and no remote server's sentence under a step stored before the reason travelled", async () => {
+  const { WORK_STRINGS } = await import("../../birds/web/static/work-view.js");
+  for (const lang of ["fr", "en"]) Object.assign(STRINGS[lang], WORK_STRINGS[lang]);
+  const plainText = (s) => s.replace(/[  ]/g, " ");
+  assert.equal(plainText(makeT(() => "fr")("wk.row.edit.failed.many", { file: "index.html", n: 4 })), "Modification non appliquée : index.html · 4 essais");
+  assert.equal(makeT(() => "en")("wk.row.edit.failed.many", { file: "index.html", n: 4 }), "Change not applied: index.html · 4 tries");
+  const old = failEdit(0, "index.html", "tool_error", "L'outil a répondu par une erreur : rien d'autre n'a été fait.");
+  const rows = W.workRows([old, reRead(1, "index.html"), { ...old, index: 2 }]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].tries, 2);
+  assert.equal(rows[0].error, ""); // nothing true to say: no line, rather than the MCP sentence
+});

@@ -195,6 +195,11 @@
   color: var(--ink-2, var(--ink));
   overflow-wrap: anywhere;
 }
+/* why a change was not applied: a sentence of Bird's (work-view.js `plain`), not a console line */
+.wk-why-plain {
+  font-family: inherit;
+  font-size: 0.82rem;
+}
 .wk-row-body {
   margin: 2px 0 6px 26px;
 }
