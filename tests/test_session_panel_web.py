@@ -169,3 +169,31 @@ def test_the_static_files_exist(name):
     from birds.web.assets import STATIC_DIR
 
     assert (STATIC_DIR / name).is_file(), name
+
+
+def test_session_panel_node_unit_tests():
+    """tests/js/session-panel.test.mjs: the chip, the six blocks, empty states, merge, FR/EN parity."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if shutil.which("node") is None:
+        pytest.skip("Node not installed")
+    result = subprocess.run(["node", "--test", str(Path(__file__).parent / "js" / "session-panel.test.mjs")],
+                            capture_output=True, text=True, timeout=60, env={**os.environ, "CI": "1"})  # fmt: skip
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
+
+
+def test_the_panel_loads_after_the_first_screen_and_keeps_the_csp():
+    """One import() in app.js, nothing in the first screen's graph; no inline style or handler (CSP: 'self' only)."""
+    from birds.web import assets
+
+    app = (assets.STATIC_DIR / "app.js").read_text()
+    assert app.count('import("./session-panel.js")') == 1
+    assert "session-panel.js" not in assets.static_graph("app.js")
+    graph = assets.static_graph("session-panel.js")
+    assert {"session-panel-data.js", "session-panel-i18n.js", "core.js", "terminal-data.js"} <= set(graph)
+    src = (assets.STATIC_DIR / "session-panel.js").read_text()
+    assert "style=" not in src and ".style." not in src and "onclick=" not in src and "eval(" not in src
+    assert "http://" not in src.replace("http://www.w3.org/2000/svg", "") and "https://" not in src

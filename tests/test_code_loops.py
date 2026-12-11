@@ -478,3 +478,41 @@ def test_run_python_asks_only_when_tainted_or_when_the_person_chose_to_be_asked(
     kw["cfg"] = Asking()
     assert guard.gate("run_command", {"command": "ls"}, tainted=False, **kw) == "confirmed"
     assert guard.gate("make_document", {"title": "x"}, tainted=False, **kw) == "allow"  # only the runner's tools
+
+
+def test_the_chat_body_s_runner_ask_reaches_the_turn_s_config_both_ways(tmp_path, monkeypatch):
+    """/api/chat body → ChatRequest → the turn's Config: what the work loop's policy, extras.needs_confirm and
+    guard.gate read. Absent or malformed: the deployment's default decides."""
+    from types import SimpleNamespace
+
+    from birds.web import server
+    from birds.web.backends import ChatRequest, HarnessBackend
+
+    msg = {"messages": [{"role": "user", "content": "x"}]}
+    assert server.ChatBody(**msg).runner_ask is None
+    assert server.ChatBody(**msg, runner_ask=True).runner_ask is True
+    assert server.ChatBody(**msg, runner_ask=False, run_ask=False).runner_ask is False  # the alias is ignored
+    assert server.ChatBody(**msg, runner_ask="yes").runner_ask is None
+    assert server.ChatBody(**msg, runner_ask=1).runner_ask is None
+
+    monkeypatch.delenv("BIRD_RUNNER_ASK", raising=False)
+    class Llm:
+        def generate(self, prompt, max_tokens, stop, **kw):
+            return {"text": "ok", "prompt_tokens": 1, "completion_tokens": 1}
+
+    backend = HarnessBackend(Llm(), None, model="bird-test", config=dict(RUNNER))
+    ctx = SimpleNamespace(seconds_left=lambda: 60.0, max_inline_file_bytes=1000)
+
+    def cfg_of(**kw):
+        return backend._config(tmp_path, ChatRequest([{"role": "user", "content": "x"}], **kw), ctx)
+
+    assert cfg_of().runner_ask is False and cfg_of(runner_ask=False).runner_ask is False
+    asking = cfg_of(runner_ask=True)
+    assert asking.runner_ask is True and workmod.WorkPolicy.for_cfg(asking, "fr").ask_runs is True
+    assert workmod.WorkPolicy.for_cfg(cfg_of(), "fr").ask_runs is False
+    asked = []
+    kw = {"tainted": False, "side_effects": 0, "confirm": lambda t, a: asked.append(t) or True, "user_text": "x"}
+    assert guard.gate("run_command", {"command": "ls"}, cfg=asking, **kw) == "confirmed" and asked == ["run_command"]
+    assert guard.gate("run_command", {"command": "ls"}, cfg=cfg_of(), **kw) == "allow" and len(asked) == 1
+    monkeypatch.setenv("BIRD_RUNNER_ASK", "1")  # the deployment asks; the person's « do not ask » still wins
+    assert cfg_of().runner_ask is True and cfg_of(runner_ask=False).runner_ask is False

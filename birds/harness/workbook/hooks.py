@@ -150,12 +150,13 @@ def agent_profile(llm) -> bool:
     if os.environ.get("BIRD_AGENT_FIRST", "").strip() == "0" or os.environ.get("BIRD_WORKBOOK_HANDOVER", "").strip() == "0":
         return False
     try:
-        from birds.harness import models
+        from birds.harness import agentsystem, models
 
         m = models.spec_of(llm)
+        # the system in force (console choice « Guidé », environment), not the registry's default
+        return bool(m is not None and agentsystem.autonomy(m).agent_first)
     except Exception:  # noqa: BLE001
         return False
-    return bool(m is not None and m.autonomy.agent_first)
 
 
 def _hand_over(why: str, meta: dict) -> ToAgent:

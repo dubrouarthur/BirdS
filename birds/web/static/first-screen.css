@@ -3090,6 +3090,29 @@ html[data-first] .side-search, html[data-first] #btn-new {
       animation: none;
     }
 }
+.top {
+  container: top / inline-size;
+}
+.top .btn-chip {
+  flex: none;
+  max-inline-size: none;
+}
+.top .btn-chip span:last-child {
+  overflow: visible;
+  text-overflow: clip;
+}
+@container top (max-width: 620px) {
+  .btn-deliverables .deliv-label, .btn-footprint .fp-chip-word {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  .top .btn-chip {
+      padding-inline: 8px;
+    }
+}
 @media (max-width: 640px) {
   .composer-row {
       gap: 4px;
@@ -3316,12 +3339,15 @@ body.rp-open {
 }
 @media (hover: hover) {
   .rf-opt:hover {
-    background: var(--surface-2);
-  }
+      background: var(--surface-2);
+    }
 }
 .rf-opt:focus-visible {
   background: var(--surface-2);
   outline: none;
+}
+.rf-opt.is-on {
+  background: var(--selected);
 }
 .rf-opt:focus-visible {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
@@ -3459,6 +3485,11 @@ body.rp-open {
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {
   content: " · ";
 }
+.act-ctx:not(:empty) ~ .act-held-pill:not([hidden])::before, .act-slow:not([hidden]) ~ .act-held-pill:not([hidden])::before {
+  content: "·";
+  margin-inline-end: 4px;
+  color: var(--muted);
+}
 .lf-shortcut:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-2);
@@ -3504,6 +3535,52 @@ body.rp-open {
 @media (pointer: coarse) {
   .cx-menu > .btn {
       min-block-size: 44px;
+    }
+}
+.update-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 8px;
+  padding: 2px 2px 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.update-msg {
+  flex: 1;
+  min-inline-size: 0;
+  padding-block: 4px;
+}
+.update-act {
+  white-space: nowrap;
+}
+.update-sep {
+  margin-inline-end: 2px;
+  color: var(--muted);
+}
+.update-reload {
+  min-block-size: 32px;
+  font-weight: 600;
+}
+.update-close {
+  flex: none;
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .update-reload {
+      min-block-size: 44px;
+    }
+}
+@media (max-width: 480px) {
+  .update-act {
+      display: block;
+    }
+  .update-sep {
+      display: none;
     }
 }
 .pz-arch-link {

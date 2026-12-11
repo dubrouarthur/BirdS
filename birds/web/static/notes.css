@@ -1,0 +1,193 @@
+/* The notepad's panel (notes.js): Bird's notes for the conversation, read, edited and deleted by the person.
+   Theme tokens only (light and dark follow), one column at every width, 44 px targets on touch. */
+.notes-panel {
+  inline-size: min(36rem, calc(100vw - 24px));
+}
+.nt-body {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+}
+.nt-lead {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-2, var(--ink));
+}
+.nt-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nt-note {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.nt-note.is-editing {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.nt-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.nt-note-name {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 600 0.92rem / 1.3 var(--mono, ui-monospace, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-count {
+  flex: none;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.nt-note-text {
+  max-block-size: 11.5em;
+  margin: 0;
+  overflow: auto;
+  font: 0.88rem / 1.55 var(--sans, inherit);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.nt-note-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.nt-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+  font-size: 0.88rem;
+}
+.nt-confirm > span {
+  flex: 1 1 12rem;
+}
+.nt-form {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.nt-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.nt-name,
+.nt-text {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: max(16px, 0.92rem); /* 16 px: a phone does not zoom on focus */
+}
+.nt-name {
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.nt-text {
+  min-block-size: 9em;
+  line-height: 1.5;
+  resize: vertical;
+}
+.nt-name:focus-visible,
+.nt-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.nt-error {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--danger-ink);
+}
+.nt-error[hidden] {
+  display: none;
+}
+.nt-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.nt-form-foot > .nt-count {
+  margin-inline-end: auto;
+}
+.nt-add {
+  justify-self: start;
+}
+.nt-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 22px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  text-align: center;
+}
+.nt-empty > .icon {
+  inline-size: 22px;
+  block-size: 22px;
+  color: var(--muted);
+}
+.nt-empty p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.nt-empty-title {
+  font-weight: 600;
+}
+.nt-where {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.nt-where > .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-block-start: 2px;
+  color: var(--eco);
+}
+.btn-notes .icon {
+  color: var(--ink-2, var(--ink));
+}
+@media (max-width: 480px) {
+  .notes-panel .modal-body {
+    padding: 18px 14px;
+  }
+  .nt-note {
+    padding: 10px 12px;
+  }
+}
+@media (pointer: coarse) {
+  .nt-note-head .btn-icon {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}

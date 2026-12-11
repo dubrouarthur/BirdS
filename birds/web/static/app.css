@@ -13942,6 +13942,7 @@ html[data-first] #btn-new {
 }
 @container top (max-width: 620px) {
   .btn-deliverables .deliv-label,
+  .btn-notes .nt-chip-word,
   .btn-footprint .fp-chip-word {
     position: absolute;
     inline-size: 1px;

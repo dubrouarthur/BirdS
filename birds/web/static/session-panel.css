@@ -1,0 +1,507 @@
+/* The Session panel (session-panel.js, env-DECISION.md § 5): one chip in the top bar and a quiet side sheet with
+   six blocks. A rail that pushes the chat on a wide screen, a drawer over the right edge on a medium one or with
+   the canvas open, a bottom sheet on a phone. Only the app's own tokens: no new colour, light and dark alike. */
+
+/* ---- the chip */
+.sp-chip {
+  gap: 7px;
+  flex: none;
+}
+.sp-chip[hidden] {
+  display: none;
+}
+.sp-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.sp-chip[data-dot="running"] .sp-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+/* a state that needs a look: a hollow ring, a shape of its own (never colour alone) */
+.sp-chip[data-dot="warn"] .sp-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--warn-ink);
+}
+.sp-chip-fact:empty,
+.sp-chip-short {
+  display: none;
+}
+.sp-chip-fact {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sp-chip[aria-expanded="true"] {
+  background: var(--hover);
+}
+/* the Session chip carries the outputs: the older « Livrables » chip steps aside while it shows (its list stays
+   reachable from the panel) */
+#btn-session:not([hidden]) ~ #btn-deliverables {
+  display: none;
+}
+
+/* ---- the panel */
+.sp {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border-inline-start: 1px solid var(--line);
+  font-size: var(--fs-s);
+}
+.sp[hidden] {
+  display: none;
+}
+.sp[data-mode="rail"] {
+  flex: none;
+  inline-size: 320px;
+}
+.sp[data-mode="drawer"] {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 110; /* over the canvas beside the chat */
+  inline-size: min(340px, 100vw);
+  box-shadow: var(--shadow-lg);
+  padding-inline-end: var(--safe-r);
+}
+.sp[data-mode="sheet"] {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 110;
+  block-size: 90dvh;
+  border: 0;
+  border-start-start-radius: var(--radius-l);
+  border-start-end-radius: var(--radius-l);
+  box-shadow: var(--shadow-lg);
+  padding-block-end: var(--safe-b);
+}
+.sp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 109;
+  background: var(--backdrop);
+}
+.sp-backdrop[hidden] {
+  display: none;
+}
+.sp-grab {
+  display: none;
+}
+.sp[data-mode="sheet"] .sp-grab {
+  display: block;
+  inline-size: 36px;
+  block-size: 4px;
+  margin: 8px auto 0;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.sp-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 56px;
+  padding: 8px 8px 8px 20px;
+  flex: none;
+}
+.sp[data-mode="sheet"] .sp-top {
+  min-block-size: 48px;
+  padding-block: 2px;
+}
+.sp-title {
+  flex: 1;
+  margin: 0;
+  font: 600 var(--fs-m) / 1.3 var(--display);
+  letter-spacing: var(--track);
+}
+.sp-close {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+.sp-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 16px;
+}
+
+/* ---- a block: a header that folds it, a one-line summary on its right */
+.sp-block + .sp-block {
+  border-block-start: 1px solid var(--line);
+}
+.sp-head {
+  margin: 0;
+  font: inherit;
+}
+.sp-head-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sp-head-btn:hover {
+  background: var(--hover);
+}
+.sp-head-ic {
+  color: var(--muted);
+}
+/* the title is never cut: the summary gives way */
+.sp-head-title {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sp-head-btn > .sp-stat {
+  flex: 1;
+  justify-content: flex-end;
+}
+.sp-head-sum {
+  flex: 1;
+  min-inline-size: 0;
+  text-align: end;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-tone-warn {
+  color: var(--warn-ink);
+}
+.sp-caret {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.16s var(--ease);
+}
+.sp-block.is-open .sp-caret {
+  transform: rotate(90deg);
+}
+.sp-body {
+  padding: 0 12px 14px;
+}
+.sp-body[hidden] {
+  display: none;
+}
+
+/* ---- rows */
+.sp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 32px;
+  margin: 0;
+  padding: 4px 0;
+  min-inline-size: 0;
+}
+.sp-row-ic {
+  flex: none;
+  color: var(--muted);
+}
+.sp-place,
+.sp-lead {
+  margin: 0;
+  padding: 0 0 6px;
+  color: var(--ink-2);
+}
+.sp-note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  align-items: flex-start;
+}
+.sp-note .sp-row-ic {
+  margin-block-start: 1px;
+}
+.sp-warn {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-block: 2px 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  line-height: 1.45;
+}
+.sp-warn > span {
+  flex: 1;
+  min-inline-size: 0;
+}
+.sp-warn > .sp-item-text {
+  flex: 1;
+}
+.sp-warn > .sp-stat {
+  flex: none;
+  align-self: center;
+}
+.sp-pair:has(.sp-wrap) {
+  align-items: flex-start;
+}
+.sp-pair:has(.sp-wrap) > .sp-row-ic,
+.sp-pair:has(.sp-wrap) > .sp-pair-label {
+  margin-block-start: 6px;
+}
+.sp-warn .sp-row-ic {
+  color: inherit;
+  margin-block-start: 2px;
+}
+.sp-pair {
+  flex-wrap: wrap;
+}
+.sp-pair-label {
+  flex: none;
+  inline-size: 5.2rem;
+  color: var(--muted);
+}
+.sp-pair-value {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-pair-value.sp-wrap {
+  white-space: normal;
+  align-self: flex-start;
+  padding-block: 5px;
+  line-height: 1.4;
+}
+.sp-pair-extra {
+  flex-basis: 100%;
+  padding-inline-start: calc(1.15em + 10px + 5.2rem + 10px);
+  color: var(--warn-ink);
+  font-size: var(--fs-xs);
+}
+.sp-hosts {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 0 0 calc(1.15em + 10px + 5.2rem + 10px);
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sp-mono {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+.sp-item-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+  gap: 1px;
+}
+.sp-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-row > .sp-name {
+  flex: 1;
+}
+.sp-meta {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-item {
+  min-block-size: 44px;
+  padding: 4px 8px;
+  margin-inline: -8px;
+  inline-size: calc(100% + 16px);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sp-item:hover {
+  background: var(--hover);
+}
+.sp-link {
+  min-block-size: 36px;
+  padding: 0 8px;
+  margin-inline-start: -8px;
+  color: var(--link);
+  font-size: var(--fs-s);
+  flex: none;
+}
+a.sp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-s);
+  text-decoration: none;
+}
+a.sp-link:hover span {
+  text-decoration: underline;
+}
+.sp-sub {
+  margin-block-start: 8px;
+}
+.sp-sub-title {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font: 500 var(--fs-xs) / 1.4 var(--sans);
+}
+
+/* ---- context: one bar, its number said in words beside it */
+.sp-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 6px;
+  margin-block: 2px 8px;
+}
+.sp-bar-track {
+  fill: var(--line);
+}
+.sp-bar-fill {
+  fill: var(--accent);
+}
+
+/* ---- changes: +N −M stays on the right of its row and never wraps */
+.sp-stat {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+.sp-add {
+  color: var(--series-out);
+}
+.sp-del {
+  color: var(--danger-ink);
+}
+.sp-change {
+  min-block-size: 44px;
+}
+.sp-pub {
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+  padding-block-start: 8px;
+  border-block-start: 1px dashed var(--line);
+}
+.sp-pub .sp-ext {
+  margin-inline-start: calc(1.15em + 10px - 8px);
+  flex-basis: 100%;
+}
+
+/* ---- connectors and tasks: a state is a word with an icon */
+.sp-state {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sp-state-connected {
+  color: var(--eco);
+}
+.sp-state-signin {
+  color: var(--warn-ink);
+}
+.sp-task {
+  min-block-size: 44px;
+}
+.sp-task-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  gap: 1px;
+}
+.sp-task-failed .sp-row-ic,
+.sp-task-failed .sp-task-state .sp-meta:first-child {
+  color: var(--danger-ink);
+}
+.sp-task-done .sp-row-ic {
+  color: var(--eco);
+}
+.sp-task-running .sp-row-ic,
+.sp-run .sp-row-ic {
+  color: var(--accent);
+}
+.sp-stop {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  margin-inline-end: -8px;
+  color: var(--danger-ink);
+}
+.sp-run .sp-link {
+  margin-inline: 0 -8px;
+}
+.sp-spin {
+  animation: sp-spin 0.9s linear infinite;
+  transform-origin: center;
+}
+@keyframes sp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sp-status {
+  padding: 12px;
+}
+
+/* ---- a phone: the chip is its dot and one number; rows are easy targets */
+@media (max-width: 639.98px) {
+  .sp-chip {
+    padding-inline: 8px;
+    min-inline-size: 44px;
+    justify-content: center;
+  }
+  .sp-chip-label,
+  .sp-chip-fact {
+    display: none;
+  }
+  .sp-chip-short:not(:empty) {
+    display: inline;
+  }
+  .sp-head-btn {
+    min-block-size: 52px;
+  }
+  .sp-row {
+    min-block-size: 36px;
+  }
+  .sp-link {
+    min-block-size: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-spin {
+    animation: none;
+  }
+  .sp-caret {
+    transition: none;
+  }
+}

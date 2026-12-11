@@ -364,6 +364,9 @@ class ChatRequest:
     # the code repository attached to the conversation (« Connecter un dépôt »): {"id", "name", "branch", "files",
     # "github", "note"} from birds.web.codegit_web.turn_repo; its note joins the system message, its id the tools
     repo: dict | None = None
+    # « ask before each execution » in Bird Runner: the person's own choice sent by the chat (True / False), None
+    # while they never chose (the deployment's default then decides: birds/web/canvas_work.py asks_runs)
+    runner_ask: bool | None = None
     # who owns a code project this turn creates (codegit_web.WHO on the HTTP request, called only when one is made:
     # canvas_work.run_new); None outside the web app
     code_owner: object = None
@@ -3884,6 +3887,11 @@ class HarnessBackend:
         cfg.timeout_s = max(0.0, min(cfg.timeout_s, ctx.seconds_left()))
         cfg.cache_salt = cache_salt(getattr(request, "conversation_id", None)) if self.cache_isolation else None
         cfg.reflexion_levels = getattr(request, "reflexion_levels", None)  # Bird local: what its model server holds
+        # the person's choice, else the deployment's default: one resolved boolean for the work loop's policy, the
+        # run tools' confirmation (extras.needs_confirm) and the gate (guard.gate)
+        from . import canvas_work
+
+        cfg.runner_ask = canvas_work.asks_runs(request, cfg)
         cfg.runner_file_bytes = ctx.max_inline_file_bytes  # a larger file of a run could not be handed over (inline_file)
         api_cfg = (getattr(request, "api", None) or {}).get("config") or {}
         if "allowed_tools" in api_cfg:  # the API's tool allowlist: never wider than the deployment's

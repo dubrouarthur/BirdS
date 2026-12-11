@@ -162,6 +162,7 @@ let RS = null; // research.js
 let FU = null; // followups.js: Bird's next steps (the suggestions event)
 let engineAsk = null;
 let MP = null; // model-picker.js: the hosted models' selector (docs/MODELS.md), loaded after the first screen
+let NT = null; // notes.js: Bird's notepad for the conversation (its panel, the `notes` events, what a turn sends)
 let CU = null; // chatux.js: the message queue, the search sources and speed (loaded after the first screen)
 let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's repository, loaded after the first screen
 let engineToldFail = false;
@@ -1657,6 +1658,7 @@ function updateTop() {
   top.classList.toggle("is-empty", !!quiet);
   top.classList.toggle("is-page-name", !!page);
   prj?.syncTop(); // « Projets »: the open conversation's project, one tap to its page
+  NT?.syncTop(); // the notepad's chip: there when this conversation (or its project) has notes
   kb?.syncChips(); // « Bases de connaissances »: the bases attached to the open conversation, above the message box
   document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
@@ -3551,6 +3553,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       ];
       break;
     }
+    case "notes": // Bird changed its notepad (birds/web/notes_web.py): the whole notepad, kept with the conversation
+      NT?.onEvent(conv, event);
+      return;
     case "partial":
       // the model failed after a tool drew a chart (public statistics): the harness's data stays in the turn
       turn.charts = (Array.isArray(event.charts) ? event.charts : []).filter(
@@ -4051,6 +4056,9 @@ async function runTurn(turn, extra = {}) {
       agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
       // « + Outils » › Recherche: the sources and speed of web_search, a hint the server checks (tools/scope.py)
       ...(CU ? CU.scopePayload() : {}),
+      // Bird's notepad for this conversation or its project (notes.js; never in a temporary chat): the model reads
+      // and writes it with its `notes` tool, each change comes back as a `notes` event
+      ...(NT ? NT.payload(conv) : {}),
       // « + Outils » › Bird Runner: « Demander avant chaque exécution », only once the person chose (chatux.js)
       ...(CU ? CU.runAskPayload() : {}),
       // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
@@ -5401,6 +5409,14 @@ function bind() {
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
   // the hosted models' selector: hidden until /api/health lists a choice, so it never holds up the first screen
+  import("./notes.js")
+    .then((m) => {
+      NT = m;
+      m.setNotesHooks({ conv: () => state.conv, temporary: (c) => !!pz.isTemp(c), save: (c) => saveConv(c) });
+      $("btn-notes")?.addEventListener("click", (e) => m.openNotes(e.currentTarget));
+      m.syncTop();
+    })
+    .catch(() => {});
   import("./chatux.js")
     .then((m) => {
       CU = m;
@@ -5433,6 +5449,8 @@ function bind() {
       updateTop();
     })
     .catch(() => {});
+  // the Session panel (session-panel.js): its chip mounts itself, absent in a plain chat
+  import("./session-panel.js").then((m) => m.mountSessionPanel({ headers: () => requestHeaders() })).catch(() => {});
   // « Connecter un dépôt »: the small git button, loaded after the first screen like the model selector
   import("./repo-picker.js")
     .then((m) => {

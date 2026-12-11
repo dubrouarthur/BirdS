@@ -260,3 +260,9 @@
     min-block-size: 36px;
   }
 }
+@media (max-width: 640px) {
+  /* with the Bird Runner row the foot is tall: on a phone it scrolls with the list instead of covering it */
+  .ss-box:has(.ra-box) {
+    position: static;
+  }
+}

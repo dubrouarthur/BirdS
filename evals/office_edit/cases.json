@@ -25,15 +25,21 @@
  {"id": "P", "kind": "table", "about": "owner's report 11/12/2026: a table of an answer, opened in the spreadsheet, then « ajoute une ligne » changed the element's kind",
   "turns": [
    {"ask": "je voudrais apprendre le piano trouve moi des app", "checks": ["answer_has_table"]},
-   {"ask": "ajoute une ligne", "open_table": true,
+   {"ask": "ajoute une ligne avec le prix moyen", "open_table": true,
+    "table_if_none": [["Application", "Plateformes", "Prix par mois (€)", "Pour qui"],
+                      ["Simply Piano", "iOS, Android", "14,99", "Débutants"],
+                      ["Flowkey", "iOS, Android, Web", "19,99", "Tous niveaux"],
+                      ["Yousician", "iOS, Android, PC", "14,99", "Débutants, intermédiaires"],
+                      ["Skoove", "iOS, Android, Web", "19,99", "Adultes débutants"],
+                      ["Pianote", "Web, iOS, Android", "29,00", "Cours en vidéo avec professeurs"]],
     "checks": ["workbook_card_applied", "same_name", "version_2", "one_more_row", "no_new_canvas", "no_new_file", "next_chips"]}]},
  {"id": "F", "kind": "deck", "about": "owner's report 11/12/2026: 3 slides in 16 s, a « … » subtitle, two thin slides, the encyclopedia card in the chat",
   "turns": [
-   {"ask": "Fais une présentation sur la tour Eiffel", "checks": ["slides_8_to_12", "no_placeholder", "no_title_only_slide", "no_thin_slide", "several_sources"]}]},
+   {"ask": "Fais une présentation sur la tour Eiffel", "checks": ["slides_8_to_12", "content_slides_6_to_10", "cover_subtitle_real", "no_placeholder", "no_title_only_slide", "no_thin_slide", "several_sources"]}]},
  {"id": "G", "kind": "deck", "about": "a number of slides asked",
   "turns": [
    {"ask": "Fais une présentation de 5 diapos sur le recyclage du verre", "checks": ["slides_exactly_5", "no_placeholder", "no_title_only_slide", "no_thin_slide"]}]},
  {"id": "H", "kind": "deck", "about": "English parity",
   "turns": [
-   {"ask": "Make a presentation about the James Webb Space Telescope", "checks": ["slides_8_to_12", "no_placeholder", "no_title_only_slide", "no_thin_slide", "in_english"]}]}
+   {"ask": "Make a presentation about the James Webb Space Telescope", "checks": ["slides_8_to_12", "content_slides_6_to_10", "cover_subtitle_real", "no_placeholder", "no_title_only_slide", "no_thin_slide", "in_english"]}]}
 ]

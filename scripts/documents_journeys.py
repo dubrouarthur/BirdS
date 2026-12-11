@@ -24,6 +24,7 @@ import argparse
 import base64
 import io
 import json
+import logging
 import os
 import re
 import socket
@@ -80,7 +81,7 @@ def _pptx(data: bytes) -> dict:
         notes = s.notes_slide.notes_text_frame.text.strip() if s.has_notes_slide else ""
         slides.append({"title": title or (texts[0] if texts else ""), "layout": s.slide_layout.name, "tables": tables,
                        "pictures": pictures, "groups": groups, "notes": bool(notes),
-                       "body_words": sum(len(t.split()) for t in body),
+                       "body_words": sum(len(t.split()) for t in body), "body": body,
                        "holders": [t for t in texts if HOLDER.match(t)][:3],
                        "title_only": not body and not tables and not pictures and not groups})  # fmt: skip
     return {"slides": len(slides), "layouts": sorted({s["layout"] for s in slides}),
@@ -88,6 +89,7 @@ def _pptx(data: bytes) -> dict:
             "pictures": sum(s["pictures"] for s in slides), "groups": sum(s["groups"] for s in slides),
             "notes": sum(s["notes"] for s in slides), "holders": [h for s in slides for h in s["holders"]],
             "title_only": [i for i, s in enumerate(slides, 1) if s["title_only"]],
+            "cover_subtitle": slides[0]["body"][0][:160] if slides and slides[0]["body"] else "",
             "thin": [i for i, s in enumerate(slides[1:], 2) if not s["title_only"] and s["body_words"] < 12
                      and not s["tables"] and not s["pictures"] and not s["groups"]],
             "width_in": round(Emu(prs.slide_width).inches, 2)}  # fmt: skip
@@ -123,6 +125,26 @@ def _xlsx(data: bytes) -> dict:
 
 
 # ---------------------------------------------------------------- the page's side of a conversation
+
+
+class Runs(logging.Handler):
+    """The agent loop's own end-of-run records (meter: model calls, tokens), caught from the log: a turn answered
+    without the loop (a module's structured call) leaves none, which is how « ran in the loop » is read."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.seen: list[dict] = []
+
+    def emit(self, record):
+        try:
+            msg = record.getMessage()
+            if '"event": "run"' in msg:
+                self.seen.append(json.loads(msg[msg.index("{"):]))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+RUNS = Runs()
 
 
 def events_of(text: str) -> list[dict]:
@@ -191,14 +213,22 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
             sh = page.canvas["doc"]["sheet"]
             rows = [[str(c.get("name") if isinstance(c, dict) else c) for c in sh["columns"]],
                     *[[str(x) for x in r] for r in sh.get("rows") or []]]  # fmt: skip
+        if not rows and turn.get("table_if_none"):
+            # the measuring machine has no web search: the first answer may hold no table. The owner's own table
+            # (5 rows, his capture) is then opened instead, and the row says so.
+            rows, fixture = turn["table_if_none"], True
+        else:
+            fixture = False
         if rows:
             name = "Apprendre-le-piano.csv"
             page.attachments.append({"name": name, "encoding": "text", "fresh": False, "content": csv_of(rows),
                                      "patches": [], "rows0": len(rows) - 1})  # fmt: skip
     body = page.body(turn["ask"])
+    RUNS.seen.clear()
     t0 = time.monotonic()
     r = client.post("/api/chat", json=body)
     secs = round(time.monotonic() - t0, 1)
+    runs = list(RUNS.seen)
     evs = events_of(r.text)
     ans = next((e for e in evs if e.get("type") == "answer"), {})
     content = str(ans.get("content") or "")
@@ -212,6 +242,12 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
            "notices": [e.get("code") for e in evs if e.get("type") == "notice"],
            "confirm": any(e.get("type") in ("confirm", "approval") for e in evs),
            "error": next((str(e.get("message") or e.get("code") or e)[:300] for e in evs if e.get("type") == "error"), ""),
+           "loop": bool(runs), "model_calls": sum(int(x.get("generations") or 0) for x in runs),
+           "tokens": {"in": sum(int(x.get("prompt_tokens") or 0) for x in runs),
+                      "out": sum(int(x.get("completion_tokens") or 0) for x in runs)},
+           "calls": [(e.get("tool"), e.get("arguments")) for e in evs if e.get("type") == "step"
+                     and e.get("status") != "running"],
+           "table_from_fixture": bool(turn.get("open_table") and fixture),
            "widgets": [w.get("type") for w in widgets], "files": [f["name"] for f in files],
            "answer": content[:1500], "canvas": None, "workbook": None, "office": None,
            "chips": [str(it.get("label") or it)[:60] for e in evs if e.get("type") == "suggestions"
@@ -296,6 +332,9 @@ def judge(check: str, row: dict, first: dict | None, case: dict) -> bool | None:
         "slides_exactly_8": lambda: f.get("slides") == 8,
         "slides_exactly_5": lambda: f.get("slides") == 5,
         "slides_8_to_12": lambda: 8 <= f.get("slides", 0) <= 12,
+        "content_slides_6_to_10": lambda: 6 <= f.get("slides", 0) - 1 <= 10,
+        "cover_subtitle_real": lambda: len(str(f.get("cover_subtitle") or "").split()) >= 3
+        and not HOLDER.match(str(f.get("cover_subtitle"))),
         "no_placeholder": lambda: "slides" in f and not f.get("holders"),
         "no_title_only_slide": lambda: "slides" in f and not f.get("title_only"),
         "no_thin_slide": lambda: "slides" in f and not f.get("thin"),
@@ -359,6 +398,7 @@ def main() -> int:
         work.mkdir(exist_ok=True)
         proc, url, token = start_runner(work)
         os.environ.update({"BIRD_RUNNER_URL": url, "BIRD_RUNNER_TOKEN": token})
+    logging.getLogger().addHandler(RUNS)
     from fastapi.testclient import TestClient
 
     from birds.web.entry import create_app_from_env
@@ -384,7 +424,8 @@ def main() -> int:
                                      for c in turn.get("checks") or []}  # fmt: skip
                     rows.append(row)
                     done = [v for v in row["checks"].values() if v is not None]
-                    print(f"{case['id']} t{i} {row.get('seconds')}s steps={[s for s, _ in row.get('steps') or []]} "
+                    print(f"{case['id']} t{i} {row.get('seconds')}s loop={row.get('loop')} calls={row.get('model_calls')} "
+                          f"tok={row.get('tokens')} steps={[s for s, _ in row.get('steps') or []]} "
                           f"checks {sum(done)}/{len(done)} (+{len(row['checks']) - len(done)} not judged) "
                           f"err={row.get('error') or row.get('crash') or ''}", flush=True)  # fmt: skip
                 report["sessions"].append({"id": case["id"], "about": case.get("about"), "turns": rows})

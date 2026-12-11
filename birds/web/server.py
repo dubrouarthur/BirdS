@@ -426,6 +426,14 @@ class ChatBody(BaseModel):
     redo_words: int | None = Field(default=None, ge=0, le=20000)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
     search: SearchIn | None = None  # « + Outils » › Recherche: sources and speed of web_search (tools/scope.py)
+    # « Demander avant chaque exécution » (the chat's tools menu): absent until the person chose, then their boolean;
+    # anything but a real boolean counts as « never chose » (never read as a choice: canvas_work.asks_runs)
+    runner_ask: bool | None = None
+
+    @field_validator("runner_ask", mode="before")
+    @classmethod
+    def _runner_ask_bool(cls, v):
+        return v if isinstance(v, bool) else None
 
 
 class SearchIn(BaseModel):
@@ -2314,6 +2322,7 @@ def create_app(
             agent_slice=agent_slice,
             agent_notes=[n.model_dump() for n in body.agent_notes],
             work_steer=[n.model_dump() for n in body.work_steer],
+            runner_ask=body.runner_ask,
             reflexion=body.reflexion,
             canvas=canvas_in,
             repo=repo_in,
