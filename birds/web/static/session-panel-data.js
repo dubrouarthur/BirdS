@@ -7,6 +7,21 @@ import { bgOf } from "./terminal-data.js";
 import { tr } from "./session-panel-i18n.js";
 
 export const ORDER = ["environment", "context", "connectors", "outputs", "changes", "tasks"];
+// Where the panel stands. Beside an open canvas it never covers the preview: with room for three columns (the chat
+// keeps 420 px, the canvas 480, the rail 320) it is a rail after the canvas; with less, a drawer over the chat.
+export const SHARE_MIN = 1220;
+/** "sheet" | "drawer" | "rail" from the window ({phone, wide}), the canvas beside the chat, and the px right of the sidebar. */
+export function panelMode({ phone = false, wide = false, canvas = false, room = 0 } = {}) {
+  if (phone) return "sheet";
+  if (!wide) return "drawer";
+  return !canvas || room >= SHARE_MIN ? "rail" : "drawer";
+}
+/** Opens by itself: Bird works on a project, a wide window, no canvas open, once per conversation, never after a « × ». */
+export const opensByItself = ({ run = false, mode = "", canvasOpen = false, already = false, quiet = false } = {}) =>
+  !!run && mode === "rail" && !canvasOpen && !already && !quiet;
+/** The canvas has just opened: a panel that opened by itself steps aside; one the person opened stays. */
+export const closesForCanvas = ({ open = false, byAuto = false, canvasWas = false, canvasNow = false } = {}) =>
+  open && byAuto && canvasNow && !canvasWas;
 export const SHOWN_OUTPUTS = 5; // newest first; the rest behind « Afficher les fichiers précédents »
 const TOKEN = /^cp_[0-9a-f]{32}$/;
 const BG_ID = /^b[0-9a-f]{8}$/;

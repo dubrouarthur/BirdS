@@ -99,6 +99,12 @@ _QUOTA = {
                "(the count starts again tomorrow{account}) and offer to prepare the description meanwhile. Do not "
                "call the tool again."),
     },
+    "closed": {
+        "fr": ("Image non générée : la création d'images n'est pas ouverte pour cette personne ici{account}. Dis-le en "
+               "une phrase et propose de préparer la description. Ne rappelle pas l'outil."),
+        "en": ("Picture not made: making pictures is not open to this person here{account}. Say so in one sentence "
+               "and offer to prepare the description. Do not call the tool again."),
+    },
     "deployment": {
         "fr": ("Image non générée : Bird a atteint son nombre d'images pour aujourd'hui. Dis-le en une phrase (cela "
                "repart demain) et propose de préparer la description en attendant. Ne rappelle pas l'outil."),
@@ -145,6 +151,8 @@ def generate_image(args: dict, ctx) -> str:
         account = ""
         if cap == "person" and who is not None and who.tier == "anon":
             account = " ; un compte gratuit en donne davantage" if lang == "fr" else "; a free account gives more"
+        elif cap == "closed" and who is not None and who.tier == "anon":
+            account = " (il faut un compte)" if lang == "fr" else " (an account is needed)"
         return _QUOTA[cap][lang].format(limit=limit, account=account)
 
     if prev is not None:

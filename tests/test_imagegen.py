@@ -203,7 +203,8 @@ def test_endpoint_addresses_follow_the_egress_rules(monkeypatch):
 
 def test_a_private_address_is_refused_again_at_the_call(tmp_path, monkeypatch):
     ep = IG.clean_endpoint({"id": "x", "label": "X", "kind": "openai_images", "model": "m",
-                            "base_url": "https://images.example.org/v1", "key_env": "HF_TOKEN"})  # fmt: skip
+                            "base_url": "https://images.example.org/v1", "key_env": "BIRD_IMAGE_X"})  # fmt: skip
+    monkeypatch.setenv("BIRD_IMAGE_X", "sk-test-placeholder")
     monkeypatch.setattr(guard, "resolve", lambda h: ["10.0.0.8"])  # the name changed its address since it was saved
     p = Provider(fal_answer())
     with pytest.raises((guard.Blocked, IG.ImageError)):
@@ -222,7 +223,7 @@ def test_an_entry_never_carries_a_key_and_names_only_an_allowed_variable():
             IG.clean_endpoint({**base, "key_env": name}, resolve=False)
     for patch, code in (({"id": "Bad id"}, "bad_id"), ({"kind": "other"}, "bad_kind"), ({"label": ""}, "bad_label"),
                         ({"model": "a b"}, "bad_model"), ({"steps": 500}, "bad_steps"),
-                        ({"enabled": "yes"}, "bad_flag"), ({"kind": "openai_images", "provider": "fal-ai",
+                        ({"enabled": "yes"}, "bad_flag"), ({"kind": "openai_images", "provider": "fal-ai", "key_env": "BIRD_IMAGE_X",
                                                             "base_url": "https://x.example.org"}, "bad_provider")):  # fmt: skip
         with pytest.raises(ValueError, match=code):
             IG.clean_endpoint({**base, **patch}, resolve=False)
@@ -434,6 +435,97 @@ def test_the_callers_key_is_a_keyed_hash_and_limits_come_from_the_settings():
     a, b = IG.caller_key(b"k" * 32, "member", "u1"), IG.caller_key(b"k" * 32, "member", "u2")
     assert a != b and "u1" not in a and a == IG.caller_key(b"k" * 32, "member", "u1")
     assert a != IG.caller_key(b"z" * 32, "member", "u1")
+
+
+def test_the_hugging_face_key_is_only_ever_sent_to_hugging_face(tmp_path):
+    """An entry naming HF_TOKEN with another host is refused when saved, when read back, and at the call."""
+    base = {"id": "x", "label": "X", "kind": "openai_images", "model": "m", "key_env": "HF_TOKEN"}
+    for url in ("https://images.example.org/v1", "https://huggingface.co.evil.example/v1",
+                "https://evilhuggingface.co/v1", "https://router.huggingface.co.example.org"):  # fmt: skip
+        for resolve in (True, False):
+            with pytest.raises(ValueError, match="key_host"):
+                IG.clean_endpoint({**base, "base_url": url}, resolve=resolve)
+    for url in ("https://router.huggingface.co/v1", "https://abc.eu-west-1.aws.endpoints.huggingface.cloud"):
+        assert IG.clean_endpoint({**base, "base_url": url}, resolve=False).base_url == url
+    # an Endpoint built without the check (a row written by hand): the call itself refuses, nothing is sent
+    ep = IG.Endpoint(id="x", label="X", kind="openai_images", base_url="https://images.example.org/v1", model="m")
+    p = Provider({"data": [{"b64_json": base64.b64encode(jpeg()).decode()}]})
+    with pytest.raises(IG.ImageError) as e:
+        IG.generate(ep, ASK, httpx.Client(transport=p), cfg(tmp_path))
+    assert e.value.code == "not_configured" and p.seen == []
+    assert IG.key_host_ok("BIRD_IMAGE_X", "https://images.example.org/v1")
+
+
+def test_a_redirect_is_never_followed_and_the_key_never_leaves_for_another_host(tmp_path):
+    p = Provider(lambda r: httpx.Response(307, headers={"location": "https://evil.example.org/x"}, request=r))
+    with pytest.raises(IG.ImageError) as e:
+        IG.generate(IG.BUILTIN, ASK, httpx.Client(transport=p, follow_redirects=True), cfg(tmp_path))
+    assert e.value.code == "bad_answer" and [r.url.host for r in p.seen] == ["router.huggingface.co"]
+
+
+def test_what_is_not_a_picture_is_never_delivered_and_a_huge_one_is_scaled_down(tmp_path):
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    for raw in (svg, b"<html><script>alert(1)</script></html>", b"GIF89a" + b"\0" * 40, b""):
+        uri = "data:image/jpeg;base64," + base64.b64encode(raw).decode()
+        with pytest.raises(IG.ImageError) as e:
+            made = IG.generate(IG.BUILTIN, ASK, httpx.Client(transport=Provider({"images": [{"url": uri}]})), cfg(tmp_path))
+            IG.encode(made.raw, {})
+        assert e.value.code == "bad_answer"
+    data, w, h = IG.encode(jpeg(4000, 1000), {"bird": IG.META_VERSION})
+    assert (w, h) == (2048, 512) and data[:2] == b"\xff\xd8"
+    big = Provider(lambda r: httpx.Response(200, content=b"x" * (IG.MAX_ANSWER_BYTES + 1), request=r,
+                                            headers={"content-type": "application/json"}))  # fmt: skip
+    with pytest.raises(IG.ImageError) as e:
+        IG.generate(IG.BUILTIN, ASK, httpx.Client(transport=big), cfg(tmp_path))
+    assert e.value.code == "too_large"
+
+
+def test_a_tier_set_to_zero_makes_no_picture_and_every_chat_request_has_a_caller(tmp_path):
+    """BIRD_ANON_DAILY_IMAGES=0 closes pictures for visitors (never « no cap »); two visitors, two accounts and a
+    visitor next to an account each have their own count."""
+    from birds.web.settings import Settings
+
+    s = Settings(anon_daily_images=0, user_daily_images=2)
+    app = SimpleNamespace(state=SimpleNamespace(quota_clock=lambda: 1_797_000_000.0))
+    images_web.mount(app, s, store=None, quota_key=b"k" * 32, quota_zone="Europe/Paris",
+                     client_ip=lambda r: r.ip)  # fmt: skip
+    who = app.state.image_caller
+    v1, v2 = who(SimpleNamespace(ip="203.0.113.7")), who(SimpleNamespace(ip="203.0.113.8"))
+    m1 = who(SimpleNamespace(ip="203.0.113.7"), SimpleNamespace(id="u1", tier="free"))
+    m2 = who(SimpleNamespace(ip="203.0.113.7"), SimpleNamespace(id="u2", tier="free"))
+    assert len({v1.key, v2.key, m1.key, m2.key}) == 4 and "203.0.113" not in v1.key + m1.key
+    assert v1.closed and not m1.closed and (m1.limit, m1.tier) == (2, "free")
+    p = Provider(fal_answer())
+    token = IG.begin(v1)
+    try:
+        c = ctx(tmp_path, p)
+        note = T.generate_image({"prompt": "a lighthouse at dusk"}, c)
+    finally:
+        IG.end(token)
+    card = images_web.card(c.step_info["widget"])
+    assert card["state"] == "quota" and card["cap"] == "closed" and card["tier"] == "anon" and p.seen == []
+    assert "compte" in note
+    assert [IG.QUOTA.take(m1)[0] for _ in range(3)] == [True, True, False]
+    assert IG.QUOTA.take(m2)[0] is True  # the same address, another account: its own count
+
+
+def test_a_card_never_carries_markup_an_outside_address_or_a_foreign_file():
+    ok = {"type": "image", "state": "ok", "id": "0a1b2c3d", "version": 2, "file": "bird-image-0a1b2c3d-v2.jpg",
+          "width": 1024, "height": 1024, "title": "<img src=x onerror=alert(1)>\x00\n", "prompt": "a\tb",
+          "alt": "x", "src": "https://evil.example.org/a.jpg", "url": "https://evil.example.org/a.jpg",
+          "source": {"label": "L", "model": "M", "license": "MIT", "url": "https://evil.example.org"},
+          "history": [{"version": 1, "file": "bird-image-ffffffff-v1.jpg"},  # another element's file: dropped
+                      {"version": 1, "file": "../../etc/passwd"},
+                      {"version": 1, "file": "bird-image-0a1b2c3d-v1.jpg", "title": "t", "href": "https://x"}]}  # fmt: skip
+    card = images_web.card(ok)
+    assert "http" not in json.dumps(card) and set(card["source"]) == {"label", "model", "license"}
+    assert "\x00" not in card["title"] and "\n" not in card["title"]  # plain text; the page writes it with textContent
+    assert [h["file"] for h in card["history"]] == ["bird-image-0a1b2c3d-v1.jpg"] and "href" not in card["history"][0]
+    for bad in ({**ok, "file": "../x.jpg"}, {**ok, "file": "bird-image-0a1b2c3d-v2.svg"}, {**ok, "id": "ffffffff"},
+                {**ok, "version": 3}, {**ok, "state": "html"}):  # fmt: skip
+        assert images_web.card(bad) is None
+    js = (ROOT / "birds/web/static/image-card.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "https://" not in js and "http://" not in js
 
 
 # ---------------------------------------------------------------- the catalogue and the router

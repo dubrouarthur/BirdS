@@ -60,6 +60,7 @@ _SECRET_VALUE = (
         r"|pypi-[A-Za-z0-9_-]{30,}|sbp_[a-f0-9]{30,}|sb_secret_[A-Za-z0-9_-]{10,}|SG\.[A-Za-z0-9_-]{16,}\."
         r"|bsk1\.[A-Za-z0-9_-]{10,})")),  # fmt: skip
 )
+_AUTH_HEADER = re.compile(r"(?i)\b(authorization|x-api-key|api[-_]?key)\s*[:=]\s*\S")
 _TOKENISH = re.compile(r"[A-Za-z0-9+_=-]{32,}")
 _BASE64 = re.compile(r"[A-Za-z0-9+/=]{40,}")
 _HEX = re.compile(r"(?i)^[0-9a-f]+$")
@@ -147,8 +148,10 @@ def validate(p: Policy) -> Policy:
     setup = model.clean_setup(p.setup)
     if setup and p.level != "atelier":
         raise EnvError("setup_needs_atelier")
-    for why, rx in _SECRET_VALUE:
-        if rx.search(setup):
+    # a script is readable by what it runs and is shown to the person: a key has no place in it. Known key formats
+    # only (a checksum of a download is legitimate there, so no « random-looking » rule)
+    for why, rx in (*_SECRET_VALUE, ("authorization", _AUTH_HEADER)):
+        if why != "bearer" and rx.search(setup):
             raise EnvError("setup_secret", why)
     if p.scope not in SCOPES:
         raise EnvError("scope_invalid", str(p.scope)[:40])
@@ -186,10 +189,10 @@ def from_record(raw) -> Policy:
     extra = set(raw) - RECORD_KEYS - {"created_at", "updated_at"}
     if extra:
         raise EnvError("policy_unknown", ",".join(sorted(map(str, extra)))[:80])
-    hosts = raw.get("hosts") or []
+    hosts = [] if raw.get("hosts") is None else raw["hosts"]
     if not isinstance(hosts, (list, tuple)):
         raise EnvError("network_invalid")
-    variables = raw.get("variables") or {}
+    variables = {} if raw.get("variables") is None else raw["variables"]
     if not isinstance(variables, dict):
         raise EnvError("variables_invalid")
     for k in ("id", "name", "level", "network", "scope", "project"):

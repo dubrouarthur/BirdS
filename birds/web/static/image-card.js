@@ -62,6 +62,9 @@ export const IMAGE_STRINGS = {
     "quota.person": "Vous avez créé vos {limit} images d'aujourd'hui. Le compteur repart à {time}.",
     "quota.deployment": "Bird a atteint son nombre d'images pour aujourd'hui. Cela repart à {time}.",
     "quota.anon": "Un compte gratuit en donne davantage.",
+    "closed.title": "Création d'images non ouverte",
+    "quota.closed": "La création d'images n'est pas ouverte pour ce type de compte.",
+    "quota.closed.anon": "Connectez-vous à un compte Bird pour créer des images.",
     text: "Image générée par IA — {title}",
   },
   en: {
@@ -114,6 +117,9 @@ export const IMAGE_STRINGS = {
     "quota.person": "You have made your {limit} pictures for today. The count starts again at {time}.",
     "quota.deployment": "Bird has reached its number of pictures for today. It starts again at {time}.",
     "quota.anon": "A free account gives more.",
+    "closed.title": "Making pictures is not open",
+    "quota.closed": "Making pictures is not open for this kind of account.",
+    "quota.closed.anon": "Sign in to a Bird account to make pictures.",
     text: "AI-generated picture — {title}",
   },
 };
@@ -212,7 +218,7 @@ const ruleOf = (w) => (Object.hasOwn(IMAGE_STRINGS.fr.refused, String(w.rule)) ?
 export function imageText(w) {
   if (!checkImage(w)) return "";
   if (w.state === "refused") return `${it("refused.title")} — ${it(`refused.${ruleOf(w)}`)}`;
-  if (w.state === "quota") return `${it("quota.title")}`;
+  if (w.state === "quota") return it(w.cap === "closed" ? "closed.title" : "quota.title");
   return [
     it("text", { title: w.title || "" }) + (w.version > 1 ? ` (${it("version", { n: w.version })})` : ""),
     w.prompt,
@@ -310,6 +316,9 @@ export function renderImage(w, turn) {
   const uid = `image-${++seq}`;
   if (w.state === "refused") {
     return notice("refused", uid, it("refused.title"), [it(`refused.${ruleOf(w)}`), it("refused.tip")]);
+  }
+  if (w.state === "quota" && w.cap === "closed") {
+    return notice("quota", uid, it("closed.title"), [it(w.tier === "anon" ? "quota.closed.anon" : "quota.closed")]);
   }
   if (w.state === "quota") {
     const key = w.cap === "deployment" ? "quota.deployment" : "quota.person";

@@ -80,6 +80,11 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,159}$")
 _PROVIDER = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# where the Hugging Face token may be sent: Hugging Face's own hosts only. An entry that names HF_TOKEN with another
+# address is refused when it is saved AND at the call, so a console session can never ship that key to a host of its
+# choice; another service gets its own BIRD_IMAGE_* variable.
+HF_KEY_HOSTS = ("huggingface.co", "endpoints.huggingface.cloud")
+MAX_SIDE = 2048  # a delivered picture's longer side (a service that ignores the asked size is scaled down)
 sleep = time.sleep  # tests replace it
 
 
@@ -129,6 +134,17 @@ BUILTIN = Endpoint(id="hf-qwen-image", label="Qwen-Image (Hugging Face)", kind="
 
 def _text(value, limit: int) -> str:
     return " ".join(_CONTROL.sub(" ", str(value or "")).split())[:limit]
+
+
+def key_host_ok(key_env: str, base_url: str) -> bool:
+    """May the key named ``key_env`` be sent to ``base_url``? HF_TOKEN: Hugging Face's hosts only."""
+    if key_env != DEFAULT_KEY_ENV:
+        return True
+    try:
+        host = (httpx.URL(str(base_url)).host or "").lower().rstrip(".")
+    except Exception:  # noqa: BLE001
+        return False
+    return any(host == d or host.endswith("." + d) for d in HF_KEY_HOSTS)
 
 
 def check_base_url(url: str, cfg=None) -> str:
@@ -187,12 +203,15 @@ def clean_endpoint(raw, *, cfg=None, resolve: bool = True) -> Endpoint:
     else:
         try:
             u = httpx.URL(base)
-            ok = u.scheme == "https" and bool(u.host) and not u.userinfo and not u.query and len(base) <= 300
+            ok = (u.scheme == "https" and bool(u.host) and not u.userinfo and not u.query and not u.fragment
+                  and len(base) <= 300)
         except Exception:  # noqa: BLE001
             ok = False
         if not ok:
             raise ValueError("bad_url")
         base = base.rstrip("/")
+    if not key_host_ok(key_env, base):
+        raise ValueError("key_host")
     provider = str(raw.get("provider") or "").strip().lower()
     if provider and (kind != "hf_providers" or not _PROVIDER.fullmatch(provider)):
         raise ValueError("bad_provider")
@@ -517,8 +536,15 @@ def generate(ep: Endpoint, ask: Ask, http, cfg, *, key: str | None = None, timeo
     key = key_of(ep) if key is None else key
     if not key:
         raise ImageError("not_configured", "image generation is not configured on this deployment: unavailable")
-    timeout = float(timeout or os.environ.get("BIRD_IMAGE_TIMEOUT_S") or TIMEOUT_S)
+    try:
+        timeout = float(timeout or os.environ.get("BIRD_IMAGE_TIMEOUT_S") or TIMEOUT_S)
+    except ValueError:
+        timeout = TIMEOUT_S
+    timeout = min(max(timeout, 5.0), 300.0)
     url, body, provider, shape = _request(ep, ask, http, cfg)
+    if not key_host_ok(ep.key_env, url):  # checked again where the key leaves (an Endpoint built by hand, a stored row)
+        raise ImageError("not_configured", "the image endpoint's key may not be sent to this address: unavailable "
+                                           "until the owner changes the image endpoint")  # fmt: skip
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": guard.USER_AGENT,
                "Accept": "image/png, image/jpeg, application/json" if shape == "bytes" else "application/json"}  # fmt: skip
     t0, attempts, last = time.monotonic(), 0, None
@@ -574,6 +600,8 @@ def encode(raw: bytes, meta: dict) -> tuple[bytes, int, int]:
                 raise ValueError("size")
             im.load()
             rgb = im.convert("RGB")
+            if max(rgb.size) > MAX_SIDE:
+                rgb.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
     except Exception:  # noqa: BLE001 - Pillow raises many kinds; all mean « not a picture we deliver »
         raise ImageError("bad_answer", "the image service returned an unreadable picture") from None
     exif = Image.Exif()
@@ -674,13 +702,15 @@ def refusal(*texts: str) -> str:
 @dataclass(frozen=True)
 class Caller:
     """Who asks, for the allowance only: ``key`` is already a keyed hash (never an address or an account id),
-    ``limit`` the pictures this person may ask today (0 = no cap), ``tier`` what the card says (anon | free | pro)."""
+    ``limit`` the pictures this person may ask today (0 = no cap, unless ``closed``), ``tier`` what the card says
+    (anon | free | pro). ``closed``: this tier makes no picture at all (the owner's setting is 0)."""
 
     key: str
     limit: int
     tier: str = "anon"
     day: str = ""
     resets: int = 0  # epoch seconds of the next reset, for the card
+    closed: bool = False
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)
@@ -749,9 +779,11 @@ class Quota:
             return mine
 
     def take(self, who: Caller | None) -> tuple[bool, str, int]:
-        """Count one picture before it is asked. (allowed, the cap that refused: "" | "person" | "deployment",
+        """Count one picture before it is asked. (allowed, the cap that refused: "" | "person" | "deployment" | "closed",
         pictures left for the person after this one, -1 when uncapped). A refusal counts nothing."""
         day = (who.day if who else "") or time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+        if who is not None and who.closed:
+            return False, "closed", 0
         if self.total:
             if self._add(day, "all", 1) > self.total:
                 self._add(day, "all", -1)

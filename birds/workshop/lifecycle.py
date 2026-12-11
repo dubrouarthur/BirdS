@@ -390,7 +390,8 @@ class Manager:
         now = self.clock()
         token = machine_token(self._secret, row["ws"], row["nonce"])
         if now - (row.get("last_used_at") or 0) >= self.check_s:
-            if not (self.health(row["url"], token) or {}).get("ok"):
+            # asked twice: one lost answer must not cost a machine and the tasks running in it
+            if not any((self.health(row["url"], token) or {}).get("ok") for _ in range(2)):
                 return None
         kept = False
         if now - (row.get("kept_at") or 0) >= self.keepalive_s:

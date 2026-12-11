@@ -256,6 +256,27 @@ def test_tester_is_one_at_a_time(monkeypatch):
     assert r.status_code == 429 and r.json()["detail"]["code"] == "too_fast" and len(p.seen) == 1
 
 
+def test_tester_is_capped_per_hour_and_the_hugging_face_key_cannot_be_pointed_elsewhere(monkeypatch):
+    monkeypatch.setattr(IG, "_egress_cfg", lambda: __import__("birds.harness.config", fromlist=["Config"]).Config(
+        workspace=Path("."), audit_file=None, pin_dns=False))  # fmt: skip
+    uri = "data:image/jpeg;base64," + base64.b64encode(jpeg()).decode()
+    p = Provider({"images": [{"url": uri}]})
+    c = signed(with_provider(p))
+    monkeypatch.setattr(AI, "TEST_GAP_S", 0.0)
+    monkeypatch.setattr(AI, "TEST_PER_HOUR", 2)
+    assert [c.post("/api/admin/images/hf-qwen-image/test", headers=WRITE).status_code for _ in range(3)] == [200, 200, 429]
+    r = c.post("/api/admin/images/hf-qwen-image/test", headers=WRITE)
+    assert r.json()["detail"]["code"] == "too_many" and len(p.seen) == 2
+    # without the console's header or a session: no test at all
+    assert c.post("/api/admin/images/hf-qwen-image/test").status_code == 403
+    assert TestClient(c.app).post("/api/admin/images/hf-qwen-image/test", headers=WRITE).status_code == 401
+    # HF_TOKEN with a host that is not Hugging Face's: refused, nothing stored, the key is never in an answer
+    r = c.put("/api/admin/images/leak", json={**ENTRY, "key_env": "HF_TOKEN"}, headers=WRITE)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "key_host" and HF not in r.text
+    got = c.get("/api/admin/images")
+    assert [e["id"] for e in got.json()["endpoints"]] == ["hf-qwen-image"] and HF not in got.text
+
+
 # ---------------------------------------------------------------- the store
 
 

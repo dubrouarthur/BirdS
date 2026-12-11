@@ -35,6 +35,7 @@ from birds.harness import imagegen as IG
 TTL_S = 30.0
 READ_TIMEOUT_S = 4.0
 TEST_GAP_S = 8.0  # between two « Tester »: each one is a real, paid picture
+TEST_PER_HOUR = 20  # and no more than this per hour on this instance (a stolen session cannot run up the bill)
 TEST_PROMPT = "a small paper bird on a wooden desk, soft morning light"
 ASSETS_DIR = Path(__file__).with_name("admin_images_static")
 ASSETS = {"admin-images.js": "text/javascript", "admin-images.css": "text/css"}
@@ -156,6 +157,7 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         store.attach(rpc)
     IG.install(store.get)
     last_test = [-1e18]
+    recent_tests: list[float] = []
     test_lock = threading.Lock()
 
     def closed():
@@ -287,7 +289,11 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
             now = time.monotonic()
             if now - last_test[0] < TEST_GAP_S:
                 raise api_error(429, "too_fast", "one test at a time, try again in a few seconds")
+            recent_tests[:] = [t for t in recent_tests if now - t < 3600.0]
+            if len(recent_tests) >= TEST_PER_HOUR:
+                raise api_error(429, "too_many", "too many tests this hour, try again later")
             last_test[0] = now
+            recent_tests.append(now)
         width, height = IG.TEST_SIZE
         ask = IG.Ask(prompt=TEST_PROMPT, width=width, height=height, seed=1, steps=ep.steps or IG.TEST_STEPS)
         http = http_factory() if http_factory is not None else httpx.Client(follow_redirects=False)
@@ -325,6 +331,7 @@ MESSAGES = {
     "https_only": "the address must start with https://",
     "cannot_resolve": "this host name does not resolve",
     "url_not_allowed": "this address is not allowed (private or blocked by the egress rules)",
+    "key_host": "HF_TOKEN is only sent to Hugging Face; give another service its own BIRD_IMAGE_* variable",
     "bad_provider": "the provider name is not valid for this kind",
     "bad_steps": "steps is a number from 0 to 100",
     "bad_flag": "enabled and default are true or false",

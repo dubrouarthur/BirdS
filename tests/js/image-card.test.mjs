@@ -174,4 +174,15 @@ test("refusal and quota cards: plain words, no picture, no prompt echoed", () =>
   const d = renderImage({ type: "image", state: "quota", cap: "deployment", limit: 3, tier: "anon", resets: 0 }, turnOf());
   assert.match(texts(d), /Bird a atteint son nombre d'images/);
   assert.doesNotMatch(texts(d), /compte gratuit/);
+  // a tier closed by the owner (its daily number is 0): said as such, never « vos 0 images »
+  const c = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "anon", resets: 0 }, turnOf());
+  assert.match(texts(c), /Connectez-vous à un compte Bird pour créer des images/);
+  assert.doesNotMatch(texts(c), /0 images/);
+  state.prefs.lang = "en";
+  const ce = renderImage({ type: "image", state: "quota", cap: "closed", limit: 0, tier: "free", resets: 0 }, turnOf());
+  assert.match(texts(ce), /Making pictures is not open for this kind of account/);
+  state.prefs.lang = "fr";
+  // markup in a title or a prompt stays text
+  const x = renderImage({ type: "image", state: "refused", rule: "gore", title: "<img src=x onerror=alert(1)>" }, turnOf());
+  assert.equal(x.querySelector("img"), null);
 });

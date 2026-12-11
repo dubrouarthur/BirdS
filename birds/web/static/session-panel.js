@@ -14,7 +14,6 @@ const OPEN_KEY = "bird.session.blocks"; // {block: true | false}: what the perso
 const QUIET_KEY = "bird.session.quiet"; // "1": the person closed the panel once, it never opens by itself again
 const WIDE = "(min-width: 1280px)";
 const PHONE = "(max-width: 639.98px)";
-const SHARE_MIN = 1220; // chat (420) + canvas (480) + rail (320): under it, beside the canvas, the panel is a drawer
 
 const ICONS = {
   environment: '<rect x="3" y="4" width="14" height="9.500" rx="1.600"/><path d="M7.500 16.500h5M10 13.500v3"/>',
@@ -83,13 +82,11 @@ function canvasBeside() {
 }
 // The panel never covers the canvas (seen in production on 11/12/2026: a 340 px drawer over a 662 px preview).
 // Wide enough for three columns, the rail shares the width with it (the canvas refits itself: canvas.js fitWidth
-// watches the chat); otherwise the drawer stands over the chat, against the canvas's left edge.
+// watches the chat); otherwise the drawer stands over the chat, against the canvas's left edge (D.panelMode).
 function mode() {
-  if (matchMedia(PHONE).matches) return "sheet";
-  if (!matchMedia(WIDE).matches) return "drawer";
-  if (!canvasBeside()) return "rail";
   const main = document.querySelector(".app > .main");
-  return main && window.innerWidth - main.getBoundingClientRect().left >= SHARE_MIN ? "rail" : "drawer";
+  return D.panelMode({ phone: matchMedia(PHONE).matches, wide: matchMedia(WIDE).matches, canvas: !!canvasBeside(),
+    room: main ? window.innerWidth - main.getBoundingClientRect().left : 0 }); // prettier-ignore
 }
 const offered = () => state.health?.session_panel === "1" || state.health?.session_panel === "owner";
 
@@ -291,7 +288,7 @@ function draw() {
   // once the person has closed it
   // (live turn of 11/12/2026: a new page gets its project after its first version, so the run alone decides)
   // … and never beside an open canvas: the preview is what the person looks at, the chip stays one click away
-  if (!ui.open && p.run && !cvOpen() && mode() === "rail" && ui.autoFor !== state.conv?.id && store.get(QUIET_KEY) !== "1") {
+  if (!ui.open && D.opensByItself({ run: p.run, mode: mode(), canvasOpen: cvOpen(), already: ui.autoFor === state.conv?.id, quiet: store.get(QUIET_KEY) === "1" })) {
     ui.autoFor = state.conv?.id || "";
     open({ auto: true });
     return;
@@ -455,7 +452,7 @@ export function mountSessionPanel({ headers } = {}) {
     // the canvas has just opened: a panel that opened by itself steps aside (closed by default beside the canvas;
     // one the person opened stays and shares the width)
     const cvNow = cvOpen();
-    if (cvNow && !seen.cv && ui.open && ui.byAuto) close({ quiet: true });
+    if (D.closesForCanvas({ open: ui.open, byAuto: ui.byAuto, canvasWas: seen.cv, canvasNow: cvNow })) close({ quiet: true });
     seen = { id: state.conv?.id, cv: cvNow };
     applyMode();
     soon();

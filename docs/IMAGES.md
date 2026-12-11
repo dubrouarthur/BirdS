@@ -113,13 +113,13 @@ en grand dans la page.
 |---|---|---|
 | `HF_TOKEN` | La clé du service par défaut (jeton Hugging Face avec le droit « Inference Providers »). Environnement uniquement. Sans elle, l'outil n'est pas proposé. | — |
 | `BIRD_IMAGE` | `0` coupe la génération d'image. | activée si une clé est présente |
-| `BIRD_IMAGE_KIND`, `BIRD_IMAGE_BASE_URL`, `BIRD_IMAGE_MODEL`, `BIRD_IMAGE_KEY_ENV`, `BIRD_IMAGE_LABEL`, `BIRD_IMAGE_PROVIDER`, `BIRD_IMAGE_LICENSE` | Un endpoint décrit par l'environnement (même configuration que la console, sans base de données). `BIRD_IMAGE_KEY_ENV` est le **nom** de la variable qui porte la clé : `HF_TOKEN` ou un nom en `BIRD_IMAGE_…`. | endpoint par défaut |
+| `BIRD_IMAGE_KIND`, `BIRD_IMAGE_BASE_URL`, `BIRD_IMAGE_MODEL`, `BIRD_IMAGE_KEY_ENV`, `BIRD_IMAGE_LABEL`, `BIRD_IMAGE_PROVIDER`, `BIRD_IMAGE_LICENSE` | Un endpoint décrit par l'environnement (même configuration que la console, sans base de données). `BIRD_IMAGE_KEY_ENV` est le **nom** de la variable qui porte la clé : `HF_TOKEN` ou un nom en `BIRD_IMAGE_…`. `HF_TOKEN` n'est envoyé qu'aux hôtes de Hugging Face (`*.huggingface.co`, `*.endpoints.huggingface.cloud`) : une entrée qui le nomme avec une autre adresse est refusée (`key_host`) à l'enregistrement et de nouveau à l'appel ; un autre service reçoit sa propre variable `BIRD_IMAGE_…`. | endpoint par défaut |
 | `BIRD_IMAGE_ENDPOINTS` | Une liste JSON d'endpoints (mêmes champs que la console). | — |
 | `BIRD_IMAGE_TIMEOUT_S` | Délai d'un appel. | 75 |
-| `BIRD_ANON_DAILY_IMAGES` | Images par jour sans compte. | 3 |
+| `BIRD_ANON_DAILY_IMAGES` | Images par jour sans compte. `0` : aucune image pour ce palier (fiche « Connectez-vous… »), jamais « sans plafond » ; de même pour les deux lignes suivantes. | 3 |
 | `BIRD_USER_DAILY_IMAGES` | Images par jour avec un compte gratuit. | 15 |
 | `BIRD_PRO_DAILY_IMAGES` | Images par jour avec un compte Pro. | 100 |
-| `BIRD_TOTAL_DAILY_IMAGES` | Plafond du déploiement, par jour. | 2000 |
+| `BIRD_TOTAL_DAILY_IMAGES` | Plafond du déploiement, par jour (`0` : pas de plafond global). | 2000 |
 
 Ordre des sources : liste enregistrée dans la console, sinon l'environnement, sinon l'endpoint par défaut. L'endpoint
 utilisé est celui **par défaut**, s'il est activé et que sa clé est présente ; sinon le premier activé dont la clé est
@@ -142,7 +142,7 @@ et l'en-tête `X-Bird-Admin`). Chaque action laisse une ligne d'audit.
   « Clé absente », activé, par défaut, « Utilisé par le chat ».
 - Ajouter, modifier, activer ou désactiver, choisir par défaut, supprimer, revenir à l'environnement.
 - **Tester** : une petite image (512 × 512, 20 étapes), affichée avec sa durée, ou l'erreur en clair. Un test à la
-  fois (8 s d'écart) : chaque test est une vraie image facturée.
+  fois (8 s d'écart), 20 par heure et par instance au plus : chaque test est une vraie image facturée.
 - Une clé n'est jamais saisie, stockée, renvoyée ni journalisée : le corps d'une entrée n'a aucun champ pour elle.
 - Adresse validée par les règles de sortie à l'enregistrement (https, adresse publique, hors liste noire) puis à
   chaque appel.

@@ -36,7 +36,7 @@ def card(w) -> dict | None:
         out["rule"] = w.get("rule") if w.get("rule") in RULES else "provider"
         return out
     if w["state"] == "quota":
-        out.update(cap="deployment" if w.get("cap") == "deployment" else "person",
+        out.update(cap=w.get("cap") if w.get("cap") in ("deployment", "closed") else "person",
                    limit=_int(w.get("limit"), 0, 100_000) or 0,
                    tier=w.get("tier") if w.get("tier") in ("anon", "free", "pro") else "",
                    resets=_int(w.get("resets"), 0, 2**33) or 0, prompt=IG._text(w.get("prompt"), 300))  # fmt: skip
@@ -95,6 +95,8 @@ def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> Non
             key = IG.caller_key(quota_key, "member", str(getattr(member, "id", "")))
         else:  # a visitor: the day's fingerprint of their network (never the address itself)
             key = IG.caller_key(quota_key, "anon", quota_mod.fingerprint(quota_key, day, client_ip(request)))
-        return IG.Caller(key=key, limit=limit, tier=tier, day=day, resets=quota_mod.reset_at(now, quota_zone))
+        # a tier whose setting is 0 makes no picture (BIRD_ANON_DAILY_IMAGES=0: an account is needed); never « no cap »
+        return IG.Caller(key=key, limit=limit, tier=tier, day=day, resets=quota_mod.reset_at(now, quota_zone),
+                         closed=limit <= 0)  # fmt: skip
 
     app.state.image_caller = image_caller
