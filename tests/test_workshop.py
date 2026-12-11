@@ -464,6 +464,18 @@ def creates(drv) -> int:
     return sum(1 for c in drv.calls if c[0] == "create")
 
 
+def test_a_runner_that_will_not_start_costs_a_bounded_number_of_provider_calls():
+    class NoStart(FakeDriver):
+        def start(self, machine_id, spec):
+            self.calls.append(("start", machine_id))
+            raise lifecycle.DriverError("refused", "start: runner-not-ready")
+
+    m, drv, db, alice = rig(driver=NoStart())
+    got = m.ensure(alice, "proj-1", atelier())
+    assert not got.ready and got.state == "preparing"
+    assert sum(1 for c in drv.calls if c[0] == "start") == lifecycle.START_TRIES  # not one per poll for 25 s
+
+
 def test_ensure_creates_one_machine_with_its_own_token():
     m, drv, db, alice = rig(boot_polls=3)
     got = m.ensure(alice, "proj-1", atelier())
