@@ -2312,13 +2312,16 @@ function quoteFirst(turn) {
   return list.some((w) => w && w.type === "quote");
 }
 
-function widgetsFor(turn, entry) {
+function widgetsFor(turn, entry, { held = false } = {}) {
   // the answer's cards, or the ones sent as each pre-called tool returned (`widget` event): shown while the model
   // writes, and kept when it fails
-  const cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
+  let cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
+  // while Bird works, a console is a step (its row opens on it), not a result waiting for the answer (owner,
+  // 11/12/2026: « la console s'affiche en gros sans raison en thinking »): it joins the answer when Bird is done
+  if (held) cards = cards.filter((w) => !w || w.type !== "terminal");
   // + the runs on Bird's remote computer that have no card yet (terminal-data.js): the one in progress shows its
   // command in the console at once, one that gave no result stays in the session
-  const pending = pendingRuns(turn, cards);
+  const pending = held ? [] : pendingRuns(turn, cards);
   const list = pending.length ? [...cards, ...pending] : cards;
   if (!list.length || !heavy()) return null;
   const runs = pending.map((w) => `${w.step}:${w.live || "card"}`).join();
@@ -2386,17 +2389,17 @@ function restoreFocus(el, key) {
  * text arrived above it. `{ n, nodes() }`; null when the turn holds nothing yet.
  */
 function heldResults(turn, entry) {
-  const cards = turn.widgets || [];
+  // a run's console is a step of the turn (its row, its timeline), not a result waiting for the answer
+  const cards = (turn.widgets || []).filter((w) => !w || w.type !== "terminal");
   const charts = (turn.charts || []).length;
-  // a work turn's runs are rows of its work view (their console opens there), not results waiting for the answer
-  const n = cards.length + (isWorkTurn(turn) ? 0 : pendingRuns(turn, cards).length) + charts;
+  const n = cards.length + charts;
   if (!n) return null;
   return {
     n,
     nodes: () =>
       [
         ...heldHead(),
-        h("div", { class: "act-held" }, widgetsFor(turn, entry), renderCharts(turn)),
+        h("div", { class: "act-held" }, widgetsFor(turn, entry, { held: true }), renderCharts(turn)),
       ],
   };
 }
