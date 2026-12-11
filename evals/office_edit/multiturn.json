@@ -1,0 +1,23 @@
+[
+ {"id": "MA", "kind": "deck", "about": "a deck made, a slide added with figures, a soberer style, slide 3 moved first, exported (owner's priority 11/12/2026: multi-turn documents)",
+  "turns": [
+   {"ask": "Fais une présentation sur la tour Eiffel", "checks": ["deck_delivered", "slides_6_plus"]},
+   {"ask": "ajoute une diapo sur sa construction avec des chiffres", "checks": ["same_document_next_version", "one_more_slide", "construction_slide_figures", "earlier_slides_kept"]},
+   {"ask": "rends le style plus sobre", "checks": ["same_document_next_version", "look_changed", "titles_unchanged"]},
+   {"ask": "mets la diapo 3 en premier", "checks": ["same_document_next_version", "slide3_first", "others_order_kept"]},
+   {"ask": "exporte en PowerPoint", "checks": ["pptx_delivered", "same_document_kept", "titles_unchanged"]}
+  ]},
+ {"id": "MB", "kind": "sheet", "attach": "ventes_mensuelles_2026.xlsx", "about": "the person's monthly sales: a total column, a chart, a summary sheet with mean and max, euro format",
+  "turns": [
+   {"ask": "ajoute une colonne total", "checks": ["same_document_next_version", "total_column_right", "data_kept"]},
+   {"ask": "fais un graphique des ventes par mois", "checks": ["same_document_next_version", "chart_added", "chart_twelve_months", "total_kept", "data_kept"]},
+   {"ask": "ajoute une feuille synthèse avec moyenne et max", "checks": ["same_document_next_version", "summary_sheet", "summary_mean_right", "summary_max_right", "total_kept", "chart_kept"]},
+   {"ask": "mets en forme les montants en euros", "checks": ["same_document_next_version", "euros_on_amounts", "total_kept", "chart_kept", "summary_kept"]}
+  ]},
+ {"id": "MC", "kind": "doc", "attach": "contrat_prestation.docx", "about": "the person's contract: spelling fixed, a conclusion section, the title bold and centred",
+  "turns": [
+   {"ask": "corrige les fautes", "checks": ["same_document_next_version", "typos_fixed", "structure_kept"]},
+   {"ask": "ajoute une section conclusion", "checks": ["same_document_next_version", "conclusion_section", "typos_still_fixed", "structure_kept"]},
+   {"ask": "mets le titre en gras et centré", "checks": ["same_document_next_version", "title_bold_centered", "conclusion_kept", "typos_still_fixed", "structure_kept"]}
+  ]}
+]

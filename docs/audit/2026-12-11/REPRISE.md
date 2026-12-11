@@ -215,3 +215,6 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   battement de cœur obligatoire). Lancé `wf_00b07c5b-04d` (tâche `wb6dsv7no`) : point de reprise refait, mémoire réelle,
   battement de cœur, réserve chaude, accès réservé aux comptes inscrits, plafonds, doc ; puis revue. Le branchement
   dans les fichiers communs (backends.py, codegit_tools.py, harness, panneau) viendra après le lot agent `wf_f44fa961-d5a`.
+- 22:05 UTC : DÉPLOYÉ `bd38752` (`dpl_DmRKcFj7XXr2yEUdmpwCipzHbzp6`) : carte d'une modification de projet (lot
+  `finish:card`, revue par son propre agent seulement : 1161 tests node, 278 + 100 pytest ciblés, ruff, banc 38565/38565
+  sur la branche de production). Sans le hunk `studio.library` de backends.py (Studio pas encore revu).

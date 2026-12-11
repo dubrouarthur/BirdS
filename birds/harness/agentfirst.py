@@ -200,7 +200,23 @@ def office_on(ctx, cfg) -> dict | None:
     return {"runner": runner.configured(cfg), "files": bool(files), **({"workbook": wb} if wb else {})}
 
 
-def schemas(deferred: list[dict], canvas: bool, office: dict | None = None) -> list[dict]:
+def deck_on(ctx, cfg) -> bool:
+    """make_deck (deckcode.py: a new deck written as native PowerPoint code) is offered this turn: a Bird Runner is
+    configured. Kept on ``ctx.deck_native`` for ``adapt`` and ``hint``."""
+    from birds.harness import deckcode
+
+    try:
+        on = deckcode.offered(cfg)
+    except Exception:  # noqa: BLE001 - never breaks a turn: make_slides stays
+        on = False
+    try:
+        ctx.deck_native = on
+    except AttributeError:
+        pass
+    return on
+
+
+def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck: bool = False) -> list[dict]:
     """The agent's own tools (META), after the product tools. ``deferred``: the schemas search_tools can load (their
     names and one line each are in its description); ``canvas``: create_in_canvas is offered (the web app);
     ``office`` (``office_on``): the conversation holds an office file, its editing tools are offered."""
@@ -254,6 +270,10 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None) -> l
                        {"kind": {"type": "string", "enum": ["deck", "doc", "sheet", "code"]},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
                        ["kind", "request"]))  # fmt: skip
+    if deck:  # ---- native decks (deckcode.py, docs/CANVAS.md § 23)
+        from birds.harness import deckcode
+
+        out.append(deckcode.schema())
     if office and office.get("files", True):
         from birds.harness import officetools
 
@@ -266,7 +286,7 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None) -> l
 
 
 META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate",
-        "edit_office_file", "run_office_script", "edit_workbook")  # fmt: skip
+        "edit_office_file", "run_office_script", "edit_workbook", "make_deck")  # fmt: skip
 # their results carry text Bird did not write (file names, connector labels and tool descriptions, a draft's
 # subject, the words of the person's file in an edit report): always marked as outside data for the model
 # (guard.wrap_untrusted)
@@ -285,7 +305,8 @@ def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
 DELIVERABLE_HINT = {"slides": "make_slides", "document": "make_document", "sheet": "make_sheet"}
 
 
-def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = False) -> tuple[str, list[str]]:
+def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = False,
+         deck: bool = False) -> tuple[str, list[str]]:
     """One line naming the tool(s) the rule parsers would have chosen, as a hint the model may ignore; and those
     names. Never an argument, never a call, never a tool withdrawn. A deliverable the task plan reads in the
     request (« fais une présentation sur… ») names its tool first: live 11/12/2026, 2 runs out of 4 of « Fais une
@@ -299,6 +320,8 @@ def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = 
 
             for item in taskplan.extract(req, lang, False, False):
                 tool = DELIVERABLE_HINT.get(item.kind)
+                if tool == "make_slides" and deck:  # a new deck: native code when offered (deckcode.py)
+                    tool, allowed = "make_deck", {*allowed, "make_deck"}
                 if tool and tool in allowed and tool not in names:
                     names.append(tool)
     except Exception:  # noqa: BLE001 - a hint never breaks a turn
@@ -806,7 +829,8 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
             # allowed ('theme') ») and « 8 diapos » gave 11 (cover, agenda and closing added): the model may now
             # say the look and the exact number of slides, the builder obeys (tools/files.make_slides)
             f = dict(t["function"])
-            f["description"] = str(f.get("description") or "") + SLIDES_NEW
+            f["description"] = (SLIDES_FALLBACK if getattr(ctx, "deck_native", False) else "") + \
+                str(f.get("description") or "") + SLIDES_NEW
             params = dict(f.get("parameters") or {})
             params["properties"] = {**(params.get("properties") or {}), **DECK_OPTIONS}
             f["parameters"] = params
@@ -815,6 +839,9 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
     return out
 
 
+SLIDES_FALLBACK = ("Bird's simple deck template (titles and bullets only). A new presentation is made with make_deck "
+                   "(native PowerPoint written as code, designed slide by slide); use make_slides only if make_deck "
+                   "failed twice in this turn. ")
 READ_OFFICE = (" A Word, PowerPoint or Excel file is returned as its map: every paragraph, slide, shape, table "
                "cell, note and cell row with an id in brackets (formulas as written), for edit_office_file. A long "
                "file comes by pages: the last line says which `start` reads on.")
@@ -944,6 +971,12 @@ def context_note(ctx, lang: str) -> str:
     if getattr(ctx, "active_draft", None):
         d = ctx.active_draft
         parts.append(c["draft"].format(subject=_quote(d.get("subject") or ""), v=int(d.get("version") or 1)))
+    if getattr(ctx, "deck_native", False):  # a deck made by make_deck, with its script (deckcode.context_line)
+        from birds.harness import deckcode
+
+        line = deckcode.context_line(ctx, lg)
+        if line:
+            parts.append(line)
     if getattr(ctx, "office", None):
         from birds.harness import officetools
 
@@ -995,6 +1028,12 @@ def _workbook(agent, args: dict, run, ctx) -> str:
     return agenttool.run(agent, args, run, ctx)
 
 
+def _deck(agent, args: dict, run, ctx) -> str:
+    from birds.harness import deckcode
+
+    return deckcode.run(agent, args, run, ctx)
+
+
 def _office(name: str):
     def run_tool(agent, args: dict, run, ctx) -> str:
         from birds.harness import officetools
@@ -1007,4 +1046,4 @@ def _office(name: str):
 _RUN = {"todo_write": _todo, "list_environment": _environment, "write_file": _write, "edit_file": _edit,
         "search_tools": _search, "create_in_canvas": _canvas, "calculate": _calculate,
         "edit_office_file": _office("edit_office_file"), "run_office_script": _office("run_office_script"),
-        "edit_workbook": _workbook}  # fmt: skip
+        "edit_workbook": _workbook, "make_deck": _deck}  # fmt: skip
