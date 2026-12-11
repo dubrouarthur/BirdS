@@ -29,7 +29,8 @@ def main(argv=None) -> int:
     ap.add_argument("--n", type=int, default=60)
     a = ap.parse_args(argv)
     records, stats = office_edit.build(a.n, a.seed)
-    cases = {c["ask"].lower() for c in json.loads((ROOT / "evals/office_edit/cases.json").read_text("utf-8"))}
+    cases = {t["ask"].lower() for c in json.loads((ROOT / "evals/office_edit/cases.json").read_text("utf-8"))
+             for t in c["turns"]}  # fmt: skip
     leaked = [r["id"] for r in records for m in r["messages"]
               if m["role"] == "user" and m["content"].split("\n\n")[0].lower() in cases]  # fmt: skip
     try:

@@ -91,11 +91,11 @@ export function agentStateItems(row, lang) {
   const n = Number(st.context_tokens || 0).toLocaleString(lang === "en" ? "en-GB" : "fr-FR");
   const route = ["chat", "raw", "auto"].includes(st.route) ? st.route : "raw";
   return [
-    { key: `agents.route.${route}`, vars: {} },
-    { key: st.context_source === "served" ? "agents.ctx.served" : "agents.ctx.profile", vars: { n } },
+    { key: `agents.route.${route}`, vars: {}, info: true },
+    { key: st.context_source === "served" ? "agents.ctx.served" : "agents.ctx.profile", vars: { n }, info: true },
     { key: st.agent_loop ? "agents.loop.on" : "agents.loop.off", vars: {}, off: !st.agent_loop },
     { key: st.work_loop ? "agents.work.on" : "agents.work.off", vars: {}, off: !st.work_loop },
-    { key: st.router === "model" ? "agents.router.model" : "agents.router.auto", vars: {} },
+    { key: st.router === "model" ? "agents.router.model" : "agents.router.auto", vars: {}, info: true },
   ];
 }
 
@@ -1142,7 +1142,7 @@ function agentCard(row) {
     h("div", { class: "agent-state" }, [
       h("span", { class: "agent-state-title", text: t("agents.state") }),
       h("ul", { class: "agent-chips", "aria-label": t("agents.state.aria", { name: row.label }) },
-        agentStateItems(row, state.lang).map((it) => h("li", { class: `agent-chip${it.off ? " is-off" : ""}`, text: t(it.key, it.vars) }))),
+        agentStateItems(row, state.lang).map((it) => h("li", { class: `agent-chip${it.info ? " is-info" : it.off ? " is-off" : ""}`, text: t(it.key, it.vars) }))),
     ]),
     forced.length ? h("p", { class: "note", text: t("agents.forced", { names: forced.join(", ") }) }) : null,
   ]);

@@ -524,6 +524,11 @@ def _environment(agent, args: dict, run, ctx) -> str:
         else:
             lines.append(f"Office file \"{f['name']}\" (read_file gives its map with ids; edit_office_file "
                          "changes it in place)")
+    from birds.harness.workbook import agenttool
+
+    if (wb := agenttool.on(ctx)) is not None:
+        lines.append(f"Table open in Bird's spreadsheet: \"{Path(wb['name']).name}\" (edit_workbook changes it in "
+                     "place: the same table, its next version)")
     art = getattr(agent, "_open_artifact", None)
     if art and art[0]:
         lines.append(f"Open deliverable: {art[0]}")

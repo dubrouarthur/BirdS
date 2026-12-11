@@ -163,6 +163,12 @@ def _flag(value: str | None, default: bool) -> bool:
     return value.strip().lower() in ("1", "true", "yes", "on", "oui")
 
 
+def runner_ask_default(get=None) -> bool:
+    """BIRD_RUNNER_ASK: whether this deployment asks before each execution in Bird Runner when the person chose
+    nothing (default: no). Read by ``Settings.from_env`` and, for a turn, by birds/web/canvas_work.py."""
+    return _flag((get or os.environ.get)("BIRD_RUNNER_ASK"), default=False)
+
+
 def _rollout(value: str | None) -> str:
     """BIRD_SYNC / BIRD_MEMORY: "1" everyone, "owner" the BIRD_ADMIN_EMAILS accounts, anything else off."""
     v = (value or "").strip().lower()
@@ -226,6 +232,10 @@ class Settings:
     # Bird Runner (deploy/runner): the remote computer run_python's code runs on; both set = the tool is offered
     runner_url: str | None = None  # BIRD_RUNNER_URL (https://…)
     runner_token: str | None = field(default=None, repr=False)  # BIRD_RUNNER_TOKEN, never logged
+    # BIRD_RUNNER_ASK=1: this deployment asks before each execution in Bird Runner unless the person's own
+    # preference says otherwise (the chat sends ``runner_ask``; birds/web/canvas_work.py ``asks_runs``). Default
+    # off since 11/12/2026: the runner has no network and none of the person's data, so a run there does not ask
+    runner_ask: bool = False
     # Bird Browser (deploy/browser): the guarded Chromium read_page asks for a page plain fetching cannot read;
     # both set = on (docs/BROWSER.md), unset = read_page as before
     browser_url: str | None = None  # BIRD_BROWSER_URL (https://…, or http on this very machine)
@@ -536,6 +546,7 @@ class Settings:
             searxng_key=get("BIRD_SEARXNG_KEY") or None,
             runner_url=_runner_url(get("BIRD_RUNNER_URL")),
             runner_token=get("BIRD_RUNNER_TOKEN") or None,
+            runner_ask=runner_ask_default(get),
             browser_url=_runner_url(get("BIRD_BROWSER_URL")),
             browser_token=get("BIRD_BROWSER_TOKEN") or None,
             air_quality=_flag(get("BIRD_AIR_QUALITY"), default=False),

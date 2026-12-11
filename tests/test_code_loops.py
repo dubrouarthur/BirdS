@@ -1,0 +1,480 @@
+"""The work loop's guards against work that turns in circles, and the mechanics taken from qwen-code v1.0.0-preview
+on 11/12/2026 (birds/canvas/work.py, birds/web/codegit_tools.py; docs/measures/code-path-2026-12-11.md):
+
+- two versions of one file written in turn (live: 51 project_edit on a portfolio), seen by the project's tree;
+- runs that follow one another with no change of a file (live: 25 different ``node -e`` scripts);
+- the error signature of ``node --test`` (two outputs that differ only by ``duration_ms``);
+- exit status 1 of grep / diff / test is an answer; the files re-read after a compaction; the step budget told to
+  the model and its one extension; omission placeholders refused; one retry of a malformed call;
+- Bird Runner by default, with no confirmation card, and the person's « ask before each execution ».
+
+A scripted model plays the 35B; nothing here needs a network."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from birds.canvas import work as workmod
+from birds.harness import extras, guard, runner
+from birds.harness.agent import Agent, Hooks
+from birds.harness.config import Config
+from birds.web import canvas_work, codegit_tools, codegit_web, settings
+
+SECRET = b"s" * 32
+RUNNER = {"runner_url": "https://runner.example", "runner_token": "t" * 30}
+PAGE = "<h1>Portfolio</h1>\n<nav class=\"menu\">\n  <a href=\"#a\">A</a>\n</nav>\n<script src=\"js/app.js\" defer></script>\n"
+
+
+@pytest.fixture(autouse=True)
+def _no_background(monkeypatch):
+    monkeypatch.setattr(runner, "background_offered", lambda cfg, client=None: None)
+    monkeypatch.delenv("BIRD_WORK_READ_FIRST", raising=False)
+    monkeypatch.delenv("BIRD_RUNNER_ASK", raising=False)
+
+
+@pytest.fixture
+def project(tmp_path):
+    store = codegit_web.Store(tmp_path / "p", SECRET)
+    token, repo = store.new("Démo", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode(), "js/app.js": b"let speed = 200;\nfunction go() {\n  return speed;\n}\n",
+                 "css/style.css": b".menu { display: flex; }\n"}, "Importe")  # fmt: skip
+    return store, token, repo
+
+
+def call(name: str, **args) -> str:
+    params = "".join(f"<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v)}\n</parameter>\n"
+                     for k, v in args.items())  # fmt: skip
+    return f"<tool_call>\n<function={name}>\n{params}</function>\n</tool_call>"
+
+
+class Tok:
+    def apply_chat_template(self, msgs, tools=None, add_generation_prompt=True, tokenize=False, **kw):
+        return json.dumps(msgs, ensure_ascii=False, default=str) + json.dumps(tools or [])[:200]
+
+
+class Model:
+    def __init__(self, texts):
+        self.texts, self.seen = list(texts), []
+
+    def generate(self, prompt, max_tokens, stop=None, **kw):
+        self.seen.append(str(prompt))
+        item = self.texts.pop(0) if self.texts else "Fini."
+        if callable(item):
+            item = item(str(prompt))
+        text, finish = item if isinstance(item, tuple) else (item, "stop")
+        return {"text": text, "completion_tokens": max(1, len(text) // 3), "prompt_tokens": len(prompt) // 3,
+                "finish_reason": finish}  # fmt: skip
+
+
+def loop_for(store, token, texts, tmp_path, *, policy=None, window: int = 0, confirm=None, extra=None, cfg_kw=None):
+    cfg = Config(workspace=tmp_path, audit_file=None, context_tokens=window, max_tokens=1024, max_calls_per_step=6,
+                 max_result_chars=24000, **(cfg_kw or {}))  # fmt: skip
+    st: dict = {}
+    live: dict = {}
+    tools = codegit_tools.work_tools(store, token, lang="fr", cfg=cfg, state=st, live=live)
+    repo = store.open(token)
+    st["seen"].update({p: sha for p, (_, sha) in repo.read_tree(repo.commit_of(repo.ref()).tree).items()})
+    llm = Model(texts)
+    agent = Agent(llm, Tok(), cfg, confirm=confirm or (lambda tool, args: True), hooks=Hooks(), extras=tools)
+    loop = workmod.Loop(agent, {t.name: t for t in tools}, policy or workmod.WorkPolicy(no_progress=99, end_gates=0),
+                        "fr", False, st, {"token": token, **(extra or {})}, live,
+                        head=lambda: store.open(token).ref())  # fmt: skip
+    msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "Corrige le menu sur téléphone."}]
+    return loop, msgs, llm
+
+
+def results(run) -> list[str]:
+    return [str(m["content"]) for m in run.messages if m["role"] == "tool"]
+
+
+def fake_runs(monkeypatch, reply=None):
+    ran = []
+    monkeypatch.setattr(runner, "put_file", lambda *a, **k: None)
+
+    def execute(cfg, code, **k):
+        ran.append(code)
+        return dict((reply(code) if reply else None) or {"exit_code": 0, "stdout": "ok"})
+
+    monkeypatch.setattr(runner, "execute", execute)
+    return ran
+
+
+# ------------------------------------------------------------------ A / B / A / B, seen by the project's tree
+
+
+def test_the_live_alternation_between_two_versions_of_one_file_ends_after_a_few_edits(project, tmp_path):
+    """The transcript of 11/12/2026 (project_create_eval, portfolio, pass 1): 51 project_edit that put a rule in
+    css/style.css and took it out again, each one a new version, until the turn's write cap. The model did not send
+    the very same call each time (another quote, another commit message): the guard by the call's arguments
+    (REDO_AT) does not see those; the project's tree does."""
+    store, token, _ = project
+    texts = []
+    for i in range(25):  # 50 edits, as live: never twice the same arguments
+        texts.append(call("project_edit", path="css/style.css", message=f"Menu en colonne ({i})",
+                          edits=[{"old": "display: flex; }", "new": "display: flex; flex-direction: column; }"}]))  # fmt: skip
+        texts.append(call("project_edit", path="css/style.css", message=f"Menu en ligne ({i})",
+                          edits=[{"old": " flex-direction: column;", "new": ""}]))  # fmt: skip
+    loop, msgs, llm = loop_for(store, token, [*texts, "Bloqué."], tmp_path)
+    run = loop.run(msgs)
+    got = results(run)
+    edits = [s for s in run.steps if s.tool == "project_edit"]
+    # start (1), then back at the start after edits 2, 4, 6, 8: its 3rd visit is named, the 4th gets a stop, the 5th
+    # ends the turn: 8 edits where the live turn made 51
+    assert len(edits) == 8 and run.stop_reason == "no_progress"
+    assert "exactly as it was 2 times before" in got[3] and "undo each other" in got[3]
+    assert "STOP" in got[5] and "STOP" in got[6]
+    assert run.report["work"]["flips"] >= 4 and len(llm.seen) < 12
+    assert not any("flex-direction" in t for t in [store.open(token).files_at()["css/style.css"].decode()])
+
+
+def test_an_undo_or_a_change_made_once_is_never_an_alternation(project, tmp_path):
+    store, token, _ = project
+    texts = [call("project_edit", path="js/app.js", edits=[{"old": "200", "new": "250"}], message="Ralentit"),
+             call("project_undo", to="turn"),  # back at the start once: its second visit, nothing to say
+             call("project_edit", path="js/app.js", edits=[{"old": "200", "new": "300"}], message="Ralentit plus"),
+             *[call("project_write", path=f"js/m{i}.js", content=f"const v = {i};\n", message=f"Ajoute m{i}")
+               for i in range(5)], "Fait."]  # fmt: skip
+    loop, msgs, _ = loop_for(store, token, texts, tmp_path)
+    run = loop.run(msgs)
+    assert run.stop_reason == "answer" and run.report["work"]["flips"] == 0
+    assert not any("undo each other" in r or "STOP" in r for r in results(run))
+
+
+# ------------------------------------------------------------------ runs with no change in between
+
+
+def test_runs_with_no_change_in_between_get_a_directive_then_are_refused(project, tmp_path, monkeypatch):
+    """Live 11/12/2026 (portfolio, pass 2): 25 different ``node -e`` scripts in a row, no edit between them."""
+    store, token, _ = project
+    ran = fake_runs(monkeypatch)
+    looks = [call("project_run", command=f"node -e \"console.log({i})\"") for i in range(12)]
+    edit = call("project_edit", path="js/app.js", edits=[{"old": "200", "new": "250"}], message="Ralentit")
+    loop, msgs, _ = loop_for(store, token, [*looks, edit, call("project_run", command="node --test"), "Fini."],
+                             tmp_path, cfg_kw=RUNNER)  # fmt: skip
+    run = loop.run(msgs)
+    got = results(run)
+    assert all("since your last change" not in r for r in got[:4])
+    assert "5 commands or page checks ran since your last change" in got[4] and "project_edit" in got[4]
+    assert all(r.startswith("Error: not run. 8 commands") for r in got[8:12])  # refused: they cost no run
+    assert len(ran) == 9 and "[exit code 0]" in got[13]  # 8 looks, then the run that follows the edit
+    assert run.report["work"]["runs_refused"] == 4 and loop.policy.ran == 9
+
+
+def test_the_end_gates_own_run_is_not_counted_as_a_look(project, tmp_path, monkeypatch):
+    store, token, _ = project
+    fake_runs(monkeypatch)
+    texts = [call("project_run", command="node --test"),
+             call("project_edit", path="js/app.js", edits=[{"old": "200", "new": "250"}], message="Ralentit"), "Fini."]
+    loop, msgs, _ = loop_for(store, token, texts, tmp_path, cfg_kw=RUNNER,
+                             policy=workmod.WorkPolicy(no_progress=99, runs_idle=(1, 1)))  # fmt: skip
+    run = loop.run(msgs)
+    gate = [s for s in run.steps if s.info.get("gate")]
+    assert run.stop_reason == "answer" and len(gate) == 1 and not gate[0].error  # the harness ran the tests again
+
+
+# ------------------------------------------------------------------ the error's signature; exit status 1
+
+
+def test_two_node_test_outputs_that_differ_by_their_durations_are_the_same_error():
+    a = ("not ok 1 - moves a card\n  ---\n  duration_ms: 1.482\n  failureType: 'testCodeFailure'\n  ...\n"
+         "# tests 7\n# pass 6\n# fail 1\n# duration_ms 61.7")  # fmt: skip
+    b = a.replace("1.482", "0.911").replace("61.7", "118.25")
+    assert workmod.error_signature(a, "node --test") == workmod.error_signature(b, "node --test")
+    assert workmod.error_signature(a, "node --test") != workmod.error_signature(a.replace("fail 1", "fail 2"), "node --test")
+    assert workmod.error_signature(a, "node --test") != workmod.error_signature(a.replace("moves a card", "adds"), "node --test")
+
+
+def test_the_same_failing_test_three_times_ends_the_turn_whatever_its_durations(project, tmp_path, monkeypatch):
+    store, token, _ = project
+    n = [0]
+
+    def reply(code):
+        n[0] += 1
+        return {"exit_code": 1, "stdout": f"not ok 1 - adds\n# fail 1\n# duration_ms {n[0] * 13.37}", "stderr": ""}
+
+    fake_runs(monkeypatch, reply)
+    texts = []
+    for i in range(4):
+        texts += [call("project_run", command="node --test"),
+                  call("project_edit", path="js/app.js", edits=[{"old": f"{200 + i}", "new": f"{201 + i}"}], message=f"Essai {i}")]
+    loop, msgs, _ = loop_for(store, token, texts, tmp_path, cfg_kw=RUNNER)
+    run = loop.run(msgs)
+    assert run.stop_reason == "stuck" and n[0] == 3
+
+
+def test_exit_status_1_of_a_search_is_an_answer_not_a_failed_run(project, tmp_path, monkeypatch):
+    assert workmod.exit_one_answer("grep -n \"a|b\" index.html") == "no match"
+    assert workmod.exit_one_answer("git diff --quiet a b") == "the files differ"
+    assert workmod.exit_one_answer("test -f dist/app.js") == "the condition is false"
+    for cmd in ("grep x f | wc -l", "grep x f && echo oui", "node --test", "npm test", "pytest -q", ""):
+        assert workmod.exit_one_answer(cmd) is None, cmd
+    store, token, _ = project
+
+    def reply(code):
+        if "grep -c" in code:
+            return {"exit_code": 2, "stdout": "", "stderr": "grep: nope: No such file"}
+        return {"exit_code": 1, "stdout": "", "stderr": ""}
+
+    ran = fake_runs(monkeypatch, reply)
+    texts = [call("project_run", command="grep -n localStorage js/app.js"), "Le fichier n'utilise pas localStorage."]
+    loop, msgs, _ = loop_for(store, token, texts, tmp_path, cfg_kw=RUNNER, policy=workmod.WorkPolicy(no_progress=99))
+    run = loop.run(msgs)
+    got = results(run)
+    assert "[exit code 1: no match (an answer, not an error)]" in got[0] and "The command failed" not in got[0]
+    assert loop.project["last_run"]["ok"] is True and loop.project["last_run"]["answer"] == "no match"
+    # the end gate neither runs the search again nor sends « the last command failed »
+    assert run.stop_reason == "answer" and len(ran) == 1 and run.report["work"]["gates"] == 0
+    # exit status 2 stays an error
+    loop, msgs, _ = loop_for(store, token, [call("project_run", command="grep -c x nope"), "Vu.", "Vu."], tmp_path,
+                             cfg_kw=RUNNER, policy=workmod.WorkPolicy(no_progress=99))  # fmt: skip
+    run = loop.run(msgs)
+    assert "The command failed" in results(run)[0] and loop.project["last_run"]["ok"] is False
+
+
+# ------------------------------------------------------------------ after a compaction: the live state
+
+
+def test_after_a_handoff_the_files_changed_last_are_read_again_from_the_store(project, tmp_path):
+    store, token, _ = project
+    big = "".join(f"const value_{i} = compute({i}, 'padding padding padding padding');\n" for i in range(160))
+    repo = store.open(token)
+    repo.commit({**repo.files_at(), "js/data.js": big.encode()}, "Données")
+    window = 8000  # a 32k window with everything four times smaller
+    work = []
+    for i in range(30):  # page after page of a big file read, files written: the old steps must go
+        work.append(call("project_read", path="js/data.js", from_line=1 + 5 * (i // 2), to_line=110 + 5 * (i // 2))
+                    if i % 2 == 0 else
+                    call("project_write", path=f"js/part{i}.js", content=f"// part {i}\n" + "let v = 1;\n" * 60,
+                         message=f"Ajoute la partie {i}"))  # fmt: skip
+    script = iter([*work, "Fait."])
+    summary = ("1. Décisions : un fichier par partie.\n2. Fichiers : js/part1.js… écrits.\n"
+               "3. Reste : vérifier la page, rien d'autre à faire ensuite.")  # fmt: skip
+
+    def reply(prompt: str):
+        return summary if "résumé de passation" in prompt[-3000:] else next(script)
+
+    loop, msgs, llm = loop_for(store, token, [reply] * 80, tmp_path, window=window)
+    loop.agent.cfg.max_tokens = 2000
+    run = loop.run(msgs)
+    assert run.stop_reason == "answer" and run.report["work"]["compactions"] >= 1
+    restored = [str(m["content"]) for m in run.messages if "relus à l'instant" in str(m.get("content"))]
+    assert restored, "no file was read again after the handoff"
+    note = restored[-1]
+    assert workmod.HARNESS_OPEN in note and "js/part" in note and "// part" in note
+    assert "let v = 1;" in note
+    # at most RESTORE_FILES files, each within its share of the window; data, never an instruction
+    assert 1 <= sum(1 for i in range(30) if f"js/part{i}.js:\n" in note) <= workmod.RESTORE_FILES
+    assert guard.UNTRUSTED_NOTE["fr"] in note
+
+
+def test_a_file_too_large_secret_or_gone_is_not_restored(project):
+    store, token, repo = project
+    st: dict = {}
+    live: dict = {}
+    codegit_tools.work_tools(store, token, lang="fr", state=st, live=live)
+    assert "let speed = 200;" in live["reread"]("js/app.js", 4000)
+    assert st["seen"]["js/app.js"]  # counts as read: the next edit needs no project_read
+    assert live["reread"]("js/app.js", 10) is None and live["reread"]("nope.js", 4000) is None
+    repo.commit({**{k: v for k, v in repo.files_at().items()}, ".env": b"KEY=abcdefgh\n"}, "Secret")
+    assert live["reread"](".env", 4000) is None
+
+
+# ------------------------------------------------------------------ the step budget, told
+
+
+def steps_script(n: int) -> list[str]:
+    return [call("project_write", path=f"js/s{i}.js", content=f"const s = {i};\n", message=f"Ajoute s{i}")
+            for i in range(n)]  # fmt: skip
+
+
+def test_the_model_is_told_its_steps_at_half_and_near_the_end_and_gets_one_extension(project, tmp_path):
+    store, token, _ = project
+    pol = workmod.WorkPolicy(max_steps=16, extend_steps=4, no_progress=99, end_gates=0)
+    loop, msgs, llm = loop_for(store, token, steps_script(40), tmp_path, policy=pol)
+    run = loop.run(msgs)
+    notes = [str(m["content"]) for m in run.messages if m["role"] == "user" and "étapes" in str(m.get("content"))]
+    assert any("Il te reste 8 étapes" in n for n in notes) and any("Il te reste 3 étapes" in n for n in notes)
+    granted = [n for n in notes if "4 étapes de plus" in n]
+    assert len(granted) == 1 and all(workmod.HARNESS_OPEN in n for n in notes)
+    work = run.report["work"]
+    assert run.stop_reason == "budget" and work["extended"] is True and work["steps"] == 20 and work["max_steps"] == 20
+    # not at every step: half, three left, the extension, three left again
+    assert len(notes) <= 4
+
+
+def test_no_extension_for_work_that_stopped_changing_files(project, tmp_path):
+    store, token, _ = project
+    pol = workmod.WorkPolicy(max_steps=10, extend_steps=4, no_progress=99, end_gates=0, same_result=99)
+    reads = [call("project_read", path="js/app.js", from_line=1, to_line=i + 1) for i in range(30)]
+    loop, msgs, _ = loop_for(store, token, reads, tmp_path, policy=pol)
+    run = loop.run(msgs)
+    assert run.stop_reason == "budget" and run.report["work"]["extended"] is False and run.report["work"]["steps"] == 10
+    assert workmod.WorkPolicy.load(pol.dump()) == pol  # the extension and the thresholds travel in the state
+
+
+# ------------------------------------------------------------------ omission placeholders
+
+
+@pytest.mark.parametrize("line", [
+    "// rest of code ...", "<!-- unchanged -->", "# … reste du code inchangé …", "// ... existing code ...",
+    "/* rest of styles unchanged */", "{/* ...rest of component... */}", "    // ... (le reste du script est inchangé)",
+    "(unchanged code ...)", "<!-- ... rest of the page ... -->",
+])  # fmt: skip
+def test_an_omission_placeholder_is_found(line):
+    assert codegit_tools.omission(f"function a() {{}}\n{line}\n")[0] == 2
+
+
+@pytest.mark.parametrize("line", [
+    "// rest of the game loop", "<!-- header -->", "// existing users are kept", "const rest = items.slice(1);",
+    "/* ... */", "// …", "// TODO: later", "* Rest of the docs...", "console.log('unchanged');", "...args",
+])  # fmt: skip
+def test_real_code_and_real_comments_are_not_placeholders(line):
+    assert codegit_tools.omission(f"function a() {{}}\n{line}\n") is None
+
+
+def test_a_write_or_an_edit_holding_a_placeholder_is_refused_with_what_to_do(project, tmp_path):
+    store, token, _ = project
+    lazy = "let speed = 250;\n// ... rest of the code unchanged ...\n"
+    texts = [call("project_write", path="js/app.js", content=lazy, message="Ralentit"),
+             call("project_edit", path="index.html", message="Titre",
+                  edits=[{"old": PAGE.split("\n")[1], "new": "<!-- unchanged -->"}]),
+             call("project_write", path="docs/guide.md", content="Écrivez `// rest of code ...` jamais.\n// rest of code ...\n",
+                  message="Guide"),
+             call("project_edit", path="js/app.js", edits=[{"old": "200", "new": "250"}], message="Ralentit"), "Fait."]  # fmt: skip
+    loop, msgs, _ = loop_for(store, token, texts, tmp_path)
+    run = loop.run(msgs)
+    got = results(run)
+    for r in got[:3]:
+        assert "placeholder instead of real content" in r and "Nothing was saved" in r and "project_edit" in r
+    assert "Saved as version" in got[3]
+    files = store.open(token).files_at()
+    assert files["js/app.js"] == b"let speed = 250;\nfunction go() {\n  return speed;\n}\n" and "docs/guide.md" not in files
+    # a file that already holds such a line (a guide that shows one) stays writable
+    repo = store.open(token)
+    repo.commit({**files, "notes.md": b"Exemple :\n// rest of code ...\n"}, "Notes")
+    st: dict = {}
+    tools = {t.name: t for t in codegit_tools.work_tools(store, token, lang="fr", state=st)}
+    tools["project_read"].run({"path": "notes.md"})
+    assert "Saved as version" in tools["project_write"].run(
+        {"path": "notes.md", "content": "Exemple, encore :\n// rest of code ...\n", "message": "Notes"})
+
+
+# ------------------------------------------------------------------ a malformed call: one retry
+
+
+def test_a_call_nothing_could_read_gets_one_retry_and_is_never_shown_as_the_answer(project, tmp_path):
+    store, token, _ = project
+    broken = "Je corrige.\n<tool_call>\n<function=project_edit\n<parameter=path>js/app.js"
+    good = call("project_edit", path="js/app.js", edits=[{"old": "200", "new": "250"}], message="Ralentit")
+    loop, msgs, llm = loop_for(store, token, [broken, good, "Fait."], tmp_path)
+    run = loop.run(msgs)
+    assert run.stop_reason == "answer" and run.answer == "Fait." and run.report["work"]["malformed_calls"] == 1
+    assert "mal formé" in llm.seen[1] and b"250" in store.open(token).files_at()["js/app.js"]
+    # twice in a row: one retry only, and the broken call's text is dropped from what the person reads
+    loop, msgs, llm = loop_for(store, token, [broken, broken, "x"], tmp_path)
+    run = loop.run(msgs)
+    assert len(llm.seen) == 2 and run.answer == "Je corrige." and "<function" not in run.answer
+
+
+# ------------------------------------------------------------------ Bird Runner by default, no question
+
+
+def test_a_run_in_bird_runner_does_not_ask_by_default_and_asks_when_the_person_chose_so(project, tmp_path, monkeypatch):
+    store, token, _ = project
+    ran = fake_runs(monkeypatch)
+    asked = []
+
+    def confirm(tool, args):
+        asked.append(args.get("command"))
+        return guard.PAUSE
+
+    texts = [call("project_run", command="node --test"), call("project_run", command="node -e \"1\""), "Vérifié."]
+    loop, msgs, _ = loop_for(store, token, list(texts), tmp_path, cfg_kw=RUNNER, confirm=confirm)
+    run = loop.run(msgs)
+    assert run.stop_reason == "answer" and len(ran) == 2 and asked == []  # no card
+    # the person's preference « ask before each execution »: the card comes back
+    loop, msgs, _ = loop_for(store, token, list(texts), tmp_path, cfg_kw=RUNNER, confirm=confirm,
+                             policy=workmod.WorkPolicy(no_progress=99, end_gates=0, ask_runs=True))  # fmt: skip
+    run = loop.run(msgs)
+    assert run.stop_reason == "confirm" and asked == ["node --test"] and len(ran) == 2
+
+
+def test_an_install_and_a_run_after_injected_instructions_still_ask(project, tmp_path, monkeypatch):
+    store, token, _ = project
+    ran = fake_runs(monkeypatch)
+    asked = []
+
+    def confirm(tool, args):
+        asked.append(args.get("command"))
+        return guard.PAUSE
+
+    loop, msgs, _ = loop_for(store, token, [call("project_run", command="npm install left-pad"), "x"], tmp_path,
+                             cfg_kw=RUNNER, confirm=confirm)  # fmt: skip
+    assert loop.run(msgs).stop_reason == "confirm" and asked == ["npm install left-pad"] and not ran
+    asked.clear()
+    pol = workmod.WorkPolicy(no_progress=99, end_gates=0, tainted=True)  # a file or a result looked like orders
+    loop, msgs, _ = loop_for(store, token, [call("project_run", command="node --test"), "x"], tmp_path,
+                             cfg_kw=RUNNER, confirm=confirm, policy=pol)  # fmt: skip
+    assert loop.run(msgs).stop_reason == "confirm" and asked == ["node --test"] and not ran
+
+
+def test_the_preference_is_read_from_the_request_then_the_turns_config_then_the_deployment(monkeypatch):
+    class Req:
+        runner_ask = None
+
+    class Cfg:
+        pass
+
+    assert canvas_work.asks_runs(Req(), Cfg()) is False  # default: Bird Runner, no question
+    monkeypatch.setenv("BIRD_RUNNER_ASK", "1")
+    assert canvas_work.asks_runs(Req(), Cfg()) is True and settings.Settings.from_env({"BIRD_RUNNER_ASK": "1"}).runner_ask
+    assert settings.Settings.from_env({}).runner_ask is False
+    req = Req()
+    req.runner_ask = False  # the person's own choice wins over the deployment's default, both ways
+    assert canvas_work.asks_runs(req, Cfg()) is False
+    monkeypatch.delenv("BIRD_RUNNER_ASK")
+    req.runner_ask = True
+    assert canvas_work.asks_runs(req, Cfg()) is True
+    req.runner_ask = "yes"  # not a boolean: ignored
+    cfg = Cfg()
+    cfg.runner_ask = True
+    assert canvas_work.asks_runs(req, cfg) is True and canvas_work.asks_runs(req, Cfg()) is False
+
+
+def test_outside_the_loop_the_projects_run_tool_follows_the_same_rule(project, tmp_path):
+    store, token, _ = project
+    cfg = Config(workspace=tmp_path, audit_file=None, **RUNNER)
+    tools = {t.name: t for t in codegit_tools.tools(store, token, lang="fr", cfg=cfg)}
+    run = tools["project_run"]
+    assert run.sandboxed and not extras.needs_confirm(run, False, {"command": "node --test"})
+    assert extras.needs_confirm(run, False, {"command": "node --test"}, ask_runs=True)  # the person's choice
+    assert extras.needs_confirm(run, False, {"command": "pip install x"})  # reaches a registry
+    assert extras.needs_confirm(run, True, {"command": "node --test"})  # after content that looked like orders
+    # every other guard is where it was: a connector's write asks, a read does not
+    write = extras.ExtraTool("create_note", {}, lambda a: "", read_only=False, origin="mcp:Carnet")
+    read = extras.ExtraTool("list_notes", {}, lambda a: "", read_only=True, origin="mcp:Carnet")
+    assert extras.needs_confirm(write, False, {}) and extras.needs_confirm(write, False, {}, ask_runs=False)
+    assert not extras.needs_confirm(read, False, {}) and extras.needs_confirm(read, True, {})
+
+
+def test_run_python_asks_only_when_tainted_or_when_the_person_chose_to_be_asked(tmp_path):
+    cfg = Config(workspace=tmp_path, audit_file=None)
+    asked = []
+
+    def confirm(tool, args):
+        asked.append(tool)
+        return True
+
+    kw = {"side_effects": 0, "cfg": cfg, "confirm": confirm, "user_text": "calcule"}
+    assert guard.gate("run_python", {"code": "print(1)"}, tainted=False, **kw) == "allow" and not asked
+    assert guard.gate("run_python", {"code": "print(1)"}, tainted=True, **kw) == "confirmed" and asked == ["run_python"]
+
+    class Asking:
+        max_side_effects = cfg.max_side_effects
+        runner_ask = True
+
+    kw["cfg"] = Asking()
+    assert guard.gate("run_command", {"command": "ls"}, tainted=False, **kw) == "confirmed"
+    assert guard.gate("make_document", {"title": "x"}, tainted=False, **kw) == "allow"  # only the runner's tools

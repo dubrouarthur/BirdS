@@ -256,3 +256,29 @@ def test_the_deck_check_is_the_agents_only(tmp_path):
     ctx.request = "Fais une présentation sur la tour Eiffel"
     out = files_tool.make_slides({"title": "La tour Eiffel", "slides": [{"title": "Histoire", "bullets": ["1889"]}]}, ctx)
     assert "title slide + 1 slides" in out  # the trained path of the other profiles is byte for byte what it was
+
+
+def test_the_training_examples_of_the_workbook_tool_are_executed_by_the_harness():
+    import random
+
+    from birds.schema import errors
+    from birds.synth import office_edit
+
+    recs = [r for r in (office_edit.workbook_record(random.Random(i), lg) for i in range(6) for lg in ("fr", "en")) if r]
+    assert len(recs) >= 10 and not any(errors(r) for r in recs)
+    for r in recs:
+        calls = [m for m in r["messages"] if m.get("tool_calls")]
+        assert [c["tool_calls"][0]["function"]["name"] for c in calls] == ["edit_workbook"]
+        assert "version 2" in r["messages"][-2]["content"] and "version 2" in r["messages"][-1]["content"]
+    # never the evaluation's own words (evals/office_edit/cases.json)
+    asks = {t["ask"].lower() for c in json.loads(open("evals/office_edit/cases.json", encoding="utf-8").read())
+            for t in c["turns"]}  # fmt: skip
+    assert not any(m["content"].split("\n\n")[0].lower() in asks for r in recs for m in r["messages"] if m["role"] == "user")
+
+
+def test_the_fixed_cases_hold_the_two_reports_of_the_owner():
+    cases = {c["id"]: c for c in json.loads(open("evals/office_edit/cases.json", encoding="utf-8").read())}
+    assert [t["ask"] for t in cases["P"]["turns"]] == ["je voudrais apprendre le piano trouve moi des app", "ajoute une ligne"]
+    assert cases["P"]["turns"][1]["open_table"] and "no_new_canvas" in cases["P"]["turns"][1]["checks"]
+    assert cases["F"]["turns"][0]["ask"] == "Fais une présentation sur la tour Eiffel"
+    assert set(cases) == set("ABCDEPFGH")

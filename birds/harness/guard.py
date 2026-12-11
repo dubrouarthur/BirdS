@@ -684,6 +684,9 @@ _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _ANY_ADDRESS = re.compile(r"[^@\s<>,;\"'\\]+@[^@\s<>,;\"'\\]+")
 
 
+RUNNER_CODE_TOOLS = ("run_python", "run_command")  # what « ask before each execution » covers (``gate``)
+
+
 def needs_approval(tool: str, args: dict, user_text: str | None) -> bool:
     """After a page that looked like it gave orders, which call still needs the user's yes.
 
@@ -707,7 +710,14 @@ def gate(tool: str, args: dict, *, tainted: bool, side_effects: int, cfg, confir
         return "allow"
     if side_effects >= cfg.max_side_effects:
         return "denied_cap"
-    if not tainted or not needs_approval(tool, args, user_text):
+    # Code and commands run in Bird Runner (docs/RUNNER.md): a container with no network interface that holds the
+    # conversation's working files and nothing else of the person's, so a run there can send nothing out. It does
+    # not ask by default (owner, 11/12/2026: « laisse bird utiliser le birdrunner par défaut, ne demande que si la
+    # personne a mis dans les paramètres de demander à chaque fois »). Two things still ask: the person's own
+    # choice « ask before each execution » (``cfg.runner_ask`` True, set from the chat's preference), and a run
+    # after content that looked like injected instructions (``tainted``), as before.
+    ask_each = tool in RUNNER_CODE_TOOLS and getattr(cfg, "runner_ask", None) is True
+    if not ask_each and (not tainted or not needs_approval(tool, args, user_text)):
         return "allow"
     answer = confirm(tool, args) if confirm is not None else False
     if answer is PAUSE:

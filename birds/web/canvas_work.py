@@ -90,6 +90,26 @@ def enabled(cfg) -> bool:
     return bool(getattr(cfg, "work_loop", False))
 
 
+def asks_runs(request, cfg=None) -> bool:
+    """« Ask before each execution »: whether this turn's runs in Bird Runner ask the person first. Default NO
+    (owner, 11/12/2026: « laisse bird utiliser le birdrunner par défaut, ne demande que si la personne a mis dans
+    les paramètres de demander à chaque fois »; the security reasoning is on ``WorkPolicy.ask_runs``). In order:
+
+    1. the person's preference, sent by the chat with the request like the other chat preferences: the request
+       body's boolean ``runner_ask`` (ChatRequest.runner_ask; the toggle lives in the chat's tools menu);
+    2. the harness configuration of the turn (``Config.runner_ask``), when the backend set one;
+    3. the deployment's default, BIRD_RUNNER_ASK (birds/web/settings.py ``runner_ask_default``).
+
+    A missing or malformed value never turns asking ON by accident nor OFF against a deployment's default."""
+    from . import settings
+
+    for holder in (request, cfg):
+        got = getattr(holder, "runner_ask", None) if holder is not None else None
+        if isinstance(got, bool):
+            return got
+    return settings.runner_ask_default()
+
+
 def project_of(request) -> dict | None:
     canvas = getattr(request, "canvas", None)
     proj = canvas.get("project") if isinstance(canvas, dict) else None
@@ -638,7 +658,7 @@ def _start(agent, p, request, ctx, *, token: str, extra: dict, sys_text: str, bo
     if agent.hooks.on_reflexion:
         agent.hooks.on_reflexion({"level": lvl.key, "auto": not chosen})
     gates = {"end_gates": NEW_GATES} if extra.get("page") or extra.get("new") else {}
-    policy = workmod.WorkPolicy.for_cfg(agent.cfg, lg, **gates)
+    policy = workmod.WorkPolicy.for_cfg(agent.cfg, lg, ask_runs=asks_runs(request, agent.cfg), **gates)
     policy.tainted = tainted
     messages = [{"role": "system", "content": sys_text}, *(history or [])]
     if messages[1:2] and messages[1].get("role") == "system":
