@@ -104,7 +104,8 @@ def test_the_runners_answer_is_read_as_facts_and_a_failure_is_one_line_for_the_m
     assert f[0] == "acceptance check « Entrée ajoute » failed: the text « Pain » is not on the page (page text then: « Tâches »)"
     assert f[1].endswith("(controls on the page: Ajouter)")
     assert got.lines().startswith("Acceptance checks: 1/3 passed.\n- ok: ok\n- acceptance check")
-    assert got.as_dict() == {"status": "ran", "reason": "", "passed": 1, "total": 3, "failed": ["Entrée ajoute", "Bouton absent"]}
+    assert got.as_dict() == {"status": "ran", "reason": "", "passed": 1, "total": 3, "failed": ["Entrée ajoute", "Bouton absent"],
+                             "skipped": 0}
     assert not acceptance.parse({"ok": False}).ran and acceptance.parse({"ok": True}).reason == "failed"
     assert acceptance.unavailable("runner_old").lines() == "Acceptance checks not run (runner_old)."
 
@@ -434,3 +435,56 @@ def test_a_segment_that_pauses_leaves_no_item_in_progress_on_the_page():
     quiet = Ctx()
     canvas_work._rest_plan(quiet, {"todos": [{"text": "x", "status": "done"}]}, "fr")
     assert quiet.events == []
+
+
+# ------------------------------------------------------------------ a heavy page: the browser's time is not a defect
+
+
+class FakeRunner:
+    """A runner that has time for one check a call (a three.js page in software WebGL)."""
+
+    def __init__(self, verdicts):
+        self.verdicts, self.calls = verdicts, []
+
+    def post(self, url, json=None, **kw):
+        self.calls.append([c["name"] for c in json["accept"]])
+        rows = [{"name": c["name"], "ran": i == 0, "pass": i == 0 and self.verdicts[c["name"]],
+                 "why": "" if i == 0 else "not run: the check's time was spent", "timeout": i > 0, "facts": {}}
+                for i, c in enumerate(json["accept"])]  # fmt: skip
+        if not self.verdicts[json["accept"][0]["name"]]:
+            rows[0]["why"] = "nothing visible changed on the page after the steps"
+
+        class R:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return {"ok": True, "accept": rows, "duration_ms": 15000}
+
+        return R()
+
+
+def test_checks_the_browser_had_no_time_for_are_played_again_alone_and_never_called_failures(store, tmp_path):
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(runner_url="http://runner.test", runner_token="t" * 24, conversation_id="c1")
+    doc = canvas_work.page_doc({"index.html": PAGE})
+    names = ["lancer", "piloter", "pause", "reprise"]
+    checks = [{"name": n, "steps": [{"do": "press", "key": "p"}], "expect": {"moving": True}} for n in names]
+    fake = FakeRunner({"lancer": True, "piloter": True, "pause": False, "reprise": True})
+    res = acceptance.run(cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session="s", client=fake)
+    # three calls at most: each plays what the one before had no time for
+    assert fake.calls == [names, names[1:], names[2:]]
+    assert [(o.name, o.passed, o.timed) for o in res.outcomes] == [
+        ("lancer", True, False), ("piloter", True, False), ("pause", False, False), ("reprise", False, True)]
+    assert res.passed == 2 and res.skipped == 1 and not res.ok
+    assert res.failures() == ["acceptance check « pause » failed: nothing visible changed on the page after the steps"]
+    assert "NOT a defect to fix" in res.lines() and "« reprise »" in res.lines().splitlines()[-1]
+    assert res.as_dict() == {"status": "ran", "reason": "", "passed": 2, "total": 3, "failed": ["pause"], "skipped": 1}
+    said = canvas_work.verified_lines({"last_page": {"checked": True, "ok": True, "head": "h", "accept": res.as_dict()}}, "h", "fr")
+    assert said[1] == ("Scénarios joués dans le navigateur : 2/3 réussis ; en échec : « pause » ; 1 non joué (page lourde, "
+                       "temps du navigateur écoulé).")  # fmt: skip
+    # all passed and one never played: the played ones decide, the answer still says one was not played
+    fine = acceptance.run(cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session="s",
+                          client=FakeRunner(dict.fromkeys(names, True)))  # fmt: skip
+    assert fine.ok and fine.failures() == [] and fine.skipped == 1

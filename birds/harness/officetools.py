@@ -516,6 +516,9 @@ def change_items(rep: dict, lang: str, limit: int) -> list[dict]:
             else:
                 out.append({"what": what, "lead": lead, "before": ch["before"] if what != "added" else "",
                             "after": ch["after"] if what != "removed" else ""})  # fmt: skip
+    if lang != "en":  # the map's word for an empty cell, in the person's language
+        for it in out:
+            it["before"], it["after"] = it["before"].replace("(empty)", "(vide)"), it["after"].replace("(empty)", "(vide)")
     total = sum(rep["counts"].values())
     shown_changes = len(rep["changes"])
     if len(out) > limit:
@@ -550,11 +553,39 @@ def _theme_delta(before: str, after: str) -> str:
     return ", ".join(d) if d else f"« {after[:120]} »"
 
 
-def refused_lines(rep: dict) -> list[str]:
+# the refusals of officemap.apply (the harness's own log lines, in English for the model) said in French to the
+# person; a reason not listed here is shown as the log gives it
+_REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
+    (r"^\w+ on (?P<id>.+?): no such item in this file$", "{id} : cet élément n'existe pas dans le fichier"),
+    (r"^add_slide after (?P<id>.+?): no such slide in this file$", "nouvelle diapo après {id} : cette diapo n'existe pas"),
+    (r"^replace_text (?P<q>« .*? »): this text is not in the file$", "{q} : ce texte n'est pas dans le fichier"),
+    (r"^replace_text (?P<q>« .*? »): this text is in no text cell$", "{q} : ce texte n'est dans aucune cellule de texte"),
+    (r"^replace_text (?P<q>« .*? »): this text is not in (?P<id>.+)$", "{q} : ce texte n'est pas dans {id}"),
+    (r"^\w+ on (?P<id>.+?): no sheet (?P<s>« .*? ») in this file \(sheets: (?P<l>.*)\)$",
+     "{id} : la feuille {s} n'existe pas (feuilles : {l})"),
+    (r"^(?P<op>\w+): not an operation for a \.(?P<k>\w+) file$", "{op} : opération impossible sur un fichier .{k}"),
+    (r"^\w+ on (?P<id>.+?): this paragraph was deleted by an earlier operation$",
+     "{id} : ce paragraphe a été supprimé par une opération précédente"),
+    (r"^\w+ on (?P<id>.+?): this paragraph holds a picture.*$", "{id} : ce paragraphe contient une image"),
+    (r"^set_theme: this \w+ has no theme part$", "thème : ce fichier n'a pas de thème modifiable"),
+    (r"^set_theme background.*$", "fond : ce fichier n'a pas de fond de thème modifiable"),
+))  # fmt: skip
+
+
+def refused_lines(rep: dict, lang: str = "en") -> list[str]:
+    """What was refused and why, one line each, in the person's language."""
     out = []
     for r in rep["refused"]:
         m = _REFUSED.match(r)
-        out.append((f"{m.group('what')} — {m.group('why')}" if m and m.group("why") else r)[:240])
+        what = (f"{m.group('what')}: {m.group('why')}" if m and m.group("why") else m.group("what") if m else r).strip()
+        line = ""
+        if lang != "en":
+            for rx, fr in _REFUSED_FR:
+                got = rx.match(what)
+                if got:
+                    line = fr.format(**got.groupdict())
+                    break
+        out.append((line or (f"{m.group('what')} — {m.group('why')}" if m and m.group("why") else r))[:240])
     return out
 
 
@@ -586,7 +617,7 @@ def statement(entry: dict, lang: str, limit: int = ANSWER_CHANGES) -> str:
         lines = [s["head"].format(file=entry["file"], version=entry["version"])]
         changes = change_lines(rep, lg, limit)
         lines += [f"- {x}" for x in changes] or [f"- {s['none']}"]
-    refused = refused_lines(rep)
+    refused = refused_lines(rep, lg)
     if refused:
         lines.append("")
         lines.append(s["refused"])
@@ -609,9 +640,9 @@ def card(entry: dict, lang: str) -> dict:
     return {"type": "officeedit", "lang": lg, "file": entry["file"], "name": entry["name"], "kind": rep["kind"],
             "version": entry["version"], "from": entry["from"], "how": entry["how"],
             "versions": entry.get("versions") or [], "counts": rep["counts"],
-            "changes": [{"what": x["what"], "lead": x["lead"][:80], "before": x["before"][:200],
-                         "after": x["after"][:200]} for x in change_items(rep, lg, CARD_CHANGES)],
-            "refused": [x[:260] for x in refused_lines(rep)[:6]],
+            "changes": [{"what": x["what"], "lead": x["lead"][:80], "before": x["before"][:160],
+                         "after": x["after"][:160]} for x in change_items(rep, lg, CARD_CHANGES)],
+            "refused": [x[:260] for x in refused_lines(rep, lg)[:6]],
             "kept": preserved_text(rep, lg)[:300], "lost": preserved_text(rep, lg, kept=False)[:300],
             **({"script": entry["script"]} if entry.get("script") else {})}  # fmt: skip
 

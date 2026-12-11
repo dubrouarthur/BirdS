@@ -1081,6 +1081,10 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
                     else f"Scenarios played in the browser: {ok_n}/{total} passed")  # fmt: skip
             if failed:
                 said += (" ; en échec : " if fr else "; failing: ") + ", ".join(f"« {x} »" for x in failed)
+            skipped = int(acc.get("skipped") or 0)
+            if skipped:  # a heavy page: the browser's time was spent before these were played
+                said += (f" ; {skipped} non joué{'s' if skipped > 1 else ''} (page lourde, temps du navigateur écoulé)"
+                         if fr else f"; {skipped} not played (heavy page, the browser's time was spent)")  # fmt: skip
             out.append(said + ".")
         else:
             out.append("Scénarios d'usage non joués dans le navigateur." if fr

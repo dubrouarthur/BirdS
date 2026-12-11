@@ -129,6 +129,7 @@ class Outcome:
     ran: bool
     why: str = ""
     facts: dict = field(default_factory=dict)
+    timed: bool = False  # the browser's time was spent before the check ended: not a fact about the page
 
 
 @dataclass(frozen=True)
@@ -146,17 +147,28 @@ class Result:
         return self.status == "ran"
 
     @property
+    def played(self) -> tuple[Outcome, ...]:
+        return tuple(o for o in self.outcomes if not o.timed)
+
+    @property
+    def skipped(self) -> int:
+        return sum(o.timed for o in self.outcomes)
+
+    @property
     def passed(self) -> int:
-        return sum(o.passed for o in self.outcomes)
+        return sum(o.passed for o in self.played)
 
     @property
     def ok(self) -> bool:
-        return self.ran and bool(self.outcomes) and all(o.passed for o in self.outcomes)
+        return self.ran and bool(self.played) and all(o.passed for o in self.played)
 
     def failures(self, limit: int = 6) -> list[str]:
-        """One factual line per failed check, for the model and the end gate (English, like pagecheck.problems)."""
+        """One factual line per failed check, for the model and the end gate (English, like pagecheck.problems).
+        A check the browser had no time to finish is not one: live 11/12/2026, a three.js game (software WebGL, slow
+        captures) had 4 of its 5 checks cut at the 15 s ceiling, reported as failures, and the model spent 14
+        check_page calls and 348,000 tokens « fixing » a pause that worked."""
         out = []
-        for o in self.outcomes:
+        for o in self.played:
             if o.passed:
                 continue
             line = f"acceptance check « {o.name} » failed: {o.why or 'not run'}"
@@ -172,14 +184,18 @@ class Result:
         """The whole report as the tool result shows it."""
         if not self.ran:
             return f"Acceptance checks not run ({self.reason})."
-        rows = [f"Acceptance checks: {self.passed}/{len(self.outcomes)} passed."]
-        rows += [f"- ok: {o.name}" for o in self.outcomes if o.passed]
+        rows = [f"Acceptance checks: {self.passed}/{len(self.played)} passed."]
+        rows += [f"- ok: {o.name}" for o in self.played if o.passed]
         rows += [f"- {x}" for x in self.failures()]
+        if self.skipped:
+            names = ", ".join(f"« {o.name} »" for o in self.outcomes if o.timed)
+            rows.append(f"- not played, the browser's time was spent (a heavy page; NOT a defect to fix, do not "
+                        f"change the page for it): {names}")
         return "\n".join(rows)
 
     def as_dict(self) -> dict:
-        return {"status": self.status, "reason": self.reason, "passed": self.passed, "total": len(self.outcomes),
-                "failed": [o.name for o in self.outcomes if not o.passed][:6]}  # fmt: skip
+        return {"status": self.status, "reason": self.reason, "passed": self.passed, "total": len(self.played),
+                "failed": [o.name for o in self.played if not o.passed][:6], "skipped": self.skipped}  # fmt: skip
 
 
 def unavailable(reason: str) -> Result:
@@ -213,12 +229,17 @@ def parse(got: dict, seconds: float = 0.0) -> Result:
         if isinstance(facts.get("controls"), list):
             keep["controls"] = [pagecheck._quote(x, 40) for x in facts["controls"][:10] if isinstance(x, str)]
         out.append(Outcome(name=pagecheck._quote(row.get("name"), 80), passed=row.get("pass") is True,
-                           ran=row.get("ran") is True, why=pagecheck._quote(row.get("why"), 300), facts=keep))  # fmt: skip
+                           ran=row.get("ran") is True, why=pagecheck._quote(row.get("why"), 300), facts=keep,
+                           timed=row.get("timeout") is True))  # fmt: skip
     return Result(status="ran", outcomes=tuple(out), seconds=float(got.get("duration_ms") or 0) / 1000 or seconds)
 
 
+ROUNDS = 3  # runner calls for one set of checks: the ones a call had no time for are played in the next
+
+
 def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None) -> Result:
-    """Play ``checks`` (``clean``'s) on ``doc`` in Bird Runner's browser. Never raises."""
+    """Play ``checks`` (``clean``'s) on ``doc`` in Bird Runner's browser. Never raises. The checks a call's 15 s had
+    no time for (a heavy page) are sent again alone, up to ``ROUNDS`` calls; the ones still not played are said so."""
     checks = clean(checks)
     if not checks:
         return unavailable("none")
@@ -227,6 +248,29 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         return unavailable(why)
     if not pagecheck.previewable(doc):
         return unavailable("not_page")
+    t0 = time.monotonic()
+    done: dict[int, Outcome] = {}
+    todo = list(range(len(checks)))
+    for _ in range(ROUNDS):
+        got = _post(cfg, doc, frame, [checks[i] for i in todo], session, client)
+        if not got.ran:
+            if done:
+                break
+            return got
+        progress = False
+        for i, o in zip(todo, got.outcomes, strict=False):
+            if not o.timed or i not in done:
+                done[i] = o
+            progress = progress or not o.timed
+        todo = [i for i in todo if i not in done or done[i].timed]
+        if not todo or not progress:
+            break
+    out = Result(status="ran", outcomes=tuple(done[i] for i in sorted(done)), seconds=time.monotonic() - t0)
+    _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
+    return out
+
+
+def _post(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], session: str, client) -> Result:
     t0 = time.monotonic()
     try:
         body = pagecheck.request_body(doc, frame, session or runner.session_of(cfg), 0, RUN_S)
@@ -249,6 +293,4 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     if r.status_code != 200 or not isinstance(got, dict) or not got.get("ok"):
         code = (got or {}).get("error") if isinstance(got, dict) else ""
         return unavailable({"busy": "busy", "session_quota": "quota", "no_browser": "no_browser"}.get(code or "", "failed"))
-    out = parse(got, time.monotonic() - t0)
-    _LOG.info("acceptance: %d/%d passed %.1fs", out.passed, len(out.outcomes), out.seconds)
-    return out
+    return parse(got, time.monotonic() - t0)

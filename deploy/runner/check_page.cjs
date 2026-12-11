@@ -388,7 +388,7 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     const before = await page.evaluate(readState);
     row.ran = true;
     for (const st of check.steps || []) {
-      if (Date.now() > deadline - 600) { row.why = "the check ran out of time before its last steps"; break; }
+      if (Date.now() > deadline - 600) { row.why = "the check ran out of time before its last steps"; row.timeout = true; break; }
       if (st.do === "wait") { await page.waitForTimeout(Math.min(1500, Math.max(0, Number(st.ms) || 300))); continue; }
       if (st.do === "press") {
         const times = Math.min(20, Math.max(1, Number(st.times) || 1));
@@ -551,7 +551,7 @@ async function collected(page) {
   for (const [i, check] of accept.entries()) {
     const left = deadline - Date.now();
     if (left < 1800) {
-      out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", facts: {} });
+      out.accept.push({ name: String(check.name || "").slice(0, 80), pass: false, ran: false, why: "not run: the check's time was spent", timeout: true, facts: {} });
       continue;
     }
     const until = Math.min(deadline, Date.now() + Math.max(1800, left / (accept.length - i)) + 400);

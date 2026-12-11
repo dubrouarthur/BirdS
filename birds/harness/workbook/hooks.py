@@ -125,6 +125,46 @@ class WbPrep:
     workbook: bool = True
 
 
+class ToAgent(Exception):  # noqa: N818 - a hand-over, not an error
+    """The workbook turn is handed to the agent loop (Bird 35B, « l'agent a la main »): the typed plan cannot do
+    what is asked — the planner said so (intent « agent »), or its plan was refused after its correction, or no
+    model plan came back for an edit and only the rules' guess was left. The agent loop then edits the real file
+    with edit_office_file / run_office_script (birds/harness/officetools.py), whose report is checked by the harness.
+
+    Raised, not returned, on purpose: ``analysis.hooks.prepare`` (the only caller) returns None for any exception
+    of the workbook module (« the analysis must never lose the turn »), and a turn with no data preparation is the
+    agent loop's (web/backends.py: ``af = … data_prep is None …``). A returned value would be profiled as a plain
+    table by the data card, and the agent loop switched off. ``why`` is logged (event « workbook_to_agent »)."""
+
+    def __init__(self, why: str, meta: dict | None = None):
+        super().__init__(why)
+        self.why, self.meta = why, dict(meta or {})
+
+
+def agent_profile(llm) -> bool:
+    """The model ``llm`` reaches runs its chat turn as an agent loop (models.Autonomy.agent_first, Bird 35B) and
+    the loop is not switched off (BIRD_AGENT_FIRST=0): a workbook turn may then be handed to it (``ToAgent``).
+    BIRD_WORKBOOK_HANDOVER=0 keeps the turn in the workbook module whatever happens (the « before » arm of an A/B)."""
+    import os
+
+    if os.environ.get("BIRD_AGENT_FIRST", "").strip() == "0" or os.environ.get("BIRD_WORKBOOK_HANDOVER", "").strip() == "0":
+        return False
+    try:
+        from birds.harness import models
+
+        m = models.spec_of(llm)
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(m is not None and m.autonomy.agent_first)
+
+
+def _hand_over(why: str, meta: dict) -> ToAgent:
+    log.info(json.dumps({"event": "workbook_to_agent", "why": why[:200],
+                         **{k: meta[k] for k in ("source", "rounds", "seconds", "refused", "fallback") if k in meta}},
+                        ensure_ascii=False, default=str))  # fmt: skip
+    return ToAgent(why, meta)
+
+
 @dataclass
 class Handoff:
     """A plain computation, handed back to the data card: the analysis spec the planner's call chose (``obj``:
@@ -194,9 +234,13 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
             picked = None  # selected in the sheet, not what the request is about
         scope = planner.scope_of(st, picked) if picked else None
         more = planner.scope_more(st, picked) if scope is not None else []
+        # the agent loop takes the turn only for a request typed in the chat (a turn sent from the workbook's own
+        # panel, with its selection, stays the panel's: its answer is drawn on the open grid)
+        to_agent = mode != "rules" and llm is not None and not selection and agent_profile(llm)
         planned = planner.decide(llm if mode != "rules" else None, tok, st, words or "", findings, lang=lang, mode=mode,
                                  structured=structured, budget=budget or planner.BUDGET_S,
-                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope, more=more)  # fmt: skip
+                                 cache_salt=cache_salt, frame=frame, history=history, selection=scope, more=more,
+                                 agent=to_agent)  # fmt: skip
     except WorkbookError:
         return None
     except Exception:  # noqa: BLE001 - the workbook must never lose the turn
@@ -204,6 +248,13 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         return None
     plan = planned.plan
     meta = {"source": planned.source, **planned.meta, **({"replay_error": replay_err} if replay_err else {})}
+    if to_agent:
+        # never a silent partial plan: what the model could not plan is not replaced by the rules' guess of an edit
+        # (live 11/12/2026, three changes asked: the refused model plan fell back to rules that made none of them)
+        if plan is not None and plan["intent"] == planner.AGENT:
+            raise _hand_over("the planner handed over", meta)
+        if planned.source == "fallback" and (meta.get("invalid") or (plan is not None and plan["intent"] == "edit")):
+            raise _hand_over(str(meta.get("fallback") or "no model plan"), meta)
     if plan is None or plan["intent"] in ("none", "formula_help") or (
             plan["intent"] == "query" and not plan["query"] and not plan.get("calc")):  # fmt: skip
         # the data card (analysis.hooks) or the model alone: the analysis this same call chose, when a model chose
@@ -217,10 +268,13 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
                                                                r"file|sheet|spreadsheet", (words or "").lower()):  # fmt: skip
         return None
     try:
-        return _do(st, plan, findings, words or "", lang, meta)
+        got = _do(st, plan, findings, words or "", lang, meta)
     except Exception:  # noqa: BLE001
         log.warning("workbook turn failed", exc_info=True)
         return None
+    if to_agent and got.card.get("error") and plan["intent"] == "edit":
+        raise _hand_over("the patch was refused when applied: " + str(got.card["error"]), meta)
+    return got
 
 
 def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict) -> WbPrep:

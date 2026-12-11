@@ -450,6 +450,8 @@ class ColInfo:
     pattern: str = ""  # majority R1C1 pattern of its formulas
     pattern_share: float = 0.0
     sample: list = field(default_factory=list)
+    example: str = ""  # the first formula of the majority pattern, as written in its cell (A1)
+    example_row: int = 0
 
 
 @dataclass
@@ -602,6 +604,7 @@ def _columns(book: Book, reg: Region) -> None:
         head = s.cells.get((reg.header, c))
         header = " ".join(str(head).split()) if head is not None else f"Colonne {col_letter(c)}"
         vals, fmts, pats = [], Counter(), Counter()
+        firsts: dict[str, tuple[str, int]] = {}
         nform = 0
         for r in range(reg.r0, reg.r1 + 1):
             raw = s.cells.get((r, c))
@@ -610,7 +613,9 @@ def _columns(book: Book, reg: Region) -> None:
                 fmts[fmt] += 1
             if isinstance(raw, str) and raw.startswith("="):
                 nform += 1
-                pats[F.r1c1(raw, r, c)] += 1
+                pat = F.r1c1(raw, r, c)
+                pats[pat] += 1
+                firsts.setdefault(pat, (raw, r))
                 v = book.value(reg.sheet, r, c)
                 if isinstance(v, V.XLError):
                     v = None
@@ -635,7 +640,7 @@ def _columns(book: Book, reg: Region) -> None:
         fmt = fmts.most_common(1)[0][0] if fmts else ""
         unit = col.unit or ("€" if "€" in fmt else "%" if "%" in fmt else "")
         reg.columns.append(ColInfo(c, col_letter(c), header, col.type, unit, fmt, sum(v is not None for v in vals),
-                                   nform, pattern, share, sample))  # fmt: skip
+                                   nform, pattern, share, sample, *firsts.get(pattern, ("", 0))))  # fmt: skip
 
 
 # ---------------------------------------------------------------- the map
@@ -679,9 +684,14 @@ _TYPES = {"fr": {"number": "nombre", "date": "date", "category": "catégorie", "
                  "id": "identifier"}}  # fmt: skip
 
 
-def map_text(m: WorkbookMap, findings: list | None = None, lang: str = "fr", max_chars: int = 5200) -> str:
+def map_text(m: WorkbookMap, findings: list | None = None, lang: str = "fr", max_chars: int = 5200,
+             a1: bool = False) -> str:
     """The map as compact text for the planner (≈ 1 500 tokens at most): sheets, regions and their columns, Excel
-    tables, names, and the audit's findings (ids F1…)."""
+    tables, names, and the audit's findings (ids F1…). ``a1``: a column's formula is shown as it is written in its
+    first cell (« =D4*E4, ligne 4 ») instead of its R1C1 pattern. Live 11/12/2026 (Bird 35B, ventes_2026.xlsx, « ajoute
+    une colonne Marge = CA - Coût »): the model copied the R1C1 notation of the map into its patch (« =RC[-2]-RC[-1]
+    »), which the workbook refused; a model writes the notation it reads. The R1C1 text stays the default: it is the
+    one the trained planner prompts were built with (birds/synth/workbook_specs.py)."""
     fr = lang != "en"
     lines = []
     for s in m.book.sheets:
@@ -702,7 +712,10 @@ def map_text(m: WorkbookMap, findings: list | None = None, lang: str = "fr", max
                 bits = [_TYPES["fr" if fr else "en"].get(ci.type, ci.type)]
                 if ci.unit:
                     bits.append(ci.unit)
-                if ci.formulas:
+                if ci.formulas and a1 and ci.example:
+                    bits.append(("formule " if fr else "formula ") + ci.example[:60]
+                                + (f" en ligne {ci.example_row}" if fr else f" in row {ci.example_row}"))
+                elif ci.formulas:
                     bits.append(("formule " if fr else "formula ") + ci.pattern[:60])
                 elif ci.type in ("category", "text") and ci.sample:
                     bits.append(", ".join(ci.sample[:3]))
