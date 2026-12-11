@@ -63,8 +63,8 @@ from .backends import (
 from .backends import (
     conv_lang as backend_conv_lang,
 )
-from .settings import ENERGY_SOURCES, Settings
 from .notes_web import NotesIn
+from .settings import ENERGY_SOURCES, Settings
 
 STATIC_DIR = Path(__file__).parent / "static"
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"  # corporate site, served under /a-propos/
