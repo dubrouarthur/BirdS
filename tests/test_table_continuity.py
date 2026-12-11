@@ -305,13 +305,15 @@ def test_a_deck_sent_back_and_resubmitted_unchanged_is_built_not_refused_again()
     assert len(built["slides"]) == 5 and "Still weak" in note
 
 
-def test_the_cover_needs_a_written_subtitle_not_a_date():
-    """Deck F looked at on 11/12/2026: title, date and « 11 diapositives » on the cover, no sentence."""
+def test_a_missing_or_date_only_subtitle_is_not_sent_back():
+    """The subtitle check of the Excel lot was withdrawn before production (review, 11/12/2026): only a
+    placeholder (« … ») is a defect; guidance asks for a written subtitle."""
     from birds.harness.tools import deckcheck
 
-    deck = full_deck()
-    assert deckcheck.defects(deck) == []
-    assert any("no subtitle" in d for d in deckcheck.defects({k: v for k, v in deck.items() if k != "subtitle"}))
-    for date in ("11 décembre 2026", "Décembre 2026", "December 11th, 2026", "2026", "Paris"):
-        assert any("only a date or a word" in d for d in deckcheck.defects({**deck, "subtitle": date})), date
-    assert deckcheck.written("Une histoire de fer et de lumière") and not deckcheck.written("le 11 décembre 2026")
+    slides = [{"title": f"Partie {i}", "bullets": ["Un fait précis et complet sur la tour Eiffel à Paris",
+                                                     "Un second fait précis et complet sur sa construction"]}
+              for i in range(1, 8)]
+    for sub in (None, "", "11 décembre 2026"):
+        args = {"title": "La tour Eiffel", "slides": slides, **({} if sub is None else {"subtitle": sub})}
+        assert not [d for d in deckcheck.defects(args) if "subtitle" in d]
+    assert [d for d in deckcheck.defects({"title": "La tour Eiffel", "slides": slides, "subtitle": "…"}) if "subtitle" in d]

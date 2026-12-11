@@ -59,16 +59,11 @@ def defects(args: dict, total: int | None = None) -> list[str]:
     if holder(args.get("title")):
         out.append("the deck's title is empty or a placeholder: give the real title")
     sub = args.get("subtitle")
-    if sub is None or not str(sub).strip():
-        # live 11/12/2026 (deck F, looked at): a cover with the title, the date and « 11 diapositives », no sentence
-        out.append("the title slide has no subtitle: give `subtitle`, one written phrase of 4 to 12 words that says "
-                   "what the deck shows or its angle (the builder adds the date itself)")
-    elif holder(sub):
+    # A missing or date-only subtitle is NOT a defect here: sending every deck without one back cost a fix round on
+    # each presentation (review of 11/12/2026: not measured well enough to ship). SLIDES_NEW asks for it instead.
+    if sub is not None and str(sub).strip() and holder(sub):
         out.append("the subtitle is an empty placeholder (« … »): write a real subtitle, one phrase of 4 to 12 "
-                   "words that says what the deck shows or its angle")
-    elif not written(sub):
-        out.append(f"the subtitle (« {str(sub)[:50]} ») is only a date or a word: write one phrase of 4 to 12 words "
-                   "that says what the deck shows or its angle (the builder adds the date itself)")
+                   "words that says what the deck shows or its angle, or leave `subtitle` out")
     seen: dict[str, int] = {}
     for i, s in enumerate(slides, 1):
         title = str(s.get("title") or "")
