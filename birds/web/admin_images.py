@@ -18,6 +18,7 @@ environment variable that holds the key, enabled, default), add / edit / disable
 from __future__ import annotations
 
 import base64
+import dataclasses
 import threading
 import time
 from collections.abc import Callable
@@ -291,7 +292,9 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         ask = IG.Ask(prompt=TEST_PROMPT, width=width, height=height, seed=1, steps=ep.steps or IG.TEST_STEPS)
         http = http_factory() if http_factory is not None else httpx.Client(follow_redirects=False)
         try:
-            made = IG.generate(ep, ask, http, IG._egress_cfg())
+            # the deployment's own egress setting (BIRD_PIN_DNS), as for the chat's tool
+            cfg = dataclasses.replace(IG._egress_cfg(), pin_dns=bool(getattr(s, "pin_dns", True)))
+            made = IG.generate(ep, ask, http, cfg)
             data, w, h = IG.encode(made.raw, {"bird": IG.META_VERSION, "title": "test", "ai_generated": True})
         except IG.ImageError as e:
             audit("image_endpoint_test", p["via"], False, public={"endpoint": eid, "code": e.code})
