@@ -1,0 +1,150 @@
+{
+ "summary": "WHAT I CHECKED. I re-opened the code and the saved artifacts for the most consequential findings. Two things changed under the audits. (1) HEAD is now 5410cf7: `Rendered.__add__` keeps the chat payload and Bird 35B Fast defaults to route \"chat\" (5 tests pass). It is pushed to claude/practical-planck-npk5ip only; origin/claude/hopeful-cray-drzc5i is still a526757, so production still discards every thinking answer. (2) Another agent has uncommitted work-loop changes (10 files, +2346 lines; the 156 related tests pass): check_page for any project with an HTML entry, scalar coercion, read-before-write, and every new code request sent to the loop.\n\nSkeptic's warning on (2): `new_wanted` now ignores scope, but NEW_PROJECT (birds/canvas/work.py:156-177) still demands a multi-file project, no import/export, `module.exports` and `node --test`. The work-loop audit measured exactly that configuration at 2/2 runs ending on budget with failing tests and a broken page (snake, todo). The node --test signature bug is still there (I re-ran it: two outputs differing only by duration_ms give different signatures). Shipped as is, this would trade \"poor page\" for \"broken project after 100 s\".\n\nWHY THE OWNER SEES WHAT HE SEES. Tool choice by the model is good (create_in_canvas(code) in 20/20 builds). The harness then: throws away the page the model wrote; hands code to a one-shot second agent; gives edits no browser check; has no tool that opens a real Office file; and moves the turn to the 4B when a 2.5 s side call queues on the single slot.\n\nTARGET: ONE LOOP FOR BIRD 35B (qwen-code runAgentLoop).\n- Entry: the agent-first chat loop stays the only decider. create_in_canvas(kind=code) and any edit of an open deliverable no longer end the turn; they open a workspace and continue in the work loop (birds/canvas/work.py Loop + WorkPolicy), on /v1/chat/completions with native tool_calls.\n- Reused: the project store and git commits (codegit_web, codegit_tools: project_read/search/edit/write/run/undo, exactedit cascade), Bird Runner (commands, check_page.cjs, LibreOffice), the canvas as live view of the repository (on_commit to stream_page, versions, diff, Projet tab), the harness end gate and harness-written summary, SteerBox, todo_write.\n- Replaced: canvas_web.run_canvas single generation plus PAGE_FIX_ROUNDS for loop models; codekit page/project fork (a page is a one-file project; scope is a hint); the second reflexion.decide and router.plan_turn; `_last_answer` salvage as a deliverable (retry the same step once instead); regex turn.plan pre-emption with a canvas open (becomes one hint line; only privacy, injection and consent guards remain as rules).\n- Prompt: the model chooses the structure. Single file for a small game or page; ES modules allowed once canvas-code.js bundle() resolves them; tests optional and judged by check_page.\n- 300 s limit: existing segments (240 s, signed single-use state, work_continue auto-resumed by the page, 1200 s session). Budgets derived from the served window (32,768): compaction at about 60 %, output a quarter of the window, a cut tool call never executed but continued.\n- Automatic feedback: the harness runs check_page after the last write of every segment (errors with file/line/phase, 360/1280 px, clicks, look_page) and feeds it back. The model writes 3-5 acceptance checks (birds/canvas/acceptance.py exists untracked) replayed in the runner. The browser sends `preview_errors` of the shown version with the next turn. On budget end, the last verified commit is shown.\n- Loop safety: no-op write counts as a repeat, tree-hash cycle detection, error signature from the first error line, harness directives outside the untrusted wrapper, pre-allowed safe commands (npm test, node --test, node --check, pytest) on Bird-made projects.\n- Documents as code: a document project in the same store holds original.<ext>, outline.md (officemap.outline, extended with charts, full tables, notes, formulas in A1), edit scripts (python-pptx / python-docx / openpyxl through officecode.check_code and validate, run on the runner on the real file) and out.<ext>. Typed fast paths over the same file: officemap ops, workbook ops, docx_round. End gate: exit 0, validate, non-empty outline diff, asked changes present; pages rendered by soffice for the canvas, change list from the diff. The user's own unflagged attachment no longer taints runs on the isolated runner; newest version of a name wins over the re-sent attachment.\n- Model vs regex: model decides tools, structure, edit vs new, scope; regex only writes hints.\n\nEVALUATION. A fixed live set through /api/chat with a real runner and no auto-confirm: the 7 code journeys with their edit turns, 5 document journeys on the three fixtures, the 20 dispatch requests. Verdicts are scripted: page loads with 0 errors, scripted interaction passes, asked changes present in the file, the rest unchanged (table, notes, layouts, styles kept), no false claim. Metrics: delivered-equals-first-draft rate, salvage rate, check_page coverage on edits, confirmation cards per turn, fallback rate, seconds and tokens. Run before and after each work package on the same endpoint, sequentially, numbers written to docs/measures.\n\nNot verified: which model variables production sets, the deployed runner, visual quality of rendered documents.",
+ "measured": [
+  "Creation journeys (default route, pre-fix): 7/7 thinking page generations discarded (4,769-5,537 tokens, 27-37 s each); shipped pages 2-4x shorter; s5 pomodoro shipped 0 lines of code. I verified s4 call #121: URL .../v1/completions, 15,553 chars, 0 '</think>', 1 '</html>'; shipped #122 is 6,289 chars (journeys-code/logs/prompts)",
+  "Document journeys: 18/18 generations ending on <think> had no '</think>'; replay on /v1/chat/completions 3/3 separated",
+  "Model's own routing: create_in_canvas(kind=code) in 6/6 (journeys) and 14/14 (dispatch) builds, 1-2 s; router 'edit' 3/3",
+  "Turn cost: snake creation 95.6 s, 19 model calls, 45,327 in / 13,595 out tokens; breakout 50.6 s; tetris 51.9 s; the same model writes a snake directly in 6 s",
+  "Edit of a chat-made page: 0 check_page; s3 t2 143,608 prompt tokens for +78/-18, file re-read 5 times; h1 t1 3 permission cards, 2 project_edit rejected",
+  "Work loop on new projects (pre-change tree): todo 102.3 s, 40 generations, 42 writes, 14 npm test, ended on budget, tests failing, 4 page problems (I opened loop-code/todo.json); snake 112.7 s, budget; edit turn 32 identical no-op project_write",
+  "Scope=project runs in the UI audit: s3 9 files, 12/12 tests, check_page OK, 64.7 s; s5 71 s, 13 tests (so the loop result varies: 2 good, 3 bad, small sample)",
+  "error_signature on two node --test outputs differing only by duration_ms: different signatures (re-run by me on the working tree)",
+  "Documents: B-t1.docx 0 tables vs 1 in the original, 0 'Acme'; A-t1.pptx 10 slides all 'Title Only'; D-t3.pptx title 'Les risques business' twice (re-read by me with python-docx / python-pptx)",
+  "Runner on, pptx edit: 6 confirmation cards in 12.7 s, 2 of 3 changes applied; docx edit: 3 failing commands then 'Le fichier est modifié' with no file",
+  "xlsx: planner emitted '=RC[-2]-RC[-1]', refused 'tableau inconnu « RC »', 0 of 3 changes; planner budget 4.0 s, reflexion budget 2.5 s, endpoint total_slots 1",
+  "Fallback to Bird S 4B seen in 2 of 7 UI turns and 1 dispatch probe while another client used the endpoint",
+  "Endpoint: n_ctx 32768, 1 slot, ~176-181 tok/s; native tool calls 39/40 valid without thinking, 18/20 with; 618-line write_file call complete in 31.2 s",
+  "Repo state: HEAD 5410cf7 not on origin/claude/hopeful-cray-drzc5i (a526757); 10 tracked files modified uncommitted; pytest on tests/test_rendered_route.py 5 passed; work-loop test files 156 passed"
+ ],
+ "defects": [
+  {
+   "title": "CONFIRMED (fixed at HEAD for 35B Fast only, not in production): the answer written with thinking is discarded on the raw route",
+   "evidence": "journeys-code/logs/prompts/s4-cassebriques-0121: URL .../v1/completions, THINK_LIMIT 19200, output 15,553 chars with 0 '</think>' and a complete </html>. Rule still present: birds/harness/agent.py:3513-3517 and birds/canvas/work.py:1132-1134 wrap the whole text as reasoning. HEAD 5410cf7 sets BIRD_35B_FAST route='chat' (models.py:354) and adds Rendered.__add__; BIRD_35B stays route='auto' (models.py:312). origin/claude/hopeful-cray-drzc5i is at a526757, without the fix.",
+   "severity": "critical",
+   "root_cause": "llama.cpp does not print the special token </think> on /v1/completions; the harness splits reasoning from answer on that literal. Explains 'far below what the model can do': the user gets a no-thinking, no-tools rewrite (agent.py:1933 _last_answer).",
+   "fix": "Deploy 5410cf7. Choose the route per engine (owned_by llamacpp or /props) so profile bird-35b and Bird local get chat too. In agent.py:3513 and work.py:1132, when finish_reason is 'stop' and no </think>, do not discard: split at the first fence or tool call, or redo the step on the chat route. Regression test from a recorded raw transcript; log salvage rate per model."
+  },
+  {
+   "title": "NUANCE (mostly fixed at HEAD): route=chat could not reach agent steps because prompt + opener became a plain str",
+   "evidence": "birds/harness/agent.py:3402 still calls self._generate(prompt + opener, ...). models.py:473-489 now returns self for '' and a Rendered with thinking off for a closed reasoning; LOOSE has scaffold=False (models.py:98) so the 35B opener is ''. tests/test_rendered_route.py: 5 passed. Still raw by design: any non-empty opener and the continuation paths agent.py:2383, 2408 (head + close_reasoning + text).",
+   "severity": "medium",
+   "root_cause": "String concatenation dropped the chat payload; the fix covers two cases, not continuation of a cut answer or call.",
+   "fix": "Pass opener/prefill as a separate argument to _generate; on the chat route continue a cut answer with a follow-up message instead of raw prefill. Add a test that a route=chat client never posts to /completions during a full agent turn."
+  },
+  {
+   "title": "CONFIRMED: no product path edits an uploaded pptx/docx; the file is regenerated from a lossy text dump",
+   "evidence": "grep over birds/, scripts/, tests/: officecode and officemap are imported only by scripts/officecode_live.py, scripts/officemap_live.py and their tests. Output files re-read: docs-journeys/out/B-t1.docx has 0 tables (original 1); A-t1.pptx is 10 slides, all layout 'Title Only'. read_file dumps (birds/harness/tools/files.py:177-224) omit tables in place, notes, charts, formulas.",
+   "severity": "critical",
+   "root_cause": "The 35B's only document tools build new files (make_slides/make_document/make_sheet, create_in_canvas) or edit text; the in-place editors exist but are not registered. Explains 'documents not really editable'.",
+   "fix": "Register office_outline (officemap.outline, extended), office_edit (officemap.apply with more ops) and office_script (officecode.make on the runner) in agentfirst's catalogue; read_file returns the id outline for Office files; write_file's refusal for .pptx/.docx/.xlsx names these tools. Catalogue entry, training examples and eval cases per CLAUDE.md."
+  },
+  {
+   "title": "CONFIRMED at HEAD; changed in the uncommitted tree with a new risk: code is written by a one-shot hand-off, not a loop",
+   "evidence": "birds/harness/agentfirst.py:223 'Your turn ends there: the canvas' still present. HEAD canvas_work.new_wanted required kit scope 'project' (7 of 8 live requests were 'page'). Working tree canvas_work.py:76-82 now sends every create/code plan to the loop, while work.py:156-177 NEW_PROJECT still imposes multi-file, no import/export, module.exports and node --test; that prompt measured 2/2 runs ending on budget with broken pages (loop-code/todo.json: 102.3 s, tests failing, 4 page problems).",
+   "severity": "critical",
+   "root_cause": "Agent-first was put in front of the old canvas pipeline. The model that decides never sees its files or the check result. Explains 'does not iterate at all'. The in-flight change removes the fork but keeps a prompt the model cannot satisfy.",
+   "fix": "One loop for kind=code, but first rewrite NEW_PROJECT: the model chooses single-file or multi-file, tests optional, ES modules allowed once bundle() resolves them (canvas-code.js, same bundler used by check_page.cjs). Do not ship new_wanted-for-all before the fixed live set shows it beats the one-shot path on snake, breakout, tetris, pomodoro, bakery site."
+  },
+  {
+   "title": "CONFIRMED at HEAD, addressed in the uncommitted tree: edits of a page made in chat had no browser check and no end gate",
+   "evidence": "HEAD canvas_work.py:183-193 _bird_page requires source.kind == 'bird'; codegit_web.py:495 creates page projects with {'kind': 'canvas'}. Working tree replaces it with checks_page(agent, repo) (canvas_work.py:244-256: runner configured and an HTML entry). Live before the change: s3 t2 model called check_page and look_page, neither existed; s4b ran project_run 'check_page' -> exit 127.",
+   "severity": "critical",
+   "root_cause": "The check was keyed on who created the repository, not on having an HTML entry. Explains 'makes many errors' on follow-up turns of small sites and games.",
+   "fix": "Commit the working-tree change with a live case (page made in chat, then edited; assert a check_page step and 0 console errors). Add: harness-run check after the last write of each segment, and preview_errors from the browser sent with the next turn (canvas.js consoleBox, app.js)."
+  },
+  {
+   "title": "CONFIRMED: a short budget timeout on a side call moves the whole turn to Bird S 4B",
+   "evidence": "birds/harness/models.py:608-609 FALLBACK_KINDS includes 'timeout' and 'server'; models.py:670-677 TurnClient._call switches (sticky) when nothing was shown; reflexion.py:100 BUDGET_S = 2.5; workbook/planner.py:34 BUDGET_S = 4.0; endpoint total_slots 1. Seen in 3 turns across two audits; the failing kind was captured once (dispatch/probes/probe06.json), inferred in the two UI cases.",
+   "severity": "high",
+   "root_cause": "The client cannot tell 'endpoint down' from 'my own 2.5 s deadline expired in a single-slot queue'. Code is then written by the small model with only a toast.",
+   "fix": "In TurnClient._call never switch on a caller-budget timeout (only connect failure or the turn's own deadline); budgeted side calls keep their existing hint fallback. Launch llama-server with more slots. Show the answering model persistently with 'Refaire avec Bird 35B'."
+  },
+  {
+   "title": "CONFIRMED: reading the user's own attachment taints the run, so every script on that file needs a confirmation card",
+   "evidence": "birds/harness/agent.py:4762 appends read_file results to ctx.fetched; tools/web.py:75-78 tainted() is true for any fetched text; guard.py:695 needs_approval returns True for run_python/run_command. Live: 6 cards for one 12.7 s pptx edit, with flags=[].",
+   "severity": "high",
+   "root_cause": "Taint means 'any external text was read', and the reason text claims an injection that was not detected. Stops the read-script-check loop on documents at each step.",
+   "fix": "Separate flagged from untrusted: on the isolated runner allow runs when the only untrusted content is this conversation's unflagged attachments; keep the gate for web content and flagged files; neutral wording otherwise."
+  },
+  {
+   "title": "CONFIRMED: Excel planner is shown R1C1 formulas, emits R1C1, apply refuses, no retry",
+   "evidence": "birds/harness/workbook/planner.py:52 asks for A1 ranges; :101-103 EXAMPLE_MAP shows '=RC[-2]*RC[-1]' and 'Prix!R2C1:R4C2'. Live C t1: plan formula '=RC[-2]-RC[-1]', refusal 'tableau inconnu « RC »', 0 of 3 changes, and in the runner-on case a rebuilt make_sheet file delivered beside the refusal.",
+   "severity": "high",
+   "root_cause": "The map's notation contradicts the instruction; PatchError is not fed back; two engines answer one turn.",
+   "fix": "Print formulas in A1 in the map (or translate R1C1 in ops), return apply-time refusals to the planner once, expose workbook ops as the model's tools in the loop and withdraw make_sheet when a workbook is attached."
+  },
+  {
+   "title": "CONFIRMED: completion claims are not checked against the result; a run_command file counts as 'not made'; the original attachment overrides the edited file",
+   "evidence": "birds/harness/agent.py:1031-1034 _runner_gave lists only run_python and file_job. tools/actions.py:244-247 conversation_files takes _own_files first then setdefault for made files. docs-journeys/out/D-t3.pptx re-read: 'Les risques business' twice, governance slide gone, while the answer said slide shortened. docx run: 3 failing commands then 'Le fichier est modifié'.",
+   "severity": "high",
+   "root_cause": "No document end gate, final text written by a tool-less salvage call, and two file systems with no source of truth.",
+   "fix": "Add run_command to _runner_gave; newest version of a name wins in conversation_files (original kept as .orig); build the change statement from an officemap outline diff; end gate requires exit 0, a valid output file and a non-empty diff."
+  },
+  {
+   "title": "CONFIRMED (still in the working tree): the loop cannot see that it is stuck",
+   "evidence": "I ran work.error_signature on two node --test outputs differing only by '# duration_ms': signatures differ (work.py:441-452 _NOISE expects '<n> ms'). codegit_tools.py:794 returns 'already has exactly this content' as a normal result. Live: 32 identical no-op writes; the same 7-edit cycle three times; max_steps 40 (work.py:362); snake page clean at message 59 then broken at the end.",
+   "severity": "high",
+   "root_cause": "Signature hashes the TAP tail (timings); a no-op write is progress; no memory of earlier trees or of the last verified commit.",
+   "fix": "Signature from the first error line and failing test name; refuse the second identical no-op write; tree-hash set with check result and a 'you are back to a failing version' note; on budget end show the last commit that passed check_page."
+  },
+  {
+   "title": "CONFIRMED: code written outside a canvas code turn is sampled with presence_penalty 1.5",
+   "evidence": "birds/harness/models.py:298 plain = temperature 0.7, top_p 0.8, presence_penalty 1.5, with the file's own comment (models.py:294-297) that such a page 'came out at half the length'. sampling_task='code' only at birds/canvas/turn.py:2058. Effect size measured once (532 vs 618 lines), indicative only.",
+   "severity": "medium",
+   "root_cause": "The code profile is keyed on the canvas kind, not on what the model is writing.",
+   "fix": "For agent_first profiles use the code profile (0.6 / 0.95 / 20 / presence 0) whenever write or run tools are offered, send min_p 0; measure on the fixed set."
+  },
+  {
+   "title": "NUANCE (fixed in the uncommitted tree): scalar tool arguments refused for string parameters",
+   "evidence": "git diff birds/harness/coerce.py adds 'types == [\"string\"] and value is None/bool/int/float -> json.dumps(value)' citing journey s1 t2. Not in HEAD.",
+   "severity": "low",
+   "root_cause": "Parser decodes JSON-looking values; coerce only converted dict/list back.",
+   "fix": "Commit with its test; on the chat route pass the server's argument dict straight to validation instead of re-rendering and re-parsing (chatroute.py:28-41)."
+  }
+ ],
+ "keep": [
+  "WP1 Ship the route fix. Goal: no thinking answer discarded in production. Files: deploy 5410cf7; birds/harness/models.py (route per engine for bird-35b and Bird local), agent.py:3513, canvas/work.py:1132 (never discard on finish=stop), agent.py:2383/2408. Acceptance: test that a route=chat turn never posts to /completions; recorded raw transcript keeps its page. Metric: delivered-equals-first-draft rate (0/7 before), salvage rate.",
+  "WP2 Stop the silent 4B takeover. Files: birds/harness/models.py TurnClient._call, reflexion.py, workbook/planner.py budgets, turns.js byline; server launched with more slots. Acceptance: fake client sleeping past the reflexion budget leaves answered_by on bird-35b. Metric: fallback rate on the live set under concurrent load (3 seen before).",
+  "WP3 Browser check on every HTML project plus automatic feedback. Files: birds/web/canvas_work.py (commit checks_page), canvas/work.py end gate, static/canvas.js and app.js (preview_errors), check_page.cjs. Acceptance: page made in chat then edited shows a check_page step and 0 console errors. Metric: check coverage on edit turns (0 before), console errors on delivered pages.",
+  "WP4 Loop safety before widening the loop. Files: canvas/work.py (error_signature, no-op write as repeat, tree-hash cycles, best verified commit, budgets from served context), codegit_tools.py, harness/extras.py (directives outside the untrusted wrapper), pre-allowed safe commands. Acceptance: tests with real node --test output; scripted 3-cycle stops with a note. Metric: share of loop turns ending on budget (3 of 5 before), identical calls per turn.",
+  "WP5 Free the code prompt and the preview. Files: canvas/work.py NEW_PROJECT (structure chosen by the model, tests optional), static/canvas-code.js bundle() ES-module import map, canvas_web.py FRAME_SANDBOX allow-pointer-lock. Acceptance: tests/js/canvas-code.test.mjs on a 3-file ESM project; snake as one file passes check_page. Metric: live set pass rate and seconds per creation (49-106 s before).",
+  "WP6 One loop for code. Files: harness/agentfirst.py (create_in_canvas continues into the loop), web/backends.py, canvas_web.py (retire one-shot path and second reflexion/router calls for loop models), canvas/turn.py regex plans reduced to a hint, sampling 'code' for the loop. Acceptance: the 7 code journeys through /api/chat with scripted interactions, compared with the WP1 baseline. Metric: journeys passing, model calls and prompt tokens per turn (19 calls, 45k in for snake before). Ship only if it beats the one-shot path.",
+  "WP7 Real-file document tools. Files: harness/agentfirst.py and birds/tools.py catalogue (office_outline, office_edit, office_script), canvas/officemap.py (charts, full tables, add/delete/move slide, set_style, notes), canvas/officecode.py, harness/tools/files.py read_file outline, guard.py and tools/web.py taint, tools/actions.py precedence, agent.py:1031. Acceptance: the three fixtures edited in place: asked changes present, table/picture/notes/layouts kept. Metric: changes applied over changes asked, elements preserved, confirmation cards (6 before), false claims (4 of 5 journeys before).",
+  "WP8 Excel on one engine. Files: harness/workbook/planner.py (A1 in the map, retry on PatchError), ops.py, hooks.py, agent tools for workbook ops. Acceptance: the margin-column, total-row and chart request applies on ventes_2026.xlsx with formats kept. Metric: 0 of 3 changes before.",
+  "WP9 Document projects and preview. Files: web/codegit_web.py store, canvas/work.py document end gate (validate plus outline diff), runner rendering with soffice, canvas 'file' view with versions, change strip and Code tab. Acceptance: each document turn re-shows the updated pages with a diff-built change list. Metric: turns with visible updated version, page-count and slide-count requests respected.",
+  "WP10 Thread and consent UX. Files: static/core.js toolLabel, turns.js (named tool lines, diff open while running, project_run consent card with turn/project scope), canvas_work.py summary (one-line command, no figure-check card, one version per user turn). Acceptance: JS tests plus screenshots at 360 px and desktop, light and dark. Metric: cards per turn, rows labelled 'Outil' (all before).",
+  "WP11 Fixed live set and protocol. Files: scripts/ (one runner through /api/chat with real runner, no auto-confirm), evals/ cases for 7 code journeys, 5 document journeys, 20 dispatch requests; results in docs/measures. Acceptance: one command prints the table before and after each WP. Do this first alongside WP1.",
+  "KEEP the model's own tool choice (20/20 builds), exactedit cascade, git commit per change with undo, harness end gate and summary, check_page on the runner's Chromium, sandboxed preview and CSP, segments with signed continuation, Projet tab, officemap / officecode / docx_round / workbook ops, chat-route plumbing, schema validation and consent for real side effects."
+ ],
+ "artifacts": [
+  "<scratch>/real/journeys-code/logs/prompts/s4-cassebriques-0121.out.txt",
+  "<scratch>/real/journeys-code/logs/prompts/s4-cassebriques-0122.out.txt",
+  "<scratch>/real/journeys-code/out/s5-pomodoro/t1-page.png",
+  "<scratch>/real/journeys-code/out/s3-todo/t2-page.png",
+  "<scratch>/real/journeys-code/verify/s6-t1-25s.png",
+  "<scratch>/real/dispatch/turns/snake_fr.json",
+  "<scratch>/real/dispatch/pages/discarded.png",
+  "<scratch>/real/dispatch/pages/final.png",
+  "<scratch>/real/dispatch/probes/probe06.json",
+  "<scratch>/real/dispatch/probes/probe19.json",
+  "<scratch>/real/loop-code/todo.json",
+  "<scratch>/real/loop-code/snake.t2.json",
+  "<scratch>/real/docs-journeys/out/B-t1.docx",
+  "<scratch>/real/docs-journeys/out/A-t1.pptx",
+  "<scratch>/real/docs-journeys/out/D-t3.pptx",
+  "<scratch>/real/docs-journeys/out/C-t1.json",
+  "<scratch>/real/docs/live/pptx-edit-r1.json",
+  "<scratch>/real/docs/live/docx-edit-r1.json",
+  "<scratch>/real/web-ui/h1/t1-end.png",
+  "<scratch>/real/web-ui/s4b/t0-end.png",
+  "<scratch>/real/env/agent-environment.md",
+  "/home/user/BirdS/birds/harness/models.py",
+  "/home/user/BirdS/birds/harness/agent.py",
+  "/home/user/BirdS/birds/canvas/work.py",
+  "/home/user/BirdS/birds/web/canvas_work.py",
+  "/home/user/BirdS/birds/harness/agentfirst.py",
+  "/home/user/BirdS/birds/canvas/officemap.py",
+  "/home/user/BirdS/birds/canvas/officecode.py",
+  "/home/user/BirdS/tests/test_rendered_route.py"
+ ]
+}
