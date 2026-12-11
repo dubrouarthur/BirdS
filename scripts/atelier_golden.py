@@ -298,8 +298,9 @@ def main(argv=None) -> int:
             out["toolbox_check_s"] = round(time.monotonic() - t, 1)
         if a.toolbox and out["toolbox_check"].get("ok") is not True:
             raise SystemExit("toolbox check failed: " + json.dumps(out["toolbox_check"]))
-        if a.keep:
-            out["checkpoint"] = None
+        if a.keep:  # a trial: nothing is captured, the machine goes
+            out["checkpoint"], out["total_s"] = None, round(time.monotonic() - t0, 1)
+            sys.stdout.write("ATELIER-GOLDEN " + json.dumps(out, separators=(",", ":")) + "\n")
             return 0
         run(drv, sid, CLEAN)
         name = checkpoint_name(a.chromium, a.toolbox)

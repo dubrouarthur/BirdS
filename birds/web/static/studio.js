@@ -20,6 +20,8 @@ import * as L from "./studio-lib.js";
 import { openChatWith, tile, useAgent } from "./studio-pick.js";
 import { agentKnowledge, sourcesSection } from "./studio-sources.js";
 import { renderKnowledge } from "./knowledge-card.js";
+import * as W from "./studio-workflow-data.js";
+import * as WC from "./workflow-card.js";
 
 for (const [l, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[l], strings); // with the page only
 
@@ -1083,6 +1085,7 @@ function form() {
     textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { multiline: true, oneLine: true, rows: 2, placeholder: t("studio.f.description.ph") }),
     textField("sd-instructions", t("studio.f.instructions"), a.instructions, D.LIMITS.instructions, (v) => (a.instructions = v),
       { multiline: true, rows: 8, placeholder: t("studio.f.instructions.ph"), hint: t("studio.f.instructions.hint") }),
+    wfSection(),
     section("sd-s-starters", t("studio.f.starters"), t("studio.f.starters.hint"), ui.starters),
     ui.sources.el,
     h("section", { class: "sd-sec", "aria-labelledby": "sd-s-tools" }, h("div", { class: "sd-sec-head" }, ui.toolsTitle, h("p", { class: "sd-hint", text: t("studio.f.tools.hint") })), ui.tools),
@@ -1090,6 +1093,39 @@ function form() {
     sec(ui.serversTitle, t("studio.f.servers.hint"), ui.servers),
     ui.adv,
   ];
+}
+
+// ------------------------------------------------------------------ « Déroulé » (docs/STUDIO_WORKFLOWS.md § 4)
+
+let wfModule = null;
+const loadWf = () => (wfModule ||= import("./studio-workflow.js"));
+const wfOn = (a = view.draft) => !!(L.lib.info?.workflows || a?.workflow);
+/** The agent's tools a step may use: its built-in tools and its enabled MCP tools (mcp:<server>:<tool>). */
+const wfTools = (a) => [...(a?.tools || []), ...(a?.mcp || []).flatMap((m) => (m.tools || []).map((x) => `mcp:${m.server}:${x}`))];
+const wfProblems = (a) => (a?.workflow ? W.checkWorkflow(a.workflow, wfTools(a)).problems : []);
+
+/** The « Déroulé » section: hidden while workflows are off on this service and the agent has none; its editor is
+ *  loaded on demand (studio-workflow.js). */
+function wfSection() {
+  const ui = view.ui;
+  ui.wfTitle = h("h3", { class: "sd-sec-title", id: "sd-s-wf", text: t("studio.wf.title") });
+  ui.wfHost = h("div", { class: "sd-wf-host" }, h("p", { class: "sd-hint", text: t("studio.wf.hint") }));
+  ui.wfApi = null;
+  ui.wfSec = h("section", { class: "sd-sec", id: "sd-wf-sec", "aria-labelledby": "sd-s-wf", hidden: wfOn() ? null : true }, h("div", { class: "sd-sec-head" }, ui.wfTitle), ui.wfHost);
+  mountWf(ui);
+  return ui.wfSec;
+}
+
+function mountWf(ui) {
+  if (!wfOn() || ui.wfApi || ui.wfLoading) return;
+  ui.wfLoading = true;
+  loadWf().then((m) => {
+    ui.wfLoading = false;
+    if (view.ui !== ui) return;
+    ui.wfSec.hidden = false;
+    ui.wfApi = m.mountWorkflow({ draft: () => view.draft, tools: () => wfTools(view.draft), hasSources: () => (view.draft.knowledge || []).length > 0, changed: touch, lang, narrow });
+    ui.wfHost.replaceChildren(ui.wfApi.el);
+  }, () => (ui.wfLoading = false));
 }
 
 function drawStarters(focusIndex = -1) {
@@ -1529,7 +1565,7 @@ function refresh() {
   const a = view.draft;
   view.changes = D.changedFields(a, view.base);
   view.dirty = !view.base || view.changes.length > 0;
-  view.problems = D.agentProblems(a);
+  view.problems = [...D.agentProblems(a), ...wfProblems(a).map((p) => ({ field: "workflow", code: p.code, path: p.path }))];
   const key = `${D.initial(a.name)}${a.color}`;
   if (ui.tileKey !== key) {
     ui.tileKey = key;
@@ -1552,6 +1588,11 @@ function refresh() {
   setText(ui.skillsTitle, a.skills.length ? t("studio.f.skills.on", { n: a.skills.length }) : t("studio.f.skills"));
   const mcpN = D.enabledMcpTools(a);
   setText(ui.serversTitle, mcpN ? (mcpN === 1 ? t("studio.f.servers.on1") : t("studio.f.servers.on", { n: mcpN })) : t("studio.f.servers"));
+  if (ui.wfTitle) {
+    const n = a.workflow?.steps?.length || 0;
+    setText(ui.wfTitle, n === 1 ? t("studio.wf.title.on1") : n ? t("studio.wf.title.on", { n }) : t("studio.wf.title"));
+    if (wfOn(a)) mountWf(ui);
+  }
   if (view.tried) showProblems(false);
   paintEmpty();
   paintStale();
@@ -1588,7 +1629,8 @@ function showProblems(focusFirst) {
   }
   if (focusFirst && view.problems?.length) {
     const p = view.problems[0];
-    $(FIELD_OF[p.field])?.focus();
+    if (p.field === "workflow") view.ui.wfApi?.focusFirst();
+    else $(FIELD_OF[p.field])?.focus();
   }
 }
 
@@ -2039,15 +2081,71 @@ function paintEmpty(force = false) {
   if (!ui || view.test.turns.length) return;
   const a = view.draft;
   const starters = a.starters.map((s) => s.trim()).filter(Boolean);
-  const key = JSON.stringify([D.initial(a.name), a.color, starters]);
+  const runnable = !!(a.workflow && L.lib.info?.workflows && !wfProblems(a).length);
+  const key = JSON.stringify([D.initial(a.name), a.color, starters, runnable && a.workflow, !!wfMod]);
   if (!force && ui.emptyKey === key) return;
   ui.emptyKey = key;
-  const box = h("div", { class: "sd-test-empty" },
+  const launch = runnable && launchFor(a);
+  const box = h("div", { class: "sd-test-empty" }, launch || "",
     starters.length > 0 && h("ul", { class: "sd-hello-starters sd-test-starters" }, starters.map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => (view.ui?.input.focus({ preventScroll: true }), send(s)) }, h("span", { text: s }), icon("send"))))),
     h("p", { class: "sd-test-hint" }, tile(a, "sd-tile-s"), h("span", { text: t("studio.test.empty") })));
   const old = ui.log.querySelector(".sd-test-empty");
   if (old) old.replaceWith(box);
   else ui.log.replaceChildren(box);
+}
+
+let wfMod = null; // the loaded editor module (launch card), once loadWf resolved
+function launchFor(a) {
+  if (!wfMod) {
+    loadWf().then((m) => ((wfMod = m), paintEmpty(true)));
+    return null;
+  }
+  return wfMod.launchCard(a, { demo: (view.wfDemo || {})[a.id] || [], start: startWorkflow });
+}
+
+/** « Lancer le déroulé »: a user turn, then the chat request with ``workflow: {start}`` (and the files dropped). */
+function startWorkflow(field, attachments = []) {
+  if (view.test.busy) return;
+  if (narrow() && view.pane !== "test") setPane("test");
+  const turn = { role: "user", content: t("studio.wf.run") };
+  view.test.turns.push(turn);
+  view.ui?.log.querySelector(".sd-test-empty")?.remove();
+  paintTurn(turn);
+  run(history(), { workflow: field, ...(attachments.length ? { attachments } : {}) });
+}
+
+function wfActions(turn) {
+  return {
+    decide: (decision, edited) => {
+      if (!turn.wf?.pause || view.test.busy) return;
+      const wf = WC.resumeBody(turn.wf, decision, edited);
+      turn.wf = { ...turn.wf, sent: decision };
+      turn.wfLocal = {};
+      turn.keys.wf = null;
+      run(turn.messages, { workflow: wf }, turn);
+    },
+    edit: () => {
+      turn.wfLocal = { editing: true, edits: {} };
+      turn.keys.wf = null;
+      paintTurn(turn);
+      turn.el.wf.querySelector(".wfc-cell, .wfc-edit")?.focus();
+    },
+    retry: () => turn.wfStart && !view.test.busy && run(turn.messages, turn.wfStart, turn),
+    exportStep: async (step, format, btn) => {
+      const x = WC.exportDoc(step.kind, turn.wf.outputs[step.id], format, lang());
+      if (!x) return note(t("studio.wf.export.failed"), "error");
+      await busy(btn, async () => {
+        try {
+          const res = await fetch("/api/canvas/export", { method: "POST", headers: { ...L.hooks.headers(), "Content-Type": "application/json" }, body: JSON.stringify(x) });
+          if (!res.ok) throw new Error(String(res.status));
+          const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(res.headers.get("Content-Disposition") || "")?.[1];
+          download(name ? decodeURIComponent(name) : `${step.title || "Bird"}.${x.format}`, res.headers.get("Content-Type") || "application/octet-stream", await res.blob());
+        } catch {
+          note(t("studio.wf.export.failed"), "error");
+        }
+      });
+    },
+  };
 }
 
 const testSig = () => JSON.stringify(D.cleanAgent(view.draft));
@@ -2124,9 +2222,9 @@ function paintTurn(turn) {
       turn.el = { root: h("div", { class: "sd-msg sd-msg-user sd-msg-done", text: turn.content }) };
     } else {
       const by = h("div", { class: "sd-msg-by" }, tile(view.draft, "sd-tile-s"), h("span", { text: view.draft.name || t("studio.untitled") }));
-      const el = { notes: h("div", { class: "sd-msg-notes" }), steps: h("div", { class: "sd-steps-box" }), think: h("div", { class: "sd-think", role: "status" }),
+      const el = { notes: h("div", { class: "sd-msg-notes" }), steps: h("div", { class: "sd-steps-box" }), wf: h("div", { class: "sd-wf-box" }), think: h("div", { class: "sd-think", role: "status" }),
         body: h("div", { class: "sd-msg-body markdown" }), cards: h("div", { class: "sd-msg-cards" }), confirm: h("div", { class: "sd-confirm-box" }), tail: h("div", { class: "sd-msg-tail" }), stable: null, live: null };
-      el.root = h("div", { class: "sd-msg sd-msg-bot" }, by, el.notes, el.steps, el.think, el.body, el.cards, el.confirm, el.tail);
+      el.root = h("div", { class: "sd-msg sd-msg-bot" }, by, el.notes, el.steps, el.wf, el.think, el.body, el.cards, el.confirm, el.tail);
       turn.el = el;
       turn.keys = {};
     }
@@ -2153,7 +2251,12 @@ function paintAssistant(turn) {
     k.steps = stepsKey;
     el.steps.replaceChildren(turn.steps.length ? h("ul", { class: "sd-steps" }, turn.steps.map(stepCard)) : "");
   }
-  const thinking = !turn.done && !turn.error && !turn.stopped && !turn.text && !turn.confirm && !turn.steps.some((s) => s.status === "running");
+  const wfKey = turn.wf ? JSON.stringify([turn.wf.steps.map((s) => [s.status, s.ms, s.item?.i, s.flagged]), turn.wf.pause?.token, turn.wf.done, turn.wf.sent, turn.wfLocal?.editing, view.test.busy]) : "";
+  if (k.wf !== wfKey) {
+    k.wf = wfKey;
+    el.wf.replaceChildren(turn.wf ? WC.renderCard({ ...turn.wf, sent: turn.wf.sent || (view.test.busy ? "busy" : null) }, { h, icon, t, locale: locale() }, wfActions(turn), (turn.wfLocal ||= {})) : "");
+  }
+  const thinking = !turn.done && !turn.error && !turn.stopped && !turn.text && !turn.confirm && !turn.steps.some((s) => s.status === "running") && !turn.wf?.steps.some((s) => s.status === "running");
   if (k.think !== thinking) {
     k.think = thinking;
     el.think.replaceChildren(...(thinking ? [h("span", { class: "sd-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", { class: "sd-think-text", text: t("studio.test.thinking", { name: view.draft.name || t("studio.untitled") }) })] : []));
@@ -2171,7 +2274,7 @@ function paintAssistant(turn) {
         button("btn-primary btn-small", null, t("studio.test.allow"), () => decide(turn, true), { "data-sd-allow": "1" }))) : "");
     if (turn.confirm) el.confirm.querySelector("[data-sd-allow]")?.focus({ preventScroll: true });
   }
-  const tailKey = `${turn.done}|${turn.error || ""}|${turn.stopped || ""}`;
+  const tailKey = `${turn.done}|${turn.error || ""}|${turn.stopped || ""}|${(turn.chips || []).length}`;
   if (k.tail !== tailKey) {
     k.tail = tailKey;
     el.root.classList.toggle("sd-msg-done", !!(turn.done || turn.error || turn.stopped));
@@ -2182,7 +2285,10 @@ function paintAssistant(turn) {
       turn.stopped ? h("p", { class: "sd-msg-note", text: t("studio.test.stopped") }) : "",
       turn.done && turn.text ? h("div", { class: "sd-msg-actions" },
         button("btn-quiet btn-icon btn-small", "copy", t("studio.test.copy"), () => copyAnswer(turn)),
-        button("btn-quiet btn-icon btn-small", "retry", t("studio.test.regen"), () => regenerate(turn))) : "");
+        button("btn-quiet btn-icon btn-small", "retry", t("studio.test.regen"), () => regenerate(turn))) : "",
+      // the next steps the harness proposed after a déroulé (continuity: 2-3 concrete chips)
+      turn.done && turn.chips?.length ? h("div", { class: "sd-chips", role: "group", "aria-label": t("studio.wf.card.title") },
+        ...turn.chips.map((c) => h("button", { class: "sd-chip sd-next", type: "button", onclick: () => send(c.prompt), text: c.label }))) : "");
   }
 }
 
@@ -2284,6 +2390,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   tt.cid ||= crypto.randomUUID?.() || "00000000-0000-4000-8000-000000000000";
   const turn = resumeTurn || { role: "assistant", text: "", steps: [], done: false, messages };
   if (!resumeTurn) tt.turns.push(turn);
+  if (extra.workflow?.start) turn.wfStart = extra;
   turn.done = false;
   turn.error = null;
   turn.stopped = false;
@@ -2301,7 +2408,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   turn.knowledge = sources;
   const mode = state.agent || "auto";
   const body = { messages, lang: lang(), conv_lang: lang(), conversation_id: tt.cid, agent: mode, ...(mode !== "off" ? { agent_flow: "run" } : {}),
-    reflexion: view.draft.reflexion || "auto", studio: D.withSearch(L.payload(view.draft), sources), ...(sources ? { knowledge: sources } : {}), ...extra };
+    reflexion: view.draft.reflexion || "auto", studio: D.withSearch(L.payload(wfProblems(view.draft).length ? { ...view.draft, workflow: null } : view.draft), sources), ...(sources ? { knowledge: sources } : {}), ...extra };
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: { ...L.hooks.headers(), Accept: "text/event-stream" }, body: JSON.stringify(body), signal: controller.signal });
     if (!res.ok || !res.body) {
@@ -2383,6 +2490,17 @@ function apply(turn, ev) {
       break;
     case "widget": // a tool's card sent as soon as it returns (the chat's own event): « Dans vos documents »
       turn.widgets = [...(turn.widgets || []).filter((w) => w.step !== ev.index), ...(Array.isArray(ev.widgets) ? ev.widgets : []).map((w) => ({ ...w, step: ev.index }))];
+      break;
+    case "workflow":
+    case "workflow_step":
+    case "workflow_pause":
+    case "workflow_done":
+      turn.wf = WC.reduce(turn.wf, ev);
+      if (ev.type !== "workflow_step") turn.wfLocal = {};
+      paintTurn(turn); // a step's status shows at once
+      break;
+    case "suggestions": // the harness's next steps after a déroulé (2-3 chips)
+      if (ev.source === "harness") turn.chips = (Array.isArray(ev.items) ? ev.items : []).filter((x) => x?.label && x?.prompt).slice(0, 3);
       break;
     case "error":
       turn.error = errorText(D.testErrorCode({ status: 200, code: ev.code || "internal" }), t, activeMode()); // the server's own sentence is for logs
