@@ -268,6 +268,15 @@ def _with_deck_sources(manifest: dict, srcs: list[dict]) -> list[dict]:
     return [out[k] for k in sorted(out)]
 
 
+def unread_sources(manifest: dict, srcs: list[dict], request: str = "") -> list[str]:
+    """The deck's cited web addresses that no tool read in this conversation (sources.json) and the person did not
+    write: a source written from memory is an invented source (gate 11/12/2026: ``d.source(n, title, url)`` took any
+    address)."""
+    read = {str(s.get("url") or "") for s in srcs}
+    return [f"[{k}] {v.get('url')}" for k, v in (manifest.get("sources") or {}).items()
+            if isinstance(v, dict) and v.get("url") and v["url"] not in read and v["url"] not in request]  # fmt: skip
+
+
 # ---------------------------------------------------------------- the script inside the .pptx
 
 
@@ -519,6 +528,11 @@ def run(agent, args: dict, run_, ctx) -> str:
     if risky:
         raise guard.ToolError("the deck may not be delivered: " + "; ".join(risky)[:600] + ". Use only birddeck's "
                               "methods and the pictures of images.json, then call make_deck again.")  # fmt: skip
+    unread = unread_sources(manifest, srcs, str(getattr(ctx, "request", "") or ""))
+    if unread:
+        raise guard.ToolError("the deck cites pages no tool read in this conversation: " + "; ".join(unread)[:500]
+                              + ". Cite only the numbers of sources.json (the pages your tools read), or say who gave "
+                              "the figure as text (source=\"Chiffres communiqués\"); never an address from memory.")  # fmt: skip
     from birds.harness import deckrender
 
     try:
