@@ -171,8 +171,8 @@ EDIT_DESC = (
     "(read_file gives the map): the file keeps its template, styles, pictures, notes and formulas, and the result "
     "is a new version of the same file (the earlier ones stay). Use it for any change of an existing .docx, .pptx "
     "or .xlsx (attached, or made earlier); never rebuild such a file with make_slides / make_document / make_sheet. "
-    "Operations: set_text {id, text} (a paragraph, a shape, a table cell, notes; lines split by \\n in a slide's "
-    "text); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
+    "Operations: set_text {id, text} (a paragraph, a shape, a table cell such as t1.r2.c3, notes; lines split by "
+    "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
     "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
     "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; add_rows {id: a table "
     "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value} (a formula "
@@ -513,6 +513,9 @@ def change_items(rep: dict, lang: str, limit: int) -> list[dict]:
             lead = f"{where}, {t}" if where and where.split(" ")[0] != t else where or t
             if what == "changed" and typ in ("deck", "workbook"):
                 out.append({"what": "note", "lead": t, "before": "", "after": _theme_delta(ch["before"], ch["after"])})
+            elif what == "changed":
+                before, after = _window(ch["before"], ch["after"])
+                out.append({"what": what, "lead": lead, "before": before, "after": after})
             else:
                 out.append({"what": what, "lead": lead, "before": ch["before"] if what != "added" else "",
                             "after": ch["after"] if what != "removed" else ""})  # fmt: skip
@@ -528,6 +531,37 @@ def change_items(rep: dict, lang: str, limit: int) -> list[dict]:
     elif total > shown_changes:
         out.append({"what": "more", "lead": "", "before": "", "after": w["more"].format(n=total - shown_changes)})
     return out
+
+
+def _window(before: str, after: str, around: int = 28, short: int = 90) -> tuple[str, str]:
+    """A long text changed in one place, shown as the place: what differs with a few words around it (« … Les
+    équipes d'Acme comptent … » → « … Les équipes d'Orion comptent … »). Short texts are shown whole. Live
+    11/12/2026: one « Acme → Orion » replacement filled the answer with eight whole paragraphs, twice each."""
+    if max(len(before), len(after)) <= short:
+        return before, after
+    n = min(len(before), len(after))
+    i = next((k for k in range(n) if before[k] != after[k]), n)
+    j = next((k for k in range(n - i) if before[-1 - k] != after[-1 - k]), n - i)
+    a0 = max(0, i - around)
+    while a0 > 0 and not before[a0 - 1].isspace():  # start on a word
+        a0 -= 1
+        if i - a0 > around + 16:
+            break
+
+    def cut(t: str) -> str:
+        end = min(len(t), len(t) - j + around)
+        while end < len(t) and not t[end].isspace() and end - (len(t) - j) < around + 16:
+            end += 1
+        return ("… " if a0 > 0 else "") + t[a0:end].strip() + (" …" if end < len(t) else "")
+
+    def first(t: str) -> str:  # several places changed: the first one stands for them
+        end = min(len(t), i + around)
+        while end < len(t) and not t[end].isspace() and end - i < around + 16:
+            end += 1
+        return ("… " if a0 > 0 else "") + t[a0:end].strip() + (" …" if end < len(t) else "")
+
+    got = cut(before), cut(after)
+    return got if max(map(len, got)) <= short else (first(before), first(after))
 
 
 def change_lines(rep: dict, lang: str, limit: int) -> list[str]:
