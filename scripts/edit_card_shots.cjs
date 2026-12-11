@@ -62,7 +62,7 @@ async function shot(browser, { width, height, theme, lang }) {
   check(`${tag}: the card fits its column`, box.x >= 0 && box.x + box.width <= width + 0.5, `${Math.round(box.x)}..${Math.round(box.x + box.width)}`);
   const spill = await card.evaluate((el) => { const r = el.getBoundingClientRect().right; return Math.max(0, ...[...el.querySelectorAll(":scope > *")].map((c) => Math.round(c.getBoundingClientRect().right - r))); });
   check(`${tag}: nothing passes the card's edge`, spill <= 0, `spill=${spill}`);
-  await card.scrollIntoViewIfNeeded();
+  await card.evaluate((el) => el.scrollIntoView({ block: "center" })); // the whole card, above the jump-down button
   await page.screenshot({ path: `${OUT}/card-${tag}.png` });
   await card.screenshot({ path: `${OUT}/card-only-${tag}.png` });
   // the second failed row (the text appears twice: the lines are named) and the change that went through
