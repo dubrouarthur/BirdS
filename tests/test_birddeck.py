@@ -150,3 +150,32 @@ def test_custom_slide_is_python_pptx_on_birds_grid(tmp_path):
     prs = Presentation(io.BytesIO((tmp_path / "out.pptx").read_bytes()))
     assert "Libre" in [sh.text_frame.text for sh in prs.slides[1].shapes if sh.has_text_frame]
     assert d.c["accent"] == "FF5500"
+
+
+def test_panels_are_flat_and_chart_labels_never_end_on_a_dot(tmp_path):
+    """Rendered 11/12/2026: the default shape style's theme effect drew a shadow under every card in LibreOffice;
+    « #,##0.## » shows « 3. » for an integer in PowerPoint."""
+    d = Deck("T", folder=str(tmp_path))
+    d.cover()
+    d.kpis("K", [("3", "clients"), ("18 %", "marge")])
+    d.chart("C", "column", ["A", "B"], {"N": [3, 4]}, unit="clients")
+    d.chart("D", "line", ["A", "B"], {"N": [2.14, 2.4]})
+    d.save()
+    prs = Presentation(str(tmp_path / "out.pptx"))
+    xml = "".join(s._element.xml for s in prs.slides)
+    assert "<p:style>" not in xml
+    charts = [sh.chart for s in prs.slides for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart]
+    fmts = [c.plots[0].data_labels.number_format for c in charts]
+    assert fmts == ['#,##0 "clients"', "#,##0.00"]
+
+
+def test_the_cover_title_and_subtitle_are_one_centred_block(tmp_path):
+    for title in ("Court", "Un titre bien plus long qui prend deux lignes au moins sur la couverture du deck"):
+        d = Deck(title, subtitle="Une phrase de sous-titre", folder=str(tmp_path))
+        d.cover()
+        d.save()
+        boxes = {b["role"]: b for b in json.loads((tmp_path / "deck.json").read_text())["slides"][0]["boxes"]}
+        t, s = boxes["title"], boxes["subtitle"]
+        assert 0 < s["y"] - (t["y"] + t["h"]) < 0.5  # the subtitle follows the title, whatever its lines
+        mid = (t["y"] + s["y"] + s["h"]) / 2
+        assert abs(mid - birddeck.H / 2) < 0.9
