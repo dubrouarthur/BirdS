@@ -76,6 +76,7 @@ def test_a_split_three_js_game_runs_in_the_preview_frame():
 
 
 # ---------------------------------------------------------------- what every turn of a web project is told
+from tests.test_work_loop import call  # noqa: E402
 from tests.test_work_new_project import (  # noqa: E402, F401 - the fixtures, used by name
     Ctx,
     Req,
@@ -87,18 +88,16 @@ from tests.test_work_new_project import (  # noqa: E402, F401 - the fixtures, us
     script_checks,
     store,
 )
-from tests.test_work_loop import call  # noqa: E402
 
 
 @pytest.mark.usefixtures("fake_runner")
-def test_every_turn_of_a_web_project_is_told_the_preview_rule_and_never_the_one_file_block(store, tmp_path,
+def test_every_turn_of_a_web_project_is_told_the_preview_rule_and_never_the_one_file_block(store, tmp_path,  # noqa: F811
                                                                                          monkeypatch):  # fmt: skip
     """Live 11/12/2026 (docs/measures/multiturn-code-2026-12-11.md): the split rule lived in the creation prompt
     only, and the chat's code environment (« écris-la entière dans un bloc ```html index.html autonome ») closed
     every code turn's system message, after the creation rule it contradicted."""
     from birds.harness import models
     from birds.sources.identity import DEFAULT_SYSTEM
-
     from birds.web import canvas_work
 
     script_checks(monkeypatch, [checked()])
@@ -132,9 +131,8 @@ def test_every_turn_of_a_web_project_is_told_the_preview_rule_and_never_the_one_
         assert workmod.PROTOCOL[lang].startswith(models.WORK_LOOP_OPENING[0 if lang == "fr" else 1])
 
 
-def test_a_project_without_a_page_is_not_told_the_preview_rule(store, tmp_path):
+def test_a_project_without_a_page_is_not_told_the_preview_rule(store, tmp_path):  # noqa: F811 - the fixture
     from birds.canvas import turn
-
     from birds.web import canvas_work, codegit_web
 
     token, repo = store.new("Script", {"kind": "bird"}, owner="user:42")

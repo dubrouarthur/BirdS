@@ -1,0 +1,470 @@
+{
+ "doc": "Which logo is whose, for the connector library (scripts/connector_icons.py). Keyed by the host of an entry's website; [source, name]. simple-icons: a slug of the Simple Icons package (CC0), drawn as a glyph in the brand's colour. svg-logos: a name of Gil Barbara's SVG Logos (CC0, @iconify-json/logos), full colour. lobe-icons: a file of LobeHub's icons (MIT, @lobehub/icons-static-svg); a name ending in -color is full colour, any other a one-colour glyph. thesvg: a module of @thesvg/icons (package MIT, each logo under its owner's terms), read as text; a third element names the variant (mono: a glyph in the brand's colour; glyph: the default logo's shape as one). Refused there: a homonym of another company (evidence-dev, fiber), a logo for non-commercial use only (longbridge), a badge or a wordmark too wide for a square tile (plaid, svgator). A wordmark too small to read on a tile is replaced by the brand's mark (typeform, egnyte, zapier). Reviewed by hand: the brand and the publisher are the same company (or its own product line), never a look-alike. A host absent here keeps its monogram until its own site gives a clean icon (the site step).",
+ "sites": {
+  "ahrefs.com": [
+   "thesvg",
+   "ahrefs"
+  ],
+  "airbyte.com": [
+   "simple-icons",
+   "airbyte"
+  ],
+  "airtable.com": [
+   "simple-icons",
+   "airtable"
+  ],
+  "alchemy.com": [
+   "simple-icons",
+   "alchemy"
+  ],
+  "algolia.com": [
+   "simple-icons",
+   "algolia"
+  ],
+  "amplitude.com": [
+   "svg-logos",
+   "amplitude-icon"
+  ],
+  "apify.com": [
+   "svg-logos",
+   "apify-icon"
+  ],
+  "appwrite.io": [
+   "simple-icons",
+   "appwrite"
+  ],
+  "asana.com": [
+   "simple-icons",
+   "asana"
+  ],
+  "assemblyai.com": [
+   "lobe-icons",
+   "assemblyai-color"
+  ],
+  "atlassian.com": [
+   "simple-icons",
+   "atlassian"
+  ],
+  "attio.com": [
+   "thesvg",
+   "attio"
+  ],
+  "aws.amazon.com": [
+   "svg-logos",
+   "aws"
+  ],
+  "axiom.co": [
+   "thesvg",
+   "axiom"
+  ],
+  "basecamp.com": [
+   "simple-icons",
+   "basecamp"
+  ],
+  "beehiiv.com": [
+   "thesvg",
+   "beehiiv"
+  ],
+  "bitly.com": [
+   "simple-icons",
+   "bitly"
+  ],
+  "box.com": [
+   "simple-icons",
+   "box"
+  ],
+  "brandfetch.com": [
+   "simple-icons",
+   "brandfetch"
+  ],
+  "browserless.io": [
+   "lobe-icons",
+   "browserless"
+  ],
+  "buffer.com": [
+   "simple-icons",
+   "buffer"
+  ],
+  "buildkite.com": [
+   "simple-icons",
+   "buildkite"
+  ],
+  "canva.com": [
+   "thesvg",
+   "canva"
+  ],
+  "cartesia.ai": [
+   "svg-logos",
+   "cartesia-icon"
+  ],
+  "circleci.com": [
+   "simple-icons",
+   "circleci"
+  ],
+  "clerk.com": [
+   "simple-icons",
+   "clerk"
+  ],
+  "cloudflare.com": [
+   "simple-icons",
+   "cloudflare"
+  ],
+  "cloudinary.com": [
+   "simple-icons",
+   "cloudinary"
+  ],
+  "coinmarketcap.com": [
+   "simple-icons",
+   "coinmarketcap"
+  ],
+  "context7.com": [
+   "simple-icons",
+   "upstash"
+  ],
+  "deepl.com": [
+   "simple-icons",
+   "deepl"
+  ],
+  "deepwiki.com": [
+   "lobe-icons",
+   "devin-color"
+  ],
+  "digitalocean.com": [
+   "simple-icons",
+   "digitalocean"
+  ],
+  "drawio.com": [
+   "simple-icons",
+   "diagramsdotnet"
+  ],
+  "dropbox.com": [
+   "simple-icons",
+   "dropbox"
+  ],
+  "egnyte.com": [
+   "thesvg",
+   "egnyte",
+   "mono"
+  ],
+  "elevenlabs.io": [
+   "simple-icons",
+   "elevenlabs"
+  ],
+  "evernote.com": [
+   "simple-icons",
+   "evernote"
+  ],
+  "exa.ai": [
+   "lobe-icons",
+   "exa-color"
+  ],
+  "figma.com": [
+   "simple-icons",
+   "figma"
+  ],
+  "firecrawl.dev": [
+   "lobe-icons",
+   "firecrawl-color"
+  ],
+  "fly.io": [
+   "simple-icons",
+   "flydotio"
+  ],
+  "github.com": [
+   "simple-icons",
+   "github"
+  ],
+  "gitlab.com": [
+   "simple-icons",
+   "gitlab"
+  ],
+  "globalping.io": [
+   "simple-icons",
+   "jsdelivr"
+  ],
+  "google.com": [
+   "svg-logos",
+   "google-cloud"
+  ],
+  "grafana.com": [
+   "simple-icons",
+   "grafana"
+  ],
+  "granola.ai": [
+   "thesvg",
+   "granola"
+  ],
+  "honeycomb.io": [
+   "thesvg",
+   "honeycomb",
+   "mono"
+  ],
+  "hubspot.com": [
+   "simple-icons",
+   "hubspot"
+  ],
+  "huggingface.co": [
+   "lobe-icons",
+   "huggingface-color"
+  ],
+  "icons8.com": [
+   "simple-icons",
+   "icons8"
+  ],
+  "intercom.com": [
+   "simple-icons",
+   "intercom"
+  ],
+  "langfuse.com": [
+   "lobe-icons",
+   "langfuse-color"
+  ],
+  "linear.app": [
+   "simple-icons",
+   "linear"
+  ],
+  "lovable.dev": [
+   "lobe-icons",
+   "lovable-color"
+  ],
+  "make.com": [
+   "simple-icons",
+   "make"
+  ],
+  "mapbox.com": [
+   "simple-icons",
+   "mapbox"
+  ],
+  "medusajs.com": [
+   "simple-icons",
+   "medusa"
+  ],
+  "mem0.ai": [
+   "svg-logos",
+   "mem0-icon"
+  ],
+  "mercadopago.com": [
+   "simple-icons",
+   "mercadopago"
+  ],
+  "mermaidchart.com": [
+   "simple-icons",
+   "mermaid"
+  ],
+  "microsoft.com": [
+   "svg-logos",
+   "microsoft-icon"
+  ],
+  "miro.com": [
+   "simple-icons",
+   "miro"
+  ],
+  "monday.com": [
+   "svg-logos",
+   "monday-icon"
+  ],
+  "neon.com": [
+   "simple-icons",
+   "neon"
+  ],
+  "netlify.com": [
+   "simple-icons",
+   "netlify"
+  ],
+  "newrelic.com": [
+   "simple-icons",
+   "newrelic"
+  ],
+  "ngrok.com": [
+   "simple-icons",
+   "ngrok"
+  ],
+  "notion.com": [
+   "simple-icons",
+   "notion"
+  ],
+  "opslevel.com": [
+   "simple-icons",
+   "opslevel"
+  ],
+  "paddle.com": [
+   "simple-icons",
+   "paddle"
+  ],
+  "padlet.com": [
+   "simple-icons",
+   "padlet"
+  ],
+  "pagerduty.com": [
+   "simple-icons",
+   "pagerduty"
+  ],
+  "paypal.com": [
+   "simple-icons",
+   "paypal"
+  ],
+  "planetscale.com": [
+   "simple-icons",
+   "planetscale"
+  ],
+  "porkbun.com": [
+   "simple-icons",
+   "porkbun"
+  ],
+  "posthog.com": [
+   "simple-icons",
+   "posthog"
+  ],
+  "postman.com": [
+   "simple-icons",
+   "postman"
+  ],
+  "prisma.io": [
+   "simple-icons",
+   "prisma"
+  ],
+  "productboard.com": [
+   "svg-logos",
+   "productboard-icon"
+  ],
+  "producthunt.com": [
+   "simple-icons",
+   "producthunt"
+  ],
+  "qase.io": [
+   "simple-icons",
+   "qase"
+  ],
+  "railway.com": [
+   "simple-icons",
+   "railway"
+  ],
+  "raindrop.io": [
+   "thesvg",
+   "raindropdotio"
+  ],
+  "resend.com": [
+   "simple-icons",
+   "resend"
+  ],
+  "runwayml.com": [
+   "lobe-icons",
+   "runway"
+  ],
+  "sanity.io": [
+   "simple-icons",
+   "sanity"
+  ],
+  "sentry.io": [
+   "simple-icons",
+   "sentry"
+  ],
+  "serpapi.com": [
+   "thesvg",
+   "serpapi"
+  ],
+  "slides.com": [
+   "simple-icons",
+   "slides"
+  ],
+  "smartling.com": [
+   "svg-logos",
+   "smartling"
+  ],
+  "sonatype.com": [
+   "simple-icons",
+   "sonatype"
+  ],
+  "squareup.com": [
+   "simple-icons",
+   "square"
+  ],
+  "stackoverflow.com": [
+   "simple-icons",
+   "stackoverflow"
+  ],
+  "statsig.com": [
+   "thesvg",
+   "statsig"
+  ],
+  "stripe.com": [
+   "simple-icons",
+   "stripe"
+  ],
+  "supabase.com": [
+   "simple-icons",
+   "supabase"
+  ],
+  "svelte.dev": [
+   "simple-icons",
+   "svelte"
+  ],
+  "tavily.com": [
+   "lobe-icons",
+   "tavily-color"
+  ],
+  "teamwork.com": [
+   "svg-logos",
+   "teamwork-icon"
+  ],
+  "typeform.com": [
+   "thesvg",
+   "typeform",
+   "mono"
+  ],
+  "typesense.org": [
+   "svg-logos",
+   "typesense-icon"
+  ],
+  "unstructured.io": [
+   "lobe-icons",
+   "unstructured-color"
+  ],
+  "upstash.com": [
+   "simple-icons",
+   "upstash"
+  ],
+  "vaadin.com": [
+   "simple-icons",
+   "vaadin"
+  ],
+  "vercel.com": [
+   "simple-icons",
+   "vercel"
+  ],
+  "webflow.com": [
+   "simple-icons",
+   "webflow"
+  ],
+  "whop.com": [
+   "thesvg",
+   "whop",
+   "glyph"
+  ],
+  "windmill.dev": [
+   "thesvg",
+   "windmill"
+  ],
+  "wix.com": [
+   "simple-icons",
+   "wix"
+  ],
+  "workos.com": [
+   "svg-logos",
+   "workos-icon"
+  ],
+  "xata.io": [
+   "svg-logos",
+   "xata-icon"
+  ],
+  "zapier.com": [
+   "svg-logos",
+   "zapier-icon"
+  ],
+  "zoom.com": [
+   "simple-icons",
+   "zoom"
+  ]
+ },
+ "entries": {}
+}

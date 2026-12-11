@@ -113,7 +113,7 @@ export function mountWorkflow(ctx) {
     const open = st.open === s.id;
     const grabbed = st.grab.grabbed === i;
     const sumId = `sd-wf-sum-${s.id}`;
-    const handle = h("button", { class: "wf-handle", type: "button", "aria-label": t("studio.wf.step.handle", { n: i + 1 }), "aria-pressed": grabbed ? "true" : "false", "aria-describedby": sumId,
+    const handle = h("button", { class: "wf-handle", type: "button", "aria-label": t("studio.wf.step.handle", { n: i + 1 }), "aria-pressed": grabbed ? "true" : "false", "aria-describedby": sumId, "data-esc-own": grabbed ? "" : null,
       onkeydown: (e) => onHandleKey(e, i), onpointerdown: (e) => startDrag(e, i) }, h("span", { class: "wf-grip", "aria-hidden": "true" }));
     const summary = h("p", { class: "wf-sum", id: sumId },
       ...(s.uses || []).map((u) => h("span", { class: "wf-chip", text: refLabel(f, u) })),
@@ -148,7 +148,8 @@ export function mountWorkflow(ctx) {
       "aria-invalid": bad("instruction"), oninput: (e) => ((s.instruction = e.target.value), ctx.changed()) });
     instr.value = s.instruction || "";
     const field = (label, ...kids) => h("div", { class: "wf-field" }, h("span", { class: "wf-label", text: label }), ...kids);
-    const sheet = ctx.narrow() ? h("div", { class: "wf-sheet-head" }, button("btn-quiet btn-small", "back", t("studio.wf.step.back"), () => ((st.open = null), paint()))) : "";
+    const sheet = ctx.narrow() ? h("div", { class: "wf-sheet-head" }, button("btn-quiet btn-small", "back", t("studio.wf.step.back"), () => ((st.open = null), paint())),
+      h("span", { class: "wf-sheet-title", text: `${t("studio.wf.step", { n: i + 1 })} · ${s.title || t("studio.wf.step.untitled")}` })) : "";
     return h("div", { class: `wf-step-body${ctx.narrow() ? " is-sheet" : ""}`, id: `sd-wf-body-${s.id}`, role: ctx.narrow() ? "dialog" : null, "aria-label": ctx.narrow() ? t("studio.wf.step", { n: i + 1 }) : null },
       sheet,
       field(t("studio.wf.step.instruction"), instr),
@@ -268,7 +269,7 @@ export function mountWorkflow(ctx) {
     const s = f.steps[from];
     set(next);
     say(t("studio.wf.move.to", { name: s.title || s.id, to: Math.max(0, Math.min(f.steps.length - 1, to)) + 1, n: f.steps.length }));
-    requestAnimationFrame(() => el.querySelector(`[data-step="${s.id}"] ${focusMenu ? ".wf-menu-btn" : ".wf-handle"}`)?.focus());
+    el.querySelector(`[data-step="${s.id}"] ${focusMenu ? ".wf-menu-btn" : ".wf-handle"}`)?.focus();
   }
 
   function remove(i) {
@@ -295,7 +296,7 @@ export function mountWorkflow(ctx) {
       say(t("studio.wf.move.cancel", { name: s.title || s.id, to: r.to + 1 }));
     }
     const id = f.steps[r.from ?? i]?.id;
-    requestAnimationFrame(() => el.querySelector(`[data-step="${id}"] .wf-handle`)?.focus());
+    el.querySelector(`[data-step="${id}"] .wf-handle`)?.focus(); // at once: the next key lands on the new handle
   }
 
   function onCardKey(e, i) {

@@ -687,15 +687,20 @@ def test_the_prompts_follow_the_qwen_structure_and_keep_birds_rules():
                               "Score", "rejouer", "Jouable tout de suite", "sans réseau"[:4])),
                       ("en", ("# Games", "requestAnimationFrame", "three.js", "offline", "Keyboard AND touch",
                               "score", "play again", "Playable at once", "no network"))):  # fmt: skip
-        assert all(w in workmod.NEW_PROJECT[lg] for w in words), lg
+        # the preview's rules (no network, offline libraries) are told on every turn since the multi-turn lot
+        assert all(w in workmod.NEW_PROJECT[lg] + workmod.WEB_ENV[lg] for w in words), lg
     # short enough for a 32k window: measured 720 + 793 tokens in French on the served tokenizer (11/12/2026); the
     # characters are the guard here. NEW_PROJECT: 3300 -> 3500 the same evening, for the Games lines of the game
     # checks lot (idle start survived, a player and obstacles one sees): 3454 characters in French, 3197 in English;
     # the tokens were not counted again. 3500 -> 3800 on 11/12/2026 (night), for the structure lines of the multi-turn
     # lot (only a short page is one file; a game split by role; three.js files as modules): 3756 / 3460 characters,
     # about 80 tokens more in a 32k window (docs/measures/multiturn-code-2026-12-11.md)
+    # The preview paragraph then moved to WEB_ENV (told on every turn of a web project, new or not): NEW_PROJECT
+    # 3268 characters in French, WEB_ENV 1031.
     for lg in ("fr", "en"):
         assert len(workmod.PROTOCOL[lg]) < 3100 and len(workmod.NEW_PROJECT[lg]) < 3800
+        assert len(workmod.WEB_ENV[lg]) < 1200
+    assert all(w not in " ".join(workmod.WEB_ENV.values()).lower() for w in ("gpu", "qwen", "35b"))
     # never the model's size, hardware or base model in what the model is told to say or do
     both = " ".join([*workmod.PROTOCOL.values(), *workmod.NEW_PROJECT.values()]).lower()
     assert not any(w in both for w in ("qwen", "gpu", "35b", "llama"))

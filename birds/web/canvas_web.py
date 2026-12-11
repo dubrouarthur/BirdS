@@ -2956,6 +2956,17 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
     for doc in docs[:1]:
         kind = doc["kind"]
         repairs: list[str] = []
+        got: dict = {}
+        if kind == "doc":  # ---- a document completed from the turn's tools (canvas/fromtools.py, 11/12/2026)
+            # before finish_doc: the model's « [n] » become footnotes of the turn's real sources (never dropped as
+            # dead), the charts of the turn go into the sections, figures no tool gave are dropped
+            from birds.canvas import fromtools
+
+            try:
+                got = fromtools.complete(doc, run, lang, repairs, words or "")
+            except Exception:  # noqa: BLE001 - the document as the model wrote it, never a lost answer
+                got = {}
+        # ---- end fromtools
         if kind in ("deck", "doc"):
             turn.finish_doc(doc, kind, (words or "") + " " + (doc.get("title") or ""),
                             lang, repairs)  # fmt: skip
@@ -2971,6 +2982,8 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
         # canvas and its card replaces the file card (and the « Fichier : x.docx / x.pptx » line of the answer); a
         # sheet too (one deliverable, one card: its card downloads the .xlsx and the CSV)
         run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "adopted": True, "repairs": repairs}
+        if got.get("next"):  # ---- fromtools: the next steps the model proposed in its call (docturn.next_steps)
+            run.canvas["next"] = got["next"]
         same = _same_deliverable(open_canvas, doc)
         if same is None:
             merged = _edit_of_open(run, open_canvas, doc)

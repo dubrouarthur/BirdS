@@ -6,13 +6,16 @@
 # through the package gate (PyPI, npm), in their folder. Each group says « ok » or « FAILED » on its own line: the
 # golden script reads them, then proves every tool from a real session (toolbox/check.py) before capturing.
 set -u
+# the system's own Python and Node.js, the ones a session runs (root's shell of the base image puts other
+# installs first: a package added there would be invisible from a session)
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore
 T=/opt/bird-atelier/toolbox
 LOG=/var/log/bird-toolbox.log
 : > "$LOG"
 step() { name=$1; shift; if "$@" >>"$LOG" 2>&1; then echo "$name ok"; else echo "$name FAILED"; fi; }
 apt_get() { apt-get install -y -qq --no-install-recommends "$@"; }
-pip_get() { python3 -m pip install --break-system-packages --no-cache-dir --quiet "$@"; }
+pip_get() { /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --quiet "$@"; }
 
 # PostgreSQL: binaries only; no cluster, no service (a session makes its own with bird-postgres)
 mkdir -p /etc/postgresql-common && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf
@@ -32,11 +35,11 @@ step pip_science pip_get pandas numpy scipy scikit-learn matplotlib plotly polar
 step pip_notebook pip_get ipykernel jupyter_client nbformat nbclient nbconvert
 step pip_data pip_get "psycopg[binary]" sqlalchemy pyarrow
 # the same Playwright as the runner's page check (its browser build is the one in /opt/bird-runner/browsers)
-step pip_playwright sh -c "python3 -m pip install --break-system-packages --no-cache-dir --quiet playwright==1.63.0 \
-  || python3 -m pip install --break-system-packages --no-cache-dir --quiet playwright"
+step pip_playwright sh -c "/usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --quiet playwright==1.63.0 \
+  || /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --quiet playwright"
 
 # Node.js: pnpm beside npm
-step npm_pnpm npm install -g --no-fund --no-audit --loglevel error pnpm
+step npm_pnpm /usr/bin/npm install -g --no-fund --no-audit --loglevel error pnpm
 
 # Bird's commands and starters
 step bird_commands sh -c "install -m 755 $T/bird-shot.cjs /usr/local/bin/bird-shot && \
@@ -44,10 +47,10 @@ step bird_commands sh -c "install -m 755 $T/bird-shot.cjs /usr/local/bin/bird-sh
   install -m 755 $T/bird-new /usr/local/bin/bird-new"
 mkdir -p /opt/bird-atelier/templates && rm -rf /opt/bird-atelier/templates/vite-react && \
   cp -a "$T/templates/vite-react" /opt/bird-atelier/templates/vite-react
-step template_vite_react sh -c "cd /opt/bird-atelier/templates/vite-react && npm install --no-fund --no-audit \
-  --loglevel error && npm run build >/dev/null && rm -rf dist node_modules/.vite && npm cache clean --force"
+step template_vite_react sh -c "cd /opt/bird-atelier/templates/vite-react && /usr/bin/npm install --no-fund --no-audit \
+  --loglevel error && /usr/bin/npm run build >/dev/null && rm -rf dist node_modules/.vite && /usr/bin/npm cache clean --force"
 chmod -R a+rX,go-w /opt/bird-atelier /usr/local/lib/python3* /usr/local/lib/node_modules 2>/dev/null
 
 # what the machine holds, read by Bird's environment context (versions, never a secret)
-step manifest sh -c "python3 -I $T/manifest.py > /opt/bird-atelier/toolbox.json"
+step manifest sh -c "/usr/bin/python3 -I $T/manifest.py > /opt/bird-atelier/toolbox.json"
 echo "disk_used_mb $(df -Pm / | awk 'NR==2{print $3}')"

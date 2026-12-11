@@ -118,6 +118,19 @@ def _noscript_lesson(les: dict, lang: str) -> str:
     return "".join(out)
 
 
+def _qr(text: str) -> dict | None:
+    """The verification link as QR modules (one SVG path of runs, as the chat's QR card): printed on the certificate."""
+    try:
+        import segno
+
+        from birds.harness.qrmake import matrix_path
+
+        path, size = matrix_path(segno.make(text, error="m", micro=False))
+        return {"path": path, "size": size}
+    except Exception:  # noqa: BLE001 - no QR is better than no certificate
+        return None
+
+
 def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], client_ip: Callable[[Request], str],
              api_error: type[Exception], limiter: Any, store: Callable[[], Content] = content) -> None:  # fmt: skip
     """Pages and API of the Academy. ``limiter``: a ``RateLimiter(30)`` of its own; ``store``: the content (tests)."""
@@ -382,7 +395,9 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             return {"valid": False, "reason": "revoked", "id": sid}
         c = store()
         titles = {e["id"]: e["title"] for e in c.plan["courses"]}
-        return {"valid": True, "id": sid, "name": p.get("n"), "lang": p.get("l"),
+        lang = "en" if p.get("l") == "en" else "fr"
+        url = str(request.base_url).rstrip("/") + f"{WORDS[lang]['home']}/{WORDS[lang]['cert']}/{token}"
+        return {"valid": True, "url": url, "qr": _qr(url), "id": sid, "name": p.get("n"), "lang": p.get("l"),
                 "date": time.strftime("%Y-%m-%d", time.gmtime(p["iat"])), "score": p.get("s"), "total": p.get("t"),
                 "courses": [{"id": cid, "title": titles.get(cid, {"fr": cid, "en": cid})} for cid in p.get("c", [])],
                 "pledges": [x for x in p.get("p", []) if x in PLEDGES]}  # fmt: skip

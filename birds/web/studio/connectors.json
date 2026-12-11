@@ -124,6 +124,13 @@
    "name": "GitHub",
    "publisher": "GitHub",
    "monogram": "GH",
+   "icon": {
+    "file": "si-github.svg",
+    "kind": "glyph",
+    "color": "181717",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Dépôts, tickets, pull requests et workflows GitHub.",
@@ -163,6 +170,12 @@
    "name": "AWS Knowledge",
    "publisher": "Amazon Web Services",
    "monogram": "AK",
+   "icon": {
+    "file": "logos-aws.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "La documentation, les guides et les nouveautés d'AWS.",
@@ -198,6 +211,13 @@
    "name": "Cloudflare Docs",
    "publisher": "Cloudflare",
    "monogram": "CD",
+   "icon": {
+    "file": "si-cloudflare.svg",
+    "kind": "glyph",
+    "color": "F38020",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "Chercher dans la documentation de Cloudflare.",
@@ -232,6 +252,13 @@
    "name": "Context7",
    "publisher": "Upstash",
    "monogram": "C7",
+   "icon": {
+    "file": "si-upstash.svg",
+    "kind": "glyph",
+    "color": "00E9A3",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "La documentation à jour des bibliothèques, SDK et API, pour les questions de code.",
@@ -272,6 +299,12 @@
    "name": "DeepWiki",
    "publisher": "DeepWiki (Devin)",
    "monogram": "DW",
+   "icon": {
+    "file": "lobe-devin-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "documentation",
    "description": {
     "fr": "Lire la documentation d'un dépôt GitHub public et lui poser des questions.",
@@ -307,6 +340,12 @@
    "name": "Hugging Face",
    "publisher": "Hugging Face",
    "monogram": "HF",
+   "icon": {
+    "file": "lobe-huggingface-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "ai",
    "description": {
     "fr": "Le Hub Hugging Face : modèles, jeux de données, Spaces et articles.",
@@ -348,6 +387,13 @@
    "name": "GitLab",
    "publisher": "GitLab",
    "monogram": "Gi",
+   "icon": {
+    "file": "si-gitlab.svg",
+    "kind": "glyph",
+    "color": "FC6D26",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Projets, tickets, merge requests et pipelines GitLab.",
@@ -378,6 +424,13 @@
    "name": "Linear",
    "publisher": "Linear",
    "monogram": "Li",
+   "icon": {
+    "file": "si-linear.svg",
+    "kind": "glyph",
+    "color": "5E6AD2",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Trouver et gérer les tickets, projets et documents de votre espace Linear.",
@@ -408,6 +461,13 @@
    "name": "Notion",
    "publisher": "Notion",
    "monogram": "No",
+   "icon": {
+    "file": "si-notion.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher, lire et mettre à jour votre espace Notion.",
@@ -438,6 +498,13 @@
    "name": "Sentry",
    "publisher": "Sentry",
    "monogram": "Se",
+   "icon": {
+    "file": "si-sentry.svg",
+    "kind": "glyph",
+    "color": "362D59",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Suivi des erreurs, tickets et débogage avec Sentry.",
@@ -468,6 +535,13 @@
    "name": "Stripe",
    "publisher": "Stripe",
    "monogram": "St",
+   "icon": {
+    "file": "si-stripe.svg",
+    "kind": "glyph",
+    "color": "635BFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "payments",
    "description": {
     "fr": "Clients, produits, paiements et plus dans Stripe.",
@@ -498,6 +572,12 @@
    "name": "Android Management",
    "publisher": "Google",
    "monogram": "AM",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Gestion à distance des appareils et applications Android de l'entreprise.",
@@ -528,6 +608,12 @@
    "name": "Cloud Composer",
    "publisher": "Google",
    "monogram": "CC",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Gérer vos environnements Cloud Composer (Airflow).",
@@ -558,6 +644,12 @@
    "name": "Cloud Monitoring",
    "publisher": "Google",
    "monogram": "CM",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Performances, disponibilité et santé de vos applications Google Cloud.",
@@ -588,6 +680,12 @@
    "name": "Cloud Run",
    "publisher": "Google",
    "monogram": "CR",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Déployer des applications sur Cloud Run.",
@@ -618,6 +716,12 @@
    "name": "Cloud SQL",
    "publisher": "Google",
    "monogram": "CS",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Créer, gérer et interroger vos bases Cloud SQL.",
@@ -648,6 +752,12 @@
    "name": "Compute Engine",
    "publisher": "Google",
    "monogram": "CE",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Gérer l'infrastructure Compute Engine de Google Cloud.",
@@ -678,6 +788,12 @@
    "name": "Datastream",
    "publisher": "Google",
    "monogram": "Da",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Gérer vos flux de réplication Datastream.",
@@ -708,6 +824,12 @@
    "name": "Firestore",
    "publisher": "Google",
    "monogram": "Fi",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Gérer vos bases Firestore en langage naturel.",
@@ -738,6 +860,12 @@
    "name": "Google Bigtable",
    "publisher": "Google",
    "monogram": "GB",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Gérer vos ressources Bigtable en langage naturel.",
@@ -768,6 +896,12 @@
    "name": "Google Design",
    "publisher": "Google",
    "monogram": "GD",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Aides à la conception d'interfaces pour les systèmes d'IA.",
@@ -798,6 +932,12 @@
    "name": "Google Developer Knowledge",
    "publisher": "Google",
    "monogram": "GD",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "La documentation publique des développeurs Google.",
@@ -828,6 +968,12 @@
    "name": "Google Kubernetes Engine",
    "publisher": "Google",
    "monogram": "GK",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Lire vos ressources GKE et Kubernetes.",
@@ -858,6 +1004,12 @@
    "name": "Google Maps",
    "publisher": "Google",
    "monogram": "GM",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "public-data",
    "description": {
     "fr": "Données géographiques fiables de Google Maps.",
@@ -888,6 +1040,12 @@
    "name": "Memorystore",
    "publisher": "Google",
    "monogram": "Me",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Gérer instances et sauvegardes Memorystore pour Valkey.",
@@ -918,6 +1076,12 @@
    "name": "Stitch",
    "publisher": "Google",
    "monogram": "St",
+   "icon": {
+    "file": "logos-google-cloud.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Générer des interfaces avec Stitch en langage naturel.",
@@ -1009,6 +1173,12 @@
    "name": "Ahrefs",
    "publisher": "Ahrefs",
    "monogram": "Ah",
+   "icon": {
+    "file": "tsvg-ahrefs.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "MIT"
+   },
    "category": "marketing",
    "description": {
     "fr": "Données SEO : liens entrants, mots-clés et analyse des concurrents.",
@@ -1040,6 +1210,13 @@
    "name": "Airbyte",
    "publisher": "Airbyte",
    "monogram": "Ai",
+   "icon": {
+    "file": "si-airbyte.svg",
+    "kind": "glyph",
+    "color": "615EFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Construire et gérer des pipelines de données.",
@@ -1071,6 +1248,13 @@
    "name": "Airtable",
    "publisher": "Airtable",
    "monogram": "Ai",
+   "icon": {
+    "file": "si-airtable.svg",
+    "kind": "glyph",
+    "color": "18BFFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Lire et modifier les bases, tables et enregistrements Airtable.",
@@ -1101,6 +1285,13 @@
    "name": "Alchemy",
    "publisher": "Alchemy",
    "monogram": "Al",
+   "icon": {
+    "file": "si-alchemy.svg",
+    "kind": "glyph",
+    "color": "0C0C0E",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "markets",
    "description": {
     "fr": "Données blockchain sur plus de 100 réseaux : jetons, NFT, transferts.",
@@ -1132,6 +1323,13 @@
    "name": "Algolia",
    "publisher": "Algolia",
    "monogram": "Al",
+   "icon": {
+    "file": "si-algolia.svg",
+    "kind": "glyph",
+    "color": "003DFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Votre compte Algolia : index, recherches et réglages.",
@@ -1163,6 +1361,13 @@
    "name": "Algolia DocSearch",
    "publisher": "Algolia",
    "monogram": "AD",
+   "icon": {
+    "file": "si-algolia.svg",
+    "kind": "glyph",
+    "color": "003DFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "Chercher dans la documentation publique des développeurs, avec liens sources.",
@@ -1194,6 +1399,12 @@
    "name": "Amplitude",
    "publisher": "Amplitude",
    "monogram": "Am",
+   "icon": {
+    "file": "logos-amplitude-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "marketing",
    "description": {
     "fr": "Explorer et analyser vos données d'usage produit Amplitude.",
@@ -1285,6 +1496,12 @@
    "name": "Apify",
    "publisher": "Apify",
    "monogram": "Ap",
+   "icon": {
+    "file": "logos-apify-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "web-search",
    "description": {
     "fr": "Extraire des données du web avec des milliers de robots Apify.",
@@ -1347,6 +1564,13 @@
    "name": "Appwrite",
    "publisher": "Appwrite",
    "monogram": "Ap",
+   "icon": {
+    "file": "si-appwrite.svg",
+    "kind": "glyph",
+    "color": "FD366E",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Authentification, bases, stockage et fonctions Appwrite.",
@@ -1377,6 +1601,13 @@
    "name": "Asana",
    "publisher": "Asana",
    "monogram": "As",
+   "icon": {
+    "file": "si-asana.svg",
+    "kind": "glyph",
+    "color": "F06A6A",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Tâches, projets et portefeuilles de votre espace Asana.",
@@ -1408,6 +1639,12 @@
    "name": "AssemblyAI",
    "publisher": "AssemblyAI",
    "monogram": "As",
+   "icon": {
+    "file": "lobe-assemblyai-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "ai",
    "description": {
     "fr": "Transcrire, résumer et analyser de l'audio.",
@@ -1439,6 +1676,13 @@
    "name": "Atlassian (Jira, Confluence)",
    "publisher": "Atlassian",
    "monogram": "AJ",
+   "icon": {
+    "file": "si-atlassian.svg",
+    "kind": "glyph",
+    "color": "0052CC",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Chercher, créer et gérer vos tickets Jira et pages Confluence.",
@@ -1470,6 +1714,12 @@
    "name": "Attio",
    "publisher": "Attio",
    "monogram": "At",
+   "icon": {
+    "file": "tsvg-attio.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "trademark"
+   },
    "category": "crm-sales",
    "description": {
     "fr": "Fiches, listes et notes de votre CRM Attio.",
@@ -1501,6 +1751,12 @@
    "name": "Axiom",
    "publisher": "Axiom",
    "monogram": "Ax",
+   "icon": {
+    "file": "tsvg-axiom.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "MIT"
+   },
    "category": "observability",
    "description": {
     "fr": "Interroger vos journaux et jeux de données Axiom en APL.",
@@ -1561,6 +1817,13 @@
    "name": "Basecamp",
    "publisher": "37signals",
    "monogram": "Ba",
+   "icon": {
+    "file": "si-basecamp.svg",
+    "kind": "glyph",
+    "color": "1D2D35",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Projets, tâches, messages, documents et calendriers Basecamp.",
@@ -1592,6 +1855,12 @@
    "name": "beehiiv",
    "publisher": "beehiiv",
    "monogram": "Be",
+   "icon": {
+    "file": "tsvg-beehiiv.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "Unlicense"
+   },
    "category": "marketing",
    "description": {
     "fr": "Lettres d'information, abonnés, publications et statistiques beehiiv.",
@@ -1717,6 +1986,13 @@
    "name": "Bitly",
    "publisher": "Bitly",
    "monogram": "Bi",
+   "icon": {
+    "file": "si-bitly.svg",
+    "kind": "glyph",
+    "color": "EE6123",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "marketing",
    "description": {
     "fr": "Raccourcir des liens, créer des QR codes et suivre leurs statistiques.",
@@ -1810,6 +2086,13 @@
    "name": "Box",
    "publisher": "Box",
    "monogram": "Bo",
+   "icon": {
+    "file": "si-box.svg",
+    "kind": "glyph",
+    "color": "0061D5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher, lire et organiser les fichiers de votre compte Box.",
@@ -1841,6 +2124,13 @@
    "name": "Brandfetch",
    "publisher": "Brandfetch",
    "monogram": "Br",
+   "icon": {
+    "file": "si-brandfetch.svg",
+    "kind": "glyph",
+    "color": "0084FF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "marketing",
    "description": {
     "fr": "Logos, couleurs et données des marques.",
@@ -1872,6 +2162,12 @@
    "name": "Browserless",
    "publisher": "Browserless",
    "monogram": "Br",
+   "icon": {
+    "file": "lobe-browserless.svg",
+    "kind": "glyph",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "web-search",
    "description": {
     "fr": "Automatisation de navigateur, captures d'écran et PDF.",
@@ -1903,6 +2199,13 @@
    "name": "Buffer",
    "publisher": "Buffer",
    "monogram": "Bu",
+   "icon": {
+    "file": "si-buffer.svg",
+    "kind": "glyph",
+    "color": "231F20",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "marketing",
    "description": {
     "fr": "Planifier, publier et analyser vos publications sur les réseaux sociaux.",
@@ -1934,6 +2237,13 @@
    "name": "Buildkite",
    "publisher": "Buildkite",
    "monogram": "Bu",
+   "icon": {
+    "file": "si-buildkite.svg",
+    "kind": "glyph",
+    "color": "14CC80",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Pipelines, builds, tâches et tests Buildkite.",
@@ -1964,6 +2274,12 @@
    "name": "Canva",
    "publisher": "Canva",
    "monogram": "Ca",
+   "icon": {
+    "file": "tsvg-canva.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "MIT"
+   },
    "category": "design",
    "description": {
     "fr": "Créer, chercher, modifier et exporter des designs Canva.",
@@ -2025,6 +2341,12 @@
    "name": "Cartesia",
    "publisher": "Cartesia",
    "monogram": "Ca",
+   "icon": {
+    "file": "logos-cartesia-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "ai",
    "description": {
     "fr": "Synthèse et reconnaissance vocales, clonage et gestion de voix.",
@@ -2087,6 +2409,13 @@
    "name": "CircleCI",
    "publisher": "CircleCI",
    "monogram": "Ci",
+   "icon": {
+    "file": "si-circleci.svg",
+    "kind": "glyph",
+    "color": "343434",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Projets, exécutions, tâches, journaux et tests de votre CI CircleCI.",
@@ -2117,6 +2446,13 @@
    "name": "Clerk",
    "publisher": "Clerk",
    "monogram": "Cl",
+   "icon": {
+    "file": "si-clerk.svg",
+    "kind": "glyph",
+    "color": "6C47FF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Gérer applications, utilisateurs et domaines d'authentification Clerk.",
@@ -2178,6 +2514,13 @@
    "name": "Cloudflare Browser",
    "publisher": "Cloudflare",
    "monogram": "CB",
+   "icon": {
+    "file": "si-cloudflare.svg",
+    "kind": "glyph",
+    "color": "F38020",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "web-search",
    "description": {
     "fr": "Lire des pages web en Markdown et en faire des captures.",
@@ -2209,6 +2552,13 @@
    "name": "Cloudflare Observability",
    "publisher": "Cloudflare",
    "monogram": "CO",
+   "icon": {
+    "file": "si-cloudflare.svg",
+    "kind": "glyph",
+    "color": "F38020",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Journaux et statistiques de vos applications Cloudflare.",
@@ -2240,6 +2590,13 @@
    "name": "Cloudinary Analyse",
    "publisher": "Cloudinary",
    "monogram": "CA",
+   "icon": {
+    "file": "si-cloudinary.svg",
+    "kind": "glyph",
+    "color": "3448C5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Analyser des images : modération, légendes, étiquettes.",
@@ -2272,6 +2629,13 @@
    "name": "Cloudinary Configuration",
    "publisher": "Cloudinary",
    "monogram": "CC",
+   "icon": {
+    "file": "si-cloudinary.svg",
+    "kind": "glyph",
+    "color": "3448C5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Préréglages d'envoi, transformations nommées et déclencheurs Cloudinary.",
@@ -2304,6 +2668,13 @@
    "name": "Cloudinary Médias",
    "publisher": "Cloudinary",
    "monogram": "CM",
+   "icon": {
+    "file": "si-cloudinary.svg",
+    "kind": "glyph",
+    "color": "3448C5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Téléverser, organiser, chercher et transformer images et vidéos.",
@@ -2336,6 +2707,13 @@
    "name": "Cloudinary Métadonnées",
    "publisher": "Cloudinary",
    "monogram": "CM",
+   "icon": {
+    "file": "si-cloudinary.svg",
+    "kind": "glyph",
+    "color": "3448C5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Créer et gérer les champs de métadonnées structurées de vos médias.",
@@ -2368,6 +2746,13 @@
    "name": "Cloudinary Vidéo",
    "publisher": "Cloudinary",
    "monogram": "CV",
+   "icon": {
+    "file": "si-cloudinary.svg",
+    "kind": "glyph",
+    "color": "3448C5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Diffusion vidéo, vidéos générées depuis des images, transcriptions visuelles.",
@@ -2400,6 +2785,13 @@
    "name": "CoinMarketCap",
    "publisher": "CoinMarketCap",
    "monogram": "Co",
+   "icon": {
+    "file": "si-coinmarketcap.svg",
+    "kind": "glyph",
+    "color": "17181B",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "markets",
    "description": {
     "fr": "Cours des cryptomonnaies, capitalisations, classements et plateformes.",
@@ -2677,6 +3069,13 @@
    "name": "DeepL",
    "publisher": "DeepL",
    "monogram": "De",
+   "icon": {
+    "file": "si-deepl.svg",
+    "kind": "glyph",
+    "color": "0F2B46",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "ai",
    "description": {
     "fr": "Traduire, reformuler et corriger des textes avec DeepL.",
@@ -2832,6 +3231,13 @@
    "name": "DigitalOcean",
    "publisher": "DigitalOcean",
    "monogram": "Di",
+   "icon": {
+    "file": "si-digitalocean.svg",
+    "kind": "glyph",
+    "color": "0080FF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Déployer, gérer et dépanner applications et infrastructure DigitalOcean.",
@@ -2894,6 +3300,13 @@
    "name": "draw.io",
    "publisher": "draw.io",
    "monogram": "DI",
+   "icon": {
+    "file": "si-diagramsdotnet.svg",
+    "kind": "glyph",
+    "color": "F08705",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Créer des diagrammes draw.io modifiables depuis Mermaid ou CSV.",
@@ -2925,6 +3338,13 @@
    "name": "Dropbox",
    "publisher": "Dropbox",
    "monogram": "Dr",
+   "icon": {
+    "file": "si-dropbox.svg",
+    "kind": "glyph",
+    "color": "0061FF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher, lire et organiser les fichiers de votre Dropbox.",
@@ -2956,6 +3376,13 @@
    "name": "Dropbox Dash",
    "publisher": "Dropbox",
    "monogram": "DD",
+   "icon": {
+    "file": "si-dropbox.svg",
+    "kind": "glyph",
+    "color": "0061FF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher dans toutes les applications reliées à Dropbox Dash.",
@@ -3079,6 +3506,13 @@
    "name": "Egnyte",
    "publisher": "Egnyte",
    "monogram": "Eg",
+   "icon": {
+    "file": "tsvg-egnyte-mono.svg",
+    "kind": "glyph",
+    "color": "00968F",
+    "source": "thesvg",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher, déposer et gérer les fichiers de votre compte Egnyte.",
@@ -3141,6 +3575,13 @@
    "name": "ElevenLabs",
    "publisher": "ElevenLabs",
    "monogram": "El",
+   "icon": {
+    "file": "si-elevenlabs.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "ai",
    "description": {
     "fr": "Voix, agents vocaux, musique et effets sonores ElevenLabs.",
@@ -3172,6 +3613,13 @@
    "name": "Evernote",
    "publisher": "Evernote",
    "monogram": "Ev",
+   "icon": {
+    "file": "si-evernote.svg",
+    "kind": "glyph",
+    "color": "00A82D",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher et modifier vos notes, pièces jointes et tâches Evernote.",
@@ -3264,6 +3712,12 @@
    "name": "Exa",
    "publisher": "Exa",
    "monogram": "Ex",
+   "icon": {
+    "file": "lobe-exa-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "web-search",
    "description": {
     "fr": "Recherche web pensée pour l'IA, lecture de pages et recherches en plusieurs étapes.",
@@ -3356,6 +3810,13 @@
    "name": "Figma",
    "publisher": "Figma",
    "monogram": "Fi",
+   "icon": {
+    "file": "si-figma.svg",
+    "kind": "glyph",
+    "color": "F24E1E",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Le contexte de vos maquettes Figma dans vos échanges avec l'IA.",
@@ -3386,6 +3847,12 @@
    "name": "Firecrawl",
    "publisher": "Firecrawl",
    "monogram": "Fi",
+   "icon": {
+    "file": "lobe-firecrawl-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "web-search",
    "description": {
     "fr": "Chercher, extraire et parcourir des sites web.",
@@ -3447,6 +3914,13 @@
    "name": "Fly.io",
    "publisher": "Fly.io",
    "monogram": "FI",
+   "icon": {
+    "file": "si-flydotio.svg",
+    "kind": "glyph",
+    "color": "24175B",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Applications, machines, volumes et bases Postgres Fly.io.",
@@ -3603,6 +4077,13 @@
    "name": "Globalping",
    "publisher": "jsDelivr",
    "monogram": "Gl",
+   "icon": {
+    "file": "si-jsdelivr.svg",
+    "kind": "glyph",
+    "color": "E84D3D",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Lancer ping, traceroute et DNS depuis des sondes du monde entier.",
@@ -3664,6 +4145,13 @@
    "name": "Grafana Cloud",
    "publisher": "Grafana Labs",
    "monogram": "GC",
+   "icon": {
+    "file": "si-grafana.svg",
+    "kind": "glyph",
+    "color": "F46800",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Tableaux de bord, données et alertes Grafana.",
@@ -3696,6 +4184,12 @@
    "name": "Granola",
    "publisher": "Granola",
    "monogram": "Gr",
+   "icon": {
+    "file": "tsvg-granola.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "trademark"
+   },
    "category": "productivity",
    "description": {
     "fr": "Retrouver et interroger vos notes de réunion Granola.",
@@ -3882,6 +4376,13 @@
    "name": "Honeycomb",
    "publisher": "Honeycomb",
    "monogram": "Ho",
+   "icon": {
+    "file": "tsvg-honeycomb-mono.svg",
+    "kind": "glyph",
+    "color": "F5A623",
+    "source": "thesvg",
+    "license": "trademark"
+   },
    "category": "observability",
    "description": {
     "fr": "Traces, événements, métriques et SLO Honeycomb.",
@@ -3913,6 +4414,13 @@
    "name": "HubSpot",
    "publisher": "HubSpot",
    "monogram": "Hu",
+   "icon": {
+    "file": "si-hubspot.svg",
+    "kind": "glyph",
+    "color": "FF7A59",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "crm-sales",
    "description": {
     "fr": "Contacts, entreprises, affaires et activités de votre CRM HubSpot.",
@@ -3975,6 +4483,13 @@
    "name": "Icons8",
    "publisher": "Icons8",
    "monogram": "Ic",
+   "icon": {
+    "file": "si-icons8.svg",
+    "kind": "glyph",
+    "color": "1FB141",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Chercher des icônes et illustrations Icons8 en SVG ou PNG.",
@@ -4160,6 +4675,13 @@
    "name": "Intercom",
    "publisher": "Intercom",
    "monogram": "In",
+   "icon": {
+    "file": "si-intercom.svg",
+    "kind": "glyph",
+    "color": "6AFDEF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Conversations, contacts et tickets de votre espace Intercom.",
@@ -4344,6 +4866,12 @@
    "name": "Langfuse Docs",
    "publisher": "Langfuse",
    "monogram": "LD",
+   "icon": {
+    "file": "lobe-langfuse-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "documentation",
    "description": {
     "fr": "Chercher dans la documentation de Langfuse.",
@@ -4561,6 +5089,12 @@
    "name": "Lovable",
    "publisher": "Lovable",
    "monogram": "Lo",
+   "icon": {
+    "file": "lobe-lovable-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "development",
    "description": {
     "fr": "Le constructeur d'applications Lovable.",
@@ -4683,6 +5217,13 @@
    "name": "Make",
    "publisher": "Make",
    "monogram": "Ma",
+   "icon": {
+    "file": "si-make.svg",
+    "kind": "glyph",
+    "color": "6D00CC",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "automation",
    "description": {
     "fr": "Construire, lancer et déboguer des scénarios d'automatisation Make.",
@@ -4713,6 +5254,13 @@
    "name": "Mapbox",
    "publisher": "Mapbox",
    "monogram": "Ma",
+   "icon": {
+    "file": "si-mapbox.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "public-data",
    "description": {
     "fr": "Géocodage, lieux, itinéraires et isochrones Mapbox.",
@@ -4743,6 +5291,13 @@
    "name": "Mapbox DevKit",
    "publisher": "Mapbox",
    "monogram": "MD",
+   "icon": {
+    "file": "si-mapbox.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Les API de développement et la documentation de Mapbox.",
@@ -4773,6 +5328,13 @@
    "name": "Mapbox Docs",
    "publisher": "Mapbox",
    "monogram": "MD",
+   "icon": {
+    "file": "si-mapbox.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "Documentation, références d'API et guides de Mapbox.",
@@ -4803,6 +5365,13 @@
    "name": "Medusa Cloud",
    "publisher": "Medusa",
    "monogram": "MC",
+   "icon": {
+    "file": "si-medusa.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "ecommerce",
    "description": {
     "fr": "Les données et API de vos projets Medusa Cloud.",
@@ -4834,6 +5403,13 @@
    "name": "Medusa Docs",
    "publisher": "Medusa",
    "monogram": "MD",
+   "icon": {
+    "file": "si-medusa.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "Chercher dans la documentation de Medusa.",
@@ -4864,6 +5440,12 @@
    "name": "Mem0",
    "publisher": "Mem0",
    "monogram": "Me",
+   "icon": {
+    "file": "logos-mem0-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "ai",
    "description": {
     "fr": "Une mémoire durable pour les agents : ajouter, chercher, oublier.",
@@ -4894,6 +5476,13 @@
    "name": "Mercado Pago",
    "publisher": "Mercado Pago",
    "monogram": "MP",
+   "icon": {
+    "file": "si-mercadopago.svg",
+    "kind": "glyph",
+    "color": "00B1EA",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "payments",
    "description": {
     "fr": "La documentation et les outils d'intégration de Mercado Pago.",
@@ -4925,6 +5514,13 @@
    "name": "Mermaid Chart",
    "publisher": "Mermaid Chart",
    "monogram": "MC",
+   "icon": {
+    "file": "si-mermaid.svg",
+    "kind": "glyph",
+    "color": "FF3670",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Valider et afficher des diagrammes Mermaid.",
@@ -4986,6 +5582,12 @@
    "name": "Microsoft Entra",
    "publisher": "Microsoft",
    "monogram": "ME",
+   "icon": {
+    "file": "logos-microsoft-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Interroger les données d'identité Microsoft Entra.",
@@ -5016,6 +5618,12 @@
    "name": "Microsoft Learn",
    "publisher": "Microsoft",
    "monogram": "ML",
+   "icon": {
+    "file": "logos-microsoft-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "La documentation officielle et les exemples de code de Microsoft.",
@@ -5047,6 +5655,12 @@
    "name": "Microsoft Perception",
    "publisher": "Microsoft",
    "monogram": "MP",
+   "icon": {
+    "file": "logos-microsoft-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Scénarios de sécurité Perception et activité des agents.",
@@ -5077,6 +5691,12 @@
    "name": "Microsoft Sentinel",
    "publisher": "Microsoft",
    "monogram": "MS",
+   "icon": {
+    "file": "logos-microsoft-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Explorer les données de sécurité du lac de données Sentinel.",
@@ -5108,6 +5728,13 @@
    "name": "Miro",
    "publisher": "Miro",
    "monogram": "Mi",
+   "icon": {
+    "file": "si-miro.svg",
+    "kind": "glyph",
+    "color": "050038",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Tableaux blancs Miro : diagrammes, documents, tableaux.",
@@ -5169,6 +5796,12 @@
    "name": "monday.com",
    "publisher": "monday.com",
    "monogram": "MC",
+   "icon": {
+    "file": "logos-monday-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Tableaux, éléments et mises à jour de votre espace monday.com.",
@@ -5291,6 +5924,13 @@
    "name": "Neon",
    "publisher": "Neon",
    "monogram": "Ne",
+   "icon": {
+    "file": "si-neon.svg",
+    "kind": "glyph",
+    "color": "34D59A",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Gérer vos projets et bases Postgres Neon.",
@@ -5322,6 +5962,13 @@
    "name": "Netlify",
    "publisher": "Netlify",
    "monogram": "Ne",
+   "icon": {
+    "file": "si-netlify.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Créer, déployer et gérer vos sites Netlify.",
@@ -5353,6 +6000,13 @@
    "name": "New Relic",
    "publisher": "New Relic",
    "monogram": "NR",
+   "icon": {
+    "file": "si-newrelic.svg",
+    "kind": "glyph",
+    "color": "1CE783",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Métriques, journaux, traces et entités New Relic.",
@@ -5416,6 +6070,13 @@
    "name": "ngrok",
    "publisher": "ngrok",
    "monogram": "Ng",
+   "icon": {
+    "file": "si-ngrok.svg",
+    "kind": "glyph",
+    "color": "1F1E37",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Points d'accès, domaines et règles de trafic ngrok.",
@@ -5664,6 +6325,13 @@
    "name": "OpsLevel",
    "publisher": "OpsLevel",
    "monogram": "Op",
+   "icon": {
+    "file": "si-opslevel.svg",
+    "kind": "glyph",
+    "color": "0A53E0",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Catalogue de services, maturité et documentation technique.",
@@ -5788,6 +6456,13 @@
    "name": "Paddle",
    "publisher": "Paddle",
    "monogram": "Pa",
+   "icon": {
+    "file": "si-paddle.svg",
+    "kind": "glyph",
+    "color": "FDDD35",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "payments",
    "description": {
     "fr": "Tarifs, abonnements, paiements et rapports de revenus Paddle.",
@@ -5819,6 +6494,13 @@
    "name": "Padlet",
    "publisher": "Padlet",
    "monogram": "Pa",
+   "icon": {
+    "file": "si-padlet.svg",
+    "kind": "glyph",
+    "color": "FF4081",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Lire, chercher et modifier vos murs Padlet.",
@@ -5850,6 +6532,13 @@
    "name": "PagerDuty",
    "publisher": "PagerDuty",
    "monogram": "Pa",
+   "icon": {
+    "file": "si-pagerduty.svg",
+    "kind": "glyph",
+    "color": "06AC38",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Incidents, astreintes, services et plannings PagerDuty.",
@@ -5974,6 +6663,13 @@
    "name": "PayPal",
    "publisher": "PayPal",
    "monogram": "Pa",
+   "icon": {
+    "file": "si-paypal.svg",
+    "kind": "glyph",
+    "color": "002991",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "payments",
    "description": {
     "fr": "Factures, commandes, paiements et litiges PayPal.",
@@ -6097,6 +6793,13 @@
    "name": "PlanetScale",
    "publisher": "PlanetScale",
    "monogram": "Pl",
+   "icon": {
+    "file": "si-planetscale.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Bases, branches, schémas et requêtes PlanetScale.",
@@ -6128,6 +6831,13 @@
    "name": "Porkbun",
    "publisher": "Porkbun",
    "monogram": "Po",
+   "icon": {
+    "file": "si-porkbun.svg",
+    "kind": "glyph",
+    "color": "EF7878",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Domaines, DNS, certificats et hébergement Porkbun.",
@@ -6189,6 +6899,13 @@
    "name": "PostHog",
    "publisher": "PostHog",
    "monogram": "Po",
+   "icon": {
+    "file": "si-posthog.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "observability",
    "description": {
     "fr": "Analyses, drapeaux de fonctionnalités, expériences et erreurs PostHog.",
@@ -6220,6 +6937,13 @@
    "name": "Postman",
    "publisher": "Postman",
    "monogram": "Po",
+   "icon": {
+    "file": "si-postman.svg",
+    "kind": "glyph",
+    "color": "FF6C37",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Collections, environnements et API de votre espace Postman.",
@@ -6251,6 +6975,13 @@
    "name": "Prisma",
    "publisher": "Prisma",
    "monogram": "Pr",
+   "icon": {
+    "file": "si-prisma.svg",
+    "kind": "glyph",
+    "color": "2D3748",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Gérer vos bases Prisma Postgres.",
@@ -6282,6 +7013,13 @@
    "name": "Product Hunt",
    "publisher": "Product Hunt",
    "monogram": "PH",
+   "icon": {
+    "file": "si-producthunt.svg",
+    "kind": "glyph",
+    "color": "DA552F",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "web-search",
    "description": {
     "fr": "Découvrir et comparer applications et outils d'IA.",
@@ -6313,6 +7051,12 @@
    "name": "Productboard",
    "publisher": "Productboard",
    "monogram": "Pr",
+   "icon": {
+    "file": "logos-productboard-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Retours clients, feuille de route et gestion produit.",
@@ -6406,6 +7150,13 @@
    "name": "Qase",
    "publisher": "Qase",
    "monogram": "Qa",
+   "icon": {
+    "file": "si-qase.svg",
+    "kind": "glyph",
+    "color": "4F46DC",
+    "source": "simple-icons",
+    "license": "custom"
+   },
    "category": "development",
    "description": {
     "fr": "Cas de test, campagnes et anomalies Qase.",
@@ -6437,6 +7188,13 @@
    "name": "Railway",
    "publisher": "Railway",
    "monogram": "Ra",
+   "icon": {
+    "file": "si-railway.svg",
+    "kind": "glyph",
+    "color": "0B0D0E",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Développer, gérer et déboguer projets et déploiements Railway.",
@@ -6467,6 +7225,12 @@
    "name": "Raindrop.io",
    "publisher": "Raindrop.io",
    "monogram": "RI",
+   "icon": {
+    "file": "tsvg-raindropdotio.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "MIT"
+   },
    "category": "productivity",
    "description": {
     "fr": "Chercher, enregistrer et ranger vos signets.",
@@ -6498,6 +7262,13 @@
    "name": "Resend",
    "publisher": "Resend",
    "monogram": "Re",
+   "icon": {
+    "file": "si-resend.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Envoyer et recevoir des e-mails, gérer contacts et domaines.",
@@ -6590,6 +7361,12 @@
    "name": "Runway",
    "publisher": "Runway",
    "monogram": "Ru",
+   "icon": {
+    "file": "lobe-runway.svg",
+    "kind": "glyph",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "design",
    "description": {
     "fr": "Générer et modifier vidéos, images et sons avec Runway.",
@@ -6621,6 +7398,13 @@
    "name": "Sanity",
    "publisher": "Sanity",
    "monogram": "Sa",
+   "icon": {
+    "file": "si-sanity.svg",
+    "kind": "glyph",
+    "color": "0D0E12",
+    "source": "simple-icons",
+    "license": "MIT"
+   },
    "category": "design",
    "description": {
     "fr": "Vos projets et contenus Sanity.",
@@ -6837,6 +7621,12 @@
    "name": "SerpApi",
    "publisher": "SerpApi",
    "monogram": "Se",
+   "icon": {
+    "file": "tsvg-serpapi.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "trademark"
+   },
    "category": "web-search",
    "description": {
     "fr": "Résultats de Google, Bing et d'autres moteurs de recherche.",
@@ -6961,6 +7751,13 @@
    "name": "Slides.com",
    "publisher": "Slides",
    "monogram": "SC",
+   "icon": {
+    "file": "si-slides.svg",
+    "kind": "glyph",
+    "color": "E4637C",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Créer, modifier et partager des présentations Slides.com.",
@@ -7023,6 +7820,12 @@
    "name": "Smartling",
    "publisher": "Smartling",
    "monogram": "Sm",
+   "icon": {
+    "file": "logos-smartling.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "ai",
    "description": {
     "fr": "Traductions et projets de localisation Smartling.",
@@ -7084,6 +7887,13 @@
    "name": "Sonatype Guide",
    "publisher": "Sonatype",
    "monogram": "SG",
+   "icon": {
+    "file": "si-sonatype.svg",
+    "kind": "glyph",
+    "color": "1B1C30",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Versions, failles connues et fiabilité des dépendances logicielles.",
@@ -7114,6 +7924,13 @@
    "name": "Square",
    "publisher": "Block",
    "monogram": "Sq",
+   "icon": {
+    "file": "si-square.svg",
+    "kind": "glyph",
+    "color": "3E4348",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "payments",
    "description": {
     "fr": "Paiements, commandes, catalogue et clients de votre compte Square.",
@@ -7145,6 +7962,13 @@
    "name": "Stack Overflow",
    "publisher": "Stack Overflow",
    "monogram": "SO",
+   "icon": {
+    "file": "si-stackoverflow.svg",
+    "kind": "glyph",
+    "color": "F58025",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "Les questions et réponses techniques vérifiées de Stack Overflow.",
@@ -7175,6 +7999,12 @@
    "name": "Statsig",
    "publisher": "Statsig",
    "monogram": "St",
+   "icon": {
+    "file": "tsvg-statsig.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "trademark"
+   },
    "category": "development",
    "description": {
     "fr": "Drapeaux de fonctionnalités, expériences et analyses Statsig.",
@@ -7360,6 +8190,13 @@
    "name": "Supabase",
    "publisher": "Supabase",
    "monogram": "Su",
+   "icon": {
+    "file": "si-supabase.svg",
+    "kind": "glyph",
+    "color": "3FCF8E",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Projets, bases Postgres et fonctions de la plateforme Supabase.",
@@ -7422,6 +8259,13 @@
    "name": "Svelte",
    "publisher": "Svelte",
    "monogram": "Sv",
+   "icon": {
+    "file": "si-svelte.svg",
+    "kind": "glyph",
+    "color": "FF3E00",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "Documentation de Svelte et correction automatique de code.",
@@ -7544,6 +8388,12 @@
    "name": "Tavily",
    "publisher": "Tavily",
    "monogram": "Ta",
+   "icon": {
+    "file": "lobe-tavily-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "web-search",
    "description": {
     "fr": "Recherche web, extraction et exploration de sites pensées pour l'IA.",
@@ -7575,6 +8425,12 @@
    "name": "Teamwork.com",
    "publisher": "Teamwork.com",
    "monogram": "TC",
+   "icon": {
+    "file": "logos-teamwork-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Gérer les projets clients de votre équipe.",
@@ -7697,6 +8553,13 @@
    "name": "Typeform",
    "publisher": "Typeform",
    "monogram": "Ty",
+   "icon": {
+    "file": "tsvg-typeform-mono.svg",
+    "kind": "glyph",
+    "color": "262627",
+    "source": "thesvg",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Créer des formulaires et analyser les réponses.",
@@ -7728,6 +8591,12 @@
    "name": "Typesense Cloud",
    "publisher": "Typesense",
    "monogram": "TC",
+   "icon": {
+    "file": "logos-typesense-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "development",
    "description": {
     "fr": "Recherche rapide tolérante aux fautes et ses clusters.",
@@ -7790,6 +8659,12 @@
    "name": "Unstructured",
    "publisher": "Unstructured",
    "monogram": "Un",
+   "icon": {
+    "file": "lobe-unstructured-color.svg",
+    "kind": "image",
+    "source": "lobe-icons",
+    "license": "MIT"
+   },
    "category": "documents",
    "description": {
     "fr": "Transformer des documents en données prêtes pour l'IA.",
@@ -7821,6 +8696,13 @@
    "name": "Upstash",
    "publisher": "Upstash",
    "monogram": "Up",
+   "icon": {
+    "file": "si-upstash.svg",
+    "kind": "glyph",
+    "color": "00E9A3",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Redis, QStash, Vector et Search hébergés par Upstash.",
@@ -7883,6 +8765,13 @@
    "name": "Vaadin Docs",
    "publisher": "Vaadin",
    "monogram": "VD",
+   "icon": {
+    "file": "si-vaadin.svg",
+    "kind": "glyph",
+    "color": "00B4F0",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "documentation",
    "description": {
     "fr": "La documentation de Vaadin et de l'aide au développement.",
@@ -7913,6 +8802,13 @@
    "name": "Vercel",
    "publisher": "Vercel",
    "monogram": "Ve",
+   "icon": {
+    "file": "si-vercel.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "cloud",
    "description": {
     "fr": "Projets, déploiements et journaux Vercel.",
@@ -8004,6 +8900,13 @@
    "name": "Webflow",
    "publisher": "Webflow",
    "monogram": "We",
+   "icon": {
+    "file": "si-webflow.svg",
+    "kind": "glyph",
+    "color": "146EF5",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Concevoir et gérer vos sites Webflow.",
@@ -8065,6 +8968,13 @@
    "name": "Whop",
    "publisher": "Whop",
    "monogram": "Wh",
+   "icon": {
+    "file": "tsvg-whop-glyph.svg",
+    "kind": "glyph",
+    "color": "000000",
+    "source": "thesvg",
+    "license": "MIT"
+   },
    "category": "ecommerce",
    "description": {
     "fr": "Produits, paiements, membres et cours de votre activité Whop.",
@@ -8096,6 +9006,12 @@
    "name": "Windmill",
    "publisher": "Windmill",
    "monogram": "Wi",
+   "icon": {
+    "file": "tsvg-windmill.svg",
+    "kind": "image",
+    "source": "thesvg",
+    "license": "trademark"
+   },
    "category": "automation",
    "description": {
     "fr": "Lancer scripts et flux, gérer tâches et planifications Windmill.",
@@ -8158,6 +9074,13 @@
    "name": "Wix",
    "publisher": "Wix",
    "monogram": "Wi",
+   "icon": {
+    "file": "si-wix.svg",
+    "kind": "glyph",
+    "color": "0C6EFC",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Les outils d'IA de Wix pour vos sites.",
@@ -8188,6 +9111,13 @@
    "name": "Wixel",
    "publisher": "Wix",
    "monogram": "Wi",
+   "icon": {
+    "file": "si-wix.svg",
+    "kind": "glyph",
+    "color": "0C6EFC",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Créer images, logos, diapos, vidéos et documents avec Wixel.",
@@ -8249,6 +9179,12 @@
    "name": "WorkOS",
    "publisher": "WorkOS",
    "monogram": "Wo",
+   "icon": {
+    "file": "logos-workos-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "security",
    "description": {
     "fr": "Organisations, utilisateurs, SSO et annuaires WorkOS.",
@@ -8280,6 +9216,12 @@
    "name": "Xata",
    "publisher": "Xata",
    "monogram": "Xa",
+   "icon": {
+    "file": "logos-xata-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "databases",
    "description": {
     "fr": "Projets et branches de bases Postgres Xata.",
@@ -8340,6 +9282,12 @@
    "name": "Zapier",
    "publisher": "Zapier",
    "monogram": "Za",
+   "icon": {
+    "file": "logos-zapier-icon.svg",
+    "kind": "image",
+    "source": "svg-logos",
+    "license": "CC0-1.0"
+   },
    "category": "automation",
    "description": {
     "fr": "Lancer des actions dans plus de 8 000 applications via Zapier.",
@@ -8462,6 +9410,13 @@
    "name": "Zoom",
    "publisher": "Zoom",
    "monogram": "Zo",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Réunions, enregistrements, documents et recherche Zoom.",
@@ -8493,6 +9448,13 @@
    "name": "Zoom Admin",
    "publisher": "Zoom",
    "monogram": "ZA",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Réglages du compte, utilisateurs, groupes et droits Zoom.",
@@ -8524,6 +9486,13 @@
    "name": "Zoom Canvas",
    "publisher": "Zoom",
    "monogram": "ZC",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Documents, commentaires et tableaux Zoom Canvas.",
@@ -8555,6 +9524,13 @@
    "name": "Zoom Docs",
    "publisher": "Zoom",
    "monogram": "ZD",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Créer et retrouver des documents et notes Zoom.",
@@ -8585,6 +9561,13 @@
    "name": "Zoom Meetings",
    "publisher": "Zoom",
    "monogram": "ZM",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Réunions, enregistrements et ressources Zoom.",
@@ -8616,6 +9599,13 @@
    "name": "Zoom Phone",
    "publisher": "Zoom",
    "monogram": "ZP",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Administrer sites, utilisateurs, files et numéros Zoom Phone.",
@@ -8647,6 +9637,13 @@
    "name": "Zoom Productivité",
    "publisher": "Zoom",
    "monogram": "ZP",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Feuilles, notes et diapos Zoom.",
@@ -8678,6 +9675,13 @@
    "name": "Zoom Revenue Accelerator",
    "publisher": "Zoom",
    "monogram": "ZR",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "crm-sales",
    "description": {
     "fr": "Analyses des conversations et des affaires commerciales.",
@@ -8708,6 +9712,13 @@
    "name": "Zoom Rooms",
    "publisher": "Zoom",
    "monogram": "ZR",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Salles, appareils et emplacements Zoom Rooms.",
@@ -8739,6 +9750,13 @@
    "name": "Zoom Tasks",
    "publisher": "Zoom",
    "monogram": "ZT",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "project-management",
    "description": {
     "fr": "Créer, attribuer et suivre des tâches Zoom.",
@@ -8769,6 +9787,13 @@
    "name": "Zoom Team Chat",
    "publisher": "Zoom",
    "monogram": "ZT",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "communication",
    "description": {
     "fr": "Canaux, messages, contacts et fichiers Zoom Chat.",
@@ -8799,6 +9824,13 @@
    "name": "Zoom Whiteboard",
    "publisher": "Zoom",
    "monogram": "ZW",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "design",
    "description": {
     "fr": "Créer des tableaux blancs et diagrammes Zoom.",
@@ -8829,6 +9861,13 @@
    "name": "Zoom Workflows",
    "publisher": "Zoom",
    "monogram": "ZW",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "automation",
    "description": {
     "fr": "Déployer et suivre les automatisations Zoom.",
@@ -8860,6 +9899,13 @@
    "name": "Zoom Workspaces",
    "publisher": "Zoom",
    "monogram": "ZW",
+   "icon": {
+    "file": "si-zoom.svg",
+    "kind": "glyph",
+    "color": "0B5CFF",
+    "source": "simple-icons",
+    "license": "CC0-1.0"
+   },
    "category": "productivity",
    "description": {
     "fr": "Réserver bureaux et espaces de travail Zoom.",

@@ -1,0 +1,206 @@
+// The Bird Academy certificate (docs/ACADEMY.md § 6.3): the same drawing on screen, in print (A4 landscape, print
+// CSS) and as a PNG drawn here by canvas from local images only (no network, no third party).
+
+import { art, largest } from "./art.js";
+import { h, s } from "./dom.js";
+import { pledgeLabel } from "../widgets/dilemma.js";
+
+export const fmtDate = (iso, lang) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "fr-FR", { dateStyle: "long", timeZone: "UTC" }).format(d);
+};
+
+export const pct = (s, n) => (n ? Math.floor((s / n) * 100) : 0);
+
+/** The signature line: a hand-drawn stroke of our own (SVG), never an image of anyone's signature. */
+export const signature = () => s("svg", { class: "ac-cert-sig", viewBox: "0 0 220 50", "aria-hidden": "true" },
+  s("path", { d: "M6 36 C 22 8, 34 8, 30 30 S 52 44, 62 22 S 80 10, 84 30 C 88 44, 102 40, 112 24 S 132 12, 140 30 S 170 38, 214 18" }));
+
+const QR_PATH = /^(?:M\d{1,3} \d{1,3}h\d{1,3}v1h-\d{1,3}z){1,40000}$/;
+export const qrOk = (q) => !!q && typeof q.path === "string" && QR_PATH.test(q.path) && Number.isInteger(q.size) && q.size >= 21 && q.size <= 185;
+
+function qrSvg(q) {
+  if (!qrOk(q)) return null;
+  return s("svg", { class: "ac-cert-qr", viewBox: `0 0 ${q.size} ${q.size}`, "shape-rendering": "crispEdges", "aria-hidden": "true" },
+    s("rect", { width: q.size, height: q.size, class: "ac-qr-paper" }), s("path", { d: q.path, class: "ac-qr-ink" }));
+}
+
+/** « askbird.io/academie/certificat/eyJ…Q » : the link, shortened for print (the QR code holds it whole). */
+export const shortUrl = (u) => {
+  const x = String(u || "").replace(/^https?:\/\//, "");
+  return x.length > 64 ? `${x.slice(0, 52)}…${x.slice(-8)}` : x;
+};
+
+export function certificateView(c, { lang, t, staticBase }) {
+  const url = shortUrl(c.url || location.href);
+  const logo = (dark) => h("img", { class: `ac-cert-logo ${dark ? "is-dark" : "is-light"}`, src: `${staticBase}brand/logo-horizontal${dark ? "-dark" : ""}.svg`, alt: dark ? "" : "Bird", width: 150, height: 40 });
+  return h("article", { class: "ac-cert", "aria-label": t("cert.heading") },
+    h("div", { class: "ac-cert-frame" },
+      h("header", { class: "ac-cert-head" }, logo(false), logo(true), h("p", { class: "ac-cert-made", text: t("app.made") })),
+      h("div", { class: "ac-cert-body" },
+        h("div", { class: "ac-cert-text" },
+          h("p", { class: "ac-cert-title", text: t("cert.heading") }),
+          h("p", { class: "ac-cert-sub", text: t("cert.sub") }),
+          h("p", { class: "ac-cert-awarded", text: t("cert.awarded") }),
+          h("p", { class: "ac-cert-name", text: c.name }),
+          h("p", { class: "ac-cert-meta", text: `${t("cert.date", fmtDate(c.date, lang))} · ${t("cert.score", c.score, c.total, pct(c.score, c.total))}` }),
+          h("p", { class: "ac-cert-k", text: t("cert.courses") }),
+          h("ul", { class: "ac-cert-courses" }, c.courses.map((x) => h("li", {}, s("svg", { viewBox: "0 0 20 20", class: "ac-icon", "aria-hidden": "true" }, s("path", { d: "M4.5 10.5l3.5 3.5 7.5-8" })), (x.title && x.title[lang]) || x.id))),
+          c.pledges && c.pledges.length ? h("div", { class: "ac-cert-pledges" }, h("p", { class: "ac-cert-k", text: t("cert.pledgesTitle") }),
+            h("ul", {}, c.pledges.map((p) => h("li", { text: pledgeLabel(p, lang) })))) : null),
+        h("div", { class: "ac-cert-art" }, art("oiseau-diplome", { lang, eager: true, cls: "ac-cert-bird" }), art("obj-parchemin", { lang, eager: true, cls: "ac-cert-seal" }))),
+      h("footer", { class: "ac-cert-foot" },
+        h("div", { class: "ac-cert-signer" }, signature(), h("p", { text: t("cert.sign") })),
+        h("div", { class: "ac-cert-verify" }, qrSvg(c.qr),
+          h("div", {}, h("p", {}, h("span", { class: "ac-cert-k", text: `${t("cert.id")} ` }), h("strong", { class: "ac-cert-id", text: c.id })),
+          h("p", { class: "ac-cert-url", text: `${t("cert.verifyAt")} ${url}` }),
+          h("p", { text: t("cert.mention") })))),
+      h("p", { class: "ac-cert-brand", text: `${t("app.brand")} · ${t("app.made")} · ${t("foot.credit")}` })));
+}
+
+function load(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function wrap(ctx, text, x, y, max, lh) {
+  const words = String(text).split(/\s+/);
+  let line = "";
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > max && line) {
+      ctx.fillText(line, x, y);
+      line = w;
+      y += lh;
+    } else line = test;
+  }
+  if (line) ctx.fillText(line, x, y);
+  return y + lh;
+}
+
+/** The certificate as a PNG (A4 landscape at 300 dpi: 3508 × 2480), drawn from local files only. */
+export async function certificatePNG(c, { lang, t, staticBase }) {
+  const verifyUrl = shortUrl(c.url || location.href);
+  const W = 3508;
+  const H = 2480;
+  const cv = document.createElement("canvas");
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext("2d");
+  try {
+    await document.fonts.ready;
+  } catch {
+    /* system fonts */
+  }
+  const ink = "#0d0d10";
+  const blue = "#1d4ed8";
+  const muted = "#52525b";
+  g.fillStyle = "#fbf8f1";
+  g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#d8cdb6";
+  g.lineWidth = 10;
+  g.strokeRect(110, 110, W - 220, H - 220);
+  g.strokeStyle = "#e9e1cf";
+  g.lineWidth = 4;
+  g.strokeRect(150, 150, W - 300, H - 300);
+  const [logo, bird, seal] = await Promise.all([
+    load(`${staticBase}brand/logo-horizontal.svg`), load((largest("oiseau-diplome") || {}).url), load((largest("obj-parchemin") || {}).url)]);
+  if (logo) g.drawImage(logo, 260, 250, 600, (600 * (logo.height || 40)) / (logo.width || 150));
+  g.textBaseline = "alphabetic";
+  g.fillStyle = muted;
+  g.font = "500 56px 'DM Sans', system-ui, sans-serif";
+  g.textAlign = "right";
+  g.fillText(t("app.made"), W - 260, 330);
+  g.textAlign = "left";
+  const x = 260;
+  g.fillStyle = blue;
+  g.font = "700 130px 'Plus Jakarta Sans', system-ui, sans-serif";
+  g.fillText(t("cert.heading"), x, 640);
+  g.fillStyle = muted;
+  g.font = "500 64px 'DM Sans', system-ui, sans-serif";
+  g.fillText(t("cert.sub"), x, 740);
+  g.font = "italic 400 60px 'DM Sans', system-ui, sans-serif";
+  g.fillText(t("cert.awarded"), x, 900);
+  g.fillStyle = ink;
+  let size = 190;
+  g.font = `800 ${size}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+  while (g.measureText(c.name).width > 2000 && size > 90) {
+    size -= 10;
+    g.font = `800 ${size}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+  }
+  g.fillText(c.name, x, 1100);
+  g.fillStyle = muted;
+  g.font = "500 58px 'DM Sans', system-ui, sans-serif";
+  g.fillText(`${t("cert.date", fmtDate(c.date, lang))} · ${t("cert.score", c.score, c.total, pct(c.score, c.total))}`, x, 1220);
+  g.fillStyle = ink;
+  g.font = "700 50px 'DM Sans', system-ui, sans-serif";
+  g.fillText(t("cert.courses").toUpperCase(), x, 1360);
+  g.font = "500 54px 'DM Sans', system-ui, sans-serif";
+  c.courses.forEach((co, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    g.fillStyle = blue;
+    g.fillText("✓", x + col * 1050, 1450 + row * 80);
+    g.fillStyle = ink;
+    g.fillText((co.title && co.title[lang]) || co.id, x + 70 + col * 1050, 1450 + row * 80);
+  });
+  let y = 1450 + Math.ceil(c.courses.length / 2) * 80 + 30;
+  if (c.pledges && c.pledges.length) {
+    g.font = "700 46px 'DM Sans', system-ui, sans-serif";
+    g.fillText(t("cert.pledgesTitle").toUpperCase(), x, y);
+    g.font = "500 46px 'DM Sans', system-ui, sans-serif";
+    y += 64;
+    for (const p of c.pledges) y = wrap(g, `· ${pledgeLabel(p, lang)}`, x, y, 2100, 60);
+  }
+  if (bird) g.drawImage(bird, 2500, 520, 720, (720 * bird.height) / bird.width);
+  if (seal) g.drawImage(seal, 2440, 1420, 380, (380 * seal.height) / seal.width);
+  // signature
+  g.strokeStyle = ink;
+  g.lineWidth = 7;
+  g.lineCap = "round";
+  g.beginPath();
+  const sx = x;
+  const sy = 2060;
+  g.moveTo(sx, sy);
+  g.bezierCurveTo(sx + 120, sy - 160, sx + 200, sy - 160, sx + 170, sy - 30);
+  g.bezierCurveTo(sx + 260, sy + 40, sx + 330, sy - 120, sx + 420, sy - 80);
+  g.bezierCurveTo(sx + 520, sy - 40, sx + 600, sy - 140, sx + 860, sy - 110);
+  g.stroke();
+  g.lineWidth = 3;
+  g.strokeStyle = "#c9bfa9";
+  g.beginPath();
+  g.moveTo(sx, sy + 40);
+  g.lineTo(sx + 900, sy + 40);
+  g.stroke();
+  g.fillStyle = muted;
+  g.font = "500 46px 'DM Sans', system-ui, sans-serif";
+  g.fillText(t("cert.sign"), sx, sy + 110);
+  if (qrOk(c.qr)) {
+    const q = 300;
+    const k = q / c.qr.size;
+    g.fillStyle = "#ffffff";
+    g.fillRect(W - 260 - q, 1560, q, q);
+    g.save();
+    g.translate(W - 260 - q, 1560);
+    g.scale(k, k);
+    g.fillStyle = "#000000";
+    g.fill(new Path2D(c.qr.path));
+    g.restore();
+  }
+  g.textAlign = "right";
+  g.fillStyle = ink;
+  g.font = "700 60px ui-monospace, Menlo, Consolas, monospace";
+  g.fillText(c.id, W - 260, 2000);
+  g.fillStyle = muted;
+  g.font = "500 40px 'DM Sans', system-ui, sans-serif";
+  g.fillText(`${t("cert.verifyAt")} ${verifyUrl}`, W - 260, 2070);
+  g.fillText(t("cert.mention"), W - 260, 2130);
+  g.textAlign = "center";
+  g.font = "500 38px 'DM Sans', system-ui, sans-serif";
+  g.fillText(`${t("app.brand")} · ${t("app.made")} · ${t("foot.credit")}`, W / 2, H - 190);
+  return new Promise((resolve) => cv.toBlob((b) => resolve(b), "image/png"));
+}

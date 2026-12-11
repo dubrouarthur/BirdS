@@ -2157,6 +2157,8 @@ function wfActions(turn) {
       const wf = WC.resumeBody(turn.wf, decision, edited);
       turn.wf = { ...turn.wf, sent: decision };
       turn.wfLocal = {};
+      turn.text = ""; // the turn's sentence is the run's latest (the card keeps the steps)
+      turn.chips = null;
       turn.keys.wf = null;
       run(turn.messages, { workflow: wf }, turn);
     },
@@ -2166,7 +2168,7 @@ function wfActions(turn) {
       paintTurn(turn);
       turn.el.wf.querySelector(".wfc-cell, .wfc-edit")?.focus();
     },
-    retry: () => turn.wfStart && !view.test.busy && run(turn.messages, turn.wfStart, turn),
+    retry: () => turn.wfStart && !view.test.busy && ((turn.text = ""), (turn.chips = null), run(turn.messages, turn.wfStart, turn)),
     exportStep: async (step, format, btn) => {
       const x = WC.exportDoc(step.kind, turn.wf.outputs[step.id], format, lang());
       if (!x) return note(t("studio.wf.export.failed"), "error");
@@ -2523,6 +2525,8 @@ function apply(turn, ev) {
       turn.text = String(ev.content ?? "");
       turn.sources = (Array.isArray(ev.sources) ? ev.sources : []).filter((x) => x?.kind === "kb" && x.kb);
       if (Array.isArray(ev.widgets) && ev.widgets.length) turn.widgets = ev.widgets;
+      // a déroulé's next steps in demo mode come with the answer (the chat's « demo_next »), as the harness's chips
+      if (turn.wf && !turn.chips?.length && Array.isArray(ev.demo_next)) turn.chips = ev.demo_next.filter((x) => x?.label && x?.prompt).slice(0, 3);
       break;
     case "widget": // a tool's card sent as soon as it returns (the chat's own event): « Dans vos documents »
       turn.widgets = [...(turn.widgets || []).filter((w) => w.step !== ev.index), ...(Array.isArray(ev.widgets) ? ev.widgets : []).map((w) => ({ ...w, step: ev.index }))];
@@ -2536,7 +2540,7 @@ function apply(turn, ev) {
       paintTurn(turn); // a step's status shows at once
       break;
     case "suggestions": // the harness's next steps after a déroulé (2-3 chips)
-      if (ev.source === "harness") turn.chips = (Array.isArray(ev.items) ? ev.items : []).filter((x) => x?.label && x?.prompt).slice(0, 3);
+      if (ev.source === "harness" || turn.wf) turn.chips = (Array.isArray(ev.items) ? ev.items : []).filter((x) => x?.label && x?.prompt).slice(0, 3);
       break;
     case "error":
       turn.error = errorText(D.testErrorCode({ status: 200, code: ev.code || "internal" }), t, activeMode()); // the server's own sentence is for logs

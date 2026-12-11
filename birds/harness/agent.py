@@ -4417,7 +4417,10 @@ class Agent:
                     result = "Reading budget spent: nothing more can be read. Answer now from the results above."
                     withdrawn.update(READ_TOOLS)
                 else:
-                    result = guard.truncate(result, min(cfg.max_result_chars, budget))
+                    # agent vs Qwen Code: a program's output keeps its head AND its tail (the error is at the end)
+                    cut = guard.truncate_both if (step.tool in _CODE_TOOLS and getattr(ctx, "agent_first", False)) \
+                        else guard.truncate  # fmt: skip
+                    result = cut(result, min(cfg.max_result_chars, budget))
                 if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
                     result += "\n\n" + reps.note(rkey)
                 budget = max(0, budget - len(result))

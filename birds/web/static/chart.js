@@ -509,14 +509,7 @@ function drawLine(spec, fmt) {
   const labels = spec.rows.map((r, i) => (axis ? axis.tick(i) : String(r[0])));
   const nS = spec.columns.length - 1;
   const direct = nS >= 2 && nS <= 4;
-  const vals = valuesOf(spec);
-  const ticks = niceTicks(
-    Math.min(...vals) >= 0 &&
-      Math.min(...vals) < Math.max(...vals) - Math.min(...vals)
-      ? 0
-      : Math.min(...vals),
-    Math.max(...vals),
-  );
+  const { ticks, broken } = lineAxis(spec);
   const tf = tickFormatter(fmt.lang, fmt.unit, ticks);
   const m = { l: leftFor(ticks, tf), r: direct ? 92 : 16, t: 20, b: 46 };
   const pw = W - m.l - m.r;
@@ -525,7 +518,9 @@ function drawLine(spec, fmt) {
   const t1 = ticks[ticks.length - 1];
   const y = (v) => m.t + ph - ((v - t0) / (t1 - t0)) * ph;
   const band = pw / labels.length;
-  const x = (i) => m.l + band * i + band / 2;
+  // census years (1968, 1975 … 2006, 2007 …) stand at their distance in time, never one band each
+  const frac = yearSpacing(axis, spec.rows.map((r) => r[0]));
+  const x = frac ? (i) => m.l + band / 2 + frac[i] * (pw - band) : (i) => m.l + band * i + band / 2;
   const g = s("g");
   for (const tk of ticks) {
     g.append(
@@ -545,6 +540,7 @@ function drawLine(spec, fmt) {
       ),
     );
   }
+  if (broken) g.append(breakMark(m.l, m.t + ph)); // over the lowest grid line
   // one label every k points so that two never touch: the widest label decides (dates like 2026-06-02 are wider
   // than the 64px a month name needs)
   const widest = Math.max(axis ? 24 : 52, ...labels.map((l) => textWidth(cut(l, 12))));
@@ -625,15 +621,51 @@ function drawLine(spec, fmt) {
   if (!ends.length || ends[0].y >= m.t + 4)
     for (const e of ends)
       g.append(s("text", { class: "chart-direct", x: e.x, y: e.y }, e.text));
+  // each point's hover area reaches halfway to its neighbours (the same as one band each on an even axis)
+  const edge = (i) => (i <= 0 ? m.l : i >= labels.length ? W - m.r : (x(i - 1) + x(i)) / 2);
   const hits = labels.map((_, i) => ({
-    x: m.l + band * i,
+    x: edge(i),
     y: m.t,
-    w: band,
+    w: Math.max(1, edge(i + 1) - edge(i)),
     h: ph,
     tipX: x(i) / W,
     tipY: 0.08,
   }));
   return { g, H, marks, hits };
+}
+
+// ---- honest value axes (owner's report 11/12/2026: a population line drawn on 29 000 → 30 200 read as a collapse).
+// One rule with the documents' charts (birds/harness/chartsense.py look, canvas previews, Word/PDF images): from
+// zero for a stock or a count the tool marked (``zero``) or when the lowest point is not far from zero; otherwise
+// from near the lowest point, with a visible break drawn on the axis and said to screen readers.
+
+/** {ticks, broken}: the value axis of a line chart. */
+export function lineAxis(spec) {
+  const vals = valuesOf(spec);
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const zero = lo >= 0 && (spec.zero === true || spec.look?.zero === true || lo < hi - lo);
+  const ticks = niceTicks(zero ? 0 : lo, hi);
+  return { ticks, broken: ticks[0] > 0 };
+}
+
+/** The positions (0 to 1) of yearly points by their year, when the years are unevenly spaced (censuses); null
+ * otherwise (one band each, as before). */
+export function yearSpacing(axis, labels) {
+  if (!axis || axis.kind !== "year" || labels.length < 3) return null;
+  const ys = labels.map((l) => Number(String(l).trim()));
+  const gaps = ys.slice(1).map((v, i) => v - ys[i]);
+  if (gaps.some((d) => !(d > 0)) || gaps.every((d) => d === gaps[0])) return null;
+  const span = ys[ys.length - 1] - ys[0];
+  return ys.map((v) => (v - ys[0]) / span);
+}
+
+/** Two short slanted strokes across the foot of the value axis: the axis does not start at zero. */
+function breakMark(x0, y0) {
+  const g = s("g", { class: "chart-break", "aria-hidden": "true" });
+  g.append(s("rect", { class: "chart-break-gap", x: x0 - 7, y: y0 - 9, width: 14, height: 8 }));
+  g.append(s("path", { class: "chart-break-line", d: `M${x0 - 7},${y0 - 2}L${x0 - 1},${y0 - 9}M${x0 + 1},${y0 - 2}L${x0 + 7},${y0 - 9}` }));
+  return g;
 }
 
 function drawPie(spec, fmt, lang) {
@@ -940,7 +972,9 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   // a time-like x axis (dates, months, years) is named in the UI language everywhere, never as a raw ISO string
   const axis = type === "pie" ? null : timeAxis(spec.rows.map((r) => r[0]), lang);
   const xName = (i) => (axis ? axis.full(i) : String(spec.rows[i][0]));
-  const summary = chartSummary(spec, series, fmt, xName, axis);
+  const lineFrom = type === "line" ? lineAxis(spec) : null;
+  const summary = [chartSummary(spec, series, fmt, xName, axis),
+    lineFrom?.broken ? t("chart.axisFrom", { v: fmt(lineFrom.ticks[0]) }) : ""].filter(Boolean).join(". ");
   const tip = h("div", {
     class: "chart-tip",
     role: "status",

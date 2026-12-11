@@ -1,7 +1,13 @@
 /* The « Déroulé » card of a turn (workflow-card.js): calm progress, one line per step, outputs drawn from the
    validated values, the pause and the deliverable. Light and dark from the app's tokens; 360 px friendly. */
+.sd-wf-box {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
 .wfc {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   gap: var(--sp-2);
   margin-block: var(--sp-2);
   padding: var(--sp-3);
@@ -47,6 +53,8 @@
 }
 .wfc-step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   gap: var(--sp-1);
   padding-block: var(--sp-2);
   border-block-start: 1px solid var(--line);
@@ -137,6 +145,7 @@
   color: var(--warn-ink);
 }
 .wfc-out {
+  min-inline-size: 0;
   margin-inline-start: 30px;
   font-size: var(--fs-s);
 }

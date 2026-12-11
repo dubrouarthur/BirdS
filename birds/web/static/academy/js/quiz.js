@@ -114,10 +114,10 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
   async function start() {
     body.setAttribute("aria-busy", "true");
     body.replaceChildren(h("p", { class: "ac-muted", text: t("quiz.loading") }));
-    const { body, error } = await call(url, { method: "GET" });
+    const { body: data, error } = await call(url, { method: "GET" });
     body.setAttribute("aria-busy", "false");
     if (error) return fail(error);
-    quiz = body;
+    quiz = data;
     answers = quiz.questions.map(() => null);
     at = 0;
     question();
@@ -145,11 +145,11 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
 
   async function send() {
     body.setAttribute("aria-busy", "true");
-    const { body, error } = await call(url, { method: "POST", body: JSON.stringify({ ticket: quiz.ticket, answers }) });
+    const { body: data, error } = await call(url, { method: "POST", body: JSON.stringify({ ticket: quiz.ticket, answers }) });
     body.setAttribute("aria-busy", "false");
     if (error) return fail(error);
-    results(body);
-    onResult?.(body);
+    results(data);
+    onResult?.(data);
   }
 
   function results(res) {

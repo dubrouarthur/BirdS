@@ -148,3 +148,103 @@ def test_make_sheet_says_a_formula_cell_is_a_real_formula(tmp_path):
     agent.run("Crée un tableau de budget mensuel avec des formules pour les totaux.", lang="fr")
     sheet = next(t for t in tok.offered[0] if t["function"]["name"] == "make_sheet")
     assert "=SUM(B2:B6)" in sheet["function"]["description"] and "row 2" in sheet["function"]["description"]
+
+
+def test_edit_file_matches_like_qwen_code_and_shows_the_change(tmp_path):
+    """The deterministic cascade of the work loop (exactedit): an `old` quoted with a typographic apostrophe and
+    without its indentation still lands, the file keeps its indentation, the result shows the lines changed; a miss
+    shows the nearest lines and changes nothing."""
+    texts = [call("write_file", name="app.py", content="def f():\n    msg = 'l\\'été'\n    return msg\n"),
+             call("edit_file", path="bird_out/app.py", old="msg = 'l\\’été'", new="msg = 'l\\'hiver'"),
+             call("edit_file", path="bird_out/app.py", old="return msgs", new="return msg.upper()"),
+             "Fait."]  # fmt: skip
+    agent, llm, _ = agent_for(texts, tmp_path)
+    run = agent.run("écris app.py puis remplace été par hiver", lang="fr")
+    assert (tmp_path / "bird_out" / "app.py").read_text(encoding="utf-8") == \
+        "def f():\n    msg = 'l\\'hiver'\n    return msg\n"  # fmt: skip
+    seen = llm.prompts[2]["messages"][-1]["content"]
+    assert "1 replacement(s)" in seen and "typographic quotes" in seen and "msg = 'l\\'hiver'" in seen
+    miss = run.steps[2].error
+    assert "not found" in miss and "return msg" in miss and "No edit made" in miss and "project_" not in miss
+
+
+def test_the_self_review_is_told_of_figures_no_tool_gave():
+    """J3 bis: a figure in the answer or in the document made this turn, after every source failed, is said to the
+    judge as a harness finding; a figure the tools gave, or a turn that looked nothing up, is not."""
+    from birds.harness import selfcheck
+
+    down = [Step(0, "get_statistics", {}, error="x", info={"code": "tool_unreachable"}),
+            Step(1, "make_document", {"title": "Saint-Cloud", "sections": [
+                {"heading": "Population", "content": "La commune compte 47 221 habitants."}]})]  # fmt: skip
+    figs, in_doc = selfcheck.unsourced("Voici le document : 47 221 habitants (2022, INSEE).", down, "Saint-Cloud")
+    assert figs == ["47 221"] and in_doc
+    note = selfcheck.unsourced_note("47 221 habitants", down, "", "fr")
+    assert "Constat du harnais" in note and "47 221" in note and "et du livrable" in note
+    ok = [Step(0, "get_statistics", {}, result="Saint-Cloud : 29 855 habitants en 2023 (Insee).")]
+    assert selfcheck.unsourced("Saint-Cloud compte 29 855 habitants (Insee, 2023).", ok)[0] == []
+    assert selfcheck.unsourced("Une récursion de 47 221 appels.", [])[0] == []  # nothing looked up: not audited
+    template = [Step(0, "make_sheet", {"rows": [["Loyer", 850]]})]
+    assert selfcheck.unsourced("Budget d'exemple : loyer 850 €.", template)[0] == []
+
+
+def test_the_self_review_never_asks_again_for_the_impossible():
+    from birds.harness import selfcheck
+
+    c = selfcheck.Critique(ok=False, issues=["Le graphique de population manque."])
+    text = selfcheck.nudge(c, "fr")
+    assert "is not made up" in text and "no tool result gave" in text
+    assert "outils de ce tour qui pouvaient la donner ont tous échoué" in selfcheck._GUIDE["fr"]
+    assert "INSEE 2022" in selfcheck._GUIDE["fr"] and "INSEE 2022" in selfcheck._GUIDE["en"]
+
+
+def test_a_month_series_is_read_as_time_never_as_a_ranking():
+    """J8: « Total ventes par mois » in the file's order was summed up « janvier arrive en tête » (décembre is the
+    highest month). A series of months is a time series; any other breakdown names its real maximum."""
+    from birds.harness.analysis.card import explain
+
+    months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+              "novembre", "décembre"]  # fmt: skip
+    vals = [12400, 11800, 14100, 15350, 16900, 18200, 17650, 13900, 16100, 17400, 19800, 23500]
+    res = {"title": "Total ventes par mois", "kind": "category", "unit": "", "total": 197100,
+           "query": {"op": "aggregate", "sort": "natural"}, "rows": [list(r) for r in zip(months, vals)]}  # fmt: skip
+    text = explain(res, "fr").replace(" ", " ")
+    assert "décembre (23 500)" in text and "février (11 800)" in text and "arrive en tête" not in text
+    regions = {**res, "title": "Par région", "rows": [["Sud", 5], ["Nord", 9], ["Est", 7]]}
+    assert explain(regions, "fr").startswith("**Par région** : Nord arrive en tête avec 9, devant Est (7)")
+    low = {**regions, "query": {"sort": "asc", "top": 3}}
+    assert explain(low, "en") == "**Par région** : the lowest is Sud (5), then Est (7)."
+
+
+def test_the_deck_check_never_asks_to_turn_a_caveat_into_a_fact():
+    """J4: « write the real fact, or drop it » made the model drop « à confirmer » and keep « 100 % »."""
+    from birds.canvas.birddeck import Deck
+
+    d = Deck("fr")
+    d.bullets("Le solaire en France", ["Part du solaire : à confirmer", "Parcs au sol et toitures"])
+    msg = next(p for p in d.problems if "placeholder" in p)
+    assert "only if a tool result" in msg and "never turn an unchecked figure into a certain one" in msg
+
+
+def test_a_long_program_output_keeps_its_end(tmp_path, monkeypatch):
+    """Qwen Code keeps the head and the tail of a long output: the error of a run is at its end. Agent-first only
+    (the 4B keeps its trained « [truncated] »)."""
+    out = "début\n" + "ligne de log\n" * 4000 + "Traceback: ZeroDivisionError à la ligne 12"
+    cut = guard.truncate_both(out, 2000)
+    assert len(cut) <= 2000 and cut.startswith("début") and cut.endswith("ZeroDivisionError à la ligne 12")
+    assert "characters cut from the middle" in cut and guard.truncate_both("court", 2000) == "court"
+
+    def run_command(args, ctx):
+        return out
+
+    monkeypatch.setitem(TOOLS, "run_command", run_command)
+    agent, llm, _ = agent_for([call("run_command", command="python app.py"), "Erreur à la ligne 12."], tmp_path)
+    agent.cfg.max_result_chars = 3000
+    agent._allowed = lambda: {"run_command"}
+    agent.run("lance app.py", lang="fr")
+    seen = llm.prompts[1]["messages"][-1]["content"]
+    assert "ZeroDivisionError" in seen and "cut from the middle" in seen
+
+
+def test_todo_write_never_ticks_what_failed():
+    t = next(x for x in agentfirst.schemas([], False) if x["function"]["name"] == "todo_write")
+    assert "never mark done an item that failed" in t["function"]["description"]

@@ -602,6 +602,21 @@ def truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: max(0, limit)].rstrip() + "\n[truncated]"
 
 
+def truncate_both(text: str, limit: int, head_share: float = 0.4) -> str:
+    """A program's output past ``limit``: its head and its tail, the middle cut and counted (Qwen Code's
+    ``truncateToolOutput`` keep « both »): the end of a run (the error, the last test, the result) is what the model
+    needs most, and ``truncate`` alone dropped it."""
+    if len(text) <= limit:
+        return text
+    if limit < 200:
+        return truncate(text, limit)
+    mark = "\n[… {n} characters cut from the middle of the output …]\n"
+    room = limit - len(mark.format(n=len(text)))
+    head = int(room * head_share)
+    tail = room - head
+    return text[:head].rstrip() + mark.format(n=len(text) - head - tail) + text[len(text) - tail :].lstrip("\n")
+
+
 # ---------------------------------------------------------------- validation and gating
 
 

@@ -146,9 +146,37 @@ export function chartSvg(ch, w, h) {
   if (unit && (ticks || ch.t === "line"))
     svg.append(s("text", { x: 0, y: 16, "font-size": fs - 2, fill: "#586078", class: "sh-unit" }, unit));
   svg.append(s("line", { x1: left, x2: W, y1: base, y2: base, stroke: "#d9dee8", "stroke-width": 1.5 }));
+  // the value axis does not start at zero: two slanted strokes cut its foot (the chat card's chart.js breakMark)
+  if (lk.break === true && ticks) {
+    const by = y(lo);
+    svg.append(s("rect", { x: left - 9, y: by - 12, width: 18, height: 10, fill: "#ffffff", class: "sh-break" }));
+    svg.append(s("path", { d: `M${left - 9},${by - 2}L${left - 1},${by - 12}M${left + 1},${by - 2}L${left + 9},${by - 12}`,
+                           fill: "none", stroke: "#586078", "stroke-width": 2, class: "sh-break" }));
+  }
+  // census years (1968, 1975 … 2006, 2007 …) stand at their distance in time on a line, never one slot each
+  const yrs = ch.t === "line" && cats.length >= 3 && cats.every((c) => /^\d{4}$/.test(c)) ? cats.map(Number) : null;
+  const uneven = !!yrs && yrs.slice(1).every((v, i) => v > yrs[i]) &&
+    yrs.slice(1).some((v, i) => v - yrs[i] !== yrs[1] - yrs[0]);
+  const px = (i) => (uneven ? left + slot / 2 + ((yrs[i] - yrs[0]) / (yrs[yrs.length - 1] - yrs[0])) * (W - left - slot)
+    : left + slot * (i + 0.5));
+  if (uneven) {
+    // labels kept left to right while they do not touch; the last year always shown
+    const wid = (i) => cats[i].length * fs * 0.6;
+    const kept = [];
+    cats.forEach((_, i) => {
+      const prev = kept[kept.length - 1];
+      if (prev === undefined || px(i) - wid(i) / 2 >= px(prev) + wid(prev) / 2 + fs * 0.6) kept.push(i);
+    });
+    const last = cats.length - 1;
+    while (kept.length && kept[kept.length - 1] !== last && px(last) - wid(last) / 2 < px(kept[kept.length - 1]) + wid(kept[kept.length - 1]) / 2 + fs * 0.6) kept.pop();
+    if (kept[kept.length - 1] !== last) kept.push(last);
+    for (const i of kept)
+      svg.append(s("text", { x: Math.min(px(i), W - wid(i) / 2), y: plotH - 6, "text-anchor": "middle", "font-size": fs,
+                             fill: "#121a2e" }, cats[i]));
+  }
   const every = Math.max(1, Math.ceil((cats.length * 7 * fs * 0.5) / Math.max(1, W - left)));
   cats.forEach((c, i) => {
-    if (i % every) return; // labels that would overlap: one in N, never cut mid-word on top of each other
+    if (uneven || i % every) return; // labels that would overlap: one in N, never cut mid-word on top of each other
     svg.append(s("text", { x: left + slot * (i + 0.5), y: plotH - 6, "text-anchor": "middle", "font-size": fs,
                            fill: "#121a2e" }, c.slice(0, Math.max(4, Math.floor((slot * every) / (fs * 0.55))))));
   });
@@ -156,7 +184,7 @@ export function chartSvg(ch, w, h) {
     ser.forEach((x, j) => {
       const runs = [[]];
       x.v.forEach((v, i) => {
-        if (has(v)) runs[runs.length - 1].push([left + slot * (i + 0.5), y(v), i]);
+        if (has(v)) runs[runs.length - 1].push([px(i), y(v), i]);
         else if (runs[runs.length - 1].length) runs.push([]);
       });
       runs.forEach((run) => {

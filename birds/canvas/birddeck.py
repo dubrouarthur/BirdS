@@ -252,7 +252,11 @@ class Deck:
     def _check_text(self, where: str, what: str, text, max_words: int) -> None:
         t = str(text or "")
         if PLACEHOLDER.search(t):
-            self.problems.append(f"{where}: {what} « {t[:60]} » is a placeholder: write the real fact, or drop it")
+            # agent vs Qwen Code (J4, 11/12/2026): « write the real fact » made the model drop « à confirmer » and
+            # keep an unchecked « 100 % »: a fact only from a tool result, otherwise the item or the slide goes
+            self.problems.append(f"{where}: {what} « {t[:60]} » is a placeholder: write the fact only if a tool "
+                                 "result of this turn gave it (cite its source), otherwise drop the item or the "
+                                 "slide; never turn an unchecked figure into a certain one")  # fmt: skip
         if _words(t) > max_words:
             self.problems.append(f"{where}: {what} has {_words(t)} words, at most {max_words}: shorten it "
                                  "(the details go in notes=)")  # fmt: skip

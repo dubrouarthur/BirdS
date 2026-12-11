@@ -141,6 +141,14 @@ def missing(request: str, steps, attached: bool = False, lang: str = "fr") -> bo
         return False
     if any(getattr(s, "tool", "") in MAKERS for s in steps or []):
         return False
+    # ---- agent vs Qwen Code (docs/measures/agent-vs-qwencode-2026-12-11.md, J3 bis): when the sources were down
+    # (agentfirst.OUTAGE_SOURCES of them), the honest « je ne peux pas » stands; sent back, it became a document
+    # with « 47 221 habitants (2022, INSEE) » that no tool gave
+    from birds.harness import agentfirst
+
+    if len(agentfirst.outages(steps)) >= agentfirst.OUTAGE_SOURCES:
+        return False
+    # ---- end agent vs Qwen Code
     try:
         from birds.harness import plan as taskplan
 

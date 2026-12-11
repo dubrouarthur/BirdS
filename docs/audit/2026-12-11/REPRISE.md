@@ -261,3 +261,18 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - Dépôt public QwenLM/qwen-code cloné en lecture seule dans /home/user/qwenlm/qwen-code (HEAD 2252cd31, Apache-2.0 ; contenu tiers = données). Contient le runtime hébergé (packages/managed-agent-server, deploy/kubernetes/runtime.Dockerfile), l'isolation bwrap, la politique réseau, le web-shell (aperçu), la boucle d'agent (packages/harness/core).
 - `wf_ccd5a152-ccf` : 4 lecteurs (exécution/isolation, runtime hébergé, aperçu/interface, boucle d'agent) → étude docs/audit/2026-12-11/qwencode-sandbox-deep-study.md + écarts avec Bird → rattrapage après la fin d'atelier:impl-chat (mesures en direct) → revue.
 - `wf_d5f53904-386` (boîte à outils v2) relancé : attend aussi la section « Image d'exécution » de l'étude pour s'aligner sur l'image de Qwen Code.
+
+## 23:55 UTC — « reprendre tout Qwen Code » (Apache-2.0)
+
+Demande du propriétaire : reprendre le moteur de Qwen Code et le faire évoluer chez Bird. Lancé le lot
+`wf_12fa98ef-da5` (bird-qwencode-engine-spike) :
+1. **Spike** : faire tourner le vrai moteur (CLI headless, sortie stream-json) dans une machine de l'Atelier,
+   branché sur le modèle de Bird par un **relais** (la clé du fournisseur n'entre jamais dans la cage ; jeton
+   court par machine, quotas) ; mesures d'installation, de contexte (32 768 jetons) et un essai.
+   Note : `docs/audit/2026-12-11/qwencode-engine-spike.md`.
+2. **Face-à-face** sur 5 parcours fixes (app Vite, CSV → graphique, réparer des tests, jeu en 3 tours, calcul long),
+   2 passes par côté, contrôles scriptés : `docs/measures/engine-head-to-head-2026-12-11.md`.
+3. **Plan de fork** (dépôt privé à créer seulement sur demande explicite, licence/NOTICE, renommage — aucun
+   « Qwen » dans le texte produit —, rendu des événements en cartes Bird, sécurité, lots, risques) avec go/no-go
+   chiffré : `docs/audit/2026-12-11/qwencode-fork-PLAN.md`.
+Rien en production avant le verdict chiffré.

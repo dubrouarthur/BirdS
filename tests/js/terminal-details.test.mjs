@@ -117,3 +117,32 @@ test("turns.js: no terminal card and no pending run in the thread, held or done;
   assert.match(body("function runConsoles("), /stepConsole\(turn, s\.index\)/);
   assert.match(body("function workBody("), /runConsoles\(turn, steps\)/);
 });
+
+test("the pictures' note points to the details only when the turn has a run step to open (never on a shared page)", () => {
+  const card = { type: "run_figures", images: [{ name: "a.png", mime: "image/png", data: PNG }] };
+  const withRun = renderRunFigures(card, { steps: [run(0, "done")] });
+  assert.equal(text(all(withRun, ".widget-source")[0]), `${TERMINAL_STRINGS.fr.figuresNote} ${TERMINAL_STRINGS.fr.figuresMore}`);
+  const shared = renderRunFigures(card, { status: "done", ui: {} });
+  assert.equal(text(all(shared, ".widget-source")[0]), TERMINAL_STRINGS.fr.figuresNote);
+  assert.ok(TERMINAL_STRINGS.en.figuresMore && TERMINAL_STRINGS.en.figuresMore !== TERMINAL_STRINGS.fr.figuresMore);
+});
+
+test("renderWidgets never draws a console, in the chat as on a shared page: the pictures stay as their own card", async () => {
+  const widgets = await import("../../birds/web/static/widgets.js");
+  const turn = { id: "t1", status: "done", ui: {}, steps: [], answer: {} };
+  const img = { name: "ventes.png", mime: "image/png", data: PNG };
+  const el = widgets.renderWidgets(turn, [{ ...CARD }, { ...CARD, lang: "python", code: "print(1)", images: [img] }]);
+  assert.equal(all(el, ".widget-terminal").length, 0);
+  assert.equal(all(el, ".term-run").length, 0);
+  const figures = all(el, ".widget-run-figures");
+  assert.equal(figures.length, 1);
+  assert.equal(figures[0].getAttribute("data-widget"), "run_figures");
+  assert.equal(all(figures[0], "img").length, 1);
+  assert.equal(widgets.renderWidgets(turn, [{ ...CARD }]), null, "a console alone: nothing in the thread");
+});
+
+test("turns.js: a run step with nothing to show keeps its own lines; the partial note ignores a console alone", () => {
+  const src = readFileSync(new URL("../../birds/web/static/turns.js", import.meta.url), "utf8");
+  assert.match(src, /run\.replaceChildren\(\.\.\.\(el \? \[el\] : stepLines\(step\)\.filter\(Boolean\)\)\)/);
+  assert.match(src, /threadCards\(turn\.widgets \|\| \[\]\)\.length \|\| turn\.charts\?\.length/);
+});

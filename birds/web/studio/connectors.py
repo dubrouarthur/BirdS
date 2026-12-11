@@ -12,8 +12,10 @@ checked yet is ``unverified`` and never connectable. Only a server Bird reached,
 ``available``; the others are ``soon``. The file is validated here on load; an invalid catalogue is an error at
 start-up of the tests, and an empty library online (never a half-read one).
 
-An ``icon`` is a file name in ``birds/web/static/connectors/icons/`` (served by Bird, never fetched from a third
-party, CSP); the file must exist.
+An ``icon`` is a logo Bird serves itself (``birds/web/static/connectors/icons/``, CSP: never fetched from a third
+party): ``{file, kind, color?, source, license?, url?}``, the file sanitized and present, the brand's colour kept as
+data for a glyph, where it comes from said (``connector_icons.py``). Without one, the page draws the monogram.
+``featured`` lists the entries the library shows first (« À la une »), an editorial choice, never a measure.
 
 Operator switch, ``BIRD_STUDIO_LIBRARY``: unset or ``1`` shows the whole catalogue, ``0`` hides the library, a
 comma-separated list of ids shows only those (``context7,cloudflare-docs``). It restricts what is *suggested*; the
@@ -31,6 +33,7 @@ from pathlib import Path
 
 import httpx
 
+from . import connector_icons as icons
 from . import mcp
 
 PATH = Path(__file__).with_name("connectors.json")
@@ -41,8 +44,8 @@ RESULTS = ("open", "unauthorized", "unverified")  # what the real handshake retu
 TRANSPORTS = ("streamable-http", "sse")  # Bird's client speaks streamable HTTP; an SSE-only server waits
 MAX_ENTRIES = 600
 MAX_CATEGORIES = 24
-ICONS = Path(__file__).resolve().parents[1] / "static" / "connectors" / "icons"
-ICON = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.(svg|png|webp)$")
+MAX_FEATURED = 12
+ICONS = icons.ICONS
 _OFF = ("0", "off", "false", "no", "none")
 _ON = ("", "1", "on", "true", "yes", "all")
 
@@ -90,6 +93,30 @@ def _day(v, where: str) -> str:
 def _count(v, where: str) -> int | None:
     _need(v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= mcp.MAX_TOOLS), where, "a count or null")
     return v
+
+
+def _icon(v, where: str) -> dict:
+    """A logo Bird serves: a local file of its own directory, what kind it is, where it comes from."""
+    where += ".icon"
+    _need(isinstance(v, dict) and not set(v) - {"file", "kind", "color", "source", "license", "url"}, where, "an object: file, kind, color, source, license, url")
+    name = v.get("file")
+    _need(isinstance(name, str) and bool(icons.FILE.match(name)), where, "file is a local file name (svg, png, webp)")
+    _need((ICONS / name).is_file(), where, f"icon file missing: static/connectors/icons/{name}")
+    _need(v.get("source") in icons.SOURCES.values() and icons.SOURCES[name.split("-", 1)[0]] == v["source"], where, "source and file prefix")
+    _need(v.get("kind") in icons.KINDS and (v["kind"] == "image" or name.endswith(".svg")), where, "kind is glyph (an SVG) or image")
+    out = {"file": name, "kind": v["kind"], "source": v["source"]}
+    if v.get("color") is not None:  # the brand's colour, kept as data: the page tints the glyph and its tile with it
+        _need(v["kind"] == "glyph" and isinstance(v["color"], str) and bool(icons.COLOR.match(v["color"])), where, "color is RRGGBB, for a glyph")
+        out["color"] = v["color"]
+    if v.get("license") is not None:
+        _need(isinstance(v["license"], str) and bool(icons.LICENSE.match(v["license"])), where, "license")
+        out["license"] = v["license"]
+    _need((v["source"] == "site") == ("url" in v), where, "url (where it was fetched) for a vendor's own icon only")
+    if v["source"] == "site":
+        out["url"] = _https(v["url"], where + ".url")
+    else:
+        _need("license" in out, where, "the licence of a package's logo")
+    return out
 
 
 def _entry(raw, i: int, categories: set[str]) -> dict:
@@ -153,10 +180,7 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
     _need(registry is None or (isinstance(registry, str) and bool(re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", registry))), where, "registry name or null")
     # where the address comes from: the registry entry, or else the vendor's documentation page
     _need(registry is not None or raw.get("docs_url") is not None, where, "an entry outside the registry needs its docs_url")
-    icon = raw.get("icon")
-    if icon is not None:
-        _need(isinstance(icon, str) and bool(ICON.match(icon)), where, "icon is a local file name (svg, png, webp)")
-        _need((ICONS / icon).is_file(), where, f"icon file missing: static/connectors/icons/{icon}")
+    icon = _icon(raw.get("icon"), where) if raw.get("icon") is not None else None
     out = {
         "id": cid,
         "name": _line(raw.get("name"), where + ".name", 40),
@@ -186,7 +210,7 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
 
 def validate(raw) -> dict:
     """The catalogue, checked field by field: {version, reviewed, categories, connectors}. Raises CatalogueError."""
-    _need(isinstance(raw, dict) and set(raw) == {"version", "reviewed", "categories", "connectors"}, "catalogue", "version, reviewed, categories, connectors")
+    _need(isinstance(raw, dict) and {"version", "reviewed", "categories", "connectors"} <= set(raw) <= {"version", "reviewed", "categories", "connectors", "featured"}, "catalogue", "version, reviewed, categories, connectors (featured)")
     _need(raw["version"] == 1, "catalogue", "version 1")
     cats = raw["categories"]
     _need(isinstance(cats, list) and 1 <= len(cats) <= MAX_CATEGORIES, "categories", f"1 to {MAX_CATEGORIES}")
@@ -202,7 +226,12 @@ def validate(raw) -> dict:
     _need(len({e["id"] for e in entries}) == len(entries), "connectors", "duplicate id")
     keys = [(httpx.URL(e["url"]).host.lower(), httpx.URL(e["url"]).path.rstrip("/")) for e in entries]
     _need(len(set(keys)) == len(keys), "connectors", "the same address twice")
-    return {"version": 1, "reviewed": _day(raw["reviewed"], "reviewed"), "categories": categories, "connectors": entries}
+    featured = raw.get("featured", [])
+    known = {e["id"] for e in entries}
+    _need(isinstance(featured, list) and len(featured) <= MAX_FEATURED and len(set(featured)) == len(featured), "featured", f"{MAX_FEATURED} distinct ids at most")
+    _need(all(isinstance(x, str) and x in known for x in featured), "featured", "an id of the catalogue")
+    return {"version": 1, "reviewed": _day(raw["reviewed"], "reviewed"), "categories": categories, "connectors": entries,
+            "featured": list(featured)}  # fmt: skip
 
 
 @lru_cache(maxsize=1)
@@ -237,9 +266,11 @@ def public(raw: str | None = None) -> dict:
     """What the page gets: the entries this deployment shows, and the categories they use (in catalogue order)."""
     shown, only = setting(raw)
     if not shown:
-        return {"enabled": False, "reviewed": None, "categories": [], "connectors": []}
+        return {"enabled": False, "reviewed": None, "categories": [], "connectors": [], "featured": []}
     cat = catalogue()
     entries = [e for e in cat["connectors"] if only is None or e["id"] in only]
     used = {e["category"] for e in entries}
+    ids = {e["id"] for e in entries}
     return {"enabled": bool(entries), "reviewed": cat["reviewed"],
-            "categories": [c for c in cat["categories"] if c["id"] in used], "connectors": entries}  # fmt: skip
+            "categories": [c for c in cat["categories"] if c["id"] in used], "connectors": entries,
+            "featured": [x for x in cat["featured"] if x in ids]}  # fmt: skip

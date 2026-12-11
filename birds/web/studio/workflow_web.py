@@ -556,24 +556,30 @@ def answer_line(flow: dict, state: dict, lang: str) -> str:
     skipped = sum(1 for s in flow["steps"] if state["status"].get(s["id"]) == "skipped")
     end = state.get("end")
     by = {s["id"]: s for s in flow["steps"]}
+
+    def steps(k: int) -> str:  # « 1 étape », « 3 étapes » (never « étape(s) »)
+        return (f"{k} étape" if k == 1 else f"{k} étapes") if fr else (f"{k} step" if k == 1 else f"{k} steps")
+
     if end == "paused":
         sid = state.get("paused")
         t = by[sid]["title"] if sid in by else ""
-        return (f"Déroulé en pause : l'étape « {t} » attend votre validation ({done} étape(s) sur {n} faites)." if fr
+        return (f"Déroulé en pause : l'étape « {t} » attend votre validation ({done} sur {n} faites)." if fr
                 else f"Workflow paused: step « {t} » waits for your check ({done} of {n} steps done).")
     if end == "failed":
         sid = next((s for s in by if state["status"].get(s) == "failed"), "")
         return (f"Le déroulé s'est arrêté : l'étape « {by[sid]['title'] if sid else ''} » n'a pas abouti. Vous pouvez la réessayer." if fr
                 else f"The workflow stopped: step « {by[sid]['title'] if sid else ''} » did not succeed. You can retry it.")
     if end == "budget":
-        return (f"Le déroulé a atteint son budget de temps ou de jetons après {done} étape(s) : vous pouvez le continuer." if fr
-                else f"The workflow reached its time or token budget after {done} step(s): you can continue it.")
+        return (f"Le déroulé a atteint son budget de temps ou de jetons après {steps(done)} : vous pouvez le continuer." if fr
+                else f"The workflow reached its time or token budget after {steps(done)}: you can continue it.")
     if end == "stopped":
-        return (f"Déroulé arrêté après {done} étape(s) sur {n}." if fr else f"Workflow stopped after {done} of {n} steps.")
+        return (f"Déroulé arrêté après {done} étapes sur {n}." if fr and done != 1 else f"Déroulé arrêté après 1 étape sur {n}."
+                if fr else f"Workflow stopped after {done} of {n} steps.")
     deliv = [by[d]["title"] for d in flow["deliverable"] if state["status"].get(d) == "done"]
     tail = (f" Livrable : {', '.join(deliv)}." if fr else f" Deliverable: {', '.join(deliv)}.") if deliv else ""
-    skip = (f" {skipped} étape(s) ignorée(s) par une condition." if fr else f" {skipped} step(s) skipped by a condition.") if skipped else ""
-    return (f"Déroulé terminé : {done} étape(s) sur {n}.{skip}{tail}" if fr else f"Workflow done: {done} of {n} steps.{skip}{tail}")
+    skip = ((" 1 étape ignorée par une condition." if skipped == 1 else f" {skipped} étapes ignorées par une condition.") if fr
+            else f" {steps(skipped)} skipped by a condition.") if skipped else ""
+    return (f"Déroulé terminé : {done} sur {n} étapes faites.{skip}{tail}" if fr else f"Workflow done: {done} of {n} steps.{skip}{tail}")
 
 
 # ---------------------------------------------------------------- the turn

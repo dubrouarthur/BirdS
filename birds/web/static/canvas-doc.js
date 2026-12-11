@@ -21,6 +21,24 @@ const DEFAULT = "rapport";
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const FOOT = /\[\^([\w-]{1,8})\]/g;
 
+// a table of contents only where it helps (owner's report 11/12/2026: a « Sommaire » of 4 entries all on page 2,
+// over 93 words): 5 sections and 900 words at least, the same rule as the .docx (docx_out.TOC_SECTIONS, words)
+export const TOC_SECTIONS = 5;
+export const TOC_WORDS = 900;
+
+/** The words of a document's body (every part's text, every list item): docx_out.words counts the same. */
+export function docWords(doc) {
+  const count = (x) => (String(x).match(/\S+/g) || []).length;
+  let n = 0;
+  for (const b of doc?.blocks || [])
+    for (const p of b?.parts || []) {
+      if (!p || typeof p !== "object") continue;
+      if (typeof p.text === "string") n += count(p.text);
+      if (p.t === "list") for (const x of p.items || []) if (typeof x === "string") n += count(x);
+    }
+  return n;
+}
+
 /** The page look of a document (docx_out.look). */
 export function look(doc) {
   const tpl = TEMPLATES[doc?.template] || TEMPLATES[DEFAULT];
@@ -39,7 +57,7 @@ export function look(doc) {
     template: TEMPLATES[doc?.template] ? doc.template : DEFAULT,
     name: doc?.lang === "en" ? tpl.en : tpl.fr,
     cover: tpl.cover,
-    toc: tpl.toc && n >= 3 && !tpl.letter,
+    toc: tpl.toc && n >= TOC_SECTIONS && docWords(doc) >= TOC_WORDS && !tpl.letter,
     numbered: tpl.numbered,
     letter: tpl.letter,
   };
@@ -544,12 +562,14 @@ function finish(root) {
     const f = p.querySelector(".cv-a4-foot");
     if (f) f.textContent = `${i + 1} / ${all.length}`;
   });
-  // the table of contents gets the page of each heading, like Word's « Update field »
-  for (const a of root.querySelectorAll(".cv-toc a[data-anchor]")) {
-    const target = root.querySelector(`#${CSS.escape(a.dataset.anchor)}`);
-    const pg = target?.closest(".cv-a4");
-    a.querySelector(".cv-toc-page").textContent = pg && !root.classList.contains("is-narrow") ? String(all.indexOf(pg) + 1) : "";
-  }
+  // the table of contents gets the page of each heading, like Word's « Update field »; no number at all when every
+  // entry would read the same page (a column of « 2 » says nothing) or on a phone (no pages there)
+  const links = [...root.querySelectorAll(".cv-toc a[data-anchor]")];
+  const pages = links.map((a) => all.indexOf(root.querySelector(`#${CSS.escape(a.dataset.anchor)}`)?.closest(".cv-a4")));
+  const shown = !root.classList.contains("is-narrow") && new Set(pages.filter((x) => x >= 0)).size > 1;
+  links.forEach((a, i) => {
+    a.querySelector(".cv-toc-page").textContent = shown && pages[i] >= 0 ? String(pages[i] + 1) : "";
+  });
 }
 
 /** Watch the width: a new layout when the panel is resized (debounced). */

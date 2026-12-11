@@ -134,6 +134,7 @@ async function run(browser, cfg) {
   await page.locator(".wfc-pause .btn", { hasText: tx.ok }).click();
   await page.waitForSelector(".wfc-done", { timeout: 20000 });
   check(await page.locator(".wfc-deliv-item").count() >= 1, "the deliverable is offered");
+  await page.waitForSelector(".sd-next", { timeout: 20000 }).catch(() => null);
   check(await page.locator(".sd-next").count() >= 2, "the harness's next-step chips");
   check(await noHScroll(page), "no horizontal scroll (card)");
   await shot(page, cfg, "06-done", ".wfc-done");

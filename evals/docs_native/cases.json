@@ -1,0 +1,11 @@
+{
+ "about": "Six new-document requests (FR) used to measure Word / Excel documents before / after the native-code path (docs/measures/documents-native-2026-12-11.md). One turn each, no attachment, nothing else said: the model has no figure of the person's own. The examples of the tool guides must never copy these cases (held out: no bakery, no association, no web developer, no service contract, no cash-flow tracker, no project-manager letter in a guide).",
+ "cases": [
+  {"id": "rapport", "kind": "docx", "ask": "Rédige un rapport d'activité annuel pour une association"},
+  {"id": "cv", "kind": "docx", "ask": "Fais-moi un CV de développeuse web junior"},
+  {"id": "contrat", "kind": "docx", "ask": "Un contrat de prestation simple entre deux entreprises"},
+  {"id": "budget", "kind": "xlsx", "ask": "Un tableau de budget prévisionnel 2027 pour une boulangerie avec graphiques"},
+  {"id": "tresorerie", "kind": "xlsx", "ask": "Un suivi de trésorerie mensuel avec formules"},
+  {"id": "lettre", "kind": "docx", "ask": "Une lettre de motivation pour un poste de chef de projet"}
+ ]
+}

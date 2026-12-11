@@ -903,6 +903,34 @@ def arrow_chain(text: str) -> list[str] | None:
     return [_cut(s, MAX_TITLE) for s in segs]
 
 
+# lists written without list marks (owner's report 11/12/2026: a « Sources » of four references on one line): lines
+# that each open with « [n] », or a paragraph that runs « 1. … 2. … 3. … » (after a lead ending in « : »)
+_REF_LINE = re.compile(r"^\s*\[\d{1,3}\]\s+\S")
+_INLINE_NUM = re.compile(r"(?<![^\s:;,(])(?:\[(\d{1,2})\]|(\d{1,2})[.)])\s+(?=\S)")
+
+
+def inline_list(text: str) -> tuple[str, list[str]] | None:
+    """(lead, items) of a paragraph that is a numbered list written on one line — « 1. a 2. b 3. c », or « [1] a
+    [2] b [3] c » from its first character (never the « [n] » calls of prose) — three items at least, numbered from
+    1 in order; None otherwise."""
+    seq, want = [], 1
+    for m in _INLINE_NUM.finditer(text):
+        if int(m.group(1) or m.group(2)) == want:
+            seq.append(m)
+            want += 1
+    if len(seq) < 3 or len({bool(m.group(1)) for m in seq}) > 1:
+        return None
+    lead = text[: seq[0].start()].strip()
+    if seq[0].group(1) and lead or lead and not lead.endswith(":"):
+        return None
+    items = [text[a.end() : seq[k + 1].start() if k + 1 < len(seq) else len(text)].strip(" ;,") for k, a in enumerate(seq)]
+    if any(not x for x in items):
+        return None
+    if seq[0].group(1):  # « [1] Wikipédia … »: the reference keeps its number (placeholders.known_marks reads it)
+        items = [f"[{k}] {x}" for k, x in enumerate(items, 1)]
+    return lead, items
+
+
 def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
     """Paragraphs, lists, tables, quotes, code fences, Markdown images and sub-headings of a block's free text."""
     # « [Photo : chaton heureux] » written as text or as a bullet is a picture the model meant, never words to print:
@@ -927,7 +955,14 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
         if para:
             text = " ".join(_clean_inline(p) for p in para if p.strip())
             chain = arrow_chain(text)
-            if chain:
+            flat = None if chain else inline_list(text)
+            if flat:
+                if flat[0]:
+                    parts.append({"t": "text", "text": _cut(flat[0], MAX_TEXT)})
+                parts.append({"t": "list", "ordered": not flat[1][0].startswith("[1]"),
+                              "items": [_cut(x, 600) for x in flat[1][:MAX_ITEMS]]})  # fmt: skip
+                repairs.append("a numbered list written on one line became a list")
+            elif chain:
                 # « Réservation → Retrait → Utilisation → Retour » alone in its paragraph: the process diagram the
                 # model drew with arrows (live 10/12/2026, s2-t2: a line of text where four linked shapes were asked)
                 parts.append({"t": "steps", "items": [{"title": x, "text": ""} for x in chain]})
@@ -987,6 +1022,15 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
             if query:
                 parts.append({"t": "image", "query": _cut(query, 120), "alt": _cut(alt or query, 160), "caption": ""})
             i += 1
+            continue
+        if _REF_LINE.match(line) and i + 1 < n and _REF_LINE.match(lines[i + 1]):
+            flush()  # « [1] Wikipédia … » / « [2] Insee … » on their own lines: a list, never one run-on paragraph
+            items = []
+            while i < n and _REF_LINE.match(lines[i]):
+                items.append(_cut(_clean_inline(lines[i].strip()), 600))
+                i += 1
+            parts.append({"t": "list", "ordered": False, "items": items[:MAX_ITEMS]})
+            repairs.append("references written on their own lines became a list")
             continue
         if _BULLET.match(line) or _ORDERED.match(line):
             flush()
@@ -1661,6 +1705,8 @@ def _chart_extras(p: dict) -> dict:
             look["labels"] = lk["labels"]
         if isinstance(lk.get("break"), bool):
             look["break"] = lk["break"]
+        if lk.get("zero") is True:
+            look["zero"] = True  # a stock or a count: from zero in every renderer (chartsense.look)
         for k in _LOOK_NUM:
             v = lk.get(k)
             if isinstance(v, int | float) and not isinstance(v, bool) and abs(v) < 1e15 and v == v:

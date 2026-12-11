@@ -264,7 +264,8 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
     out = [
         _fn("todo_write", "Keep your to-do list for this request, shown live to the person as your plan: the whole "
                           "list each time, each item with a status pending | in_progress | done. Use it for work "
-                          "of 3 steps or more and tick items as you go.",
+                          "of 3 steps or more and tick items as you go. Keep one item in_progress at a time; never "
+                          "mark done an item that failed or was not checked: say it in your answer.",
             {"todos": {"type": "array", "maxItems": TODO_MAX, "items": {
                 "type": "object", "additionalProperties": False, "required": ["text", "status"], "properties": {
                     "text": {"type": "string", "minLength": 1, "maxLength": 120},
@@ -285,7 +286,9 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
             {"path": {"type": "string", "minLength": 1, "maxLength": 200},
              "old": {"type": "string", "minLength": 1, "maxLength": 20_000},
              "new": {"type": "string", "maxLength": 60_000},
-             "replace_all": {"type": "boolean"}}, ["path", "old", "new"]),
+             "replace_all": {"type": "boolean"},
+             "line": {"type": "integer", "minimum": 1, "description": "When `old` appears several times: the line "
+                      "where the match to change starts (the error lists them)."}}, ["path", "old", "new"]),
         _fn("calculate", "Bird's exact calculator, shown to the person as a calculator card: a loan's monthly "
                          "payment, VAT, a margin, a percentage, a unit conversion, a sum on dates. Use it before "
                          "Bird's computer (run_python) for any such calculation.",
@@ -767,12 +770,19 @@ def _edit(agent, args: dict, run, ctx) -> str:
                               "with edit_office_file (read_file gives its map with ids)")  # fmt: skip
     text = p.read_text(encoding="utf-8", errors="replace")
     old, new = str(args["old"]), str(args["new"])
-    n = text.count(old)
-    if n == 0:
-        raise guard.ToolError("`old` was not found in the file: read it again (read_file) and copy the exact text")
-    if n > 1 and not args.get("replace_all"):
-        raise guard.ToolError(f"`old` appears {n} times: give more surrounding text, or set replace_all")
-    text = text.replace(old, new) if args.get("replace_all") else text.replace(old, new, 1)
+    # agent vs Qwen Code: the work loop's deterministic match cascade (birds/canvas/exactedit.py: exact, trailing
+    # spaces, spacing, typographic quotes; the file's indentation kept) and its errors that show the nearest lines,
+    # instead of an exact count only (« `old` was not found: read it again »)
+    from birds.canvas import exactedit
+
+    edit = {"old": old, "new": new, "replace_all": bool(args.get("replace_all"))}
+    if isinstance(args.get("line"), int) and not isinstance(args.get("line"), bool):
+        edit["line"] = args["line"]
+    try:
+        done = exactedit.apply(text, [edit])
+    except exactedit.EditError as e:
+        raise guard.ToolError(_edit_error(str(e), p.name)) from None
+    n, text = max(1, len(done.changed)), done.text
     if len(text) > FILE_CHARS:
         raise guard.ToolError("the file would be too long")
     out_dir = root / OUT_DIR
@@ -782,9 +792,18 @@ def _edit(agent, args: dict, run, ctx) -> str:
     rel = target.relative_to(root).as_posix()
     if rel not in ctx.files:
         ctx.files.append(rel)
-    ctx.step_info = {"file": {"name": target.name, "replaced": n if args.get("replace_all") else 1}}
-    return f"Edited {target.name}: {n if args.get('replace_all') else 1} replacement(s); the new version is the " \
-           f"download card. Path: \"{rel}\"."  # fmt: skip
+    ctx.step_info = {"file": {"name": target.name, "replaced": n}}
+    how = (" (" + "; ".join(x.removeprefix("edit 1: ") for x in done.notes) + ")") if done.notes else ""
+    return f"Edited {target.name}: {n} replacement(s){how}; the new version is the download card. " \
+           f"Path: \"{rel}\".\n{exactedit.snippet(text, done.changed, max_lines=24)}"  # fmt: skip
+
+
+def _edit_error(msg: str, name: str) -> str:
+    """exactedit's error in edit_file's words: the work loop's tool names become the chat's, « edit 1: » goes."""
+    for a, b in (("project_read", "read_file"), ("project_edit", "edit_file"), ("project_write", "write_file"),
+                 ("`old` is not in the file", "`old` was not found in the file (0 occurrences)")):
+        msg = msg.replace(a, b)
+    return f"{name}: " + msg.removeprefix("edit 1: ") + " No edit made."
 
 
 def _search(agent, args: dict, run, ctx) -> str:

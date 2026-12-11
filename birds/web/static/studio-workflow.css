@@ -329,6 +329,15 @@
 }
 .wf-sheet-head {
   display: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wf-sheet-title {
+  min-inline-size: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* the Tester's launch card */
 .wf-launch {
@@ -389,5 +398,36 @@
   .wf-step,
   .wf-open .icon {
     transition: none;
+  }
+}
+/* never wider than the pane: every grid of the editor shrinks to it (a phone at 360 px) */
+.sd-wf-host,
+.wf,
+.wf-body,
+.wf-steps,
+.wf-step,
+.wf-inputs,
+.wf-deliv,
+.wf-step-body {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.wf,
+.wf-body,
+.wf-steps,
+.wf-step,
+.wf-step-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wf-check span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 400px) {
+  /* the title gets the room: the step's number stays in the handle's name and the list order */
+  .wf-n {
+    display: none;
+  }
+  .wf-head {
+    gap: var(--sp-1);
   }
 }
