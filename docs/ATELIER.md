@@ -81,7 +81,7 @@ la machine est l'image du runner + le profil posé par l'API, ce qui est précis
 | `pip` / `npm` par la passerelle | **non prouvé sur Railway** | conséquence du point précédent |
 | Mêmes refus ailleurs | **oui [V]** | 7 démarrages : région `iad` avec volume (veille activée, puis non), `iad` sans volume, `ams` sans volume : `unshare` refusé à chaque fois |
 | Le volume garde le dossier | **oui [V]** | `atelier preflight boots=1 …` (20:34:19 UTC) puis, après redéploiement, `atelier preflight boots=2 userns=refused lsm=containers-default-0.67.0 (enforce) kernel=6.18.12+deb13-cloud-amd64` (20:36:46 UTC) : le compteur vit sur `/work` |
-| Veille | RESULT_SLEEP |
+| Veille sans activité | **oui [V]** | démarrée à 20:36:46 UTC, `Stopping Container` à 20:46:51 UTC, état du déploiement `SLEEPING` : dix minutes sans paquet sortant. **Réveil par une requête : non essayé** (domaine injoignable d'ici) |
 
 À comparer, lu sans y toucher dans le journal du `bird-runner` en service (démarrage du 11/12 à 19:52 UTC, avant le
 changement d'offre) : `Booting VM for replica 1` puis
@@ -156,6 +156,7 @@ peut pas être finie est supprimée (`Fleet.ensure`).
   = 1 ; 50 services par projet en Hobby **[V doc]**. Une image construite par machine prend 2 min 30 de construction
   avec cache **[V mesuré]** puis environ 1 min 30 de mise en route : pour une flotte, publier l'image une fois dans
   un registre et créer chaque machine depuis l'image **[O : compte de registre]**.
+- **État final du service de test** : profil complet (volume, veille, jeton, `ATELIER_SELFTEST_GZ` : chaque démarrage réécrit la ligne de preuve), endormi. Il suit la branche : une poussée qui touche `deploy/runner/**` le reconstruit.
 - **Fixation de version** : `connect-service-source` avec `commitSha` épingle le service, mais un changement de
   volume a reconstruit le **dernier** commit de la branche **[V observé]** : pour une flotte, l'image publiée et
   étiquetée évite ce piège.
