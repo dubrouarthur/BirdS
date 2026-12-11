@@ -462,12 +462,21 @@ class Deck:
         if m:
             self._picture(e, m, 7.6, 0, W - 7.6, H)
             self._credit(e, m, 7.75, H - 0.38, W - 7.9, "FFFFFF")
-        self._fill(s, M, 2.35, 1.1, 0.09, self.c["accent2"], e, role="rule")
+        sizes = (60, 54, 48, 44, 40, 36)
+        size = next((z for z in sizes if text_height([self.title], tw, z, True) <= 2.6), sizes[-1])
+        th = min(2.6, text_height([self.title], tw, size, True))
+        sub = text_height([self.subtitle], tw, 26) if self.subtitle else 0.0
+        top = max(0.7, (H - (0.85 + th + (0.35 + min(1.6, sub) if sub else 0))) / 2 - 0.1)  # the block centred
         if kicker:
-            self._text(e, M, 1.75, tw, 0.4, str(kicker).upper(), (16, 14), self.c["on-dark"], True, role="kicker")
-        self._title(e, self.title, M, 2.65, tw, 2.35, "FFFFFF", (54, 48, 44, 40, 36), anchor="t")
-        if self.subtitle:
-            self._text(e, M, 5.1, tw, 1.3, self.subtitle, (24, 22, 20), self.c["on-dark"], role="subtitle")
+            self._text(e, M, top, tw, 0.4, str(kicker).upper(), (16, 14), self.c["on-dark"], True, role="kicker")
+        self._fill(s, M, top + 0.55, 1.1, 0.09, self.c["accent2"], e, role="rule")
+        self._title(e, self.title, M, top + 0.85, tw, th + 0.1, "FFFFFF", sizes, anchor="t")
+        if self.subtitle:  # right under the title, whatever its number of lines
+            y = top + 0.85 + th + 0.35
+            self._text(e, M, y, tw, min(1.7, 6.7 - y), self.subtitle, (26, 24, 22, 20), self.c["on-dark"],
+                       role="subtitle")  # fmt: skip
+        if not m:  # no picture: a quiet band of the accent on the right edge
+            self._fill(s, W - 0.35, 0, 0.35, H, self.c["accent"], e, role="band")
 
     def section(self, title: str, number: int | str | None = None, subtitle: str = "", notes: str | None = None):
         """A divider before a part of the deck: a big number and the part's title on the accent's tint."""
@@ -551,11 +560,12 @@ class Deck:
             x = M + i * (cw + gap)
             self._fill(e["_slide"], x, top, cw, ch, self.c["tint"], e, role="card")
             self._fill(e["_slide"], x, top, cw, 0.08, self.c["accent"], e, role="rule")
-            self._text(e, x + 0.3, top + 0.45, cw - 0.6, 1.3, value, (54, 48, 44, 40, 36, 32), self.c["accent"],
-                       True, anchor="b", role="value")  # fmt: skip
-            self._text(e, x + 0.3, top + 1.9, cw - 0.6, 0.85, label, (20, 18, 16), self.c["head"], True, role="label")
+            self._text(e, x + 0.3, top + 0.4, cw - 0.6, 1.4, value, (66, 60, 54, 48, 44, 40, 36, 32),
+                       self.c["accent"], True, anchor="b", role="value")  # fmt: skip
+            self._text(e, x + 0.3, top + 1.95, cw - 0.6, 0.85, label, (22, 20, 18), self.c["head"], True,
+                       role="label")  # fmt: skip
             if detail:
-                self._text(e, x + 0.3, top + 2.75, cw - 0.6, ch - 2.9, detail, (16, 15, 14), self.c["muted"],
+                self._text(e, x + 0.3, top + 2.8, cw - 0.6, ch - 2.95, detail, (18, 16, 15, 14), self.c["muted"],
                            role="detail")  # fmt: skip
         if message:
             self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
@@ -573,9 +583,9 @@ class Deck:
             self.problems.append(f"{e['_where']}: a column has {len(items)} items, at most 5")
             items = items[:5]
         self._check_text(e["_where"], "column title", head, 8)
-        self._text(e, x, y, w, 0.5, str(head), (24, 22, 20), self.c["accent"], True, role="column-title")
-        self._fill(e["_slide"], x, y + 0.6, w, 0.03, self.c["hair"], e, role="rule")
-        self._items(e, items, x, y + 0.85, w, h - 0.85, sizes=(20, 18), marker=True)
+        self._text(e, x, y, w, 0.5, str(head), (26, 24, 22, 20), self.c["accent"], True, role="column-title")
+        self._fill(e["_slide"], x, y + 0.62, w, 0.04, self.c["accent"], e, role="rule")
+        self._items(e, items, x, y + 0.95, w, h - 0.95, sizes=(22, 20, 18), marker=True)
 
     def two_columns(self, title: str, left, right, message: str = "", kicker: str = "", source=None,
                     notes: str | None = None) -> None:  # fmt: skip
@@ -610,8 +620,8 @@ class Deck:
         tot = sum(widths)
         cws = [w * k / tot for k in widths]
         pad = 0.12
-        size = 18
-        for s in (18, 16, 15, 14):
+        size = 20
+        for s in (20, 18, 16, 15, 14):
             hh = [text_height([c], cw - 2 * pad, s, j == 0 and first_bold) + 2 * pad for r in [header, *rows]
                   for j, (c, cw) in enumerate(zip(r, cws, strict=True))]  # fmt: skip
             row_h = []
@@ -746,17 +756,17 @@ class Deck:
             events = events[: MAX_ITEMS["timeline"]]
         n = max(1, len(events))
         cw = (W - 2 * M) / n
-        line_y = 3.85
+        line_y = 4.05
         self._fill(e["_slide"], M, line_y, W - 2 * M, 0.05, self.c["hair"], e, role="line")
         for i, ev in enumerate(events):
             date, text = str(ev[0]), str(ev[1]) if len(ev) > 1 else ""
             self._check_text(e["_where"], "date", date, 4)
             self._check_text(e["_where"], "event", text, MAX_WORDS["item"])
             x = M + i * cw
-            self._text(e, x, 2.85, cw - 0.25, 0.8, date, (28, 26, 24, 22, 20), self.c["accent"], True, anchor="b",
-                       role="date")  # fmt: skip
+            self._text(e, x, 2.95, cw - 0.25, 0.85, date, (32, 28, 26, 24, 22, 20), self.c["accent"], True,
+                       anchor="b", role="date")  # fmt: skip
             self._fill(e["_slide"], x, line_y - 0.115, 0.28, 0.28, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
-            self._text(e, x, 4.35, cw - 0.3, 2.3, text, (22, 20, 18, 16), self.c["ink"], role="event")
+            self._text(e, x, 4.55, cw - 0.3, 2.1, text, (24, 22, 20, 18, 16), self.c["ink"], role="event")
         self._footer(e)
 
     def steps(self, title: str, steps: list, kicker: str = "", source=None, notes: str | None = None) -> None:
@@ -770,17 +780,17 @@ class Deck:
             steps = steps[: MAX_ITEMS["steps"]]
         n = max(1, len(steps))
         cw = (W - 2 * M) / n
-        self._fill(e["_slide"], M + 0.4, 2.73, cw * (n - 1), 0.05, self.c["hair"], e, role="line")
+        self._fill(e["_slide"], M + 0.45, 3.0, cw * (n - 1), 0.05, self.c["hair"], e, role="line")
         for i, st in enumerate(steps):
             label, text = str(st[0]), str(st[1]) if len(st) > 1 else ""
             self._check_text(e["_where"], "step", f"{label} {text}", MAX_WORDS["item"] + 4)
             x = M + i * cw
-            circle = self._fill(e["_slide"], x, 2.35, 0.8, 0.8, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
-            self._text(e, x, 2.35, 0.8, 0.8, str(i + 1), (26,), "FFFFFF", True, "c", "m", role="step-number",
+            circle = self._fill(e["_slide"], x, 2.57, 0.9, 0.9, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
+            self._text(e, x, 2.57, 0.9, 0.9, str(i + 1), (28,), "FFFFFF", True, "c", "m", role="step-number",
                        shape=circle)  # fmt: skip
-            self._text(e, x, 3.45, cw - 0.35, 0.9, label, (22, 20, 18), self.c["head"], True, role="step-label")
+            self._text(e, x, 3.8, cw - 0.35, 0.95, label, (26, 24, 22, 20), self.c["head"], True, role="step-label")
             if text:
-                self._text(e, x, 4.4, cw - 0.35, 2.2, text, (18, 16, 15), self.c["muted"], role="step-text")
+                self._text(e, x, 4.8, cw - 0.35, 1.9, text, (20, 18, 16, 15), self.c["ink"], role="step-text")
         self._footer(e)
 
     def chart(self, title: str, kind: str, categories: list, series: dict, message: str = "", unit: str = "",
@@ -971,7 +981,9 @@ class Deck:
                                             " and credits" if creds else ""))  # fmt: skip
         lines = [f"[{n}] {self.sources[n]['title']}" + (f" — {self.sources[n]['url']}" if self.sources[n]["url"]
                                                        else "") for n in cited]  # fmt: skip
-        lines += [f"{self.w['photo']} : {m['credit']}" for m in creds]
+        lines += [str(m["credit"]) if re.match(r"(?i)(photo|image|graphique|chart|carte|map|illustration)\b",
+                                                str(m["credit"])) else f"{self.w['photo']} : {m['credit']}"
+                  for m in creds]  # fmt: skip
         lines = lines[:12]
         self._text(e, M, CONTENT_TOP, W - 2 * M, 4.6, lines, (16, 15, 14, 12), self.c["ink"], gap=0.4,
                    role="source-list")  # fmt: skip

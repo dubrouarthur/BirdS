@@ -261,7 +261,8 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                                   "restaurants », « entreprise SIREN ») or tool names, comma separated."}},
                        ["query"]))  # fmt: skip
     if canvas:
-        out.append(_fn("create_in_canvas", "Open a new deliverable in Bird's canvas, beside the chat, where the "
+        out.append(_fn("create_in_canvas", (DECK_NOT_CANVAS if deck else "") +  # a new deck: make_deck (deckcode.py)
+                                           "Open a new deliverable in Bird's canvas, beside the chat, where the "
                                            "person sees it built and edits it: a deck (slides), a document "
                                            "(report, letter, CV, course), a sheet (spreadsheet) or code (a web "
                                            "page, an app, a game). Give the request in full, with every fact and "
@@ -285,6 +286,7 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
     return out
 
 
+DECK_NOT_CANVAS = "A new presentation (slides, a deck, a pitch) is made with make_deck, not here. "
 META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate",
         "edit_office_file", "run_office_script", "edit_workbook", "make_deck")  # fmt: skip
 # their results carry text Bird did not write (file names, connector labels and tool descriptions, a draft's

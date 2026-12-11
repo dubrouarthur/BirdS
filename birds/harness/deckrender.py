@@ -188,12 +188,15 @@ def preview(manifest: dict, jpegs: list[bytes], max_slides: int = 30) -> dict:
     """The deck preview the chat draws (previews.js deckPreview, ``v`` 2): each slide is its rendered picture, with
     its title and its text as the picture's alternative text."""
     import base64
+    import hashlib
 
     slides, media = [], {}
     man = manifest.get("slides") or []
     for i, jpg in enumerate(jpegs[:max_slides]):
         s = man[i] if i < len(man) else {}
-        key = f"s{i + 1}"
+        # keyed by content: the page caches each picture by its key (previews.js mediaUrl), so version 2 of a deck
+        # must never reuse version 1's « s1 »
+        key = "d" + hashlib.sha1(jpg).hexdigest()[:12]
         media[key] = base64.b64encode(jpg).decode("ascii")
         alt = " — ".join(x for x in [str(s.get("title") or "")] + [str(b.get("text") or "") for b in
                          s.get("boxes") or [] if b.get("role") not in ("title", "number", "background")

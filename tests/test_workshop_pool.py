@@ -423,11 +423,17 @@ def test_no_secret_in_a_pool_row_or_a_repr():
 def test_live_pool_client_strips_only_the_placeholder():
     from tests.test_workshop_railway_live import _client
 
-    seen = []
-    c = _client()
-    c._transport = httpx.MockTransport(lambda r: seen.append(dict(r.headers)) or httpx.Response(200, json={}))
-    c.post("https://backboard.railway.com/graphql/v2", json={}, headers={"Project-Access-Token": "proxy-injected"})
-    assert "project-access-token" not in seen[0]
+    c = _client()  # the hook alone: no request leaves the test
+    hooks = c.event_hooks["request"]
+    url = "https://backboard.railway.com/graphql/v2"
+    placeholder = httpx.Request("POST", url, headers={"Project-Access-Token": "proxy-injected"})
+    real = httpx.Request("POST", url, headers={"Project-Access-Token": "a-real-one"})
+    for h in hooks:
+        h(placeholder)
+        h(real)
+    assert "project-access-token" not in placeholder.headers
+    assert real.headers["project-access-token"] == "a-real-one"
+    c.close()
 
 
 _ = Clock  # the shared clock of tests/test_workshop.py (Mem uses it)

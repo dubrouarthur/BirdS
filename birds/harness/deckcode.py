@@ -67,10 +67,14 @@ def offered(cfg) -> bool:
 
 GUIDE = """Write a NEW presentation as native PowerPoint code (the default way to make a deck): a short Python \
 script using Bird's library birddeck, run on Bird's computer. Bird renders the slides, checks them and shows them to \
-the person with the .pptx download. First gather the facts with your tools; then design the deck: one idea per \
-slide, a layout chosen for its content, varied (never three of the same in a row), few words, real facts only \
-(dates, figures, names from the request or your tools; never a placeholder such as « à préciser »). 6 to 12 \
-slides unless the person asks for a number.
+the person with the .pptx download. First gather the facts with your tools; then design the deck like a \
+presentation designer: a story (where we are, what matters, what to do), one idea per slide, each title a short \
+sentence that says the point, a layout chosen for the content (a figure → big_number or kpis; figures over time or \
+parts → chart; options → compare; dates → timeline; a process → steps; a picture → image_text or the cover) and \
+varied (never three of the same in a row; bullets at most a third of the slides), few words (details in notes=), \
+every figure of the request on a slide, real facts only (dates, figures, names from the request or your tools; \
+never a placeholder such as « à préciser »: no fact, no slide). 6 to 12 slides unless the person asks for a \
+number.
 Script (every call is one slide, in order; d.save() last):
 from birddeck import Deck
 d = Deck(title, subtitle="one sentence: what the deck shows", theme="corporate", lang="fr")  # theme: corporate | \
@@ -246,6 +250,12 @@ def embedded(data: bytes) -> tuple[str, dict] | None:
 # ---------------------------------------------------------------- the tool
 
 
+def _unfence(code: str) -> str:
+    """The script without a Markdown fence around it (```python … ```), as models often send it."""
+    m = re.fullmatch(r"\s*```[a-zA-Z0-9_-]*\n(.*?)\n?```\s*", code, re.S)
+    return m.group(1) if m else code
+
+
 def _replace(code: str, edits: list[dict]) -> str:
     for i, e in enumerate(edits, 1):
         old, new = str(e.get("old") or ""), str(e.get("new") or "")
@@ -324,6 +334,7 @@ def run(agent, args: dict, run_, ctx) -> str:
         if not last:
             raise guard.ToolError("`replace` needs `path` (the deck to change) or a script sent earlier in this turn")
         code = _replace(last, edits)
+    code = _unfence(code)
     if not code.strip():
         raise guard.ToolError("give the deck's script in `code`")
     problems = check(code)

@@ -753,10 +753,10 @@ class Manager:
             self._beat(ws)  # before the call: two threads of this process never both send it
             try:
                 self.driver.keepalive(row["machine_id"])
-            except DriverError as e:
+            except DriverError:  # gone (its idle timeout) or the provider did not answer: the next call decides
                 with self._beats_lock:
                     self._beats.pop(ws, None)
-                return e.code not in ("gone",) and False
+                return False
             self._call("machine_touch", acct, {"ws": ws, "kept": True})
             return True
         except store_mod.StoreError:
