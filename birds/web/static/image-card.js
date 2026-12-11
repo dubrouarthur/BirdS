@@ -248,6 +248,19 @@ function clock(ts) {
   }
 }
 
+/** The usual sign-in (Google, Microsoft, emailed code) right in the card: account.js is already loaded by the app,
+ *  so the import resolves at once; the slot stays empty when signed in or when the module cannot load. */
+function signIn(uid) {
+  const slot = h("div", { class: "image-signin", id: `${uid}-signin` });
+  import("./account.js")
+    .then((m) => {
+      const card = m.signInSlot?.(`image-${uid}`);
+      if (card) slot.replaceChildren(card);
+    })
+    .catch(() => {});
+  return slot;
+}
+
 function notice(kind, uid, title, lines, extra) {
   return h(
     "section",
@@ -318,11 +331,13 @@ export function renderImage(w, turn) {
     return notice("refused", uid, it("refused.title"), [it(`refused.${ruleOf(w)}`), it("refused.tip")]);
   }
   if (w.state === "quota" && w.cap === "closed") {
-    return notice("quota", uid, it("closed.title"), [it(w.tier === "anon" ? "quota.closed.anon" : "quota.closed")]);
+    const anon = w.tier === "anon";
+    return notice("quota", uid, it("closed.title"), [it(anon ? "quota.closed.anon" : "quota.closed")], anon ? signIn(uid) : null);
   }
   if (w.state === "quota") {
     const key = w.cap === "deployment" ? "quota.deployment" : "quota.person";
-    return notice("quota", uid, it("quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), w.cap !== "deployment" && w.tier === "anon" && it("quota.anon")]);
+    const anon = w.cap !== "deployment" && w.tier === "anon";
+    return notice("quota", uid, it("quota.title"), [it(key, { limit: w.limit, time: clock(w.resets) }), anon && it("quota.anon")], anon ? signIn(uid) : null);
   }
 
   const figure = h("figure", { class: "image-figure", "data-loading": "1", "aria-busy": "true" });

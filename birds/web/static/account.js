@@ -362,6 +362,13 @@ function signInBlock(where) {
   return out;
 }
 
+/** The sign-in slot of a card in the conversation (an image card asking for an account, docs/IMAGES.md): the same
+ *  provider buttons and emailed code as the wall and the panel, then the legal line; null when signed in. */
+export function signInSlot(where = "card") {
+  if (signedIn()) return null;
+  return h("div", { class: "acct-inline" }, h("div", { class: "acct-slot", "data-where": where }, signInBlock(where)), legalLine());
+}
+
 /** Repaint every form on the page (the card, the panel) from the flow; focus stays where it was. */
 function paintForms() {
   const active = document.activeElement?.id || "";

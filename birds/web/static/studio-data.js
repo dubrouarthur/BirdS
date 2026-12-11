@@ -16,6 +16,7 @@ export const LIMITS = {
   agents: 50,
   skills: 100,
   servers: 20,
+  sources: 3, // knowledge bases per agent (« Sources »)
 };
 export const COLORS = ["cobalt", "teal", "amber", "rose", "violet", "slate"];
 export const REFLEXION = ["auto", "colibri", "hirondelle", "faucon", "chouette", "albatros"];
@@ -34,6 +35,7 @@ export const TOOL_GROUPS = [
 ];
 export const DEFAULT_TOOLS = ["web_search", "read_page", "read_file", "make_chart"];
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
+const KB_ID = /^[A-Za-z0-9_-]{1,40}$/; // a knowledge base's id (knowledge-data.js, birds/web/knowledge_api.py)
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
@@ -135,7 +137,19 @@ export function emptyAgent(tools = DEFAULT_TOOLS, rand = Math.random) {
     tools: [...tools],
     skills: [],
     mcp: [],
+    knowledge: [],
   };
+}
+
+/** An agent's « Sources »: references to knowledge bases of the device ({id, name}), 3 at most, never their text. */
+export function cleanSources(list) {
+  const out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    if (!r || !KB_ID.test(String(r.id || "")) || out.some((x) => x.id === r.id)) continue;
+    const name = oneLine(r.name).slice(0, 60);
+    if (name) out.push({ id: r.id, name });
+  }
+  return out.slice(0, LIMITS.sources);
 }
 
 /** The agent as it is saved: fields trimmed and cut, unknown tools dropped (the server does the same). */
@@ -157,6 +171,7 @@ export function cleanAgent(a, available = null) {
       .filter((m) => m && ID.test(m.server || ""))
       .slice(0, LIMITS.serversPerAgent)
       .map((m) => ({ server: m.server, tools: [...new Set((m.tools || []).filter((t) => typeof t === "string"))] })),
+    knowledge: cleanSources(a?.knowledge),
   };
 }
 
@@ -333,7 +348,8 @@ export function exportAgent(lib, agent) {
       return s && { label: s.label, url: s.url, auth: { kind: s.auth?.kind || "none", ...(s.auth?.header ? { header: s.auth.header } : {}) }, tools: m.tools };
     })
     .filter(Boolean);
-  const { id: _id, skills: _s, mcp: _m, ...rest } = a;
+  // the agent's « Sources » stay out: their documents live on this device only (the file says so on import)
+  const { id: _id, skills: _s, mcp: _m, knowledge: _k, ...rest } = a;
   return {
     format: "bird-agent",
     v: 1,
@@ -494,6 +510,8 @@ export function changedFields(a, b) {
   if (!sameList([...(a?.tools || [])].sort(), [...(b.tools || [])].sort())) out.push("tools");
   if (!sameList([...(a?.skills || [])].sort(), [...(b.skills || [])].sort())) out.push("skills");
   if (mcpKey(a) !== mcpKey(b)) out.push("mcp");
+  const kbKey = (x) => (x?.knowledge || []).map((r) => r.id).sort().join(",");
+  if (kbKey(a) !== kbKey(b)) out.push("knowledge");
   return out;
 }
 
@@ -512,6 +530,7 @@ export function versionSummary(prev, cur) {
       out.push({ code: "tools", on: now.filter((g) => !was.includes(g)), off: was.filter((g) => !now.includes(g)) });
     } else if (f === "skills") out.push({ code: "skills", n: (cur.skills || []).length - (prev.skills || []).length });
     else if (f === "mcp") out.push({ code: "mcp", n: enabledMcpTools(cur) - enabledMcpTools(prev) });
+    else if (f === "knowledge") out.push({ code: "knowledge", n: (cur.knowledge || []).length - (prev.knowledge || []).length });
     else out.push({ code: f });
   }
   return out.length ? out : [{ code: "same" }];
@@ -587,6 +606,7 @@ function cleanDraft(a) {
     tools: [...(a.tools || [])],
     skills: [...(a.skills || [])],
     mcp: (a.mcp || []).map((m) => ({ server: m.server, tools: [...(m.tools || [])] })),
+    knowledge: cleanSources(a.knowledge),
   };
 }
 
@@ -624,4 +644,121 @@ export function testErrorCode({ status = 0, code = "", offline = false } = {}) {
   if (status === 504 || status === 408) return "timeout";
   if (!status) return "network";
   return "generic";
+}
+
+// ------------------------------------------------------------------ « Sources »: the agent's documents (knowledge bases)
+
+/** The name of the base Studio makes for an agent's own files: « Sources · Veille solaire ». */
+export function sourcesBaseName(agentName, lang = "fr") {
+  const name = oneLine(agentName).slice(0, 48) || (lang === "en" ? "agent" : "agent");
+  return `Sources · ${name}`;
+}
+
+/** What the « Sources » section shows for each reference: the base found on this device (its documents and
+ *  passages) or ``present: false`` (an account agent opened on another device: the documents stayed there). */
+export function sourceRows(refs, bases) {
+  return cleanSources(refs).map((r) => {
+    const b = (bases || []).find((x) => x.id === r.id);
+    if (!b) return { id: r.id, name: r.name, present: false, docs: [], passages: 0 };
+    return { id: r.id, name: b.name, present: true, docs: b.docs || [], passages: (b.docs || []).reduce((n, d) => n + (d.passages || 0), 0) };
+  });
+}
+
+// the turn's caps of a knowledge payload: the same numbers as knowledge-data.js LIMITS (turnBases, turnPassages,
+// turnChars; tests/js/studio.test.mjs compares them) without loading that module with the chat's first screen
+export const KB_TURN = { bases: 8, passages: 80, chars: 72_000 };
+
+/** One ``knowledge`` field from two (the bases attached with « # » or the project, and the agent's « Sources »):
+ *  bases joined, passages taken in turns from each within the turn's caps, ``explicit`` kept. */
+export function mergeKnowledge(a, b) {
+  if (!a?.bases?.length) return b?.bases?.length ? b : a || b || null;
+  if (!b?.bases?.length) return a;
+  const bases = [...a.bases];
+  for (const x of b.bases) if (!bases.some((y) => y.id === x.id)) bases.push(x);
+  const kept = bases.slice(0, KB_TURN.bases);
+  const ids = new Set(kept.map((x) => x.id));
+  const passages = [];
+  const seen = new Set();
+  let chars = 0;
+  const lists = [a.passages || [], b.passages || []];
+  for (let i = 0; passages.length < KB_TURN.passages && i < Math.max(lists[0].length, lists[1].length); i += 1)
+    for (const l of lists) {
+      const p = l[i];
+      if (!p || !ids.has(p.base) || passages.length >= KB_TURN.passages) continue;
+      const key = `${p.base}/${p.doc}/${p.id}`;
+      const n = String(p.text || "").length;
+      if (seen.has(key) || chars + n > KB_TURN.chars) continue;
+      seen.add(key);
+      chars += n;
+      passages.push(p);
+    }
+  const docs = kept.reduce((n, x) => n + (x.docs || []).length, 0);
+  const total = (k) => (a.totals?.[k] || 0) + (b.totals?.[k] || 0);
+  return { bases: kept, passages, explicit: !!(a.explicit || b.explicit), totals: { docs, passages: Math.max(passages.length, total("passages")) } };
+}
+
+/** The ``studio`` field of a turn that carries documents: the agent may search them (``search_knowledge``; the
+ *  model decides when). Never added without a base on the turn. */
+export function withSearch(studio, knowledge) {
+  if (!studio?.agent || !knowledge?.bases?.length) return studio;
+  const tools = studio.agent.tools.includes("search_knowledge") ? studio.agent.tools : [...studio.agent.tools, "search_knowledge"];
+  return { ...studio, agent: { ...studio.agent, tools } };
+}
+
+// ------------------------------------------------------------------ « Améliorer avec Bird »: what changed, what next
+
+const groupNames = (tools) => groupsOf(tools);
+
+/** The fields « Améliorer » changed, before and after, for the comparison view: name, description, starters and
+ *  tool families as lists; the instructions as a line diff. */
+export function aiChanges(prev, cur) {
+  const out = [];
+  for (const f of changedFields(cur, prev)) {
+    if (f === "instructions") out.push({ field: f, diff: lineDiff(prev.instructions, cur.instructions) });
+    else if (f === "starters") {
+      const was = (prev.starters || []).map(oneLine).filter(Boolean);
+      const now = (cur.starters || []).map(oneLine).filter(Boolean);
+      out.push({ field: f, added: now.filter((x) => !was.includes(x)), removed: was.filter((x) => !now.includes(x)) });
+    } else if (f === "tools") {
+      const was = groupNames(prev.tools);
+      const now = groupNames(cur.tools);
+      out.push({ field: f, added: now.filter((g) => !was.includes(g)), removed: was.filter((g) => !now.includes(g)),
+        toolsAdded: (cur.tools || []).filter((x) => !(prev.tools || []).includes(x)), toolsRemoved: (prev.tools || []).filter((x) => !(cur.tools || []).includes(x)) });
+    } else if (["name", "description", "reflexion"].includes(f)) out.push({ field: f, before: String(prev[f] ?? ""), after: String(cur[f] ?? "") });
+  }
+  return out;
+}
+
+const SUGGEST = {
+  fr: {
+    steps: "Détaille la méthode étape par étape",
+    starters: "Propose trois questions pour démarrer",
+    formal: "Vouvoie la personne, ton plus formel",
+    format: "Réponds avec des titres et des listes courtes",
+    sources: "Cite toujours la source de chaque chiffre",
+    short: "Des réponses plus courtes, l'essentiel d'abord",
+  },
+  en: {
+    steps: "Spell out the method step by step",
+    starters: "Suggest three questions to start with",
+    formal: "A more formal tone",
+    format: "Answer with headings and short lists",
+    sources: "Always cite the source of each figure",
+    short: "Shorter answers, the key point first",
+  },
+};
+
+/** Two or three requests for « Améliorer » that would change this agent (shown when Bird changed nothing): chosen
+ *  from what the agent lacks, never a change it already has. */
+export function refineSuggestions(agent, lang = "fr") {
+  const s = SUGGEST[lang === "en" ? "en" : "fr"];
+  const text = String(agent?.instructions || "");
+  const out = [];
+  if (text.length < 400) out.push(s.steps);
+  if ((agent?.starters || []).filter((x) => oneLine(x)).length < 2) out.push(s.starters);
+  if (!/\bvous\b|vouvo|formal/i.test(text)) out.push(s.formal);
+  if (!/titre|liste|heading|list/i.test(text)) out.push(s.format);
+  if ((agent?.tools || []).includes("web_search") && !/source|cite/i.test(text)) out.push(s.sources);
+  out.push(s.short);
+  return [...new Set(out)].slice(0, 3);
 }

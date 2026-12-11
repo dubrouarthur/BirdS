@@ -227,3 +227,11 @@
     white-space: normal;
   }
 }
+/* the usual sign-in inside the card (Google, Microsoft, emailed code: account.js signInSlot) */
+.image-signin:empty {
+  display: none;
+}
+.image-signin {
+  margin-block-start: 12px;
+  max-inline-size: 380px;
+}

@@ -141,10 +141,19 @@ async function addFiles(b, files) {
   const report = { i: 0, n: files.length, ok: 0, bad: [], passages: 0, current: "" };
   ui.busy.set(b.id, report);
   renderPage();
+  await readFiles(b, files, report, () => renderProgress(b));
+  ui.busy.delete(b.id);
+  ui.report.set(b.id, report);
+  renderPage();
+  announce(report.bad.length ? t("kb.progress.some", { ok: report.ok, bad: report.bad.length }) : t("kb.progress.done", { ok: report.ok, passages: report.passages }));
+}
+
+/** The reading itself, shared with Bird AI Studio's « Sources » (indexFiles): ``step()`` before each file. */
+async function readFiles(b, files, report, step) {
   for (const file of files) {
     report.i += 1;
     report.current = file.name;
-    renderProgress(b);
+    step();
     const why = D.refuse(b, file);
     if (why) {
       report.bad.push(t(`kb.why.${why}`, { name: file.name, n: D.LIMITS.docs }));
@@ -163,6 +172,7 @@ async function addFiles(b, files) {
       await put("files", `${b.id}/${d.id}`, { name: file.name, type: file.type || "", blob: new Blob([buf], { type: file.type || "application/octet-stream" }), parts: got.parts });
       b.docs.push(D.cleanBase({ id: "x", name: "x", docs: [d] }).docs[0]);
       b.updated = Date.now();
+      if (!list.includes(b)) list = list.map((x) => (x.id === b.id ? b : x)); // the list was read again meanwhile
       save();
       report.ok += 1;
       report.passages += d.passages;
@@ -170,10 +180,42 @@ async function addFiles(b, files) {
       report.bad.push(t(`kb.why.${String(e.code || "net").startsWith("kb_") ? e.code : "net"}`, { name: file.name }));
     }
   }
-  ui.busy.delete(b.id);
-  ui.report.set(b.id, report);
-  renderPage();
-  announce(report.bad.length ? t("kb.progress.some", { ok: report.ok, bad: report.bad.length }) : t("kb.progress.done", { ok: report.ok, passages: report.passages }));
+}
+
+// ------------------------------------------------------------------ for Bird AI Studio (« Sources » of an agent)
+// The same bases, documents and reading as this page (docs/STUDIO.md « Sources »): an agent holds references to bases
+// of this device; Studio adds files through here, never a second index. The page's own list is read again first, so
+// a base made from Studio is never written over by this module's older copy.
+
+/** The bases of this device, as stored now. */
+export function deviceBases() {
+  list = D.readBases(store.get(D.KEY));
+  return list;
+}
+
+/** A new base named ``name`` (made unique), or null when this device holds the most bases (a toast says it). */
+export function newBase(name) {
+  deviceBases();
+  return createBase(name);
+}
+
+/** Read ``files`` into base ``baseId``: {ok, bad: [reason in words], passages}; ``onStep(report)`` before each. */
+export async function indexFiles(baseId, files, onStep = () => {}) {
+  const b = deviceBases().find((x) => x.id === baseId);
+  const report = { i: 0, n: files.length, ok: 0, bad: [], passages: 0, current: "" };
+  if (!b) return { ...report, bad: files.map((f) => t("kb.why.net", { name: f.name })) };
+  await readFiles(b, files, report, () => onStep(report));
+  return report;
+}
+
+/** Every passage of these bases (each with its base, document and the document's name). */
+export const basePassages = (bases) => passagesOf(bases);
+
+/** Take one document out of a base (its passages and original go too). */
+export async function dropDocument(baseId, docId) {
+  const b = deviceBases().find((x) => x.id === baseId);
+  const d = b?.docs.find((x) => x.id === docId);
+  if (d) await removeDoc(b, d);
 }
 
 // ------------------------------------------------------------------ the page
@@ -189,6 +231,7 @@ export async function renderPage() {
   await styled;
   const body = $("view-knowledge-body");
   if (!body) return;
+  if (!ui.busy.size) list = D.readBases(store.get(D.KEY)); // a base Studio added since (« Sources · … ») shows here
   const tabs = h(
     "div",
     { class: "kb-tabs", role: "tablist", "aria-label": t("kb.title") },

@@ -139,7 +139,7 @@ class FakeDriver:
         for m in self.machines.values():
             if m["url"] == url and m["started"] and url not in self.dead_urls:
                 if hmac.compare_digest(str(m["spec"].env.get(TOKEN_VAR, "")), str(token)):
-                    return {"ok": True, "version": 10, "network": "isolated", "ready": True,
+                    return {"ok": True, "version": 10, "network": "isolated", "sessions": "separated", "ready": True,
                             "packages": ["pypi", "npm"] if m["spec"].packages else []}  # fmt: skip
         return None
 
@@ -195,11 +195,14 @@ class Ensured:
 
 
 def serving(health) -> bool:
-    """Does this ``/healthz`` answer say the runner will run code, AND without network? A runner that answers but
-    refuses every run (``ready`` false: the platform gave it no sandbox) or that runs with the network open must
-    never be « ready »: the turn then falls back to « Calcul » instead of going to it."""
+    """Does this ``/healthz`` answer say the runner will run code, AND without network, AND with each session in its
+    own namespaces? A runner that answers but refuses every run (``ready`` false: the platform gave it no sandbox),
+    that runs with the network open, or that shares one sandbox between sessions must never be « ready »: the turn
+    then falls back to « Calcul » instead of going to it. A Railway Sandbox answered, 11/12/2026:
+    ``{"ok": true, "version": 10, "network": "isolated", "user": "per_session", "sessions": "separated",
+    "ready": true, "packages": ["pypi", "npm"], …}``."""
     return (isinstance(health, dict) and health.get("ok") is True and health.get("ready") is True
-            and health.get("network") == "isolated" and health.get("sessions", "separated") == "separated")
+            and health.get("network") == "isolated" and health.get("sessions") == "separated")
 
 
 def _default_health(url: str, token: str) -> dict | None:
@@ -220,7 +223,10 @@ class Manager:
         self.store, self.driver, self._secret = store, driver, bytes(secret)
         self.cap, self.fleet_cap, self.idle_min = max(1, int(cap)), max(1, int(fleet_cap)), max(1, int(idle_min))
         self.wait_s, self.poll_s, self.stale_s = float(wait_s), float(poll_s), float(stale_s)
-        self.keepalive_s, self.check_s = float(keepalive_s), float(check_s)
+        # Railway resets a machine's idle timer on a command or a heartbeat, NOT on traffic to its domain (measured
+        # 11/12/2026): a machine in use must be kept alive well inside its idle limit, whatever was configured
+        self.keepalive_s = min(float(keepalive_s), self.idle_min * 60 / 3)
+        self.check_s = float(check_s)
         self.runner_env = dict(runner_env or {})
         self.health = health or _default_health
         self.clock, self._sleep = clock, sleep
