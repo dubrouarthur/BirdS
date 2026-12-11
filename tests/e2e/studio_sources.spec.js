@@ -75,7 +75,7 @@ const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollW
 
 async function shot(page, cfg, name, target = null) {
   await sleep(250);
-  if (target) await page.locator(target).first().scrollIntoViewIfNeeded().catch(() => null);
+  if (target) await page.locator(target).first().evaluate((el) => el.scrollIntoView({ block: "start" })).catch(() => null);
   await sleep(100);
   await page.screenshot({ path: path.join(OUT, `${name}-${cfg.name}.png`) });
 }

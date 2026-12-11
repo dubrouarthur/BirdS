@@ -946,7 +946,7 @@ function aiSameBanner(ai) {
 function aiDiffDialog(trigger) {
   const ai = view.ai;
   if (!ai?.prev) return;
-  const label = (f) => t(`studio.ai.f.${f}`);
+  const label = (f) => t(`studio.f.${f}`);
   const line = (kind, text) => h("div", { class: `sd-diff-line is-${kind}` }, h("span", { class: "sd-diff-op", "aria-hidden": "true", text: kind === "add" ? "+" : kind === "del" ? "−" : " " }),
     h("span", { class: "sr-only", text: kind === "add" ? t("studio.diff.add") : kind === "del" ? t("studio.diff.del") : "" }), h("span", { text: text || " " }));
   const shown = (f, v) => (f === "reflexion" ? (v === "auto" ? t("rf.level.auto") : t(`rf.level.${v}.label`)) : v);
@@ -1106,8 +1106,8 @@ function drawStarters(focusIndex = -1) {
       return h("div", { class: "sd-chip sd-starter-row" }, input,
         h("button", { class: "sd-chip-x", type: "button", "aria-label": t("studio.f.starter.remove", { n: i + 1 }), title: t("studio.f.starter.remove", { n: i + 1 }), onclick: () => removeStarter(i) }, icon("cross")));
     }),
-    a.starters.length < D.LIMITS.starters && h("button", { class: "sd-chip sd-chip-add sd-add", type: "button", onclick: addStarter }, icon("plus"), h("span", { text: t("studio.f.starter.add") })),
-  );
+    a.starters.length < D.LIMITS.starters ? h("button", { class: "sd-chip sd-chip-add sd-add", type: "button", onclick: addStarter }, icon("plus"), h("span", { text: t("studio.f.starter.add") })) : "",
+  ); // four starters: no « Ajouter » (a bare `false` was drawn as the word « false »)
   if (focusIndex >= 0) box.querySelectorAll(".sd-chip-input")[focusIndex]?.focus();
 }
 function addStarter() {
