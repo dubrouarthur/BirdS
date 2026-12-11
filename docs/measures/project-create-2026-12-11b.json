@@ -1,0 +1,79 @@
+[
+ {
+  "id": "kanban",
+  "arm": "project",
+  "path": "project",
+  "seconds": 89.3,
+  "kit": {
+   "template": "none",
+   "scope": "project",
+   "images": false,
+   "subject": "",
+   "source": "model"
+  },
+  "segments": 1,
+  "generations": 14,
+  "completion_tokens": 5049,
+  "files": 8,
+  "code_files": 7,
+  "lines": 332,
+  "html_files": 1,
+  "has_readme": true,
+  "has_tests": true,
+  "biggest_file_lines": 84,
+  "file_names": [
+   "README.md",
+   "css/style.css",
+   "index.html",
+   "js/app.js",
+   "js/logique.js",
+   "js/rendu.js",
+   "package.json",
+   "tests/logique.test.js"
+  ],
+  "features": {
+   "three_columns": true,
+   "add": true,
+   "edit": true,
+   "delete": true,
+   "drag_drop": true,
+   "local_storage": true
+  },
+  "features_found": "6/6",
+  "check": {
+   "status": "unavailable",
+   "reason": "failed",
+   "rendered": null,
+   "js_errors": 0,
+   "fits_360": null,
+   "ok": false,
+   "problems": []
+  },
+  "check_page_calls": 1,
+  "runs": 7,
+  "steps": [
+   "todo_write",
+   "project_write",
+   "project_write",
+   "project_write",
+   "project_run",
+   "project_run",
+   "project_run",
+   "project_run",
+   "project_run",
+   "todo_write",
+   "project_write",
+   "project_write",
+   "project_write",
+   "project_write",
+   "project_write",
+   "check_page",
+   "todo_write",
+   "project_run",
+   "project_run"
+  ],
+  "stop": "answer",
+  "error": "",
+  "answer": "L'erreur « cd: can't cd to project » vient de l'environnement d'exécution, pas de mon code : project_run ne trouve pas le dossier du projet, et elle revient à chaque appel (j'ai essayé plusieurs commandes, dont node --test directement). Je ne peux donc pas lancer les tests depuis ici.\n\nLa page est écrite : index.html, css/style.css, js/logique.js, js/rendu.js, js/app.js, avec les tests dans tests/logique.test.js et le README.\n\nVeux-tu que je continue à écrire la page (je peux relire et corriger sans lancer les tests), ou préfères-tu que je m'arrête là ?\n\n- Projet créé : 8 fichiers, 341 lignes "
+ }
+]
