@@ -14,13 +14,13 @@ const FR = {
   "oe.kind.docx": "Document Word",
   "oe.kind.pptx": "Présentation PowerPoint",
   "oe.kind.xlsx": "Classeur Excel",
-  "oe.count.changed": "{n} modifié(s)",
-  "oe.count.added": "{n} ajouté(s)",
-  "oe.count.removed": "{n} supprimé(s)",
+  "oe.count.changed": "{n} modification(s)",
+  "oe.count.added": "{n} ajout(s)",
+  "oe.count.removed": "{n} suppression(s)",
   "oe.changes": "Changements constatés",
-  "oe.changed": "Modifié :",
-  "oe.added": "Ajouté :",
-  "oe.removed": "Supprimé :",
+  "oe.changed": "Modification :",
+  "oe.added": "Ajout :",
+  "oe.removed": "Suppression :",
   "oe.before": "Avant :",
   "oe.after": "Après :",
   "oe.none": "Aucun changement constaté dans le fichier.",
@@ -37,6 +37,10 @@ const FR = {
   "oe.back.original": "Revenir à l'original",
   "oe.back.ask": "Rétablis la version {n} de {name}",
   "oe.source": "Vérifié par Bird en rouvrant le fichier · {how}",
+  "tool.edit_office_file": "Modification du fichier",
+  "tool.run_office_script": "Script sur le fichier",
+  "live.edit_office_file": "Bird modifie votre fichier",
+  "live.run_office_script": "Bird exécute un script sur votre fichier",
 };
 const EN = {
   "oe.title": "File edited and verified",
@@ -68,6 +72,10 @@ const EN = {
   "oe.back.original": "Go back to the original",
   "oe.back.ask": "Restore version {n} of {name}",
   "oe.source": "Verified by Bird by opening the file again · {how}",
+  "tool.edit_office_file": "File edit",
+  "tool.run_office_script": "Script on the file",
+  "live.edit_office_file": "Bird is editing your file",
+  "live.run_office_script": "Bird is running a script on your file",
 };
 for (const [k, v] of Object.entries(FR)) STRINGS.fr[k] ??= v;
 for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;

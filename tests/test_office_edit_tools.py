@@ -14,7 +14,6 @@ import json
 import subprocess
 import sys
 import zipfile
-from pathlib import Path
 
 import pytest
 
@@ -329,6 +328,55 @@ def test_a_workbook_gets_a1_formulas_filled_down_a_total_row_and_a_chart(tmp_pat
     assert ctx.office_reports[0]["report"]["facts"]["charts"] == 1
 
 
+def test_a_theme_change_shows_in_the_report_and_a_rebuild_is_refused_in_the_same_turn(tmp_path):
+    """Live 11/12/2026: « set_theme accent1 » was applied but the report showed nothing; the model, reading no
+    theme change, called make_slides and delivered a second deck in Bird's template."""
+    (tmp_path / "plan.pptx").write_bytes(pptx_bytes())
+    ctx = ctx_for(tmp_path)
+    text = officetools.edit(None, {"path": "plan.pptx", "operations": [
+        {"op": "set_theme", "colors": {"accent1": "1F6FEB"}, "background": "0B1F3A"},
+        {"op": "add_slide", "id": "s3", "title": "Risques", "bullets": ["Gel", "Eau"]}]}, RunStub(), ctx)  # fmt: skip
+    rep = ctx.office_reports[0]["report"]
+    theme = next(c for c in rep["changes"] if c["type"] == "theme")
+    assert "accent1=1F6FEB" in theme["after"] and "background=0B1F3A" in theme["after"]
+    lines = officetools.change_lines(rep, "fr", 10)
+    assert lines[0].startswith("thème : couleur d'accent 1 #") and "→ #1F6FEB" in lines[0] and "fond" in lines[0]
+    assert "diapo 4 — ajout : « disposition « Title and Content » »" in lines
+    assert not any("notes" in x for x in lines)  # the new slide's empty notes page is not a change
+    assert officetools.change_lines(rep, "en", 10)[0].startswith("theme: accent colour 1 #")
+    assert "accent" in text and not officetools.preserved_text(rep, "fr", kept=False)  # asked, so not « lost »
+    # the same turn may not rebuild the deck with Bird's own template…
+    with pytest.raises(guard.ToolError) as e:
+        files_tool.make_slides({"title": "Plan", "slides": [{"title": "A", "bullets": ["b"]}]}, ctx)
+    assert "plan.pptx" in str(e.value) and "set_theme" in str(e.value)
+    # …a document is another kind of file, and a turn that edited nothing makes what it wants
+    officetools.no_rebuild(ctx, "make_document")
+    fresh = ctx_for(tmp_path)
+    assert files_tool.make_slides({"title": "Plan", "slides": [{"title": "A", "bullets": ["b"]}]}, fresh)
+    ctx.agent_first = False
+    officetools.no_rebuild(ctx, "make_slides")  # only the agent loop's rule
+
+
+def test_long_texts_are_shown_at_the_place_that_changed_and_refusals_in_french():
+    b = "Le marché européen a porté l'activité d'Acme, en particulier en Allemagne et en Espagne où deux contrats ont été signés."
+    before, after = officetools._window(b, b.replace("Acme", "Orion"))
+    assert before == "… européen a porté l'activité d'Acme, en particulier en Allemagne …"
+    assert after == "… européen a porté l'activité d'Orion, en particulier en Allemagne …"
+    assert officetools._window("court", "plus court") == ("court", "plus court")
+    twice = "En 2026, Acme a augmenté son chiffre d'affaires de 12 % grâce à deux sites. Les équipes d'Acme comptent 340 personnes."
+    before, after = officetools._window(twice, twice.replace("Acme", "Orion"))
+    assert before.startswith("En 2026, Acme") and before.endswith("…") and len(before) < 70 and "Orion" in after
+    rep = {"refused": ["refused set_text on p99: no such item in this file",
+                       "refused set_value on RC!A1: no sheet « RC » in this file (sheets: Ventes, Synthèse)",
+                       "refused replace_text « Acme »: this text is not in the file",
+                       "refused add_chart at X: something new"]}  # fmt: skip
+    assert officetools.refused_lines(rep, "fr") == [
+        "p99 : cet élément n'existe pas dans le fichier",
+        "RC!A1 : la feuille « RC » n'existe pas (feuilles : Ventes, Synthèse)",
+        "« Acme » : ce texte n'est pas dans le fichier", "add_chart at X — something new"]  # fmt: skip
+    assert officetools.refused_lines(rep, "en")[0] == "set_text on p99 — no such item in this file"
+
+
 # ---------------------------------------------------------------- « everything as code » on Bird's computer
 
 
@@ -503,7 +551,7 @@ def test_the_answer_states_the_report_and_drops_the_claims_it_does_not_support(t
     out, info = officetools.grounded_answer(object(), answer, ctx, "fr")
     assert out.startswith("**rapport-v2.docx** — version 2, vérifiée par Bird en rouvrant le fichier")
     assert "« Rapport Acme 2026 » → « Rapport Orion 2026 »" in out
-    assert "Non fait :" in out and "p99" in out and "Conservé :" in out
+    assert "Non fait :" in out and "p99 : cet élément n'existe pas dans le fichier" in out and "Conservé :" in out
     assert "rempli la deuxième ligne" not in out  # the unsupported sentence is gone
     assert "J'ai remplacé Acme par Orion partout." in out and "Voulez-vous que j'ajoute une conclusion ?" in out
     assert info == {"checked": True, "kept": 2, "removed": 1}

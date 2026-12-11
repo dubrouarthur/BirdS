@@ -42,6 +42,8 @@ test("French first, English parity: the same keys, no empty string, the same pla
   const keys = (lang) => Object.keys(STRINGS[lang]).filter((k) => k.startsWith("oe."));
   assert.deepEqual(keys("fr").sort(), keys("en").sort());
   assert.ok(keys("fr").length >= 25);
+  for (const k of ["tool.edit_office_file", "tool.run_office_script", "live.edit_office_file", "live.run_office_script"])
+    assert.ok(STRINGS.fr[k] && STRINGS.en[k], k);
   for (const k of keys("fr")) {
     assert.ok(STRINGS.fr[k] && STRINGS.en[k], k);
     const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
@@ -56,7 +58,7 @@ test("an edit: the file and its version, the counts, each change, what was refus
   assert.equal(v.file, "rapport_acme_2026-v2.docx");
   assert.equal(v.version, "version 2");
   assert.equal(v.kind, "Document Word");
-  assert.deepEqual(v.counts, ["9 modifié(s)", "1 ajouté(s)"]);
+  assert.deepEqual(v.counts, ["9 modification(s)", "1 ajout(s)"]);
   assert.equal(v.changes.length, 5);
   assert.deepEqual(v.refused, ["set_text on s9.2 — no such item in this file"]);
   assert.equal(v.kept, "Conservé : 1 tableau(x), 1 en-tête(s), 1 pied(s) de page");
@@ -71,7 +73,7 @@ test("the card: labelled, before struck and after inserted, each state said in w
   assert.ok(el.className.includes("mod-officeedit"));
   assert.equal(sp(el.getAttribute("aria-label")), "Fichier modifié et vérifié : rapport_acme_2026-v2.docx, version 2");
   const text = sp(el.textContent);
-  for (const part of ["Rapport Acme 2026", "Rapport Orion 2026", "Avant :", "Après :", "Modifié", "Ajouté", "Supprimé", "Non fait", "Conservé :"])
+  for (const part of ["Rapport Acme 2026", "Rapport Orion 2026", "Avant :", "Après :", "Modification", "Ajout", "Suppression", "Non fait", "Conservé :"])
     assert.ok(text.includes(part), part);
   const find = (node, tag, out = []) => {
     for (const c of node.children || []) (c.tagName?.toLowerCase() === tag && out.push(c), find(c, tag, out));
