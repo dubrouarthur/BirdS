@@ -479,6 +479,7 @@ OUT_SHARE = 0.25  # … or when it leaves less than this share of the window (or
 OUT_FLOOR = 2048  # tokens: the least room a step is started with (below, the conversation is compacted further)
 OUT_MIN = 512  # tokens: below this room even after compaction, the turn ends and says so (never an overflow)
 MARGIN = 256  # tokens kept free for what the estimate misses (the chat template of the engine, the stop tokens)
+UNMEASURED = 1.1  # the estimate's factor before the first measured prompt (tool schemas count more than prose)
 CPT = 3.0  # characters per token until this conversation measured its own (code is dense: 3 is on the safe side)
 MICRO_KEEP = (5, 2)  # tool results kept whole by the microcompaction: the first pass, then the harder one
 MICRO_MIN = 240  # characters: a result this short is never cleared (« Saved as version … » costs less than a marker)
@@ -893,7 +894,9 @@ class Loop:
             return CPT
 
         def tokens_of(prompt) -> int:
-            return int(len(prompt) / cpt()) + 1
+            # until this conversation measured its own ratio, the estimate is raised by UNMEASURED: live,
+            # 11/12/2026, the first prompt of a turn (tool schemas, dense) was 9,696 tokens for 9,182 estimated
+            return int(len(prompt) / cpt() * (1.0 if mem.get("cpt") else UNMEASURED)) + 1
 
         def over(prompt) -> bool:
             """The prompt passes FULL_AT of the window, or leaves less than a step's reserve to write in."""
