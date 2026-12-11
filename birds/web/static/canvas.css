@@ -6101,6 +6101,13 @@ button.cv-change .cv-change-name {
   }
 }
 
+/* beside the chat, the canvas and its divider come before the Session panel's rail (session-panel.css, order 3) and
+   after its drawer (order 1), whichever was mounted first: the panel never covers the preview */
+.cv,
+.cv-resizer {
+  order: 2;
+}
+
 /* a phone (audit 11/12/2026, D14): the header clears the status bar and no longer starts 6 px under the top edge;
    the row of tabs keeps its language tag inside the window (« HTML » ended 3 px outside at 390 px: the project chip
    gives way first) */

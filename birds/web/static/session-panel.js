@@ -366,6 +366,7 @@ function applyMode() {
   // a drawer beside the canvas stands over the chat, against the canvas's left edge (session-panel.css « data-cv »)
   panel.toggleAttribute("data-cv", m === "drawer" && !!canvasBeside());
   document.documentElement.classList.toggle("sp-rail-open", ui.open && m === "rail");
+  document.documentElement.classList.toggle("sp-rail-cv", ui.open && m === "rail" && cvOpen()); // chat, canvas, panel
 }
 
 function open({ auto = false } = {}) {

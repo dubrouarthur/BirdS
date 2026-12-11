@@ -25,6 +25,9 @@ async function open(browser, { width, height, theme, lang, conv, running = false
     await route.fulfill({ response: r, json: body });
   });
   await page.addInitScript(([c, lang, theme]) => {
+    // an init script also runs in the canvas's preview frame, which is sandboxed (no same-origin): reading
+    // localStorage there throws « SecurityError » — an error of this script, not of the page (seen on 11/12/2026)
+    if (window.top !== window) return;
     localStorage.setItem("bird.prefs", JSON.stringify({ lang, theme, welcomed: true }));
     if (c) {
       localStorage.setItem("bird.convs", JSON.stringify([{ id: c.id, title: c.title, created: c.created, updated: c.updated, n: c.turns.length }]));
@@ -151,6 +154,67 @@ async function open(browser, { width, height, theme, lang, conv, running = false
           await ctx.close();
         }
       }
+  // ---- the canvas open: the panel never covers the preview (production defect of 11/12/2026: a 340 px drawer over
+  // a 662 px canvas at 1440 px). It shares the width (rail) or stands over the chat (drawer), and is closed by default.
+  for (const theme of ["light", "dark"]) {
+    const tag = `canvas-${theme}`;
+    const { ctx, page } = await open(browser, { width: 1440, height: 900, theme, lang: "fr", conv: seed.fr, running: true });
+    const box = (sel) => page.$eval(sel, (el) => { const r = el.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right) }; });
+    await page.waitForSelector("#session-panel:not([hidden])", { timeout: 10000 }); // opened by itself: Bird works on a project
+    await page.click('[data-act="cv-open-a1"]');
+    await page.waitForSelector("#canvas:not([hidden]) iframe", { timeout: 8000 });
+    await sleep(600);
+    check(`${tag}: a panel that opened by itself closes when the canvas opens`, await page.$eval("#session-panel", (el) => el.hidden));
+    const alone = await box("#canvas");
+    await page.screenshot({ path: `${OUT}/${tag}-1440-closed.png` });
+    await page.click("#btn-session");
+    await page.waitForSelector("#session-panel:not([hidden]) .sp-block");
+    await sleep(600);
+    let [sp, cv, frame, main] = [await box("#session-panel"), await box("#canvas"), await box("#canvas iframe"), await box(".app > .main")];
+    check(`${tag}: 1440 px, three columns side by side`, (await page.$eval("#session-panel", (el) => el.dataset.mode)) === "rail" && main.r <= cv.l && cv.r <= sp.l && sp.r === 1440, JSON.stringify({ main, cv, sp }));
+    check(`${tag}: 1440 px, the preview is whole`, frame.l >= cv.l && frame.r <= sp.l && cv.r - cv.l === alone.r - alone.l, JSON.stringify({ frame, before: alone, cv }));
+    check(`${tag}: 1440 px, the chat keeps 420 px`, main.r - main.l >= 420, main.r - main.l);
+    const bar = await page.$$eval("header.top > *", (els) => Math.max(...els.filter((e) => e.getBoundingClientRect().width).map((e) => Math.round(e.getBoundingClientRect().right))));
+    check(`${tag}: 1440 px, the top bar stays inside the chat`, bar <= main.r, `${bar} / ${main.r}`);
+    await page.screenshot({ path: `${OUT}/${tag}-1440-shared.png` });
+    // the sidebar open as well: no room for three columns, the drawer stands over the chat
+    await page.click("#btn-menu");
+    await sleep(700);
+    [sp, cv, frame] = [await box("#session-panel"), await box("#canvas"), await box("#canvas iframe")];
+    check(`${tag}: 1440 px with the sidebar, a drawer against the canvas`, (await page.$eval("#session-panel", (el) => el.dataset.mode + (el.hasAttribute("data-cv") ? "+cv" : ""))) === "drawer+cv" && sp.r <= cv.l + 1 && frame.l >= sp.r, JSON.stringify({ sp, cv, frame }));
+    if (theme === "light") await page.screenshot({ path: `${OUT}/${tag}-1440-sidebar.png` });
+    await page.click("#btn-side-close"); // (a press outside the drawer also closes it: reopened below)
+    await sleep(500);
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await sleep(700);
+    if (await page.$eval("#session-panel", (el) => el.hidden)) await page.click("#btn-session");
+    await sleep(500);
+    [sp, cv, frame] = [await box("#session-panel"), await box("#canvas"), await box("#canvas iframe")];
+    check(`${tag}: 1024 px, the drawer stands over the chat, not the preview`, sp.r <= cv.l + 1 && frame.l >= sp.r && sp.l >= 0, JSON.stringify({ sp, cv, frame }));
+    check(`${tag}: nothing overflows the window`, (await page.evaluate(() => document.documentElement.scrollWidth)) <= 1024);
+    await page.screenshot({ path: `${OUT}/${tag}-1024-drawer.png` });
+    await page.keyboard.press("Escape");
+    check(`${tag}: Escape closes it, the canvas stays`, (await page.$eval("#session-panel", (el) => el.hidden)) && !(await page.$eval("#canvas", (el) => el.hidden)));
+    await ctx.close();
+  }
+  // a phone: the canvas is the whole screen (its own sheet); its header clears the top edge, its tabs stay inside
+  for (const theme of ["light", "dark"]) {
+    const tag = `canvas-390-${theme}`;
+    const { ctx, page } = await open(browser, { width: 390, height: 844, theme, lang: "fr", conv: seed.fr });
+    await page.click('[data-act="cv-open-a1"]');
+    await page.waitForSelector("#canvas:not([hidden]) iframe", { timeout: 8000 });
+    await sleep(500);
+    check(`${tag}: the panel stays closed under the canvas`, await page.$eval("#session-panel", (el) => el.hidden));
+    await page.click("#cv-tab-code");
+    await sleep(300);
+    const kindTop = await page.$eval(".cv-head .cv-kind", (el) => Math.round(el.getBoundingClientRect().top));
+    const langRight = await page.$eval(".cv-lang", (el) => Math.round(el.getBoundingClientRect().right));
+    const tabsRight = await page.$eval(".cv-tabs", (el) => Math.round(el.getBoundingClientRect().right));
+    check(`${tag}: the header clears the top edge`, kindTop >= 10, kindTop);
+    check(`${tag}: the language tag stays inside its row`, langRight <= tabsRight, `${langRight} / ${tabsRight}`);
+    await page.screenshot({ path: `${OUT}/${tag}-code.png` });
+    await ctx.close();
+  }
   await browser.close();
   const bad = results.checks.filter((c) => !c.ok);
   results.summary = { checks: results.checks.length, failed: bad.length, errors: results.errors.length };
