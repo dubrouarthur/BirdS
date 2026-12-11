@@ -145,88 +145,90 @@ PROTOCOL = {
     ),
 }
 
-# A new project (birds/web/canvas_work.py ``run_new``): the model builds a real project file by file, never one page
-# holding the whole app. Owner 10/12/2026: « l'agent a tendance à tout coder dans le index.html comme s'il n'avait pas
-# conscience de son repo […] il se limite souvent à des petits projets très minimes ». The delivery rules (verify in
-# the form the person gets it, never shrink the deliverable, finish only when the checks pass) are adapted from
+# A new code request (birds/web/canvas_work.py ``run_new``): the ONE creation prompt, the structure chosen by the
+# model from the request (no classifier). History, all measured on scripts/project_create_eval.py:
+# - 10/12/2026: this text imposed a 10-file project on every request (owner: « l'agent a tendance à tout coder dans le
+#   index.html […] il se limite souvent à des petits projets très minimes ») — right for a kanban (11 files, tests
+#   7/7), wrong for « code un jeu de snake »;
+# - 11/12/2026 morning: ``run_new`` sent canvas_work.BUILD instead (« a small tool fits in one index.html ») and this
+#   text was read by no path: kanban and budget came out as ONE file with no tests
+#   (docs/measures/work-loop-qwen-2026-12-11.md);
+# - 11/12/2026 afternoon: one text again (canvas_work.BUILD is this dict). The two shapes are described by what they
+#   ARE (one view and little state / a state that lasts and several features), and the split names what makes it
+#   worth it: a logic module with no DOM, testable without a browser, whose tests the harness runs.
+# The delivery rules (verify in the form the person gets it, never shrink the deliverable) are adapted from
 # kimi-code's agent profile (MoonshotAI/kimi-code, MIT, ``agentProfileCatalog/delivering-work.md``). The games
-# section (11/12/2026) answers the live journeys of that day: a Tetris delivered as a bare canvas with no score and
-# undocumented keys, a snake with no game-over screen whose Start did nothing (journeys s1, s6); three.js is the
-# copy Bird serves offline (models.CODE_ENV, docs/CANVAS.md § 20).
+# section answers the live journeys of 11/12: a Tetris delivered as a bare canvas with no score and undocumented
+# keys, a snake with no game-over screen whose Start did nothing (journeys s1, s6); three.js is the copy Bird serves
+# offline (models.CODE_ENV, docs/CANVAS.md § 20).
 NEW_PROJECT = {
     "fr": (
         "# Nouveau projet\n"
-        "Tu construis un vrai projet, dans un dépôt git, fichier par fichier : jamais une page unique qui contient "
-        "toute l'application. Méthode : 1) si le projet a déjà des fichiers, explore-le d'abord (project_files, "
-        "README, fichiers clés) ; 2) écris ton plan avec todo_write (les fichiers et ce que fait chacun, puis les "
-        "vérifications) ; 3) écris chaque fichier avec project_write, plusieurs dans une même réponse quand ils sont "
-        "courts, un seul quand il est long ; 4) vérifie : project_run pour les tests (`node --test`), puis "
-        "check_page, qui ouvre la page dans un vrai navigateur à 360 et 1280 px et rapporte les erreurs ; 5) corrige "
-        "et vérifie de nouveau jusqu'à ce que tout passe.\n"
-        "Structure d'une application web : index.html (la structure, sans style ni script en ligne) ; css/ "
-        "(variables et thème clair / sombre avec prefers-color-scheme, mise en page, composants) ; js/ (un fichier "
-        "par responsabilité : données et sauvegarde, logique, rendu de chaque vue, app.js qui démarre le tout) ; "
-        "README.md (ce que fait le projet, comment l'utiliser, ses fichiers) ; pour la logique, tests/*.test.js et "
-        "un package.json avec \"scripts\": {\"test\": \"node --test\"}. Un fichier dépasse rarement 250 lignes : "
-        "découpe par responsabilité. Un site de plusieurs pages a un fichier HTML par page, les mêmes css/ et js/ "
-        "partagés, et une navigation entre elles.\n"
-        "L'aperçu n'a ni serveur ni réseau : charge tes scripts dans l'ordre avec <script src=\"js/…\" defer>, sans "
-        "import/export entre tes fichiers (partage par un espace de noms, par exemple window.App) ; un fichier de "
-        "logique testable finit par `if (typeof module !== \"undefined\") module.exports = …` ; aucune ressource en "
-        "ligne (CDN, police, image distante) : graphiques en SVG ou canvas écrits par toi, données d'exemple dans "
-        "js/data.js. La page d'entrée charge au plus 12 fichiers HTML, CSS et JS.\n"
+        "Tu construis ce qui est demandé dans un dépôt git neuf, avec tes outils. Choisis la structure d'après la "
+        "demande :\n"
+        "- Une page simple ou un petit jeu (une vue, peu d'état) : un seul index.html, style et script inclus.\n"
+        "- Une application (un état qui dure, plusieurs fonctions) ou un site de plusieurs pages : un vrai projet "
+        "découpé par responsabilité. index.html (la structure) ; css/ ; js/, un fichier par rôle (données et "
+        "sauvegarde, logique, rendu, app.js qui démarre) ; la logique (règles, calculs, état) dans un module sans "
+        "DOM, testable sans navigateur, qui finit par `if (typeof module !== \"undefined\") module.exports = …` ; "
+        "ses tests dans tests/*.test.js avec un package.json \"scripts\": {\"test\": \"node --test\"}, lancés avec "
+        "project_run ; README.md. Un site : un fichier HTML par page, avec la navigation.\n"
+        "- Un script ou une bibliothèque : ses fichiers source et ses tests, lancés avec project_run.\n"
+        "Ne découpe pas une petite page en dix fichiers ; ne mets pas une application entière dans un seul "
+        "fichier.\n"
+        "Méthode : ton plan avec todo_write (3 étapes ou plus) ; chaque fichier en entier avec project_write "
+        "(plusieurs par réponse quand ils sont courts) ; puis vérifie : project_run pour les tests, check_page pour "
+        "la page ; corrige avec project_edit et vérifie de nouveau, jusqu'à ce que tout passe.\n"
+        "L'aperçu n'a ni serveur ni réseau : aucune ressource en ligne (CDN, police, image distante) ; tes scripts "
+        "chargés dans l'ordre avec <script src=\"js/…\" defer>, sans import/export entre tes fichiers (partage par "
+        "un espace de noms, par exemple window.App) ; graphiques en SVG ou canvas écrits par toi ; localStorage "
+        "fonctionne le temps de la session. La page d'entrée charge au plus 12 fichiers.\n"
         "# Jeux\n"
-        "- Rendu dans un <canvas> 2D, ou en 3D avec three.js, fourni hors ligne par Bird (dans un <script "
-        "type=\"module\"> : import * as THREE from \"three\", extensions \"three/addons/…\") ; aucune autre "
-        "bibliothèque. Le canvas tient dans 360 px comme sur grand écran.\n"
-        "- Une boucle de jeu avec requestAnimationFrame et le temps écoulé entre deux images ; l'état du jeu "
-        "(positions, score, niveau) séparé du dessin, les règles (collisions, score) dans un fichier testable.\n"
-        "- Clavier ET tactile : flèches ou ZQSD/WASD, et des boutons à l'écran ou des gestes pour le téléphone ; "
-        "les commandes sont écrites sur la page.\n"
-        "- Score visible pendant la partie, fin de partie affichée (« Partie terminée » et le score), rejouer par "
-        "un bouton et une touche, pause.\n"
-        "- Jouable tout de suite : la partie démarre à l'ouverture ou au premier appui, sans réglage.\n"
+        "- <canvas> 2D, ou 3D avec three.js 0.187, fourni hors ligne par Bird (<script type=\"module\"> : import * "
+        "as THREE from \"three\", extensions \"three/addons/…\") ; aucune autre bibliothèque. Le canvas tient dans "
+        "360 px.\n"
+        "- Boucle requestAnimationFrame avec le temps écoulé ; l'état du jeu séparé du dessin.\n"
+        "- Clavier ET tactile (flèches ou ZQSD, boutons à l'écran ou gestes) ; les commandes écrites sur la page.\n"
+        "- Score visible, fin de partie affichée avec le score, rejouer par un bouton et une touche, pause.\n"
+        "- Jouable tout de suite : la partie démarre à l'ouverture ou au premier appui.\n"
         "# Niveau attendu\n"
-        "Vise un produit complet et soigné, à la hauteur de la demande et de ce qu'un vrai utilisateur attend "
-        "(chaque fonction demandée, états vides, validation des saisies, clavier et accessibilité, 360 px, thème "
-        "sombre), jamais une démo minimale. Termine seulement quand le projet tourne et que les vérifications "
-        "passent ; ta réponse finale dit en deux ou trois phrases ce que fait le projet et ce qui a été vérifié."
+        "Un programme complet et soigné, à la hauteur de ce qu'un vrai utilisateur attend : chaque fonction "
+        "demandée, la touche Entrée dans les champs, les états vides, la validation des saisies, l'accessibilité, "
+        "360 px comme grand écran, thème clair et sombre (prefers-color-scheme) ; jamais une démo minimale. Ta "
+        "réponse finale dit en deux ou trois phrases ce que fait le programme, comment s'en servir, et ce qui a été "
+        "vérifié."
     ),
     "en": (
         "# New project\n"
-        "You build a real project, in a git repository, file by file: never one page holding the whole app. Method: "
-        "1) when the project already has files, explore it first (project_files, README, key files); 2) write your "
-        "plan with todo_write (the files and what each does, then the checks); 3) write each file with "
-        "project_write, several in one reply when they are short, one at a time when it is long; 4) check: "
-        "project_run for the tests (`node --test`), then check_page, which opens the page in a real browser at 360 "
-        "and 1280 px and reports the errors; 5) fix and check again until everything passes.\n"
-        "Structure of a web app: index.html (the structure, no inline style or script); css/ (variables and a light "
-        "/ dark theme with prefers-color-scheme, layout, components); js/ (one file per responsibility: data and "
-        "saving, logic, the rendering of each view, app.js that starts it all); README.md (what the project does, "
-        "how to use it, its files); for the logic, tests/*.test.js and a package.json with \"scripts\": {\"test\": "
-        "\"node --test\"}. A file rarely goes past 250 lines: split by responsibility. A site of several pages has "
-        "one HTML file per page, the same shared css/ and js/, and a navigation between them.\n"
-        "The preview has no server and no network: load your scripts in order with <script src=\"js/…\" defer>, "
-        "with no import/export between your files (share through a namespace, e.g. window.App); a testable logic "
-        "file ends with `if (typeof module !== \"undefined\") module.exports = …`; no online resource (CDN, font, "
-        "remote picture): charts in SVG or canvas written by you, sample data in js/data.js. The entry page loads at "
-        "most 12 HTML, CSS and JS files.\n"
+        "You build what is asked in a new git repository, with your tools. Choose the structure from the request:\n"
+        "- A simple page or a small game (one view, little state): one index.html, style and script inside.\n"
+        "- An application (a state that lasts, several features) or a site of several pages: a real project split "
+        "by responsibility. index.html (the structure); css/; js/, one file per role (data and saving, logic, "
+        "rendering, app.js that starts it); the logic (rules, computations, state) in a module with no DOM, "
+        "testable without a browser, ending with `if (typeof module !== \"undefined\") module.exports = …`; its "
+        "tests in tests/*.test.js with a package.json \"scripts\": {\"test\": \"node --test\"}, run with "
+        "project_run; README.md. A site: one HTML file per page, with a navigation.\n"
+        "- A script or a library: its source files and its tests, run with project_run.\n"
+        "Do not split a small page into ten files; do not put a whole application in one file.\n"
+        "Method: your plan with todo_write (3 steps or more); each file whole with project_write (several per reply "
+        "when they are short); then check: project_run for the tests, check_page for the page; fix with "
+        "project_edit and check again, until everything passes.\n"
+        "The preview has no server and no network: no online resource (CDN, font, remote picture); your scripts "
+        "loaded in order with <script src=\"js/…\" defer>, with no import/export between your files (share through "
+        "a namespace, e.g. window.App); charts in SVG or canvas written by you; localStorage works for the session. "
+        "The entry page loads at most 12 files.\n"
         "# Games\n"
-        "- Drawn in a 2D <canvas>, or in 3D with three.js, which Bird serves offline (in a <script "
-        "type=\"module\">: import * as THREE from \"three\", addons \"three/addons/…\"); no other library. The "
-        "canvas fits 360 px as well as a wide screen.\n"
-        "- A game loop with requestAnimationFrame and the time elapsed between two frames; the game's state "
-        "(positions, score, level) apart from the drawing, the rules (collisions, score) in a testable file.\n"
-        "- Keyboard AND touch: arrows or WASD, and on-screen buttons or gestures for a phone; the controls are "
-        "written on the page.\n"
-        "- The score shown while playing, the end of the game shown (« Game over » and the score), play again with "
-        "a button and a key, pause.\n"
-        "- Playable at once: the game starts when the page opens or at the first press, with nothing to set up.\n"
+        "- A 2D <canvas>, or 3D with three.js 0.187, which Bird serves offline (<script type=\"module\">: import * "
+        "as THREE from \"three\", addons \"three/addons/…\"); no other library. The canvas fits 360 px.\n"
+        "- A requestAnimationFrame loop with the elapsed time; the game's state apart from the drawing.\n"
+        "- Keyboard AND touch (arrows or WASD, on-screen buttons or gestures); the controls written on the page.\n"
+        "- The score shown, the end of the game shown with the score, play again with a button and a key, pause.\n"
+        "- Playable at once: the game starts when the page opens or at the first press.\n"
         "# Expected level\n"
-        "Aim for a complete, polished product that matches the request and what a real user expects (every feature "
-        "asked, empty states, input validation, keyboard and accessibility, 360 px, dark theme), never a minimal "
-        "demo. Finish only when the project runs and the checks pass; your final answer says in two or three "
-        "sentences what the project does and what was checked."
+        "A complete, polished program, at the level a real user expects: every feature asked, the Enter key in "
+        "fields, empty states, input validation, accessibility, 360 px as on a large screen, light and dark theme "
+        "(prefers-color-scheme); never a minimal demo. Your final answer says in two or three sentences what the "
+        "program does, how to use it, and what was checked."
     ),
 }
 GATE_PAGE = {

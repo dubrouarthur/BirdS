@@ -530,64 +530,11 @@ def _deadline(ctx) -> float | None:
     return float(got) if isinstance(got, int | float) and not isinstance(got, bool) else None
 
 
-# What a new code request is told (with work.PROTOCOL). It replaces work.NEW_PROJECT for ``run_new`` since
-# 11/12/2026: that text imposed a 10-file project (css/, js/, tests, package.json) on every request, right for the
-# kanban it was written for, wrong for « code un jeu de snake ». The structure is the model's decision, from the
-# request (no classifier): the two shapes are described, with what the preview gives and what a finished program
-# owes. The preview's facts are the free brief's (codekit ``_FREE_KIT``: three.js and lil-gui served offline).
-BUILD = {
-    "fr": (
-        "Tu construis ce qui est demandé dans un dépôt git neuf, avec tes outils. Choisis la structure d'après la "
-        "demande : un petit jeu, un outil ou une page simple tient dans un seul index.html (style et script "
-        "inclus) ou dans index.html + style.css + script.js ; une application, un site de plusieurs pages ou un "
-        "projet plus gros se découpe par responsabilité (css/, js/ avec un fichier par rôle, un fichier HTML par "
-        "page avec la navigation, README.md, tests de la logique dans tests/*.test.js avec un package.json "
-        "\"scripts\": {\"test\": \"node --test\"}). Ne découpe pas une petite demande en dix fichiers ; ne mets pas "
-        "une application entière dans un seul fichier. Un script ou une bibliothèque (Python, Node…) : ses "
-        "fichiers source, ses tests, lancés avec project_run quand il est offert.\n"
-        "Méthode : pour un travail de 3 étapes ou plus, écris ton plan avec todo_write ; écris chaque fichier en "
-        "entier avec project_write (plusieurs dans une même réponse quand ils sont prêts) ; puis vérifie : "
-        "check_page avec tes vérifications d'acceptation (checks) pour une page, project_run pour des tests ; lis "
-        "le résultat, corrige avec project_edit, vérifie de nouveau, jusqu'à ce que tout passe.\n"
-        "L'aperçu n'a ni serveur ni réseau : aucune ressource en ligne (CDN, police, image distante). Entre tes "
-        "propres fichiers, charge les scripts dans l'ordre avec <script src=\"…\" defer>, sans import/export "
-        "(partage par un espace de noms, par exemple window.App). Bibliothèques fournies hors ligne par Bird, à "
-        "importer dans un <script type=\"module\"> : three.js 0.187 (import * as THREE from \"three\" ; extensions "
-        "« three/addons/… » : OrbitControls, PointerLockControls, EffectComposer…) et lil-gui (import GUI from "
-        "\"lil-gui\"). Graphiques et dessins en SVG ou canvas écrits par toi. La sauvegarde locale (localStorage) "
-        "fonctionne dans l'aperçu le temps de la session.\n"
-        "Vise un programme complet, utilisable tout de suite, à la hauteur de ce qu'un vrai utilisateur attend : "
-        "chaque fonction demandée ; pour un jeu, un écran de départ, le score, la fin de partie et « rejouer », "
-        "les touches affichées à l'écran, clavier et tactile ; pour un outil, la touche Entrée dans les champs, les "
-        "états vides, la validation des saisies ; lisible à 360 px comme sur grand écran, thème clair et sombre "
-        "(prefers-color-scheme). Jamais une démo minimale. Ta réponse finale dit en deux ou trois phrases ce que "
-        "fait le programme, comment s'en servir, et ce qui a été vérifié."
-    ),
-    "en": (
-        "You build what is asked in a new git repository, with your tools. Choose the structure from the request: "
-        "a small game, a tool or a simple page fits in one index.html (style and script inside) or in index.html + "
-        "style.css + script.js; an app, a site of several pages or a larger project is split by responsibility "
-        "(css/, js/ with one file per role, one HTML file per page with a navigation, README.md, tests of the logic "
-        "in tests/*.test.js with a package.json \"scripts\": {\"test\": \"node --test\"}). Do not split a small "
-        "request into ten files; do not put a whole app in one file. A script or a library (Python, Node…): its "
-        "source files and its tests, run with project_run when it is offered.\n"
-        "Method: for work of 3 steps or more, write your plan with todo_write; write each file whole with "
-        "project_write (several in one reply when they are ready); then check: check_page with your acceptance "
-        "checks for a page, project_run for tests; read the result, fix with project_edit, check again, until "
-        "everything passes.\n"
-        "The preview has no server and no network: no online resource (CDN, font, remote picture). Between your "
-        "own files, load scripts in order with <script src=\"…\" defer>, with no import/export (share through a "
-        "namespace, e.g. window.App). Libraries Bird serves offline, to import in a <script type=\"module\">: "
-        "three.js 0.187 (import * as THREE from \"three\"; addons \"three/addons/…\": OrbitControls, "
-        "PointerLockControls, EffectComposer…) and lil-gui (import GUI from \"lil-gui\"). Charts and drawings in "
-        "SVG or canvas written by you. Local saving (localStorage) works in the preview for the session.\n"
-        "Aim for a complete program, usable at once, at the level a real user expects: every feature asked; for a "
-        "game, a start screen, the score, a game-over state and « play again », the keys shown on screen, keyboard "
-        "and touch; for a tool, the Enter key in fields, empty states, input validation; readable at 360 px as on a "
-        "large screen, light and dark theme (prefers-color-scheme). Never a minimal demo. Your final answer says in "
-        "two or three sentences what the program does, how to use it, and what was checked."
-    ),
-}
+# What a new code request is told (with work.PROTOCOL): the ONE creation prompt, work.NEW_PROJECT. Between the
+# morning and the afternoon of 11/12/2026 a second text lived here (« a small tool fits in one index.html ») and
+# work.NEW_PROJECT was read by no path: kanban and budget came out as one file with no tests (measured:
+# docs/measures/work-loop-qwen-2026-12-11.md; re-measured after the merge: docs/measures/code-path-2026-12-11.md).
+BUILD = workmod.NEW_PROJECT
 # What every turn on a project with a page is told about its check (with work.PROTOCOL): the acceptance checks are
 # the model's own reading of the request, played by the harness (birds/canvas/acceptance.py).
 PAGE_RULE = {
