@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -44,7 +45,9 @@ def _port() -> int:
 
 @pytest.fixture(scope="module")
 def cfg(tmp_path_factory):
-    work, port = tmp_path_factory.mktemp("runner-work"), _port()
+    # the runner's sandbox user must be able to walk to its folder (pytest's own tmp root is private to root)
+    work, port = Path(tempfile.mkdtemp(prefix="bird-deck-runner-")), _port()
+    work.chmod(0o755)
     env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
     p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
@@ -60,6 +63,7 @@ def cfg(tmp_path_factory):
         pytest.skip("the runner did not start here")
     yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
     p.kill()
+    shutil.rmtree(work, ignore_errors=True)
 
 
 class _Run:

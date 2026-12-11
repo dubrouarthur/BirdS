@@ -1,4 +1,4 @@
-"""A deck written in code, rendered and checked by the harness (docs/CANVAS.md § 23).
+"""A deck written in code, rendered and checked by the harness (docs/CANVAS.md § 26).
 
 After the model's script (birds/harness/deckcode.py) has made ``out.pptx`` on the Bird Runner, HARNESS code — never
 the model's — renders it there: LibreOffice with the hardened profile of ``filejobs.office_to_pdf`` (no macro, no

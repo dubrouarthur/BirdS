@@ -14,6 +14,7 @@ Prints one JSON line per size; never a token.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
@@ -31,12 +32,15 @@ from atelier_golden import ENVIRONMENT, client  # noqa: E402
 
 READ = ("awk '/MemTotal|MemAvailable/{print $1,$2}' /proc/meminfo; echo nproc $(nproc); "
         "echo cg $(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo none)")  # fmt: skip
-# one block of n MiB (the kernel's heuristic overcommit refuses a single block larger than what it sees free), then
-# blocks of 100 MiB written page by page until the limit: memory a program can really use, and MemTotal after it
+# one block of n MiB: the kernel's heuristic overcommit refuses a single block larger than what it sees now (the
+# machine starts with about half its size and grows to it: memory is added as it is used)
 ALLOC = "python3 -c \"b=bytearray({n}*1024*1024); b[::4096]=b'x'*len(b[::4096]); print('ok')\" 2>&1 | tail -1"
-GROW = ("python3 -c \"\nimport sys\nk=[]\ntry:\n  while len(k)<{cap}:\n    b=bytearray(100<<20); b[::4096]=b'x'*len(b[::4096]); k.append(b)\n"
-        "    print(len(k)*100, flush=True)\nexcept MemoryError:\n  print('MemoryError', flush=True)\n\" 2>&1 | tail -2 | tr '\\n' ' '; "
-        "awk '/MemTotal/{{print $2}}' /proc/meminfo; dmesg 2>/dev/null | grep -ci 'out of memory'")
+# blocks of 50 MiB written page by page until the machine's limit, detached (a command held ~100 s returns nothing):
+# the memory a program can really use, then MemTotal after it and the kernel's verdict
+GROW = ("import time\nk=[]\nwhile len(k) < {cap}:\n  b=bytearray(50<<20); b[::4096]=b'x'*len(b[::4096]); k.append(b)\n"
+        "  open('/tmp/g','w').write(str(len(k)*50))\n")
+GROW_READ = ("echo rc $(cat /tmp/g.rc) held_mb $(cat /tmp/g); awk '/MemTotal/{print \"memtotal_kb\",$2}' /proc/meminfo; "
+             "dmesg | grep -ci 'killed process'")  # fmt: skip
 
 
 def probe(drv, mem: float, cpu: float, allocs: list[int]) -> dict:
@@ -64,8 +68,14 @@ def probe(drv, mem: float, cpu: float, allocs: list[int]) -> dict:
                 out[k + "_mb"] = round(int(out.pop(k)) / 1024)
         # python3 of the image (mise) lives under /root; any python3 on PATH works for a byte array
         out["alloc"] = {n: drv.exec(sid, ALLOC.format(n=n), 30)["stdout"].strip()[-40:] for n in allocs}
-        # « <last MiB held> [MemoryError] <MemTotal kB after> <oom lines in dmesg> »
-        out["grow"] = drv.exec(sid, GROW.format(cap=int(mem * 12)), 60)["stdout"].strip()[-80:]
+        code = base64.b64encode(GROW.format(cap=int(mem * 1000 / 50) + 10).encode()).decode()
+        drv.exec(sid, f"echo {code} | base64 -d > /tmp/g.py; (setsid python3 /tmp/g.py >/dev/null 2>&1; echo $? > /tmp/g.rc)"
+                      " >/dev/null 2>&1 </dev/null &", 20)  # fmt: skip
+        for _ in range(40):
+            time.sleep(2)
+            if drv.exec(sid, "cat /tmp/g.rc 2>/dev/null", 10)["stdout"].strip():
+                break
+        out["grow"] = " ".join(drv.exec(sid, GROW_READ, 10)["stdout"].split())
     finally:
         drv.destroy(sid)
     return out

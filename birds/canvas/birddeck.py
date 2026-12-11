@@ -1,4 +1,4 @@
-"""birddeck: Bird's native-PowerPoint deck library (docs/CANVAS.md § 23, docs/measures/decks-native-2026-12-11.md).
+"""birddeck: Bird's native-PowerPoint deck library (docs/CANVAS.md § 26, docs/measures/decks-native-2026-12-11.md).
 
 The model (Bird 35B) writes a SHORT Python script against this library; the harness ships this one file into the
 script's folder on the Bird Runner (``runner.put_file``) with ``sources.json``, ``images.json`` and the pictures, runs

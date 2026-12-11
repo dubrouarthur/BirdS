@@ -260,6 +260,8 @@ const ICONS = {
     '<rect x="3" y="5" width="14" height="10.500" rx="1.500"/><path d="M3.500 6.500l6.500 5 6.500-5"/>',
   make_slides:
     '<rect x="3" y="4" width="14" height="9" rx="1.200"/><path d="M10 13v3.500M7 16.500h6"/>',
+  make_deck:
+    '<rect x="3" y="4" width="14" height="9" rx="1.200"/><path d="M10 13v3.500M7 16.500h6"/>',
   // « Résumer »: the text shortening, line after line (not the page of « Document »)
   summarize: '<path d="M4 5.500h12M4 9.500h9M4 13.500h5.500"/>',
   make_document:

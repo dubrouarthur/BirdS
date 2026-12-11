@@ -1,4 +1,4 @@
-"""make_deck: a new presentation written as NATIVE PowerPoint code by Bird 35B (docs/CANVAS.md § 23).
+"""make_deck: a new presentation written as NATIVE PowerPoint code by Bird 35B (docs/CANVAS.md § 26).
 
 Why (docs/measures/decks-native-2026-12-11.md): make_slides takes only titles and bullets, the layout is guessed from
 the bullets' shape, and every deck came out the same (13.2 / 32 on the rubric). Here the model DESIGNS the deck: it
@@ -46,6 +46,12 @@ RUN_SECONDS = 60.0
 MAX_RUNS = 4  # script runs of make_deck in one turn (each a fix of the one before)
 MAX_IMAGES = 6
 PART = "/customXml/birdDeck.xml"
+# harness code put before the model's script (on the same line, so the script's line numbers hold): birddeck.py,
+# put in the session folder, loaded as the module « birddeck » (the runner's sandbox user may not list its folder by
+# its full path, so the import path cannot find it there)
+HEAD = ("import sys as _s, types as _t; _m = _t.ModuleType('birddeck'); _m.__file__ = 'birddeck.py'; "
+        "_s.modules['birddeck'] = _m; exec(compile(open('birddeck.py', encoding='utf-8').read(), 'birddeck.py', "
+        "'exec'), _m.__dict__); del _s, _t, _m; ")
 NS = "urn:bird:deck:1"
 ENV = "BIRD_DECK_NATIVE"  # 0: the tool is not offered (make_slides only)
 
@@ -337,7 +343,7 @@ def run(agent, args: dict, run_, ctx) -> str:
         runner.put_file(ctx.config, session, "images.json", json.dumps(metas, ensure_ascii=False).encode())
         runner.execute(ctx.config, "import os\nfor f in ('out.pptx', 'deck.json', 'out.pdf', 'slides.zip'):\n"
                        "    os.path.exists(f) and os.remove(f)\n", timeout=10.0, session=session)  # fmt: skip
-        res = runner.execute(ctx.config, code, timeout=RUN_SECONDS, session=session)
+        res = runner.execute(ctx.config, HEAD + code, timeout=RUN_SECONDS, session=session)
     except runner.RunnerError as e:
         raise guard.ToolError(f"Bird's computer could not run the deck ({e}): use make_slides") from None
     if res.get("exit_code") != 0 or res.get("timed_out"):

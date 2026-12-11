@@ -270,7 +270,7 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                        {"kind": {"type": "string", "enum": ["deck", "doc", "sheet", "code"]},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
                        ["kind", "request"]))  # fmt: skip
-    if deck:  # ---- native decks (deckcode.py, docs/CANVAS.md § 23)
+    if deck:  # ---- native decks (deckcode.py, docs/CANVAS.md § 26)
         from birds.harness import deckcode
 
         out.append(deckcode.schema())
