@@ -116,6 +116,23 @@ function checkOf(step) {
   };
 }
 
+const failedOf = (step) => (step?.info?.studio?.failed && typeof step.info.studio.failed === "object" ? step.info.studio.failed : null);
+
+/** Why a change failed, as the server said it from the harness's own code (birds/web/project_errors.py). "" for a
+ * step stored before that: its line was a remote server's sentence, said of Bird's own tool. */
+function whyOf(step) {
+  const failed = failedOf(step);
+  if (failed && (!str(failed.code) || failed.code === "tool_error")) return "";
+  return str(step.summary).slice(0, 200);
+}
+
+/** What makes two failed changes « the same »: the tool, the file and the reason's code. "" for a step with no
+ * file (nothing to fold on). */
+function failSign(step, files) {
+  if (files.length !== 1) return "";
+  return [step.tool, files[0].path, str(failedOf(step)?.code) || "failed"].join("\u0000");
+}
+
 const VERB = { project_write: "write", project_delete: "delete", project_move: "move", project_undo: "undo" };
 
 /**
@@ -144,6 +161,21 @@ export function workRows(steps) {
     }
     if (kind === "edit") {
       const files = filesOf(step);
+      const sign = step.status === "error" ? failSign(step, files) : "";
+      if (sign) {
+        // the same change refused again on the same file (owner, 11/12/2026: four « Modification non appliquée :
+        // index.html » in a row, a re-reading of the file between each): ONE row with its count, the tries and
+        // the re-readings inside it when opened
+        const reread = last && last.kind === "read" && last.status !== "running" && last.steps.every((s) => s.tool === "project_read" && str(s.arguments?.path) === files[0].path);
+        const prev = reread ? rows[rows.length - 2] : last;
+        if (prev && prev.kind === "edit" && prev.sign === sign) {
+          if (reread) prev.steps.push(...rows.pop().steps);
+          prev.steps.push(step);
+          prev.tries += 1;
+          prev.error = whyOf(step) || prev.error;
+          continue;
+        }
+      }
       rows.push({
         kind,
         status: step.status,
@@ -153,7 +185,9 @@ export function workRows(steps) {
         plus: files.reduce((n, f) => n + f.plus, 0),
         minus: files.reduce((n, f) => n + f.minus, 0),
         message: str(step.arguments?.message).slice(0, 120),
-        error: step.status === "error" ? str(step.summary).slice(0, 160) : "",
+        error: step.status === "error" ? whyOf(step) : "",
+        sign,
+        tries: 1,
       });
       continue;
     }

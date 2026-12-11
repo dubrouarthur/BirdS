@@ -195,6 +195,25 @@
   color: var(--ink-2, var(--ink));
   overflow-wrap: anywhere;
 }
+/* a change refused: its file's name is never cut (a phone: the line wraps, the count stays beside it) */
+.wk-edit.is-bad .wk-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wk-tries {
+  flex: none;
+  white-space: nowrap;
+}
+/* the wrapped name: the count follows its last line, never floats between two lines */
+.wk-edit.is-bad .wk-tries {
+  align-self: flex-end;
+  padding-block-end: 2px;
+}
+/* why a change was not applied: a sentence of Bird's (work-view.js `plain`), not a console line */
+.wk-why-plain {
+  font-family: inherit;
+  font-size: 0.82rem;
+}
 .wk-row-body {
   margin: 2px 0 6px 26px;
 }

@@ -46,6 +46,8 @@ const FR = {
   "wk.row.undo": "Est revenu à une version précédente",
   "wk.row.files": "{n} fichiers",
   "wk.row.edit.failed": "Modification non appliquée : {file}",
+  "wk.row.tries": "{n} essais",
+  "wk.row.edit.failed.bare": "Modification non appliquée",
   "wk.row.run": "A lancé {what}",
   "wk.row.run.running": "Lance {what}",
   "wk.row.tests": "Tests",
@@ -140,6 +142,8 @@ const EN = {
   "wk.row.undo": "Went back to an earlier version",
   "wk.row.files": "{n} files",
   "wk.row.edit.failed": "Change not applied: {file}",
+  "wk.row.tries": "{n} tries",
+  "wk.row.edit.failed.bare": "Change not applied",
   "wk.row.run": "Ran {what}",
   "wk.row.run.running": "Running {what}",
   "wk.row.tests": "Tests",
@@ -261,7 +265,8 @@ function rowParts(row) {
   }
   if (row.kind === "edit") {
     const name = row.files.length ? files(row.files) : "";
-    if (row.status === "error") return { ico: "alert", text: t("wk.row.edit.failed", { file: name }), bad: true, note: row.error };
+    // refused several times on the same file: one line with its count (work-data.js workRows), the reason once
+    if (row.status === "error") return { ico: "alert", text: t(name ? "wk.row.edit.failed" : "wk.row.edit.failed.bare", { file: name }), tries: row.tries > 1 ? t("wk.row.tries", { n: row.tries }) : "", bad: true, note: row.error, plain: true };
     return { ico: "edit", text: running ? t(name ? `wk.now.${row.verb}` : `wk.now.${row.verb}.bare`, { file: name }) : t(`wk.row.${row.verb}`, { file: name }), stat: diffStat(row.plus, row.minus), note: row.message };
   }
   if (row.kind === "run") {
@@ -313,6 +318,8 @@ export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}
           { title: p.title || null },
           h("span", { class: "wk-ico", "aria-hidden": "true" }, row.status === "running" ? h("span", { class: "wk-spin" }) : icon(p.ico)),
           h("span", { class: `wk-text${p.mono ? " wk-mono" : ""}`, text: p.text }),
+          // « · 4 essais »: beside the text, never cut with it on a phone
+          p.tries && h("span", { class: "wk-tries num", text: `· ${p.tries}` }),
           p.stat,
           p.verdict && h("span", { class: `wk-verdict${p.bad ? " is-bad" : p.good ? " is-good" : ""}`, text: p.verdict }),
           icon("chevron", "chev"),
@@ -334,7 +341,8 @@ export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}
         { class: `wk-row wk-${row.kind} wk-s-${row.status}${p.bad ? " is-bad" : ""}` },
         box,
         // the line that says why a run or a check failed: visible without opening anything
-        p.bad && p.note ? h("p", { class: "wk-why", text: p.note }) : null,
+        // (a sentence of Bird's, not a line of a console: `plain`)
+        p.bad && p.note ? h("p", { class: `wk-why${p.plain ? " wk-why-plain" : ""}`, text: p.note }) : null,
       );
     }),
   );

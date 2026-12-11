@@ -617,3 +617,77 @@
 .mcp-diff-hunk {
   color: var(--muted);
 }
+/* The card of one of Bird's own project tools (mcp-step.js projectCard): the file, the change asked as a small
+   diff (removed in red with « − », added in green with « + »: the sign says it too), the reason of a failure */
+.mcp-arg-code {
+  font-family: var(--mono, ui-monospace, monospace);
+  overflow-wrap: anywhere;
+}
+.mcp-project .mcp-kv dd {
+  padding-block: 0.15rem;
+  color: var(--ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mcp-edits {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.mcp-edit {
+  min-inline-size: 0;
+  margin: 0;
+}
+.mcp-edit-cap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.mcp-edit-all {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--sp-1);
+}
+.mcp-edit-pre {
+  max-block-size: 14rem;
+  margin: 0;
+  padding: var(--sp-1) 0;
+}
+.mcp-edit-cap + .mcp-edit-pre {
+  margin-block-start: var(--sp-1);
+}
+/* a long line scrolls inside the box: its colour goes as far as its text */
+.mcp-edit-pre .mcp-diff-line {
+  inline-size: max-content;
+  min-inline-size: 100%;
+  padding-inline: var(--sp-2);
+  box-sizing: border-box;
+}
+.mcp-project-why {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.mcp-why-text {
+  font-weight: 500;
+}
+.mcp-why-more {
+  color: var(--ink-2, var(--ink));
+}
+/* on a phone nothing passes the card's edge: one column that may shrink, a long line scrolls in its own box */
+.mcp-project {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mcp-project .mcp-server {
+  flex-wrap: wrap;
+  row-gap: 0;
+  max-inline-size: 100%;
+}
+.mcp-project .mcp-server-name {
+  max-inline-size: calc(100% - 2rem); /* beside its icon, the kind of action under it when the line is short */
+}
+.mcp-project .mcp-arg-code {
+  font-size: 0.92em;
+}
