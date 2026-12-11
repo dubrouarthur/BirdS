@@ -182,3 +182,10 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   revue, ouvrir l'Atelier à tous les comptes connectés (pas aux visiteurs sans compte), avec les plafonds en place
   (2 machines par compte, 40 en tout, arrêt à l'inactivité, `reap()` planifié) ; plafond Railway Hobby : 50 Sandboxes
   par environnement → au-delà, plan Pro ou un second environnement.
+- 21:35 UTC, propriétaire : « elles peuvent être déjà lancées en attente pour certaines non ? » → À FAIRE après la
+  preuve Sandbox : **réserve chaude** (pool) dans `birds/workshop/lifecycle.py` : N machines (2-3, réglable en admin)
+  démarrées depuis le point de reprise « outils », runner prêt, NON attribuées ; au premier besoin d'un compte, une
+  machine de la réserve est réclamée (claim atomique en base), reçoit son jeton/identité de compte+projet, et la réserve
+  est remplie en arrière-plan par `reap()`. Jamais de réutilisation d'une machine entre deux comptes : détruite après
+  usage. Coût : facturation à la mémoire et au CPU réellement utilisés (docs Railway), à mesurer sur une machine au
+  repos ; la réserve compte dans le plafond de 40. Mesurer : temps jusqu'à « prête » avec et sans réserve.
