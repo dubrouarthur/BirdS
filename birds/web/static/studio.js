@@ -327,6 +327,40 @@ function templateCard(tpl, compact = false) {
         tpl && !compact && h("span", { class: "sd-tpl-tools", text: [...new Set(tools.map((x) => D.TOOL_GROUPS.find((g) => g.tools.includes(x))?.key))].filter(Boolean).map((g) => t(`studio.group.${g}`)).join(" · ") }))));
 }
 
+/** « Cas complexes »: the agents with a déroulé (GET /api/studio/templates), each with what its steps are
+ *  (« 4 étapes · 1 validation · livrable Word »). Shown only where workflows are on. */
+function complexRow() {
+  if (!L.lib.info?.workflows) return "";
+  const list = h("ul", { class: "sd-tpls is-grid sd-complex", "aria-labelledby": "sd-complex-title" });
+  const row = h("section", { class: "sd-sub", "aria-labelledby": "sd-complex-title", hidden: true },
+    h("h3", { class: "sd-sub-title", id: "sd-complex-title", text: t("studio.wf.tpl.row") }), h("p", { class: "sd-hint", text: t("studio.wf.tpl.row.hint") }), list);
+  L.complexTemplates().then((tpls) => {
+    if (!tpls.length) return;
+    row.hidden = false;
+    list.replaceChildren(...tpls.map((tpl) => {
+      const tx = tpl[lang()] || tpl.fr;
+      const sum = W.summary(tx.workflow);
+      const kinds = [...new Set(sum.deliverable.map((k) => t(`studio.wf.kind.${k}`)))].join(" + ");
+      const line = sum.checks === 0 ? t("studio.wf.sum.nocheck", { steps: sum.steps, kinds }) : sum.checks === 1 ? t("studio.wf.sum.one", { steps: sum.steps, kinds }) : t("studio.wf.sum", { steps: sum.steps, checks: sum.checks, kinds });
+      return h("li", { class: "sd-tpl sd-compact" },
+        h("button", { class: "sd-tpl-btn", type: "button", "data-complex": tpl.key, onclick: () => fromComplex(tpl) },
+          h("span", { class: `sd-tile sd-c-${tpl.color}`, "aria-hidden": "true" }, icon("branch")),
+          h("span", { class: "sd-tpl-text" }, h("span", { class: "sd-tpl-name", text: tx.name }), h("span", { class: "sd-tpl-desc", text: tx.description }),
+            h("span", { class: "sd-tpl-tools num", text: line }))));
+    }));
+  });
+  return row;
+}
+
+function fromComplex(tpl) {
+  const tx = tpl[lang()] || tpl.fr;
+  const base = D.emptyAgent(L.lib.info?.default_tools || D.DEFAULT_TOOLS);
+  const draft = D.cleanAgent({ ...base, name: tx.name, description: tx.description, instructions: tx.instructions, starters: tx.starters, reflexion: tpl.reflexion, color: tpl.color,
+    tools: tpl.tools, workflow: tx.workflow, id: base.id }, L.lib.info?.tools || null);
+  view.wfDemo = { ...(view.wfDemo || {}), [draft.id]: tx.demo || [] }; // the template's sample inputs, for « Tester »
+  edit(null, draft);
+}
+
 const AI_FIELDS = ["name", "description", "instructions", "starters", "reflexion", "tools"];
 
 /** « Décrivez votre agent » (list) or « Améliorer avec Bird » (workspace): one sentence, Bird drafts or changes the
@@ -418,6 +452,7 @@ function agentsPanel() {
     return [
       h("div", { class: "sd-hero" }, h("h3", { class: "sd-hero-title", text: t("studio.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.empty.text") }), describeForm("list")),
       h("ul", { class: "sd-tpls", "aria-label": t("studio.tpl.title") }, ...tpls.map((x) => templateCard(x)), templateCard(null)),
+      complexRow(),
       h("div", { class: "sd-bar is-end" }, ...importButton()),
     ];
   const q = view.query.trim().toLowerCase();
@@ -432,7 +467,8 @@ function agentsPanel() {
   const more = h("details", { class: "sd-sub sd-more-tpl", id: "sd-tpl-more", open: view.tplOpen || null, ontoggle: (e) => (view.tplOpen = e.currentTarget.open) },
     h("summary", { class: "sd-more-head" }, h("h3", { class: "sd-sub-title", id: "sd-tpl-title", text: t("studio.tpl.more") }), icon("chevron", "sd-adv-chev")),
     describeForm("list"),
-    h("ul", { class: "sd-tpls is-grid", "aria-labelledby": "sd-tpl-title" }, ...tpls.map((x) => templateCard(x, true)), templateCard(null, true)));
+    h("ul", { class: "sd-tpls is-grid", "aria-labelledby": "sd-tpl-title" }, ...tpls.map((x) => templateCard(x, true)), templateCard(null, true)),
+    complexRow());
   return [
     h("section", { class: "sd-sub", "aria-labelledby": "sd-mine-title" },
       h("div", { class: "sd-bar" }, h("h3", { class: "sd-sub-title", id: "sd-mine-title", text: t("studio.mine") }), search, ...importButton()),
