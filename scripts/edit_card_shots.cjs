@@ -25,7 +25,7 @@ async function shot(browser, { width, height, theme, lang }) {
   await page.goto(URL_);
   await page.waitForSelector("#composer-input");
   await page.fill("#composer-input", "rig edit-fail");
-  await page.keyboard.press("Enter");
+  await page.click("#btn-send");
   await page.waitForSelector(".wk-rows", { timeout: 15000 });
   // while Bird works: the rows as they come
   await page.waitForFunction(() => document.querySelectorAll(".wk-row.wk-edit.is-bad").length >= 1, null, { timeout: 15000 });
@@ -33,7 +33,7 @@ async function shot(browser, { width, height, theme, lang }) {
   await page.waitForFunction(() => !!document.querySelector(".turn .answer, [data-turn] .md") && !document.querySelector(".wk-spin"), null, { timeout: 30000 });
   await page.waitForTimeout(600);
   // the finished turn: its folded line opened, as a person opens it
-  const line = page.locator("details.work-line > summary, .work-line summary").first();
+  const line = page.locator(".turn-bird details.steps > summary").first();
   if (await line.count()) await line.click();
   await page.waitForSelector(".wk-rows");
   const rows = await page.$$eval(".wk-rows > .wk-row", (els) => els.map((el) => el.querySelector(".wk-text")?.textContent || el.textContent));
@@ -45,9 +45,10 @@ async function shot(browser, { width, height, theme, lang }) {
   // the folded row opened, then its last try's card
   await page.locator(".wk-row.wk-edit.is-bad summary").first().click();
   const tries = page.locator(".wk-row.wk-edit.is-bad").first().locator(".wk-detail > li");
+  await tries.first().waitFor();
   check(`${tag}: opened, every try and re-reading is there`, (await tries.count()) === 7, await tries.count());
   await tries.last().locator("summary").first().click();
-  const card = page.locator(".mcp-card.mcp-project").first();
+  const card = tries.last().locator(".mcp-card.mcp-project");
   await card.waitFor();
   const said = (await card.innerText()).replace(/[  ]/g, " ");
   check(`${tag}: no MCP / external wording on Bird's own tool`, !/MCP|Service externe|External service|rien d'autre n'a été fait|nothing else was done|avec votre accord|with your go-ahead/.test(said), said.slice(0, 200));
@@ -57,6 +58,8 @@ async function shot(browser, { width, height, theme, lang }) {
   check(`${tag}: the page does not scroll sideways`, over <= 0, `overflow=${over}`);
   const box = await card.boundingBox();
   check(`${tag}: the card fits its column`, box.x >= 0 && box.x + box.width <= width + 0.5, `${Math.round(box.x)}..${Math.round(box.x + box.width)}`);
+  const spill = await card.evaluate((el) => { const r = el.getBoundingClientRect().right; return Math.max(0, ...[...el.querySelectorAll(":scope > *")].map((c) => Math.round(c.getBoundingClientRect().right - r))); });
+  check(`${tag}: nothing passes the card's edge`, spill <= 0, `spill=${spill}`);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/card-${tag}.png` });
   await card.screenshot({ path: `${OUT}/card-only-${tag}.png` });
@@ -66,7 +69,7 @@ async function shot(browser, { width, height, theme, lang }) {
   await second.locator(".wk-detail > li summary").first().click();
   const many = second.locator(".mcp-card.mcp-project");
   await many.waitFor();
-  check(`${tag}: an ambiguous replacement names its lines`, /Lignes concernées : 2, 7|Lines concerned: 2, 7/.test((await many.innerText()).replace(/[  ]/g, " ")));
+  check(`${tag}: an ambiguous replacement names its lines`, /Lignes concernées : 4, 9|Lines concerned: 4, 9/.test((await many.innerText()).replace(/[  ]/g, " ")));
   await many.screenshot({ path: `${OUT}/card-many-${tag}.png` });
   const ok = page.locator(".wk-row.wk-edit:not(.is-bad)").first();
   await ok.locator("summary").first().click();

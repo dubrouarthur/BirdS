@@ -146,7 +146,7 @@ export function editsEl(args) {
       h("pre", { class: "mcp-diff-pre mcp-edit-pre", tabindex: "0", role: "group", "aria-label": t("studio.proj.edit.aria") }, b.rows.map(([m, line], j) =>
         h("span", { class: `mcp-diff-line ${sign[m]}` },
           // the first line of each side says what it is to a screen reader (the colour and the sign are for the eye)
-          said[m] && (j === 0 || b.rows[j - 1][0] !== m) && h("span", { class: "sr-only", text: `${t(said[m])} : ` }),
+          said[m] && (j === 0 || b.rows[j - 1][0] !== m) && h("span", { class: "sr-only", text: `${t(said[m])} ` }),
           m === "…" ? count("studio.proj.edit.cut", Number(line)) : `${m === "-" ? "−" : "+"} ${line}`, "\n"))))),
     more > 0 && h("p", { class: "mcp-more", text: count("studio.proj.edit.more", more) }));
 }

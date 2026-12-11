@@ -102,3 +102,52 @@ code-path, documents, chat-ux, session-panel, project-create-…b.json.
   test_tools_reliability (`look_at_site` absent de l'audit).
 - Banc : `scripts/documents_journeys.py` (sessions P, F, A, `--complex excel-charts --shared-slot`),
   `scripts/project_create_eval.py`, `scripts/trigger_bench.py` (38565/38565, ne doit pas régresser).
+
+## POINT DE REPRISE — 11/12/2026, ~21:20 UTC (relais vers un autre modèle)
+
+Production inchangée : commit `01b2f3d` (branche `claude/hopeful-cray-drzc5i`, Vercel `dpl_UMeHW2Gt7ix61cjvycWJom2qx2vW`).
+La branche de travail `claude/practical-planck-npk5ip` contient du travail en cours : **ne pas déployer telle quelle**.
+
+### 1. Échecs de modification en boucle (capture du propriétaire, « Mini GTA 3D ») — EN COURS
+- Lot `wf_ab7c77ba-61b` (tâche `w2592kg0c`), script
+  `/root/.claude/projects/-home-user-BirdS/4201e4b6-a8b2-5f56-a4a8-e1b566946fd0/workflows/scripts/bird-edit-failures-wf_ab7c77ba-61b.js` :
+  `edit:loop` (cause réelle de l'échec de `project_edit`, sortie de boucle, jeu jouable au chargement, mesures dans
+  `docs/measures/edit-failures-2026-12-11.md`), `edit:card` (carte : plus de « serveur MCP / service externe » pour un
+  outil interne, vraie raison de l'échec, échecs identiques regroupés, diff avant → après ; captures dans
+  `docs/screenshots/edit-card-2026-12-11/`), puis `edit:review`.
+- Si la session s'arrête avant la fin : l'arbre contient des changements partiels de ces agents. Relire `git diff 01b2f3d`
+  sur `birds/web/codegit_tools.py`, `birds/canvas/exactedit.py`, `birds/canvas/work.py`, `birds/web/static/work-view*.js`,
+  `studio-chip*.js`, relancer les tests ciblés + node + ruff + `scripts/trigger_bench.py` (38565/38565) avant tout déploiement.
+- Cause : PAS ENCORE ÉTABLIE au moment d'écrire cette note.
+
+### 2. « Bird code tout dans un seul index.html » (remarque du propriétaire) — À FAIRE
+- Origine : `birds/canvas/work.py`, `NEW_PROJECT` (fr ligne ~174, en ~216) : « Une page simple ou un petit jeu : un seul
+  index.html ». À changer : un seul fichier seulement pour une page vraiment courte ; un jeu ou plus → projet découpé
+  (index.html, css/, js/ un fichier par rôle). Attention au three.js en `<script type="module">` et à la règle « pas
+  d'import/export entre tes fichiers ». Mesurer avant/après avec `scripts/project_create_eval.py` (snake, jeu 3D, page
+  simple, kanban) : une petite page ne doit pas partir en dix fichiers. À faire après le lot 1 (même fichier).
+
+### 3. Environnements « Atelier » — BLOQUÉ sur un jeton Railway valide
+- Rapports : `docs/ATELIER.md`, `docs/ENVIRONMENTS-POLICY.md`, revue dans le journal de `wf_e4c54be2-b18`.
+- Fait établi : un **service** Railway (plan Hobby) démarre en conteneur qui refuse les espaces de noms utilisateur →
+  le runner refuse tout (503). `bird-atelier-test` (id `2a0d7ad1-…`, volume `3e559c9a-…`, projet de production) est en
+  veille, inutile ; suppression proposée au propriétaire, **pas de réponse** → ne pas supprimer sans son accord.
+- **NE PAS redéployer `bird-runner`** (donc ne rien pousser sous `deploy/runner/**` vers la branche de production) :
+  il tourne en VM depuis 19:52 UTC, avant le changement de plan ; un redéploiement le ferait probablement (non vérifié)
+  passer en conteneur et « Calcul » s'arrêterait. À confirmer avec le support Railway.
+- Voie retenue : **Railway Sandboxes** (VM), une par compte + projet ; code `birds/workshop/` (driver `railway.py`,
+  noms de champs `FIELDS` non confirmés), 140 tests passent, rien n'est branché, `BIRD_ATELIER` = 0, migration
+  `0022_environments.sql` non appliquée.
+- Projet Railway vide créé pour ça : `bird-atelier` id `91df0797-a4ca-454e-9da2-5f62647413da`, environnement `sandboxes`
+  id `7c63619a-f7e4-4c9e-8883-63dd4fafd923`.
+- Jeton : demandé deux fois par `request_credential` (hôte `backboard.railway.com`, en-tête `Project-Access-Token`, sans
+  préfixe). Test : `curl https://backboard.railway.com/graphql/v2 -d '{"query":"query { projectToken { projectId environmentId } }"}'`
+  (le proxy injecte le jeton). Résultat du dernier test : voir le message final de la session.
+- Suite, dans l'ordre : essai d'une vraie Sandbox (userns, pip + npm par le filtre, autres hôtes refusés, arrêt à
+  l'inactivité, confirmer `railway.FIELDS`) → corriger `railway.py` → appliquer 0022 → brancher derrière `BIRD_ATELIER`
+  (liste : `docs/ENVIRONMENTS-POLICY.md` § 7) → variables Vercel (`BIRD_ATELIER_RAILWAY_TOKEN` posée par le propriétaire)
+  → `reap()` planifié → déployer → mesurer une installation de paquet. Demander aussi une limite de dépense Railway.
+
+### 4. Ensuite
+Liste inchangée de la section 20:45 UTC : finitions image, défauts du mode projet, Excel, lot `next-PLAN.md`, « sans
+résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifiée de secours : `trig_014G1iNiH3x63Md5hEQeEoqY` (21:13 UTC).

@@ -478,6 +478,13 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     }
     f.handlers = handled(before, after);
     f.text_after = after.text.replace(/\s+/g, " ").trim().slice(0, 240);
+    // what the page showed before the first step, with no input at all, and whether the text the check waits for
+    // was already there: a check whose expected text stands on the page at load passes whatever the steps do, and
+    // an end or failure state shown at load (owner's report 11/12/2026: a 3D driving game open on « COLLISION »,
+    // speed 0) is a page that starts lost. Facts only; the harness words them (birds/canvas/acceptance.py)
+    f.text_before = before.text.replace(/\s+/g, " ").trim().slice(0, 240);
+    if (typeof ex0.text === "string" && ex0.text)
+      f.text_at_start = norm(before.text + " " + before.values + " " + before.title).includes(norm(ex0.text));
     const ex = check.expect || {};
     if (!row.why) {
       const fails = [];

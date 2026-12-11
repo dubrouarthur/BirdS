@@ -114,8 +114,8 @@ def work_turn(emit, sleep, fail=False):
     emit({"type": "answer", "content": text, "sources": [], "widgets": [], "charts": [], "files": []})
 
 
-GAME = "\n".join(["function placeCars() {", "  for (let i = 0; i < 6; i++) {", "    addCar(i * 12, 0);", "  }", "}",
-                  "function placeTrees() {", "  for (let i = 0; i < 6; i++) {", "    addTree(i * 9, 4);", "  }", "}"]) + "\n"  # fmt: skip
+GAME = "\n".join(["function placeCars() {", "  for (let i = -2; i < 12; i++) {", "    addCar(i * 12, 0);", "  }", "}",
+                  "function placeTrees() {", "  for (let j = 0; j < 5; j++) {", "    addTree(j * 9, 4);", "  }", "}"]) + "\n"  # fmt: skip
 
 
 def edit_fail_turn(emit, sleep, lang="fr"):
@@ -164,12 +164,12 @@ def edit_fail_turn(emit, sleep, lang="fr"):
     for i in range(4):
         call("project_read", {"path": "index.html"}, 0.4, read, result=GAME)
         call("project_edit", args, 0.6, edit, error=refusal(wrong))
-    twice = [{"old": "  for (let i = 0; i < 6; i++) {", "new": "  for (let i = 0; i < 4; i++) {"}]
-    call("project_edit", {"path": "index.html", "edits": twice, "message": "Moins de voitures au départ"}, 0.6, edit,
+    twice = [{"old": "  }\n}", "new": "  }\n  spawnPlayer();\n}"}]
+    call("project_edit", {"path": "index.html", "edits": twice, "message": "Placer le joueur après le décor"}, 0.6, edit,
          error=refusal(twice))  # fmt: skip
     good = [{"old": "    addCar(i * 12, 0);", "new": "    addCar(i * 12 + 20, 0);"}]
     files = [{"path": "index.html", "plus": 1, "minus": 1}]
-    view = {"kind": "diff", "files": files, "rows": [["@", "@@ -2,3 +2,3 @@"], [" ", "  for (let i = 0; i < 6; i++) {"],
+    view = {"kind": "diff", "files": files, "rows": [["@", "@@ -2,3 +2,3 @@"], [" ", "  for (let i = -2; i < 12; i++) {"],
                                                      ["-", "    addCar(i * 12, 0);"], ["+", "    addCar(i * 12 + 20, 0);"],
                                                      [" ", "  }"]]}  # fmt: skip
     call("project_edit", {"path": "index.html", "edits": good, "message": "Écarter les voitures du joueur"}, 0.7,

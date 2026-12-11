@@ -1,0 +1,230 @@
+{
+  "checks": [
+    {
+      "name": "1440-light: the four refusals are ONE row with its count",
+      "ok": true,
+      "detail": "[\"A lu 2 éléments\",\"Modification non appliquée : index.html · 4 essais\",\"Modification non appliquée : index.html\",\"A modifié index.html\"]"
+    },
+    {
+      "name": "1440-light: the reason is under the row",
+      "ok": true,
+      "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
+    },
+    {
+      "name": "1440-light: opened, every try and re-reading is there",
+      "ok": true,
+      "detail": "7"
+    },
+    {
+      "name": "1440-light: no MCP / external wording on Bird's own tool",
+      "ok": true,
+      "detail": "Projet · Un mini jeu 3D style GTA où on\nModification\n\nFichier\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRetiré :\n−  for (let i = -2; i < 14; i++) {\n\nAjouté :\n+  for (let"
+    },
+    {
+      "name": "1440-light: the card says why",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: the edit is a diff, not JSON",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-light: the page does not scroll sideways",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "1440-light: the card fits its column",
+      "ok": true,
+      "detail": "578..1215"
+    },
+    {
+      "name": "1440-light: an ambiguous replacement names its lines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-light: the four refusals are ONE row with its count",
+      "ok": true,
+      "detail": "[\"A lu 2 éléments\",\"Modification non appliquée : index.html · 4 essais\",\"Modification non appliquée : index.html\",\"A modifié index.html\"]"
+    },
+    {
+      "name": "360-light: the reason is under the row",
+      "ok": true,
+      "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
+    },
+    {
+      "name": "360-light: opened, every try and re-reading is there",
+      "ok": true,
+      "detail": "7"
+    },
+    {
+      "name": "360-light: no MCP / external wording on Bird's own tool",
+      "ok": true,
+      "detail": "Projet · Un mini jeu 3D style GTA où on\nModification\n\nFichier\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRetiré :\n−  for (let i = -2; i < 14; i++) {\n\nAjouté :\n+  for (let"
+    },
+    {
+      "name": "360-light: the card says why",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-light: the edit is a diff, not JSON",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-light: the page does not scroll sideways",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "360-light: the card fits its column",
+      "ok": true,
+      "detail": "54..338"
+    },
+    {
+      "name": "360-light: an ambiguous replacement names its lines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-dark: the four refusals are ONE row with its count",
+      "ok": true,
+      "detail": "[\"A lu 2 éléments\",\"Modification non appliquée : index.html · 4 essais\",\"Modification non appliquée : index.html\",\"A modifié index.html\"]"
+    },
+    {
+      "name": "1440-dark: the reason is under the row",
+      "ok": true,
+      "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
+    },
+    {
+      "name": "1440-dark: opened, every try and re-reading is there",
+      "ok": true,
+      "detail": "7"
+    },
+    {
+      "name": "1440-dark: no MCP / external wording on Bird's own tool",
+      "ok": true,
+      "detail": "Projet · Un mini jeu 3D style GTA où on\nModification\n\nFichier\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRetiré :\n−  for (let i = -2; i < 14; i++) {\n\nAjouté :\n+  for (let"
+    },
+    {
+      "name": "1440-dark: the card says why",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-dark: the edit is a diff, not JSON",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "1440-dark: the page does not scroll sideways",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "1440-dark: the card fits its column",
+      "ok": true,
+      "detail": "578..1215"
+    },
+    {
+      "name": "1440-dark: an ambiguous replacement names its lines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-dark: the four refusals are ONE row with its count",
+      "ok": true,
+      "detail": "[\"A lu 2 éléments\",\"Modification non appliquée : index.html · 4 essais\",\"Modification non appliquée : index.html\",\"A modifié index.html\"]"
+    },
+    {
+      "name": "360-dark: the reason is under the row",
+      "ok": true,
+      "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
+    },
+    {
+      "name": "360-dark: opened, every try and re-reading is there",
+      "ok": true,
+      "detail": "7"
+    },
+    {
+      "name": "360-dark: no MCP / external wording on Bird's own tool",
+      "ok": true,
+      "detail": "Projet · Un mini jeu 3D style GTA où on\nModification\n\nFichier\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRetiré :\n−  for (let i = -2; i < 14; i++) {\n\nAjouté :\n+  for (let"
+    },
+    {
+      "name": "360-dark: the card says why",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-dark: the edit is a diff, not JSON",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-dark: the page does not scroll sideways",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "360-dark: the card fits its column",
+      "ok": true,
+      "detail": "54..338"
+    },
+    {
+      "name": "360-dark: an ambiguous replacement names its lines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-light-en: the four refusals are ONE row with its count",
+      "ok": true,
+      "detail": "[\"Read 2 items\",\"Change not applied: index.html · 4 tries\",\"Change not applied: index.html\",\"Edited index.html\"]"
+    },
+    {
+      "name": "360-light-en: the reason is under the row",
+      "ok": true,
+      "detail": "[\"The text to replace was not found in index.html.\",\"The text to replace appears 2 times in index.html: Bird cannot tell which one to change.\"]"
+    },
+    {
+      "name": "360-light-en: opened, every try and re-reading is there",
+      "ok": true,
+      "detail": "7"
+    },
+    {
+      "name": "360-light-en: no MCP / external wording on Bird's own tool",
+      "ok": true,
+      "detail": "Projet · Un mini jeu 3D style GTA où on\nChange\n\nFile\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRemoved :\n−  for (let i = -2; i < 14; i++) {\n\nAdded :\n+  for (let i = 0; i"
+    },
+    {
+      "name": "360-light-en: the card says why",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-light-en: the edit is a diff, not JSON",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "360-light-en: the page does not scroll sideways",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "360-light-en: the card fits its column",
+      "ok": true,
+      "detail": "54..338"
+    },
+    {
+      "name": "360-light-en: an ambiguous replacement names its lines",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": []
+}

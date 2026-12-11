@@ -885,9 +885,21 @@ RESTORED = {
 # The same tool failing the same way (qwen-code VALIDATION_RETRY_LOOP_THRESHOLD = 3, RETRY_LOOP_STOP_DIRECTIVE)
 SAME_TOOL_ERROR = 3
 STOP_RETRY = "\nSTOP: {tool} failed {n} times with this same error. Do not send this call again. {hint}"
+# The same error a second time on the same version of the project: said at once, before the stop. Production,
+# 11/12/2026 (owner's « Mini GTA 3D »): project_edit failed, the model read the file again, sent the same edit, failed
+# again, sent it a third time with other spacing: three refusals in six seconds, each followed on the page by « A lu
+# index.html ». Reading a file that did not change is not another approach (qwen-code's loopDetectionService counts
+# a re-read between two identical failing calls as the same loop); the error itself now shows the file's lines
+# (birds/canvas/exactedit.py), so the next call can be corrected from it. Past SAME_ERROR_END the turn ends and says
+# what blocks it, as it does for a command that fails the same way (``WorkPolicy.same_error``).
+SAME_AGAIN = ("\n[This is the same error as your last {tool} call{where}, and the project has not changed since: "
+              "sending this call again, or reading the file again, cannot give another result. Correct the call "
+              "from what the error above shows, or do something else.]")
+SAME_ERROR_END = 5
 RETRY_HINTS = {
-    "project_edit": "Another approach: read the file again (project_read) and quote fewer lines, exactly as shown; "
-                    "or replace the whole file with project_write.",
+    "project_edit": "Another approach: copy `old` from the lines this error shows, exactly as they are (or give "
+                    "\"line\" when it lists several matches); quote fewer lines; or replace the whole file with "
+                    "project_write. Reading the file again will show the same text: it has not changed.",
     "project_write": "Another approach: write a short skeleton first, then add each part with project_edit or "
                      "project_write with \"append\": true; or read the file first if it exists.",
     "project_run": "Another approach: run a different command, or fix what the error names; if this command "
@@ -978,6 +990,7 @@ class Loop:
         mem.setdefault("compact", {"n": 0, "fail": 0, "micro": 0, "at": -1})  # handoffs, failed summaries in a row
         mem.setdefault("files", {})  # path -> what this turn last did to it (the handoff's own file list)
         mem.setdefault("tool_errors", {})  # tool + error signature -> times in a row
+        mem.setdefault("error_heads", {})  # the same signature -> [the project's version at its last occurrence]
         mem.setdefault("partial", "")  # a text answer cut by the output limit, being continued
         mem.setdefault("conts", 0)
         mem.setdefault("cuts", 0)  # tool calls cut by the output limit (never executed)
@@ -1516,6 +1529,7 @@ class Loop:
                     policy.allow(tool, args)
                 forced = None
                 queue.pop(0)
+                same_error = 0
                 if c.get("gate"):
                     step.info["auto"] = True
                     step.info["gate"] = True
@@ -1525,10 +1539,16 @@ class Loop:
                 if step.error and step.decision not in ("denied_unconfirmed", "denied_cap"):
                     sig = name + ":" + _digest(_NOISE.sub("#", str(step.error)[:300].lower()))
                     n = mem["tool_errors"][sig] = mem["tool_errors"].get(sig, 0) + 1
+                    same_error = n
                     if n >= SAME_TOOL_ERROR:
                         result += STOP_RETRY.format(tool=name, n=n, hint=RETRY_HINTS.get(name, RETRY_HINTS[""]))
+                    elif n == 2 and tool.kind == "write" and mem["error_heads"].get(sig) == [head]:
+                        where = f" on {args['path']}" if isinstance(args.get("path"), str) and args["path"] else ""
+                        result += SAME_AGAIN.format(tool=name, where=where)
+                    mem["error_heads"][sig] = [head]
                 elif not step.error:
                     mem["tool_errors"] = {k: v for k, v in mem["tool_errors"].items() if not k.startswith(name + ":")}
+                    mem["error_heads"] = {k: v for k, v in mem["error_heads"].items() if not k.startswith(name + ":")}
                 digest = _digest(result)
                 if grade is not None:
                     result += REPEAT_NOTES[grade].format(n=len(same) + 1)
@@ -1593,6 +1613,9 @@ class Loop:
                 if flip >= FLIP_AT[2]:
                     # the fifth return to one state: nothing the model sends moves the work any more
                     return finish("no_progress", wrap_up("no_progress"))
+                if same_error >= SAME_ERROR_END:
+                    # the same refusal a fifth time, two stop directives later: the turn ends and says what blocks
+                    return finish("stuck", wrap_up("stuck", n=same_error))
                 if step.error == "runner_down" or "runner_down" in str(step.error or ""):
                     self.tools.pop("project_run", None)  # the remote computer is down: no more runs this turn
                     offered = [t.schema for t in self.tools.values()]
