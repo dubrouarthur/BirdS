@@ -1186,7 +1186,11 @@ def test_static_payload_budget():
     # counts, « À la une », « Voir plus » and the logo credits in studio-connectors*.js/.css +17.1 kB, all fetched at
     # the first opening of the library; connectors-data.js +0.7 kB; +26.7 kB in all, the logos budgeted above):
     # 5535300 + 26701 = 5562001, ceiling 5564000
-    assert total < 5564000, f"static payload is {total} bytes"
+    # the console of Bird Runner moved into the turn's details (11/12/2026, owner: « pas besoin d'afficher le runner
+    # dans l'UI si on clique pas sur le détail du think »): the step's console, the run's pictures card, FR/EN;
+    # +5.6 kB: measured 5540855, ceiling 5542000
+    # both together (connector library + console in the details): 5562001 + 5555 = 5567556, ceiling 5569000
+    assert total < 5569000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
