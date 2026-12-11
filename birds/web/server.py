@@ -64,6 +64,7 @@ from .backends import (
     conv_lang as backend_conv_lang,
 )
 from .settings import ENERGY_SOURCES, Settings
+from .notes_web import NotesIn
 
 STATIC_DIR = Path(__file__).parent / "static"
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"  # corporate site, served under /a-propos/
@@ -429,6 +430,9 @@ class ChatBody(BaseModel):
     # « Demander avant chaque exécution » (the chat's tools menu): absent until the person chose, then their boolean;
     # anything but a real boolean counts as « never chose » (never read as a choice: canvas_work.asks_runs)
     runner_ask: bool | None = None
+    # Bird's notepad for this conversation or its project (birds/web/notes_web.py): kept by the page, sent with each
+    # request, never in a temporary chat; absent = no notepad this turn (the `notes` tool is then not offered)
+    notes: NotesIn | None = None
 
     @field_validator("runner_ask", mode="before")
     @classmethod
@@ -2323,6 +2327,7 @@ def create_app(
             agent_notes=[n.model_dump() for n in body.agent_notes],
             work_steer=[n.model_dump() for n in body.work_steer],
             runner_ask=body.runner_ask,
+            notes=None if (body.temp or body.temporary is True or body.notes is None) else body.notes.plain(),
             reflexion=body.reflexion,
             canvas=canvas_in,
             repo=repo_in,

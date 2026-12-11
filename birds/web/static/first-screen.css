@@ -3494,7 +3494,7 @@ body.rp-open {
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {
   content: " · ";
 }
-.act-sub > :not(:empty):not([hidden]) ~ .act-held-pill:not([hidden])::before {
+:not(:empty):not([hidden]) ~ .act-held-pill:not([hidden])::before {
   content: "·";
   margin-inline-end: 4px;
   color: var(--muted);

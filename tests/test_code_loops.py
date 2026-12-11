@@ -546,3 +546,23 @@ def test_a_web_page_written_as_a_file_opens_in_the_canvas():
     failed.steps[0].error = "refused"
     canvas_web.adopt_files(failed, None, "fr")
     assert failed.canvas is None
+
+
+def test_a_file_read_in_parts_keeps_every_part_until_it_is_shown_again_or_changed(project, tmp_path):
+    """Live 11/12/2026 (3D game): a 190-line file read in three parts lost each part when the next arrived, and the
+    model read the three parts three times over. A part leaves the context only when shown again, or on a change."""
+    store, token, _ = project
+    texts = [call("project_read", path="js/app.js", from_line=1, to_line=2),
+             call("project_read", path="js/app.js", from_line=3, to_line=4),
+             call("project_read", path="js/app.js", from_line=1, to_line=2),
+             call("project_edit", path="js/app.js", edits=[{"old": "speed = 200", "new": "speed = 250"}], message="Vitesse"),
+             "fini"]  # fmt: skip
+    loop, msgs, _ = loop_for(store, token, texts[:2] + ["fini"], tmp_path)
+    got = results(loop.run(msgs))
+    assert "let speed" in got[0] and "return speed" in got[1]  # both parts still there
+    loop, msgs, _ = loop_for(store, token, texts[:3] + ["fini"], tmp_path)
+    got = results(loop.run(msgs))
+    assert got[0].startswith("[superseded") and "return speed" in got[1] and "let speed" in got[2]
+    loop, msgs, _ = loop_for(store, token, texts, tmp_path)
+    got = results(loop.run(msgs))
+    assert all(g.startswith("[superseded") for g in got[:3]) and "250" not in got[0]

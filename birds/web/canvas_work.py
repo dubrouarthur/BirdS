@@ -251,6 +251,11 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
     if out and agent is not None and extra and extra.get("page"):
         out.append(check_tool(agent, token, lang, ctx, project_state, str(extra.get("words") or ""),
                               base=lambda: extra.get("base")))
+    if out and agent is not None:
+        # the turn's own extra tools (Bird's notepad, birds/web/notes_web.py): the same function in the work loop
+        # as in the chat loop, so a plan or a decision noted while coding is found again at the next turn
+        have = {t.name for t in out}
+        out.extend(t for t in getattr(agent, "_turn_extras", None) or [] if t.name not in have)
     return out
 
 

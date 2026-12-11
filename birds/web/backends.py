@@ -367,6 +367,8 @@ class ChatRequest:
     # « ask before each execution » in Bird Runner: the person's own choice sent by the chat (True / False), None
     # while they never chose (the deployment's default then decides: birds/web/canvas_work.py asks_runs)
     runner_ask: bool | None = None
+    # Bird's notepad ({"scope", "items"}, birds/web/notes_web.py), cleaned by the route; None: no notepad this turn
+    notes: dict | None = None
     # who owns a code project this turn creates (codegit_web.WHO on the HTTP request, called only when one is made:
     # canvas_work.run_new); None outside the web app
     code_owner: object = None
@@ -4200,6 +4202,11 @@ class HarnessBackend:
                                                    "tokens": int(item.get("tokens") or 0)}))
                 if request.thinking else None,
             )
+            # Bird's notepad (birds/web/notes_web.py): the `notes` function when the page sent a notepad (never in
+            # a temporary chat), chosen by the model alone; each change goes back as ONE `notes` event the page keeps
+            from . import notes_web
+
+            notepad = notes_web.attach(request, ctx, getattr(request, "lang", "fr"))
             agent = Agent(
                 self.llm,
                 self.tok,
@@ -4209,8 +4216,9 @@ class HarnessBackend:
                 search=self.search,
                 hooks=hooks,
                 extras=(list(studio.extras) if studio is not None else [])
-                + (list(conn.extras) if conn is not None else []) + project_tools or None,
+                + (list(conn.extras) if conn is not None else []) + project_tools + list(notepad.extras) or None,
             )
+            agent._turn_extras = list(notepad.extras)  # the work loop offers them too (canvas_work._tools)
             agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
             agent._knowledge = request.knowledge  # the turn's knowledge bases (birds/harness/tools/knowledge.py)
             if getattr(request, "connectors", None) is not None:  # what connect_mcp may know of them (no secret)
@@ -4336,6 +4344,8 @@ class HarnessBackend:
                     repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
                                                         project_tools),
                 )
+                if notepad.reminder:  # one line: the notes' names and sizes, never their text
+                    system = (system or "") + "\n\n" + notepad.reminder
                 if facts_for is not None and facts_for.log:
                     hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]
                     compact_usage = [g["usage"] for g in facts_for.log if g.get("usage")]  # counted in the meter

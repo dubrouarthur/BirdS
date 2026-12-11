@@ -55,6 +55,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 
 LANGS = ("fr", "en")
+
+
+def _int(v) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
 SUPERSEDED = "[superseded: {path} was read again or changed later in this turn]"
 COMPACT_CHARS = 160_000  # the compaction trigger in characters, only when nobody told the window (``Loop.run`` fit)
 
@@ -1113,7 +1118,7 @@ class Loop:
             new = [*head, *said, {"role": "user", "content": harness_note(note)}, *self._restored(mem, window, cpt()),
                    *tail]  # fmt: skip
             shift = len(new) - len(tail) - last_a
-            mem["reads"] = [[a + shift, p] for a, p in mem["reads"] if a >= last_a]
+            mem["reads"] = [[r[0] + shift, *r[1:]] for r in mem["reads"] if r[0] >= last_a]
             messages[:] = new
             comp["n"], comp["at"] = comp["n"] + 1, gen
             return True
@@ -1150,11 +1155,26 @@ class Loop:
                 return int(cfg.max_result_chars)
             return int(min(cfg.max_result_chars, max(RESULT_FLOOR, window * RESULT_SHARE * CPT)))
 
-        def supersede(path: str, keep: int) -> None:
-            for at, p in mem["reads"]:
-                if p == path and at != keep and at < len(messages) and messages[at].get("role") == "tool":
+        def supersede(path: str, span: tuple | None = None) -> None:
+            """Earlier reads of ``path`` leave the context: all of them after a change of the file; after a new
+            read, only those whose lines it shows again (``span``: its first and last line). Live 11/12/2026: a
+            190-line file read in three parts lost part 1 when part 2 arrived, the model never held the whole
+            file and read the three parts three times over, until the repetition guard ended the turn."""
+            kept = []
+            for r in mem["reads"]:
+                at, p = r[0], r[1]
+                a, b = (r[2], r[3]) if len(r) >= 4 else (1, None)
+                if span is None:
+                    again = True
+                elif span[1] is None:  # a read with no end shows what the tool's page holds: only the same call
+                    again = a == span[0] and b is None
+                else:
+                    again = b is not None and span[0] <= a and b <= span[1]
+                if p != path or not again:
+                    kept.append(r)
+                elif at < len(messages) and messages[at].get("role") == "tool":
                     messages[at]["content"] = SUPERSEDED.format(path=path)
-            mem["reads"] = [[a, p] for a, p in mem["reads"] if p != path or a == keep]
+            mem["reads"] = kept
 
         def pause(step, why: str):
             run.stop_reason = why
@@ -1534,10 +1554,11 @@ class Loop:
                 mem["hist"] = [*mem["hist"][-60:], [key, head, digest, *(["ok"] if redo and not step.error else [])]]
                 path = str(args.get("path") or "")
                 if name == "project_read" and path and not step.error:
-                    supersede(path, len(messages) - 1)
-                    mem["reads"].append([len(messages) - 1, path])
+                    first, last = _int(args.get("from_line")) or 1, _int(args.get("to_line"))
+                    supersede(path, (first, last))
+                    mem["reads"].append([len(messages) - 1, path, first, last])
                 elif name in ("project_edit", "project_write") and path and not step.error:
-                    supersede(path, -1)
+                    supersede(path)
                     wrote_now = True
                 elif tool.kind == "write" and not step.error and name != "todo_write":
                     wrote_now = True

@@ -295,7 +295,7 @@
 .act-held-pill:hover .act-held-n {
   text-decoration: underline;
 }
-.act-sub > :not(:empty):not([hidden]) ~ .act-held-pill:not([hidden])::before {
+:not(:empty):not([hidden]) ~ .act-held-pill:not([hidden])::before {
   content: "·";
   margin-inline-end: 4px;
   color: var(--muted);
