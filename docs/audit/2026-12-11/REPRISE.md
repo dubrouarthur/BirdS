@@ -103,7 +103,7 @@ code-path, documents, chat-ux, session-panel, project-create-…b.json.
 - Banc : `scripts/documents_journeys.py` (sessions P, F, A, `--complex excel-charts --shared-slot`),
   `scripts/project_create_eval.py`, `scripts/trigger_bench.py` (38565/38565, ne doit pas régresser).
 
-## POINT DE REPRISE — 11/12/2026, ~21:20 UTC (relais vers un autre modèle)
+## POINT DE REPRISE — 11/12/2026, 21:00 UTC (relais vers un autre modèle)
 
 Production inchangée : commit `01b2f3d` (branche `claude/hopeful-cray-drzc5i`, Vercel `dpl_UMeHW2Gt7ix61cjvycWJom2qx2vW`).
 La branche de travail `claude/practical-planck-npk5ip` contient du travail en cours : **ne pas déployer telle quelle**.
@@ -142,7 +142,7 @@ La branche de travail `claude/practical-planck-npk5ip` contient du travail en co
   id `7c63619a-f7e4-4c9e-8883-63dd4fafd923`.
 - Jeton : demandé deux fois par `request_credential` (hôte `backboard.railway.com`, en-tête `Project-Access-Token`, sans
   préfixe). Test : `curl https://backboard.railway.com/graphql/v2 -d '{"query":"query { projectToken { projectId environmentId } }"}'`
-  (le proxy injecte le jeton). Résultat du dernier test : voir le message final de la session.
+  (le proxy injecte le jeton). Résultat à 20:59 UTC : **le jeton fonctionne** (renvoie le projet `91df0797…` et l'environnement `7c63619a…`). L'essai Sandbox peut partir.
 - Suite, dans l'ordre : essai d'une vraie Sandbox (userns, pip + npm par le filtre, autres hôtes refusés, arrêt à
   l'inactivité, confirmer `railway.FIELDS`) → corriger `railway.py` → appliquer 0022 → brancher derrière `BIRD_ATELIER`
   (liste : `docs/ENVIRONMENTS-POLICY.md` § 7) → variables Vercel (`BIRD_ATELIER_RAILWAY_TOKEN` posée par le propriétaire)
