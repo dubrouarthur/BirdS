@@ -21,7 +21,7 @@ import httpx
 import pytest
 
 from birds.workshop import lifecycle, policy, railway, store
-from birds.workshop.lifecycle import Manager, MachineSpec
+from birds.workshop.lifecycle import MachineSpec, Manager
 
 ENV = "7c63619a-f7e4-4c9e-8883-63dd4fafd923"
 SID = "0d1a0b1e-2e2b-4336-b467-178896a27c7b"

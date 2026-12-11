@@ -193,3 +193,10 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   `dpl_4B37gsEBpvP4hzSnWUEFU4mmZiem`) : console non affichée en grand pendant le travail (turns.js) + connexion
   habituelle (Google, Microsoft, code e-mail) dans la carte image sans compte. Méthode : patch des seuls fichiers
   prêts appliqué sur la branche de production (PAS de fusion de la branche de travail, qui contient des lots en cours).
+- 21:50 UTC : déploiement `dpl_4B37gsEBpvP4hzSnWUEFU4mmZiem` READY.
+- Propriétaire : « pourquoi les prez sont toujours aussi pourries et templatées on devait faire évoluer ça avec le code
+  natif ppt » + « il faut faire évoluer tout notre système documentaire » → lot `wf_582009b8-f03` (tâche `wafms1b27`) :
+  decks écrits en code python-pptx natif (bibliothèque Bird + rendu PNG + contrôle), défaut pour les modèles 35B, mesures
+  `docs/measures/decks-native-2026-12-11.md`, captures `docs/screenshots/decks-{before,after}-2026-12-11/`. Ensuite, même
+  méthode pour Word (rapports) et Excel (tableurs) neufs : À FAIRE après ce lot (le lot multi-tours documents couvre
+  l'édition des fichiers téléversés).

@@ -7,7 +7,7 @@ The work loop stays on the web server: this package only says WHERE a call runs 
     policy     the named policy of an account: its fields, everything that is refused
     store      where policies and machine rows live (Supabase function ``bird_environments``; memory for tests)
     lifecycle  ensure / sleep / destroy / reap of Atelier machines behind a ``Driver`` (``FakeDriver`` for tests)
-    railway    the Railway driver (written from the documentation; see its header for what is not confirmed)
+    railway    the Railway Sandboxes driver (names confirmed against Railway on 11/12/2026, see its header)
     resolver   (account, project, needs) -> runner address + token + policy, falling back to « Calcul »
     facts      what the Session panel is told
 
@@ -27,7 +27,8 @@ SETTINGS = {
     "BIRD_ATELIER": "0 | owner | 1 — who gets the Atelier (read by birds/envs/route.switch); default 0",
     "BIRD_ATELIER_RAILWAY_TOKEN": "project token of the environment that holds the machines and nothing else (secret)",
     "BIRD_ATELIER_RAILWAY_ENVIRONMENT": "id of that environment",
-    "BIRD_ATELIER_CHECKPOINT": "name of the toolchain checkpoint the machines boot from",
+    "BIRD_ATELIER_CHECKPOINT": "name of the golden checkpoint the machines boot from (scripts/atelier_golden.py)",
+    "BIRD_ATELIER_REGION": "region of a machine made without a checkpoint; default europe-west4-drams3a",
     "BIRD_ATELIER_CAP": "machines alive per account; default 2",
     "BIRD_ATELIER_FLEET_CAP": "machines alive in all; default 40 (the plan allows 50 per environment)",
     "BIRD_ATELIER_IDLE_MIN": "minutes without activity before a machine is put away; default 30 (1–120)",
