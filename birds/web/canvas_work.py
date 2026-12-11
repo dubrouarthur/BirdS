@@ -1238,6 +1238,8 @@ def finish(run, loop, ctx, lang: str):
     extra, project = loop.extra, loop.project
     if run.stop_reason in ("confirm", "continue"):
         _snapshot(run, extra)
+        if run.stop_reason == "continue":
+            _rest_plan(ctx, project, lang)
         return run
     repo = codegit_web.STORE.open(extra["token"])
     base, head = project.get("base"), repo.ref()
@@ -1293,6 +1295,23 @@ def finish(run, loop, ctx, lang: str):
                   "raw": ""}  # fmt: skip
     _project_event(ctx, extra, repo)
     return run
+
+
+def _rest_plan(ctx, project: dict, lang: str) -> None:
+    """Between two segments the to-do list is shown with no item « in progress ». Live 11/12/2026 (3D game, 185 s):
+    the page drew the checklist of a turn in its « slice » state with an item still running, threw (plan.js
+    ``plan.items[current].label``, ``current`` −1: activity-data.js ``planProgress``) before it sent the
+    continuation, and the turn stayed « Toujours en cours » for good. The next segment's first todo_write shows the
+    item running again. To drop once ``planProgress`` masks ``busy`` like ``current``."""
+    todos = [t for t in project.get("todos") or [] if isinstance(t, dict) and t.get("text")]
+    if ctx is None or not any(t.get("status") == "in_progress" for t in todos):
+        return
+    try:
+        plan = workmod.todo_plan([{**t, "status": "pending" if t.get("status") == "in_progress" else t.get("status")}
+                                  for t in todos], lang)  # fmt: skip
+        ctx.emit({"type": "plan", **plan})
+    except Exception:  # noqa: BLE001 - the checklist is a display; the continuation goes on
+        pass
 
 
 def _project_event(ctx, extra: dict, repo) -> None:

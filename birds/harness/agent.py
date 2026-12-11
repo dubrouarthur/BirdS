@@ -1212,9 +1212,27 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step, agent: bool =
     return d["model"]
 
 
-def _read_untrusted(ctx: Context) -> bool:
+# the tools that run code on Bird's computer: the ones needs_approval always asks about once the run is tainted
+_CODE_TOOLS = ("run_python", "run_command")
+
+
+def _read_untrusted(ctx: Context, tool: str | None = None) -> bool:
+    """The run read content Bird did not write (``tools.web.tainted``): from then on a gated call is asked.
+
+    One case is not « untrusted » for running code (``tool`` in ``_CODE_TOOLS``): everything the run read so far is
+    the person's OWN attachment (``ctx.own_reads``, counted by read_file for a file of this conversation's
+    attachments). Live 11/12/2026: « ajoute une colonne marge » on the person's own ventes_2026.xlsx stopped on
+    « Un contenu lu pendant cette requête semblait contenir des instructions », where nothing had been detected. The
+    security reasoning: the confirmation exists so that THIRD-PARTY text (a web page, search snippets, a page a
+    connector returned) cannot steer code; a file the person attached for this very work is theirs, the code runs on
+    the isolated runner and its result goes back to the same person. Two guards stay as they were: a pattern the
+    injection scanner DID find in that file sets ``run.flagged`` (the caller ORs it: the call is asked), and any
+    web content read in the run (``fetched`` holds one entry more than ``own_reads``) keeps the run tainted. A
+    resumed run does not restore ``own_reads``: it stays tainted (the safe side)."""
     from birds.harness.tools.web import tainted
 
+    if tool in _CODE_TOOLS and ctx.fetched and int(getattr(ctx, "own_reads", 0) or 0) >= len(ctx.fetched):
+        return False
     return tainted(ctx)
 
 
@@ -1344,6 +1362,8 @@ class Run:
     pending: dict | None = None  # stop_reason "confirm": {"tool", "arguments"} waiting for the user's decision
     state: dict | None = None  # stop_reason "confirm": JSON-serialisable loop state for Agent.run(resume=...)
     router: dict = field(default_factory=dict)  # the model router's decision, metadata only (router.log_meta)
+    # an office file was edited (officetools.grounded_answer): {"checked", "kept", "removed"} sentences of the model
+    office_check: dict = field(default_factory=dict)
     plan: dict | None = None  # the task plan's final checklist, when the request asked for two things or more
     notes: list[str] = field(default_factory=list)  # one short line per tool result (facts.note_of)
     figures: list[list[str]] = field(default_factory=list)  # labelled totals read by the tools ([label, amount])
@@ -2649,9 +2669,12 @@ class Agent:
                 self._deferred_all = [str(n) for n in st.get("deferred_all") or []]
                 ctx.agent_first, ctx.deferred = True, set(st.get("deferred") or [])
                 ctx.todos = [t for t in st.get("todos") or [] if isinstance(t, dict)]
+                ctx.office = agentfirst.office_on(ctx, cfg)
                 self._meta = agentfirst.schemas([t for t in self.tools if t["function"]["name"] in
                                                  set(st.get("deferred_all") or [])],
-                                                bool(getattr(self, "_canvas_ok", False)))  # fmt: skip
+                                                bool(getattr(self, "_canvas_ok", False)),
+                                                ctx.office)  # fmt: skip
+                ctx.office_reports = [e for e in st.get("af_office") or [] if isinstance(e, dict)]
                 af_hinted, af_rounds = [str(x) for x in st.get("af_hinted") or []], int(st.get("af_rounds") or 0)
                 # the agent's step budget comes back with it (a long turn paused on a confirmation must not end
                 # with no answer on the profile's short budget); put back by ``run``'s finally
@@ -2728,7 +2751,9 @@ class Agent:
             ctx.deferred = {t["function"]["name"] for t in deferred}
             self._deferred_all = sorted(ctx.deferred)
             ctx.todos = []
-            self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)))
+            # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
+            ctx.office = agentfirst.office_on(ctx, cfg)
+            self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office)
             hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed)
             if hint_line:
                 messages[-1]["content"] += hint_line
@@ -4438,7 +4463,8 @@ class Agent:
                         "deferred_all": list(getattr(self, "_deferred_all", None) or []),
                         "todos": list(getattr(ctx, "todos", None) or []), "af_hinted": af_hinted,
                         "af_rounds": af_rounds,
-                        "af_facts": agentfirst.facts_state(ctx)} if af else {}),
+                        "af_facts": agentfirst.facts_state(ctx),
+                        "af_office": list(getattr(ctx, "office_reports", None) or [])} if af else {}),
                 }
                 break
             bad_streak = 0 if ok else bad_streak + 1
@@ -4577,6 +4603,14 @@ class Agent:
             content, _tokens = strip_placeholders(content)
             # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
             # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
+            if getattr(ctx, "office_reports", None):
+                # an office file was edited in this turn: the answer is built from the harness's own reports (what
+                # was applied, refused, preserved), and a sentence of the model that claims a change they do not
+                # show is removed (officetools.grounded_answer; live 11/12/2026: « un thème bleu », « la 2e ligne
+                # du tableau est complétée » said of files that held neither)
+                from birds.harness import officetools
+
+                content, run.office_check = officetools.grounded_answer(self, content, ctx, run.lang, deadline)
             content, run.brand = brandguard.check(content, run.lang, ctx.request, label_of(self.llm))
             if "http" in content:
                 # no link of the answer carries the person's IBAN, card or e-mail address in its address
@@ -4602,6 +4636,12 @@ class Agent:
             run.answer = (content if run.stop_reason != "timeout" else "") or giveup.answer(
                 run.stop_reason, run.steps, run.lang
             )
+        if getattr(ctx, "office_reports", None) and run.stop_reason not in ("answer", "confirm", "canvas"):
+            # the turn ended without an answer of the model (time, steps) after an office file was edited: what was
+            # really done is still said, from the harness's reports
+            from birds.harness import officetools
+
+            run.answer = officetools.ensure_statement(run.answer, ctx, run.lang)
         run.messages, run.sources, run.drafts, run.files = messages, ctx.sources, ctx.drafts, ctx.files
         run.charts, run.images, run.widgets = ctx.charts, ctx.images, ctx.widgets
         if getattr(ctx, "want_sources", False):  # « donne-moi tes sources »: the pages read, as cards
@@ -4694,7 +4734,7 @@ class Agent:
             later = getattr(ctx, "deferred", None)
             if later and name in later:
                 later.discard(name)  # deferred, never refused: called by name, it is loaded (agentfirst.split)
-            raw_args = agentfirst.take_revise(name, raw_args, ctx)
+            raw_args = agentfirst.take_extra(name, raw_args, ctx)
         if name in self.extras and name not in routed:  # an MCP tool of the Studio agent (birds/harness/extras.py)
             from birds.harness import extras
 
@@ -4726,7 +4766,7 @@ class Agent:
                     step.decision = guard.gate(
                         # the approval follows what the run read, not what the injection regex caught: a draft
                         # addressed to someone the person never named is asked as soon as a page or a file was read
-                        name, args, tainted=run.flagged or _read_untrusted(ctx), side_effects=side_effects,
+                        name, args, tainted=run.flagged or _read_untrusted(ctx, name), side_effects=side_effects,
                         cfg=self.cfg, confirm=self.confirm,
                         user_text=None
                         if getattr(self.cfg, "confirm_deliverables", False)
@@ -4760,6 +4800,10 @@ class Agent:
                     ctx.seen.clear()
                     if name in ("web_search", "read_page", "read_file"):
                         ctx.fetched.append(["file" if name == "read_file" else "web", result[:40_000]])
+                        if name == "read_file" and getattr(ctx, "read_own", False):
+                            # the person's own attachment (tools/files.read_file says so): see _read_untrusted
+                            ctx.own_reads = int(getattr(ctx, "own_reads", 0) or 0) + 1
+                        ctx.read_own = False
                     if guard.scan_injection(result):
                         step.flags.append("possible_injection")
                         step.flagged_excerpt = guard.injection_excerpt(result)

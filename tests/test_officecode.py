@@ -96,7 +96,7 @@ def test_a_script_makes_a_docx_and_a_deck_with_shapes(cfg, tmp_path):
     from pptx import Presentation
 
     made = officecode.make(cfg, lambda s, u: DOCX_CODE, "un rapport", "doc", session="t1")
-    assert made.ok and made.attempts == 1 and "[t1.r1.c1] cell: Année" in made.outline
+    assert made.ok and made.attempts == 1 and "[t1.r1] Année | (empty)" in made.outline
     deck = officecode.make(cfg, lambda s, u: PPTX_CODE, "un schéma", "deck", session="t2")
     assert deck.ok
     shapes = Presentation(io.BytesIO(deck.data)).slides[0].shapes

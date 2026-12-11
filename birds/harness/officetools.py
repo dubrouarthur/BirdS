@@ -1,0 +1,733 @@
+"""Office files really edited by the agent (Bird 35B): « everything as code », and typed operations by id.
+
+Live 11/12/2026 (docs/measures/documents-2026-12-11.md, « before »): no tool edited an uploaded .pptx / .docx /
+.xlsx. The model read a lossy text dump (468 characters for a 6-slide deck) and made a NEW Bird-styled file with
+make_slides / make_document: table, picture, notes, master and theme lost, and an answer that claimed changes that
+never happened. The in-place editors existed (birds/canvas/officemap.py, officecode.py) and were measured good on
+10/12/2026, but only scripts imported them. This module wires them to the agent loop (agentfirst.py):
+
+- ``read_file`` on an office file gives the structural map with ids (``read_map``), by pages for a big file;
+- ``edit_office_file``: typed operations by id on the REAL file (officemap.apply), always available;
+- ``run_office_script``: the model writes a Python script (python-pptx / python-docx / openpyxl) that the Bird
+  Runner runs on the REAL file (« in.<ext> » → « out.<ext> »), reads the errors, fixes and runs again
+  (officecode.check_code / validate); offered when a runner is configured.
+
+Both end in ``deliver``: the HARNESS opens the result again and builds the change report (officemap.report: what
+changed per slide / paragraph / cell, what was refused and why, what was preserved), writes the edited file as the
+next VERSION of the person's file (« rapport-v2.docx »: the original and every earlier version stay, so any of them
+can be restored), shows the report as a card (widget « officeedit ») and keeps the report on the turn. The final
+answer is then built from those reports (``grounded_answer``): a sentence of the model that claims a change the
+reports do not show is removed, and what was refused is always said.
+
+Nothing here decides what the person wants: the model chooses the tool and writes the operations or the script."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+from birds.canvas import officecode, officemap
+from birds.harness import guard
+
+OFFICE_EXT = (".docx", ".pptx", ".xlsx")
+MAX_BYTES = 20 * 1024 * 1024
+MAX_VERSIONS = 99
+SCRIPT_SECONDS = 60.0
+CARD_CHANGES = 10  # lines of changes on the card (the file itself holds the rest)
+ANSWER_CHANGES = 8  # and in the answer's own statement
+CHECK_TOKENS = 200
+CHECK_S = 8.0  # the claims check: one short structured call (BIRD_OFFICE_CHECK_S)
+_VERSION = re.compile(r"^(?P<stem>.+?)-v(?P<n>[1-9]\d{0,1})$")
+_WHERE = (("bird_out",), (".bird_made",), ("",), ("pieces-jointes",))
+
+
+# ---------------------------------------------------------------- the conversation's office files and their versions
+
+
+def family(name: str) -> tuple[str, str, int]:
+    """("rapport", ".docx", 3) of « rapport-v3.docx »; version 1 is the file as the person gave it (or as Bird first
+    made it)."""
+    p = Path(str(name))
+    m = _VERSION.match(p.stem)
+    return (m.group("stem"), p.suffix.lower(), int(m.group("n"))) if m else (p.stem, p.suffix.lower(), 1)
+
+
+def _candidates(workspace: Path):
+    """Every office file at hand, the newest place first: this turn's results (bird_out), the files Bird delivered
+    in earlier turns as the browser sent them back (.bird_made/<turn>/, the newest turn first), the attachments."""
+    from birds.harness.tools.actions import MADE_DIR
+    from birds.harness.tools.files import OUT_DIR
+
+    root = Path(workspace).resolve()
+    dirs = [root / OUT_DIR]
+    made = root / MADE_DIR
+    if made.is_dir() and not made.is_symlink():
+        dirs += sorted((d for d in made.iterdir() if d.is_dir()), key=lambda d: d.name, reverse=True)
+    dirs += [root, root / "pieces-jointes"]
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        try:
+            files = sorted(f for f in d.iterdir() if f.is_file() and not f.is_symlink()
+                           and f.suffix.lower() in OFFICE_EXT and not f.name.startswith((".", "~$")))[:200]  # fmt: skip
+        except OSError:
+            continue
+        for f in files:
+            if root in f.resolve().parents:
+                yield f
+
+
+def versions(workspace: Path, name: str) -> dict[int, Path]:
+    """{version: path} of the family of ``name`` (case aside), the newest copy of each version."""
+    stem, ext, _ = family(name)
+    out: dict[int, Path] = {}
+    for f in _candidates(workspace):
+        s, e, n = family(f.name)
+        if s.lower() == stem.lower() and e == ext and n not in out:
+            out[n] = f
+    return out
+
+
+def families(workspace: Path) -> list[dict]:
+    """The office files of the conversation: [{"name" (the first version's), "latest" (its newest version's name),
+    "versions": [1, 2, …]}]."""
+    seen: dict[tuple, dict[int, Path]] = {}
+    for f in _candidates(workspace):
+        s, e, n = family(f.name)
+        seen.setdefault((s.lower(), e), {}).setdefault(n, f)
+    out = []
+    for got in seen.values():
+        first, last = got[min(got)], got[max(got)]
+        out.append({"name": first.name, "latest": last.name, "versions": sorted(got)})
+    return sorted(out, key=lambda x: x["name"].lower())
+
+
+def has_office(workspace) -> bool:
+    try:
+        return next(_candidates(Path(workspace)), None) is not None
+    except OSError:
+        return False
+
+
+def resolve(workspace: Path, asked: str) -> tuple[Path, int, dict[int, Path]] | None:
+    """The file ``asked`` means: (path, its version, every version of its family). A name WITHOUT a version (the
+    person's own file name) means its newest version, so that a follow-up edits what the last turn made and never
+    silently starts again from the original; a name WITH one (« rapport-v2.docx ») means exactly that version (this is
+    how an earlier version is restored). None when no office file of the conversation has that name."""
+    name = re.split(r"[\\/]", str(asked or "").strip())[-1]
+    if not name.lower().endswith(OFFICE_EXT):
+        return None
+    got = versions(workspace, name)
+    if not got:
+        return None
+    _, _, n = family(name)
+    explicit = bool(_VERSION.match(Path(name).stem))
+    v = n if explicit and n in got else max(got) if not explicit else None
+    return (got[v], v, got) if v is not None else None
+
+
+def _read(path: Path) -> bytes:
+    if path.stat().st_size > MAX_BYTES:
+        raise guard.ToolError("this file is larger than 20 MB")
+    return path.read_bytes()
+
+
+def _not_found(ctx, asked: str) -> guard.ToolError:
+    names = [f["latest"] for f in families(ctx.workspace)]
+    return guard.ToolError(f"no office file named « {asked} » in this conversation"
+                           + (f" (office files here: {', '.join(names)})" if names else ""))  # fmt: skip
+
+
+# ---------------------------------------------------------------- reading: the map
+
+
+def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0) -> str:
+    """What read_file gives for an office file: its map with ids (officemap.outline), one page of it."""
+    try:
+        o = officemap.outline(_read(path), path.name, start=start)
+    except ValueError as e:
+        raise guard.ToolError(str(e)) from None
+    head = f"{path.name} — version {version}" + (f" of {max(got)} (the newest is {got[max(got)].name})"
+                                                 if version != max(got) else
+                                                 f", the newest ({len(got)} version(s) kept)" if len(got) > 1 else "")
+    how = ("Map of the real file, ids in brackets. To change it: edit_office_file (operations by id)"
+           + (" or run_office_script (a Python script run on the file)" if _runner_on(ctx) else "")
+           + "; never rebuild it with make_slides / make_document / make_sheet.")
+    return f"{head}\n{how}\n{o['text']}"
+
+
+def _runner_on(ctx) -> bool:
+    from birds.harness import runner
+
+    return runner.configured(ctx.config)
+
+
+# ---------------------------------------------------------------- the tools' schemas (agentfirst.schemas)
+
+EDIT_DESC = (
+    "Change the person's REAL Word / PowerPoint / Excel file in place, by operations on the ids of its map "
+    "(read_file gives the map): the file keeps its template, styles, pictures, notes and formulas, and the result "
+    "is a new version of the same file (the earlier ones stay). Use it for any change of an existing .docx, .pptx "
+    "or .xlsx (attached, or made earlier); never rebuild such a file with make_slides / make_document / make_sheet. "
+    "Operations: set_text {id, text} (a paragraph, a shape, a table cell, notes; lines split by \\n in a slide's "
+    "text); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
+    "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
+    "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; add_rows {id: a table "
+    "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value} (a formula "
+    "written for the first cell is filled down); add_chart {id: « Sheet!H2 », chart: bar|line|pie, values: "
+    "« Sheet!C1:C41 » (first cell = series name), categories?, title?}; add_sheet {id: « Name! »}; set_theme "
+    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB}. The result is a report verified by Bird: tell the person "
+    "only what it shows. An empty list of operations on « name-v2.ext » restores that version as the newest."
+)
+SCRIPT_DESC = (
+    "« Everything as code »: write a complete Python script (python-pptx, python-docx or openpyxl; matplotlib and "
+    "PIL for pictures) that Bird runs on its computer on the person's REAL file. The file is « in.<ext> » in the "
+    "current folder; the script opens it, changes it and saves « out.<ext> » (same extension). Use it when the "
+    "change needs logic or a layout the typed operations of edit_office_file do not have (a chart, shapes and "
+    "arrows, a loop over many slides or rows, a computed table, conditional formatting, recolouring a template). "
+    "No network, no other file. An error comes back with its last lines: fix the script and call again. The result "
+    "is a new version of the same file with a report verified by Bird: tell the person only what it shows."
+)
+
+
+def schemas(runner_on: bool) -> list[dict]:
+    """The office tools offered while the conversation holds an office file."""
+
+    def fn(name, desc, props, required):
+        return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
+            "type": "object", "properties": props, "required": required, "additionalProperties": False}}}  # fmt: skip
+
+    path = {"type": "string", "minLength": 1, "maxLength": 200,
+            "description": "The file's name as list_environment and read_file give it."}  # fmt: skip
+    ops = {**officemap.OP_SCHEMA, "minItems": 0}
+    out = [fn("edit_office_file", EDIT_DESC, {"path": path, "operations": ops}, ["path", "operations"])]
+    if runner_on:
+        out.append(fn("run_office_script", SCRIPT_DESC,
+                      {"path": path, "code": {"type": "string", "minLength": 10, "maxLength": officecode.MAX_CODE}},
+                      ["path", "code"]))  # fmt: skip
+    return out
+
+
+NAMES = ("edit_office_file", "run_office_script")
+
+CONTEXT = {
+    "fr": ("fichiers Office de la conversation : {files}. Pour en modifier un, lis son plan (read_file) puis "
+           "edit_office_file{script} : le fichier réel est modifié sur place, une nouvelle version est rendue. Ne le "
+           "refais jamais avec make_slides / make_document / make_sheet"),
+    "en": ("Office files of the conversation: {files}. To change one, read its map (read_file) then "
+           "edit_office_file{script}: the real file is changed in place and a new version is handed over. Never "
+           "rebuild it with make_slides / make_document / make_sheet"),
+}
+
+
+def context_line(ctx, lang: str) -> str:
+    """One fact for the turn's context note (agentfirst.context_note): which office files the conversation holds and
+    which version is the newest. The model decides whether the message is about them."""
+    fams = families(ctx.workspace)[:6]
+    if not fams:
+        return ""
+    lg = "en" if lang == "en" else "fr"
+
+    def one(f: dict) -> str:
+        name = " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", f["name"]).split())[:80]
+        if len(f["versions"]) == 1:
+            return name
+        return f"{name} (version {max(f['versions'])}, {len(f['versions'])} versions)"
+
+    return CONTEXT[lg].format(files=", ".join(one(f) for f in fams),
+                              script=(" ou run_office_script" if lg == "fr" else " or run_office_script")
+                              if _runner_on(ctx) else "")  # fmt: skip
+
+
+# ---------------------------------------------------------------- delivering a new version, with the harness's report
+
+
+def _next_path(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
+    from birds.harness.tools.files import OUT_DIR
+
+    stem, ext, _ = family(src.name)
+    n = max(got) + 1
+    if n > MAX_VERSIONS:
+        raise guard.ToolError("this file already has 99 versions")
+    out = Path(ctx.workspace).resolve() / OUT_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^\w.\- ]+", "", stem, flags=re.UNICODE).strip()[:80] or "document"
+    return out / f"{safe}-v{n}{ext}", n
+
+
+def deliver(ctx, src: Path, version: int, got: dict[int, Path], before: bytes, after: bytes, log: list[str],
+            how: str, lang: str, script: str = "") -> tuple[dict, str]:  # fmt: skip
+    """The edited file written as the next version, opened again and compared with the version it came from: (the
+    report entry kept on the turn, the text the model reads)."""
+    rep = officemap.report(before, after, src.name, log)
+    restored = how == "restore"
+    if rep["same"] and not restored:
+        entry = {"file": src.name, "name": src.name, "version": version, "from": version, "how": how,
+                 "report": rep, "delivered": False}  # fmt: skip
+        _keep(ctx, entry)
+        return entry, model_text(entry)
+    path, n = _next_path(ctx, src, got)
+    path.write_bytes(after)
+    rel = path.relative_to(Path(ctx.workspace).resolve()).as_posix()
+    if rel not in ctx.files:
+        ctx.files.append(rel)
+    entry = {"file": path.name, "name": got[min(got)].name, "version": n, "from": version, "how": how,
+             "report": rep, "delivered": True, "path": rel, "versions": sorted([*got, n])}  # fmt: skip
+    if script:
+        # the script stays with the file (a later turn reads it, changes it and runs it again): a text file beside
+        # the new version, travelling with the conversation's files like any deliverable
+        sp = path.with_name(f"{path.stem}.script.txt")
+        sp.write_text(guard.redact(script), encoding="utf-8")
+        srel = sp.relative_to(Path(ctx.workspace).resolve()).as_posix()
+        if srel not in ctx.files:
+            ctx.files.append(srel)
+        entry["script"] = sp.name
+    _keep(ctx, entry)
+    ctx.widgets.append(card(entry, lang))
+    ctx.step_info = {**(getattr(ctx, "step_info", None) or {}),
+                     "office": {"file": path.name, "version": n, "how": how, **rep["counts"],
+                                "refused": len(rep["refused"])}}  # fmt: skip
+    return entry, model_text(entry)
+
+
+def _keep(ctx, entry: dict) -> None:
+    reports = getattr(ctx, "office_reports", None)
+    if reports is None:
+        reports = ctx.office_reports = []
+    reports.append(entry)
+
+
+def _lost(rep: dict) -> list[dict]:
+    return [p for p in rep["preserved"] if not p["kept"]]
+
+
+def model_text(entry: dict) -> str:
+    """The verified report as the model reads it (English, like every tool result)."""
+    rep = entry["report"]
+    lines = []
+    if entry["delivered"]:
+        lines.append(f"New version written and shown to the person as a download card: {entry['file']} (version "
+                     f"{entry['version']}, made from version {entry['from']}; the earlier versions are kept).")
+    else:
+        lines.append(f"Nothing changed in {entry['file']}: no new version was written.")
+    c = rep["counts"]
+    lines.append(f"Verified by Bird by opening the result again: {c['changed']} item(s) changed, {c['added']} "
+                 f"added, {c['removed']} removed.")
+    for ch in rep["changes"][:20]:
+        if ch["what"] == "changed":
+            lines.append(f"- changed [{ch['id']}] ({ch['where']}): « {ch['before']} » -> « {ch['after']} »")
+        elif ch["what"] == "added":
+            lines.append(f"- added [{ch['id']}] ({ch['where']}, {ch['type']}): « {ch['after']} »")
+        else:
+            lines.append(f"- removed ({ch['where']}, {ch['type']}): « {ch['before']} »")
+    more = sum(c.values()) - min(len(rep["changes"]), 20)
+    if more > 0:
+        lines.append(f"- … and {more} more")
+    if rep["applied"]:
+        lines.append("Applied: " + "; ".join(rep["applied"][:20]))
+    if rep["refused"]:
+        lines.append("REFUSED (not done): " + "; ".join(rep["refused"][:20]))
+    kept = ", ".join(f"{p['what']} {p['after']}" for p in rep["preserved"] if p["kept"])
+    lines.append(f"Preserved: {kept}." if kept else "")
+    lost = _lost(rep)
+    if lost:
+        lines.append("LOST or changed: " + ", ".join(f"{p['what']} {p['before']} -> {p['after']}" for p in lost))
+    lines.append("Tell the person only what this report shows: never claim a change that is not listed, and say "
+                 "plainly what was refused or lost. A refused operation can be corrected and tried again.")
+    return "\n".join(x for x in lines if x)
+
+
+# ---------------------------------------------------------------- the tools
+
+
+def third_party(run, ctx) -> bool:
+    """Something else than the person's own attachments was read this turn, or an injection was flagged."""
+    return bool(getattr(run, "flagged", False)) or len(getattr(ctx, "fetched", None) or []) > int(
+        getattr(ctx, "own_reads", 0) or 0)
+
+
+def edit(agent, args: dict, run, ctx) -> str:
+    got = resolve(ctx.workspace, args["path"])
+    if got is None:
+        raise _not_found(ctx, args["path"])
+    src, version, fam = got
+    ops = list(args.get("operations") or [])
+    before = _read(src)
+    if not ops:
+        if version == max(fam):
+            raise guard.ToolError("no operation given: nothing to change (give operations, or name an earlier "
+                                  "version such as « name-v2.ext » to restore it)")  # fmt: skip
+        entry, text = deliver(ctx, src, version, fam, _read(fam[max(fam)]), before, [f"restored version {version}"],
+                              "restore", run.lang)  # fmt: skip
+        return text
+    after, log = officemap.apply(before, src.name, ops)
+    if after is None:
+        raise guard.ToolError("; ".join(log)[:600] + ". Read the file's map (read_file) and correct the operations.")
+    if log and all(x.startswith("refused") for x in log):
+        entry = {"file": src.name, "name": src.name, "version": version, "from": version, "how": "operations",
+                 "report": officemap.report(before, before, src.name, log), "delivered": False}  # fmt: skip
+        _keep(ctx, entry)
+        raise guard.ToolError("every operation was refused, nothing changed: " + "; ".join(log)[:900]
+                              + ". The ids are those of the file's map: read it (read_file) and correct the call.")  # fmt: skip
+    _entry, text = deliver(ctx, src, version, fam, before, after, log, "operations", run.lang)
+    return text
+
+
+def script(agent, args: dict, run, ctx) -> str:
+    """run_office_script: the model's script, checked (officecode.check_code), run on the Bird Runner on a copy of the
+    real file, the result validated (officecode.validate) and compared with the original by the harness. An error
+    is the tool's result: the model reads it, fixes its script and calls again (the loop is the model's)."""
+    from birds.harness import runner
+
+    if not runner.configured(ctx.config):
+        raise guard.ToolError("Bird's computer is not available here: use edit_office_file (operations by id)")
+    if third_party(run, ctx):
+        # Security: a script is code. Once text from outside the conversation was read this turn (a web page, a
+        # connector, a deliverable built from them) or an injection was flagged, the model may be repeating someone
+        # else's instructions: the typed operations stay (they can only change the file's content by id), code does
+        # not. The person's own attachments do not count (Agent._read_untrusted explains why).
+        raise guard.ToolError("content from outside the conversation was read this turn: scripts are not run after "
+                              "it. Use edit_office_file (operations by id) for this change.")  # fmt: skip
+    got = resolve(ctx.workspace, args["path"])
+    if got is None:
+        raise _not_found(ctx, args["path"])
+    src, version, fam = got
+    ext = src.suffix.lower().lstrip(".")
+    code = str(args["code"])
+    problems = officecode.check_code(code)
+    if problems:
+        raise guard.ToolError("the script may not run: " + "; ".join(problems)[:600]
+                              + f". Only {officecode.LIB[ext]}, the standard library and drawing modules; the "
+                              f"file is in.{ext}, the result out.{ext}.")  # fmt: skip
+    before = _read(src)
+    session = runner.session_of(ctx.config, ctx)
+    t0 = time.monotonic()
+    try:
+        runner.put_file(ctx.config, session, f"in.{ext}", before)
+        # a result of an earlier run must never be taken for this one's: the script itself removes nothing, so the
+        # harness removes the output first (a missing file fails validation if the script saves nothing)
+        runner.execute(ctx.config, f"import os\nif os.path.exists('out.{ext}'):\n    os.remove('out.{ext}')\n",
+                       timeout=10.0, session=session)
+        res = runner.execute(ctx.config, code, timeout=SCRIPT_SECONDS, session=session)
+    except runner.RunnerError as e:
+        raise guard.ToolError(f"Bird's computer could not run the script ({e}): use edit_office_file") from None
+    out = guard.redact(str(res.get("stdout") or ""))[-600:]
+    if res.get("exit_code") != 0 or res.get("timed_out"):
+        err = guard.redact(str(res.get("stderr") or ""))[-1500:]
+        raise guard.ToolError(("the script timed out" if res.get("timed_out") else "the script failed")
+                              + f":\n{err}\nFix the script and call run_office_script again (the file is unchanged).")
+    try:
+        after = runner.get_file(ctx.config, session, f"out.{ext}")
+    except runner.RunnerError:
+        after = None
+    bad = officecode.validate(after, ext)
+    if bad:
+        raise guard.ToolError(f"the script ran but its result is refused: {'; '.join(bad)[:400]}. It must save the "
+                              f"changed file as out.{ext} in the current folder.")  # fmt: skip
+    log = [f"script run in {time.monotonic() - t0:.1f} s"]
+    entry, text = deliver(ctx, src, version, fam, before, after, log, "script", run.lang, script=code)
+    if entry["delivered"] and out.strip():
+        text += "\nThe script printed:\n" + out
+    return text
+
+
+RUN = {"edit_office_file": edit, "run_office_script": script}
+
+
+# ---------------------------------------------------------------- the report in the person's words (FR / EN)
+
+_W = {
+    "fr": {"slide": "diapo", "sheet": "feuille", "table": "tableau", "body": "", "header": "en-tête",
+           "footer": "pied de page", "deck": "présentation", "workbook": "classeur",
+           "t.title": "titre", "t.text": "texte", "t.notes": "notes", "t.row": "ligne", "t.paragraph": "paragraphe",
+           "t.picture": "image", "t.table": "tableau", "t.slide": "diapo", "t.group": "groupe", "t.chart": "graphique",
+           "t.sheet": "feuille", "t.header": "en-tête", "t.footer": "pied de page", "t.shape": "forme",
+           "t.deck": "thème", "t.workbook": "classeur",
+           "added": "ajouté", "removed": "supprimé", "more": "… et {n} autre(s) changement(s)",
+           "rows": "{n} lignes modifiées", "rows_added": "{n} lignes ajoutées",
+           "p.slides": "diapos", "p.masters": "masque(s)", "p.layouts": "dispositions", "p.pictures": "image(s)",
+           "p.tables": "tableau(x)", "p.groups": "groupe(s)", "p.charts": "graphique(s)", "p.notes": "notes",
+           "p.paragraphs": "paragraphes", "p.headers": "en-tête(s)", "p.footers": "pied(s) de page",
+           "p.sections": "section(s)", "p.styles": "styles", "p.headings": "titres", "p.sheets": "feuille(s)",
+           "p.formulas": "formules", "p.merged": "fusion(s)", "p.names": "nom(s)", "p.rows": "lignes",
+           "p.media": "média(s)", "p.theme": "thème", "p.background": "fond"},
+    "en": {"slide": "slide", "sheet": "sheet", "table": "table", "body": "", "header": "header", "footer": "footer",
+           "deck": "deck", "workbook": "workbook",
+           "t.title": "title", "t.text": "text", "t.notes": "notes", "t.row": "row", "t.paragraph": "paragraph",
+           "t.picture": "picture", "t.table": "table", "t.slide": "slide", "t.group": "group", "t.chart": "chart",
+           "t.sheet": "sheet", "t.header": "header", "t.footer": "footer", "t.shape": "shape", "t.deck": "theme",
+           "t.workbook": "workbook",
+           "added": "added", "removed": "removed", "more": "… and {n} more change(s)",
+           "rows": "{n} rows changed", "rows_added": "{n} rows added",
+           "p.slides": "slides", "p.masters": "master(s)", "p.layouts": "layouts", "p.pictures": "picture(s)",
+           "p.tables": "table(s)", "p.groups": "group(s)", "p.charts": "chart(s)", "p.notes": "notes",
+           "p.paragraphs": "paragraphs", "p.headers": "header(s)", "p.footers": "footer(s)",
+           "p.sections": "section(s)", "p.styles": "styles", "p.headings": "headings", "p.sheets": "sheet(s)",
+           "p.formulas": "formulas", "p.merged": "merged range(s)", "p.names": "name(s)", "p.rows": "rows",
+           "p.media": "media", "p.theme": "theme", "p.background": "background"},
+}  # fmt: skip
+_SAID = {
+    "fr": {"head": "**{file}** — version {version}, vérifiée par Bird en rouvrant le fichier (l'original et les "
+                   "versions précédentes sont conservés) :",
+           "restored": "**{file}** — la version {from_} est rétablie comme version {version}.",
+           "same": "**{file}** n'a pas été modifié.",
+           "refused": "Non fait :", "kept": "Conservé : {list}.", "lost": "Perdu ou modifié : {list}.",
+           "script": "Script conservé : {name}.", "none": "aucun changement constaté dans le fichier"},
+    "en": {"head": "**{file}** — version {version}, verified by Bird by opening the file again (the original and "
+                   "the earlier versions are kept):",
+           "restored": "**{file}** — version {from_} is restored as version {version}.",
+           "same": "**{file}** was not changed.",
+           "refused": "Not done:", "kept": "Preserved: {list}.", "lost": "Lost or changed: {list}.",
+           "script": "Script kept: {name}.", "none": "no change found in the file"},
+}  # fmt: skip
+_REFUSED = re.compile(r"^refused (?P<what>.*?)(?:: (?P<why>.*))?$", re.S)
+
+
+def _where(ch: dict, w: dict) -> str:
+    kind, _, rest = str(ch["where"]).partition(" ")
+    word = w.get(kind, kind)
+    return f"{word} {rest}".strip() if word else ""
+
+
+def change_items(rep: dict, lang: str, limit: int) -> list[dict]:
+    """The report's changes as short items in the person's language: {"what": changed / added / removed / note,
+    "lead" (where and what kind), "before", "after"}. A long run of rows changed in one sheet or table (a column
+    filled down) is one item with one example; what does not fit is counted in a last « note » item."""
+    w = _W["en" if lang == "en" else "fr"]
+    out: list[dict] = []
+    groups: dict[tuple, list[dict]] = {}
+    for ch in rep["changes"]:
+        groups.setdefault((ch["where"], ch["what"], ch["type"]), []).append(ch)
+    for (_where_key, what, typ), chs in groups.items():
+        t = w.get(f"t.{typ}", typ)
+        if typ == "row" and len(chs) > 3:
+            ex = chs[0]
+            label = (w["rows_added"] if what == "added" else w["rows"]).format(n=len(chs))
+            out.append({"what": "note", "lead": _where(ex, w), "before": "",
+                        "after": f"{label} (ex. « {ex['after'] or ex['before']} »)"})  # fmt: skip
+            continue
+        for ch in chs:
+            where = _where(ch, w)
+            lead = f"{where}, {t}" if where and where.split(" ")[0] != t else where or t
+            if what == "changed" and typ in ("deck", "workbook"):
+                out.append({"what": "note", "lead": t, "before": "", "after": _theme_delta(ch["before"], ch["after"])})
+            else:
+                out.append({"what": what, "lead": lead, "before": ch["before"] if what != "added" else "",
+                            "after": ch["after"] if what != "removed" else ""})  # fmt: skip
+    total = sum(rep["counts"].values())
+    shown_changes = len(rep["changes"])
+    if len(out) > limit:
+        hidden = len(out) - limit
+        out = out[:limit] + [{"what": "more", "lead": "", "before": "",
+                              "after": w["more"].format(n=hidden + max(0, total - shown_changes))}]  # fmt: skip
+    elif total > shown_changes:
+        out.append({"what": "more", "lead": "", "before": "", "after": w["more"].format(n=total - shown_changes)})
+    return out
+
+
+def change_lines(rep: dict, lang: str, limit: int) -> list[str]:
+    """``change_items`` as lines of text (the answer's statement)."""
+    w = _W["en" if lang == "en" else "fr"]
+    out = []
+    for it in change_items(rep, lang, limit):
+        if it["what"] == "changed":
+            out.append(f"{it['lead']} : « {it['before']} » → « {it['after']} »")
+        elif it["what"] == "added":
+            out.append(f"{it['lead']} {w['added']} : « {it['after']} »")
+        elif it["what"] == "removed":
+            out.append(f"{it['lead']} {w['removed']} : « {it['before']} »")
+        else:
+            out.append(f"{it['lead']} : {it['after']}" if it["lead"] else it["after"])
+    return out
+
+
+def _theme_delta(before: str, after: str) -> str:
+    a = dict(re.findall(r"(\w+)=([0-9A-F]{6})", before))
+    b = dict(re.findall(r"(\w+)=([0-9A-F]{6})", after))
+    d = [f"{k} {a.get(k, '?')} → {v}" for k, v in b.items() if a.get(k) != v]
+    return ", ".join(d) if d else f"« {after[:120]} »"
+
+
+def refused_lines(rep: dict) -> list[str]:
+    out = []
+    for r in rep["refused"]:
+        m = _REFUSED.match(r)
+        out.append((f"{m.group('what')} — {m.group('why')}" if m and m.group("why") else r)[:240])
+    return out
+
+
+def preserved_text(rep: dict, lang: str, kept: bool = True) -> str:
+    w = _W["en" if lang == "en" else "fr"]
+    bits = []
+    for p in rep["preserved"]:
+        if p["kept"] != kept or p["what"] in ("styles", "media", "rows", "paragraphs"):
+            continue
+        label = w.get(f"p.{p['what']}", p["what"])
+        if kept:
+            if p["after"] in (0, "", None):
+                continue
+            bits.append(f"{p['after']} {label}" if isinstance(p["after"], int) else f"{label} « {p['after']} »")
+        else:
+            bits.append(f"{label} {p['before']} → {p['after']}")
+    return ", ".join(bits)
+
+
+def statement(entry: dict, lang: str, limit: int = ANSWER_CHANGES) -> str:
+    """What one edit really did, as the answer says it (built from the harness's report only)."""
+    lg = "en" if lang == "en" else "fr"
+    s, rep = _SAID[lg], entry["report"]
+    if not entry["delivered"]:
+        lines = [s["same"].format(file=entry["file"])]
+    elif entry["how"] == "restore":
+        lines = [s["restored"].format(file=entry["file"], from_=entry["from"], version=entry["version"])]
+    else:
+        lines = [s["head"].format(file=entry["file"], version=entry["version"])]
+        changes = change_lines(rep, lg, limit)
+        lines += [f"- {x}" for x in changes] or [f"- {s['none']}"]
+    refused = refused_lines(rep)
+    if refused:
+        lines.append("")
+        lines.append(s["refused"])
+        lines += [f"- {x}" for x in refused[:8]]
+    if entry["delivered"] and entry["how"] != "restore":
+        kept, lost = preserved_text(rep, lg), preserved_text(rep, lg, kept=False)
+        if kept or lost:
+            lines.append("")
+        if kept:
+            lines.append(s["kept"].format(list=kept))
+        if lost:
+            lines.append(s["lost"].format(list=lost))
+    return "\n".join(lines)
+
+
+def card(entry: dict, lang: str) -> dict:
+    """The « officeedit » card (birds/web/static/officeedit.js): every word from the harness's report."""
+    lg = "en" if lang == "en" else "fr"
+    rep = entry["report"]
+    return {"type": "officeedit", "lang": lg, "file": entry["file"], "name": entry["name"], "kind": rep["kind"],
+            "version": entry["version"], "from": entry["from"], "how": entry["how"],
+            "versions": entry.get("versions") or [], "counts": rep["counts"],
+            "changes": [{"what": x["what"], "lead": x["lead"][:80], "before": x["before"][:200],
+                         "after": x["after"][:200]} for x in change_items(rep, lg, CARD_CHANGES)],
+            "refused": [x[:260] for x in refused_lines(rep)[:6]],
+            "kept": preserved_text(rep, lg)[:300], "lost": preserved_text(rep, lg, kept=False)[:300],
+            **({"script": entry["script"]} if entry.get("script") else {})}  # fmt: skip
+
+
+# ---------------------------------------------------------------- the final answer, grounded in the reports
+
+CHECK_SYSTEM = (
+    "You check an assistant's answer about a document it edited against the REPORT the system built by opening "
+    "the edited file. The answer is given as numbered sentences. List the numbers of the sentences that state, "
+    "as done, a change to the file that the report does not show (a change that is absent from the report, that "
+    "the report lists as not done, or with figures or names that differ from the report). Sentences that only "
+    "repeat what the report shows, give advice, ask a question or offer a next step are fine. Answer with one "
+    'JSON object: {"unsupported": [numbers]}.'
+)
+CHECK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["unsupported"],
+                "properties": {"unsupported": {"type": "array", "maxItems": 40,
+                                               "items": {"type": "integer", "minimum": 1, "maximum": 60}}}}  # fmt: skip
+_SENT = re.compile(r"(?<=[.!?…])\s+(?=[A-ZÀ-ÝÉ«\"(\-*•\d])|\n+")
+
+
+def sentences(text: str) -> list[str]:
+    return [s.strip() for s in _SENT.split(str(text or "")) if s and s.strip()][:60]
+
+
+def unsupported(agent, answer: str, said: str, deadline: float | None = None) -> list[int] | None:
+    """The numbers (from 1) of the answer's sentences that claim a change the reports do not show, as one short
+    structured model call decides; None when the call could not decide (then the model's text is not kept)."""
+    import os
+
+    from birds.harness.router import parse_raw, structured_extra, structured_kind
+    from birds.render import prompt as render_prompt
+
+    sents = sentences(answer)
+    if not sents:
+        return []
+    llm, tok = getattr(agent, "llm", None), getattr(agent, "tok", None)
+    if llm is None or tok is None:
+        return None
+    try:
+        budget = float(os.environ.get("BIRD_OFFICE_CHECK_S") or CHECK_S)
+    except ValueError:
+        budget = CHECK_S
+    end = time.monotonic() + budget
+    if deadline is not None:
+        end = min(end, deadline)
+    try:
+        kind = structured_kind(llm, deadline=end)
+        user = "REPORT:\n" + said[:6000] + "\n\nANSWER:\n" + "\n".join(f"{i}. {s[:400]}" for i, s in enumerate(sents, 1))
+        p = render_prompt(tok, [{"role": "system", "content": CHECK_SYSTEM}, {"role": "user", "content": user}], [],
+                          False)  # fmt: skip
+        prefix = '{"unsupported":'
+        if not kind:
+            p += prefix
+        out = llm.generate(p, CHECK_TOKENS, ["<|im_end|>", "<|endoftext|>"], deadline=end,
+                           extra={"temperature": 0, **structured_extra(kind, CHECK_SCHEMA)})  # fmt: skip
+        obj = parse_raw(out.get("text") or "", "" if kind else prefix)
+    except Exception:  # noqa: BLE001 - no verdict: the caller keeps the harness's statement only
+        return None
+    got = obj.get("unsupported") if isinstance(obj, dict) else None
+    if not isinstance(got, list):
+        return None
+    return sorted({int(n) for n in got if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(sents)})
+
+
+def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None = None) -> tuple[str, dict]:
+    """The final answer of a turn that edited office files: the harness's statement of each edit (applied, refused,
+    preserved), then the model's own words, each sentence kept only if the reports support it (``unsupported``). No
+    verdict (no model, a timeout): the statement alone. Returns (answer, {"kept", "removed", "checked"})."""
+    reports = [e for e in getattr(ctx, "office_reports", None) or []]
+    if not reports:
+        return content, {}
+    # one statement per file: its last delivered version's (a file edited twice in the turn is told once, with the
+    # refusals of every attempt), else its last attempt's
+    last: dict[str, dict] = {}
+    refused: dict[str, list[str]] = {}
+    for e in reports:
+        key = e["name"].lower()
+        refused.setdefault(key, [])
+        if e["delivered"] or key not in last or not last[key]["delivered"]:
+            if key in last and last[key]["delivered"] and e["delivered"]:
+                refused[key] = []  # a later version: what an earlier attempt refused was tried again in it
+            last[key] = e
+        refused[key] += [r for r in e["report"]["refused"] if r not in refused[key]]
+    blocks = []
+    for key, e in last.items():
+        rep = {**e["report"], "refused": refused[key] if not e["delivered"] else e["report"]["refused"]}
+        blocks.append(statement({**e, "report": rep}, lang))
+    said = "\n\n".join(blocks)
+    sents = sentences(content)
+    info = {"checked": False, "kept": 0, "removed": 0}
+    bad = unsupported(agent, content, said, deadline) if sents else []
+    if bad is None:
+        return said, {**info, "removed": len(sents)}
+    info["checked"] = True
+    keep = [s for i, s in enumerate(sents, 1) if i not in set(bad)]
+    info.update(kept=len(keep), removed=len(bad))
+    own = _rejoin(content, keep) if bad else content.strip()
+    return (said + ("\n\n" + own if own else "")).strip(), info
+
+
+def _rejoin(content: str, keep: list[str]) -> str:
+    """The kept sentences in their order, a list item on its own line."""
+    out = ""
+    for s in keep:
+        out += ("\n" if s.startswith(("-", "*", "•")) or re.match(r"\d+[.)]\s", s) else " " if out else "") + s
+    return out.strip()
+
+
+def ensure_statement(answer: str, ctx, lang: str) -> str:
+    """A turn that did not end on an answer of the model (time, steps): what was really done is still said."""
+    if not getattr(ctx, "office_reports", None):
+        return answer
+    said, _ = grounded_answer(None, "", ctx, lang)
+    return (str(answer or "").strip() + "\n\n" + said).strip() if said not in str(answer or "") else answer
+
+
+def state(ctx) -> list:
+    """The turn's reports as plain JSON (a run paused on a confirmation keeps them)."""
+    return json.loads(json.dumps(getattr(ctx, "office_reports", None) or [], ensure_ascii=False, default=str))

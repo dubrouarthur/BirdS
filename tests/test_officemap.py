@@ -53,8 +53,10 @@ def test_a_docx_outline_names_paragraphs_styles_and_cells():
     o = officemap.outline(_docx(), "r.docx")
     assert o["kind"] == "docx"
     assert "[p1] paragraph (Heading 1): Rapport annuel" in o["text"]
-    assert "[p3] paragraph (List Bullet): Deuxième paragraphe." in o["text"]
-    assert "[t1.r2.c2] cell: 2025" in o["text"]
+    assert "[p3] paragraph (List Bullet): • Deuxième paragraphe." in o["text"]
+    # a table is one item in its place, a row per line (11/12/2026: a cell per line hid that it was a table)
+    assert "[t1] table" in o["text"] and "2 rows × 2 columns" in o["text"]
+    assert "[t1.r2] (empty) | 2025" in o["text"]
 
 
 def test_a_docx_edit_keeps_the_run_formatting_and_the_style():
@@ -94,7 +96,7 @@ def test_an_xlsx_edit_keeps_formulas_and_number_formats():
 
     data = _xlsx()
     o = officemap.outline(data, "b.xlsx")
-    assert "[Budget!B3] formula: =SUM(B1:B2)" in o["text"]
+    assert "[Budget!B3:B3] =SUM(B1:B2)" in o["text"] and "1 formula(s)" in o["text"]
     out, log = officemap.apply(data, "b.xlsx", [{"op": "set_value", "id": "Budget!B1", "value": 120},
                                                 {"op": "set_value", "id": "Autre!A1", "value": 1}])  # fmt: skip
     ws = load_workbook(io.BytesIO(out))["Budget"]
@@ -105,7 +107,7 @@ def test_an_xlsx_edit_keeps_formulas_and_number_formats():
 def test_malformed_operations_and_unreadable_files_are_refused_by_name():
     out, log = officemap.apply(_docx(), "r.docx", [{"op": "rewrite_all", "id": "p1"}])
     assert out is None and log == ["operation 1: unknown op"]
-    out, log = officemap.apply(_docx(), "r.docx", [{"op": "set_text", "id": "p1", "text": "x", "style": "Title"}])
+    out, log = officemap.apply(_docx(), "r.docx", [{"op": "set_text", "id": "p1", "text": "x", "colour": "red"}])
     assert out is None and "only op / id / text / value" in log[0]
     out, log = officemap.apply(b"not a zip", "r.docx", [])
     assert out is None and "does not open" in log[-1]

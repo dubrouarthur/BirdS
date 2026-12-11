@@ -420,3 +420,17 @@ def test_a_memo_the_model_copied_into_its_answer_is_never_shown():
     assert canvas_work._no_memo(said) == "La vitesse est ralentie.\n\nDites-moi si c'est mieux."
     assert canvas_work._no_memo("Done.\n\n[Memo of this turn — tools: check_page]") == "Done."
     assert canvas_work._no_memo("Un tableau [1, 2] reste.") == "Un tableau [1, 2] reste."
+
+
+def test_a_segment_that_pauses_leaves_no_item_in_progress_on_the_page():
+    # the page's checklist threw on a paused turn whose list had an item « running », and never sent the continuation
+    ctx = Ctx()
+    project = {"todos": [{"text": "Écrire index.html", "status": "done"}, {"text": "Vérifier", "status": "in_progress"},
+                         {"text": "Corriger", "status": "pending"}]}  # fmt: skip
+    canvas_work._rest_plan(ctx, project, "fr")
+    assert [(i["label"], i["status"]) for i in ctx.events[-1]["items"]] == [
+        ("Écrire index.html", "done"), ("Vérifier", "todo"), ("Corriger", "todo")]
+    assert ctx.events[-1]["type"] == "plan" and project["todos"][1]["status"] == "in_progress"  # the list itself is kept
+    quiet = Ctx()
+    canvas_work._rest_plan(quiet, {"todos": [{"text": "x", "status": "done"}]}, "fr")
+    assert quiet.events == []
