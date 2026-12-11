@@ -15,7 +15,12 @@ appliquée : index.html », again and again), and the game opened on « COLLISIO
 - the same refusal a second time on the same version says that reading again changes nothing, a third gets the
   stop directive (which no longer sends the model back to read), a fifth ends the turn;
 - a check that presses keys and waits for a text already on the page at load is not a pass, and the page's text at
-  load is given with the checks.
+  load is given with the checks; that text comes from a check of the harness's own played by Bird Runner as deployed
+  (no runner change), and a runner that sends its own fact wins;
+- the same failed page check after each of several different changes says that they miss the cause, then ends the
+  turn (the micro measure's « before » run moved the car's start 15 times);
+- the card of a failed project edit is Bird's own project, never a remote server, and « avec votre accord » only
+  when the person was asked.
 """
 
 from __future__ import annotations
@@ -493,3 +498,64 @@ def test_a_failed_project_edit_card_is_never_a_remote_server_and_asks_nothing_it
         assert ("\"asked\": true" in text) is asked
         assert "Résultat reçu de" not in text and "rien d'autre n'a été fait" not in text
         assert "apparaît 2 fois dans index.html" in text
+
+
+# ------------------------------------------------------------------ the same failed check after every change
+
+
+def page_checker(st: dict, store, token, problems):
+    """check_page as the loop sees it: it records ``last_page`` for the version it looked at (canvas_work)."""
+
+    def run(args):
+        ok = problems(text_of(store, token)) == []
+        st["last_page"] = {"checked": True, "ok": ok, "head": store.open(token).ref(),
+                           "problems": problems(text_of(store, token))}  # fmt: skip
+        return "Page index.html checked in a browser." + ("" if ok else " Problems to fix:\n- " + "\n- ".join(
+            problems(text_of(store, token))))  # fmt: skip
+
+    schema = {"type": "function", "function": {"name": "check_page", "description": "Check the page.",
+                                               "parameters": {"type": "object", "properties": {}}}}  # fmt: skip
+    return extras.ExtraTool("check_page", schema, run, read_only=True, origin="project", risk="read")
+
+
+def loop_with_check(store, token, texts, tmp_path, problems):
+    loop, msgs, llm = loop_for(store, token, texts, tmp_path)
+    loop.tools["check_page"] = page_checker(loop.project, store, token, problems)
+    return loop, msgs, llm
+
+
+STUCK = ["acceptance check « Le jeu tourne tout seul » failed: the text « COLLISION » is still on the page after the "
+         "steps (page text then: « Vitesse : 0 km/h COLLISION »)"]  # fmt: skip
+CHECK = call("check_page")
+
+
+def nudge(z: int) -> str:
+    return call("project_edit", path="index.html", edits=[{"old": f"  state.z = {z - 16};", "new": f"  state.z = {z};"}],
+                message="Départ plus loin")  # fmt: skip
+
+
+def test_the_same_failed_check_after_each_change_says_the_changes_miss_the_cause_then_ends(tmp_path):
+    # the micro measure's « before » run: the start moved 16 units further, 15 times, the check failing alike
+    store, token = project(tmp_path, page([LOOP], extra=["  state.z = 0;"]))
+    texts = [READ, CHECK] + [x for z in range(16, 16 * 9, 16) for x in (nudge(z), CHECK)] + ["Bloqué."]
+    loop, msgs, llm = loop_with_check(store, token, texts, tmp_path, lambda text: STUCK)
+    run = loop.run(msgs)
+    checks = [r for r in results(run) if "Page index.html checked" in r]
+    assert "exactly the same problems" not in checks[0] + checks[1]
+    assert "The page check found exactly the same problems after each of your last 2 changes" in checks[2]
+    assert "One more change that leaves it as it is ends the turn" in checks[4]
+    assert run.stop_reason == "no_progress" and len(checks) == workmod.SAME_FAIL_AT[1]
+    assert "Le travail n'avance plus" in llm.seen[-1]
+
+
+def test_a_check_whose_problems_move_or_pass_is_never_told_it_misses_the_cause(tmp_path):
+    store, token = project(tmp_path, page([LOOP], extra=["  state.z = 0;"]))
+    texts = [READ, CHECK] + [x for z in range(16, 16 * 6, 16) for x in (nudge(z), CHECK)] + ["Fait."]
+
+    def moving(text):  # each change moves the failure: work in progress, never « the same problems »
+        z = next(int(x.split("=")[1].strip(" ;")) for x in text.split("\n") if "state.z =" in x)
+        return [] if z >= 80 else [f"the car is at z = {z}, the road starts at 80"]
+
+    loop, msgs, llm = loop_with_check(store, token, texts, tmp_path, moving)
+    run = loop.run(msgs)
+    assert not any("exactly the same problems" in r for r in results(run)) and run.stop_reason == "answer"

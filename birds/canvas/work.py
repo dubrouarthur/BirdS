@@ -896,6 +896,17 @@ SAME_AGAIN = ("\n[This is the same error as your last {tool} call{where}, and th
               "sending this call again, or reading the file again, cannot give another result. Correct the call "
               "from what the error above shows, or do something else.]")
 SAME_ERROR_END = 5
+# The same failed page check after each of several different changes. Live 11/12/2026 (edit-failures micro measure,
+# the owner's « Mini GTA 3D » with the game opening on COLLISION): every edit applied, so no error streak, no flip
+# and no repeated call; but after each one check_page reported the very same failure, and the model moved the
+# car's start 16 units further, 15 times, while parked cars stood every block along its road. A change that leaves
+# the failure exactly as it was did not reach its cause. From SAME_FAIL_AT[0] checks in a row with the same problems
+# on as many versions of the project a note says so, at [1] the turn ends and says what blocks it.
+SAME_FAIL_AT = (3, 6)
+SAME_FAIL_NOTE = ("\n[The page check found exactly the same problems after each of your last {n} changes: those "
+                  "changes do not reach the cause. Do not adjust the same value again. Change approach: read the code "
+                  "that produces this state (where it is set, what triggers it), or, if the check asks for something "
+                  "the person would not want, correct the check.{last}]")
 RETRY_HINTS = {
     "project_edit": "Another approach: copy `old` from the lines this error shows, exactly as they are (or give "
                     "\"line\" when it lists several matches); quote fewer lines; or replace the whole file with "
@@ -990,6 +1001,7 @@ class Loop:
         mem.setdefault("compact", {"n": 0, "fail": 0, "micro": 0, "at": -1})  # handoffs, failed summaries in a row
         mem.setdefault("files", {})  # path -> what this turn last did to it (the handoff's own file list)
         mem.setdefault("tool_errors", {})  # tool + error signature -> times in a row
+        mem.setdefault("fail_seen", [])  # [problems digest, head, checks in a row that found them] (SAME_FAIL_AT)
         mem.setdefault("error_heads", {})  # the same signature -> [the project's version at its last occurrence]
         mem.setdefault("partial", "")  # a text answer cut by the output limit, being continued
         mem.setdefault("conts", 0)
@@ -1561,6 +1573,20 @@ class Loop:
                     if flip >= FLIP_AT[0]:
                         mem["flips"] += 1
                         result += (FLIP_STOP if flip >= FLIP_AT[1] else FLIP_NOTE).format(n=flip - 1 if flip < FLIP_AT[1] else flip)
+                same_fail = 0
+                if name == "check_page" and not step.error and not c.get("gate"):
+                    pg = self.project.get("last_page") or {}
+                    if pg.get("checked") and not pg.get("ok") and pg.get("problems") and head is not None:
+                        sig = _digest(_NOISE.sub("#", "\n".join(map(str, pg["problems"])).lower()))
+                        was = mem["fail_seen"]
+                        same_fail = (was[2] + (was[1] != head)) if was and was[0] == sig else 1
+                        mem["fail_seen"] = [sig, head, same_fail]
+                        if same_fail >= SAME_FAIL_AT[0]:
+                            last = " One more change that leaves it as it is ends the turn." \
+                                if same_fail == SAME_FAIL_AT[1] - 1 else ""  # fmt: skip
+                            result += SAME_FAIL_NOTE.format(n=same_fail - 1, last=last)
+                    elif pg.get("checked") and pg.get("ok"):
+                        mem["fail_seen"] = []
                 if looks and not step.error and step.decision in ("allow", "confirmed"):
                     mem["runs_idle"] += 1
                     if mem["runs_idle"] == policy.runs_idle[0]:
@@ -1612,6 +1638,9 @@ class Loop:
                         return finish("stuck", wrap_up("stuck", n=mem["errors"][sig]))
                 if flip >= FLIP_AT[2]:
                     # the fifth return to one state: nothing the model sends moves the work any more
+                    return finish("no_progress", wrap_up("no_progress"))
+                if same_fail >= SAME_FAIL_AT[1]:
+                    # the same failed check after a fifth change that did not touch it: the turn says what blocks
                     return finish("no_progress", wrap_up("no_progress"))
                 if same_error >= SAME_ERROR_END:
                     # the same refusal a fifth time, two stop directives later: the turn ends and says what blocks
