@@ -326,7 +326,7 @@ class Settings:
     # generated pictures per day (birds/harness/imagegen.py, docs/IMAGES.md): a visitor without an account (per
     # browser network), a free account, the « pro » tier, and every person together (the owner's spend guard);
     # 0 = no cap of that kind
-    anon_daily_images: int = 3  # BIRD_ANON_DAILY_IMAGES
+    anon_daily_images: int = 0  # BIRD_ANON_DAILY_IMAGES (owner 11/12/2026: no picture without an account)
     user_daily_images: int = 15  # BIRD_USER_DAILY_IMAGES
     pro_daily_images: int = 100  # BIRD_PRO_DAILY_IMAGES
     total_daily_images: int = 2000  # BIRD_TOTAL_DAILY_IMAGES
@@ -595,7 +595,7 @@ class Settings:
             user_daily_agent=_num(get("BIRD_USER_DAILY_AGENT"), 10, int, 0),
             pro_daily_messages=_num(get("BIRD_PRO_DAILY_MESSAGES"), 1000, int, 0),
             pro_daily_agent=_num(get("BIRD_PRO_DAILY_AGENT"), 100, int, 0),
-            anon_daily_images=_num(get("BIRD_ANON_DAILY_IMAGES"), 3, int, 0),
+            anon_daily_images=_num(get("BIRD_ANON_DAILY_IMAGES"), 0, int, 0),
             user_daily_images=_num(get("BIRD_USER_DAILY_IMAGES"), 15, int, 0),
             pro_daily_images=_num(get("BIRD_PRO_DAILY_IMAGES"), 100, int, 0),
             total_daily_images=_num(get("BIRD_TOTAL_DAILY_IMAGES"), 2000, int, 0),

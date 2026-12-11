@@ -116,7 +116,7 @@ en grand dans la page.
 | `BIRD_IMAGE_KIND`, `BIRD_IMAGE_BASE_URL`, `BIRD_IMAGE_MODEL`, `BIRD_IMAGE_KEY_ENV`, `BIRD_IMAGE_LABEL`, `BIRD_IMAGE_PROVIDER`, `BIRD_IMAGE_LICENSE` | Un endpoint décrit par l'environnement (même configuration que la console, sans base de données). `BIRD_IMAGE_KEY_ENV` est le **nom** de la variable qui porte la clé : `HF_TOKEN` ou un nom en `BIRD_IMAGE_…`. `HF_TOKEN` n'est envoyé qu'aux hôtes de Hugging Face (`*.huggingface.co`, `*.endpoints.huggingface.cloud`) : une entrée qui le nomme avec une autre adresse est refusée (`key_host`) à l'enregistrement et de nouveau à l'appel ; un autre service reçoit sa propre variable `BIRD_IMAGE_…`. | endpoint par défaut |
 | `BIRD_IMAGE_ENDPOINTS` | Une liste JSON d'endpoints (mêmes champs que la console). | — |
 | `BIRD_IMAGE_TIMEOUT_S` | Délai d'un appel. | 75 |
-| `BIRD_ANON_DAILY_IMAGES` | Images par jour sans compte. `0` : aucune image pour ce palier (fiche « Connectez-vous… »), jamais « sans plafond » ; de même pour les deux lignes suivantes. | 3 |
+| `BIRD_ANON_DAILY_IMAGES` | Images par jour sans compte. `0` : aucune image pour ce palier (fiche « Connectez-vous… »), jamais « sans plafond » ; de même pour les deux lignes suivantes. | 0 (décision du 11/12/2026 : pas d'image sans compte) |
 | `BIRD_USER_DAILY_IMAGES` | Images par jour avec un compte gratuit. | 15 |
 | `BIRD_PRO_DAILY_IMAGES` | Images par jour avec un compte Pro. | 100 |
 | `BIRD_TOTAL_DAILY_IMAGES` | Plafond du déploiement, par jour (`0` : pas de plafond global). | 2000 |

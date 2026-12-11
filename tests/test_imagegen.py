@@ -425,7 +425,7 @@ def test_the_callers_key_is_a_keyed_hash_and_limits_come_from_the_settings():
     from birds.web.settings import Settings
 
     s = Settings()
-    assert (s.anon_daily_images, s.user_daily_images, s.pro_daily_images, s.total_daily_images) == (3, 15, 100, 2000)
+    assert (s.anon_daily_images, s.user_daily_images, s.pro_daily_images, s.total_daily_images) == (0, 15, 100, 2000)
     env = Settings.from_env({"BIRD_ANON_DAILY_IMAGES": "1", "BIRD_USER_DAILY_IMAGES": "7", "BIRD_PRO_DAILY_IMAGES": "50",
                              "BIRD_TOTAL_DAILY_IMAGES": "300"})  # fmt: skip
     assert (env.anon_daily_images, env.user_daily_images, env.pro_daily_images, env.total_daily_images) == (1, 7, 50, 300)
