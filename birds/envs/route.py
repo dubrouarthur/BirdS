@@ -146,5 +146,6 @@ def session_for(secret: bytes, owner: str, project_key: str) -> str:
     and an id the browser knows (the project's capability, a conversation id) derives nothing by itself."""
     if not secret or not owner or not project_key:
         raise ValueError("a session needs the server's key, an owner and a project")
-    info = b"session\x00" + owner.encode() + b"\x00" + project_key.encode()
+    o, p = owner.encode(), project_key.encode()
+    info = b"session\x00" + len(o).to_bytes(4, "big") + o + p  # length-prefixed: no two pairs share an encoding
     return _hkdf(bytes(secret), info).hex()[:40]
