@@ -3694,6 +3694,23 @@ class Agent:
                             messages.append({"role": "tool", "content": agentfirst.giveup_note(names, run.lang)})
                             gen += 1
                             continue
+                    # ---- a document asked and not made (docturn.py; owner's report 11/12/2026: « un document sur
+                    # l'évolution du chômage » answered by one sentence): sent back once, the model decides how
+                    if (af and run.stop_reason == "answer" and not canvas and not correcting and not run.privacy
+                            and "docturn:missing" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
+                        from birds.harness import docturn
+
+                        if docturn.missing(ctx.request, run.steps, bool(attached), run.lang):
+                            run.notes.append("docturn:missing")
+                            spare = max(spare, gen + 3 - cfg.max_steps)
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append({"role": "assistant", "content": parsed["content"],
+                                             "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                            messages.append({"role": "tool", "content": docturn.missing_note(run.lang)})
+                            gen += 1
+                            continue
+                    # ---- end docturn
                     if (critic.draft and run.stop_reason == "answer" and not critic.searching
                             and len((content or "").strip()) >= max(60, len(critic.draft) // 2)
                             and not persist.gives_up(content) and not content.rstrip().endswith("?")):  # fmt: skip

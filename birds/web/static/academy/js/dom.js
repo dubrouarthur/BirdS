@@ -29,6 +29,7 @@ export function s(tag, attrs, ...kids) {
     if (v === undefined || v === null || v === false) continue;
     if (k === "text") el.textContent = v;
     else if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (k === "style") for (const [sk, sv] of Object.entries(v)) el.style.setProperty(sk, String(sv)); // CSSOM: allowed by the CSP
     else el.setAttribute(k, String(v));
   }
   for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);

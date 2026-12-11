@@ -455,17 +455,7 @@ function stepRow(turn, raw, asking) {
         ),
       injection && step.flagged_excerpt && ignoredQuote(step),
       // an MCP tool of a Studio agent: its own card (server, tool, what was sent, a readable answer)
-      ...(run
-        ? [run]
-        : isMcpStep(step)
-        ? [mcpCard(step)]
-        : [
-            h("p", { class: "eyebrow", text: t("steps.args") }),
-            h("dl", { class: "kv" }, argRows(step.arguments)),
-            (step.preview || step.summary) && h("p", { class: "eyebrow", text: t("steps.result") }),
-            step.summary && h("p", { class: "step-summary", text: step.summary }),
-            step.preview && h("p", { class: "step-preview", text: step.preview }),
-          ]),
+      ...(run ? [run] : isMcpStep(step) ? [mcpCard(step)] : stepLines(step)),
       browserCard(step),
       step.info?.fallback_from &&
         !step.info?.trail &&
@@ -490,13 +480,25 @@ function stepRow(turn, raw, asking) {
     const fill = () => {
       if (!box.open) return run.replaceChildren();
       // the console module is lazy (widgets.js, terminal.css): the step is drawn again when it arrives
+      // a run with nothing to show in a console (the remote computer did not answer): its own lines, its reason kept
       const el = heavy() ? lazy.mods.widgets.stepConsole(turn, step.index) : null;
-      run.replaceChildren(el || h("dl", { class: "kv" }, argRows(step.arguments)));
+      run.replaceChildren(...(el ? [el] : stepLines(step).filter(Boolean)));
     };
     fill();
     box.addEventListener("toggle", fill);
   }
   return h("li", { class: `step step-${step.status}${injection ? " step-flagged" : ""}` }, box);
+}
+
+/** What a step was sent and what came back, as the details show it. */
+function stepLines(step) {
+  return [
+    h("p", { class: "eyebrow", text: t("steps.args") }),
+    h("dl", { class: "kv" }, argRows(step.arguments)),
+    (step.preview || step.summary) && h("p", { class: "eyebrow", text: t("steps.result") }),
+    step.summary && h("p", { class: "step-summary", text: step.summary }),
+    step.preview && h("p", { class: "step-preview", text: step.preview }),
+  ];
 }
 
 /**
@@ -2634,10 +2636,11 @@ function fillAssistant(el, turn, isLast) {
     ...(work ? [work] : [stepsEl, planEl, lone]),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
-    // the model failed after the harness found data: the data stays, under one honest line (TURN-02)
+    // the model failed after the harness found data: the data stays, under one honest line (TURN-02); a run's console
+    // alone is not shown here (it is in the details), so it says nothing
     turn.status === "error" &&
       !turn.answer &&
-      (turn.widgets?.length || turn.charts?.length) &&
+      (threadCards(turn.widgets || []).length || turn.charts?.length) &&
       h("p", { class: "answer-note", "data-notice": "partial", text: t("error.partial") }),
     // markets: the quote card (its period chips) comes before the chart it drives (finance.js)
     // a finished work turn says how it ended before anything else: verified or not, tests, files changed

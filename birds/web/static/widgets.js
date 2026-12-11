@@ -39,7 +39,8 @@ import { DEMARCHE_RENDER, demarcheText } from "./demarche.js"; // Service-Public
 import { RECIPE_RENDER, recipeText } from "./recipe.js"; // recipes: the « Fiche recette » card (find_recipe)
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { CONNECTOR_RENDER, connectorAsks, connectorsText } from "./connectors.js"; // MCP connectors (connect_mcp)
-import { TERMINAL_RENDER, renderConsole, terminalText } from "./terminal.js"; // the runs on Bird's remote computer
+import { TERMINAL_RENDER, terminalText } from "./terminal.js"; // the runs on Bird's remote computer
+import { threadCards } from "./terminal-data.js"; // their console is never among the cards (it is in the details)
 export { feedLive } from "./terminal.js"; // a running program's output, written in its console as it comes (app.js)
 export { stepConsole } from "./terminal.js"; // the console of one run, opened from its step in the turn's details (turns.js)
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
@@ -2731,18 +2732,18 @@ function renderWorkbookLazy(w, turn) {
 }
 
 export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
-  const list = (widgets || []).filter((w) => w && RENDER[w.type]);
+  // the console of Bird Runner is never drawn among the cards, in the chat as on a shared page (owner, 11/12/2026:
+  // « pas besoin d'afficher le runner dans l'UI si on clique pas sur le détail du think »): it opens from its step in
+  // the turn's details (terminal.js stepConsole); the pictures a run drew stay as their own card (threadCards)
+  const list = threadCards(widgets || []).filter((w) => w && RENDER[w.type]);
   // a card of a type this page does not know, from a server deployed since it loaded (state.stale): never dropped in
   // silence, one line under the answer says a reload shows it (the card is kept with the turn, drawn after it)
   const newer = state.stale && unknownTypes(widgets, KNOWN).length ? newerNote() : null;
   if (!list.length) return newer && h("div", { class: "widgets" }, newer);
   const els = [];
-  // the runs on Bird's remote computer are the successive commands of one console (terminal.js), where the first is
-  const runs = list.filter((w) => w.type === "terminal");
   for (const w of list) {
-    if (w.type === "terminal" && w !== runs[0]) continue;
     try {
-      const el = w.type === "terminal" ? renderConsole(runs, turn) : RENDER[w.type](w, turn);
+      const el = RENDER[w.type](w, turn);
       if (el) els.push(el);
     } catch (err) {
       console.warn("widget", w.type, err);

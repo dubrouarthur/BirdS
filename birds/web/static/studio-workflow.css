@@ -1,0 +1,393 @@
+/* Bird AI Studio « Déroulé » editor (studio-workflow.js, docs/STUDIO_WORKFLOWS.md § 4): step cards in a list,
+   inputs at the head, deliverable at the foot; light and dark from the app's tokens; 360 px: one column, an open
+   step is a full-screen sheet; targets ≥ 44 px; calm motion, none under prefers-reduced-motion. */
+.wf {
+  display: grid;
+  gap: var(--sp-3);
+}
+.wf-body {
+  display: grid;
+  gap: var(--sp-3);
+}
+.wf-start,
+.wf-foot,
+.wf-describe-row,
+.wf-launch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.wf-sub {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.wf-inputs,
+.wf-deliv {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+.wf-input-list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wf-input .sd-field-msg {
+  grid-column: 1 / -1;
+}
+.wf-select {
+  min-block-size: 44px;
+  inline-size: auto;
+  max-inline-size: 100%;
+}
+.wf-steps {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-step {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+}
+.wf-step.is-open {
+  border-color: var(--line-strong);
+}
+.wf-step.is-bad {
+  border-color: var(--danger-line);
+}
+.wf-step.is-grabbed,
+.wf-step.is-dragging {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
+  position: relative;
+  z-index: 2;
+}
+.wf-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wf-handle {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  min-block-size: 44px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.wf-handle:hover {
+  background: var(--hover);
+}
+.wf-handle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.wf-grip {
+  inline-size: 10px;
+  block-size: 16px;
+  background-image: radial-gradient(currentcolor 1.2px, transparent 1.6px);
+  background-size: 5px 5px;
+}
+.wf-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.wf-title {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+.wf-title:hover {
+  border-color: var(--line);
+}
+.wf-title:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.wf-title[aria-invalid="true"] {
+  border-color: var(--danger-line);
+}
+.wf-open .icon {
+  transition: transform var(--dur-1) var(--ease);
+}
+.wf-open[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+.wf-menu {
+  position: relative;
+}
+.wf-menu > summary {
+  list-style: none;
+}
+.wf-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.wf-menu-pop {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 4px);
+  z-index: 5;
+  display: grid;
+  min-inline-size: 160px;
+  padding: var(--sp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+.wf-menu-pop button {
+  min-block-size: 44px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.wf-menu-pop button:hover,
+.wf-menu-pop button:focus-visible {
+  background: var(--hover);
+}
+.wf-menu-pop .is-danger {
+  color: var(--danger-ink);
+}
+.wf-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  padding-inline-start: 66px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wf-chip,
+.wf-badge {
+  padding: 1px var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+}
+.wf-badge {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.wf-out {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.wf-out .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.wf-when {
+  font-style: italic;
+}
+.wf-errs {
+  margin: 0;
+  padding-inline-start: 66px;
+  list-style: none;
+  font-size: var(--fs-xs);
+  color: var(--danger-ink);
+}
+.wf-step-body {
+  display: grid;
+  gap: var(--sp-3);
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px solid var(--line);
+}
+.wf-field {
+  display: grid;
+  gap: var(--sp-1);
+}
+.wf-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.wf-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+}
+.wf-check,
+.wf-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: 44px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font-size: var(--fs-s);
+  cursor: pointer;
+}
+.wf-check:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.wf-check input,
+.wf-switch input {
+  inline-size: 18px;
+  block-size: 18px;
+  accent-color: var(--accent);
+}
+.wf-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.wf-seg-btn {
+  min-block-size: 40px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-s);
+  cursor: pointer;
+}
+.wf-seg-btn[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.wf-cols {
+  display: grid;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-2);
+}
+.wf-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wf-when-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.wf-when-row .sd-input:not(select) {
+  flex: 1;
+  min-inline-size: 90px;
+}
+.wf-warn {
+  color: var(--warn-ink);
+}
+.wf-describe {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.wf-sheet-head {
+  display: none;
+}
+/* the Tester's launch card */
+.wf-launch {
+  display: grid;
+  gap: var(--sp-2);
+  inline-size: min(100%, 560px);
+  margin: 0 auto var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: start;
+}
+.wf-launch-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-m);
+}
+.wf-launch input[type="file"] {
+  min-block-size: 44px;
+  font: inherit;
+  font-size: var(--fs-s);
+}
+@media (max-width: 640px) {
+  .wf-sum,
+  .wf-errs {
+    padding-inline-start: 0;
+  }
+  .wf-step-body.is-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    overflow: auto;
+    padding: var(--sp-3) var(--sp-3) calc(var(--sp-5) + env(safe-area-inset-bottom));
+    border: 0;
+    background: var(--surface);
+  }
+  .wf-step-body.is-sheet .wf-sheet-head {
+    display: flex;
+    position: sticky;
+    inset-block-start: calc(-1 * var(--sp-3));
+    z-index: 1;
+    padding-block: var(--sp-2);
+    background: var(--surface);
+  }
+  .wf-input,
+  .wf-col {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wf-input .wf-select,
+  .wf-col .wf-select {
+    grid-row: 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-step,
+  .wf-open .icon {
+    transition: none;
+  }
+}

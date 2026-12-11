@@ -130,8 +130,11 @@ export function renderCard(card, ui, act = {}, local = {}) {
     h("span", { class: "wfc-icon", "aria-hidden": "true" }, icon("branch")),
     h("span", { class: "wfc-title", text: t("studio.wf.card.title") }),
     h("span", { class: "wfc-count num", text: t("studio.wf.card.progress", { done, n }) }));
+  // the width through the CSSOM: the page's CSP (style-src 'self') refuses a style attribute
+  const fill = h("span", { class: "wfc-bar-fill" });
+  if (fill.style) fill.style.width = `${n ? Math.round((done / n) * 100) : 0}%`;
   const bar = h("div", { class: "wfc-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(n), "aria-valuenow": String(done), "aria-label": t("studio.wf.card.progress", { done, n }) },
-    h("span", { class: "wfc-bar-fill", style: `width:${n ? Math.round((done / n) * 100) : 0}%` }));
+    fill);
   const list = h("ol", { class: "wfc-steps", role: "list" }, ...card.steps.map((s, i) => stepItem(card, s, i, ui, act, local)));
   const tail = card.done && h("div", { class: `wfc-done is-${card.done.end}`, role: "status" },
     h("p", { class: "wfc-done-line", text: card.done.end === "done" ? t("studio.wf.done.done", { secs: fmtMs(card.done.ms, ui.locale) }) : t(`studio.wf.done.${["stopped", "failed", "budget"].includes(card.done.end) ? card.done.end : "failed"}`) }),

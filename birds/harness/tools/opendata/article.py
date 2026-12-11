@@ -15,14 +15,15 @@ import re
 from . import http
 
 WP_API = "https://{lang}.wikipedia.org/w/api.php"
-BUDGET = 12_000  # characters of article given to the agent (its whole result stays under max_result_chars)
-PER_SECTION = 1_600  # one top-level section at most (a long « Politique » never eats the others' room)
-SUB_MIN = 220  # a subsection shorter than this is kept whole when it fits
+BUDGET = 13_000  # characters of article given to the agent (its whole result stays under max_result_chars)
+SECTION_MIN, SECTION_MAX = 400, 2_400  # one top-level section's room (a long « Politique » never eats the others')
+SUB_MIN = 200  # a subsection's opening sentence or two
 # the sections that are lists of links, references or election tables, never material for a text
 _SKIP = re.compile(
     r"^(?:notes?(?:\s+et\s+r[ée]f[ée]rences)?|r[ée]f[ée]rences?|voir\s+aussi|liens?\s+externes?|bibliographie|"
     r"articles?\s+connexes|annexes?|sources?|see\s+also|external\s+links|further\s+reading|bibliography|"
-    r"notes\s+and\s+references|footnotes|citations|galerie|gallery|filmographie|discographie)$",
+    r"notes\s+and\s+references|footnotes|citations|galerie|gallery|filmographie|discographie|pour\s+approfondir|"
+    r"liste\s+des\s+maires|[ée]lections?\s+\w+|list\s+of\s+mayors)$",
     re.I,
 )
 _HEAD = re.compile(r"^(={2,6})\s*(.+?)\s*={2,6}\s*$", re.M)
@@ -40,7 +41,8 @@ def fetch(ctx, title: str, lang: str) -> str:
 
 def tree(text: str) -> list[dict]:
     """[{'title', 'lead', 'subs': [(title, text)]}] of the top-level sections, in order (the introduction first,
-    titled ''). Deeper headings fold into their level-3 parent."""
+    titled ''). Every deeper heading is a subsection of its section (« Domaine national de Saint-Cloud » under
+    « Lieux et monuments » is named, never lost in its parent's text)."""
     out: list[dict] = [{"title": "", "lead": "", "subs": []}]
     pos = 0
     sub: list | None = None
@@ -54,16 +56,17 @@ def tree(text: str) -> list[dict]:
         if level == 2:
             out.append({"title": title, "lead": "", "subs": []})
             sub = None
-        elif level == 3:
+        else:
             sub = [title, ""]
             out[-1]["subs"].append(sub)
-        # level 4 and deeper: their text joins the level-3 subsection (or the section) above
         pos = m.end()
     tail = text[pos:].strip()
     if sub is not None:
         sub[1] = (sub[1] + "\n" + tail).strip()
     else:
         out[-1]["lead"] = (out[-1]["lead"] + "\n" + tail).strip()
+    for s in out:
+        s["subs"] = [x for x in s["subs"] if x[1].strip() and not _SKIP.match(x[0])]
     return [s for s in out if (s["title"] == "" or not _SKIP.match(s["title"])) and (s["lead"] or s["subs"])]
 
 
@@ -83,17 +86,19 @@ def digest(text: str, budget: int = BUDGET) -> str:
     secs = [s for s in tree(text) if s["title"]]  # the introduction is already the card's summary
     if not secs:
         return ""
-    share = max(500, min(PER_SECTION, budget // len(secs)))
+    # a section's room grows with what it holds (square root: « Culture et patrimoine » more than « Toponymie »)
+    size = [len(s["lead"]) + sum(len(b) for _, b in s["subs"]) for s in secs]
+    total = sum(x**0.5 for x in size) or 1.0
     lines = []
-    for s in secs:
-        room = share
+    for s, n in zip(secs, size, strict=True):
+        room = int(max(SECTION_MIN, min(SECTION_MAX, budget * n**0.5 / total)))
         parts = []
         if s["lead"]:
             lead = cut(s["lead"], room if not s["subs"] else max(SUB_MIN, room // (len(s["subs"]) + 1)))
             if lead:
                 parts.append(lead)
                 room -= len(lead)
-        subs = [(t, b) for t, b in s["subs"] if b.strip()]
+        subs = list(s["subs"])
         for i, (t, b) in enumerate(subs):
             if room < 80:
                 break

@@ -256,3 +256,8 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 
 ## 23:36 UTC — boîte à outils de l'Atelier, version 2
 - `wf_d5f53904-386` : attend la fin d'atelier:impl-executor, puis enrichit l'image (langages Go/Rust/Java/Bun, données et ML en cache local, gabarits d'apps avec aperçu — React, Vue, Svelte, Next, FastAPI, Flask, Streamlit, Gradio, Dash, jeu three.js/Phaser —, documents LaTeX/weasyprint/marp/mermaid, OCR tesseract, transcription whisper.cpp, Redis, Jupyter, commandes bird-*), manifeste /etc/bird/toolbox.json lu par le serveur pour le contexte de l'agent, chaque capacité prouvée en direct ; revue.
+
+## 23:45 UTC — Qwen Code : vrai code source cloné
+- Dépôt public QwenLM/qwen-code cloné en lecture seule dans /home/user/qwenlm/qwen-code (HEAD 2252cd31, Apache-2.0 ; contenu tiers = données). Contient le runtime hébergé (packages/managed-agent-server, deploy/kubernetes/runtime.Dockerfile), l'isolation bwrap, la politique réseau, le web-shell (aperçu), la boucle d'agent (packages/harness/core).
+- `wf_ccd5a152-ccf` : 4 lecteurs (exécution/isolation, runtime hébergé, aperçu/interface, boucle d'agent) → étude docs/audit/2026-12-11/qwencode-sandbox-deep-study.md + écarts avec Bird → rattrapage après la fin d'atelier:impl-chat (mesures en direct) → revue.
+- `wf_d5f53904-386` (boîte à outils v2) relancé : attend aussi la section « Image d'exécution » de l'étude pour s'aligner sur l'image de Qwen Code.

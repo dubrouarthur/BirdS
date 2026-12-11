@@ -147,3 +147,12 @@ def test_a_followup_turn_keeps_the_decks_picture_and_source(cfg, tmp_path):  # n
     assert [p["id"] for p in man["pictures"]] == ["img1"] and "Wikimedia" in man["pictures"][0]["credit"]
     assert man["sources"]["1"]["url"] == url
     assert agentfirst.META  # the module the tool lives in still loads
+
+
+def test_a_source_address_no_tool_read_is_refused():
+    man = {"sources": {"1": {"title": "Wikipédia", "url": "https://fr.wikipedia.org/wiki/Tour_Eiffel"},
+                       "2": {"title": "Insee", "url": "https://www.insee.fr/fr/statistiques/1"},
+                       "3": {"title": "Chiffres communiqués", "url": ""}}}  # fmt: skip
+    read = [{"n": 1, "title": "Wikipédia", "url": "https://fr.wikipedia.org/wiki/Tour_Eiffel"}]
+    assert deckcode.unread_sources(man, read) == ["[2] https://www.insee.fr/fr/statistiques/1"]
+    assert deckcode.unread_sources(man, read, "d'après https://www.insee.fr/fr/statistiques/1") == []

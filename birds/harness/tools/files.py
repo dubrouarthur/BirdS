@@ -764,6 +764,9 @@ def make_document(args: dict, ctx) -> str:
                        theme=args.get("theme"), sources=args.get("sources") or read_sources(ctx), lang=lang,
                        request=getattr(ctx, "request", "") or "", options=_options(args, ctx))  # fmt: skip
     _show(ctx, preview)
+    if getattr(ctx, "doc_next", None):  # the agent's follow-ups for this document (docturn.take): its chips
+        ctx.step_info = {**(ctx.step_info or {}), "next": ctx.doc_next}
+        ctx.doc_next = None
     tables = f", {stats['tables']} table(s)" if stats["tables"] else ""
     figs = f", {stats['figures']} figure(s)" if stats.get("figures") else ""
     return _done(ctx, p, f"{len(args['sections'])} sections{tables}{figs}") + _added_note(

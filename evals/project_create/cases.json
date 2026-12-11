@@ -24,5 +24,18 @@
                "about": "[àa] propos|about",
                "contact_form": "<form",
                "validation": "checkValidity|setCustomValidity|validat|valide|required",
-               "nav": "<nav"}}
+               "nav": "<nav"}},
+ {"id": "snake",
+  "ask": "code un jeu de snake",
+  "features": {"canvas": "<canvas|getContext\\(",
+               "keys": "ArrowUp|ArrowLeft|keydown",
+               "score": "score",
+               "game_over": "perdu|game over|fin de (?:la )?partie",
+               "restart": "rejouer|recommencer|restart"}},
+ {"id": "card",
+  "ask": "fais une page de carte de visite pour une boulangerie de quartier : nom, horaires, adresse et un bouton pour appeler",
+  "features": {"name": "boulangerie",
+               "hours": "horaire",
+               "address": "adresse|\\brue\\b",
+               "call": "tel:"}}
 ]

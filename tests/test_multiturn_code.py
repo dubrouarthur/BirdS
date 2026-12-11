@@ -168,3 +168,81 @@ def test_a_to_do_item_named_with_a_word_is_kept(tmp_path):
     assert "2 items" in out
     # two ids alike once shortened for the card: the second takes its rank
     assert [t["id"] for t in todo.after()["work"]["todos"]] == ["structur", "2"]
+
+
+# ---------------------------------------------------------------- a later turn checks what it was asked
+@pytest.mark.usefixtures("fake_runner")
+def test_a_later_turn_whose_checks_were_all_played_before_is_asked_for_one_about_its_request(tmp_path, monkeypatch):
+    """Live 11/12/2026 (« les méchants doivent poursuivre la voiture », turn 5): the turn replayed the checks of turn
+    1, never checked the chase, and said it was done while nothing moved. Its checks were all known to the project:
+    the gate asks once for one about this turn's request; a new one ends it."""
+    from birds.canvas import acceptance
+    from birds.web import canvas_work, codegit_web
+    from tests.test_code_path import CHECKS, WRITE, edit_plan, result, say, script_accept
+    from tests.test_work_loop import SECRET
+
+    s = codegit_web.Store(tmp_path / "p", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", s)
+    monkeypatch.setattr(codegit_web, "WHO", lambda request: "user:42")
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (True, ""))
+    script_checks(monkeypatch, [checked()])
+    script_accept(monkeypatch, [result(True, True)])
+    # turn 1: the page and its two checks, kept by the project
+    first = canvas_work.run_new(agent_for(tmp_path, [WRITE, call("check_page", checks=CHECKS), say("Prêt.")]), plan(),
+                                Req(), Ctx(), user_sent="Une todo list", words="Une todo list", system=None,
+                                history=[], lang="fr")  # fmt: skip
+    token = first.canvas["project"]["id"]
+    assert len(canvas_work._seen_checks(token)) == 4  # each check by its name and by what it plays
+    # turn 2: a change, then the very same checks again
+    sort_check = {"name": "Trier met Lait avant Pain", "steps": [{"do": "click", "target": "Trier"}],
+                  "expect": {"text": "Lait"}}  # fmt: skip
+    edit = call("project_edit", path="index.html", message="Tri",
+                edits=[{"old": "<ul id=\"l\">", "new": "<button id=\"s\">Trier</button><ul id=\"l\">"}])
+    texts = [edit, call("check_page", checks=CHECKS), say("Le tri est ajouté."),
+             call("check_page", checks=[sort_check, CHECKS[0]]), say("Le tri est ajouté et vérifié.")]  # fmt: skip
+    req = Req()
+    req.canvas = {"project": {"id": token, "head": first.canvas["project"]["head"]}, "doc": first.canvas["doc"]}
+    run = canvas_work.run_work(agent_for(tmp_path, texts), edit_plan(), req, Ctx(), user_sent="ajoute un tri",
+                               words="ajoute un tri", system=None, history=[], lang="fr")  # fmt: skip
+    tool = [str(m["content"]) for m in run.messages if m["role"] == "tool"]
+    owed = [t for t in tool if "none of these checks is about this turn's request (« ajoute un tri »)" in t]
+    assert len(owed) == 1  # said by the first check, with the request
+    notes = [str(m["content"]) for m in run.messages if m["role"] == "user" and "bird-harness" in str(m["content"])]
+    assert any("none of these checks is about this turn's request" in n for n in notes)  # and by the end gate
+    assert run.answer.startswith("Le tri est ajouté et vérifié.")
+    assert not any("none of these checks" in t for t in tool[tool.index(owed[0]) + 1:])
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_later_turn_that_states_a_new_check_and_a_new_project_are_never_asked_for_one(tmp_path, monkeypatch):
+    from birds.canvas import acceptance
+    from birds.web import canvas_work, codegit_web
+    from tests.test_code_path import CHECKS, WRITE, result, say, script_accept
+    from tests.test_work_loop import SECRET
+
+    s = codegit_web.Store(tmp_path / "p", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", s)
+    monkeypatch.setattr(codegit_web, "WHO", lambda request: "user:42")
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (True, ""))
+    script_checks(monkeypatch, [checked()])
+    script_accept(monkeypatch, [result(True, True)])
+    # a new project states its checks twice: never « none of these is about this turn »
+    first = canvas_work.run_new(agent_for(tmp_path, [WRITE, call("check_page", checks=CHECKS),
+                                                     call("check_page", checks=CHECKS), say("Prêt.")]),
+                                plan(), Req(), Ctx(), user_sent="Une todo list", words="Une todo list",
+                                system=None, history=[], lang="fr")  # fmt: skip
+    assert not any("none of these checks" in str(m["content"]) for m in first.messages)
+    token = first.canvas["project"]["id"]
+    renamed = [{**CHECKS[0], "name": "Vider la liste", "steps": [{"do": "click", "target": "Vider"}],
+                "expect": {"gone": "Pain"}}]  # fmt: skip
+    req = Req()
+    req.canvas = {"project": {"id": token, "head": first.canvas["project"]["head"]}, "doc": first.canvas["doc"]}
+    from tests.test_code_path import edit_plan
+
+    edit = call("project_edit", path="index.html", message="Vider",
+                edits=[{"old": "<ul id=\"l\">", "new": "<button id=\"v\">Vider</button><ul id=\"l\">"}])
+    run = canvas_work.run_work(agent_for(tmp_path, [edit, call("check_page", checks=[*renamed, CHECKS[1]]),
+                                                    say("Vider est ajouté.")]),
+                               edit_plan(), req, Ctx(), user_sent="ajoute vider", words="ajoute vider", system=None,
+                               history=[], lang="fr")  # fmt: skip
+    assert not any("none of these checks" in str(m["content"]) for m in run.messages)

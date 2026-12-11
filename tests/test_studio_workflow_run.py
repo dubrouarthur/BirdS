@@ -344,3 +344,10 @@ def test_wf_output_schema_of_a_table():
     flow = flow_of("tender")
     sch = wf.output_schema(flow["steps"][0]["output"])
     assert sch["properties"]["rows"]["items"]["required"] == ["ref", "exigence", "niveau", "page"]
+
+
+def test_an_output_hash_holds_when_the_page_gives_a_whole_float_back_as_an_integer():
+    from birds.web.studio import workflow_web as ww
+
+    assert ww.digest({"rows": [{"montant": 12.0, "taux": 0.5}]}) == ww.digest({"rows": [{"montant": 12, "taux": 0.5}]})
+    assert ww.digest({"a": 12.5}) != ww.digest({"a": 12})

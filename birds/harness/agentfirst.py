@@ -921,6 +921,10 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
             f = dict(t["function"])
             f["description"] = str(f.get("description") or "") + SHEET_FORMULAS
             t = {**t, "function": f}
+        elif n in ("make_document", "lookup_entity"):  # ---- a document about a real subject (docturn.py, 11/12/2026)
+            from birds.harness import docturn
+
+            t = docturn.adapt_tool(t, ctx)
         out.append(t)
     return out
 
@@ -968,6 +972,10 @@ def take_extra(name: str, raw_args, ctx):
     raw_args = take_revise(name, raw_args, ctx)
     if not isinstance(raw_args, dict):
         return raw_args
+    if name in ("make_document", "lookup_entity"):  # ---- docturn.py: article, next_steps (11/12/2026)
+        from birds.harness import docturn
+
+        raw_args = docturn.take(name, raw_args, ctx)
     if name == "read_file" and "start" in raw_args:
         args = dict(raw_args)
         v = args.pop("start")

@@ -386,3 +386,91 @@ Elles sont dans `docs/screenshots/decks-after-2026-12-11/`, issues de la passe �
 ### Banc des déclenchements
 
 38 565 / 38 565, avant et après les changements de routage (`split` et `_search`).
+
+## Porte avant production (11/12/2026, nuit) : verdict **NON**
+
+Relecture des captures avant / après, contrôle de sécurité, des autres chemins et des tests, puis **une passe live
+de 3 tours** (Pitch, PME, Énergie : `scripts/decks_native_live.py --label gate --only pitch,energie,pme`), pour
+mesurer la correction du choix d'outil restée sans mesure.
+
+### Les captures, deck par deck (avant → after2)
+
+- **Eiffel** : la mise en page est nettement meilleure (7 dispositions au lieu d'une, grands chiffres, frise, notes).
+  Mais le deck porte **3 chiffres faux** : « 324 m, hauteur en 1889 » (312 m en réalité, recopié de l'exemple faux du
+  guide de l'outil), « 18 038 t de fer puddlé » (18 038 pièces) et « 324 m sans l'antenne ». L'avant n'avait aucun
+  chiffre, donc aucun chiffre faux.
+- **PME** : les 3 premières diapos sont nettement meilleures (indicateurs, graphique natif avec son message). Les 3
+  suivantes sont du remplissage (tableau de « — », frise « T1 / Objectif », étapes « Étape 1 / Objectif 2027 »),
+  aussi creuses que les « à préciser » de l'avant. Dans l'aperçu, les étiquettes du graphique s'affichent en « 2.14
+  M€ » (LibreOffice du runner en anglais ; PowerPoint en français affiche « 2,14 »), et 2,14 est un chiffre calculé
+  (2,4 / 1,12), non donné par la personne. Verdict : meilleur, pas nettement.
+- **Cybersécurité** : plus varié (étapes, deux colonnes), mais 3 diapos de contenu sur 5 sont des puces (le guide
+  dit au plus un tiers), et moins de contenu que l'avant (5 diapos de contenu au lieu de 8). Verdict : différent,
+  un peu meilleur, plus maigre.
+- **Pitch** (passé par `make_slides`) : moins bon que l'avant. Le contenu est **en anglais** dans un deck français,
+  avec des « [area to fill in] » / « [next step to fill in] » que le contrôle du gabarit a laissés passer.
+- **Énergie** (passé par `make_slides`) : le même gabarit qu'avant.
+
+### Passe live « gate » (3 tours, créneau partagé, sans web)
+
+| Deck | Outils | Résultat | Temps | Jetons entrée / sortie |
+|---|---|---|---|---|
+| PME | `make_deck` × 4 refusés, puis 1 appel refusé par la limite de 4 essais | **aucun fichier** : « Je n'ai pas pu produire les diapositives » | 42,8 s | 102,9k / 2,5k |
+| Pitch | `make_deck` × 4 refusés, puis limite, puis `make_document` | **un .docx** de 5 sections « à préciser », pas de deck | 28,6 s | 59,5k / 1,4k |
+| Énergie | `web_search` (coupé), `make_deck` × 4 (le 4e livré) | 5 diapos, dont 3 de contenu, aucun chiffre | 27,8 s | 67,6k / 1,4k |
+
+- **Le choix d'outil est corrigé** : 3 tours sur 3 vont à `make_deck` (2 sur 5 en after2).
+- **La livraison régresse** : 1 deck sur 3, contre 5 fichiers de deck sur 5 en after2. Sans faits, le modèle écrit
+  des bouche-trous (« À définir », « à préciser », « À compléter ») ; la bibliothèque les refuse, à raison ; le
+  défaut « moins de 5 diapos de contenu » le pousse à rallonger avec d'autres bouche-trous ; les 4 essais sont
+  épuisés. C'est le même engrenage que la cause 3 de l'avant (« faute de faits, le modèle remplit »), qui finit ici
+  sans fichier.
+- **Facteur mêlé** : le lot « agent face à Qwen Code » a ajouté entre-temps à la méthode de l'agent, à chaque tour :
+  « Un chiffre, une date ou une source qu'aucun résultat d'outil n'a donnés n'entrent ni dans ta réponse ni dans un
+  livrable ». Le guide de `make_deck` dit l'inverse (« connaissances sûres permises »). Les deux partiront ensemble :
+  c'est l'ensemble qu'il faut mesurer et accorder.
+- Capture regardée : `docs/screenshots/decks-gate-2026-12-11/energie-all.png` (deck correct mais maigre : diapos à
+  moitié vides, aucun chiffre).
+
+### Mesure biaisée par le guide
+
+Les exemples du guide de l'outil reprennent le contenu de 4 des 5 cas d'évaluation : « 2,4 M€ / 18 % / +12 % »
+(PME), « Solaire / Éolien » (Énergie), « 330 m … 1889 » (Eiffel), « Vérifier l'adresse de l'expéditeur » (Cyber).
+Les notes « après » sont donc surestimées. Il faut des exemples neutres et un jeu de cas tenu à part.
+
+### Défauts corrigés pendant la porte (testés, `tests/test_deckcode_gate.py`, 7 tests)
+
+1. **Injection par un fichier joint** : la note de contexte et `make_deck(path=…)` reprenaient le « script » de
+   n'importe quel .pptx, y compris un fichier joint par la personne et écrit par un tiers. Ce texte entrait dans le
+   contexte du modèle sans marque de contenu extérieur, et pouvait être exécuté. Désormais, le script n'est repris
+   que d'un deck fait par Bird (`bird_out`, `.bird_made`).
+2. **Continuité cassée après `edit_office_file`** : la partie du script survit à une modification par
+   `edit_office_file` (vérifié). Le tour suivant refaisait le deck depuis l'ancien script et **effaçait sans le dire**
+   la modification. Le manifeste porte maintenant l'empreinte des parties du deck : un deck modifié depuis n'est
+   plus repris par `make_deck`. L'empreinte est stable quand python-pptx réenregistre le fichier sans le modifier.
+3. **Sources d'une suite** : `sources.json` ne contenait que les pages du tour. Un deck sourcé (`source=1`) était
+   refusé au tour suivant (« source 1 is unknown »). Les sources du deck gardent maintenant leurs numéros.
+4. **Images d'une suite** : « img1 » était relu dans les images du nouveau tour. Il était donc refusé, ou devenait
+   **une autre image avec un autre crédit** (par exemple une pièce jointe). Les images du deck sont maintenant reprises
+   du fichier, par empreinte, avec leurs crédits.
+5. **Source inventée** : `d.source(n, titre, url)` acceptait n'importe quelle adresse. Une adresse qu'aucun outil n'a
+   lue et que la personne n'a pas écrite est maintenant refusée.
+6. **Ce que le fichier peut faire chez la personne** : un script pouvait poser une partie liée depuis l'extérieur
+   (image distante, chemin réseau ouvert à l'ouverture dans PowerPoint), un lien `file:` ou un objet incorporé.
+   C'est refusé par `package_problems`. Le contrôle du script refuse aussi `birddeck.os` (passait), `sys`, `environ`,
+   `add_ole_object` et `add_movie`. Le runner reste le vrai mur : utilisateur isolé, sans réseau, environnement vide.
+7. **Exemple faux du guide** : « 324 m en 1889 » devient « 312 m en 1889 ». Correction d'un fait, pas mesurée en live.
+8. Un script qui commence par `from __future__` ou par un bloc (`def`, `for`…) ne bute plus sur le chargeur.
+
+### Ce qui reste avant la production
+
+- **Décider le comportement sans faits** (pitch sans données, objectifs non chiffrés) et l'accorder avec la règle de
+  la méthode de l'agent. Deux pistes : un deck honnête et court livré tel quel (le défaut « trop court » ne pousse plus à
+  rallonger), ou une diapo « questions à trancher » reconnue par la bibliothèque. Puis remesurer les 5 cas.
+- **Retirer le contenu des cas d'évaluation des exemples du guide**, et mesurer sur un jeu tenu à part.
+- Catalogue et exemples d'entraînement pour `make_deck` (règle du projet), toujours à faire.
+- Images et sources jamais vues en live, faute de web ici : il faut une passe sur une machine qui a le web.
+- Hors de ce lot : le gabarit `make_slides` laisse passer les « [area to fill in] » en anglais (contrôle du lot
+  « documents en plusieurs tours ») ; le budget des fichiers statiques de `tests/test_web.py` est dépassé à HEAD
+  (5 563 244 octets pour un plafond de 5 537 000, à cause des lots Studio et Academy ; ce lot y ajoute environ 0,4 ko de
+  libellés).

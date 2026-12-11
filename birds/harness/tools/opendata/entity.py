@@ -471,6 +471,42 @@ def _desc(h: dict) -> str:
     return http.clean(str(h.get("description") or ""), 120)
 
 
+def _agent_text(ctx, w: dict, extract: str, lines: str, fixed: str, lang: str, n_src: int) -> str:
+    """What the agent reads (agent-first, Bird 35B): the card's facts, and how long to be in a chat answer (2 or 3
+    sentences) or that every fact serves a deliverable. With ``article`` (its own argument, agentfirst.take_extra)
+    the article's main sections come too (article.py): material for a document, cited with the same number. Owner's
+    production report 11/12/2026: « réponds en 2 ou 3 phrases » read on a document turn gave a 93-word document."""
+    from . import article
+
+    fr = lang == "fr"
+    body = ""
+    if getattr(ctx, "entity_article", False) and w.get("url"):
+        try:
+            body = article.digest(article.fetch(ctx, w["title"], lang))
+        except (ToolError, Blocked):
+            body = ""
+        ctx.entity_article = False
+        ctx.step_info = {**(ctx.step_info or {}), "article": len(body)}
+    head = (f"Fiche « {w['title']} »" if fr else f"Entry '{w['title']}'") + (
+        f" — {w['description']}" if w["description"] else "") + "." + fixed  # fmt: skip
+    head += (f" Résumé Wikipédia : {extract}" if fr else f" Wikipedia summary: {extract}") if extract else ""
+    head += (f"\nFaits Wikidata : {lines}." if fr else f"\nWikidata facts: {lines}.") if lines else ""
+    if body:
+        head += ("\nArticle Wikipédia, par sections (matière pour un document ; même source) :\n" if fr else
+                 "\nWikipedia article, by sections (material for a document; same source):\n") + body  # fmt: skip
+    if fr:
+        return head + ("\nUne fiche est affichée sous ta réponse (résumé, image, faits, sources). Dans une réponse de "
+                       "chat : 2 ou 3 phrases à partir de ces éléments seulement, sans tout recopier. Pour un "
+                       "document, un rapport ou des diapos : sers-toi de tous ces faits, sans rien ajouter de ta "
+                       "mémoire" + ("" if body else " ; pour sa matière (histoire, géographie, économie, patrimoine…), "
+                       "appelle lookup_entity avec article: true") + f". Source à citer : [{n_src}].")  # fmt: skip
+    return head + ("\nA card is shown under your answer (summary, picture, facts, sources). In a chat answer: 2 or 3 "
+                   "sentences from these facts only, without copying everything. For a document, a report or slides: "
+                   "use all these facts, adding nothing from memory" + ("" if body else "; for its material "
+                   "(history, geography, economy, heritage…), call lookup_entity with article: true")
+                   + f". Source to cite: [{n_src}].")  # fmt: skip
+
+
 def _miss(ctx, lang: str, name: str, asked: str, *, suggest: dict | None = None, homonyms: list | None = None,
           person_like: bool = False, empty: bool = False, kind: str = "") -> str:
     """No card of the name asked: the step says why (for the harness's own web search, the chips and the UI), the
@@ -694,6 +730,8 @@ def _lookup(args: dict, ctx) -> str:
                 if respelt else "")  # fmt: skip
     fixed_en = (f"\nSpelling corrected: the user wrote '{asked}'. Name '{w['title']}' and say it in passing, once "
                 f"('{w['title']} (spelling corrected)'), without dwelling on it." if respelt else "")  # fmt: skip
+    if getattr(ctx, "agent_first", False):  # the 35B's agent loop: a chat answer or a deliverable, its choice
+        return _agent_text(ctx, w, extract, lines, fixed_fr if lang == "fr" else fixed_en, lang, n_src)
     if lang == "fr":
         return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "." + fixed_fr
                 + (f" Résumé Wikipédia : {extract}" if extract else "")

@@ -5,7 +5,7 @@
 // result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
 // Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
 import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { bgOf, feed, fixStory, onceEach, runCardOf, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+import { bgOf, feed, fixStory, isRunStep, onceEach, runCardOf, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
@@ -65,7 +65,8 @@ export const TERMINAL_STRINGS = {
     bgstopped: "Tâche arrêtée",
     bgTag: "arrière-plan",
     bgTip: "Commande lancée en arrière-plan ({id}) : Bird continue de travailler pendant qu'elle tourne",
-    figuresNote: "Produites par le code que Bird a exécuté sur Bird Runner. Détail dans le travail de Bird.",
+    figuresNote: "Produites par le code que Bird a exécuté sur Bird Runner.",
+    figuresMore: "Détail dans le travail de Bird.",
   },
   en: {
     title: "Bird's console",
@@ -122,7 +123,8 @@ export const TERMINAL_STRINGS = {
     bgstopped: "Task stopped",
     bgTag: "background",
     bgTip: "Command started in the background ({id}): Bird keeps working while it runs",
-    figuresNote: "Drawn by the code Bird ran on Bird Runner. Details in Bird's work.",
+    figuresNote: "Drawn by the code Bird ran on Bird Runner.",
+    figuresMore: "Details in Bird's work.",
   },
 };
 
@@ -499,14 +501,16 @@ export function renderConsole(cards, turn) {
 
 /** The pictures the runs of an answer drew (« run_figures », terminal-data.js threadCards): a result the person asked
  *  for, shown in the thread on its own; the console that made them is in the turn's details. */
-export function renderRunFigures(w) {
+export function renderRunFigures(w, turn) {
   const pictures = (Array.isArray(w?.images) ? w.images : []).map(picture).filter(Boolean);
   if (!pictures.length) return null;
+  // « Détail dans le travail de Bird » only where there is a run step to open (never on a shared page: no steps)
+  const more = (turn?.steps || []).some(isRunStep);
   return h(
     "section",
     { class: "widget widget-run-figures", "data-widget": "run_figures", "aria-label": tt("figures") },
     h("div", { class: "term-figures run-figures" }, pictures),
-    h("p", { class: "widget-source", text: tt("figuresNote") }),
+    h("p", { class: "widget-source", text: more ? `${tt("figuresNote")} ${tt("figuresMore")}` : tt("figuresNote") }),
   );
 }
 

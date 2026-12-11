@@ -1,0 +1,349 @@
+/* The « Déroulé » card of a turn (workflow-card.js): calm progress, one line per step, outputs drawn from the
+   validated values, the pause and the deliverable. Light and dark from the app's tokens; 360 px friendly. */
+.wfc {
+  display: grid;
+  gap: var(--sp-2);
+  margin-block: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.wfc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wfc-icon {
+  display: inline-grid;
+  place-items: center;
+  color: var(--accent);
+}
+.wfc-title {
+  flex: 1;
+  font-weight: 600;
+}
+.wfc-count {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wfc-bar {
+  block-size: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+.wfc-bar-fill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
+  transition: width var(--dur-2) var(--ease);
+}
+.wfc-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wfc-step {
+  display: grid;
+  gap: var(--sp-1);
+  padding-block: var(--sp-2);
+  border-block-start: 1px solid var(--line);
+}
+.wfc-step:first-child {
+  border-block-start: 0;
+}
+.wfc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wfc-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.wfc-step.is-done .wfc-n {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.wfc-step.is-deliv .wfc-name {
+  font-weight: 600;
+}
+.wfc-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.wfc-st {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wfc-st .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.wfc-st.is-done {
+  color: var(--accent);
+}
+.wfc-st.is-waiting {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+.wfc-st.is-failed {
+  color: var(--danger-ink);
+}
+.wfc-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+}
+.wfc-spin {
+  inline-size: 12px;
+  block-size: 12px;
+  border: 2px solid var(--line-strong);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+  animation: wfc-spin 0.9s linear infinite;
+}
+@keyframes wfc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.wfc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding-inline-start: 30px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wfc-flag {
+  color: var(--warn-ink);
+}
+.wfc-out {
+  margin-inline-start: 30px;
+  font-size: var(--fs-s);
+}
+.wfc-out > summary {
+  min-block-size: 32px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.wfc-out.is-open {
+  padding: var(--sp-2);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+.wfc-src {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wfc-table-wrap {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.wfc-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+}
+.wfc-table th,
+.wfc-table td {
+  padding: var(--sp-1) var(--sp-2);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.wfc-table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.wfc-cell {
+  inline-size: 100%;
+  min-inline-size: 80px;
+  min-block-size: 36px;
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--control-line, var(--line-strong));
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.wfc-edit {
+  inline-size: 100%;
+  border: 1px solid var(--control-line, var(--line-strong));
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.wfc-fields {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+}
+.wfc-fields dt {
+  color: var(--muted);
+}
+.wfc-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wfc-items {
+  display: grid;
+  gap: var(--sp-2);
+}
+.wfc-items > * + * {
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px dashed var(--line);
+}
+.wfc-doc-title {
+  margin: 0;
+  font-weight: 600;
+}
+.wfc-outline {
+  margin: var(--sp-1) 0 0;
+  padding-inline-start: 1.4em;
+  color: var(--ink-2);
+}
+.wfc-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wfc-mail p {
+  margin: 0 0 var(--sp-1);
+}
+.wfc-fig {
+  margin: 0;
+}
+.wfc-chart {
+  inline-size: 100%;
+  max-inline-size: 420px;
+  block-size: auto;
+}
+.wfc-chart rect {
+  fill: var(--accent);
+}
+.wfc-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.wfc-pause {
+  display: grid;
+  gap: var(--sp-2);
+  margin-inline-start: 30px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+}
+.wfc-ask {
+  margin: 0;
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+.wfc-actions,
+.wfc-deliv-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.wfc-actions .btn {
+  min-block-size: 44px;
+}
+.wfc-exp {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--warn-ink);
+}
+.wfc-done {
+  display: grid;
+  gap: var(--sp-2);
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px solid var(--line);
+}
+.wfc-done-line {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.wfc-deliv {
+  display: grid;
+  gap: var(--sp-2);
+}
+.wfc-deliv-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+}
+.wfc-deliv-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .wfc-meta,
+  .wfc-out,
+  .wfc-pause {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+  }
+  .wfc-pause {
+    padding-inline: var(--sp-2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wfc-spin {
+    animation: none;
+  }
+  .wfc-bar-fill {
+    transition: none;
+  }
+}
+/* the harness's next steps after a déroulé */
+.sd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-block-start: var(--sp-2);
+}
+.sd-next {
+  min-block-size: 40px;
+  padding: 0 var(--sp-3);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  cursor: pointer;
+}
+.sd-next:hover {
+  background: var(--hover);
+}
