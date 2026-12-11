@@ -360,6 +360,8 @@ def _status_error(status: int, body: bytes) -> ImageError:
         return ImageError("filtered", "the image service declined this description (its content rules)")
     if status >= 500:
         return ImageError("down", f"the image service failed (HTTP {status})")
+    if status in (400, 404, 409, 413, 415, 422):  # the model id, a parameter, the kind of endpoint: not an outage
+        return ImageError("refused", f"the image service refused the request (HTTP {status})")
     return ImageError("bad_answer", f"the image service refused the request (HTTP {status})")
 
 

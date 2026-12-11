@@ -3892,6 +3892,358 @@
     "checks_passed": 10,
     "checks_judged": 10
    }
+  },
+  "second_lot_excel": {
+   "when": "2026-12-11 19:52-20:05 UTC",
+   "note": "checks of excel-charts re-judged on the saved files with the checks as they stand at the end of the lot (scripts/documents_journeys.py --rejudge); lot2-x1 ran before the second fix round (add_rows on an empty sheet, one statement per turn)",
+   "runs": [
+    {
+     "run": "lot2-x1",
+     "session": "excel-charts",
+     "turn": 1,
+     "seconds": 15.3,
+     "loop": true,
+     "model_calls": 5,
+     "tokens": {
+      "in": 30030,
+      "out": 600
+     },
+     "steps": [
+      [
+       "read_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ]
+     ],
+     "checks": {
+      "same_file": true,
+      "kept_sheets_and_formulas": true,
+      "synthese_sheet_formulas": true,
+      "bar_chart": true,
+      "chart_ranges_exact": true,
+      "shares_in_percent": true,
+      "region_totals_right": true
+     },
+     "passed": 7,
+     "judged": 7,
+     "files": [
+      "ventes-2025-v2.xlsx"
+     ],
+     "answer": "**ventes-2025-v2.xlsx** — version 2, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- feuille Synthèse — ajout : « sheet »\n- feuille Synthèse : 6 lignes ajoutées (ex. « Région | Total | Part »)\n- graphique — ajout : « bar at Synthèse!E2 »\n- graphique — ajout : « bar at Synthèse!H2 »\n\nConservé : 3 feuille(s), 22 formules, 2 graphique(s).\n\nLe reste du fichier est inchangé."
+    },
+    {
+     "run": "lot2-x1",
+     "session": "excel-charts",
+     "turn": 2,
+     "seconds": 20.0,
+     "loop": true,
+     "model_calls": 8,
+     "tokens": {
+      "in": 54893,
+      "out": 758
+     },
+     "steps": [
+      [
+       "read_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ]
+     ],
+     "checks": {
+      "same_file": true,
+      "kept_sheets_and_formulas": true,
+      "synthese_sheet_formulas": true,
+      "two_native_charts": true,
+      "pie_chart": true,
+      "moving_average_formulas": false,
+      "chart_ranges_exact": true,
+      "file_delivered": true,
+      "region_totals_right": true,
+      "line_chart": true
+     },
+     "passed": 9,
+     "judged": 10,
+     "files": [
+      "ventes-2025-v3.xlsx",
+      "ventes-2025-v4.xlsx"
+     ],
+     "answer": "**ventes-2025-v4.xlsx** — version 4, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- feuille Synthèse, ligne : « Région | Total | Part | | | | | =SUM(Ventes!B2:E4)/4 » → « Région | Total | Part | | | | | =SUM(Ventes!B2:D13)/3 »\n\nConservé : 3 feuille(s), 23 formules, 4 graphique(s)."
+    },
+    {
+     "run": "lot2-x2",
+     "session": "excel-charts",
+     "turn": 1,
+     "seconds": 18.5,
+     "loop": true,
+     "model_calls": 5,
+     "tokens": {
+      "in": 30095,
+      "out": 567
+     },
+     "steps": [
+      [
+       "read_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ]
+     ],
+     "checks": {
+      "same_file": true,
+      "kept_sheets_and_formulas": true,
+      "synthese_sheet_formulas": true,
+      "bar_chart": true,
+      "chart_ranges_exact": true,
+      "shares_in_percent": true,
+      "region_totals_right": false
+     },
+     "passed": 6,
+     "judged": 7,
+     "files": [
+      "ventes-2025-v2.xlsx"
+     ],
+     "answer": "**ventes-2025-v2.xlsx** — version 2, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- feuille Synthèse — ajout : « sheet »\n- feuille Synthèse : 6 lignes ajoutées (ex. « Région|Total|Part | Région|Total|Part | Région|Total|Part | Région|Total|Part | Région|Total|Part »)\n- graphique — ajout : « bar at Synthèse!H2 »\n\nConservé : 3 feuille(s), 22 formules, 1 graphique(s).\n\nJ'ai ajouté la feuille Synthèse au fichier : le total par région avec une formule, la part de chaque région en %, et un graphique en barres des ventes par mois."
+    },
+    {
+     "run": "lot2-x2",
+     "session": "excel-charts",
+     "turn": 2,
+     "seconds": 10.5,
+     "loop": true,
+     "model_calls": 6,
+     "tokens": {
+      "in": 43446,
+      "out": 655
+     },
+     "steps": [
+      [
+       "read_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ]
+     ],
+     "checks": {
+      "same_file": true,
+      "kept_sheets_and_formulas": true,
+      "synthese_sheet_formulas": true,
+      "two_native_charts": true,
+      "pie_chart": true,
+      "moving_average_formulas": true,
+      "chart_ranges_exact": true,
+      "file_delivered": true,
+      "region_totals_right": false,
+      "line_chart": false
+     },
+     "passed": 8,
+     "judged": 10,
+     "files": [
+      "ventes-2025-v3.xlsx",
+      "ventes-2025-v4.xlsx"
+     ],
+     "answer": "**ventes-2025-v4.xlsx** — version 4, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- feuille Synthèse : « format B: #,##0 €; C: 0.0% » → « format B: #,##0 €; C: 0.0%; H: #,##0 »\n- feuille Synthèse : 5 lignes modifiées (ex. « =SUM(Ventes!B2:B13) | =B2/$B$6 | | | | | =AVERAGE(Ventes!B2:B4) »)\n- feuille Synthèse : 7 lignes ajoutées (ex. « =AVERAGE(Ventes!B7:B9) »)\n- graphique — ajout : « pie at Synthèse!J2 »\n\nConservé : 3 feuille(s), 34 formules, 2 graphique(s)."
+    },
+    {
+     "run": "lot2-x3",
+     "session": "excel-charts",
+     "turn": 1,
+     "seconds": 18.1,
+     "loop": true,
+     "model_calls": 7,
+     "tokens": {
+      "in": 52656,
+      "out": 1126
+     },
+     "steps": [
+      [
+       "read_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "error"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ]
+     ],
+     "checks": {
+      "same_file": true,
+      "kept_sheets_and_formulas": true,
+      "synthese_sheet_formulas": true,
+      "bar_chart": true,
+      "chart_ranges_exact": true,
+      "shares_in_percent": false,
+      "region_totals_right": true
+     },
+     "passed": 6,
+     "judged": 7,
+     "files": [
+      "ventes-2025-v2.xlsx",
+      "ventes-2025-v3.xlsx"
+     ],
+     "answer": "**ventes-2025-v3.xlsx** — version 3, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- feuille Synthèse — ajout : « sheet »\n- feuille Synthèse : 6 lignes ajoutées (ex. « Région | Total | Part »)\n- graphique — ajout : « bar at Synthèse!H2 »\n\nConservé : 3 feuille(s), 22 formules, 1 graphique(s)."
+    },
+    {
+     "run": "lot2-x3",
+     "session": "excel-charts",
+     "turn": 2,
+     "seconds": 7.5,
+     "loop": true,
+     "model_calls": 5,
+     "tokens": {
+      "in": 31948,
+      "out": 387
+     },
+     "steps": [
+      [
+       "read_file",
+       "done"
+      ],
+      [
+       "edit_office_file",
+       "done"
+      ]
+     ],
+     "checks": {
+      "same_file": true,
+      "kept_sheets_and_formulas": true,
+      "synthese_sheet_formulas": true,
+      "two_native_charts": true,
+      "pie_chart": true,
+      "moving_average_formulas": false,
+      "chart_ranges_exact": true,
+      "file_delivered": true,
+      "region_totals_right": true,
+      "line_chart": false
+     },
+     "passed": 8,
+     "judged": 10,
+     "files": [
+      "ventes-2025-v4.xlsx"
+     ],
+     "answer": "**ventes-2025-v4.xlsx** — version 4, vérifiée par Bird en rouvrant le fichier (l'original et les versions précédentes sont conservés) :\n- feuille Ventes : « format B, C, D, E, F: #,##0 € » → « format B, C, D, E, F, G: #,##0 € »\n- feuille Ventes : 12 lignes modifiées (ex. « Janvier | 46550 | 22200 | 51050 | 60850 | =SUM(B2:E2) | =AVERAGE(B2:E2) »)\n- graphique — ajout : « pie at Synthèse!E2 »\n\nConservé : 3 feuille(s), 34 formules, 2 graphique(s)."
+    },
+    {
+     "run": "lot2-FP",
+     "session": "P",
+     "turn": 1,
+     "seconds": 8.3,
+     "loop": true,
+     "model_calls": 4,
+     "tokens": {
+      "in": 13784,
+      "out": 193
+     },
+     "steps": [
+      [
+       "web_search",
+       "error"
+      ]
+     ],
+     "checks": {
+      "answer_has_table": false
+     },
+     "passed": 0,
+     "judged": 1,
+     "files": [],
+     "answer": "La recherche en ligne n'a pas abouti ; voici des applications bien connues, à vérifier par toi-même : Simply Piano (JoyTunes), Flowkey, Yousician, Skoove, Playground Sessions, Piano with Fun."
+    },
+    {
+     "run": "lot2-FP",
+     "session": "P",
+     "turn": 2,
+     "seconds": 5.9,
+     "loop": true,
+     "model_calls": 3,
+     "tokens": {
+      "in": 5201,
+      "out": 112
+     },
+     "steps": [],
+     "checks": {
+      "workbook_card_applied": true,
+      "same_name": true,
+      "version_2": true,
+      "one_more_row": true,
+      "no_new_canvas": true,
+      "no_new_file": true,
+      "next_chips": true
+     },
+     "passed": 7,
+     "judged": 7,
+     "files": [],
+     "answer": "Dans l'onglet « Apprendre-le-piano », la formule =MOYENNE(C2:C6) a été écrite en C7 ; A7 a été modifié."
+    },
+    {
+     "run": "lot2-FP",
+     "session": "F",
+     "turn": 1,
+     "seconds": 13.8,
+     "loop": true,
+     "model_calls": 8,
+     "tokens": {
+      "in": 43173,
+      "out": 839
+     },
+     "steps": [
+      [
+       "web_search",
+       "error"
+      ],
+      [
+       "make_slides",
+       "error"
+      ],
+      [
+       "make_slides",
+       "done"
+      ],
+      [
+       "lookup_entity",
+       "done"
+      ]
+     ],
+     "checks": {
+      "slides_8_to_12": false,
+      "content_slides_6_to_10": false,
+      "cover_subtitle_real": false,
+      "no_placeholder": true,
+      "no_title_only_slide": true,
+      "no_thin_slide": true,
+      "several_sources": null
+     },
+     "passed": 3,
+     "judged": 6,
+     "files": [
+      "la-tour-eiffel-20261211-195619.pptx"
+     ],
+     "answer": "La tour Eiffel est une tour de fer puddlé de 330 m de hauteur, située à Paris sur le Champ-de-Mars [1]. Construite en deux ans par Gustave Eiffel pour l'Exposition universelle de 1889, elle est devenue le symbole de la capitale [1]."
+    }
+   ]
   }
  }
 }
