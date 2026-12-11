@@ -13924,3 +13924,32 @@ html[data-first] #btn-new {
     animation: none;
   }
 }
+
+/* ---- top bar priorities (chat audit 11/12/2026 defect 8): the title gives way first (ellipsis), the chips are
+   never cut into « Livr… 1 » or « ≈… »: in a narrow bar (the sidebar and the canvas both open at 1440 px, a
+   tablet) their words leave and the icon keeps its figure, the full name staying in the button's accessible name
+   and its tooltip. Measured before: bar 498 px wide, « Crée un site pou… », « Livr… 1 », « Empr… ≈ 0,0… ». */
+.top {
+  container: top / inline-size;
+}
+.top .btn-chip {
+  flex: none;
+  max-inline-size: none;
+}
+.top .btn-chip span:last-child {
+  overflow: visible;
+  text-overflow: clip;
+}
+@container top (max-width: 620px) {
+  .btn-deliverables .deliv-label,
+  .btn-footprint .fp-chip-word {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .top .btn-chip {
+    padding-inline: 8px;
+  }
+}

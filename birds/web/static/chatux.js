@@ -159,10 +159,11 @@ export function renderQueue(conv, busy, hooks) {
     : null;
   if (!list.length) {
     box.classList.remove("qu-paused");
-    box.replaceChildren(h("div", { class: "qu-head" }, h("span", { class: "qu-title", text: t("qu.steer.title") })), sent);
+    // (replaceChildren writes a null argument as the text « null »: audit 11/12/2026 defect 4)
+    box.replaceChildren(...[h("div", { class: "qu-head" }, h("span", { class: "qu-title", text: t("qu.steer.title") })), sent].filter(Boolean));
     return;
   }
-  box.replaceChildren(
+  const parts = [
     sent,
     h(
       "div",
@@ -177,7 +178,8 @@ export function renderQueue(conv, busy, hooks) {
           icon("play"), h("span", { class: "btn-label", text: t("qu.resume") })), // prettier-ignore
     ),
     h("ol", { class: "qu-list" }, list.map(item)),
-  );
+  ];
+  box.replaceChildren(...parts.filter(Boolean));
 }
 
 /** Drop a stale in-place edit (another conversation opened). */
@@ -200,10 +202,63 @@ export const scopePayload = () => SS.payload(searchScope());
 /** « Recherche : Sources publiques · Rapide », or "" for the default. */
 export const scopeMark = () => (SS.isDefault(searchScope()) ? "" : t("ss.mark", { what: SS.label(searchScope(), t) }));
 
+// ------------------------------------------------------------------ Bird Runner: ask before each run (« + Outils »)
+
+// Owner, 11/12/2026: « laisse Bird utiliser le Bird Runner par défaut, ne demande que si la personne a mis dans les
+// paramètres de demander à chaque fois ». The person's choice lives in this browser (« bird.run_ask »: "1" ask,
+// "0" do not ask, absent: never touched) and travels with each /api/chat request as the boolean `runner_ask` (the
+// name birds/web/canvas_work.py asks_runs reads) and its alias `run_ask`; absent while never touched, so that the
+// deployment's own default (BIRD_RUNNER_ASK) applies.
+const RUN_ASK_KEY = "bird.run_ask";
+
+/** true (ask before each run) | false (run without asking) | null (never chosen: the server's default, no). */
+export function runAsk() {
+  const v = store.get(RUN_ASK_KEY);
+  return v === "1" ? true : v === "0" ? false : null;
+}
+
+export function setRunAsk(on) {
+  store.set(RUN_ASK_KEY, on ? "1" : "0");
+}
+
+/** What /api/chat gets: nothing until the person chose, then `{runner_ask, run_ask}` (the same boolean). */
+export const runAskPayload = () => (runAsk() === null ? {} : { runner_ask: runAsk(), run_ask: runAsk() });
+
+/** The « Bird Runner » row at the foot of « + Outils »: one switch, off by default. */
+export function runAskRow({ onLeave } = {}) {
+  const sw = h(
+    "button",
+    { class: "switch", type: "button", role: "switch", id: "ra-switch", "aria-checked": String(runAsk() === true), "aria-labelledby": "ra-label", "aria-describedby": "ra-hint", "data-act": "run-ask" },
+    h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })),
+  );
+  sw.addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
+  sw.addEventListener("click", () => {
+    const on = sw.getAttribute("aria-checked") !== "true";
+    setRunAsk(on);
+    sw.setAttribute("aria-checked", String(on));
+    announce(t(on ? "ra.on" : "ra.off"));
+  });
+  sw.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    onLeave?.();
+  });
+  const row = h(
+    "div",
+    { class: "ra-box", role: "group", "aria-labelledby": "ra-title" },
+    h("p", { class: "eyebrow ss-title", id: "ra-title", text: t("ra.title") }),
+    h("div", { class: "ra-row" }, h("span", { class: "ra-label", id: "ra-label", text: t("ra.label") }), sw),
+    h("p", { class: "ss-note", id: "ra-hint", text: t("ra.hint") }),
+  );
+  row.addEventListener("mousedown", (e) => e.preventDefault());
+  return row;
+}
+
 /** The « Recherche » part at the foot of « + Outils »: two small groups of radios (sources, speed) and one line
  * saying that the model still decides. Mouse and touch keep the message box focused; from the keyboard,
  * Shift+Tab from the message box reaches it, the arrows move within a group, Escape goes back. */
-export function scopeFooter({ onChange, onLeave } = {}) {
+export function scopeFooter({ onChange, onLeave, runner = false } = {}) {
   const group = (key, values, field) => {
     const id = `ss-${key}`;
     const buttons = values.map((v) => {
@@ -266,6 +321,7 @@ export function scopeFooter({ onChange, onLeave } = {}) {
     group("sources", SS.SOURCES, "sources"),
     group("speed", SS.DEPTHS, "depth"),
     h("p", { class: "ss-note", text: t("ss.note") }),
+    runner ? runAskRow({ onLeave }) : null,
   );
   box.addEventListener("mousedown", (e) => e.preventDefault()); // a tap on its words keeps the menu open
   sync();

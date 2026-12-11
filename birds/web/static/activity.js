@@ -6,6 +6,8 @@
 import { elapsed, fmtSeconds, h, icon, state, stepTool, t, toolLabel } from "./core.js";
 import * as A from "./activity-data.js";
 import { flyingSub, flyingText } from "./reflexion.js";
+import { isWorkTurn } from "./work-data.js";
+import { workNowText, workSummaryText } from "./work-view.js";
 
 const say = (part) => {
   const text = t(part.key, part.vars);
@@ -22,7 +24,11 @@ export function duration(seconds) {
 
 /** The folded line: « A réfléchi 12 s · 5 recherches · 1 page lue · 2 sources ». */
 export function summaryText(turn) {
-  return A.activitySummary(turn)
+  const parts = A.activitySummary(turn);
+  // a work turn: what changed and how it was checked (« 2 fichiers modifiés · +14 −3 · tests réussis »), never the
+  // tools' names in a row (« Outil · Outil », chat audit 11/12/2026 defect 6)
+  const work = isWorkTurn(turn) ? workSummaryText(turn) : "";
+  return (work ? parts.filter((p) => p.key === "act.sum.thought" || p.key === "act.sum.worked" || /^act\.sum\.failed/.test(p.key)) : parts)
     .map((p) =>
       p.key === "act.sum.thought" || p.key === "act.sum.worked"
         ? t(p.key, { time: duration(p.vars.s) })
@@ -30,6 +36,7 @@ export function summaryText(turn) {
           ? toolLabel(p.vars.tool)
           : t(p.key, p.vars),
     )
+    .concat(work || [])
     .join(" · ");
 }
 
@@ -69,7 +76,9 @@ export function summaryNodes(text) {
 export function activityText(turn) {
   const now = A.activityNow(turn);
   let text;
-  if (now.key === "rf.flying") text = flyingText(turn) || t("act.thinking");
+  const working = now.state === "tool" ? workNowText(turn) : ""; // « Modifie script.js », « Lance les tests »
+  if (working) text = working;
+  else if (now.key === "rf.flying") text = flyingText(turn) || t("act.thinking");
   else if (now.state === "tool" && !now.key) {
     const key = `live.${stepTool(now.step)}`;
     const label = t(key) === key ? t("live.tool") : t(key);
@@ -148,7 +157,12 @@ function build(turn) {
     "data-auto-sub": "",
     hidden: true,
   });
-  const sub = h("p", { class: "live-sub act-sub" }, ctx, auto);
+  // what the turn already holds for its answer (a card, a chart): a quiet link on the line kept under the activity
+  // (its place is reserved: nothing moves when a card arrives), opened on demand, never drawn in the answer's
+  // place before the answer exists
+  const heldText = h("span", { class: "act-held-n" });
+  const held = h("button", { class: "act-held-pill", type: "button", hidden: true, "data-act": "held" }, heldText, icon("chevron", "chev"));
+  const sub = h("p", { class: "live-sub act-sub" }, ctx, auto, held);
   // the reasoning's summary; while it is being written, its last lines (never read out word by word: the one
   // polite « Réflexion… » announcement is enough, so the live text is hidden from assistive technology)
   const peekText = h("span", { class: "act-peek-text" });
@@ -171,6 +185,8 @@ function build(turn) {
     peek,
     peekText,
     note,
+    held,
+    heldText,
     text: null,
     fill: null,
     turn,
@@ -184,6 +200,12 @@ function build(turn) {
   box.addEventListener("toggle", () => {
     if (box.open && a.fill) body.replaceChildren(...a.fill());
   });
+  held.addEventListener("click", () => {
+    a.turn.ui.steps = true;
+    box.open = true;
+    if (a.fill) body.replaceChildren(...a.fill());
+    body.querySelector(".act-held-h")?.scrollIntoView({ block: "nearest" });
+  });
   return a;
 }
 
@@ -192,10 +214,10 @@ function build(turn) {
  * details shown when the reader opens the line (the steps' timeline, the reasoning). Null when there is nothing to
  * say: the answer writes and the turn did nothing else (a quick answer keeps no line).
  */
-export function activityEl(turn, entry, body) {
+export function activityEl(turn, entry, body, { held = 0, work: worky = false } = {}) {
   const view = activityText(turn);
   const writing = view.state === "writing";
-  const work = A.hasWork(turn);
+  const work = A.hasWork(turn) || held > 0;
   if (writing && !work) {
     entry.act = null;
     return null;
@@ -230,7 +252,12 @@ export function activityEl(turn, entry, body) {
     (s.flags || []).includes("possible_injection"),
   );
   a.badge.hidden = !flagged;
-  const open = work && (turn.ui.steps ?? flagged);
+  // a work turn (files read, changed, run) shows its to-do list and steps while it runs: the live view is the point
+  const open = work && (turn.ui.steps ?? (flagged || (worky && !writing)));
+  a.el.classList.toggle("act-worky", worky);
+  const heldSay = held ? t(held === 1 ? "wk.results.one" : "wk.results.many", { n: held }) : "";
+  if (a.heldText.textContent !== heldSay) a.heldText.textContent = heldSay;
+  a.held.hidden = !held || open;
   if (a.box.open !== open) a.box.open = open;
   if (open) a.body.replaceChildren(...body());
   else if (a.body.firstChild) a.body.replaceChildren();

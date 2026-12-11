@@ -2632,7 +2632,10 @@ function updateSlash() {
     ),
   );
   // « + Outils » (not a « / » typed): the search sources and speed at its foot (chatux.js, tools/scope.py)
-  if (slashBrowse && CU) menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools }));
+  // + « Bird Runner › Demander avant chaque exécution » where code can run (a runner tool is offered, or a code
+  // project is attached to the conversation: its work loop runs commands there)
+  const runner = (state.health?.tools || []).some((x) => ["run_python", "run_command", "file_job"].includes(x)) || !!state.health?.runner || !!state.conv?.repo;
+  if (slashBrowse && CU) menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools, runner }));
   input().setAttribute(
     "aria-activedescendant",
     `slash-${matches[slashIndex].key}`,
@@ -4048,6 +4051,8 @@ async function runTurn(turn, extra = {}) {
       agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
       // « + Outils » › Recherche: the sources and speed of web_search, a hint the server checks (tools/scope.py)
       ...(CU ? CU.scopePayload() : {}),
+      // « + Outils » › Bird Runner: « Demander avant chaque exécution », only once the person chose (chatux.js)
+      ...(CU ? CU.runAskPayload() : {}),
       // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
       // server split a long task into slices the app continues on its own
       // (the plan-card-first flow stays for its tests: localStorage « bird.agentPlan » = "1")
