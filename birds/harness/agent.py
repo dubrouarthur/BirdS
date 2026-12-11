@@ -425,6 +425,11 @@ MAKE_RETRY = (
     "with the arguments fixed (arrays and objects as JSON values, never as a string), then answer with one sentence. "
     "Never say the tool is unavailable."
 )
+OFFICE_RETRY = (
+    "Your {tool} call on the person's file changed nothing, so no new version exists: {error}. The tool works: call "
+    "{tool} again now with only the corrected operations (or the corrected script), then answer from its report. "
+    "Never answer that it is done, and never promise a correction for later."
+)
 DO_IT_NUDGE = (
     "Do it now, in this turn: call the tool you need (for example read_file on the attached file or image) and then "
     "answer with the result. Do not wait for the user to confirm."
@@ -3722,6 +3727,12 @@ class Agent:
                         continue
                     bad_make = next((s for s in reversed(run.steps) if s.tool.startswith("make_") and s.tool != "make_chart"
                                      and s.decision == "rejected" and s.error), None)  # fmt: skip
+                    if bad_make is None and run.steps and run.steps[-1].tool in ("edit_office_file", "run_office_script") \
+                            and run.steps[-1].error:  # fmt: skip
+                        # live 11/12/2026 (excel-charts r2X): a formula refused the whole edit, the answer said so and
+                        # promised a fix it never made. The last office edit changed nothing and no version was
+                        # delivered in the turn (_made_file): the reason goes back once, like a refused make_*
+                        bad_make = run.steps[-1]
                     if (bad_make is not None and not make_retried and not canvas and not _made_file(run, ctx)
                             and bad_make.tool in offered_names and gen < cfg.max_steps + spare
                             and time.monotonic() < deadline):  # fmt: skip
@@ -3734,8 +3745,9 @@ class Agent:
                             self._reset("check")
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
-                        messages.append({"role": "tool", "content": MAKE_RETRY.format(
-                            tool=bad_make.tool, error=str(bad_make.error)[:400])})  # fmt: skip
+                        retry = OFFICE_RETRY if bad_make.tool in ("edit_office_file", "run_office_script") else MAKE_RETRY
+                        messages.append({"role": "tool", "content": retry.format(
+                            tool=bad_make.tool, error=str(bad_make.error)[:600 if retry is OFFICE_RETRY else 400])})  # fmt: skip
                         gen += 1
                         continue
                     draft_why = "" if file_nudged or canvas or ctx.drafts or "draft_email" not in offered_names else (
