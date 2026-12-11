@@ -78,6 +78,8 @@ const FR = {
   "wk.sum.file.one": "{file} modifié",
   "wk.sum.file.many": "{n} fichiers modifiés",
   "wk.sum.lines": "+{plus} −{minus}",
+  "wk.sum.plus": "+{plus}",
+  "wk.sum.minus": "−{minus}",
   "wk.sum.tests.ok": "tests réussis",
   "wk.sum.tests.ko": "tests en échec",
   "wk.sum.verified": "page vérifiée",
@@ -170,6 +172,8 @@ const EN = {
   "wk.sum.file.one": "{file} changed",
   "wk.sum.file.many": "{n} files changed",
   "wk.sum.lines": "+{plus} −{minus}",
+  "wk.sum.plus": "+{plus}",
+  "wk.sum.minus": "−{minus}",
   "wk.sum.tests.ok": "tests passed",
   "wk.sum.tests.ko": "tests failing",
   "wk.sum.verified": "page verified",
@@ -213,6 +217,8 @@ const TODO_WORD = { done: "wk.todo.done", in_progress: "wk.todo.doing", pending:
 
 /** The to-do list with its ticks; null when the turn keeps none. */
 export function todoList(turn) {
+  // the harness's own checklist of this turn (a `plan` event, drawn by plan.js) is the same list: never two
+  if (Array.isArray(turn?.plan?.items) && turn.plan.items.length) return null;
   const todos = W.todosOf(turn);
   if (!todos.length) return null;
   const p = W.todoProgress(todos);

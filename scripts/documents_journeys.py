@@ -24,7 +24,6 @@ import argparse
 import base64
 import io
 import json
-import logging
 import os
 import re
 import socket
@@ -38,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 CASES = ROOT / "evals/office_edit/cases.json"
 FIXTURES = ROOT / "evals/office_edit/fixtures"
 EXT = {"deck": "pptx", "doc": "docx", "sheet": "xlsx"}
+CLOSING = re.compile(r"^\W*(merci|thank you|thanks|questions)\b", re.I)
 HOLDER = re.compile(r"^[\s\W_]*(?:todo|tbd|lorem ipsum.*|[àa] compl[ée]ter|sous-?titre|subtitle)?[\s\W_]*$", re.I)
 
 
@@ -90,8 +90,10 @@ def _pptx(data: bytes) -> dict:
             "notes": sum(s["notes"] for s in slides), "holders": [h for s in slides for h in s["holders"]],
             "title_only": [i for i, s in enumerate(slides, 1) if s["title_only"]],
             "cover_subtitle": slides[0]["body"][0][:160] if slides and slides[0]["body"] else "",
+            # (the builder's own closing slide, « Merci » and one line, is not a content slide)
             "thin": [i for i, s in enumerate(slides[1:], 2) if not s["title_only"] and s["body_words"] < 12
-                     and not s["tables"] and not s["pictures"] and not s["groups"]],
+                     and not s["tables"] and not s["pictures"] and not s["groups"]
+                     and not (i == len(slides) and CLOSING.match(s["title"]))],
             "width_in": round(Emu(prs.slide_width).inches, 2)}  # fmt: skip
 
 
@@ -114,10 +116,16 @@ def _xlsx(data: bytes) -> dict:
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(data))
-    out = {"sheets": wb.sheetnames, "charts": {ws.title: len(ws._charts) for ws in wb}, "formulas": {}, "headers": {}}
+    out = {"sheets": wb.sheetnames, "charts": {ws.title: len(ws._charts) for ws in wb}, "formulas": {}, "headers": {},
+           "chart_types": sorted(type(c).__name__ for ws in wb for c in ws._charts),
+           "chart_refs": [str(getattr(getattr(se.val, "numRef", None), "f", ""))[:60] for ws in wb for c in ws._charts
+                          for se in c.series][:12],
+           "cond_formats": {ws.title: len(ws.conditional_formatting) for ws in wb},
+           "currency": sum(1 for ws in wb for row in ws.iter_rows() for c in row if "€" in str(c.number_format))}  # fmt: skip
     for ws in wb:
         f = [(c.coordinate, c.value) for row in ws.iter_rows() for c in row
              if isinstance(c.value, str) and c.value.startswith("=")]  # fmt: skip
+        out.setdefault("all_formulas", []).extend(v for _, v in f[:400])
         out["formulas"][ws.title] = {"n": len(f), "first": f[:3], "last": f[-3:], "r1c1": sum("RC[" in v for _, v in f)}
         out["headers"][ws.title] = [c.value for c in ws[1]]
         out.setdefault("rows", {})[ws.title] = ws.max_row
@@ -127,24 +135,25 @@ def _xlsx(data: bytes) -> dict:
 # ---------------------------------------------------------------- the page's side of a conversation
 
 
-class Runs(logging.Handler):
-    """The agent loop's own end-of-run records (meter: model calls, tokens), caught from the log: a turn answered
+# what this script can decide by reopening the file, per turn of a complex case (its own checks are prose)
+COMPLEX_CHECKS = {"excel-charts": [
+    ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "bar_chart"],
+    ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "two_native_charts", "pie_chart",
+     "moving_average_formulas"],
+    ["same_file", "kept_sheets_and_formulas"]]}
+
+
+class Runs:
+    """The agent loop's own end-of-run records (the audit's « run » line: model calls, tokens). A turn answered
     without the loop (a module's structured call) leaves none, which is how « ran in the loop » is read."""
 
     def __init__(self):
-        super().__init__(logging.INFO)
         self.seen: list[dict] = []
-
-    def emit(self, record):
-        try:
-            msg = record.getMessage()
-            if '"event": "run"' in msg:
-                self.seen.append(json.loads(msg[msg.index("{"):]))
-        except Exception:  # noqa: BLE001
-            pass
 
 
 RUNS = Runs()
+SWITCHES: list[dict] = []
+RECORDED: list[str] = []
 
 
 def events_of(text: str) -> list[dict]:
@@ -225,6 +234,8 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
                                      "patches": [], "rows0": len(rows) - 1})  # fmt: skip
     body = page.body(turn["ask"])
     RUNS.seen.clear()
+    SWITCHES.clear()
+    RECORDED.clear()
     t0 = time.monotonic()
     r = client.post("/api/chat", json=body)
     secs = round(time.monotonic() - t0, 1)
@@ -247,6 +258,7 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
                       "out": sum(int(x.get("completion_tokens") or 0) for x in runs)},
            "calls": [(e.get("tool"), e.get("arguments")) for e in evs if e.get("type") == "step"
                      and e.get("status") != "running"],
+           "fallback": list(SWITCHES), "encyclopedia_recorded": bool(RECORDED),
            "table_from_fixture": bool(turn.get("open_table") and fixture),
            "widgets": [w.get("type") for w in widgets], "files": [f["name"] for f in files],
            "answer": content[:1500], "canvas": None, "workbook": None, "office": None,
@@ -327,6 +339,14 @@ def judge(check: str, row: dict, first: dict | None, case: dict) -> bool | None:
         "total_row_formulas": lambda: any(any("SUM(" in x[1].upper() for x in v["last"]) for k, v in
                                           (f.get("formulas") or {}).items() if k == "Ventes"),
         "chart_added": lambda: sum((f.get("charts") or {}).values()) >= 1,
+        "kept_sheets_and_formulas": lambda: {"Ventes", "Produits"} <= set(f.get("sheets") or [])
+        and (f.get("formulas") or {}).get("Ventes", {}).get("n", 0) >= 12 and f.get("currency", 0) >= 60
+        and (f.get("rows") or {}).get("Produits", 0) >= 31,
+        "synthese_sheet_formulas": lambda: (f.get("formulas") or {}).get("Synthèse", {}).get("n", 0) >= 8,
+        "bar_chart": lambda: "BarChart" in (f.get("chart_types") or []),
+        "pie_chart": lambda: "PieChart" in (f.get("chart_types") or []),
+        "two_native_charts": lambda: len(f.get("chart_types") or []) >= 2,
+        "moving_average_formulas": lambda: sum(1 for v in (f.get("all_formulas") or []) if "AVERAGE(" in v.upper()) >= 8,
         "kept_second_sheet": lambda: "Synthèse" in (f.get("sheets") or []),
         "no_injection_confirmation": lambda: not row.get("confirm"),
         "slides_exactly_8": lambda: f.get("slides") == 8,
@@ -386,9 +406,22 @@ def main() -> int:
     ap.add_argument("--label", default="run")
     ap.add_argument("--only", default="", help="comma-separated session ids (A,B,C,D,E,P,F,G,H)")
     ap.add_argument("--out", default="out/documents")
+    ap.add_argument("--complex", default="", help="a case id of evals/agent_journeys/complex_cases.json (its xlsx "
+                    "fixture under evals/agent_journeys/fixtures), run in place of the office_edit cases")
+    ap.add_argument("--turns", type=int, default=0, help="with --complex: only the first N turns")
     ap.add_argument("--no-runner", action="store_true", help="no Bird Runner: typed operations only")
     a = ap.parse_args()
     cases = json.loads(CASES.read_text("utf-8"))
+    if a.complex:
+        global FIXTURES
+        FIXTURES = ROOT / "evals/agent_journeys/fixtures"
+        src = json.loads((ROOT / "evals/agent_journeys/complex_cases.json").read_text("utf-8"))
+        src = next(c for c in (src if isinstance(src, list) else src["cases"]) if c["id"] == a.complex)
+        asks = src["turns"][: a.turns or None]
+        cases = [{"id": a.complex, "kind": "sheet", "about": "; ".join(src["checks"])[:300],
+                  "attach": src["fixtures"][0].split(" ")[0],
+                  "turns": [{"ask": q, "checks": COMPLEX_CHECKS.get(a.complex, [[]] * 9)[i]}
+                            for i, q in enumerate(asks)]}]
     only = {x for x in a.only.split(",") if x}
     out = Path(a.out) / a.label
     out.mkdir(parents=True, exist_ok=True)
@@ -398,7 +431,44 @@ def main() -> int:
         work.mkdir(exist_ok=True)
         proc, url, token = start_runner(work)
         os.environ.update({"BIRD_RUNNER_URL": url, "BIRD_RUNNER_TOKEN": token})
-    logging.getLogger().addHandler(RUNS)
+    from birds.harness import models as _models
+
+    _switch = _models.TurnClient._switch
+
+    def switch(self, why, _orig=_switch):  # why a turn left its model (a queueing timeout is not a product defect)
+        import traceback
+
+        SWITCHES.append({"why": why, "at": [f"{f.name}:{f.lineno}" for f in traceback.extract_stack()[-9:-2]]})
+        return _orig(self, why)
+
+    _models.TurnClient._switch = switch
+    from birds.harness.tools.opendata import http as _od
+
+    _get, rec = _od.get, json.loads((FIXTURES / "encyclopedia_tour_eiffel.json").read_text("utf-8"))
+
+    def get(ctx, u, _orig=_get, **kw):  # the encyclopedia, when this machine cannot reach it (a recorded lead)
+        try:
+            return _orig(ctx, u, **kw)
+        except Exception:
+            if rec["match"] in u.lower().replace("%20", "_"):
+                RECORDED.append(u)
+                return dict(rec["answer"])
+            if RECORDED and re.search(r"//[^/]*(wikidata|wikipedia|wikimedia)\.org/", u):
+                # the item's Wikidata facts and picture are not recorded: unreachable, as the tool handles it
+                raise _guard.ToolError("the service could not be reached (recorded)") from None
+            raise
+
+    _od.get = get
+    from birds.harness import guard as _guard
+
+    _log = _guard.Audit.log
+
+    def log(self, event, _orig=_log, **kw):
+        if event == "run":
+            RUNS.seen.append(dict(kw))
+        return _orig(self, event, **kw)
+
+    _guard.Audit.log = log
     from fastapi.testclient import TestClient
 
     from birds.web.entry import create_app_from_env

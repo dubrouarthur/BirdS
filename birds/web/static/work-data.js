@@ -18,7 +18,9 @@ export const isWorkStep = (step) =>
   !!step && !step.agent && (WORK_TOOL.test(step.tool || "") || !!step.info?.work || !!step.info?.pagecheck);
 
 /** A turn Bird spent working on files: its activity is drawn as a work view, not as a plain list of tools. */
-export const isWorkTurn = (turn) => (turn?.steps || []).some(isWorkStep);
+// (A to-do list alone does not make one: the chat's own agent keeps a `todo_write` plan too, shown as the plan
+// card: live 11/12/2026, a deck turn was drawn as a work view beside its checklist.)
+export const isWorkTurn = (turn) => (turn?.steps || []).some((s) => isWorkStep(s) && workKind(s) !== "todo");
 
 /** read | edit | run | check | todo | bg | other. */
 export function workKind(step) {
@@ -268,7 +270,10 @@ export function workSummary(turn) {
   const parts = [];
   if (end.files.length === 1) parts.push({ key: "wk.sum.file.one", vars: { file: baseName(end.files[0].path) } });
   else if (end.files.length > 1) parts.push({ key: "wk.sum.file.many", vars: { n: end.files.length } });
-  if (end.plus || end.minus) parts.push({ key: "wk.sum.lines", vars: { plus: end.plus, minus: end.minus } });
+  // a side with nothing to say is left out (live 11/12/2026: a new page read « +54 −0 »)
+  if (end.plus && end.minus) parts.push({ key: "wk.sum.lines", vars: { plus: end.plus, minus: end.minus } });
+  else if (end.plus) parts.push({ key: "wk.sum.plus", vars: { plus: end.plus } });
+  else if (end.minus) parts.push({ key: "wk.sum.minus", vars: { minus: end.minus } });
   if (end.tests) parts.push({ key: end.tests.ok ? "wk.sum.tests.ok" : "wk.sum.tests.ko", vars: {} });
   if (end.check === "verified") parts.push({ key: "wk.sum.verified", vars: {} });
   else if (end.check === "issues") parts.push({ key: "wk.sum.issues", vars: {} });

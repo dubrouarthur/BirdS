@@ -810,6 +810,7 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
         rep = {**e["report"], "refused": refused[key] if not e["delivered"] else e["report"]["refused"]}
         blocks.append(statement({**e, "report": rep}, lang))
     said = "\n\n".join(blocks)
+    content = _without_copy(content)
     sents = sentences(content)
     info = {"checked": False, "kept": 0, "removed": 0}
     bad = unsupported(agent, content, said, deadline) if sents else []
@@ -820,6 +821,18 @@ def grounded_answer(agent, content: str, ctx, lang: str, deadline: float | None 
     info.update(kept=len(keep), removed=len(bad))
     own = _rejoin(content, keep) if bad else content.strip()
     return (said + ("\n\n" + own if own else "")).strip(), info
+
+
+_COPY = re.compile(r"^\*\*[^*\n]{1,120}\.(?:pptx|docx|xlsx)\*\* (?:—|n'a pas|was not)|^(?:"
+                   + "|".join(re.escape(v[k].split("{")[0].strip()) for v in _SAID.values()
+                              for k in ("kept", "lost", "refused", "script")) + ")")
+
+
+def _without_copy(content: str) -> str:
+    """The model's words without its copy of the tool's report (the head line « **file** — version N, vérifiée… »
+    with its items, « Conservé : … »): the harness's statement already opens the answer, and the copy said the same
+    edit a second time in other words (live 11/12/2026, deck A, turn 2: two reports of one version)."""
+    return "\n\n".join(p for p in re.split(r"\n\s*\n", content or "") if not _COPY.match(p.strip())).strip()
 
 
 def _rejoin(content: str, keep: list[str]) -> str:

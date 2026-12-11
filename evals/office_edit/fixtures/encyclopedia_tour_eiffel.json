@@ -1,0 +1,18 @@
+{
+ "_note": "Recorded answer for a measuring machine with no network (scripts/documents_journeys.py): the lead of fr.wikipedia.org/wiki/Tour_Eiffel in the shape of Wikipedia's REST summary, typed by hand on 11/12/2026, not fetched. Served only when the real call fails.",
+ "match": "page/summary/tour_eiffel",
+ "answer": {
+  "type": "standard",
+  "title": "Tour Eiffel",
+  "displaytitle": "Tour Eiffel",
+  "wikibase_item": "Q243",
+  "lang": "fr",
+  "description": "tour de fer puddlé à Paris, en France",
+  "content_urls": {
+   "desktop": {
+    "page": "https://fr.wikipedia.org/wiki/Tour_Eiffel"
+   }
+  },
+  "extract": "La tour Eiffel est une tour de fer puddlé de 330 m de hauteur (avec antennes) située à Paris, à l'extrémité nord-ouest du parc du Champ-de-Mars en bordure de la Seine dans le 7e arrondissement. Construite en deux ans par Gustave Eiffel et ses collaborateurs pour l'Exposition universelle de Paris de 1889, célébrant le centenaire de la Révolution française, et initialement nommée « tour de 300 mètres », elle est devenue le symbole de la capitale française et un site touristique de premier plan. Elle est restée le monument le plus élevé du monde pendant quarante ans. Le second niveau du troisième étage, appelé parfois quatrième étage, situé à 279,11 m, est la plus haute plateforme d'observation accessible au public de l'Union européenne."
+ }
+}

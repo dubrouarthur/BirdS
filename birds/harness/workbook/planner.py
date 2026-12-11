@@ -141,6 +141,7 @@ AGENT_EXAMPLES: tuple[tuple[str, dict], ...] = (
     ("ajoute une colonne Marge = CA moins 30 %, une ligne de total du CA et un graphique du CA par région",
      {"intent": "edit", "patch": {"title": "Marge, total et graphique", "ops": [
          {"op": "add_column", "region": "Ventes!A3:H16", "header": "Marge", "formula": "=F4*0.7"},
+         {"op": "set_values", "range": "Ventes!A17", "values": [["Total"]]},
          {"op": "set_formula", "range": "Ventes!F17", "formula": "=SUM(F4:F15)"},
          {"op": "add_chart", "data": "Ventes!A3:H16", "type": "bar"}]}, "query": None, "explain": None,
       "chart": "none"}),

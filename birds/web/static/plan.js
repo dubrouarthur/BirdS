@@ -95,7 +95,7 @@ export function renderPlan(turn) {
       head && icon(head, "tplan-head-icon"),
       h("span", { class: "tplan-title", text: t("plan.title") }),
       // the item Bird is on, said only when the harness saw it start (never guessed)
-      busy && h("span", { class: "tplan-now", text: plan.items[current].label }),
+      busy && plan.items[current] && h("span", { class: "tplan-now", text: plan.items[current].label }),
       h(
         "span",
         { class: "tplan-bar", "aria-hidden": "true" },

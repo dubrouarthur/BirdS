@@ -98,3 +98,15 @@ test("what Bird is doing now, in the person's words, in both languages", () => {
     assert.equal(sum.map((p) => makeT(() => "en")(p.key, p.vars)).join(" · "), "script.js changed · +12 −3 · tests passed · page verified");
   });
 });
+
+test("a to-do list alone is the chat's plan card, not a work turn", () => {
+  assert.equal(W.isWorkTurn({ steps: [todo(0, [{ text: "Chercher", status: "in_progress" }])] }), false);
+  assert.equal(W.isWorkTurn({ steps: [todo(0, []), read(1, "a.js")] }), true);
+});
+
+test("planProgress: an item left running in a turn that no longer runs is not « busy » (the page threw on it)", async () => {
+  const { planProgress } = await import("../../birds/web/static/activity-data.js");
+  const plan = { items: [{ label: "a", status: "done" }, { label: "b", status: "running" }] };
+  assert.deepEqual(planProgress(plan, false), { done: 1, total: 2, current: -1, busy: false });
+  assert.deepEqual(planProgress(plan, true), { done: 1, total: 2, current: 1, busy: true });
+});

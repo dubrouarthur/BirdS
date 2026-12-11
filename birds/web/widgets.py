@@ -277,16 +277,24 @@ def ask_user_card(w: dict, lang: str) -> dict | None:
     return clarify.card(w, w.get("lang") or lang, str(w.get("ask") or ""))
 
 
+DELIVERABLE_TOOLS = frozenset({"make_slides", "make_document", "make_sheet", "create_in_canvas"})
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
     out: list[dict] = []
     seen: set[str] = set()
     runs = 0  # the runs on Bird Runner that ended, in order: the page finds each card's step by this rank
+    # the turn made a deliverable (a deck, a document, a sheet): the encyclopedia card it read on the way is its
+    # material, cited in the sources, not a second answer in the chat (owner's report, 11/12/2026)
+    made = any(getattr(s, "tool", "") in DELIVERABLE_TOOLS and not getattr(s, "error", None) for s in steps)
     for s in steps:
         info = getattr(s, "info", None) or {}
         w = info.get("widget")
         if getattr(s, "error", None) or not isinstance(w, dict):
+            continue
+        if made and w.get("type") == "entity":
             continue
         w = json.loads(json.dumps(w))  # a copy, plain JSON
         if info.get("auto"):

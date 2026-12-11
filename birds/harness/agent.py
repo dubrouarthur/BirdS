@@ -3386,6 +3386,12 @@ class Agent:
             withdrawn |= {"run_python", "run_command"} | (set() if any(i.tool == "file_job" for i in found) else {"file_job"})
             if turnchecks.console_file(user):
                 withdrawn.discard("run_command")  # the message brings a file only the console opens
+        if resume is None and getattr(self, "_summing_up", False):
+            # the harness already did what is asked (the workbook's patch is applied and its card ends the turn): the
+            # model writes the summary, with no tool to do the work a second time (live 11/12/2026, « ajoute une
+            # ligne avec le prix moyen »: after the patch, the loop appended the line again with run_command and a
+            # second file was delivered beside the workbook)
+            withdrawn |= self._offered(set())
         if (resume is None and "run_python" in self._offered(withdrawn) and getattr(cfg, "canvas_sink", None) is None
                 and messages and messages[-1].get("role") == "user" and turnchecks.verify_wanted(ctx.request)):  # fmt: skip
             # « mon script plante, corrige-le : ```…``` »: the fix can be checked on Bird's computer (run, read the

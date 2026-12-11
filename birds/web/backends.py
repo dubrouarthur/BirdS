@@ -4380,12 +4380,14 @@ class HarnessBackend:
                 )  # fmt: skip
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
+                agent._summing_up = False
                 if getattr(data_prep, "workbook", False):
                     from birds.harness.workbook.hooks import act_event
 
                     # the patch the harness just applied, replayed on the open grid while the answer streams
                     if (act := act_event(data_prep)) is not None:
                         ctx.emit(act)
+                        agent._summing_up = True  # the work is done: the model sums it up, no tool redoes it
                 ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
                           "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
                 if pure_ocr and (image_texts or names):

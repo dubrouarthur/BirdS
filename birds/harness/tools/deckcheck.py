@@ -74,7 +74,10 @@ def defects(args: dict, total: int | None = None) -> list[str]:
                    f"a title slide (made from `title`), {MIN_CONTENT} to {MAX_CONTENT} content slides and a closing "
                    "slide with the key takeaways. If the person asked for a number of slides, give it as `total`; "
                    "otherwise plan the outline, gather what is missing with your tools (several sources, not one "
-                   "card) and give the full deck")
+                   "card) and give the full deck. If your tools gave no more, keep to the facts you hold and give "
+                   "each one its slide (what it is, where, who and why, when, the key figures, what it is today, "
+                   "the takeaways), 2 to 4 bullets each: never an invented figure, and never another kind of file "
+                   "(the person asked for slides)")
     return out
 
 
@@ -111,8 +114,10 @@ def review(args: dict, ctx, total: int | None = None) -> tuple[dict, str]:
     done = int(getattr(ctx, "deck_rounds", 0) or 0)
     if done < ROUNDS:
         ctx.deck_rounds = done + 1
+        last = (" This is the last fix round: your next make_slides call is built as it is, and what is still "
+                "weak is told to the person.") if done + 1 >= ROUNDS else ""
         raise ToolError("the deck is not ready, nothing was built. Fix these and call make_slides again with the "
-                        "whole deck:\n- " + "\n- ".join(found[:12]))
+                        "whole deck:\n- " + "\n- ".join(found[:12]) + last)
     fixed, removed = clean(args)
     left = defects(fixed, total)
     note = ""
@@ -121,3 +126,21 @@ def review(args: dict, ctx, total: int | None = None) -> tuple[dict, str]:
     if left:
         note += " Still weak, say so plainly to the person: " + "; ".join(left[:6]) + "."
     return fixed, note
+
+
+def pending(ctx) -> bool:
+    """A deck was sent back for a fix in this turn and none was built since: the turn still owes its slides."""
+    return bool(getattr(ctx, "deck_rounds", 0)) and not getattr(ctx, "deck_built", False)
+
+
+def no_other_file(ctx, tool: str) -> None:
+    """Live 11/12/2026 (« Fais une présentation sur la tour Eiffel », one card of facts): the 4-slide deck was sent
+    back, and the model called make_document with the same content, then said the presentation was made. The call
+    goes back once: the person asked for slides."""
+    from birds.harness.guard import ToolError
+
+    if pending(ctx) and not getattr(ctx, "deck_swap_told", False):
+        ctx.deck_swap_told = True
+        raise ToolError(f"{tool} was not run: the person asked for a presentation and its deck was sent back for a "
+                        "fix, not refused for good. Call make_slides again with the whole deck (one idea per "
+                        "slide, from the facts you hold); a document is not what was asked.")

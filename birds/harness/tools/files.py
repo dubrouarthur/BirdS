@@ -714,6 +714,7 @@ def make_slides(args: dict, ctx) -> str:
             out["plan"]["theme"] = custom  # a later edit of the plan rebuilds with a theme that exists
         preview["theme"] = custom  # the preview names a theme the page knows (the base), with the accent's colours
     _show(ctx, preview)
+    ctx.deck_built = True
     n = out["total"]
     titles = "; ".join(f"{i}. {plain(str(s.get('title') or ''))[:60]}" for i, s in enumerate(slides, 2))
     extra = f", {n - 1} in all after splitting and additions" if n - 1 != len(slides) else ""
@@ -732,6 +733,10 @@ def make_slides(args: dict, ctx) -> str:
 
 def make_document(args: dict, ctx) -> str:
     _no_rebuild(ctx, "make_document")
+    if getattr(ctx, "agent_first", False):
+        from birds.harness.tools import deckcheck
+
+        deckcheck.no_other_file(ctx, "make_document")  # a deck sent back for a fix is not swapped for a document
     args, grounded = _ground("make_document", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_document", args, ctx)
