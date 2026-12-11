@@ -41,6 +41,11 @@
       "detail": "578..1215"
     },
     {
+      "name": "1440-light: nothing passes the card's edge",
+      "ok": true,
+      "detail": "spill=0"
+    },
+    {
       "name": "1440-light: an ambiguous replacement names its lines",
       "ok": true,
       "detail": ""
@@ -84,6 +89,11 @@
       "name": "360-light: the card fits its column",
       "ok": true,
       "detail": "54..338"
+    },
+    {
+      "name": "360-light: nothing passes the card's edge",
+      "ok": true,
+      "detail": "spill=0"
     },
     {
       "name": "360-light: an ambiguous replacement names its lines",
@@ -131,6 +141,11 @@
       "detail": "578..1215"
     },
     {
+      "name": "1440-dark: nothing passes the card's edge",
+      "ok": true,
+      "detail": "spill=0"
+    },
+    {
       "name": "1440-dark: an ambiguous replacement names its lines",
       "ok": true,
       "detail": ""
@@ -176,6 +191,11 @@
       "detail": "54..338"
     },
     {
+      "name": "360-dark: nothing passes the card's edge",
+      "ok": true,
+      "detail": "spill=0"
+    },
+    {
       "name": "360-dark: an ambiguous replacement names its lines",
       "ok": true,
       "detail": ""
@@ -198,7 +218,7 @@
     {
       "name": "360-light-en: no MCP / external wording on Bird's own tool",
       "ok": true,
-      "detail": "Projet · Un mini jeu 3D style GTA où on\nChange\n\nFile\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRemoved :\n−  for (let i = -2; i < 14; i++) {\n\nAdded :\n+  for (let i = 0; i"
+      "detail": "Projet · Un mini jeu 3D style GTA où on\nChange\n\nFile\nindex.html\nDescription\nCorriger la boucle de positionnement des voitures\nRemoved:\n−  for (let i = -2; i < 14; i++) {\n\nAdded:\n+  for (let i = 0; i <"
     },
     {
       "name": "360-light-en: the card says why",
@@ -219,6 +239,11 @@
       "name": "360-light-en: the card fits its column",
       "ok": true,
       "detail": "54..338"
+    },
+    {
+      "name": "360-light-en: nothing passes the card's edge",
+      "ok": true,
+      "detail": "spill=0"
     },
     {
       "name": "360-light-en: an ambiguous replacement names its lines",
