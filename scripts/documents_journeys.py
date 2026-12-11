@@ -350,6 +350,7 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
     if data:
         (out / f"{tag}.{ext}").write_bytes(data)
         row["facts"] = facts(data, ext)
+        row["path"] = str(out / f"{tag}.{ext}")
     row["rows0"] = next((a.get("rows0") for a in page.attachments if "rows0" in a), None)
     for a in page.attachments:
         a["fresh"] = False
@@ -479,6 +480,8 @@ def main() -> int:
     ap.add_argument("--turns", type=int, default=0, help="with --complex: only the first N turns")
     ap.add_argument("--shared-slot", action="store_true", help="the endpoint's single slot is shared with other "
                     "runs: side calls may queue, a timeout does not switch the turn to the fallback model")
+    ap.add_argument("--multiturn", action="store_true", help="the multi-turn journeys of evals/office_edit/"
+                    "multiturn.json (MA deck, MB workbook, MC contract), judged by scripts/multiturn_judge.py")
     ap.add_argument("--no-runner", action="store_true", help="no Bird Runner: typed operations only")
     ap.add_argument("--rejudge", default="", help="a report.json of an earlier --complex run: its saved files are "
                     "read again and judged with today's checks (no model call)")
@@ -495,7 +498,10 @@ def main() -> int:
                 print(f"{sess['id']} t{i + 1} checks {sum(bool(v) for v in got.values())}/{len(got)} "
                       f"failed={[c for c, v in got.items() if not v]}")
         return 0
-    cases = json.loads(CASES.read_text("utf-8"))
+    cases = json.loads((CASES.parent / "multiturn.json" if a.multiturn else CASES).read_text("utf-8"))
+    if a.multiturn:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import multiturn_judge as mj
     if a.complex:
         global FIXTURES
         FIXTURES = ROOT / "evals/agent_journeys/fixtures"
@@ -585,8 +591,17 @@ def main() -> int:
                         row = {"ask": turn["ask"], "crash": repr(e)[:400]}
                     # a turn that failed (endpoint down, crash) passes nothing, not even « no new file »
                     broken = bool(row.get("error") or row.get("crash"))
-                    row["checks"] = {c: False if broken else judge(c, row, first, case)
-                                     for c in turn.get("checks") or []}  # fmt: skip
+                    if a.multiturn:
+                        row["more"] = {} if broken else mj.more_facts(row)
+                        first_more = mj.more_facts({"path": str(FIXTURES / case["attach"])}) if case.get("attach") \
+                            else None  # fmt: skip
+                        prev = rows[-1] if rows else None
+                        row["checks"] = {c: False if broken else mj.judge(c, row, prev, case, i, first_more)
+                                         for c in turn.get("checks") or []}  # fmt: skip
+                        mj.hold(row, prev, case, i, first_more)
+                    else:
+                        row["checks"] = {c: False if broken else judge(c, row, first, case)
+                                         for c in turn.get("checks") or []}  # fmt: skip
                     rows.append(row)
                     done = [v for v in row["checks"].values() if v is not None]
                     print(f"{case['id']} t{i} {row.get('seconds')}s loop={row.get('loop')} calls={row.get('model_calls')} "

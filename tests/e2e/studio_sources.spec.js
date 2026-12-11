@@ -42,8 +42,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const T = {
-  fr: { refused: /2 refusés/, exe: /virus\.exe.*format/, big: /gros\.txt.*2,5 Mo/, missing: /Absente de cet appareil/, same: /laissé l'agent tel quel/, when: /Quand l'utiliser/, use: /Utiliser dans le chat/, ask: "Quel est le chiffre d'affaires de la coopérative ?" },
-  en: { refused: /2 refused/, exe: /virus\.exe.*format/, big: /gros\.txt.*2\.5 MB/, missing: /Not on this device/, same: /left the agent as it was/, when: /When to use it/, use: /Use in the chat/, ask: "What is the cooperative's turnover?" },
+  fr: { refused: /2 refusés/, exe: /virus\.exe.*format/, big: /gros\.txt.*2,5 Mo/, missing: /Absente de cet appareil/, same: /rien changé : la demande/, sameMsg: "Bird n'a rien changé : la demande ne dit pas assez quoi modifier.", when: /Quand l'utiliser/, use: /Utiliser dans le chat/, ask: "Quel est le chiffre d'affaires de la coopérative ?" },
+  en: { refused: /2 refused/, exe: /virus\.exe.*format/, big: /gros\.txt.*2\.5 MB/, missing: /Not on this device/, same: /changed nothing: the request/, sameMsg: "Bird changed nothing: the request does not say clearly enough what to change.", when: /When to use it/, use: /Use in the chat/, ask: "What is the cooperative's turnover?" },
 };
 
 let failures = 0;
@@ -213,7 +213,9 @@ async function run(browser, cfg) {
     draftCalls += 1;
     const body = JSON.parse(r.request().postData() || "{}");
     const cur = body.current;
-    const agent = draftCalls === 1 ? cur : { ...cur, instructions: `${cur.instructions}\nVouvoyez la personne.`, tools: [...cur.tools, "get_weather"], starters: [...cur.starters, "Météo de demain ?"] };
+    // the first one as the server says it (api.py: 422 « draft_unchanged », its sentence and generic ideas)
+    if (draftCalls === 1) return r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: { code: "draft_unchanged", message: tx.sameMsg, suggestions: ["x"] } }) });
+    const agent = { ...cur, instructions: `${cur.instructions}\nVouvoyez la personne.`, tools: [...cur.tools, "get_weather"], starters: [...cur.starters, "Météo de demain ?"] };
     await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ agent, source: "model", flagged: false }) });
   });
   await page.fill("#sd-refine", "plus formel");

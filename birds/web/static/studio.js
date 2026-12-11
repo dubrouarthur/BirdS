@@ -350,8 +350,9 @@ function describeForm(where) {
         }
       } catch (err) {
         // the server tried again and still changed nothing: said in the banner, with requests that would
-        if (!list && ["unchanged", "no_change", "same"].includes(err?.code)) {
-          view.ai = { prev: JSON.parse(JSON.stringify(view.draft)), fields: [], source: "model", flagged: false };
+        // (422 « draft_unchanged »: the server's sentence says why; the tries come from what this agent lacks)
+        if (!list && ["draft_unchanged", "unchanged", "no_change", "same"].includes(err?.code)) {
+          view.ai = { prev: JSON.parse(JSON.stringify(view.draft)), fields: [], source: "model", flagged: false, why: err.code === "draft_unchanged" ? String(err.message || "") : "" };
           banner();
         } else note(errText(err), "error");
       }
@@ -936,7 +937,7 @@ function aiSameBanner(ai) {
   };
   return h("div", { class: "sd-banner is-ai is-same", id: "sd-banner", role: "status" }, icon("info"),
     h("div", { class: "sd-same" },
-      h("p", { class: "sd-same-why", text: [t("studio.ai.same.why"), ai.flagged ? t("studio.ai.flagged") : "", ai.source === "script" ? t("studio.ai.script") : ""].filter(Boolean).join(" ") }),
+      h("p", { class: "sd-same-why", text: [ai.why || t("studio.ai.same.why"), ai.flagged ? t("studio.ai.flagged") : "", ai.source === "script" ? t("studio.ai.script") : ""].filter(Boolean).join(" ") }),
       h("ul", { class: "sd-same-tries", "aria-label": t("studio.ai.same.try") }, D.refineSuggestions(view.draft, lang()).map((x) =>
         h("li", null, h("button", { class: "sd-try", type: "button", "data-ai-try": "1", onclick: () => ask(x) }, icon("spark"), h("span", { text: x })))))),
     button("btn-quiet btn-icon btn-small", "cross", t("studio.ai.same.close"), () => ((view.ai = null), banner(), $("sd-refine")?.focus()), { id: "sd-ai-close" }));

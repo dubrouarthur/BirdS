@@ -1,0 +1,201 @@
+"""make_deck (birds/harness/deckcode.py): a new deck written as native PowerPoint code, run on a real local Bird Runner
+(as tests/test_officecode.py), rendered and checked (deckrender.py), delivered with its rendered slides as the
+chat's preview, its script inside the file; a follow-up makes the next version of the same deck."""
+
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+from pptx import Presentation
+
+from birds.harness import agentfirst, deckcode, deckrender, guard
+from birds.harness.config import Config, Context
+
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "test-token-0123456789abcdefgh"
+
+SCRIPT = """from birddeck import Deck
+d = Deck("Résultats du trimestre", subtitle="Une PME qui grandit : CA, marge et clients", theme="modern")
+d.cover(kicker="T3 2026")
+d.big_number("2,4 M€", "de chiffre d'affaires", context="+12 % sur un an", title="Un trimestre record",
+             source="Chiffres communiqués")
+d.kpis("Les indicateurs clés", [("+12 %", "croissance du CA"), ("18 %", "marge"), ("3", "nouveaux clients")])
+d.chart("Le CA progresse", "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.2, 2.4]}, message="+12 % en un an",
+        unit="M€")
+d.steps("Objectifs 2027", [("Recruter", "deux commerciaux"), ("Ouvrir", "un second site"), ("Viser", "3 M€")])
+d.closing("À retenir", ["CA de 2,4 M€, +12 %", "Marge de 18 %"], call="Valider le plan 2027")
+d.save()
+"""
+
+
+def _port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def cfg(tmp_path_factory):
+    work, port = tmp_path_factory.mktemp("runner-work"), _port()
+    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
+    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
+                break
+        except httpx.HTTPError:
+            time.sleep(0.1)
+    else:
+        p.kill()
+        pytest.skip("the runner did not start here")
+    yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
+    p.kill()
+
+
+class _Run:
+    lang = "fr"
+
+
+def _ctx(cfg, tmp_path, request="Présente les résultats : CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients"):
+    c = Config(workspace=tmp_path, audit_file=None, runner_url=cfg.runner_url, runner_token=cfg.runner_token)
+    ctx = Context(config=c, http=None)
+    ctx.request = request
+    ctx.agent_first = True
+    return ctx
+
+
+def test_the_check_refuses_files_processes_dunders_and_other_modules():
+    assert deckcode.check(SCRIPT) == []
+    assert any("import os" in p for p in deckcode.check("import os\n" + SCRIPT))
+    assert any("open()" in p for p in deckcode.check(SCRIPT + "open('x')\n"))
+    assert any("__class__" in p for p in deckcode.check(SCRIPT + "().__class__\n"))
+    assert any("subprocess" in p for p in deckcode.check("import subprocess\n" + SCRIPT))
+    assert any("save()" in p for p in deckcode.check("from birddeck import Deck\nd = Deck('x')\n"))
+    # a source's web address is text, not an access
+    assert deckcode.check(SCRIPT.replace("d.cover(", "d.source(1, 'Insee', 'https://www.insee.fr')\nd.cover(")) == []
+
+
+def test_error_of_keeps_birddecks_message():
+    err = 'Traceback…\n  File "<string>", line 4\nbirddeck.DeckError: slide 4 (timeline): 7 dates, 2 to 6\nslide 5 (x): y'
+    assert deckcode.error_of(err) == "slide 4 (timeline): 7 dates, 2 to 6\nslide 5 (x): y"
+
+
+def test_the_script_rides_inside_the_pptx_and_powerpoint_parts_stay_valid(tmp_path):
+    from birds.canvas import birddeck
+
+    d = birddeck.Deck("T", folder=str(tmp_path))
+    d.cover()
+    d.bullets("Un", ["a", "b"])
+    d.save()
+    data = deckcode.embed((tmp_path / "out.pptx").read_bytes(), SCRIPT, {"title": "T"})
+    assert deckcode.embedded(data) == (SCRIPT, {"title": "T"})
+    assert len(Presentation(io.BytesIO(data)).slides) == 2  # still a deck python-pptx (and PowerPoint) opens
+    assert deckcode.embedded((tmp_path / "out.pptx").read_bytes()) is None
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
+def test_a_deck_is_made_rendered_checked_and_then_edited_as_its_next_version(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    text = deckcode.run(None, {"code": SCRIPT}, _Run(), ctx)
+    assert "File created" in text and "big_number" in text
+    assert len(ctx.files) == 1 and ctx.files[0].endswith(".pptx")
+    data = (tmp_path / ctx.files[0]).read_bytes()
+    prs = Presentation(io.BytesIO(data))
+    assert [s.shapes.title.text_frame.text for s in prs.slides][:2] == ["Résultats du trimestre", "Un trimestre record"]
+    assert sum(1 for s in prs.slides for sh in s.shapes if getattr(sh, "has_chart", False) and sh.has_chart) == 1
+    prev = ctx.step_info["preview"]
+    assert prev["v"] == 2 and prev["rendered"] and len(prev["slides"]) == len(prs.slides)
+    assert all(prev["media"][s["shapes"][0]["img"]] for s in prev["slides"])  # the rendered pictures themselves
+    assert ctx.step_info["deck"]["layouts"] >= 6
+    # the conversation's context now names the deck with its script; a follow-up changes it as its next version
+    ctx2 = _ctx(cfg, tmp_path, "mets la diapo des indicateurs en premier")
+    ctx2.deck_native = True
+    line = deckcode.context_line(ctx2, "fr")
+    assert "make_deck" in line and "d.kpis(" in line
+    name = Path(ctx.files[0]).name
+    kpis = SCRIPT[SCRIPT.index("d.kpis("):SCRIPT.index("d.chart(")]
+    edits = [{"old": kpis, "new": ""}, {"old": "d.big_number(", "new": kpis + "d.big_number("}]
+    text2 = deckcode.run(None, {"path": name, "replace": edits}, _Run(), ctx2)
+    assert "version 2" in text2
+    v2 = Presentation(io.BytesIO((tmp_path / ctx2.files[0]).read_bytes()))
+    assert v2.slides[1].shapes.title.text_frame.text == "Les indicateurs clés"
+    assert ctx2.files[0].endswith("-v2.pptx") and (tmp_path / ctx.files[0]).exists()
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice is not here")
+def test_defects_go_back_once_then_the_deck_is_delivered(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Fais une présentation sur le vélo")
+    same = SCRIPT.replace('d.big_number("2,4 M€"', 'd.bullets("Un", ["a", "b"])\nd.bullets("Deux", ["c", "d"])\n'
+                          'd.bullets("Trois", ["e", "f"])\nd.big_number("2,4 M€"')
+    with pytest.raises(guard.ToolError) as e:
+        deckcode.run(None, {"code": same}, _Run(), ctx)
+    assert "three bullets slides in a row" in str(e.value) and not ctx.files
+    text = deckcode.run(None, {"code": same}, _Run(), ctx)
+    assert "Still seen" in text and len(ctx.files) == 1
+
+
+def test_a_library_error_goes_back_with_the_slide_and_the_fix(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    bad = SCRIPT.replace('d.cover(kicker="T3 2026")', 'd.cover(image="photo.jpg")')
+    with pytest.raises(guard.ToolError) as e:
+        deckcode.run(None, {"code": bad}, _Run(), ctx)
+    assert "slide 1 (cover): image 'photo.jpg' is unknown" in str(e.value)
+    with pytest.raises(guard.ToolError) as e:
+        deckcode.run(None, {"code": "import os\n" + SCRIPT}, _Run(), ctx)
+    assert "may not run" in str(e.value)
+
+
+def test_the_render_checks_find_spills_and_repeats(tmp_path):
+    from PIL import Image
+
+    man = {"title": "T", "slides": [{"n": i + 1, "layout": "bullets", "title": "x", "boxes": [
+        {"role": "item", "x": 1, "y": 2, "w": 4, "h": 1, "pt": 12, "text": "a"},
+        {"role": "item", "x": 1.5, "y": 2.2, "w": 4, "h": 1, "pt": 18, "text": "b"}]} for i in range(3)]}
+    buf = io.BytesIO()
+    im = Image.new("RGB", (960, 540), "white")
+    im.paste((0, 0, 0), (800, 450, 900, 520))  # ink where no shape is
+    im.save(buf, "JPEG")
+    from birds.canvas import birddeck
+
+    d = birddeck.Deck("T", folder=str(tmp_path))
+    d.cover()
+    d.bullets("U", ["a", "b"])
+    d.bullets("V", ["a", "b"])
+    d.save()
+    out = deckrender.check((tmp_path / "out.pptx").read_bytes(), man, [buf.getvalue()] * 3, "CA 2,4 M€")
+    text = "\n".join(out)
+    assert "under 14 pt" in text and "overlap" in text and "three bullets" in text
+    assert "spills outside" in text and "2,4" in text
+
+
+def test_the_agent_offers_make_deck_with_a_runner_and_hints_it_for_a_new_deck(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    assert agentfirst.deck_on(ctx, ctx.config) and ctx.deck_native
+    names = [t["function"]["name"] for t in agentfirst.schemas([], False, None, deck=True)]
+    assert "make_deck" in names and "make_deck" in agentfirst.META
+    assert "make_deck" not in [t["function"]["name"] for t in agentfirst.schemas([], False, None)]
+    line, hinted = agentfirst.hint("Fais une présentation sur la tour Eiffel", False, "fr", {"make_slides"},
+                                   deck=True)  # fmt: skip
+    assert hinted == ["make_deck"]
+    _l, hinted4b = agentfirst.hint("Fais une présentation sur la tour Eiffel", False, "fr", {"make_slides"})
+    assert hinted4b == ["make_slides"]
+    slides = {"type": "function", "function": {"name": "make_slides", "description": "Make slides.",
+                                               "parameters": {"type": "object", "properties": {}}}}  # fmt: skip
+    desc = agentfirst.adapt([slides], ctx)[0]["function"]["description"]
+    assert desc.startswith("Bird's simple deck template")
+    os.environ[deckcode.ENV] = "0"
+    try:
+        assert not deckcode.offered(ctx.config)
+    finally:
+        del os.environ[deckcode.ENV]
+    assert json.dumps(deckcode.schema())  # a plain JSON schema
