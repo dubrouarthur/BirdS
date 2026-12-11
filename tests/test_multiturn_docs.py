@@ -55,8 +55,7 @@ def test_a_move_past_the_end_or_without_a_position_is_refused_with_its_reason():
                                                    {"op": "move_slide", "id": "s9", "position": 1}])  # fmt: skip
     assert log[0] == "refused move_slide s2 to position 9: the deck has 3 slides"
     assert log[1].startswith("refused move_slide on s9")
-    assert officemap.check_ops([{"op": "move_slide", "id": "s1"}]) == [
-        "operation 1: move_slide needs position, the slide's new number (1 = first)"]
+    assert officemap.check_ops([{"op": "move_slide", "id": "s1"}]) == ["operation 1: move_slide needs position"]
     assert officemap.check_ops([{"op": "move_slide", "id": "s1", "position": True}])
     assert officetools.refused_lines({"refused": [log[0]]}, "fr") == [
         "déplacer s2 en position 9 : la présentation n'a que 3 diapos"]
@@ -139,7 +138,8 @@ def test_no_second_try_when_a_version_was_delivered_or_after_one_try(tmp_path):
         "La diapo 3 est la première ; le reste n'a pas pu être fait.",
     ], tmp_path)  # fmt: skip
     run = agent.run("mets la diapo 3 en premier dans plan.pptx")
-    assert len(llm.prompts) == 3 and len(run.steps) == 2  # a version exists: no nudge
+    loop = [p for p in llm.prompts if "ANSWER:" not in p]  # (not the claims check of the answer)
+    assert len(loop) == 3 and len(run.steps) == 2  # a version exists: no nudge
     (tmp_path / "bird_out/plan-v2.pptx").unlink()
     agent, llm = agent_for([
         call("edit_office_file", path="plan.pptx", operations=[{"op": "set_text", "id": "s9.1", "text": "x"}]),
@@ -148,7 +148,8 @@ def test_no_second_try_when_a_version_was_delivered_or_after_one_try(tmp_path):
         "Toujours impossible : la diapo 8 n'existe pas.",
     ], tmp_path)  # fmt: skip
     run = agent.run("change la diapo 9")
-    assert len(llm.prompts) == 4 and "diapo 8" in run.answer  # one retry, never two
+    loop = [p for p in llm.prompts if "ANSWER:" not in p]
+    assert len(loop) == 4 and "diapo 8" in run.answer  # one retry, never two
     assert agent_mod.OFFICE_RETRY.count("{tool}") == 2
 
 

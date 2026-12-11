@@ -614,6 +614,10 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: set_theme needs colors and / or background")
         elif op["op"] == "format_text" and not any(k in op for k in ("bold", "italic", "align")):
             bad.append(f"operation {i + 1}: format_text needs bold, italic and / or align")
+        elif op["op"] == "format_text" and (op.get("align") is not None and op["align"] not in ALIGNS
+                                            or any(k in op and not isinstance(op[k], bool) for k in ("bold", "italic"))):
+            bad.append(f"operation {i + 1}: format_text takes bold / italic as true or false and align as "
+                       f"{' | '.join(ALIGNS)}")
         elif op["op"] == "move_slide" and (not isinstance(op.get("position"), int) or isinstance(op["position"], bool)
                                            or op["position"] < 1):  # fmt: skip
             bad.append(f"operation {i + 1}: move_slide needs position, the slide's new number (1 = first)")

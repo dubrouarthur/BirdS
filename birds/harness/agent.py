@@ -1036,6 +1036,15 @@ def _made_file(run, ctx: Context) -> bool:
         isinstance(e, dict) and e.get("delivered") for e in getattr(ctx, "office_reports", None) or [])
 
 
+def _office_unfinished(run, ctx: Context):
+    """The turn's last step is an edit_office_file / run_office_script that changed nothing, and no version of an
+    office file was delivered in the turn: that step (its error is what the model must fix), else None."""
+    last = run.steps[-1] if run.steps else None
+    if last is None or last.tool not in ("edit_office_file", "run_office_script") or not last.error:
+        return None
+    return None if _made_file(run, ctx) else last
+
+
 def _runner_gave(run) -> bool:
     """A run_python or file_job step of this run handed files to the person (downloads, pictures in its card)."""
     return any(s.tool in ("run_python", "file_job") and not s.error
@@ -3641,6 +3650,7 @@ class Agent:
                             and not run.privacy and not correcting and not canvas
                             and not turnchecks.small_talk(ctx.request, history)
                             and agentfirst.should_send_back(content, ctx.request, run.steps)
+                            and _office_unfinished(run, ctx) is None
                             and time.monotonic() < deadline - 15):  # fmt: skip
                         # a give-up while relevant tools were never tried (the production failure of 10/12/2026: a
                         # web search refused with 429, then « je ne peux pas remplir le tableau » with the official
@@ -3727,12 +3737,10 @@ class Agent:
                         continue
                     bad_make = next((s for s in reversed(run.steps) if s.tool.startswith("make_") and s.tool != "make_chart"
                                      and s.decision == "rejected" and s.error), None)  # fmt: skip
-                    if bad_make is None and run.steps and run.steps[-1].tool in ("edit_office_file", "run_office_script") \
-                            and run.steps[-1].error:  # fmt: skip
+                    if bad_make is None:
                         # live 11/12/2026 (excel-charts r2X): a formula refused the whole edit, the answer said so and
-                        # promised a fix it never made. The last office edit changed nothing and no version was
-                        # delivered in the turn (_made_file): the reason goes back once, like a refused make_*
-                        bad_make = run.steps[-1]
+                        # promised a fix it never made. The reason goes back once, like a refused make_*
+                        bad_make = _office_unfinished(run, ctx)
                     if (bad_make is not None and not make_retried and not canvas and not _made_file(run, ctx)
                             and bad_make.tool in offered_names and gen < cfg.max_steps + spare
                             and time.monotonic() < deadline):  # fmt: skip
