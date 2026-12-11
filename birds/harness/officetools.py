@@ -174,7 +174,10 @@ EDIT_DESC = (
     "Operations: set_text {id, text} (a paragraph, a shape, a table cell such as t1.r2.c3, notes; lines split by "
     "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
     "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
-    "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; add_rows {id: a table "
+    "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; move_slide {id: « s3 », "
+    "position: its new number, 1 = first} (the slide and everything on it moves, the others keep their order); "
+    "format_text {id: a paragraph « p1 » or a shape « s2.3 », bold?, italic?, align?: left|center|right|justify} "
+    "(the look of the text, never its words); add_rows {id: a table "
     "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value, format?} (a "
     "formula is written for the FIRST cell with real A1 references, =AVERAGE(Ventes!B2:B4), and is filled down the "
     "range, its references shifting by themselves: never a template such as B{r}; format is an Excel number "
@@ -693,6 +696,8 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "graphique en {id} : aucune valeur numérique dans {r}"),
     (r"^operation (?P<n>\d+): (?P<why>.*)$", "opération {n} : {why}"),
     (r"^set_theme background.*$", "fond : ce fichier n'a pas de fond de thème modifiable"),
+    (r"^move_slide (?P<id>.+?) to position (?P<n>\d+): the deck has (?P<k>\d+) slides$",
+     "déplacer {id} en position {n} : la présentation n'a que {k} diapos"),
 ))  # fmt: skip
 
 

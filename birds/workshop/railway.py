@@ -48,6 +48,15 @@ ENVIRONMENT_VAR = "BIRD_ATELIER_RAILWAY_ENVIRONMENT"  # the id of the environmen
 CHECKPOINT_VAR = "BIRD_ATELIER_CHECKPOINT"  # the golden checkpoint the machines boot from (scripts/atelier_golden.py)
 REGION_VAR = "BIRD_ATELIER_REGION"  # region of a machine made WITHOUT a checkpoint (a checkpoint boots where captured)
 DEFAULT_REGION = "europe-west4-drams3a"  # confirmed: sandboxes run there (Netherlands)
+# Memory (measured 11/12/2026, scripts/atelier_memory.py): a Sandbox boots with about HALF its size visible
+# (MemTotal 467 / 979 / 2003 / 3795 MiB for 1 / 2 / 4 / 8 GB asked) and memory is added as it is used, up to the size
+# asked (cgroup memory.max = the size; a program held 950 MiB of 1 GB, 1 800-1 950 of 2 GB, 4 050 of 4 GB before the
+# kernel stopped it). The plan's maximum is 8 GB and 8 vCPU (« at most 8 GB », « at most 8 vCPU »: Railway's refusal).
+# Railway bills the memory IN USE, not the size: 4 GB costs what the runner and its runs really hold, and leaves room
+# for npm, a Vite build and the page check's browser. The runner's own per-process ceiling (RUNNER_MEM_MB in
+# workshop.RUNNER_ENV) stays well under it, so that its runs, not the runner, meet the limit first.
+DEFAULT_MEMORY_GB = 4.0
+MEMORY_VAR = "BIRD_ATELIER_MEMORY_GB"
 
 # Bird's own production project (« prolific-happiness »: bird-runner, SearXNG, Redis). Never a fleet target.
 PROTECTED = frozenset({"0c2a498d-677a-498d-93d7-e459188f64b7"})
@@ -91,7 +100,7 @@ class RailwayDriver:
     name = "railway"
 
     def __init__(self, token: str, environment_id: str, *, project_id: str = "", checkpoint: str = "",
-                 region: str = DEFAULT_REGION, cpu: float = 2, memory_gb: float = 2, token_kind: str = "project",
+                 region: str = DEFAULT_REGION, cpu: float = 2, memory_gb: float = DEFAULT_MEMORY_GB, token_kind: str = "project",
                  exec_via: str = "graphql", client=None, timeout: float = 20.0):  # fmt: skip
         if not token:
             raise ValueError(f"the Railway driver needs the token of {TOKEN_VAR}")
@@ -121,6 +130,10 @@ class RailwayDriver:
         if not token or not environment:
             return None
         kw.setdefault("region", (env.get(REGION_VAR) or DEFAULT_REGION).strip().lower())
+        try:
+            kw.setdefault("memory_gb", max(1.0, min(8.0, float(env.get(MEMORY_VAR) or DEFAULT_MEMORY_GB))))
+        except ValueError:
+            kw.setdefault("memory_gb", DEFAULT_MEMORY_GB)
         drv = cls(token, environment, checkpoint=(env.get(CHECKPOINT_VAR) or "").strip(), **kw)
         # without the golden checkpoint a machine boots the bare image: no runner, no start.sh, never « ready ».
         # Every turn would then create a machine that bills until its idle timeout and serves nothing: not configured.

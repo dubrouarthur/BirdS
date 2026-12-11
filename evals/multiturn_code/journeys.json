@@ -1,0 +1,459 @@
+{
+ "_doc": "Fixed multi-turn journeys of scripts/multiturn_code_eval.py. Each turn is sent as a person would, on the same project. `probes` are OUR checks (scripts/multiturn_probe.cjs), played in the preview frame on the delivered page, each on a fresh load; every later version replays the probes of the earlier turns (a feature lost is seen). `code` are patterns over the files: an indication only, never the verdict alone.",
+ "journeys": [
+  {
+   "id": "gta",
+   "turns": [
+    {
+     "ask": "crée un mini jeu en 3D façon GTA : une voiture dans une ville",
+     "code": {
+      "three": "from\\s+[\"']three[\"']|THREE\\.",
+      "keys": "keydown|ArrowUp|KeyW"
+     },
+     "probes": [
+      {
+       "name": "t1 scène 3D sans fin au départ",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 1500
+        },
+        {
+         "do": "js",
+         "code": "window.__probe.ctx.some(c => /webgl/.test(c))",
+         "as": "webgl"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.text()",
+         "as": "text"
+        }
+       ],
+       "ok": "v.webgl && !/game\\s*over|collision|perdu|fin de (la )?partie|crash/i.test(v.text || '')"
+      },
+      {
+       "name": "t1 la voiture avance",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 600
+        },
+        {
+         "do": "click",
+         "text": "jouer|commencer|démarrer|start|play"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.mark()",
+         "as": "n"
+        },
+        {
+         "do": "wait",
+         "ms": 900
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.moved()",
+         "as": "idle"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.mark()"
+        },
+        {
+         "do": "hold",
+         "key": "ArrowUp",
+         "ms": 1200
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.moved()",
+         "as": "up"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.mark()"
+        },
+        {
+         "do": "hold",
+         "key": "KeyW",
+         "ms": 1200
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.moved()",
+         "as": "w"
+        }
+       ],
+       "ok": "[v.up, v.w].some(m => m && (m.cam > 0.3 + ((v.idle||{}).cam||0) || m.objs.length > ((v.idle||{}).objs||[]).length))"
+      }
+     ]
+    },
+    {
+     "ask": "je veux que la voiture tire des missiles sur des méchants",
+     "code": {
+      "missile": "missile|projectile|bullet|rocket|roquette",
+      "enemy": "enemy|enemies|ennemi|m[ée]chant|bad(?:guy|die)"
+     },
+     "probes": [
+      {
+       "name": "t2 un tir ajoute des projectiles",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 600
+        },
+        {
+         "do": "click",
+         "text": "jouer|commencer|démarrer|start|play"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.adds",
+         "as": "a0"
+        },
+        {
+         "do": "wait",
+         "ms": 1000
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.adds",
+         "as": "a1"
+        },
+        {
+         "do": "press",
+         "key": "Space",
+         "times": 6,
+         "gap": 120
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.adds",
+         "as": "a2"
+        },
+        {
+         "do": "press",
+         "key": "KeyF",
+         "times": 6,
+         "gap": 120
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.adds",
+         "as": "a3"
+        },
+        {
+         "do": "press",
+         "key": "KeyX",
+         "times": 6,
+         "gap": 120
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.adds",
+         "as": "a4"
+        },
+        {
+         "do": "click",
+         "text": "tir|tirer|feu|fire|shoot|missile",
+         "as": "button"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.adds",
+         "as": "a5"
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.text()",
+         "as": "text"
+        }
+       ],
+       "ok": "(() => { const idle = v.a1 - v.a0; return [v.a2 - v.a1, v.a3 - v.a2, v.a4 - v.a3, v.a5 - v.a4].some(d => d > idle + 1); })()"
+      }
+     ]
+    },
+    {
+     "ask": "ajoute un score et une barre de vie",
+     "code": {
+      "score": "score",
+      "health": "health|vie|life|\\bhp\\b|sant[ée]"
+     },
+     "probes": [
+      {
+       "name": "t3 score et barre de vie visibles",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 600
+        },
+        {
+         "do": "click",
+         "text": "jouer|commencer|démarrer|start|play"
+        },
+        {
+         "do": "wait",
+         "ms": 1200
+        },
+        {
+         "do": "js",
+         "code": "/score|points?/i.test(window.__mt.text()) && /\\d/.test(window.__mt.text())",
+         "as": "score"
+        },
+        {
+         "do": "js",
+         "code": "[...document.querySelectorAll('progress,meter,[role=progressbar],[id*=vie i],[class*=vie i],[id*=health i],[class*=health i],[id*=life i],[class*=life i],[id*=hp i],[class*=hp i],[id*=sante i],[class*=sante i]')].some(e => window.__mt.visible(e)) || /\\b(vie|santé|health|hp|pv)\\b/i.test(window.__mt.text())",
+         "as": "health"
+        }
+       ],
+       "ok": "v.score && v.health"
+      }
+     ]
+    },
+    {
+     "ask": "ajoute un deuxième niveau plus difficile",
+     "code": {
+      "level2": "(niveau|level)\\s*[:=]?\\s*2|levels?\\s*[:=]\\s*\\[|level\\s*(\\+\\+|\\+=)|niveau\\s*(\\+\\+|\\+=)|LEVELS|NIVEAUX"
+     },
+     "probes": [
+      {
+       "name": "t4 le niveau est affiché",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 600
+        },
+        {
+         "do": "click",
+         "text": "jouer|commencer|démarrer|start|play"
+        },
+        {
+         "do": "wait",
+         "ms": 1200
+        },
+        {
+         "do": "js",
+         "code": "/(niveau|level|lvl)\\s*:?\\s*\\d/i.test(window.__mt.text())",
+         "as": "shown"
+        }
+       ],
+       "ok": "v.shown"
+      }
+     ]
+    },
+    {
+     "ask": "les méchants doivent poursuivre la voiture",
+     "code": {
+      "chase": "(distanceTo|sub(Vectors)?\\(|normalize\\(|lookAt\\(|atan2\\()"
+     },
+     "probes": [
+      {
+       "name": "t5 les méchants se rapprochent de la voiture arrêtée",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 600
+        },
+        {
+         "do": "click",
+         "text": "jouer|commencer|démarrer|start|play"
+        },
+        {
+         "do": "wait",
+         "ms": 500
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.mark()",
+         "as": "n"
+        },
+        {
+         "do": "wait",
+         "ms": 1500
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.chase()",
+         "as": "chase"
+        }
+       ],
+       "ok": "v.chase && v.chase.closer > 0 && v.chase.closer >= v.chase.further"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "budget",
+   "turns": [
+    {
+     "ask": "une appli de budget avec catégories",
+     "code": {
+      "category": "cat[ée]gor",
+      "local_storage": "localStorage"
+     },
+     "probes": [
+      {
+       "name": "b1 ajouter une dépense",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 400
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.addEntry(42.5, 'Courses test')",
+         "as": "did"
+        },
+        {
+         "do": "wait",
+         "ms": 500
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.text()",
+         "as": "text"
+        }
+       ],
+       "ok": "/42[.,]5/.test(v.text || '') && /courses test/i.test(v.text || '')"
+      },
+      {
+       "name": "b1 des catégories",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 400
+        },
+        {
+         "do": "js",
+         "code": "Math.max(0, ...[...document.querySelectorAll('select')].map(s => s.options.length)) ",
+         "as": "options"
+        },
+        {
+         "do": "js",
+         "code": "/cat[ée]gor/i.test(window.__mt.text())",
+         "as": "word"
+        }
+       ],
+       "ok": "v.options >= 3 || v.word"
+      }
+     ]
+    },
+    {
+     "ask": "ajoute un graphique par mois",
+     "code": {
+      "chart": "<svg|createElementNS|getContext\\(|<canvas",
+      "monthly": "mois|month"
+     },
+     "probes": [
+      {
+       "name": "b2 graphique par mois",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 400
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.addEntry(42.5, 'Courses test')"
+        },
+        {
+         "do": "wait",
+         "ms": 700
+        },
+        {
+         "do": "js",
+         "code": "[...document.querySelectorAll('svg')].filter(s => window.__mt.visible(s)).map(s => s.querySelectorAll('rect,path,circle,line,polyline').length).reduce((a, b) => Math.max(a, b), 0)",
+         "as": "svg"
+        },
+        {
+         "do": "js",
+         "code": "[...document.querySelectorAll('canvas')].filter(c => window.__mt.visible(c) && c.width > 50).length",
+         "as": "canvas"
+        },
+        {
+         "do": "js",
+         "code": "/janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec|jan|feb|mar|apr|may|jun|jul|aug|sep|mois|month|\\b20\\d\\d-\\d\\d\\b|\\b\\d\\d\\/20\\d\\d\\b/i.test(window.__mt.text() + ' ' + [...document.querySelectorAll('svg text')].map(t => t.textContent).join(' '))",
+         "as": "months"
+        }
+       ],
+       "ok": "(v.svg >= 2 || v.canvas > 0) && v.months"
+      }
+     ]
+    },
+    {
+     "ask": "export CSV",
+     "code": {
+      "csv": "csv|text/csv"
+     },
+     "probes": [
+      {
+       "name": "b3 export CSV téléchargé",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 400
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.addEntry(42.5, 'Courses test')"
+        },
+        {
+         "do": "wait",
+         "ms": 500
+        },
+        {
+         "do": "click",
+         "text": "csv|export",
+         "as": "button",
+         "after": 900
+        },
+        {
+         "do": "js",
+         "code": "({blobs: window.__mt.blobs, links: window.__mt.links})",
+         "as": "dl"
+        }
+       ],
+       "ok": "v.button && v.dl && (v.dl.blobs.some(b => /csv/i.test(b.type) || /[;,].*\\n/.test(b.text)) || v.dl.links.some(l => /\\.csv$/i.test(l.download) || /^data:text\\/csv/i.test(l.href)))"
+      }
+     ]
+    },
+    {
+     "ask": "mode sombre",
+     "code": {
+      "dark": "dark|sombre|prefers-color-scheme"
+     },
+     "probes": [
+      {
+       "name": "b4 un bouton passe en sombre",
+       "steps": [
+        {
+         "do": "wait",
+         "ms": 400
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.bg()",
+         "as": "before"
+        },
+        {
+         "do": "click",
+         "text": "sombre|dark|thème|theme|nuit|night|🌙|☾|☀|◐",
+         "as": "button",
+         "after": 500
+        },
+        {
+         "do": "js",
+         "code": "window.__mt.bg()",
+         "as": "after"
+        }
+       ],
+       "ok": "v.button && Math.abs((v.after ?? 1) - (v.before ?? 1)) > 0.25"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

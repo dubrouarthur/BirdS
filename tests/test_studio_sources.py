@@ -235,6 +235,13 @@ def test_a_read_only_tool_never_claims_an_injection_that_did_not_happen():
     assert "lit des données" in run.reason("carnet_search", "fr")
     assert "instructions" not in run.reason("carnet_search", "fr")
     assert "ressemble à des instructions" in run.reason("carnet_search", "fr", tainted=True)
+    # the chat's own connectors (Bird without a Studio agent) say the same, not « contenait des instructions »
+    from birds.web.studio import chat_connectors
+
+    conn = chat_connectors.ConnectorRun(extras=[tool])
+    assert "lit des données" in conn.reason("carnet_search", "fr")
+    assert "reads data" in conn.reason("carnet_search", "en")
+    assert "ressemble à des instructions" in conn.reason("carnet_search", "fr", tainted=True)
 
 
 # ---------------------------------------------------------------- « Améliorer » changes the agent, or says why not

@@ -34,9 +34,15 @@ SETTINGS = {
     "BIRD_ATELIER_IDLE_MIN": "minutes without activity before a machine is put away; default 30 (1–120)",
 }
 
-# the runner's own settings inside a machine (one tenant): to be tuned with runner v11 (WP-E6)
+# the runner's own settings inside a machine (one tenant): to be tuned with runner v11 (WP-E6).
+# Memory (railway.DEFAULT_MEMORY_GB, measured): a 4 GB machine lets programs hold ≈ 3.9 GB. Two runs at a time, each
+# process at most 1.5 GB written (RLIMIT_DATA), their /tmp in memory 128 MB each: ≈ 3.3 GB at worst, under the
+# machine's limit, so a greedy run meets its own ceiling (MemoryError) before the kernel has to kill anything; if a
+# run of many processes still exhausts the machine, the kernel kills the largest process, a run, not the runner
+# (≈ 40 MB). The page check's browser has its own ceiling (RUNNER_CHECK_MEM_MB, 1 GB per process).
 RUNNER_ENV = {"RUNNER_STRICT": "1", "RUNNER_NETWORK": "off", "RUNNER_MAX_TIMEOUT_S": "600",
-              "RUNNER_SESSION_TTL_S": "86400", "RUNNER_SESSION_MB": "1500", "RUNNER_BG_MAX_S": "7200"}  # fmt: skip
+              "RUNNER_SESSION_TTL_S": "86400", "RUNNER_SESSION_MB": "1500", "RUNNER_BG_MAX_S": "7200",
+              "RUNNER_MEM_MB": "1536", "RUNNER_CONCURRENCY": "2", "RUNNER_CHECK_MEM_MB": "1024"}  # fmt: skip
 
 
 def _int(env, name: str, default: int, lo: int, hi: int) -> int:

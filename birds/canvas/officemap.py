@@ -27,8 +27,8 @@ Ids, stable for a given file (they always name the file AS READ, whatever is ins
 - .xlsx: ``<sheet>!<A1>`` a cell, ``<sheet>!<A1>:<B9>`` a range, ``<sheet>!`` the sheet.
 
 Operations (``OP_SCHEMA``): set_text, set_value (a cell, or a range filled down from a formula), insert_after,
-delete, replace_text (everywhere or under an id, run by run: the formatting stays), add_slide, add_rows, set_theme,
-add_chart, add_sheet. An unknown id or a wrong operation is refused by name, never guessed; the result must open
+delete, replace_text (everywhere or under an id, run by run: the formatting stays), add_slide, move_slide, add_rows,
+set_theme, add_chart, add_sheet, set_format, format_text (bold / italic / alignment of a paragraph or a shape). An unknown id or a wrong operation is refused by name, never guessed; the result must open
 again or nothing is returned. Pure, no network: the reading side of a file the person attached, and the writing
 side of the model's operations, in the harness (never code the model wrote: that is officecode.py)."""
 
@@ -55,7 +55,8 @@ HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
                "hlink", "folHlink")  # fmt: skip
 OPS = ("set_text", "set_value", "insert_after", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
-       "add_chart", "add_sheet", "set_format")  # fmt: skip
+       "add_chart", "add_sheet", "set_format", "move_slide", "format_text")  # fmt: skip
+ALIGNS = ("left", "center", "right", "justify")
 MAX_FORMAT = 60
 # an Excel number format as the file stores it: « 0.0% », « #,##0 € », « 0.00 », « dd/mm/yyyy »
 FORMAT_RE = re.compile(r"""^(?=.*[0#?@dmyhsDMYHS])[0-9#?.,% €$£¥"'+()/:;\[\]A-Za-z_*@\\ -]{1,60}$""")
@@ -85,13 +86,16 @@ OP_SCHEMA = {
                   "chart": {"enum": ["bar", "line", "pie"]},
                   "categories": {"type": "string", "maxLength": 80},
                   "values": {"type": "string", "maxLength": 240},
-                  "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT}}},
+                  "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT},
+                  "position": {"type": "integer", "minimum": 1, "maximum": 999},
+                  "bold": {"type": "boolean"}, "italic": {"type": "boolean"},
+                  "align": {"enum": list(ALIGNS)}}},
 }  # fmt: skip
 # what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id",), "insert_after": ("id", "text"), "delete": ("id",),
           "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
           "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
-          "set_format": ("id", "format")}  # fmt: skip
+          "set_format": ("id", "format"), "move_slide": ("id", "position"), "format_text": ("id",)}  # fmt: skip
 
 
 def kind_of(name: str) -> str | None:
@@ -160,6 +164,27 @@ def _has_page_break(p) -> bool:
                                                   "type") == "page") for el in p._p.iter())  # fmt: skip
 
 
+_ALIGN_NAMES = {"CENTER": "center", "RIGHT": "right", "JUSTIFY": "justify", "DISTRIBUTE": "justify",
+                "LEFT": "left"}  # fmt: skip
+
+
+def _docx_look(p) -> str:
+    """The paragraph's own look as the map shows it and the report compares (« centered, bold »): its alignment when
+    it is not the default, bold / italic when every run that holds text is. '' for a plain paragraph."""
+    out = []
+    a = p.paragraph_format.alignment
+    if a is None and p.style is not None:
+        a = p.style.paragraph_format.alignment
+    name = _ALIGN_NAMES.get(str(a).split(".")[-1].split(" ")[0]) if a is not None else None
+    if name and name != "left":
+        out.append("centered" if name == "center" else f"aligned {name}")
+    runs = [r for r in p.runs if r.text.strip()]
+    for attr in ("bold", "italic"):
+        if runs and all(getattr(r, attr) for r in runs):
+            out.append(attr)
+    return ", ".join(out)
+
+
 def _docx_items(data: bytes) -> list[dict]:
     from docx import Document
 
@@ -170,7 +195,7 @@ def _docx_items(data: bytes) -> list[dict]:
             pics = _docx_pictures(obj)
             items.append({"id": f"p{n}", "type": "paragraph", "style": obj.style.name if obj.style is not None else "",
                           "text": obj.text, "marker": _docx_marker(obj), "pictures": pics,
-                          "page_break": _has_page_break(obj)})  # fmt: skip
+                          "page_break": _has_page_break(obj), "look": _docx_look(obj)})  # fmt: skip
         else:
             rows = list(obj.rows)
             style = obj.style.name if obj.style is not None else ""
@@ -257,6 +282,22 @@ def _master_bg(prs) -> str:
         return ""
 
 
+def _frame_look(tf) -> str:
+    """A shape's text look as the map shows it (« centered, bold »): what every paragraph / run holding text shares,
+    set on the shape itself (what the layout gives is not listed)."""
+    paras = [p for p in tf.paragraphs if p.text.strip()]
+    out = []
+    aligns = {str(p.alignment).split(".")[-1].split(" ")[0] if p.alignment is not None else "" for p in paras}
+    name = _ALIGN_NAMES.get(next(iter(aligns))) if len(aligns) == 1 else None
+    if name and name != "left":
+        out.append("centered" if name == "center" else f"aligned {name}")
+    runs = [r for p in paras for r in p.runs if r.text.strip()]
+    for attr in ("bold", "italic"):
+        if runs and all(getattr(r.font, attr) for r in runs):
+            out.append(attr)
+    return ", ".join(out)
+
+
 def _pptx_items(data: bytes) -> list[dict]:
     from pptx import Presentation
 
@@ -292,7 +333,8 @@ def _pptx_items(data: bytes) -> list[dict]:
             elif sh.has_text_frame:
                 ph = _ph(sh) if sh.is_placeholder else ""
                 kind = "title" if ph in _TITLES else "text"
-                items.append({**base, "type": kind, "text": sh.text_frame.text, "placeholder": ph})
+                items.append({**base, "type": kind, "text": sh.text_frame.text, "placeholder": ph,
+                              "look": _frame_look(sh.text_frame)})  # fmt: skip
             else:
                 items.append({**base, "type": "shape", "text": ""})
         # always listed, even empty: « écris dans les notes » needs an id to write to (live 10/12/2026)
@@ -401,7 +443,8 @@ def _line(it: dict) -> str | None:
         pics = "".join(f" [picture: {_short(a, 60) or 'no alt text'}]" for a in it.get("pictures") or [])
         if not it["text"].strip() and not pics:
             return f"[{i}] page break" if it.get("page_break") else None
-        style = f" ({it['style']})" if it.get("style") else ""
+        style = ", ".join(x for x in (it.get("style"), it.get("look")) if x)
+        style = f" ({style})" if style else ""
         return f"[{i}] paragraph{style}: {it.get('marker') or ''}{_short(it['text'], 600)}{pics}"
     if t == "table":
         style = f" « {it['style']} »" if it.get("style") else f" « {it['name']} »" if it.get("name") else ""
@@ -420,6 +463,7 @@ def _line(it: dict) -> str | None:
     if t == "shape":
         return f"{pad}[{i}] shape « {it.get('name')} » (no text)"
     extra = it.get("placeholder") if t == "text" and it.get("placeholder") else it.get("name") if t != "title" else ""
+    extra = ", ".join(x for x in (extra, it.get("look")) if x)
     text = " ⏎ ".join(x for x in str(it["text"]).split("\n")) if t in ("text", "title") else it["text"]
     return f"{pad}[{i}] {t}{f' ({extra})' if extra else ''}: {_short(text, 600) or '(empty)'}"
 
@@ -568,6 +612,11 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: text longer than {MAX_TEXT}")
         elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")):
             bad.append(f"operation {i + 1}: set_theme needs colors and / or background")
+        elif op["op"] == "format_text" and not any(k in op for k in ("bold", "italic", "align")):
+            bad.append(f"operation {i + 1}: format_text needs bold, italic and / or align")
+        elif op["op"] == "move_slide" and (not isinstance(op.get("position"), int) or isinstance(op["position"], bool)
+                                           or op["position"] < 1):  # fmt: skip
+            bad.append(f"operation {i + 1}: move_slide needs position, the slide's new number (1 = first)")
         elif op["op"] == "add_rows" and not (isinstance(op.get("rows"), list) and op["rows"]
                                              and all(isinstance(r, list) for r in op["rows"])):  # fmt: skip
             bad.append(f"operation {i + 1}: add_rows needs rows, a list of lists of cells")
@@ -579,8 +628,9 @@ def _wrong(op: dict, kind: str, log: list[str]) -> None:
                if op["op"] in _FOR[kind] else f"refused {op['op']}: not an operation for a .{kind} file")  # fmt: skip
 
 
-_FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme"},
-        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme"},
+_FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
+        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme", "move_slide",
+                 "format_text"},
         "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet",
                  "set_format"}}  # fmt: skip
 
@@ -625,6 +675,13 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         hf = re.fullmatch(r"(hdr|ftr)(\d+)\.p(\d+)", oid)
         if name == "set_theme":
             _docx_theme(d, op, log)
+        elif name == "format_text" and m and int(m.group(1)) in paras:
+            p = paras[int(m.group(1))]
+            if p._p.getparent() is None:
+                log.append(f"refused format_text on {oid}: this paragraph was deleted by an earlier operation")
+                continue
+            _format_docx(p, op)
+            log.append(f"format_text {oid}: {_look_said(op)}")
         elif name == "replace_text":
             scope = None
             if m and int(m.group(1)) in paras:
@@ -722,6 +779,38 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     out = io.BytesIO()
     d.save(out)
     return out.getvalue()
+
+
+def _look_said(op: dict) -> str:
+    parts = [("bold" if op["bold"] else "not bold") if "bold" in op else "",
+             ("italic" if op["italic"] else "not italic") if "italic" in op else "",
+             f"aligned {op['align']}" if op.get("align") else ""]  # fmt: skip
+    return ", ".join(x for x in parts if x)
+
+
+def _format_docx(p, op: dict) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    if op.get("align"):
+        p.alignment = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
+                       "right": WD_ALIGN_PARAGRAPH.RIGHT, "justify": WD_ALIGN_PARAGRAPH.JUSTIFY}[op["align"]]  # fmt: skip
+    for r in _docx_all_runs(p):
+        for attr in ("bold", "italic"):
+            if attr in op:
+                setattr(r, attr, bool(op[attr]))
+
+
+def _format_frame(tf, op: dict) -> None:
+    from pptx.enum.text import PP_ALIGN
+
+    for para in tf.paragraphs:
+        if op.get("align"):
+            para.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT,
+                              "justify": PP_ALIGN.JUSTIFY}[op["align"]]  # fmt: skip
+        for r in para.runs:
+            for attr in ("bold", "italic"):
+                if attr in op:
+                    setattr(r.font, attr, bool(op[attr]))
 
 
 def _uniform_runs(p) -> bool:
@@ -848,6 +937,19 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             continue
         s = slides[k - 1]
         part, ri, ci = m.group(2), m.group(3), m.group(4)
+        if name == "move_slide" and part is None:
+            lst = prs.slides._sldIdLst
+            el = by_id[id(s)]
+            n = len(lst)
+            to = int(op["position"])
+            if to > n:
+                log.append(f"refused move_slide {oid} to position {to}: the deck has {n} slides")
+                continue
+            was = list(lst).index(el) + 1
+            lst.remove(el)
+            lst.insert(to - 1, el)
+            log.append(f"move_slide {oid}: slide {was} is now slide {to}")
+            continue
         if name == "delete" and part is None:
             el = by_id[id(s)]
             prs.part.drop_rel(el.rId)
@@ -909,6 +1011,9 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         elif name == "set_text" and ri is None and sh.has_text_frame:
             _set_frame(sh.text_frame, op["text"])
             log.append(f"set_text {oid}")
+        elif name == "format_text" and ri is None and sh.has_text_frame:
+            _format_frame(sh.text_frame, op)
+            log.append(f"format_text {oid}: {_look_said(op)}")
         elif name == "replace_text" and ri is None:
             frames = [c.text_frame for r in table.rows for c in r.cells] if table is not None else \
                 [sh.text_frame] if sh.has_text_frame else []  # fmt: skip
@@ -1363,7 +1468,7 @@ _ADDED_OK = {"slides", "paragraphs", "rows", "formulas", "charts", "sheets", "ta
 
 def _sig(it: dict) -> str:
     extra = it.get("layout") or it.get("style") or (it.get("formats_all") if it["type"] == "sheet" else "") or ""
-    return f"{it['type']}|{extra}|{it.get('text') or ''}|{it.get('alt') or ''}"
+    return f"{it['type']}|{extra}|{it.get('look') or ''}|{it.get('text') or ''}|{it.get('alt') or ''}"
 
 
 def _where(kind: str, items: list[dict], index: int) -> str:
@@ -1411,6 +1516,8 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                     old, new = (f"format {v.get('formats') or 'General'}" for v in (x, y))
                 elif x["type"] in ("deck", "workbook", "table", "group"):
                     old, new = _line(x) or "", _line(y) or ""
+                elif old == new and x.get("look") != y.get("look"):  # format_text: the look is the change
+                    old, new = (f"{v.get('look') or 'plain'}: {v.get('text') or ''}" for v in (x, y))
                 note("changed", b, j1 + k, old, new)
             else:
                 note("removed", a, i1 + k, x.get("text") or x["type"])
