@@ -16,6 +16,7 @@ A runner older than v10 (no ``check.accept`` in /healthz) gives ``status="unavai
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 import time
@@ -86,10 +87,18 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
        "what only it produces (the other item gone); one check replays something that worked before.")  # fmt: skip
 
 
-# What the page showed at load, with no input (the runner's ``text_before``, v10 runners that send it). Owner's
-# report, 11/12/2026 (« Mini GTA 3D », production): the game opened on « COLLISION », speed 0, and no check said
-# so: the model's checks pressed keys and waited for texts. The fact is given with every played set of checks; what
-# it means is the model's to judge (a title and a score are fine, an end state is not).
+# What the page showed at load, with no input. Owner's report, 11/12/2026 (« Mini GTA 3D », production): the game
+# opened on « COLLISION », speed 0, and no check said so: the model's checks pressed keys and waited for texts. The
+# fact is given with every played set of checks; what it means is the model's to judge (a title and a score are fine,
+# an end state is not). Where it comes from: the harness adds one check of its own to the first runner call,
+# ``AT_LOAD_CHECK`` (no input, no expectation: the runner, v10 as deployed, plays it on a fresh load like any other
+# and reports the page's text, ``text_after``). Nothing in Bird Runner changes for it. What that costs against a
+# runner-side fact read just before the first step: the text is cut at 240 characters (the runner's ``text_after``),
+# the values of form fields and the title are not in it, it is read about a second after load rather than at the
+# first step of each check, and the probe takes one page load out of the call's 15 s. A runner that does send
+# ``text_before`` / ``text_at_start`` per check (a later version) is read first.
+AT_LOAD_CHECK = {"name": "__bird_at_load", "steps": [{"do": "wait", "ms": 0}], "expect": {}}
+RUNNER_MAX = 6  # checks the runner takes in one call (runner.py ``ACCEPT_MAX``): no probe when the model sent 6
 AT_LOAD = ("Page text at load, before any input: « {text} ». A page must not open on an end or a failure (game "
            "over, collision, lost, an error): if this text shows one, the start is the defect to fix (where the "
            "player and the obstacles are placed, the state the game begins in), before anything else.")
@@ -266,20 +275,40 @@ def parse(got: dict, seconds: float = 0.0, checks: list[dict] | None = None) -> 
             keep["text_after"] = pagecheck._quote(facts["text_after"], 240)
         if isinstance(facts.get("controls"), list):
             keep["controls"] = [pagecheck._quote(x, 40) for x in facts["controls"][:10] if isinstance(x, str)]
-        passed, why = row.get("pass") is True, pagecheck._quote(row.get("why"), 300)
-        # a check that acts (a key, a click, a text typed) and passed on a text that stood on the page before its
-        # first step: it would pass with the feature broken, and when that text is an end or a failure the page
-        # opens on it. Not a pass. A check that only waits (« the score is shown ») states what the page shows: it
-        # stays as it is; so does one that also expects something the steps must cause (changed, gone, moving).
-        expect = sent.get("expect") if isinstance(sent.get("expect"), dict) else {}
-        acted = any(isinstance(x, dict) and x.get("do") != "wait" for x in sent.get("steps") or [])
-        vacuous = bool(passed and keep.get("text_at_start") and acted and set(expect) == {"text"})
-        if vacuous:
-            passed, why = False, VACUOUS.format(text=pagecheck._quote(expect.get("text"), 80))
-        out.append(Outcome(name=pagecheck._quote(row.get("name"), 80), passed=passed,
-                           ran=row.get("ran") is True, why=why, facts=keep,
-                           timed=row.get("timeout") is True, vacuous=vacuous))  # fmt: skip
+        o = Outcome(name=pagecheck._quote(row.get("name"), 80), passed=row.get("pass") is True,
+                    ran=row.get("ran") is True, why=pagecheck._quote(row.get("why"), 300), facts=keep,
+                    timed=row.get("timeout") is True)  # fmt: skip
+        out.append(_judged(o, sent))
     return Result(status="ran", outcomes=tuple(out), seconds=float(got.get("duration_ms") or 0) / 1000 or seconds)
+
+
+def _norm(text) -> str:
+    """The runner's ``norm`` (check_page.cjs): lower case, spaces collapsed."""
+    return " ".join(str(text or "").lower().split())
+
+
+def _judged(o: Outcome, sent: dict) -> Outcome:
+    """A check that acts (a key, a click, a text typed) and passed on a text that stood on the page before its first
+    step: it would pass with the feature broken, and when that text is an end or a failure the page opens on it. Not
+    a pass. A check that only waits (« the score is shown ») states what the page shows: it stays as it is; so does
+    one that also expects something the steps must cause (changed, gone, moving)."""
+    expect = sent.get("expect") if isinstance(sent.get("expect"), dict) else {}
+    acted = any(isinstance(x, dict) and x.get("do") != "wait" for x in sent.get("steps") or [])
+    if not (o.passed and o.facts.get("text_at_start") and acted and set(expect) == {"text"}):
+        return o
+    return dataclasses.replace(o, passed=False, vacuous=True,
+                               why=VACUOUS.format(text=pagecheck._quote(expect.get("text"), 80)))  # fmt: skip
+
+
+def _at_load(o: Outcome, sent: dict, text: str) -> Outcome:
+    """``o`` with the page's text at load (``AT_LOAD_CHECK``'s) as its facts, unless the runner sent its own."""
+    if not text or "text_before" in o.facts or "text_at_start" in o.facts:
+        return o
+    want = (sent.get("expect") or {}).get("text") if isinstance(sent.get("expect"), dict) else None
+    facts = {**o.facts, "text_before": text}
+    if isinstance(want, str) and want.strip():
+        facts["text_at_start"] = _norm(want) in _norm(text)
+    return _judged(dataclasses.replace(o, facts=facts), sent)
 
 
 ROUNDS = 3  # runner calls for one set of checks: the ones a call had no time for are played in the next
@@ -299,21 +328,32 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     t0 = time.monotonic()
     done: dict[int, Outcome] = {}
     todo = list(range(len(checks)))
+    probe = len(checks) < RUNNER_MAX  # the page at load, played once, last (``AT_LOAD_CHECK``)
+    load_text = ""
     for _ in range(ROUNDS):
-        got = _post(cfg, doc, frame, [checks[i] for i in todo], session, client)
+        sent = [checks[i] for i in todo] + ([AT_LOAD_CHECK] if probe else [])
+        got = _post(cfg, doc, frame, sent, session, client)
         if not got.ran:
             if done:
                 break
             return got
+        outcomes = list(got.outcomes)
+        if probe:
+            probe = False
+            mine = outcomes[len(todo)] if len(outcomes) > len(todo) else None
+            outcomes = outcomes[: len(todo)]
+            if mine is not None and mine.ran and not mine.timed:
+                load_text = str(mine.facts.get("text_after") or "")
         progress = False
-        for i, o in zip(todo, got.outcomes, strict=False):
+        for i, o in zip(todo, outcomes, strict=False):
             if not o.timed or i not in done:
                 done[i] = o
             progress = progress or not o.timed
         todo = [i for i in todo if i not in done or done[i].timed]
         if not todo or not progress:
             break
-    out = Result(status="ran", outcomes=tuple(done[i] for i in sorted(done)), seconds=time.monotonic() - t0)
+    out = Result(status="ran", outcomes=tuple(_at_load(done[i], checks[i], load_text) for i in sorted(done)),
+                 seconds=time.monotonic() - t0)  # fmt: skip
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
     return out
 

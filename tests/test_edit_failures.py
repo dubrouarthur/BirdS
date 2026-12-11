@@ -388,3 +388,108 @@ def test_a_runner_that_sends_no_such_fact_is_read_as_before():
 def test_the_failed_check_guidance_follows_a_check_that_proves_nothing():
     got = acceptance.parse(answer([row(CHECKS[0]["name"], True)]), checks=acceptance.clean(CHECKS[:1]))
     assert got.failures() and "decide which before you change" in canvas_work.ON_FAILED
+
+
+# ------------------------------------------------------------------ the page at load, seen without a new runner
+
+
+class LoadRunner:
+    """Bird Runner v10 as deployed (no ``text_before``): every check, the harness's own probe included, is played on
+    a fresh load and reports ``text_after``. ``at_load``: the page's text with no input; ``after``: with the steps."""
+
+    def __init__(self, at_load: str, after: str, probe_timed: bool = False):
+        self.at_load, self.after, self.probe_timed, self.calls = at_load, after, probe_timed, []
+
+    def post(self, url, json=None, **kw):
+        self.calls.append([c["name"] for c in json["accept"]])
+        rows = []
+        for c in json["accept"]:
+            idle = not any(s["do"] != "wait" for s in c["steps"])
+            text = self.at_load if idle else self.after
+            want = (c.get("expect") or {}).get("text")
+            timed = self.probe_timed and c["name"] == acceptance.AT_LOAD_CHECK["name"]
+            rows.append({"name": c["name"], "ran": not timed, "pass": not timed and (not want or want in text),
+                         "timeout": timed, "why": "", "facts": {} if timed else {"text_after": text}})  # fmt: skip
+
+        class R:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return {"ok": True, "accept": rows, "duration_ms": 6000}
+
+        return R()
+
+
+@pytest.fixture
+def runner_cfg(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (True, ""))
+    return SimpleNamespace(runner_url="http://runner.test", runner_token="t" * 24, conversation_id="c1")
+
+
+def play(cfg, fake, checks=CHECKS):
+    doc = canvas_work.page_doc({"index.html": "<!doctype html><html><body><canvas></canvas></body></html>"})
+    return acceptance.run(cfg, doc, ("<html></html>", "default-src 'none'"), checks, session="s", client=fake)
+
+
+def test_the_page_at_load_comes_from_a_check_of_the_harness_with_the_runner_as_deployed(runner_cfg):
+    fake = LoadRunner(at_load=AT_LOAD, after="Score: 40 Vitesse: 0 km/h COLLISION")
+    got = play(runner_cfg, fake)
+    # one runner call, the probe last; it is never one of the outcomes the model or the page see
+    assert fake.calls == [[c["name"] for c in CHECKS] + [acceptance.AT_LOAD_CHECK["name"]]]
+    assert [o.name for o in got.outcomes] == [c["name"] for c in CHECKS] and got.as_dict()["total"] == 3
+    collision, score, speed = got.outcomes
+    assert collision.vacuous and not collision.passed and collision.facts["text_at_start"] is True
+    assert "« COLLISION » was already on the page before the first step" in collision.why
+    assert score.passed and speed.passed and not got.ok
+    assert got.lines().count(f"Page text at load, before any input: « {AT_LOAD} »") == 1
+    # the same checks on a page that starts well: the keys cause the collision, the check proves it
+    good = play(runner_cfg, LoadRunner(at_load="Score: 0 Vitesse: 0 km/h", after="Score: 0 Vitesse: 9 km/h COLLISION"))
+    assert good.ok and good.outcomes[0].facts["text_at_start"] is False and not good.outcomes[0].vacuous
+
+
+def test_no_probe_when_the_runner_is_full_and_no_fact_when_the_probe_was_not_played(runner_cfg):
+    six = [{**CHECKS[0], "name": f"collision {i}"} for i in range(acceptance.RUNNER_MAX)]
+    fake = LoadRunner(at_load=AT_LOAD, after=AT_LOAD)
+    got = play(runner_cfg, fake, six)
+    assert fake.calls == [[c["name"] for c in six]] and got.ok  # as before: nothing to compare with
+    assert "Page text at load" not in got.lines()
+    timed = play(runner_cfg, LoadRunner(at_load=AT_LOAD, after=AT_LOAD, probe_timed=True))
+    assert timed.passed == 3 and "Page text at load" not in timed.lines()
+    assert all("text_before" not in o.facts for o in timed.outcomes)
+
+
+def test_a_runner_that_sends_its_own_fact_wins_over_the_probe(runner_cfg):
+    class Own(LoadRunner):
+        def post(self, url, json=None, **kw):
+            r = super().post(url, json=json, **kw)
+            rows = r.json()["accept"]
+            rows[0]["facts"].update(text_before="Prêt", text_at_start=False)
+            return type("R", (), {"status_code": 200, "json": staticmethod(lambda: {"ok": True, "accept": rows})})()
+
+    got = play(runner_cfg, Own(at_load=AT_LOAD, after=AT_LOAD), CHECKS[:1])
+    assert got.ok and got.outcomes[0].facts["text_before"] == "Prêt"
+
+
+# ------------------------------------------------------------------ the card: Bird's own project, not a remote server
+
+
+def test_a_failed_project_edit_card_is_never_a_remote_server_and_asks_nothing_it_did_not_ask():
+    from birds.harness.agent import Step
+    from birds.web.backends import HarnessBackend
+
+    with pytest.raises(exactedit.EditError) as e:
+        exactedit.apply(page(TWICE), [{"old": OLD, "new": NEW}])
+    studio = {"server": "Projet · Mini GTA 3D", "tool": "project_edit", "title": "Modifier (commit)", "project": True}
+    for decision, asked in (("allow", False), ("confirmed", True)):
+        step = Step(generation=0, tool="project_edit", arguments=EDIT)
+        step.decision, step.error = decision, f"edit_failed: {e.value}"
+        step.info = {"studio": dict(studio)}
+        ev = HarnessBackend._step_event(1, step, "fr")
+        data = ev.data if hasattr(ev, "data") else ev
+        text = json.dumps(data, ensure_ascii=False, default=str)
+        assert ("\"asked\": true" in text) is asked
+        assert "Résultat reçu de" not in text and "rien d'autre n'a été fait" not in text
+        assert "apparaît 2 fois dans index.html" in text

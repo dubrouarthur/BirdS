@@ -174,3 +174,7 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - En attente (après) : Sandbox Atelier (relancer `bird-atelier-sandbox-wf_638a0f40-e15.js`, jeton valide) ; images :
   le propriétaire veut que le modèle reçoive des images (identifier ce qu'il y a dedans) et puisse modifier des images
   (édition d'image, p. ex. un modèle d'édition Qwen-Image-Edit via HF Inference Providers) — à concevoir.
+- 21:20 UTC : « l'agent studio marche très mal il faut clairement l'améliorer » → lot `wf_f9637d8f-c91` (tâche
+  `won40ibk4`) : audit mesuré (`docs/audit/2026-12-11/studio-AUDIT.md`), corrections tour d'agent + interface,
+  mesures `docs/measures/studio-2026-12-11.md`, revue. Sandbox relancée : `wf_638a0f40-e15` (tâche `wq3yluq34`).
+  Correctif console en grand pendant le travail : commit `b454db1` (turns.js), rendu à regarder avant déploiement.

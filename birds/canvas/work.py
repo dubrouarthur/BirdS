@@ -1542,7 +1542,7 @@ class Loop:
                     same_error = n
                     if n >= SAME_TOOL_ERROR:
                         result += STOP_RETRY.format(tool=name, n=n, hint=RETRY_HINTS.get(name, RETRY_HINTS[""]))
-                    elif n == 2 and tool.kind == "write" and mem["error_heads"].get(sig) == [head]:
+                    elif n == 2 and tool.kind == "write" and head is not None and mem["error_heads"].get(sig) == [head]:
                         where = f" on {args['path']}" if isinstance(args.get("path"), str) and args["path"] else ""
                         result += SAME_AGAIN.format(tool=name, where=where)
                     mem["error_heads"][sig] = [head]
