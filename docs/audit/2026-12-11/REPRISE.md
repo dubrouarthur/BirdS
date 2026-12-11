@@ -204,3 +204,10 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   posée sur Vercel (production + preview ; valeur lue sur `/props` du point d'accès, `n_ctx` 32768) ; elle sert aussi à
   ajuster l'historique (`fit_history`). Redéploiement du même commit : `dpl_6bLaqS2MdpYjutHx5yREJkvnowwc`.
   `BIRD_MODEL_35B_CONTEXT` (35B non rapide) non posée : son point d'accès n'est pas joignable depuis la session.
+- 21:50 UTC : **Sandbox PROUVÉE** (`atelier:sandbox` de `wf_638a0f40-e15`, revue `atelier:review` en cours) : espaces de
+  noms OK, exec OK, domaine public OK, pip/npm par le filtre ; région europe-west4 ; point de reprise
+  `bird-runner-v10-73b191ec` ; 0 machine active. Chiffres : reprise → runner prêt 3,6-5,7 s ; création 2,7 s ; exec par
+  le domaine 78 ms. À traiter : mémoire 2 Go demandée → ~1 Go réel ; exec via `sandboxExec` GraphQL (déprécié ; la voie
+  port 2226 n'est pas prouvée depuis Vercel) ; battement de cœur obligatoire pendant les longues commandes ; 1 000
+  requêtes API/h ; pas de Chromium dans l'Atelier ; limite de dépense Railway à poser (propriétaire). Branchement après
+  le lot agent (fichiers communs).

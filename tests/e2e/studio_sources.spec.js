@@ -289,7 +289,7 @@ async function run(browser, cfg) {
     await r.continue();
   });
   await page.fill("#composer-input", tx.ask);
-  await page.press("#composer-input", "Enter");
+  await page.click("#btn-send");
   await page.waitForFunction(() => !!document.querySelector(".turn-bird") && !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 30000 });
   await page.unroute("**/api/chat");
   check(chatBody?.knowledge?.passages?.length > 0 && chatBody.studio?.agent?.tools?.includes("search_knowledge"), `the chat sends the agent's passages too (${chatBody?.knowledge?.passages?.length})`);
