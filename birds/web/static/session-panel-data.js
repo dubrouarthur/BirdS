@@ -174,11 +174,15 @@ export function tasksOf(conv, now = Date.now()) {
 }
 const isRunningStatus = (s) => s === "running";
 
-/** Bird's own work in progress in this conversation (the turn that runs): {step} or null. */
+/** Bird's work in progress on a project or on its remote computer, in the turn that runs: {turn, step} or null.
+ *  A plain answer being written is not a run (live turn of 11/12/2026: the chip flashed « Calcul » during an
+ *  ordinary answer when any running turn counted). */
 export function runOf(conv) {
   const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant" && WORKING.has(x.status));
   if (!turn) return null;
-  return { turn: turn.id, step: int(turn.workStep?.n) || (turn.steps || []).length || 0 };
+  const steps = turn.steps || [];
+  const works = !!turn.workStep || !!turn.steerRun || steps.some((s) => s?.info?.project || (s?.info?.runner && !s.info.internal));
+  return works ? { turn: turn.id, step: int(turn.workStep?.n) || steps.length || 0 } : null;
 }
 
 /** Whether a runner ever ran something in this conversation (the environment block then has something to say). */

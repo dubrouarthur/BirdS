@@ -54,6 +54,15 @@ test("a plain chat has no chip and no block", () => {
   }
 });
 
+test("an ordinary answer being written is not a run: the chip stays absent", () => {
+  const conv = { turns: [{ id: "u", role: "user" }, { id: "t", role: "assistant", status: "running", steps: [{ index: 0, tool: "web_search", status: "running", info: {} }] }] };
+  assert.equal(D.runOf(conv), null);
+  assert.equal(D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).show, false);
+  conv.turns[1].steps.push({ index: 1, tool: "project_read", status: "running", info: { project: true } });
+  assert.deepEqual(D.runOf(conv), { turn: "t", step: 2 });
+  assert.equal(D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW })).show, true);
+});
+
 test("the six blocks, in order, each with a one-line summary", () => {
   const page = D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, connectors: [{ id: "x", label: "Notion", sealed: "s" }, { id: "y", name: "Drive", state: "signin" }] });
   const v = D.view(SNAP, page);

@@ -78,7 +78,7 @@ def run_case(base, model, name, kept, ask, expect):
     answer = (msg.get("content") or "").strip()
     wrote = any(":write:" in o or ":append:" in o for o in ops if "ERR" not in o)
     viewed = any(":view:" in o for o in ops)
-    ok = {"write": wrote and "nantes" in json.dumps(book.notes, ensure_ascii=False).lower() + " nantes",
+    ok = {"write": wrote and "bleu nuit" in json.dumps(book.notes, ensure_ascii=False).lower(),
           "view": viewed and "2 400" in answer.replace(" ", " ").replace("\xa0", " ") and "15 janvier" in answer,
           "none": not ops and "canberra" in answer.lower()}[expect]  # fmt: skip
     return {"case": name, "ok": bool(ok), "ops": ops, "seconds": round(time.time() - t0, 1),
