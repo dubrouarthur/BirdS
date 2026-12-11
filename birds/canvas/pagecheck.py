@@ -309,6 +309,11 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
     kw = {} if client is not None else {"follow_redirects": False}
     try:
         r = post(url, json=body, headers=headers, timeout=httpx.Timeout(CHECK_S + 10.0, connect=runner.CONNECT_S), **kw)
+        if r.status_code == 503 and b"no_browser" in (getattr(r, "content", b"") or b"")[:400]:
+            # the runner said it has a browser (available() above) and its start failed this once: a cold machine
+            # right after a deploy (production, 11/12/2026). The second start finds the browser in memory.
+            _LOG.info("page check: the runner's browser did not start, one more try")
+            r = post(url, json=body, headers=headers, timeout=httpx.Timeout(CHECK_S + 10.0, connect=runner.CONNECT_S), **kw)
     except httpx.HTTPError as e:
         _LOG.info("page check: runner unreachable (%s)", type(e).__name__)
         _HEALTH.pop(str(cfg.runner_url or ""), None)
@@ -319,7 +324,7 @@ def check(cfg, doc: dict, frame: tuple[str, str], *, session: str = "", shot: in
         got = None
     if r.status_code != 200 or not isinstance(got, dict) or not got.get("ok"):
         code = (got or {}).get("error") if isinstance(got, dict) else ""
-        reason = {"no_browser": "no_browser", "busy": "busy", "session_quota": "quota", "not_isolated": "runner_down"
+        reason = {"no_browser": "failed", "busy": "busy", "session_quota": "quota", "not_isolated": "runner_down"
                   }.get(code or "", "runner_down" if r.status_code in (502, 503, 504) else "failed")  # fmt: skip
         _LOG.info("page check refused: HTTP %s %s", r.status_code, code)
         return unavailable(reason)

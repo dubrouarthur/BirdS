@@ -1658,6 +1658,21 @@ def _user_kind() -> str:
     return "per_session" if PER_UID else "sandbox" if IDS else "same"
 
 
+def warm_browser() -> None:
+    """Start Chromium once at boot, so that the first page check of a fresh machine does not pay the cold start
+    (seen in production on 11/12/2026: the first check after a deploy answered « chromium did not start » within
+    its 8 s launch limit). Nothing is loaded but a blank page; a failure here changes nothing."""
+    if not BROWSER:
+        return
+    try:
+        subprocess.run([CHROMIUM, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+                        "--host-resolver-rules=MAP * ~NOTFOUND", "--dump-dom", "about:blank"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=45,
+                       env={"HOME": "/tmp", "PATH": os.environ.get("PATH", "/usr/bin:/bin")}, check=False)  # noqa: S603
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main() -> None:
     if len(TOKEN) < 24:
         sys.exit("RUNNER_TOKEN is missing or shorter than 24 characters: refusing to start")
@@ -1666,6 +1681,7 @@ def main() -> None:
     global SEPARATE
     SEPARATE = _separate_prefix()
     threading.Thread(target=janitor, daemon=True).start()
+    threading.Thread(target=warm_browser, daemon=True).start()
     port = int(os.environ.get("PORT", "8080"))
     sys.stderr.write(f"Bird Runner v{VERSION} on :{port} · network {NETWORK} · user {_user_kind()} · "
                      f"sessions {'separated' if SEPARATE else 'shared'} · packages "

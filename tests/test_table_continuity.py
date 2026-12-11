@@ -240,9 +240,9 @@ def test_after_the_fix_rounds_the_deck_is_built_without_what_must_not_ship(tmp_p
     from birds.harness.tools import deckcheck
 
     ctx = ctx_for(tmp_path)
-    for _ in range(deckcheck.ROUNDS):
+    for i in range(deckcheck.ROUNDS):  # each round a different (still thin) deck: an unchanged one is built at once
         with pytest.raises(guard.ToolError):
-            deckcheck.review(THIN, ctx)
+            deckcheck.review({**THIN, "title": f"{THIN['title']} {i}"}, ctx)
     fixed, note = deckcheck.review(THIN, ctx)
     assert "subtitle" not in fixed and [s["title"] for s in fixed["slides"]] == ["Présentation"]
     assert "Removed before building" in note and "Still weak" in note
@@ -282,3 +282,24 @@ def test_the_fixed_cases_hold_the_two_reports_of_the_owner():
     assert cases["P"]["turns"][1]["open_table"] and "no_new_canvas" in cases["P"]["turns"][1]["checks"]
     assert cases["F"]["turns"][0]["ask"] == "Fais une présentation sur la tour Eiffel"
     assert set(cases) == set("ABCDEPFGH")
+
+
+def test_a_deck_sent_back_and_resubmitted_unchanged_is_built_not_refused_again():
+    """Production, 11/12/2026: the same 5-slide deck three times, the third call stopped by the repetition guard,
+    no presentation for the person."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from birds.harness.guard import ToolError
+    from birds.harness.tools import deckcheck
+
+    args = {"title": "La tour Eiffel", "slides": [
+        {"title": f"Partie {i}", "bullets": ["Un fait précis et complet sur la tour Eiffel à Paris",
+                                              "Un second fait précis et complet sur sa construction"]}
+        for i in range(1, 6)]}
+    ctx = SimpleNamespace()
+    with pytest.raises(ToolError):
+        deckcheck.review(dict(args), ctx)
+    built, note = deckcheck.review(dict(args), ctx)  # unchanged: built now
+    assert len(built["slides"]) == 5 and "Still weak" in note

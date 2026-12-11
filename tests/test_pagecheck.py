@@ -107,7 +107,7 @@ def test_a_page_that_never_finishes_or_draws_nothing_is_told():
     ({"runner_url": None}, None, "runner_off"),
     ({}, {"health": {}}, "runner_down"),  # /healthz does not answer
     ({}, {"health": {"ok": True, "version": 5}}, "no_browser"),  # a runner from before v6
-    ({}, {"answer": {"ok": False, "error": "no_browser"}, "status": 503}, "no_browser"),
+    ({}, {"answer": {"ok": False, "error": "no_browser"}, "status": 503}, "failed"),  # a browser announced whose start failed, twice
     ({}, {"answer": {"ok": False, "error": "busy"}, "status": 429}, "busy"),
     ({}, {"answer": {"ok": False, "error": "session_quota"}, "status": 429}, "quota"),
     ({}, {"answer": {"ok": False}, "status": 502}, "runner_down"),

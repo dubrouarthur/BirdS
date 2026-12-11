@@ -112,7 +112,16 @@ def review(args: dict, ctx, total: int | None = None) -> tuple[dict, str]:
     if not found:
         return args, ""
     done = int(getattr(ctx, "deck_rounds", 0) or 0)
-    if done < ROUNDS:
+    # Production, 11/12/2026 (« Fais une présentation sur la tour Eiffel »): the model sent the SAME 5-slide deck
+    # three times; the third identical call was stopped by the loop's repetition guard and the person got no deck
+    # at all. A deck that comes back unchanged is the best the model has: it is built now, its weak points said.
+    import hashlib
+    import json
+
+    key = hashlib.sha256(json.dumps(args, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+    same = key == getattr(ctx, "deck_last", None)
+    ctx.deck_last = key
+    if done < ROUNDS and not same:
         ctx.deck_rounds = done + 1
         last = (" This is the last fix round: your next make_slides call is built as it is, and what is still "
                 "weak is told to the person.") if done + 1 >= ROUNDS else ""
