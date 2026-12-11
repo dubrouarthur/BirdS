@@ -32,3 +32,21 @@ qui est la branche déployée en production). Rien n'est parti en production.
 ## Pièces
 `parcours-reels.txt` (parcours réels avant correctif), `synthese-audit.json` (causes et cible), `agents-compare.md`
 (qwen-code, Kimi Code, Claude Code face à la boucle de Bird).
+
+## État au 11/12/2026, 19:40 UTC (après la mise en production du soir)
+
+- **En production** (branche `claude/hopeful-cray-drzc5i`, commit `69a379e`, migration Supabase `agent_systems` appliquée) :
+  agent en boucle par défaut (sauf le 4B), exécutions dans Bird Runner sans carte d'autorisation par défaut,
+  documents (tableau modifié en place, diaporama contrôlé, fichiers Office réellement modifiés), vue de travail,
+  panneau de session, choix du système d'agent par modèle dans l'admin.
+- **Mesures** : `docs/measures/code-path-2026-12-11.md`, `documents-2026-12-11.md`, `chat-ux-2026-12-11.md`,
+  `session-panel-2026-12-11.md`, `project-create-2026-12-11b.json`.
+- **Défauts connus en production** : jeu 3D (l'agent abîme le jeu pour satisfaire sa propre vérification, puis
+  annonce « vérifié ») ; graphiques Excel au second tour (formule invalide, rien de livré) ; panneau de session qui
+  recouvre l'aperçu à 1440 px ; bloc-notes écrit mais pas branché au serveur ; création plus lente.
+- **En cours (second lot, à mesurer puis déployer)** : bloc-notes de bout en bout, vérifications des jeux, Excel,
+  panneau ; génération d'image (Hugging Face Inference Providers, autre point d'accès configurable dans l'admin ;
+  il faudra un jeton en variable d'environnement sur Vercel).
+- **Ensuite** : fenêtre de contexte du serveur à 131072, cas complexes de `evals/agent_journeys/complex_cases.json`
+  branchés dans le banc, environnements « Atelier » sur Railway (offre payante nécessaire), connecteurs.
+- **Retour arrière** : re-promouvoir le déploiement Vercel précédent (`dpl_MAHcAbDtcqvFEMUQ9oJULWkkWL8n`).
