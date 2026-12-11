@@ -3,12 +3,8 @@
  "model": "bird-35b-fast",
  "endpoint_state_afternoon": {
   "answer": "400 Bad Request: The endpoint is paused, ask a maintainer to restart it",
-  "checked_utc": [
-   "16:5x",
-   "17:2x",
-   "18:04",
-   "18:1x"
-  ],
+  "checks": 5,
+  "last_check_utc": "18:10",
   "live_after_runs": 0
  },
  "before": {
