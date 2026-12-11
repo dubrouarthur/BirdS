@@ -38,11 +38,16 @@ TOKEN_GENERATOR = '${{secret(64, "abcdef0123456789")}}'  # Railway makes the val
 MOUNT = "/work"
 PORT = 8080
 NAME = re.compile(r"bird-atelier-[0-9a-f]{12}")
-# The image's own command, with one optional step before it: when ATELIER_SELFTEST_GZ holds selftest.py (gzip,
-# base64), the proof run starts beside the runner and prints one line in the deploy log. Without it: the runner alone.
-START_COMMAND = ("sh -c 'if [ -n \"$ATELIER_SELFTEST_GZ\" ]; then (echo \"$ATELIER_SELFTEST_GZ\" | base64 -d | gunzip "
-                 "> /tmp/atelier_selftest.py && sha256sum /tmp/atelier_selftest.py && python3 -I /tmp/atelier_selftest.py) "
-                 "& fi; exec python -I /opt/bird-runner/runner.py'")  # fmt: skip
+# The image's own command, after two steps. A line in the deploy log per start: how many times this work folder has
+# seen the machine start (the volume keeps the count) and whether the platform lets the runner build its sandbox
+# (« userns=refused »: the runner will refuse every run, see docs/ATELIER.md). Then, when ATELIER_SELFTEST_GZ holds
+# selftest.py (gzip, base64), the proof run starts beside the runner and prints one line. Without it: the runner alone.
+START_COMMAND = ("sh -c 'mkdir -p \"$RUNNER_WORK\"; b=\"$RUNNER_WORK/.atelier_boots\"; date -u +%FT%TZ >> \"$b\"; "
+                 "echo \"atelier preflight boots=$(wc -l < \"$b\") userns=$(unshare --user true 2>/dev/null && echo ok || echo refused) "
+                 "lsm=$(cat /proc/self/attr/current 2>/dev/null | tr -d \"\\000\") kernel=$(uname -r)\"; "
+                 "if [ -n \"$ATELIER_SELFTEST_GZ\" ]; then (echo \"$ATELIER_SELFTEST_GZ\" | base64 -d | gunzip "
+                 "> /tmp/atelier_selftest.py && python3 -I /tmp/atelier_selftest.py) & fi; "
+                 "exec python -I /opt/bird-runner/runner.py'")  # fmt: skip
 NETWORK = {"none": "", "packages": "pypi,npm"}  # the environment's network level -> RUNNER_PACKAGES
 _SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASS|AUTH")
 

@@ -352,7 +352,7 @@ export function renderImage(w, turn) {
 
   const gone = () => {
     figure.remove();
-    status.className = "image-note";
+    status.className = "image-note image-note-main";
     status.textContent = it("gone");
     actions.replaceChildren(
       button("btn-outline btn-small", "retry", it("gone.again"), () => ask(it("gone.ask", { prompt: w.prompt })), { "data-act": "image-again" }),

@@ -11,7 +11,7 @@
   align-items: baseline;
   gap: 4px 10px;
 }
-.image-head .widget-title {
+.image-head > h3 {
   flex: 1 0 100%;
 }
 .image-name {
@@ -88,7 +88,7 @@
   font-size: 0.82rem;
   line-height: 1.5;
 }
-.image-note:not(.muted) {
+.image-note.image-note-main {
   font-size: 0.95rem;
 }
 .image-actions {

@@ -687,9 +687,11 @@ def test_the_prompts_follow_the_qwen_structure_and_keep_birds_rules():
                               "score", "play again", "Playable at once", "no network"))):  # fmt: skip
         assert all(w in workmod.NEW_PROJECT[lg] for w in words), lg
     # short enough for a 32k window: measured 720 + 793 tokens in French on the served tokenizer (11/12/2026); the
-    # characters are the guard here
+    # characters are the guard here. NEW_PROJECT: 3300 -> 3500 the same evening, for the Games lines of the game
+    # checks lot (idle start survived, a player and obstacles one sees): 3454 characters in French, 3197 in English;
+    # the tokens were not counted again
     for lg in ("fr", "en"):
-        assert len(workmod.PROTOCOL[lg]) < 3100 and len(workmod.NEW_PROJECT[lg]) < 3300
+        assert len(workmod.PROTOCOL[lg]) < 3100 and len(workmod.NEW_PROJECT[lg]) < 3500
     # never the model's size, hardware or base model in what the model is told to say or do
     both = " ".join([*workmod.PROTOCOL.values(), *workmod.NEW_PROJECT.values()]).lower()
     assert not any(w in both for w in ("qwen", "gpu", "35b", "llama"))
