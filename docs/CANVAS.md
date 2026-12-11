@@ -1269,6 +1269,16 @@ harnais l'exécute, le rend, le contrôle et le livre.
   PowerPoint conserve). La note de contexte du tour suivant redonne le script au modèle. « Ajoute une diapo »,
   « plus sobre » ou « mets la 3 en premier » deviennent `make_deck(path=…, replace=[…])`. Le harnais refait la
   version suivante du même fichier (`…-v2.pptx`) et garde les précédentes.
+  - La suite garde les **sources** du deck sous leurs numéros et ses **images** sous leurs identifiants, reprises
+    du fichier lui-même avec leurs crédits ; les pages et images du nouveau tour viennent après.
+  - Le script n'est repris que d'un deck **fait par Bird** (`bird_out`, `.bird_made`) et **inchangé depuis**
+    (empreinte des parties du deck dans le manifeste). Un fichier joint par la personne n'est jamais lu comme un
+    script, et un deck modifié par `edit_office_file` se modifie ensuite avec `edit_office_file` : son script
+    effacerait la modification.
+- **Ce que le fichier ne porte pas** (`deckcode.package_problems`) : aucune partie liée depuis l'extérieur (image
+  distante ou chemin réseau ouvert à l'ouverture du fichier), aucun lien autre que web ou courriel, aucun objet,
+  film ou son incorporé. Le contrôle du script refuse aussi `os`, `sys`, `environ`, `add_ole_object` et `add_movie`
+  en attribut (`birddeck.os` passait).
 - **Qui prend quel chemin** :
   - Bird 35B avec un runner configuré : `make_deck`. `make_slides` reste chargeable (`search_tools`) comme repli,
     mais n'est plus dans la liste visible, pour qu'un seul outil de deck soit en vue.

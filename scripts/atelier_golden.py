@@ -23,6 +23,13 @@ Sandbox cannot run) and its libraries, linked as ``/usr/bin/chromium``, Bird's t
 checker. The self-test then also asks the runner for a real page check, and the machine's memory is sampled during it
 (``check_mem``: lowest MemAvailable, in MiB). The checkpoint's name carries ``-browser``.
 
+``--toolbox`` (implies ``--chromium``): the Atelier's toolbox (``deploy/atelier/toolbox``, docs/ATELIER.md « Boîte à
+outils »): Python's scientific stack, notebooks, LibreOffice, pandoc, ffmpeg, ImageMagick, PostgreSQL on demand,
+git, sqlite3, build-essential, jq, ripgrep, pnpm, Playwright for Python, Bird's commands (bird-shot, bird-convert,
+bird-postgres, bird-new) and the offline Vite + React starter. Each install group says ok or FAILED; then
+``toolbox/check.py`` proves every tool FROM A SESSION (a real task each) and the checkpoint is captured only when all
+pass. The checkpoint's name carries ``-toolbox``.
+
 Prints one JSON line (timings, checkpoint name, the self-test's verdict); never a token.
 """
 
@@ -45,13 +52,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from birds.workshop import railway  # noqa: E402
+from birds.workshop import RUNNER_ENV, railway  # noqa: E402
 from birds.workshop.lifecycle import MachineSpec  # noqa: E402
 
 FILES = {"/opt/bird-runner/runner.py": ROOT / "deploy/runner/runner.py",
          "/opt/bird-atelier/start.sh": ROOT / "deploy/atelier/start.sh",
          "/opt/bird-atelier/selftest.py": ROOT / "deploy/atelier/selftest.py"}  # fmt: skip
 RUNNER = ROOT / "deploy/runner"
+TOOLBOX = ROOT / "deploy/atelier/toolbox"
 BROWSER_FILES = {f"/opt/bird-runner/{n}": RUNNER / n
                  for n in ("package.json", "package-lock.json", "check_page.cjs", "page_probe.cjs", "look_site.cjs")}
 # the browser, detached: the driver exactly as locked, Playwright's headless shell (a snap cannot run here), its
@@ -65,10 +73,10 @@ BROWSER = ("set -e; export DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_BROWSERS_PA
            "libdrm2 libxshmfence1; apt-get install -y -qq --no-install-recommends fonts-dejavu-core fonts-liberation; apt-get clean; "
            "ln -sf \"$(ls -d /opt/bird-runner/browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | head -1)\" /usr/bin/chromium; "
            "/usr/bin/chromium --version > /opt/bird-runner/chromium-version.txt")  # fmt: skip
-PROFILE = {"PORT": "8080", "RUNNER_PACKAGES": "pypi,npm", "RUNNER_STRICT": "1", "RUNNER_WORK": "/work",
-           "RUNNER_SESSION_TTL_S": "86400", "RUNNER_SESSION_MB": "1500", "RUNNER_PACKAGE_MB": "600",
-           "RUNNER_MAX_TIMEOUT_S": "600", "RUNNER_SESSION_RUN_S": "3600", "RUNNER_BG_MAX_S": "7200",
-           "PYTHONUNBUFFERED": "1", "RUNNER_MEM_MB": "1536", "RUNNER_CONCURRENCY": "2"}  # fmt: skip
+# the machine's runner settings: the very ones an Atelier machine gets from the manager (workshop.RUNNER_ENV), so that
+# the proofs run under the limits a person's session will have
+PROFILE = {"PORT": "8080", "RUNNER_PACKAGES": "pypi,npm", "RUNNER_WORK": "/work", "PYTHONUNBUFFERED": "1",
+           **RUNNER_ENV}  # fmt: skip
 INSTALL = ("export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends "
            "python3 python3-pip nodejs npm util-linux procps curl nftables && apt-get clean; "
            "rm -f /usr/lib/python3*/EXTERNALLY-MANAGED; id sandbox >/dev/null 2>&1 || useradd --create-home --uid 10001 sandbox; "
@@ -95,13 +103,28 @@ def web_tar() -> bytes:
     return buf.getvalue()
 
 
-def checkpoint_name(browser: bool = False) -> str:
+def toolbox_tar() -> bytes:
+    """``deploy/atelier/toolbox`` as a tar, reproducible (the commands keep their mode)."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for f in sorted(TOOLBOX.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts and "node_modules" not in f.parts:
+                info = tar.gettarinfo(str(f), arcname=str(f.relative_to(TOOLBOX)))
+                info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
+                info.mode = 0o755 if os.access(f, os.X_OK) else 0o644
+                tar.addfile(info, f.open("rb"))
+    return buf.getvalue()
+
+
+def checkpoint_name(browser: bool = False, toolbox: bool = False) -> str:
     version = re.search(r"^VERSION = (\d+)", FILES["/opt/bird-runner/runner.py"].read_text(), re.M).group(1)
     parts = [p.read_bytes() for p in FILES.values()]
-    if browser:
+    if browser or toolbox:
         parts += [p.read_bytes() for p in BROWSER_FILES.values()] + [web_tar()]
+    if toolbox:
+        parts += [toolbox_tar(), json.dumps(PROFILE, sort_keys=True).encode()]
     h = hashlib.sha256(b"".join(parts)).hexdigest()[:8]
-    return f"bird-runner-v{version}-{h}" + ("-browser" if browser else "")
+    return f"bird-runner-v{version}-{h}" + ("-toolbox" if toolbox else "-browser" if browser else "")
 
 
 def run(drv, sid: str, command: str, timeout: int = 60) -> dict:
@@ -122,8 +145,9 @@ def upload(drv, sid: str, dest: str, src, chunk: int = 15000) -> None:
         raise SystemExit(f"copy of {dest} differs")
 
 
-def detached(drv, sid: str, script: str, name: str, limit_s: int = 600) -> None:
-    """A long root command, detached and polled (a command held ~100 s comes back without an answer)."""
+def detached(drv, sid: str, script: str, name: str, limit_s: int = 600, poll_s: float = 5) -> None:
+    """A long root command, detached and polled (a command held ~100 s comes back without an answer). ``poll_s``:
+    every read is one Railway API call (1 000 an hour): a long step reads less often."""
     run(drv, sid, f"(setsid sh -c '{script} > /tmp/atelier_{name}.log 2>&1; echo $? > /tmp/atelier_{name}.done' "
                   ">/dev/null 2>&1 </dev/null &)")  # fmt: skip
     t = time.monotonic()
@@ -133,7 +157,7 @@ def detached(drv, sid: str, script: str, name: str, limit_s: int = 600) -> None:
             break
         if time.monotonic() - t > limit_s:
             raise SystemExit(f"{name} did not finish in {limit_s} s")
-        time.sleep(5)
+        time.sleep(poll_s)
     if got["stdout"].strip() != "0":
         raise SystemExit(f"{name} failed: " + drv.exec(sid, f"tail -8 /tmp/atelier_{name}.log", 10)["stdout"])
 
@@ -180,13 +204,16 @@ def main(argv=None) -> int:
     ap.add_argument("--region", default=railway.DEFAULT_REGION)
     ap.add_argument("--prune", action="store_true", help="delete the environment's other checkpoints")
     ap.add_argument("--chromium", action="store_true", help="add the page check's browser (see above)")
+    ap.add_argument("--toolbox", action="store_true", help="add the toolbox (see above); implies --chromium")
     ap.add_argument("--memory-gb", type=float, default=railway.DEFAULT_MEMORY_GB)
+    ap.add_argument("--keep", action="store_true", help="build and prove, but capture nothing (a trial)")
     a = ap.parse_args(argv)
+    a.chromium = a.chromium or a.toolbox
     import httpx
 
     drv = railway.RailwayDriver(os.environ.get(railway.TOKEN_VAR) or "proxy-injected", a.environment, region=a.region,
                                 memory_gb=a.memory_gb, client=client(httpx))  # fmt: skip
-    out, t0 = {"region": a.region, "memory_gb": a.memory_gb, "browser": a.chromium}, time.monotonic()
+    out, t0 = {"region": a.region, "memory_gb": a.memory_gb, "browser": a.chromium, "toolbox": a.toolbox}, time.monotonic()
     spec = MachineSpec("bird-golden", {**PROFILE, "RUNNER_TOKEN": secrets.token_hex(32)}, idle_min=15, packages=True)
     info = drv.create(spec)
     sid = info.id
@@ -208,6 +235,10 @@ def main(argv=None) -> int:
                 upload(drv, sid, dest, src)
             upload(drv, sid, "/opt/bird-runner/web.tar", web_tar())
             run(drv, sid, "cd /opt/bird-runner && tar -xf web.tar && rm web.tar")
+        if a.toolbox:
+            upload(drv, sid, "/opt/bird-atelier/toolbox.tar", toolbox_tar())
+            run(drv, sid, "rm -rf /opt/bird-atelier/toolbox && mkdir -p /opt/bird-atelier/toolbox && cd /opt/bird-atelier/toolbox "
+                          "&& tar -xf ../toolbox.tar && rm ../toolbox.tar")  # fmt: skip
         out["copy_s"] = round(time.monotonic() - t, 1)
         if a.chromium:
             t = time.monotonic()
@@ -215,6 +246,19 @@ def main(argv=None) -> int:
             out["browser_s"] = round(time.monotonic() - t, 1)
             out["chromium"] = drv.exec(sid, "cat /opt/bird-runner/chromium-version.txt; du -sm /opt/bird-runner | cut -f1",
                                        10)["stdout"].split("\n")[:2]  # fmt: skip
+        if a.toolbox:  # after the browser: the commands drive /usr/bin/chromium with the runner's playwright-core
+            t = time.monotonic()
+            disk0 = drv.exec(sid, "df -Pm / | awk 'NR==2{print $3}'", 10)["stdout"].strip()
+            detached(drv, sid, "sh /opt/bird-atelier/toolbox/install.sh > /tmp/atelier_toolbox_steps.txt", "toolbox", 2400, 15)
+            steps = drv.exec(sid, "cat /tmp/atelier_toolbox_steps.txt", 10)["stdout"].split("\n")
+            out["toolbox_s"] = round(time.monotonic() - t, 1)
+            out["toolbox_install"] = {w[0]: w[1] for w in (ln.split() for ln in steps) if len(w) == 2}
+            out["disk_mb"] = {"before": int(disk0 or 0), "after": int(out["toolbox_install"].pop("disk_used_mb", 0) or 0)}
+            out["toolbox_manifest"] = json.loads(drv.exec(sid, "cat /opt/bird-atelier/toolbox.json", 10)["stdout"] or "{}")
+            failed = [k for k, v in out["toolbox_install"].items() if v != "ok"]
+            if failed:
+                log = drv.exec(sid, "tail -c 1500 /var/log/bird-toolbox.log", 10)["stdout"]
+                raise SystemExit("toolbox install failed: " + json.dumps({"failed": failed, "log": log[-1500:]}))
         run(drv, sid, "chmod -R a+rX,go-w /opt/bird-runner /opt/bird-atelier && chmod 755 /opt/bird-atelier/start.sh")
         t = time.monotonic()
         drv.start(sid, spec)
@@ -244,8 +288,21 @@ def main(argv=None) -> int:
             out["check_mem"] = dict(zip(mem[0::2], mem[1::2], strict=False))
             if res.get("ok") is not True:
                 raise SystemExit("page check failed: " + json.dumps(out))
+        if a.toolbox:  # every tool, from a real session, under the session's own limits
+            t = time.monotonic()
+            detached(drv, sid, "cd /tmp && /usr/bin/python3 -I /opt/bird-atelier/toolbox/check.py "
+                               "> /tmp/atelier_toolbox_check.txt", "toolcheck", 900, 10)  # fmt: skip
+            line = next((ln for ln in drv.exec(sid, "cat /tmp/atelier_toolbox_check.txt", 15)["stdout"].splitlines()
+                         if ln.startswith("ATELIER-TOOLBOX ")), "")  # fmt: skip
+            out["toolbox_check"] = json.loads(line.split(" ", 1)[1]) if line else {}
+            out["toolbox_check_s"] = round(time.monotonic() - t, 1)
+        if a.toolbox and out["toolbox_check"].get("ok") is not True:
+            raise SystemExit("toolbox check failed: " + json.dumps(out["toolbox_check"]))
+        if a.keep:
+            out["checkpoint"] = None
+            return 0
         run(drv, sid, CLEAN)
-        name = checkpoint_name(a.chromium)
+        name = checkpoint_name(a.chromium, a.toolbox)
         t = time.monotonic()
         got = drv._gql(CHECKPOINT, {"environmentId": a.environment, "name": name, "sandboxId": sid})["sandboxCheckpointCreate"]
         out["checkpoint"], out["checkpoint_s"] = got["key"], round(time.monotonic() - t, 1)

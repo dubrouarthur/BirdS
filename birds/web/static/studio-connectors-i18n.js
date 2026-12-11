@@ -3,7 +3,7 @@
 
 export const CONNECTOR_STRINGS = {
   fr: {
-    "studio.lib.lead": "Des serveurs MCP vérifiés, prêts à relier à vos agents. Un connecteur n'est qu'une adresse proposée : les règles de sécurité de Bird restent les mêmes.",
+    "studio.lib.lead": "Les serveurs MCP officiels des éditeurs, à relier à vos agents. Ceux que Bird a vérifiés se connectent en un clic ; un connecteur n'est qu'une adresse proposée : les règles de sécurité de Bird restent les mêmes.",
     "studio.lib.search": "Chercher un connecteur",
     "studio.lib.cats": "Catégories",
     "studio.lib.cat.all": "Tout",
@@ -80,7 +80,7 @@ export const CONNECTOR_STRINGS = {
     "studio.err.catalogue_unavailable": "La bibliothèque est indisponible pour le moment.",
   },
   en: {
-    "studio.lib.lead": "Verified MCP servers, ready to link to your agents. A connector is only a suggested address: Bird's safety rules stay the same.",
+    "studio.lib.lead": "Vendors' official MCP servers, to link to your agents. Those Bird has checked connect in one click; a connector is only a suggested address: Bird's safety rules stay the same.",
     "studio.lib.search": "Search connectors",
     "studio.lib.cats": "Categories",
     "studio.lib.cat.all": "All",

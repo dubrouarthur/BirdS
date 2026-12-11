@@ -55,6 +55,29 @@ Captures (360 et 1280 px, clair et sombre, FR et EN) : `docs/screenshots/connect
 - **Erreurs expliquées** : serveur injoignable (le tour continue sans lui, la page le dit), accès OAuth expiré
   (« à reconnecter »), jeton refusé, adresse refusée par le garde d'egress, carte expirée, limite atteinte.
 
+### La bibliothèque (moisson du 11/12/2026)
+
+`birds/web/studio/connectors.json` compte **284 connecteurs** de 235 éditeurs (contre 9), en 23 catégories FR/EN.
+Ils viennent de deux sources faisant autorité, moissonnées par `scripts/connectors_harvest.py` (relançable :
+`fetch` → `probe` → `write`) et revues à la main dans `scripts/connectors_curation.json` (nom, éditeur, catégorie,
+description courte écrite par nous en français et en anglais ; le texte du registre n'est jamais recopié) :
+
+- le **registre officiel MCP** : 89 791 serveurs lus, 61 875 avec une adresse distante https ; on ne garde que les
+  espaces de noms qui prouvent l'éditeur (domaine vérifié par le registre et hôte sous ce domaine, ou organisation
+  GitHub), puis les éditeurs reconnus à la revue (264 serveurs) ;
+- la **documentation officielle de l'éditeur** pour les grands serveurs absents du registre (Asana, Intercom,
+  HubSpot, Square, Plaid, Box, Netlify, Dropbox, Attio, data.gouv.fr…, 20 adresses, chacune avec sa page source).
+
+Chaque adresse passe une vraie poignée de main MCP (`initialize`, puis `tools/list`). Seul ce que Bird a atteint, en
+Streamable HTTP, sans OAuth, est **disponible** ; tout le reste est **bientôt**, avec la raison dite sur la fiche
+(adresse pas encore vérifiée, OAuth, ancien transport SSE, ou liste publique mais appels sur compte). Une adresse que
+le proxy de sortie refuse n'est jamais déclarée morte : elle reste « non vérifiée ». Le chat ne présente comme
+« vérifié par Bird » que les entrées dont la poignée de main a réussi ; les autres restent trouvables par la recherche
+dans le registre. Chiffres, hôtes refusés et exclusions : `docs/measures/connectors-harvest-2026-12-11.md`.
+
+Icônes : champ `icon`, un fichier local de `birds/web/static/connectors/icons/` servi par Bird (CSP : le navigateur
+ne contacte aucun tiers) ; le validateur refuse une icône absente ou distante. Le monogramme reste la solution de repli.
+
 ## 4. Sécurité et confidentialité
 
 - **Rien sans clic** ; le navigateur ne contacte aucun tiers (CSP) : registre, serveurs MCP et serveur d'autorisation

@@ -43,9 +43,16 @@ SETTINGS = {
 # machine's limit, so a greedy run meets its own ceiling (MemoryError) before the kernel has to kill anything; if a
 # run of many processes still exhausts the machine, the kernel kills the largest process, a run, not the runner
 # (≈ 40 MB). The page check's browser has its own ceiling (RUNNER_CHECK_MEM_MB, 1 GB per process).
+# The toolbox (deploy/atelier/toolbox, 11/12/2026): a session's own Chromium (bird-shot, Playwright) reserves address
+# space by the terabyte and never fills it, like the page check's: no address-space ceiling then (RUNNER_AS_MB, 64
+# TiB = none in practice); what a process really writes stays bounded by RUNNER_MEM_MB and the machine. A build, an
+# install or a dev server of two hours needs more than the shared runner's 60 CPU seconds per process; the hour's
+# computing time per session (RUNNER_SESSION_RUN_S) bounds the whole, as atelier.variables() already said.
 RUNNER_ENV = {"RUNNER_STRICT": "1", "RUNNER_NETWORK": "off", "RUNNER_MAX_TIMEOUT_S": "600",
               "RUNNER_SESSION_TTL_S": "86400", "RUNNER_SESSION_MB": "1500", "RUNNER_BG_MAX_S": "7200",
-              "RUNNER_MEM_MB": "1536", "RUNNER_CONCURRENCY": "2", "RUNNER_CHECK_MEM_MB": "1024"}  # fmt: skip
+              "RUNNER_MEM_MB": "1536", "RUNNER_CONCURRENCY": "2", "RUNNER_CHECK_MEM_MB": "1024",
+              "RUNNER_AS_MB": "67108864", "RUNNER_CPU_S": "1800", "RUNNER_SESSION_RUN_S": "3600",
+              "RUNNER_PACKAGE_MB": "600"}  # fmt: skip
 
 
 def _int(env, name: str, default: int, lo: int, hi: int) -> int:

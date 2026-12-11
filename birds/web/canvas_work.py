@@ -204,8 +204,13 @@ def _overview(repo, lang: str, focus: list[str]) -> str:
     fr = lang != "en"
     head_line = (f"Projet ouvert ({len(tree)} fichiers, branche {repo.head_branch()}, version {(head or '')[:7]}) :"
                  if fr else f"Open project ({len(tree)} files, branch {repo.head_branch()}, version {(head or '')[:7]}):")  # fmt: skip
-    more = ("\n\nFichiers montrés en entier (numéros de ligne pour te repérer, à ne pas recopier) :\n\n" if fr else
-            "\n\nFiles shown whole (line numbers to find your way, not to copy):\n\n") if shown else ""  # fmt: skip
+    # « already read »: they count as read for project_edit (``mark_shown``). Live 11/12/2026, every later turn of
+    # both journeys began by reading again every file shown here (5 of 5), each read adding its text to every later
+    # step's prompt (docs/measures/multiturn-code-2026-12-11.md)
+    more = ("\n\nFichiers montrés en entier, tels qu'ils sont maintenant : ils comptent comme lus, modifie-les avec "
+            "project_edit sans les relire (numéros de ligne pour te repérer, à ne pas recopier) :\n\n" if fr else
+            "\n\nFiles shown whole, as they are now: they count as read, change them with project_edit without "
+            "reading them again (line numbers to find your way, not to copy):\n\n") if shown else ""  # fmt: skip
     return head_line + "\n" + "\n".join(rows[:200]) + more + "\n\n".join(shown)
 
 
@@ -429,6 +434,16 @@ ON_FAILED = ("A failed check is either a defect of the page or a wrong check; de
 NO_CHECKS = ("no acceptance check was stated for this page: call check_page again with « checks » (3 to 5 checks of "
              "what the user asked: the steps a person does and what they must then see)")  # fmt: skip
 STORED_CHECKS = 6
+# Every check a project played, by name and by what it plays (bird.json « checks_seen »): a later turn whose checks
+# were ALL played in earlier turns did not check what it was asked. Live 11/12/2026 (docs/measures/
+# multiturn-code-2026-12-11.md, « les méchants doivent poursuivre la voiture »): the turn replayed the four checks of
+# the first turn, spent its rounds on one of them that had failed since turn 1, never checked the chase, and its
+# answer said « les méchants suivent la voiture » while nothing moved in the page. Said once more by the gate like
+# any other problem; never for a new project nor a turn that changed no file.
+SEEN_CHECKS = 40
+NO_NEW_CHECK = ("none of these checks is about this turn's request (« {ask} »): all of them were already played in "
+                "an earlier turn. Add one that uses what was asked now from start to finish and ends on what only it "
+                "produces; keep at most two of the earlier ones")  # fmt: skip
 
 
 def _stored_checks(token: str) -> list[dict]:
@@ -450,13 +465,30 @@ def _check_key(check: dict) -> str:
     return json.dumps({k: check.get(k) for k in ("steps", "expect", "page")}, sort_keys=True, ensure_ascii=False)
 
 
+def _check_names(check: dict) -> list[str]:
+    """How a check is recognised in a later turn: its name (folded) and what it plays."""
+    return [" ".join(str(check.get("name") or "").lower().split()), _check_key(check)]
+
+
+def _seen_checks(token: str) -> list[str]:
+    from . import codegit_web
+
+    try:
+        return [str(x) for x in (codegit_web.STORE.meta(token) or {}).get("checks_seen") or []]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _keep_checks(token: str, checks: list[dict]) -> None:
     from . import codegit_web
 
     try:
         meta = codegit_web.STORE.meta(token)
-        if meta and meta.get("page_checks") != checks:
+        seen = [str(x) for x in meta.get("checks_seen") or []] if meta else []
+        more = [k for c in checks for k in _check_names(c) if k and k not in seen]
+        if meta and (meta.get("page_checks") != checks or more):
             meta["page_checks"] = checks[:STORED_CHECKS]
+            meta["checks_seen"] = [*seen, *more][-SEEN_CHECKS * 2:]
             codegit_web.STORE.write_meta(token, meta)
     except Exception:  # noqa: BLE001 - the checks of this turn still ran
         pass
@@ -490,7 +522,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                                       "page), whole, then check it")  # fmt: skip
             raise guard.ToolError("no HTML page in the project yet: write index.html first")
         stated = acceptance.clean(args.get("checks"))
+        if "checks_before" not in st:  # what earlier turns played, read once, before this turn adds its own
+            st["checks_before"] = _seen_checks(token)
         if stated:
+            before = set(st["checks_before"])
+            st["checks_new"] = bool(st.get("checks_new")) or any(
+                not any(k in before for k in _check_names(c)) for c in stated)
             st["page_checks"] = stated
             _keep_checks(token, stated)
         checks = stated or acceptance.clean(st.get("page_checks")) or _stored_checks(token)
@@ -529,7 +566,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         rewritten = min(len(st.get("checks_rewritten") or []), len(acc.played)) if acc.ran else 0
         # asked once more by the gate, like any other problem; never of a turn that changed no file (a question
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
-        owed = [NO_CHECKS] if can and not checks and (base is None or head != base()) else []
+        changed = base is None or head != base()
+        owed = [NO_CHECKS] if can and not checks and changed else []
+        if can and checks and changed and base is not None and base() and st["checks_before"] \
+                and not st.get("checks_new"):  # fmt: skip
+            owed.append(NO_NEW_CHECK.format(ask=" ".join(str(words or "").split())[:160]))
         ok = c.ok and not defects and not failed and not owed
         st["last_page"] = {"checked": True, "ok": ok, "head": head, "problems": [*problems, *defects, *failed, *owed][:8],
                            "accept": {**acc.as_dict(), **({"rewritten": rewritten} if rewritten else {})},
@@ -549,6 +590,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             text += "\n" + acc.lines()
             if failed:
                 text += "\n" + ON_FAILED
+            text += "".join(f"\nNot done yet: {x}." for x in owed)
         elif owed:
             text += "\nNot done yet: " + NO_CHECKS + "."
         return text

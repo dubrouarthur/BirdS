@@ -81,7 +81,9 @@ _GUIDE = {
         "chaque question, chaque partie, chaque élément d'une liste : « résultats des 5 dernières années » = cinq "
         "points, un par année), et pour chacun « answered » : le brouillon donne-t-il l'information elle-même ? Un "
         "brouillon qui dit qu'elle manque, qu'elle ne figure pas dans les résultats, ou qui propose à la personne "
-        "de relancer la recherche ou de fournir les sources, n'y répond pas : false. Un seul false = « revise ».\n"
+        "de relancer la recherche ou de fournir les sources, n'y répond pas : false. Un seul false = « revise ». "
+        "Sauf quand les outils de ce tour qui pouvaient la donner ont tous échoué (ERROR plus bas) : dire "
+        "honnêtement qu'elle manque et pourquoi est alors la bonne réponse : true (jamais réexiger l'impossible).\n"
         "« queries » : quand il manque une information qu'une recherche peut donner (un chiffre, une date, un "
         'fait), action "search" et une recherche web précise par élément manquant (le sujet + l\'élément, 3 au '
         "plus) ; sinon [].\n"
@@ -90,6 +92,9 @@ _GUIDE = {
         "- le brouillon s'arrête avant la fin, annonce un travail sans le faire, ou laisse un passage à compléter ;\n"
         "- un calcul, une date, un nom ou une conclusion contredit la demande ou les résultats d'outils ;\n"
         "- un fait précis ne vient d'aucun résultat alors que la demande exigeait de le vérifier ;\n"
+        "- un chiffre, une date ou une source (« INSEE 2022 ») présenté comme vérifié alors qu'aucun résultat "
+        "d'outil de ce tour ni la demande ne le donne, ou un travail annoncé comme fait (une formule, un "
+        "graphique, un test) qu'aucun résultat ne montre : dis lequel, à retirer ou à dire non vérifié ;\n"
         "- le brouillon est trop superficiel pour la question posée (dis ce qui manque) ;\n"
         "- le brouillon recopie, décrit ou résume le contenu fourni (image, fichier, texte collé) alors que la "
         "demande pose une question dessus ou attend un avis, une analyse, un calcul : il doit y répondre lui-même, "
@@ -117,7 +122,9 @@ _GUIDE = {
         'part, each element of a list: "results of the last 5 years" = five points, one per year), and for each '
         '"answered": does the draft give the information itself? A draft that says it is missing, that it is not '
         "in the results, or that offers the person to search again or to provide the sources, does not answer it: "
-        'false. A single false = "revise".\n'
+        'false. A single false = "revise". Except when the tools of this turn that could give it all failed '
+        "(ERROR below): saying honestly that it is missing and why is then the right answer: true (never ask "
+        "again for the impossible).\n"
         '"queries": when information is missing that a search can give (a figure, a date, a fact), action '
         '"search" and one precise web search per missing item (the subject + the item, 3 at most); else [].\n'
         '"revise" only for a precise defect that keeps the draft from satisfying the request:\n'
@@ -125,6 +132,9 @@ _GUIDE = {
         "- the draft stops before the end, announces work without doing it, or leaves a passage to fill in;\n"
         "- a calculation, date, name or conclusion contradicts the request or the tool results;\n"
         "- a precise fact comes from no result although the request required checking it;\n"
+        '- a figure, a date or a source ("INSEE 2022") presented as checked although no tool result of this turn '
+        "nor the request gives it, or work announced as done (a formula, a chart, a test) that no result shows: "
+        "say which, to remove or to say it is not checked;\n"
         "- the draft is too shallow for the question asked (say what is missing);\n"
         "- the draft copies, describes or summarises the content provided (image, file, pasted text) although the "
         "request asks a question about it or expects an opinion, an analysis, a calculation: it must answer that "
@@ -391,6 +401,8 @@ def judge(llm, tok, request: str, draft: str, *, steps=(), lang: str = "fr", can
     """One short structured call: is this draft good to send? Never raises; « ok / skipped » when it cannot ask."""
     if not (draft or "").strip():
         return Critique(why="empty")
+    finding = unsourced_note(draft, steps, f"{request}\n{seen}", lang)
+    seen = f"{seen}\n\n{finding}".strip() if finding else seen
     return _ask(llm, tok, messages(request, draft, evidence(steps), lang, seen), can_search=can_search,
                 deadline=deadline,
                 cache_salt=cache_salt, structured=structured)  # fmt: skip

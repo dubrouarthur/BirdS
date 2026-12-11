@@ -253,3 +253,6 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - **Production f052f05** (`dpl_Fypx7Y4UY1nEjEUKruzsRm5igVm9`) : Studio (sources documentaires, « Améliorer », Testeur = chat ; revue OK) + le runner ne demande plus l'accord après une simple page lue (agent._gate_tainted ; seule une injection détectée ou le choix de la personne fait demander).
 - Academy : 13 nouvelles illustrations laine générées (Higgsfield seedream_5_5, ~19,5 crédits), converties dans birds/web/static/academy/img, manifest à jour (plus de pending_generation).
 - Lancés aussi : `wf_b2fdded2-852` console du runner seulement dans le détail (« ça pollue l'UI ») ; Atelier relancé avec une boîte à outils riche dans l'image (« Bird doit pouvoir faire plein de choses »).
+
+## 23:36 UTC — boîte à outils de l'Atelier, version 2
+- `wf_d5f53904-386` : attend la fin d'atelier:impl-executor, puis enrichit l'image (langages Go/Rust/Java/Bun, données et ML en cache local, gabarits d'apps avec aperçu — React, Vue, Svelte, Next, FastAPI, Flask, Streamlit, Gradio, Dash, jeu three.js/Phaser —, documents LaTeX/weasyprint/marp/mermaid, OCR tesseract, transcription whisper.cpp, Redis, Jupyter, commandes bird-*), manifeste /etc/bird/toolbox.json lu par le serveur pour le contexte de l'agent, chaque capacité prouvée en direct ; revue.

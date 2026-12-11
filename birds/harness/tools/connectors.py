@@ -79,7 +79,10 @@ def _catalogue() -> list[dict]:
         shown, only = catalogue.setting()
         if not shown:
             return []
-        return [e for e in catalogue.load() if only is None or e["id"] in only]
+        # « checked by Bird » means a handshake was made: an address harvested but not reached yet is left to the
+        # registry search, which shows it as the registry's, never as Bird's
+        checked = [e for e in catalogue.load() if e["verified"]["result"] != "unverified" and e["auth"]["kind"] != "unknown"]
+        return [e for e in checked if only is None or e["id"] in only]
     except Exception:  # noqa: BLE001 - an invalid catalogue is an empty one, never a crash of the turn
         return []
 

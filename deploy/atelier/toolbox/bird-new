@@ -1,0 +1,18 @@
+#!/bin/sh
+# bird-new: start a project from a starter the machine holds, without the network (docs/ATELIER.md « Boîte à outils »).
+#
+#   bird-new vite-react [folder]   Vite + React, its node_modules already installed (npm run dev / build work at once)
+#   bird-new list                  the starters
+set -eu
+T=/opt/bird-atelier/templates
+case "${1:-}" in
+  ""|-h|--help|list) ls "$T"; exit 0 ;;
+esac
+[ -d "$T/$1" ] || { echo "bird-new: no starter « $1 » (bird-new list)" >&2; exit 2; }
+DEST=${2:-.}
+if [ -e "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null | grep -v -e '^\.bird$' -e '^\.git$' || true)" ] && [ "${BIRD_NEW_FORCE:-}" != 1 ]; then
+  echo "bird-new: $DEST is not empty (BIRD_NEW_FORCE=1 to add the starter's files over it)" >&2; exit 1
+fi
+mkdir -p "$DEST"
+cp -a "$T/$1/." "$DEST/"
+echo "bird-new: $1 in $DEST ($(ls "$DEST" | tr '\n' ' '))"

@@ -1,0 +1,40 @@
+#!/bin/sh
+# bird-postgres: a PostgreSQL server for this project, on demand, inside an Atelier machine
+# (docs/ATELIER.md « Boîte à outils »). The data live in the session's folder, beside the project (never synced).
+#
+#   bird-postgres run         create the database once ($HOME/.pgdata), then run the server in the FOREGROUND:
+#                             start it as a background task; it lives as long as that task
+#   bird-postgres wait        wait (20 s at most) until the server answers
+#   bird-postgres psql ARGS   psql as « postgres » (e.g. bird-postgres psql -c 'select version()')
+#   bird-postgres url         the connection string for a program of the session
+#
+# Any command of the session reaches the server through its socket folder ($HOME/.pgsock: a file of the session,
+# whatever machine namespace the command runs in); 127.0.0.1:5432 also answers inside the task's own namespaces.
+set -eu
+BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+[ -n "$BIN" ] || { echo "bird-postgres: PostgreSQL is not installed on this machine" >&2; exit 1; }
+DATA=${BIRD_PGDATA:-$HOME/.pgdata}
+SOCK=${BIRD_PGSOCK:-$HOME/.pgsock}
+# the server refuses to run as root, and a session's command is root of its own namespace: one namespace more, in
+# which it is the image's unprivileged « sandbox » user (same files, same uid outside)
+PGUID=$(id -u sandbox 2>/dev/null || echo 65534)
+as_user() { unshare --user --map-user="$PGUID" --map-group="$PGUID" -- "$@"; }
+case "${1:-}" in
+  run)
+    mkdir -p "$SOCK"
+    if [ ! -s "$DATA/PG_VERSION" ]; then
+      as_user "$BIN/initdb" -D "$DATA" -U postgres --auth=trust -E UTF8 --locale=C.UTF-8 >/dev/null
+    fi
+    exec unshare --user --map-user="$PGUID" --map-group="$PGUID" -- "$BIN/postgres" -D "$DATA" -k "$SOCK" \
+      -c listen_addresses=127.0.0.1 -c port=5432 -c shared_buffers=64MB -c max_connections=20 \
+      -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c dynamic_shared_memory_type=mmap ;;
+  wait)
+    i=0; while [ $i -lt 100 ]; do "$BIN/pg_isready" -q -h "$SOCK" -U postgres && exit 0; i=$((i+1)); sleep 0.2; done
+    echo "bird-postgres: the server does not answer (start « bird-postgres run » in the background first)" >&2; exit 1 ;;
+  psql)
+    shift; exec "$BIN/psql" -h "$SOCK" -U postgres -v ON_ERROR_STOP=1 "$@" ;;
+  url)
+    echo "postgresql://postgres@/postgres?host=$SOCK" ;;
+  *)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

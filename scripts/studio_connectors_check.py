@@ -52,7 +52,7 @@ def probe(url: str, http: httpx.Client, policy: mcp.Policy, seen: dict) -> dict:
 
 def expected(entry: dict) -> str | None:
     """What the catalogue says the handshake returns, or None for an address not checked yet (nothing to compare)."""
-    if entry["verified"]["result"] == "unverified":
+    if (entry.get("verified") or {}).get("result") == "unverified":
         return None
     return "open" if entry["auth"]["kind"] in ("none", "unknown") else "unauthorized"
 

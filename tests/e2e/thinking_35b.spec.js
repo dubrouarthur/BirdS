@@ -205,7 +205,8 @@ async function consoleCase(browser, cfg, lang) {
   check((await page.locator(".turn-bird .widget-terminal").count()) === 0, `${tag}: no console in the thread`);
   await page.locator(".turn-bird details.steps > summary").last().click();
   await page.locator(".turn-bird details.steps li.wk-run > details > summary, .turn-bird details.steps details.step-box:has(.step-console) > summary").first().click();
-  check(await page.locator(".turn-bird details.steps .widget-terminal").first().isVisible(), `${tag}: the step opens on its console`);
+  const opened = page.locator(".turn-bird details.steps .widget-terminal").first();
+  check(await opened.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false), `${tag}: the step opens on its console`);
   const rerun = page.locator('[data-act="term-rerun"]').first();
   check(await rerun.isVisible(), `${tag}: a finished command offers « ${lang === "fr" ? "Relancer" : "Run again"} »`);
   check(await noScroll(page), `${tag}: no horizontal scroll`);

@@ -36,10 +36,20 @@
   inline-size: 100%;
   padding-inline-start: calc(var(--sp-3) + 20px + var(--sp-2));
 }
+/* one row that scrolls sideways: two dozen categories never push the cards below the fold */
 .sdc-cats {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--sp-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding-bottom: var(--sp-1);
+  margin-inline: calc(-1 * var(--sp-1));
+  padding-inline: var(--sp-1);
+}
+.sdc-cats > * {
+  flex: none;
 }
 .sdc-cat,
 .sdc-pill {

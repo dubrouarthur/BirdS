@@ -333,6 +333,25 @@ export function draftAgent(description, current, lang) {
   return api("/api/studio/draft", { method: "POST", body: { description, lang, ...(current ? { current: D.cleanAgent(current) } : {}) } });
 }
 
+// ------------------------------------------------------------------ déroulés (docs/STUDIO_WORKFLOWS.md § 7)
+
+/** A workflow from a sentence, or the agent's workflow changed by one (« Améliorer »): {shape, workflow, add_tools,
+ *  source, template?, flagged}. The server validates it against the agent's real tools before it comes back. */
+export function draftWorkflow(description, agent, lang) {
+  const a = D.cleanAgent(agent);
+  return api("/api/studio/workflow/draft", { method: "POST", body: { description, lang, agent: a, ...(a.workflow ? { current: a.workflow } : {}) } });
+}
+
+/** The server's check of a workflow (the judge): {ok, errors, warnings, forced_tools, forced_checks, summary}. */
+export const checkWorkflow = (agent) => api("/api/studio/workflow/check", { method: "POST", body: { agent: D.cleanAgent(agent) } });
+
+let complexCache = null;
+/** The « Cas complexes » templates (their demo inputs, never their scripted outputs); [] when the server has none. */
+export function complexTemplates() {
+  complexCache ||= api("/api/studio/templates").then((x) => (Array.isArray(x?.templates) ? x.templates : [])).catch(() => ((complexCache = null), []));
+  return complexCache;
+}
+
 // ------------------------------------------------------------------ local drafts
 
 // Drafts are kept per storage and per owner (bird.studio.drafts.v1:browser, …:account:<hash of the email>): an

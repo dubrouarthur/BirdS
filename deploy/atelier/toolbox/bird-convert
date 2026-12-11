@@ -1,0 +1,101 @@
+#!/usr/bin/python3 -I
+"""bird-convert: one file to another format, inside an Atelier machine (docs/ATELIER.md « Boîte à outils »).
+
+    bird-convert <input> <output>
+
+The tool is chosen from the two extensions, never from the content:
+  office (docx odt rtf doc xlsx ods xls csv pptx odp ppt) -> pdf / docx / odt / xlsx / ods / pptx / odp / html / txt:
+      LibreOffice headless (``soffice --convert-to``), its profile in the run's own /tmp;
+  md html rst tex org epub docx odt txt -> md / html / docx / odt / epub / rst / txt / pdf(via html -> LibreOffice):
+      pandoc;
+  images (png jpg jpeg webp gif bmp tiff svg) -> png / jpg / webp / gif / pdf: ImageMagick;
+  audio / video (mp4 webm mov mkv avi mp3 wav ogg flac m4a gif) -> any of them: ffmpeg.
+
+Prints ONE line: BIRD-CONVERT {"ok", "tool", "input", "output", "bytes", "ms", "error"?}. Exit 0 when the output
+file exists and is not empty. No network is used (the run has none).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+OFFICE_IN = {"docx", "odt", "rtf", "doc", "xlsx", "ods", "xls", "csv", "pptx", "odp", "ppt"}
+OFFICE_OUT = {"pdf", "docx", "odt", "xlsx", "ods", "pptx", "odp", "html", "txt", "csv"}
+PANDOC_IN = {"md", "markdown", "html", "htm", "rst", "tex", "org", "epub", "docx", "odt", "txt", "ipynb"}
+PANDOC_OUT = {"md", "html", "docx", "odt", "epub", "rst", "txt", "ipynb", "pptx"}
+IMAGE = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "svg"}
+IMAGE_OUT = {"png", "jpg", "jpeg", "webp", "gif", "pdf", "bmp", "tiff"}
+MEDIA = {"mp4", "webm", "mov", "mkv", "avi", "mp3", "wav", "ogg", "flac", "m4a", "aac", "gif"}
+
+
+def ext(p: str) -> str:
+    return os.path.splitext(p)[1].lower().lstrip(".")
+
+
+def say(out: dict, code: int) -> None:
+    sys.stdout.write("BIRD-CONVERT " + json.dumps(out, ensure_ascii=False) + "\n")
+    sys.exit(code)
+
+
+def run(cmd: list[str], timeout: float = 240) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603
+
+
+def office(src: str, dst: str, to: str) -> subprocess.CompletedProcess:
+    """LibreOffice writes ``<stem>.<to>`` into a folder: a scratch one, then moved to ``dst``."""
+    with tempfile.TemporaryDirectory(prefix="bird-convert-") as tmp:
+        profile = "file://" + os.path.join(tmp, "profile")
+        got = run(["soffice", f"-env:UserInstallation={profile}", "--headless", "--norestore", "--convert-to", to,
+                   "--outdir", tmp, src])
+        made = os.path.join(tmp, os.path.splitext(os.path.basename(src))[0] + "." + to.split(":")[0])
+        if os.path.isfile(made):
+            shutil.move(made, dst)
+        return got
+
+
+def main(argv: list[str]) -> None:
+    if len(argv) != 3:
+        say({"ok": False, "error": "usage: bird-convert <input> <output>"}, 2)
+    src, dst = argv[1], argv[2]
+    a, b = ext(src), ext(dst)
+    if not os.path.isfile(src):
+        say({"ok": False, "input": src, "error": "input not found"}, 2)
+    if os.path.abspath(src) == os.path.abspath(dst):
+        say({"ok": False, "error": "the output must differ from the input"}, 2)
+    os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
+    t0 = time.monotonic()
+    tool = ""
+    try:
+        if a in MEDIA and b in MEDIA and not (a == "gif" and b in IMAGE_OUT):
+            tool, got = "ffmpeg", run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", src, dst])
+        elif a in IMAGE and b in IMAGE_OUT:
+            tool, got = "imagemagick", run(["convert", src, dst] if shutil.which("convert") else ["magick", src, dst])
+        elif a in OFFICE_IN and b in OFFICE_OUT and not (a == "docx" and b in ("md", "html") and shutil.which("pandoc")):
+            tool, got = "libreoffice", office(src, dst, b)
+        elif a in PANDOC_IN and b in PANDOC_OUT:
+            tool, got = "pandoc", run(["pandoc", src, "-o", dst])
+        elif a in PANDOC_IN and b == "pdf":  # text to PDF: pandoc to HTML, LibreOffice to PDF (no LaTeX here)
+            tool = "pandoc+libreoffice"
+            with tempfile.TemporaryDirectory(prefix="bird-convert-") as tmp:
+                mid = os.path.join(tmp, os.path.splitext(os.path.basename(src))[0] + ".html")
+                got = run(["pandoc", src, "-s", "-o", mid])
+                if got.returncode == 0:
+                    got = office(mid, dst, "pdf")
+        else:
+            say({"ok": False, "input": src, "output": dst, "error": f"no converter from .{a} to .{b}"}, 2)
+    except subprocess.TimeoutExpired:
+        say({"ok": False, "tool": tool, "input": src, "output": dst, "error": "timed out"}, 1)
+    size = os.path.getsize(dst) if os.path.isfile(dst) else 0
+    out = {"ok": size > 0, "tool": tool, "input": src, "output": dst, "bytes": size,
+           "ms": int((time.monotonic() - t0) * 1000)}
+    if not out["ok"]:
+        out["error"] = ((got.stderr or "") + (got.stdout or "")).strip()[-300:] or f"exit {got.returncode}"
+    say(out, 0 if out["ok"] else 1)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

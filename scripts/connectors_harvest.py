@@ -335,6 +335,9 @@ def build(kept: list[dict], probes: dict, cur: dict, old: dict, day: str) -> dic
             e["sends"] = k.get("sends") or {"fr": "votre demande et les paramètres des outils que vous autorisez",
                                             "en": "your request and the arguments of the tools you allow"}  # fmt: skip
         entries.append(e)
+    # what can be connected first, then what answered (sign-in), then the addresses waiting for their check
+    rank = {"unauthorized": 0, "open": 1, "unverified": 2}
+    entries.sort(key=lambda e: (e["status"] != "available", rank[e["verified"]["result"]], e["name"].casefold()))
     return {"version": 1, "reviewed": day, "categories": cur["categories"], "connectors": entries}
 
 

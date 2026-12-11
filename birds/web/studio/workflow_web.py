@@ -65,8 +65,19 @@ def templates() -> dict:
     return json.loads(TEMPLATES.read_text(encoding="utf-8"))
 
 
+def _norm(v):
+    """A value as the page gives it back: a whole float is an integer in JavaScript (12.0 comes back as 12)."""
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, dict):
+        return {k: _norm(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_norm(x) for x in v]
+    return v
+
+
 def digest(value) -> str:
-    raw = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    raw = json.dumps(_norm(value), sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

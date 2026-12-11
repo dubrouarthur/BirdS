@@ -484,8 +484,8 @@
   },
   "com.bird/mcp": {
    "id": "bird-com",
-   "name": "Bird (messagerie)",
-   "publisher": "Bird",
+   "name": "Bird.com",
+   "publisher": "Bird.com (ex-MessageBird)",
    "category": "communication",
    "domain": "bird.com",
    "description": {

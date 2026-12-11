@@ -70,6 +70,26 @@ _STATUS_SYN = {
 }  # fmt: skip
 _TEXT_KEYS = ("text", "content", "task", "title", "description", "step", "name", "activeForm")
 
+# ---- verify, then report faithfully (agent vs Qwen Code, docs/measures/agent-vs-qwencode-2026-12-11.md). Adapted
+# from Qwen Code 0.29.9's « Adapt / Verify / Report outcomes faithfully » (Apache-2.0, QwenLM; wording ours). Live
+# 11/12/2026, before: « avec des formules pour les totaux » for a sheet with none, « 47 221 habitants (2022, INSEE) »
+# with no tool result, « je la remets dès que la source répond » at the end of a turn that does nothing after it
+REPORT = {
+    "fr": (" Quand un outil échoue, lis l'erreur : un argument faux se corrige, une source injoignable ne se "
+           "rappelle pas en boucle. Rapporte fidèlement : ce qui a échoué ou n'a pas été vérifié se dit, avec sa "
+           "cause ; rien n'est annoncé comme fait qu'un résultat d'outil ne montre (une formule, un graphique, une "
+           "source, un test réussi) ; aucune promesse d'action après ta réponse (« je relance », « dès que la "
+           "source répond ») : ton tour s'arrête avec elle. Un chiffre, une date ou une source qu'aucun résultat "
+           "d'outil n'a donnés n'entrent ni dans ta réponse ni dans un livrable, sauf valeur d'exemple dite comme "
+           "telle."),
+    "en": (" When a tool fails, read the error: a wrong argument is fixed, an unreachable source is not called "
+           "again and again. Report outcomes faithfully: what failed or was not checked is said, with its cause; "
+           "nothing is announced as done unless a tool result shows it (a formula, a chart, a source, a passing "
+           "test); no promise of action after your answer (« I'll retry », « once the source answers »): your turn "
+           "ends with it. A figure, a date or a source that no tool result gave goes neither in your answer nor in a "
+           "deliverable, except an example value said to be one."),
+}  # fmt: skip
+
 METHOD = {
     "fr": (
         "Méthode de travail : tu as la main sur tes outils, comme un agent. Pour une demande en plusieurs étapes (chercher "
@@ -81,8 +101,8 @@ METHOD = {
         "mémoire. Si un outil échoue ou ne trouve rien, essaie un autre outil pertinent (par exemple "
         "get_statistics pour des statistiques officielles après une recherche web qui échoue) ; ne dis « je ne peux "
         "pas » que lorsqu'aucun outil ne peut aider. Un modèle à remplir (budget, planning, suivi) demandé sans "
-        "chiffres : remplis-le de valeurs d'exemple annoncées comme telles, avec ses formules (total), plutôt que de "
-        "refuser. list_environment montre les fichiers, livrables et "
+        "chiffres : remplis-le de valeurs d'exemple annoncées comme telles, avec ses formules écrites dans les "
+        "cellules (« =SUM(B2:B6) » dans make_sheet), plutôt que de refuser. list_environment montre les fichiers, livrables et "
         "connecteurs de la conversation ; search_tools charge les autres outils de Bird. Un fichier Word, PowerPoint "
         "ou Excel de la conversation se modifie sur place (edit_office_file après read_file), jamais en le "
         "refaisant. Une présentation, un document ou un tableur demandé est un livrable : la demande n'est faite "
@@ -90,6 +110,7 @@ METHOD = {
         "une fiche ou une recherche n'en est que la matière, jamais la réponse. Une conversation simple, "
         "une traduction ou une question que tu sais traiter seul se répondent directement, sans outil. Avant de "
         "conclure, vérifie que tout ce qui est demandé est fait, puis réponds brièvement en disant ce que tu as fait."
+        + REPORT["fr"]
     ),
     "en": (
         "Working method: you are in charge of your tools, like an agent. For a request with several steps (find then "
@@ -100,7 +121,8 @@ METHOD = {
         "come from your tools' results, never from memory. When a tool fails or finds nothing, try another "
         "relevant tool (for instance get_statistics for official statistics after a failed web search); say « I "
         "cannot » only when no tool can help. A template to fill (budget, schedule, tracker) asked for without "
-        "figures: fill it with example values labelled as such, with its formulas (total), rather than refuse. list_environment shows the conversation's files, deliverables and "
+        "figures: fill it with example values labelled as such, with its formulas written in the cells "
+        "(« =SUM(B2:B6) » in make_sheet), rather than refuse. list_environment shows the conversation's files, deliverables and "
         "connectors; search_tools loads Bird's other tools. A Word, PowerPoint or Excel file of the conversation is "
         "changed in place (edit_office_file after read_file), never rebuilt. A presentation, a document or a "
         "spreadsheet asked for is a deliverable: the request is done only once you have produced it with its tool "
@@ -109,6 +131,7 @@ METHOD = {
         "question you can handle "
         "alone are answered directly, with no tool. Before you finish, check that everything asked is done, then "
         "answer briefly and say what you did."
+        + REPORT["en"]
     ),
 }
 
@@ -119,12 +142,23 @@ HINT = {
 
 GIVEUP_NOTE = {
     "fr": ("Avant de conclure que ce n'est pas possible : ces outils n'ont pas encore été essayés pour cette demande : "
-           "{tools}. Essaie celui qui convient. Si aucun ne peut aider, réponds avec ce que tu as obtenu et dis "
-           "d'où ça vient ; n'invente aucun chiffre."),
+           "{tools}. Essaie celui qui peut donner l'information manquante. Si aucun ne le peut, ta réponse honnête "
+           "reste la bonne : dis ce qui manque et pourquoi, sans chiffre, date ni source qu'un outil n'a pas donnés."),
     "en": ("Before you conclude it cannot be done: these tools were not tried yet for this request: {tools}. Try the "
-           "one that fits. If none can help, answer with what you got and say where it comes from; never make up a "
-           "figure."),
+           "one that can give the missing information. If none can, your honest answer stands: say what is missing "
+           "and why, with no figure, date or source that no tool gave."),
 }  # fmt: skip
+# never offered by the give-up guard: they write what the model already holds, they bring no information. Live
+# 11/12/2026 (J3 bis): « ces outils n'ont pas encore été essayés : make_document » after an honest « je ne peux pas
+# donner de chiffres vérifiés » → a document with « 47 221 habitants (2022, INSEE) », no tool behind it
+PRODUCERS = frozenset({"make_document", "make_slides", "make_sheet", "make_deck", "create_in_canvas", "write_file",
+                       "edit_file", "make_chart", "edit_chart", "draft_email", "make_diagram", "draw_scene",
+                       "edit_office_file", "run_office_script", "edit_workbook", "make_qr", "plot_function",
+                       "generate_image", "todo_write", "calculate"})  # fmt: skip
+# a give-up after this many different sources failed for an outage (unreachable, timeout, busy, down) stands: the
+# network is the blocker, not the choice of tool (J3 bis, J9: 4 and 5 sources down, no tool could help)
+OUTAGE_SOURCES = 3
+_OUTAGE = ("tool_unreachable", "tool_timeout", "tool_busy", "tool_down", "search_unavailable", "search_exhausted")
 
 
 GO_ON = {
@@ -149,7 +183,14 @@ def failure_text(tool: str, code: str, lang: str) -> str:
 
     lg = "en" if lang == "en" else "fr"
     (cfr, _afr), (cen, _aen) = toolerrors._CAUSE[code]
-    return FAILURE[lg].format(code=code, what=toolerrors.what(tool, lg), cause=cen if lg == "en" else cfr)
+    what = _SEARCH_WHAT[lg] if tool == "web_search" else toolerrors.what(tool, lg)
+    return FAILURE[lg].format(code=code, what=what, cause=cen if lg == "en" else cfr)
+
+
+# the web search's own failure (« Search unavailable (all engines failed). Answer without searching from what you
+# know… », tools/web.py UNAVAILABLE, the 4B's trained text) told the 35B to answer from memory: in agent-first mode
+# it reads the one failure contract above (agent._calm_failure)
+_SEARCH_WHAT = {"fr": "La recherche web (tous les moteurs)", "en": "The web search (every engine)"}
 
 
 def enabled(cfg) -> bool:
@@ -404,17 +445,36 @@ def failed(steps) -> bool:
     return False
 
 
+def outages(steps) -> set[str]:
+    """The tools of this turn that failed for an outage of their source (unreachable, timeout, busy, down; a web
+    search with every engine down), whatever else failed."""
+    from birds.harness.tools.web import UNAVAILABLE
+
+    out = set()
+    for s in steps or []:
+        code = str((getattr(s, "info", None) or {}).get("code") or "")
+        if code in _OUTAGE or str(getattr(s, "error", "") or "").startswith(UNAVAILABLE):
+            out.add(s.tool)
+    return out
+
+
 def should_send_back(content: str, request: str, steps) -> bool:
     """The answer gives up (``gives_up``) AFTER a tool of this turn failed (``failed``): the only case the agent loop
-    sends back, with the relevant tools never tried (``untried``, which the caller checks is not empty)."""
+    sends back, with the relevant tools never tried (``untried``, which the caller checks is not empty). Never once
+    OUTAGE_SOURCES different sources were down: the honest « I cannot » stands (Qwen Code never sends a give-up
+    back: its next-speaker check is off by default)."""
+    if len(outages(steps)) >= OUTAGE_SOURCES:
+        return False
     return failed(steps) and gives_up(content, request)
 
 
 def untried(steps, available: set[str], hinted: list[str]) -> list[str]:
+    """The information tools never tried this turn: the hinted ones, then FALLBACKS. Never a tool that writes a
+    deliverable (``PRODUCERS``): offered after an information failure, it gets filled from memory."""
     tried = {s.tool for s in steps}
     out = []
     for name in (*hinted, *FALLBACKS):
-        if name in available and name not in tried and name not in out:
+        if name in available and name not in tried and name not in out and name not in PRODUCERS:
             out.append(name)
     return out[:5]
 
@@ -857,8 +917,19 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
             params["properties"] = {**(params.get("properties") or {}), **DECK_OPTIONS}
             f["parameters"] = params
             t = {**t, "function": f}
+        elif n == "make_sheet":  # agent vs Qwen Code: the tool says what it does, so the answer can say it truly
+            f = dict(t["function"])
+            f["description"] = str(f.get("description") or "") + SHEET_FORMULAS
+            t = {**t, "function": f}
         out.append(t)
     return out
+
+
+# live 11/12/2026 (J5): « avec des formules pour les totaux et le solde » for an .xlsx with no formula, no total, no
+# balance; make_sheet writes a cell « =… » as a real Excel formula (office.build_xlsx) and its result counts them
+SHEET_FORMULAS = (" A cell written as a formula (a string starting with =, e.g. \"=SUM(B2:B6)\") is a real Excel "
+                  "formula: row 1 is the header, so your first row is row 2. The result counts the formulas "
+                  "written; when it counts none, the sheet holds values only.")
 
 
 SLIDES_FALLBACK = ("Bird's simple deck template (titles and bullets only). A new presentation is made with make_deck "

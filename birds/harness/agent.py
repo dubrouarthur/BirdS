@@ -1216,6 +1216,15 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step, agent: bool =
     if page is not None:  # the page itself (a scanned PDF, a cookie wall): a calm line; the model's text is kept
         step.info = {**(step.info or {}), "code": "page_" + page["code"], "summary": page["summary"], "retry": False}
         return ""
+    # ---- agent vs Qwen Code (docs/measures/agent-vs-qwencode-2026-12-11.md): one failure contract in agent-first
+    # mode; the web search's « Answer without searching from what you know » (the 4B's text) is not read by the 35B
+    if agent and name == "web_search" and outcome == "error":
+        from birds.harness import agentfirst
+        from birds.harness.tools.web import UNAVAILABLE
+
+        if str(error).startswith(UNAVAILABLE):
+            return agentfirst.failure_text(name, "unreachable", lang)
+    # ---- end agent vs Qwen Code
     d = toolerrors.describe(name, outcome, str(error), lang)
     if d is None:
         return ""

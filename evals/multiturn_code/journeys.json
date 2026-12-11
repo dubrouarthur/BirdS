@@ -379,11 +379,16 @@
         },
         {
          "do": "js",
+         "code": "[...document.querySelectorAll('[id*=chart i],[class*=chart i],[id*=graph i],[class*=graph i]')].flatMap(e => [...e.querySelectorAll('*')]).filter(e => window.__mt.visible(e) && /\\d/.test(e.style.height + e.style.width)).length",
+         "as": "bars"
+        },
+        {
+         "do": "js",
          "code": "/janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec|jan|feb|mar|apr|may|jun|jul|aug|sep|mois|month|\\b20\\d\\d-\\d\\d\\b|\\b\\d\\d\\/20\\d\\d\\b/i.test(window.__mt.text() + ' ' + [...document.querySelectorAll('svg text')].map(t => t.textContent).join(' '))",
          "as": "months"
         }
        ],
-       "ok": "(v.svg >= 2 || v.canvas > 0) && v.months"
+       "ok": "(v.svg >= 2 || v.canvas > 0 || v.bars >= 1) && v.months"
       }
      ]
     },

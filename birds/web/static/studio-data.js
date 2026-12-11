@@ -2,6 +2,8 @@
 // and import, the payload a chat turn carries, the SSE frames of « Tester ». No DOM, no storage, no network here.
 // The server checks everything again (birds/web/studio/spec.py, skills.py): these rules give instant feedback.
 
+import { copyFlow } from "./studio-workflow-data.js";
+
 export const LIMITS = {
   name: 60,
   description: 200,
@@ -172,6 +174,10 @@ export function cleanAgent(a, available = null) {
       .slice(0, LIMITS.serversPerAgent)
       .map((m) => ({ server: m.server, tools: [...new Set((m.tools || []).filter((t) => typeof t === "string"))] })),
     knowledge: cleanSources(a?.knowledge),
+    // the agent's « Déroulé » (docs/STUDIO_WORKFLOWS.md): kept as it is, the server judges it; ``v: 2`` tells the
+    // server this page knows the field (an older page's save keeps the stored déroulé)
+    v: 2,
+    workflow: copyFlow(a?.workflow),
   };
 }
 
@@ -512,6 +518,7 @@ export function changedFields(a, b) {
   if (mcpKey(a) !== mcpKey(b)) out.push("mcp");
   const kbKey = (x) => (x?.knowledge || []).map((r) => r.id).sort().join(",");
   if (kbKey(a) !== kbKey(b)) out.push("knowledge");
+  if (JSON.stringify(copyFlow(a?.workflow)) !== JSON.stringify(copyFlow(b.workflow))) out.push("workflow");
   return out;
 }
 

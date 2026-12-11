@@ -67,7 +67,8 @@ if(num){M.set(num,String(amount));did.push("amount")}
 var txt=ins.filter(function(i){return i!==num&&(i.type==="text"||i.tagName==="TEXTAREA"||i.type==="")&&!/search|recherche|filtr/i.test((i.name||"")+(i.id||"")+(i.placeholder||""))})[0];
 if(txt){M.set(txt,label);did.push("label")}
 ins.filter(function(i){return i.tagName==="SELECT"}).forEach(function(s){if(/filtr|filter|mois|month|p[ée]riode/i.test((s.name||"")+(s.id||"")+(s.getAttribute("aria-label")||"")))return;
-var o=[].slice.call(s.options).filter(function(o){return o.value&&!o.disabled});if(o.length){s.value=o[Math.min(1,o.length-1)].value;
+var o=[].slice.call(s.options).filter(function(o){return o.value&&!o.disabled});
+var ex=o.filter(function(x){return /d[ée]pense|expense|sortie|d[ée]bit/i.test(x.text+" "+x.value)})[0];if(o.length){s.value=(ex||o[Math.min(1,o.length-1)]).value;
 s.dispatchEvent(new Event("change",{bubbles:true}));did.push("select")}});
 ins.filter(function(i){return i.type==="date"&&!i.value}).forEach(function(i){M.set(i,new Date().toISOString().slice(0,10));did.push("date")});
 var rad=ins.filter(function(i){return i.type==="radio"&&/d[ée]pense|expense|sortie/i.test((i.value||"")+(i.id||"")+((i.labels&&i.labels[0]&&i.labels[0].innerText)||""))})[0];

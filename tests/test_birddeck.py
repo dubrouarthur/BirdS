@@ -26,7 +26,7 @@ def _full(folder) -> Deck:
     d = Deck("La tour Eiffel", subtitle="330 m de fer devenus le symbole de Paris", folder=str(folder))
     d.cover(image="img1", kicker="Exposé")
     d.section("Une prouesse", number=1)
-    d.big_number("330 m", "de hauteur", context="324 m en 1889", title="Un record pendant 41 ans", source=1)
+    d.big_number("330 m", "de hauteur", context="312 m en 1889", title="Un record pendant 41 ans", source=1)
     d.timeline("Deux ans de chantier", [("1887", "Fondations"), ("1889", "Inauguration")], source=1)
     d.bullets("Une dentelle de fer", ["18 038 pièces", ("Poids", "7 300 tonnes")], message="Légère pour sa taille")
     d.kpis("En chiffres", [("7 M", "visiteurs par an"), ("1 665", "marches")])

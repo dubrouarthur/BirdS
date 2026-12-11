@@ -93,7 +93,7 @@ Catalogue écrit : 284 entrées, 6 disponibles, 278 « bientôt ».
 
 ## Listes d'outils ouvertes, appels sur compte (restent « bientôt »)
 
-google-android-management, google-bigtable, google-composer, google-compute, google-gke, google-datastream, google-design, google-developer-knowledge, google-firestore, google-maps, google-memorystore, google-monitoring, google-cloud-run, google-cloud-sql, google-stitch
+google-android-management, google-composer, google-monitoring, google-cloud-run, google-cloud-sql, google-compute, google-datastream, google-firestore, google-bigtable, google-design, google-developer-knowledge, google-gke, google-maps, google-memorystore, google-stitch
 
 ## Hôtes refusés par le proxy de sortie (248)
 

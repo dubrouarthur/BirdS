@@ -26,6 +26,7 @@ and the canvas DSL); neither does a turn without a runner.
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import json
 import os
@@ -42,6 +43,10 @@ LIB = Path(__file__).resolve().parents[1] / "canvas" / "birddeck.py"
 ALLOWED = {"birddeck", "pptx", "math", "datetime", "json", "re", "collections", "itertools", "statistics",
            "textwrap", "string", "decimal", "fractions", "__future__", "typing", "dataclasses"}  # fmt: skip
 BANNED = {"open", "getattr", "setattr", "delattr", "globals", "locals", "vars", "input", "breakpoint", "help"}
+# attributes a deck never needs (gate 11/12/2026): the modules birddeck and python-pptx import (« birddeck.os »
+# passed the check), and the python-pptx calls that embed a file of the runner as an object or a movie
+BANNED_ATTRS = {"os", "sys", "subprocess", "shutil", "socket", "builtins", "importlib", "environ", "add_ole_object",
+                "add_movie"}  # fmt: skip
 RUN_SECONDS = 60.0
 MAX_RUNS = 4  # script runs of make_deck in one turn (each a fix of the one before)
 MAX_IMAGES = 6
@@ -85,7 +90,7 @@ modern | warm | forest | night; accent="RRGGBB" if the person asks a colour
 d.cover(image="img1", kicker="")                       # first slide; image only if images.json lists it
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items
-d.big_number("330 m", "de hauteur", context="324 m en 1889", title="why it matters")  # one dominant figure
+d.big_number("330 m", "de hauteur", context="312 m en 1889", title="why it matters")  # one dominant figure
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")  # 2-4 figures
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
 d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")  # 2-6 rows
@@ -144,7 +149,7 @@ def check(code: str) -> list[str]:
                 bad.append(f"import {n} is not allowed (only birddeck, pptx and plain standard modules)")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in BANNED:
             bad.append(f"{node.func.id}() is not allowed")
-        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+        if isinstance(node, ast.Attribute) and (node.attr.startswith("__") or node.attr in BANNED_ATTRS):
             bad.append(f"attribute {node.attr} is not allowed")
         if isinstance(node, ast.Name) and node.id.startswith("__") and node.id != "__name__":
             bad.append(f"name {node.id} is not allowed")
@@ -206,6 +211,63 @@ def _media_meta(ctx) -> list[dict]:
     return out
 
 
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:20]
+
+
+def _pictures(ctx, base: tuple | None) -> list[tuple[dict, bytes]]:
+    """(images.json entry, bytes) of every picture the script may use. A follow-up of a deck keeps the deck's own
+    pictures under their ids (its script names them; this turn's research does not bring them back), taken from the
+    deck itself, with their credits; this turn's new pictures come after them (gate 11/12/2026: « img1 » re-read
+    against the new turn's pictures was refused, or silently became another picture with another credit)."""
+    new = [(meta, m.data) for meta, m in zip(_media_meta(ctx), _media(ctx), strict=False)]
+    if base is None:
+        return new
+    kept: list[tuple[dict, bytes]] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(base[5])) as z:
+            parts = {_sha(z.read(n)): n for n in z.namelist() if n.startswith("ppt/media/")}
+            for meta in base[4].get("pictures") or []:
+                ok = isinstance(meta, dict) and re.fullmatch(r"img\d{1,3}", str(meta.get("id")))
+                if ok and meta.get("sha") in parts:
+                    data = z.read(parts[meta["sha"]])
+                    kept.append(({k: v for k, v in meta.items() if k != "sha"}, data))
+    except (zipfile.BadZipFile, KeyError):
+        kept = []
+    have = {_sha(d) for _, d in kept}
+    n = max([0, *(int(str(m["id"])[3:]) for m, _ in kept)])
+    for meta, data in new:
+        if _sha(data) in have:
+            continue
+        n += 1
+        ext = meta["file"].rsplit(".", 1)[-1]
+        kept.append(({**meta, "id": f"img{n}", "file": f"img{n}.{ext}"}, data))
+    return kept[:MAX_IMAGES + 6]
+
+
+def _with_deck_sources(manifest: dict, srcs: list[dict]) -> list[dict]:
+    """sources.json of a follow-up: the deck's own sources keep their numbers (its script cites them, and this turn
+    may have read nothing); this turn's pages keep theirs where free, else come after (gate 11/12/2026: a sourced
+    deck's « source=1 » was refused as unknown on the next turn)."""
+    out: dict[int, dict] = {}
+    for k, v in (manifest.get("sources") or {}).items():
+        try:
+            out[int(k)] = {"n": int(k), "title": str(v.get("title") or ""), "url": str(v.get("url") or "")}
+        except (TypeError, ValueError, AttributeError):
+            continue
+    urls = {s["url"] for s in out.values() if s["url"]}
+    nxt = max([0, *out, *(int(s.get("n") or 0) for s in srcs)]) + 1
+    for s in srcs:
+        if s.get("url") in urls:
+            continue
+        if s["n"] in out:
+            out[nxt] = {**s, "n": nxt}
+            nxt += 1
+        else:
+            out[s["n"]] = s
+    return [out[k] for k in sorted(out)]
+
+
 # ---------------------------------------------------------------- the script inside the .pptx
 
 
@@ -248,6 +310,72 @@ def embedded(data: bytes) -> tuple[str, dict] | None:
         return (code, man) if code.strip() else None
     except (KeyError, zipfile.BadZipFile, ET.ParseError, ValueError):
         return None
+
+
+# the parts embed() writes and the file's properties: everything else is the deck as delivered
+_NOT_THE_DECK = re.compile(r"^(?:\[Content_Types\]\.xml|customXml/.*|docProps/.*|ppt/_rels/presentation\.xml\.rels)$")
+
+
+def fingerprint(data: bytes) -> str:
+    """The deck as make_deck delivered it (stable when python-pptx saves it again untouched): an edit by
+    edit_office_file changes it, and then the script inside no longer makes this file."""
+    h = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for n in sorted(z.namelist()):
+            if not _NOT_THE_DECK.match(n):
+                h.update(n.encode("utf-8") + b"\0" + z.read(n) + b"\0")
+    return h.hexdigest()[:24]
+
+
+def current(ctx, path: Path) -> tuple[str, dict, bytes] | None:
+    """(script, manifest, bytes) of a deck make_deck made in this conversation whose script still makes it, else None:
+    a file the person gave (its « script » is a third party's text, never put in Bird's context nor run: gate
+    11/12/2026), a deck changed since by edit_office_file (its script would silently undo that change), any other."""
+    from birds.harness.tools.actions import MADE_DIR
+    from birds.harness.tools.files import OUT_DIR
+
+    root = Path(ctx.workspace).resolve()
+    try:
+        p = Path(path).resolve()
+        if not any((root / d).resolve() in p.parents for d in (OUT_DIR, MADE_DIR)):
+            return None
+        data = p.read_bytes()
+        found = embedded(data)
+        if found is None or not found[1].get("fp") or found[1]["fp"] != fingerprint(data):
+            return None
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return None
+    return found[0], found[1], data
+
+
+def package_problems(data: bytes) -> list[str]:
+    """What a deck may not carry to the person's PowerPoint (gate 11/12/2026): a part fetched from outside when the
+    file opens (a remote or network path leaks the person's address or Windows login), a link that is not a web or
+    mail address, an embedded object or movie. A chart keeps its embedded workbook."""
+    from xml.etree import ElementTree as ET
+
+    out = []
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for name in z.namelist():
+            if not name.endswith(".rels"):
+                continue
+            try:
+                rels = ET.fromstring(z.read(name))
+            except ET.ParseError:
+                out.append(f"{name} is not readable")
+                continue
+            for r in rels:
+                kind = str(r.get("Type") or "").rsplit("/", 1)[-1]
+                target = str(r.get("Target") or "")
+                if r.get("TargetMode") == "External":
+                    if kind != "hyperlink":
+                        out.append(f"a {kind} linked from outside the file ({target[:60]}): only pictures given by "
+                                   "Bird, inside the deck")  # fmt: skip
+                    elif not re.match(r"(?i)(?:https?://|mailto:)", target):
+                        out.append(f"a link to {target[:60]}: only web (https) and mail addresses")
+                elif kind in ("oleObject", "package", "video", "audio", "media") and not name.startswith("ppt/charts/"):
+                    out.append(f"an embedded {kind}: a deck holds no embedded object, movie or sound")
+    return list(dict.fromkeys(out))
 
 
 # ---------------------------------------------------------------- the tool
@@ -296,8 +424,8 @@ def _next_version(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
     return out / f"{safe}-v{n}{ext}", n
 
 
-def _base(ctx, path: str) -> tuple[Path, int, dict, str]:
-    """The deck ``path`` names (its newest version), with its script."""
+def _base(ctx, path: str) -> tuple[Path, int, dict, str, dict, bytes]:
+    """The deck ``path`` names (its newest version): (path, version, versions, script, manifest, bytes)."""
     from birds.harness import officetools
 
     got = officetools.resolve(ctx.workspace, path)
@@ -306,11 +434,24 @@ def _base(ctx, path: str) -> tuple[Path, int, dict, str]:
         raise guard.ToolError(f"no deck named « {path} » in this conversation"
                               + (f" (decks: {', '.join(names)})" if names else ""))  # fmt: skip
     src, version, fam = got
-    found = embedded(src.read_bytes())
+    found = current(ctx, src)
     if found is None:
-        raise guard.ToolError(f"« {src.name} » was not written by make_deck (no script inside): change it with "
+        raise guard.ToolError(f"« {src.name} » has no make_deck script that still makes it (a file given in the "
+                              "conversation, or changed with edit_office_file since): change it with "
                               "edit_office_file, or make a new deck with make_deck and no path")  # fmt: skip
-    return src, version, fam, found[0]
+    return src, version, fam, found[0], found[1], found[2]
+
+
+def _runnable(code: str) -> str:
+    """The script with the harness's loader before it, on its first line (its line numbers hold). A ``from __future__``
+    line is dropped (it may not follow the loader) and a script that opens with a block (def, for, with…) starts on
+    the next line (gate 11/12/2026: both were a syntax error the model could not understand)."""
+    code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
+    try:
+        ast.parse(HEAD + code)
+    except SyntaxError:
+        return HEAD.rstrip("; ") + "\n" + code
+    return HEAD + code
 
 
 def run(agent, args: dict, run_, ctx) -> str:
@@ -347,17 +488,18 @@ def run(agent, args: dict, run_, ctx) -> str:
     ctx._deck_code = code
     session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
-    srcs = _sources(ctx)
-    metas = _media_meta(ctx)
+    srcs = _sources(ctx) if base is None else _with_deck_sources(base[4], _sources(ctx))
+    pics = _pictures(ctx, base)
+    metas = [meta for meta, _ in pics]
     try:
         runner.put_file(ctx.config, session, "birddeck.py", LIB.read_bytes())
         runner.put_file(ctx.config, session, "sources.json", json.dumps(srcs, ensure_ascii=False).encode())
-        for meta, m in zip(metas, _media(ctx), strict=False):
-            runner.put_file(ctx.config, session, meta["file"], m.data)
+        for meta, pic in pics:
+            runner.put_file(ctx.config, session, meta["file"], pic)
         runner.put_file(ctx.config, session, "images.json", json.dumps(metas, ensure_ascii=False).encode())
         runner.execute(ctx.config, "import os\nfor f in ('out.pptx', 'deck.json', 'out.pdf', 'slides.zip'):\n"
                        "    os.path.exists(f) and os.remove(f)\n", timeout=10.0, session=session)  # fmt: skip
-        res = runner.execute(ctx.config, HEAD + code, timeout=RUN_SECONDS, session=session)
+        res = runner.execute(ctx.config, _runnable(code), timeout=RUN_SECONDS, session=session)
     except runner.RunnerError as e:
         raise guard.ToolError(f"Bird's computer could not run the deck ({e}): use make_slides") from None
     if res.get("exit_code") != 0 or res.get("timed_out"):
@@ -373,6 +515,10 @@ def run(agent, args: dict, run_, ctx) -> str:
     if bad or not isinstance(manifest, dict):
         raise guard.ToolError("the script ran but no deck came out (" + "; ".join(bad or ["no deck.json"])[:300]
                               + "): end the script with d.save()")  # fmt: skip
+    risky = package_problems(data)
+    if risky:
+        raise guard.ToolError("the deck may not be delivered: " + "; ".join(risky)[:600] + ". Use only birddeck's "
+                              "methods and the pictures of images.json, then call make_deck again.")  # fmt: skip
     from birds.harness import deckrender
 
     try:
@@ -392,16 +538,18 @@ def run(agent, args: dict, run_, ctx) -> str:
         raise guard.ToolError("Bird rendered the deck and found these defects (nothing was delivered yet). Fix "
                               "them in the script and call make_deck again now (whole `code`, or `replace` without "
                               "path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
-    return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0)
+    return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0, pics)
 
 
-def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds) -> str:
+def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pics=()) -> str:
     from birds.harness import deckrender
 
-    manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1)}
+    used = {str(i.get("id")) for i in manifest.get("images") or [] if isinstance(i, dict)}
+    manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
+                "pictures": [{**meta, "sha": _sha(pic)} for meta, pic in pics if meta["id"] in used]}  # fmt: skip
     data = embed(data, guard.redact(code), manifest)
     if base is not None:
-        src, version, fam, _old = base
+        src, version, fam = base[:3]
         path, n = _next_version(ctx, src, fam)
     else:
         path, n = _new_path(ctx, str(manifest.get("title") or "presentation")), 1
@@ -460,10 +608,7 @@ def context_line(ctx, lang: str) -> str:
         got = officetools.resolve(ctx.workspace, f["latest"])
         if got is None:
             continue
-        try:
-            found = embedded(got[0].read_bytes())
-        except OSError:
-            continue
+        found = current(ctx, got[0])  # Bird's own deck, unchanged since: never a third party's « script »
         if found and len(found[0]) <= CONTEXT_CODE:
             return CONTEXT["en" if lang == "en" else "fr"].format(name=f["name"], v=got[1], code=found[0])
     return ""
