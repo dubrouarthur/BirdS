@@ -3102,7 +3102,7 @@ html[data-first] .side-search, html[data-first] #btn-new {
   text-overflow: clip;
 }
 @container top (max-width: 620px) {
-  .btn-deliverables .deliv-label, .btn-footprint .fp-chip-word {
+  .btn-deliverables .deliv-label, .btn-notes .nt-chip-word, .btn-footprint .fp-chip-word {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -3490,6 +3490,9 @@ body.rp-open {
   margin-inline-end: 4px;
   color: var(--muted);
 }
+.btn-notes .icon {
+  color: var(--ink-2, var(--ink));
+}
 .lf-shortcut:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-2);
@@ -3535,52 +3538,6 @@ body.rp-open {
 @media (pointer: coarse) {
   .cx-menu > .btn {
       min-block-size: 44px;
-    }
-}
-.update-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 4px 8px;
-  padding: 2px 2px 2px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: 0.84rem;
-  line-height: 1.45;
-}
-.update-msg {
-  flex: 1;
-  min-inline-size: 0;
-  padding-block: 4px;
-}
-.update-act {
-  white-space: nowrap;
-}
-.update-sep {
-  margin-inline-end: 2px;
-  color: var(--muted);
-}
-.update-reload {
-  min-block-size: 32px;
-  font-weight: 600;
-}
-.update-close {
-  flex: none;
-  color: var(--muted);
-}
-@media (pointer: coarse) {
-  .update-reload {
-      min-block-size: 44px;
-    }
-}
-@media (max-width: 480px) {
-  .update-act {
-      display: block;
-    }
-  .update-sep {
-      display: none;
     }
 }
 .pz-arch-link {
