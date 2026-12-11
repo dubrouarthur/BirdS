@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { footnotes, look, numbering, orphanNotes, pastedRefs, refKeys, refRuns, sourceOf } from "../../birds/web/static/canvas-doc.js";
+import { readFileSync } from "node:fs";
+
+import { docWords, footnotes, look, numbering, orphanNotes, pastedRefs, refKeys, refRuns, sourceOf } from "../../birds/web/static/canvas-doc.js";
 
 const DOC = {
   kind: "doc",
@@ -19,7 +21,8 @@ const DOC = {
 test("look: the template's flags, a default for an unknown one", () => {
   assert.deepEqual(
     { ...look(DOC), name: undefined },
-    { template: "cadrage", name: undefined, cover: true, toc: true, numbered: true, letter: false },
+    // three short sections: no table of contents (owner's report 11/12/2026, TOC_SECTIONS / TOC_WORDS)
+    { template: "cadrage", name: undefined, cover: true, toc: false, numbered: true, letter: false },
   );
   assert.equal(look({ template: "x", blocks: [] }).template, "rapport");
   assert.equal(look({ template: "lettre", blocks: [{}, {}, {}] }).toc, false);
@@ -108,4 +111,12 @@ test("refKeys and orphanNotes: a note whose last call is gone is found, one stil
   // « [^1] » is not « [^10] »
   const e = { blocks: [{ parts: [{ t: "text", text: "x[^10]" }] }], footnotes: [{ n: 1 }, { n: 10 }] };
   assert.deepEqual(orphanNotes(e, ["1", "10"]), ["1"]);
+});
+
+test("table of contents: 5 sections and 900 words, the same cases as docx_out (tests/fixtures/doc_toc_cases.json)", () => {
+  const cases = JSON.parse(readFileSync(new URL("../fixtures/doc_toc_cases.json", import.meta.url), "utf8"));
+  for (const c of cases) {
+    assert.equal(docWords(c.doc), c.words, c.name);
+    assert.equal(look(c.doc).toc, c.toc, c.name);
+  }
 });

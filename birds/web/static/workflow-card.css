@@ -79,11 +79,11 @@
   font-size: var(--fs-xs);
   font-weight: 600;
 }
-.wfc-step.is-done .wfc-n {
+.wfc-step.wfc-s-done .wfc-n {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.wfc-step.is-deliv .wfc-name {
+.wfc-step.wfc-deliv-step .wfc-name {
   font-weight: 600;
 }
 .wfc-name {
@@ -103,14 +103,14 @@
   inline-size: 14px;
   block-size: 14px;
 }
-.wfc-st.is-done {
+.wfc-st.wfc-s-done {
   color: var(--accent);
 }
-.wfc-st.is-waiting {
+.wfc-st.wfc-s-waiting {
   color: var(--warn-ink);
   font-weight: 600;
 }
-.wfc-st.is-failed {
+.wfc-st.wfc-s-failed {
   color: var(--danger-ink);
 }
 .wfc-dot {
@@ -279,7 +279,7 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
-.wfc-actions .btn {
+.wfc-actions > button {
   min-block-size: 44px;
 }
 .wfc-exp {

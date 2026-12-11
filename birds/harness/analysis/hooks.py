@@ -22,7 +22,7 @@ from birds.harness.analysis.cells import plain
 from birds.harness.analysis.charts import chart_from_result
 from birds.harness.analysis.ledger_hooks import MARKERS as LEDGER_MARKERS
 from birds.harness.analysis.profile import Frame, frame_of, profile_table
-from birds.harness.analysis.query import QueryError, result_numbers, run_query
+from birds.harness.analysis.query import QueryError, _ordinal, result_numbers, run_query
 from birds.harness.analysis.suggest import relevant, slim_result, suggestions
 from birds.harness.analysis.table import TableError, is_tabular, looks_like_table, read_table, read_text_table
 from birds.harness.analysis.verify import check_numbers
@@ -226,6 +226,14 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         if ask:
             plan = None
         if plan:
+            # ---- agent vs Qwen Code (live 11/12/2026, J8 after 1): « line » and « sort asc » chosen together drew a
+            # line through months ranked by value (février, janvier, août…). A line joins its points in their order:
+            # over a sequence (months, quarters) that order is the sequence's, the ranking stays in the card's words
+            q = plan["query"]
+            if plan.get("chart") in ("line", "area") and q.get("op") == "aggregate" and q.get("sort") in ("asc", "desc") \
+                    and not q.get("top") and _ordinal(f, q.get("by")):  # fmt: skip
+                plan = {**plan, "query": {**q, "sort": "natural"}}
+            # ---- end agent vs Qwen Code
             try:
                 result = run_query(f, plan["query"], lang)
                 chart = chart_from_result(result, lang, "analysis", name, type_=_chart_type(plan, result))
@@ -254,6 +262,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         if result:
             note = NOTE[lang].format(name=name, rows=f.n, cols=len(f.columns), title=result["title"],
                                      table=result_text(result, lang), method=result.get("method") or "")  # fmt: skip
+            if chart is None:  # agent vs Qwen Code: the note says « avec son graphique » only when one is drawn
+                note = note.replace(", avec son graphique.]", ".]").replace(", with its chart.]", ".]")
             from birds.harness.analysis.verify import numbers_in
 
             # the figures of the method line (« 1,5 × écart interquartile », the rows counted) may be repeated

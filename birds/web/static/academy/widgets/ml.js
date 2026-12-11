@@ -3,7 +3,7 @@
 // not computed from the learner's own input is labelled illustrative.
 
 import { FLOPS } from "../../footprint-data.js";
-import { button, clamp, h, illustrative, live, num, prompt, s, sourceLine, strings, tr } from "./kit.js";
+import { add, button, clamp, fill, h, illustrative, live, num, prompt, s, sourceLine, strings, tr } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -116,7 +116,7 @@ function classifier(el, props, ctx, t) {
           class: `aw-cell is-${classes.findIndex((k) => k.id === c)}` }));
       }
     const pred = classify(mystery, cents, xMax, yMax);
-    svg.replaceChildren(s("g", {}, cells),
+    fill(svg, s("g", {}, cells),
       s("path", { d: `M30 ${H - 26} H${W - 10} M30 ${H - 26} V10`, class: "aw-axis" }),
       s("text", { x: W - 10, y: H - 8, "text-anchor": "end", class: "aw-axis-label", text: tr(props.x, lang) }),
       s("text", { x: 34, y: 14, class: "aw-axis-label", text: tr(props.y, lang) }),
@@ -131,11 +131,11 @@ function classifier(el, props, ctx, t) {
       s("text", { x: px(mystery[0]), y: py(mystery[1]) + 4, "text-anchor": "middle", class: "aw-mystery-q", text: "?" }),
       s("circle", { cx: px(cur[0]), cy: py(cur[1]), r: 11, class: "aw-cursor" }));
     const counts = classes.map((c) => points.filter((p) => p[2] === c.id).length);
-    status.replaceChildren(h("strong", { text: t("mystery", name[pred] || "—") }), " ",
+    fill(status, h("strong", { text: t("mystery", name[pred] || "—") }), " ",
       h("span", { class: "aw-muted", text: t("counts", name[classes[0].id], counts[0], name[classes[1].id], counts[1]) }));
     return pred;
   };
-  const add = (x, y) => {
+  const addPoint = (x, y) => {
     points.push([x, y, current]);
     const before = status.textContent;
     const pred = draw();
@@ -147,7 +147,7 @@ function classifier(el, props, ctx, t) {
     const x = clamp((((ev.clientX - r.left) / r.width) * W - 30) / (W - 40) * xMax, 0, xMax);
     const y = clamp(((H - 26 - ((ev.clientY - r.top) / r.height) * H) / (H - 36)) * yMax, 0, yMax);
     cur = [Math.round(x * 10) / 10, Math.round(y)];
-    add(cur[0], cur[1]);
+    addPoint(cur[0], cur[1]);
   });
   svg.addEventListener("keydown", (ev) => {
     const step = { ArrowLeft: [-xMax / 20, 0], ArrowRight: [xMax / 20, 0], ArrowUp: [0, yMax / 20], ArrowDown: [0, -yMax / 20] }[ev.key];
@@ -158,15 +158,15 @@ function classifier(el, props, ctx, t) {
       say(t("cursor", num(cur[0], lang, 1), num(cur[1], lang, 0)));
     } else if (ev.key === "Enter" || ev.key === " ") {
       ev.preventDefault();
-      add(cur[0], cur[1]);
+      addPoint(cur[0], cur[1]);
     }
   });
   const picker = h("div", { class: "aw-options", role: "group", "aria-label": t("addAs") });
-  const drawPicker = () => picker.replaceChildren(...classes.map((c, k) => h("button", {
+  const drawPicker = () => fill(picker, ...classes.map((c, k) => h("button", {
     type: "button", class: `aw-opt aw-swatch is-${k}`, "aria-pressed": String(c.id === current),
     on: { click: () => { current = c.id; drawPicker(); } } }, tr(c.label, lang))));
   drawPicker();
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-row" }, h("span", { class: "aw-muted", text: t("addAs") }), picker),
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-row" }, h("span", { class: "aw-muted", text: t("addAs") }), picker),
     svg, status, h("p", { class: "aw-actions" }, button(t("reset"), () => { points = initial.map((p) => [...p]); draw(); }, { class: "ac-btn ac-btn-quiet" }),
       h("span", { class: "aw-muted", text: t("keys") })), illustrative(lang));
   draw();
@@ -203,7 +203,7 @@ function neuralToy(el, props, ctx, t) {
     label ? s("text", { x: cx, y: cy + 33, "text-anchor": "middle", class: "aw-node-label", text: label }) : null);
   const draw = () => {
     const { hidden, out } = forward(x, W);
-    svg.replaceChildren(
+    fill(svg, 
       ...W.w1.flatMap((row, j) => row.map((w, i) => link(pos.in[i], pos.hid[j], w))),
       ...W.w2.map((w, j) => link(pos.hid[j], pos.out[0], w)),
       node(pos.in[0], x[0], names[0]), node(pos.in[1], x[1], names[1]),
@@ -218,13 +218,13 @@ function neuralToy(el, props, ctx, t) {
     return h("div", { class: "aw-slider" }, h("label", { for: id, text: label }), input, out);
   };
   const drawSliders = () => {
-    sliders.replaceChildren(
+    fill(sliders, 
       slider(t("input", names[0]), 0, 1, 0.05, () => x[0], (v) => (x[0] = v)),
       slider(t("input", names[1]), 0, 1, 0.05, () => x[1], (v) => (x[1] = v)),
       ...[0, 1].flatMap((j) => [0, 1].map((i) => slider(t("weight", names[i], t("hidden", j + 1)), -6, 6, 0.5, () => W.w1[j][i], (v) => (W.w1[j][i] = v)))),
       ...[0, 1].map((j) => slider(t("weight", t("hidden", j + 1), outName), -6, 6, 0.5, () => W.w2[j], (v) => (W.w2[j] = v))));
   };
-  el.append(prompt(tr(props.prompt, lang)), svg, result, h("p", { class: "aw-actions" },
+  add(el, prompt(tr(props.prompt, lang)), svg, result, h("p", { class: "aw-actions" },
     button(t("learned"), () => { W = structuredClone(learned); drawSliders(); draw(); say(result.textContent); }, { class: "ac-btn" }),
     button(t("zero"), () => { W = zero(); drawSliders(); draw(); say(result.textContent); }, { class: "ac-btn ac-btn-quiet" })), sliders);
   drawSliders();
@@ -299,12 +299,12 @@ function tokenizer(el, props, ctx, t) {
   const stats = h("p", { class: "aw-result", "aria-live": "polite" });
   const draw = () => {
     const toks = tokenize(area.value, lang).filter((x) => x.trim() !== "" || x === "·");
-    chips.replaceChildren(...toks.map((tk, i) => h("span", { class: `aw-token is-${i % 5}`, text: tk.replace(/^\s+/, "␣") })));
+    fill(chips, ...toks.map((tk, i) => h("span", { class: `aw-token is-${i % 5}`, text: tk.replace(/^\s+/, "␣") })));
     const chars = area.value.length;
     stats.textContent = `${t("tokens", toks.length)} · ${t("chars", chars)}${toks.length ? ` · ${t("ratio", num(chars / toks.length, lang, 1))}` : ""}`;
   };
   area.addEventListener("input", draw);
-  el.append(prompt(tr(props.prompt, lang)), h("label", { for: id, class: "aw-label", text: t("text") }), area, chips, stats,
+  add(el, prompt(tr(props.prompt, lang)), h("label", { for: id, class: "aw-label", text: t("text") }), area, chips, stats,
     h("p", { class: "aw-tag", text: t("approx") }));
   draw();
 }
@@ -346,7 +346,7 @@ function nextWord(el, props, ctx, t) {
   const tOut = h("output", { for: id, text: num(T, lang, 1) });
   const draw = () => {
     const p = softmax(cands.map((c) => c.logit), T);
-    bars.replaceChildren(...cands.map((c, i) => h("li", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: tr(c.word, lang) }),
+    fill(bars, ...cands.map((c, i) => h("li", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: tr(c.word, lang) }),
       h("span", { class: "aw-bar-track" }, h("span", { class: "aw-bar-fill", style: { width: `${(p[i] * 100).toFixed(1)}%` } })),
       h("span", { class: "aw-bar-val", text: `${num(p[i] * 100, lang, 0)} %` }))));
     hist.textContent = draws.length ? `${t("history")} ${draws.join(" · ")}` : "";
@@ -354,7 +354,7 @@ function nextWord(el, props, ctx, t) {
   };
   const input = h("input", { type: "range", id, min: "0.1", max: "2", step: "0.1", value: "1",
     on: { input: (ev) => { T = Number(ev.target.value); tOut.textContent = num(T, lang, 1); draw(); } } });
-  el.append(prompt(tr(props.prompt, lang)), h("p", { class: "aw-lead", text: lead }), bars,
+  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-lead", text: lead }), bars,
     h("div", { class: "aw-slider" }, h("label", { for: id, text: t("temp") }), input, tOut),
     h("p", { class: "aw-actions" }, button(t("draw"), () => {
       const p = draw();
@@ -399,13 +399,13 @@ function contextBucket(el, props, ctx, t) {
   const gauge = h("p", { class: "aw-result" });
   const draw = () => {
     const f = fit(messages, cap);
-    basket.replaceChildren(...f.kept.map((m) => h("div", { class: `aw-msg ${m.summary ? "is-summary" : ""}`, style: { "--size": m.size } },
+    fill(basket, ...f.kept.map((m) => h("div", { class: `aw-msg ${m.summary ? "is-summary" : ""}`, style: { "--size": m.size } },
       h("span", { text: m.summary ? t("summary") : tr(m.text, lang) }), h("small", { text: `${m.size}` }))));
-    outside.replaceChildren(...f.dropped.map((m) => h("li", {}, h("span", { class: "aw-tag", text: t("out_of") }), " ", m.summary ? t("summary") : tr(m.text, lang))));
+    fill(outside, ...f.dropped.map((m) => h("li", {}, h("span", { class: "aw-tag", text: t("out_of") }), " ", m.summary ? t("summary") : tr(m.text, lang))));
     gauge.textContent = t("capacity", f.used, cap);
     return f;
   };
-  el.append(prompt(tr(props.prompt, lang)), gauge, basket, outside, h("p", { class: "aw-actions" },
+  add(el, prompt(tr(props.prompt, lang)), gauge, basket, outside, h("p", { class: "aw-actions" },
     button(t("addMsg"), () => {
       if (next >= script.length) return say(t("full"));
       messages.push(script[next++]);
@@ -439,17 +439,17 @@ function sizeSlider(el, props, ctx, t) {
   const draw = () => {
     const bn = Math.round(10 ** exp);
     const r = Math.sqrt(bn / 1000) * 70 + 3;
-    svg.replaceChildren(s("circle", { cx: 60, cy: 80, r: Math.sqrt(1 / 1000) * 70 + 3, class: "aw-disc is-ref" }),
+    fill(svg, s("circle", { cx: 60, cy: 80, r: Math.sqrt(1 / 1000) * 70 + 3, class: "aw-disc is-ref" }),
       s("text", { x: 60, y: 150, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", 1) }),
       s("circle", { cx: 210, cy: 80, r, class: "aw-disc" }),
       s("text", { x: 210, y: 155, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", num(bn, lang)) }));
     out.textContent = t("bn", num(bn, lang));
-    result.replaceChildren(h("strong", { text: t("perWord", num(flopsPerToken(bn * 1e9), lang)) }), " ",
+    fill(result, h("strong", { text: t("perWord", num(flopsPerToken(bn * 1e9), lang)) }), " ",
       h("span", { text: t("vs1", num(bn, lang)) }));
   };
   const input = h("input", { type: "range", id, min: "0", max: "3", step: "0.05", value: "1",
     on: { input: (ev) => { exp = Number(ev.target.value); draw(); } } });
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-slider" }, h("label", { for: id, text: t("params") }), input, out),
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-slider" }, h("label", { for: id, text: t("params") }), input, out),
     svg, result, sourceLine(ctx, "kaplan-2020"));
   draw();
 }
@@ -482,7 +482,7 @@ function biasSort(el, props, ctx, t) {
   const grid = h("ul", { class: "aw-people" });
   const result = h("div", { class: "aw-result" });
   const draw = () => {
-    grid.replaceChildren(...items.map((it, i) => h("li", {}, h("button", {
+    fill(grid, ...items.map((it, i) => h("li", {}, h("button", {
       type: "button", class: `aw-person is-${it.group} ${it.hired ? "is-hired" : ""}`, "aria-pressed": String(inSet.has(it.id)),
       "aria-label": `${gname[it.group]}, ${it.hired ? t("hired") : t("rejected")}. ${t("include")}`,
       on: { click: () => { inSet.has(it.id) ? inSet.delete(it.id) : inSet.add(it.id); draw(); grid.querySelectorAll("button")[i].focus(); say(result.textContent); } },
@@ -490,13 +490,13 @@ function biasSort(el, props, ctx, t) {
     const model = train(items.filter((it) => inSet.has(it.id)));
     const pa = Math.round(predict(model, groups[0].id) * 100);
     const pb = Math.round(predict(model, groups[1].id) * 100);
-    result.replaceChildren(h("p", { class: "aw-muted", text: t("train") }),
+    fill(result, h("p", { class: "aw-muted", text: t("train") }),
       ...groups.map((g) => h("p", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: gname[g.id] }),
         h("span", { class: "aw-bar-track" }, h("span", { class: `aw-bar-fill is-${g.id}`, style: { width: `${Math.round(predict(model, g.id) * 100)}%` } })),
         h("span", { class: "aw-bar-val", text: `${Math.round(predict(model, g.id) * 100)} %` }))),
       h("p", {}, h("strong", { text: t("gap", Math.abs(pa - pb)) })));
   };
-  el.append(prompt(tr(props.prompt, lang)), grid, result, h("p", { class: "aw-actions" },
+  add(el, prompt(tr(props.prompt, lang)), grid, result, h("p", { class: "aw-actions" },
     button(t("balance"), () => {
       inSet.clear();
       for (const g of groups) {
@@ -534,7 +534,7 @@ function calibration(el, props, ctx, t) {
   const list = h("ol", { class: "aw-calib" });
   const result = h("div", { class: "aw-result" });
   const draw = () => {
-    list.replaceChildren(...items.map((it, i) => {
+    fill(list, ...items.map((it, i) => {
       const id = `aw-cal-${i}-${Math.random().toString(36).slice(2, 6)}`;
       const out = h("output", { for: id, text: `${Math.round(state[i].conf * 100)} %` });
       return h("li", {}, h("p", { text: tr(it.text, lang) }),
@@ -546,14 +546,14 @@ function calibration(el, props, ctx, t) {
             on: { input: (ev) => { state[i].conf = Number(ev.target.value); out.textContent = `${Math.round(state[i].conf * 100)} %`; } } }), out));
     }));
   };
-  el.append(prompt(tr(props.prompt, lang)), list, h("p", { class: "aw-actions" }, button(t("score"), () => {
+  add(el, prompt(tr(props.prompt, lang)), list, h("p", { class: "aw-actions" }, button(t("score"), () => {
     const done = items.map((it, i) => ({ confidence: state[i].conf, correct: state[i].pick === it.answer, answered: state[i].pick !== null })).filter((a) => a.answered);
     if (!done.length) return;
     const b = brier(done);
     const acc = done.filter((a) => a.correct).length / done.length;
     const conf = done.reduce((a, x) => a + x.confidence, 0) / done.length;
     const verdict = conf - acc > 0.1 ? t("over") : acc - conf > 0.1 ? t("under") : t("calibrated");
-    result.replaceChildren(h("p", {}, h("strong", { text: t("brier", num(b, lang, 2)) })), h("p", { text: t("acc", Math.round(acc * 100), Math.round(conf * 100)) }), h("p", { text: verdict }));
+    fill(result, h("p", {}, h("strong", { text: t("brier", num(b, lang, 2)) })), h("p", { text: t("acc", Math.round(acc * 100), Math.round(conf * 100)) }), h("p", { text: verdict }));
     say(`${t("brier", num(b, lang, 2))}. ${verdict}`);
   }, { class: "ac-btn" })), result);
   draw();

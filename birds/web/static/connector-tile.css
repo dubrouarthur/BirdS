@@ -1,0 +1,72 @@
+/* A connector's logo as a tile (connector-tile.js): the Studio's library and the chat's « Connecteur » card. Design
+   tokens of app.css only. A glyph is a mask painted in the brand's colour on a tint of it (both checked at 3:1 for
+   each theme by the script), a full-colour logo sits on a white plate, a monogram on a tint of its own. */
+
+.ctile {
+  --ct-bg: var(--surface-2);
+  --ct-fg: var(--ink-2);
+  --ct-side: 40px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--ct-side);
+  block-size: var(--ct-side);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s, 10px);
+  background: var(--ct-bg);
+  color: var(--ct-fg);
+  font: 600 var(--fs-s) / 1 var(--display);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.ctile-s {
+  --ct-side: 32px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.ctile-l {
+  --ct-side: 56px;
+  border-radius: var(--radius, 14px);
+  font-size: var(--fs-l);
+}
+.ctile.is-tinted {
+  --ct-bg: var(--ct-bg-l);
+  --ct-fg: var(--ct-fg-l);
+  border-color: color-mix(in srgb, var(--ct-fg) 14%, transparent);
+}
+:root[data-theme="dark"] .ctile.is-tinted {
+  --ct-bg: var(--ct-bg-d);
+  --ct-fg: var(--ct-fg-d);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ctile.is-tinted {
+    --ct-bg: var(--ct-bg-d);
+    --ct-fg: var(--ct-fg-d);
+  }
+}
+.ctile-glyph {
+  inline-size: 58%;
+  block-size: 58%;
+  background: var(--ct-fg);
+  -webkit-mask: var(--ct-src) center / contain no-repeat;
+  mask: var(--ct-src) center / contain no-repeat;
+}
+/* a full-colour logo is drawn for a white page: it keeps one in the dark theme too */
+.ctile.is-image {
+  background: #fff;
+}
+.ctile.is-image img {
+  inline-size: 68%;
+  block-size: 68%;
+  object-fit: contain;
+}
+.ctile.is-mono {
+  text-transform: none;
+}
+@media (forced-colors: active) {
+  .ctile-glyph {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

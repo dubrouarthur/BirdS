@@ -63,7 +63,7 @@ df = pd.DataFrame({"g": list("abab") * 50, "v": np.arange(200)})
 means = df.groupby("g")["v"].mean().round(1).to_dict()
 pv = st.ttest_ind(df[df.g == "a"].v, df[df.g == "b"].v).pvalue
 pm = pl.DataFrame({"x": [1, 2, 3]}).select(pl.col("x").sum()).item()
-dm = duckdb.sql("select sum(v) from df").fetchone()[0]
+dm = duckdb.execute("select sum(v) from df").fetchone()[0]  # DuckDB 2: a relation keeps no result
 print("science", round(acc, 2) > 0.7, means == {"a": 99.0, "b": 100.0}, 0 < pv <= 1, pm == 6, dm == 19900)
 """
 PY_FIGURES = r"""
@@ -128,7 +128,7 @@ def checks() -> list[tuple[str, str, str]]:
          "1.0"),
         ("imagemagick", "convert -size 40x30 xc:tomato i.png && identify -format '%w %h\\n' i.png", "40 30"),
         ("jupyter", q(NOTEBOOK, "&& jupyter nbconvert --to notebook --execute n.ipynb --output out.ipynb "
-                                 ">/dev/null 2>&1 && grep -c '\"42' out.ipynb"), "\n1"),
+                                 ">/dev/null 2>&1 && echo \"cells $(grep -c '\"42' out.ipynb)\""), "cells 1"),
         ("playwright_python", q(PY_PLAYWRIGHT), "playwright True"),
     ]
 

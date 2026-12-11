@@ -9,13 +9,13 @@
     {"id": "f06", "lang": "fr", "text": "Vérifie l'identité d'un fournisseur (SIREN, état administratif), cherche les actualités négatives, et seulement s'il est actif rédige un rapport de due diligence.", "shape": "workflow", "steps": [3, 5], "kinds": ["document"], "tools": ["data", "web"], "check": false, "inputs": 1},
     {"id": "f07", "lang": "fr", "text": "Prépare l'arrivée d'une nouvelle recrue à partir de la fiche de poste : parcours d'intégration, planning de la première semaine en Excel et diapos d'accueil.", "shape": "workflow", "steps": [3, 6], "kinds": ["sheet", "deck"], "tools": [], "check": false, "inputs": 1},
     {"id": "f08", "lang": "fr", "text": "Analyse les réponses d'une enquête de satisfaction : classe les verbatims par thème dans un tableau, puis écris un rapport avec un graphique des thèmes.", "shape": "workflow", "steps": [2, 5], "kinds": ["table", "document"], "tools": [], "check": false, "inputs": 1},
-    {"id": "n01", "lang": "fr", "text": "Un agent qui répond aux questions sur la météo de ma ville.", "shape": "agent"},
+    {"id": "n01", "lang": "fr", "text": "Un agent qui répond aux questions sur les horaires de ma médiathèque.", "shape": "agent"},
     {"id": "n02", "lang": "fr", "text": "Un assistant qui corrige l'orthographe de mes mails.", "shape": "agent"},
     {"id": "n03", "lang": "fr", "text": "Un agent qui me donne des idées de recettes de saison.", "shape": "agent"},
     {"id": "e01", "lang": "en", "text": "Read the tender, build the compliance matrix from our references, let me approve it, then write the technical proposal in Word.", "shape": "workflow", "steps": [3, 6], "kinds": ["table", "document"], "tools": [], "check": true, "inputs": 1},
     {"id": "e02", "lang": "en", "text": "From the monthly sales workbook: compute the key figures, chart the trend and make a short slide deck for the board.", "shape": "workflow", "steps": [3, 5], "kinds": ["chart", "deck"], "tools": [], "check": false, "inputs": 1},
     {"id": "e03", "lang": "en", "text": "Search new regulations on AI each week, rank them by impact and write a watch note.", "shape": "workflow", "steps": [2, 5], "kinds": ["document"], "tools": ["web"], "check": false, "inputs": 0},
-    {"id": "en1", "lang": "en", "text": "An agent that answers questions about my city's weather.", "shape": "agent"},
+    {"id": "en1", "lang": "en", "text": "An agent that tells me the opening hours of local museums.", "shape": "agent"},
     {"id": "en2", "lang": "en", "text": "A helper that rewrites my emails in a friendlier tone.", "shape": "agent"}
   ],
   "refine": [

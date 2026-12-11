@@ -2,8 +2,6 @@
 // and import, the payload a chat turn carries, the SSE frames of « Tester ». No DOM, no storage, no network here.
 // The server checks everything again (birds/web/studio/spec.py, skills.py): these rules give instant feedback.
 
-import { copyFlow } from "./studio-workflow-data.js";
-
 export const LIMITS = {
   name: 60,
   description: 200,
@@ -152,6 +150,19 @@ export function cleanSources(list) {
     if (name) out.push({ id: r.id, name });
   }
   return out.slice(0, LIMITS.sources);
+}
+
+/** An agent's « Déroulé » as the page keeps it: a plain copy (4 inputs, 8 steps, 3 deliverables at most), or null.
+ *  The server cleans it for real (birds/web/studio/workflow.py); the editor's checks are in studio-workflow-data.js,
+ *  loaded with the Studio only (this module goes with the chat). */
+export function copyFlow(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Array.isArray(raw.steps) || !raw.steps.length) return null;
+  try {
+    const c = JSON.parse(JSON.stringify(raw));
+    return { inputs: Array.isArray(c.inputs) ? c.inputs.slice(0, 4) : [], steps: c.steps.slice(0, 8), deliverable: Array.isArray(c.deliverable) ? c.deliverable.slice(0, 3) : [] };
+  } catch {
+    return null;
+  }
 }
 
 /** The agent as it is saved: fields trimmed and cut, unknown tools dropped (the server does the same). */

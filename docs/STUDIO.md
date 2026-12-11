@@ -639,3 +639,37 @@ d'une autre origine, émetteur différent, `S256` absent, `state` rejoué ou exp
 métadonnées ou point d'accès sur une adresse privée : refusés sans connexion ; renouvellement avec rotation et deux
 tours simultanés ; jeton jamais dans une réponse, un journal ou un jeton de confirmation ; drapeau éteint : aucune
 route. Puis, avant d'allumer le drapeau : un essai réel par connecteur avec un compte de test, noté ici.
+
+## 11. Déroulés (chantier 1 de `docs/STUDIO_WORKFLOWS.md`)
+
+Un agent peut avoir un **déroulé** : 1 à 8 étapes typées (texte, tableau, fiche, Word, diapos, Excel, graphique,
+brouillon d'e-mail), des entrées (fichiers ou texte), des validations par la personne, des conditions et des
+« pour chaque ». Un agent sans déroulé ne change pas (spec `v: 2`, migration idempotente ; une page ancienne qui
+enregistre sans `v` garde le déroulé stocké).
+
+- **Données** : `birds/web/studio/workflow.py` (`clean_workflow`, sous-ensemble JSON Schema, conditions, références),
+  miroir page `static/studio-workflow-data.js` (mêmes codes d'erreur, fixtures partagées
+  `tests/data/studio_workflows/cases.json`).
+- **Exécution** : `birds/harness/workflow.py` (orchestrateur pur : vérifications en code, une correction ciblée,
+  budget `BIRD_STUDIO_WF_TOKENS`, pause), `birds/web/studio/workflow_web.py` (requête, jeton de reprise signé lié à
+  la conversation, empreintes SHA-256 des sorties renvoyées par la page, documents/diapos/classeurs/graphiques
+  construits en code). Événements `workflow`, `workflow_step`, `workflow_pause`, `workflow_done`, puis 2-3 puces.
+- **Éditeur** : section *Déroulé* entre *Consignes* et *Outils* (`static/studio-workflow.js/.css`, chargés à la
+  demande) : cartes d'étape, réordonner au pointeur et au clavier (Espace, ↑/↓, Espace, Échap, annoncé), Alt+↑/↓, menu
+  ⋯ (Dupliquer, Monter, Descendre, Supprimer avec Annuler), feuille plein écran à 360 px, erreurs sur place.
+  *Décrire le déroulé avec Bird* : `POST /api/studio/workflow/draft` (sortie structurée validée par schéma, réparée
+  une fois ; une amélioration qui ne change rien est refusée).
+- **Carte Déroulé** (`static/workflow-card.js/.css`) dans *Tester* : statuts des étapes, sorties dessinées depuis la
+  valeur validée de l'événement (tableau, fiche, plan du document, graphique à axe depuis zéro, e-mail), pause avec
+  *Valider et continuer / Corriger puis valider / Arrêter*, livrable exportable (Word, PowerPoint, Excel via
+  `/api/canvas/export`).
+- **Modèles** : rangée *Cas complexes* (7 modèles, `workflow_templates.json`, données de démo fictives dans
+  `birds/web/demo_data/studio/`).
+- **Interrupteur** : `BIRD_STUDIO_WORKFLOWS=1|0` ; sans réglage, allumé en démo et en local seulement.
+- **Tests** : `tests/test_studio_workflow*.py`, `tests/js/studio-workflow.test.mjs`, `tests/js/workflow-card.test.mjs`,
+  `tests/e2e/studio_workflow.spec.js` (captures `docs/screenshots/studio-workflows-2026-12-11/`).
+- **Mesure W1** : `scripts/studio_workflow_eval.py --app URL`, chiffres dans
+  `docs/measures/studio-workflows-2026-12-11.md`.
+- **Limites** : dans une étape, un outil qui écrit hors de Bird est refusé (pas encore de confirmation par appel) ;
+  une entrée longue est tronquée avec une note (pas encore d'indexation éphémère) ; le chat principal envoie l'agent
+  sans lancer son déroulé (le lancement se fait depuis *Tester*).

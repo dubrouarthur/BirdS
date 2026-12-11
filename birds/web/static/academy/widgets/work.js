@@ -3,7 +3,7 @@
 // roi-calc (the learner's own figures before / after: nothing invented).
 
 import { REFERENCES } from "../../footprint-data.js";
-import { button, clamp, h, live, num, prompt, s, strings, tr, urlLine } from "./kit.js";
+import { add, button, clamp, fill, h, live, num, prompt, s, strings, tr, urlLine } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -83,7 +83,7 @@ function promptBuilder(el, props, ctx, t) {
     gauge.setAttribute("aria-label", t("precision", n));
     label.textContent = t("precision", n);
   };
-  el.append(prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("parts") }),
+  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("parts") }),
     h("div", { class: "aw-options", role: "group", "aria-label": t("parts") }, PARTS.map((p) => h("button", {
       type: "button", class: "aw-opt", "aria-pressed": "false",
       on: { click: (ev) => { on[p] = !on[p]; ev.currentTarget.setAttribute("aria-pressed", String(on[p])); draw(); say(`${t(p)} : ${on[p] ? "✓" : "–"}. ${label.textContent}`); } } }, t(p)))),
@@ -121,7 +121,7 @@ function versions(el, props, ctx, t) {
   const box = h("div", { class: "aw-versions" });
   const draw = () => {
     const opts = doc.steps[st.versions.length - 1];
-    box.replaceChildren(
+    fill(box, 
       h("ol", { class: "aw-vtl" }, st.versions.map((_, i) => h("li", {}, h("button", {
         type: "button", class: "aw-opt", "aria-pressed": String(i === st.shown), on: { click: () => { st = { ...st, shown: i }; draw(); } } }, t("version", i + 1))))),
       h("p", { class: "aw-muted", text: `${t("now")} : ${t("version", st.shown + 1)}` }),
@@ -130,7 +130,7 @@ function versions(el, props, ctx, t) {
         type: "button", class: "aw-chip", on: { click: () => { st = step(st, i, doc); draw(); say(`${t("version", st.versions.length)} : ${tr(st.versions[st.shown], lang)}`); } } }, tr(o.label, lang)))))
         : button(t("restart"), () => { st = { versions: [doc.start], shown: 0 }; draw(); }, { class: "ac-btn ac-btn-quiet" }));
   };
-  el.append(prompt(tr(props.prompt, lang)), box);
+  add(el, prompt(tr(props.prompt, lang)), box);
   draw();
 }
 
@@ -158,12 +158,12 @@ function framing(el, props, ctx, t) {
     return [Math.cos(a) * v * 18, Math.sin(a) * v * 18];
   };
   const draw = () => {
-    svg.replaceChildren(...[1, 2, 3, 4, 5].map((r) => s("polygon", { points: CRITERIA.map((_, i) => pt(i, r).join(",")).join(" "), class: "aw-radar-grid" })),
+    fill(svg, ...[1, 2, 3, 4, 5].map((r) => s("polygon", { points: CRITERIA.map((_, i) => pt(i, r).join(",")).join(" "), class: "aw-radar-grid" })),
       s("polygon", { points: CRITERIA.map((c, i) => pt(i, sc[c]).join(",")).join(" "), class: "aw-radar-shape" }),
       ...CRITERIA.map((c, i) => { const [x, y] = pt(i, 5.9); return s("text", { x, y, "text-anchor": "middle", class: "aw-axis-label", text: t(c).split(" ")[0] }); }));
-    adv.replaceChildren(...advise(sc).map((k) => h("li", { text: t(k) })));
+    fill(adv, ...advise(sc).map((k) => h("li", { text: t(k) })));
   };
-  el.append(prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("sliders") }),
+  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("sliders") }),
     h("div", { class: "aw-frame-row" }, h("div", { class: "aw-sliders" }, CRITERIA.map((c) => {
       const id = `aw-fr-${c}-${Math.random().toString(36).slice(2, 6)}`;
       const o = h("output", { for: id, text: String(sc[c]) });
@@ -186,9 +186,9 @@ function roiCalc(el, props, ctx, t) {
   const say = live(el);
   const out = h("div", { class: "aw-result" });
   const draw = () => {
-    if (!st.before || !st.perWeek) return out.replaceChildren(h("p", { class: "aw-muted", text: t("none") }));
+    if (!st.before || !st.perWeek) return fill(out, h("p", { class: "aw-muted", text: t("none") }));
     const g = gain(st);
-    out.replaceChildren(g.minutesWeek > 0 ? h("p", {}, h("strong", { text: t("saved", num(g.minutesWeek, lang), num(g.hoursYear, lang, 1)) })) : h("p", { text: t("worse") }),
+    fill(out, g.minutesWeek > 0 ? h("p", {}, h("strong", { text: t("saved", num(g.minutesWeek, lang), num(g.hoursYear, lang, 1)) })) : h("p", { text: t("worse") }),
       h("p", { text: t("energyUsed", `${num(g.whYear, lang, 1)} Wh`) }));
   };
   const field = (k, label, max, step = 1) => {
@@ -196,7 +196,7 @@ function roiCalc(el, props, ctx, t) {
     return h("div", { class: "aw-field" }, h("label", { for: id, text: label }), h("input", { id, type: "number", class: "aw-number", min: "0", max: String(max), step: String(step), value: String(st[k] || ""), inputmode: "decimal",
       on: { input: (ev) => { const v = Number(ev.target.value); st[k] = Number.isFinite(v) ? clamp(v, 0, max) : 0; draw(); say(out.textContent); } } }));
   };
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" }, field("before", t("before"), 10000), field("after", t("after"), 10000),
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" }, field("before", t("before"), 10000), field("after", t("after"), 10000),
     field("perWeek", t("perWeek"), 10000), field("answers", t("answersPer"), 100), field("wh", t("whPer"), 100, 0.01)), out, urlLine(lang, "Google 2025", ref.url));
   draw();
 }

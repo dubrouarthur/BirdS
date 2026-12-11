@@ -97,6 +97,7 @@ def _class_rules(root: ET.Element) -> dict[str, list[tuple[str, str]]]:
         if _local(el.tag) != "style":
             continue
         css = re.sub(r"/\*.*?\*/", "", "".join(el.itertext()), flags=re.S)
+        css = re.sub(r"@[^{};]*;", "", css)  # @import, @charset…: dropped, without taking the next rule with them
         for selectors, body in re.findall(r"([^{}@]+)\{([^{}]*)\}", css):
             decls = _declarations(body)
             for sel in selectors.split(","):

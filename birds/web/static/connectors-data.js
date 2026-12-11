@@ -130,6 +130,16 @@ export function applyEvent(list, event) {
 
 // ------------------------------------------------------------------ the card
 
+// a logo of Bird's own directory (static/connectors/icons, connector-tile.js draws it): a file name, never an address
+const ICON_FILE = /^(si|logos|lobe|tsvg|site)-[a-z0-9][a-z0-9-]{0,56}\.(svg|png|webp)$/;
+
+/** A candidate's logo as the card may draw it, or null (the monogram is drawn). */
+export function iconOf(icon) {
+  if (!icon || typeof icon !== "object" || !ICON_FILE.test(String(icon.file || ""))) return null;
+  const kind = icon.kind === "glyph" && icon.file.endsWith(".svg") ? "glyph" : icon.kind === "image" ? "image" : "";
+  return kind ? { file: icon.file, kind, ...(kind === "glyph" && /^[0-9A-Fa-f]{6}$/.test(String(icon.color || "")) ? { color: icon.color } : {}) } : null;
+}
+
 /** The card's candidates as the page draws them (a stored conversation, an older server: checked again). */
 export function candidates(w) {
   return (Array.isArray(w?.candidates) ? w.candidates : [])
@@ -139,6 +149,7 @@ export function candidates(w) {
       name: str(c.name, 40) || str(c.host, 40) || "MCP",
       publisher: str(c.publisher, 60),
       monogram: (str(c.monogram, 2) || str(c.name, 1) || "M").toUpperCase(),
+      icon: iconOf(c.icon),
       host: str(c.host, 80) || hostOf(c.url),
       url: str(c.url, 300),
       auth: ["none", "bearer", "header", "oauth", "unknown"].includes(c.auth) ? c.auth : "unknown",

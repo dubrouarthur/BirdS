@@ -83,7 +83,7 @@ export function mountWorkflow(ctx) {
           const ref = `input:${x.id}`;
           set({ ...f, inputs: f.inputs.filter((y) => y !== x), steps: f.steps.map((s) => ({ ...s, uses: (s.uses || []).filter((u) => u !== ref) })) });
         } }, icon("cross")),
-        bad && h("p", { class: "sd-field-msg", text: errText(bad.code) }));
+        bad && h("p", { class: "sd-field-msg wf-msg", text: errText(bad.code) }));
     });
     const add = f.inputs.length < W.MAX_INPUTS && h("button", { class: "sd-chip sd-chip-add sd-add", type: "button", onclick: () => {
       let k = 1;
@@ -130,7 +130,7 @@ export function mountWorkflow(ctx) {
         f.steps.length < W.MAX_STEPS && h("button", { type: "button", role: "menuitem", text: t("studio.wf.step.dup"), onclick: () => set(W.duplicateStep(f, i), `.wf-step:nth-child(${i + 2}) .wf-title`) }),
         i > 0 && h("button", { type: "button", role: "menuitem", text: t("studio.wf.step.up"), onclick: () => move(i, i - 1, true) }),
         i < f.steps.length - 1 && h("button", { type: "button", role: "menuitem", text: t("studio.wf.step.down"), onclick: () => move(i, i + 1, true) }),
-        h("button", { type: "button", role: "menuitem", class: "is-danger", text: t("studio.wf.step.remove"), onclick: () => remove(i) })));
+        h("button", { type: "button", role: "menuitem", class: "wf-danger", text: t("studio.wf.step.remove"), onclick: () => remove(i) })));
     const toggle = h("button", { class: "btn btn-icon btn-quiet wf-open", type: "button", "aria-expanded": open ? "true" : "false", "aria-controls": `sd-wf-body-${s.id}`,
       "aria-label": open ? t("studio.wf.step.close") : t("studio.wf.step.open", { n: i + 1 }), onclick: () => ((st.open = open ? null : s.id), paint(), el.querySelector(`[data-step="${s.id}"] .wf-open`)?.focus()) }, icon("chevron"));
     const msgs = probs.length ? h("ul", { class: "wf-errs", role: "list" }, ...[...new Map(probs.map((p) => [`${p.field}:${p.code}`, p])).values()].map((p) => h("li", { text: errText(p.code) }))) : "";
@@ -150,7 +150,7 @@ export function mountWorkflow(ctx) {
     const field = (label, ...kids) => h("div", { class: "wf-field" }, h("span", { class: "wf-label", text: label }), ...kids);
     const sheet = ctx.narrow() ? h("div", { class: "wf-sheet-head" }, button("btn-quiet btn-small", "back", t("studio.wf.step.back"), () => ((st.open = null), paint())),
       h("span", { class: "wf-sheet-title", text: `${t("studio.wf.step", { n: i + 1 })} · ${s.title || t("studio.wf.step.untitled")}` })) : "";
-    return h("div", { class: `wf-step-body${ctx.narrow() ? " is-sheet" : ""}`, id: `sd-wf-body-${s.id}`, role: ctx.narrow() ? "dialog" : null, "aria-label": ctx.narrow() ? t("studio.wf.step", { n: i + 1 }) : null },
+    return h("div", { class: `wf-step-body${ctx.narrow() ? " wf-sheet" : ""}`, id: `sd-wf-body-${s.id}`, role: ctx.narrow() ? "dialog" : null, "aria-label": ctx.narrow() ? t("studio.wf.step", { n: i + 1 }) : null },
       sheet,
       field(t("studio.wf.step.instruction"), instr),
       field(t("studio.wf.step.uses"), h("div", { class: "wf-checks" }, ...uses.map((u) => check(u.kind === "step" ? t("studio.wf.src.step", { n: u.n }) + (u.label ? ` · ${u.label}` : "") : u.kind === "sources" ? t("studio.wf.src.sources") : u.label, (s.uses || []).includes(u.ref),
@@ -238,7 +238,7 @@ export function mountWorkflow(ctx) {
     const refs = f.steps.slice(0, i).flatMap((p) => W.fields(p).map((fl) => ({ ref: `step:${p.id}.${fl}`, label: `${t("studio.wf.src.step", { n: f.steps.indexOf(p) + 1 })} · ${fl}` })));
     const w = s.when;
     const later = f.steps.slice(i + 1);
-    const value = w && !["empty", "not_empty", "any"].includes(w.op) && h("input", { class: "sd-input", type: "text", value: w.value === true ? "true" : w.value === false ? "false" : w.value ?? "", "aria-label": t("studio.wf.step.when.value"),
+    const value = w && !["empty", "not_empty", "any"].includes(w.op) && h("input", { class: "sd-input wf-value", type: "text", value: w.value === true ? "true" : w.value === false ? "false" : w.value ?? "", "aria-label": t("studio.wf.step.when.value"),
       onchange: (e) => ((w.value = parseValue(e.target.value)), set(f)) });
     return h("div", { class: "wf-field" }, h("span", { class: "wf-label", text: t("studio.wf.step.when") }),
       h("div", { class: "wf-when-row" },
@@ -317,7 +317,7 @@ export function mountWorkflow(ctx) {
     card.setPointerCapture?.(e.pointerId);
     const y0 = e.clientY;
     let to = i;
-    card.classList.add("is-dragging");
+    card.classList.add("wf-dragging");
     const cards = [...list.children];
     const mids = cards.map((c) => c.getBoundingClientRect()).map((r) => r.top + r.height / 2);
     const onMove = (ev) => {
@@ -329,7 +329,7 @@ export function mountWorkflow(ctx) {
     const onUp = () => {
       card.removeEventListener("pointermove", onMove);
       card.style.transform = "";
-      card.classList.remove("is-dragging");
+      card.classList.remove("wf-dragging");
       if (to !== i) move(i, to);
     };
     card.addEventListener("pointermove", onMove);
@@ -340,7 +340,7 @@ export function mountWorkflow(ctx) {
   // ---------------------------------------------------------------- « Décrire le déroulé avec Bird »
   function describeBox() {
     const input = h("textarea", { class: "sd-input sd-auto", id: "sd-wf-say", rows: "3", maxlength: "4000", placeholder: t("studio.wf.describe.ph"), "aria-label": t("studio.wf.describe") });
-    const msg = h("p", { class: "sd-field-msg", role: "status" });
+    const msg = h("p", { class: "sd-field-msg wf-msg", role: "status" });
     const go = button("btn-primary btn-small", "spark", t("studio.wf.describe.go"), async () => {
       const text = input.value.trim();
       if (!text || st.busy) return;
@@ -416,7 +416,7 @@ export function launchCard(agent, { demo = [], start }) {
   const f = agent.workflow;
   const given = {};
   const files = {};
-  const msg = h("p", { class: "sd-field-msg", role: "status" });
+  const msg = h("p", { class: "sd-field-msg wf-msg", role: "status" });
   const rows = f.inputs.map((x) => {
     if (x.kind === "text") {
       const ta = h("textarea", { class: "sd-input sd-auto", rows: "3", maxlength: "20000", placeholder: t("studio.wf.run.paste", { name: x.label }), "aria-label": x.label, oninput: (e) => (given[x.id] = e.target.value) });
@@ -441,7 +441,7 @@ export function launchCard(agent, { demo = [], start }) {
     ...rows,
     h("div", { class: "wf-launch-row" },
       button("btn-primary btn-small", "play", t("studio.wf.run"), () => go(given, Object.values(files).flat())),
-      ...demo.slice(0, 3).map((d) => button("btn-quiet btn-small", "file", t("studio.wf.run.example", { label: d.label }), () => go(d.inputs, [])))),
+      ...demo.slice(0, 3).map((d) => button("btn-quiet btn-small wf-example", "file", t("studio.wf.run.example", { label: d.label }), () => go(d.inputs, [])))),
     msg);
 }
 

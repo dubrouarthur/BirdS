@@ -93,7 +93,7 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     # no remote logo, no secret: a monogram always, an icon only as a local file, nothing like a credential
     assert '"logo"' not in raw and "Bearer " not in raw
     for e in entries:
-        assert "icon" not in e or (connectors.ICONS / e["icon"]).is_file(), e["id"]
+        assert "icon" not in e or (connectors.ICONS / e["icon"]["file"]).is_file(), e["id"]
     for needle in (r"\bsk-[A-Za-z0-9]{8}", r"\bghp_", r"\bhf_[A-Za-z]{8}", r"\bxoxb-", r"\bsecret_[A-Za-z0-9]{8}"):
         assert not re.search(needle, raw), needle  # a key's shape (« task-mcp » is a host, not a key)
     assert all(c["id"] in {e["category"] for e in entries} for c in cat["categories"])  # no empty category
@@ -101,6 +101,9 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     ids = {e["id"] for e in entries}
     assert {"notion", "linear", "atlassian", "github", "gitlab", "sentry", "stripe", "paypal", "asana", "hubspot",
             "intercom", "canva", "figma", "webflow", "wix", "vercel", "supabase", "neon", "zapier", "datagouv"} <= ids  # fmt: skip
+
+
+ICON = {"file": "si-github.svg", "kind": "glyph", "color": "181717", "source": "simple-icons", "license": "CC0-1.0"}
 
 
 def _broken(change) -> dict:
@@ -148,10 +151,23 @@ def _broken(change) -> dict:
          or c["connectors"][2]["auth"].update(kind="bearer"), "does not match"),
         # where an address comes from is said: the registry, or else the vendor's documentation
         (lambda c: c["connectors"][0].pop("docs_url"), "docs_url"),
-        # an icon is a local file Bird serves (CSP: the browser contacts no third party)
-        (lambda c: c["connectors"][0].update(icon="https://cdn.example.com/carnet.svg"), "local file"),
-        (lambda c: c["connectors"][0].update(icon="carnet.gif"), "local file"),
-        (lambda c: c["connectors"][0].update(icon="absent-icon-for-tests.svg"), "icon file missing"),
+        # an icon is a local file Bird serves (CSP: the browser contacts no third party), said where it comes from
+        (lambda c: c["connectors"][0].update(icon="https://cdn.example.com/carnet.svg"), "an object"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "file": "https://cdn.example.com/carnet.svg"}), "local file"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "file": "../app.js"}), "local file"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "file": "carnet.svg"}), "local file"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "file": "si-carnet.gif"}), "local file"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "file": "si-absent-icon-for-tests.svg"}), "icon file missing"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "source": "svg-logos"}), "source and file prefix"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "kind": "script"}), "kind"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "color": "red"}), "RRGGBB"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "href": "https://x.example"}), "an object"),
+        (lambda c: c["connectors"][0].update(icon={k: v for k, v in ICON.items() if k != "license"}), "licence"),
+        (lambda c: c["connectors"][0].update(icon={**ICON, "url": "https://github.com/favicon.ico"}), "url"),
+        (lambda c: c.update(featured=["absent"]), "an id of the catalogue"),
+        (lambda c: c.update(featured=["carnet", "carnet"]), "distinct"),
+        (lambda c: c.update(featured=["carnet"] * 13), "distinct"),
+        (lambda c: c.update(extra=1), "version, reviewed"),
         (lambda c: c["connectors"][0].update(website="http://carnet.example.com/"), "https"),
         (lambda c: c.update(categories=[{"id": f"c{i}", "fr": "C", "en": "C"} for i in range(25)]), "1 to 24"),
     ],
@@ -208,7 +224,7 @@ def test_the_operator_shows_all_hides_or_restricts_to_an_allowlist(library):
     only = connectors.public("coffre,unknown")
     assert [e["id"] for e in only["connectors"]] == ["coffre"] and [c["id"] for c in only["categories"]] == ["notes"]
     off = connectors.public("0")
-    assert off == {"enabled": False, "reviewed": None, "categories": [], "connectors": []}
+    assert off == {"enabled": False, "reviewed": None, "categories": [], "connectors": [], "featured": []}
     assert connectors.enabled("") and not connectors.enabled("0") and not connectors.enabled("unknown")
 
 
@@ -225,7 +241,7 @@ def test_api_serves_the_library_and_follows_the_switch(library, monkeypatch):
         monkeypatch.setenv("BIRD_STUDIO_LIBRARY", "0")
         assert c.get("/api/studio").json()["connectors"] is False
         assert c.get("/api/studio/connectors").json() == {"enabled": False, "reviewed": None, "categories": [],
-                                                          "connectors": []}  # fmt: skip
+                                                          "connectors": [], "featured": []}  # fmt: skip
         # the library hidden, a pasted address still connects: the switch restricts what is suggested, nothing else
         r = c.post("/api/studio/mcp/connect", json={"server": {"url": fx.CARNET, "auth": {"kind": "none"}}})
         assert r.status_code == 200 and len(r.json()["tools"]) == 3

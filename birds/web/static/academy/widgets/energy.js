@@ -3,7 +3,7 @@
 // sourced figures across Bird) or from the learner's own input; the data-centre totals are the IEA's (sources.json).
 
 import { EQUIVALENTS, FLOPS, GRIDS, GRID_ORDER, REFERENCES, fmtAmount, fmtGrams, fmtWater, grams, water } from "../../footprint-data.js";
-import { clamp, h, live, num, prompt, s, sourceLine, strings, tr, urlLine } from "./kit.js";
+import { add, clamp, fill, h, live, num, prompt, s, sourceLine, strings, tr, urlLine } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -118,7 +118,7 @@ function dcBars(el, props, ctx, t) {
   svg.append(s("path", { d: "M40 170 H300", class: "aw-axis" }), ...bars);
   const table = h("table", { class: "ac-sr" }, h("caption", { text: t("table") }),
     h("tr", {}, h("th", { text: t("year") }), h("th", { text: t("value") })), DC.map((d) => h("tr", {}, h("td", { text: d.year }), h("td", { text: String(d.twh) }))));
-  el.append(prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("dcCaption") }), svg, table, sourceLine(ctx, "iea-2025"));
+  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("dcCaption") }), svg, table, sourceLine(ctx, "iea-2025"));
 }
 
 function multiplier(el, props, ctx, t) {
@@ -130,7 +130,7 @@ function multiplier(el, props, ctx, t) {
     out.textContent = t("total", fmtEnergy(total(st.wh, st.perDay, st.people, st.days), lang));
   };
   const upd = (k) => (v) => { st[k] = Number(v); draw(); say(out.textContent); };
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" },
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" },
     select(uid("aw-wh"), t("whPer"), [[String(pub.wh), t("published")], [String(stated.wh), t("stated")]], String(st.wh), upd("wh")),
     numberField(uid("aw-pd"), t("perDay"), st.perDay, upd("perDay"), { max: 1000 }),
     numberField(uid("aw-pp"), t("people"), st.people, upd("people"), { max: 1e10 }),
@@ -147,7 +147,7 @@ function energyCalc(el, props, ctx, t) {
   const draw = () => {
     const y = yearly(st.wh, st.perDay, st.grid);
     const eq = EQUIVALENTS.map((e) => ({ ...e, amount: (e.per === "wh" ? y.wh : y.g) / e.value }));
-    out.replaceChildren(
+    fill(out, 
       h("p", { class: "aw-muted", text: t("year1") }),
       h("dl", { class: "aw-stats" },
         h("div", {}, h("dt", { text: t("energy") }), h("dd", { text: fmtEnergy(y.wh, lang) })),
@@ -160,7 +160,7 @@ function energyCalc(el, props, ctx, t) {
     return y;
   };
   const upd = (k) => (v) => { st[k] = k === "grid" ? v : Number(v); const y = draw(); say(`${fmtEnergy(y.wh, lang)}, ${fmtGrams(y.g, lang)}, ${fmtWater(y.ml, lang)}`); };
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" },
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" },
     numberField(uid("aw-pd"), t("perDay"), st.perDay, upd("perDay"), { max: 1000 }),
     select(uid("aw-wh"), t("whPer"), [[String(pub.wh), t("published")], [String(stated.wh), t("stated")]], String(st.wh), upd("wh")),
     select(uid("aw-grid"), t("grid"), GRID_ORDER.map((k) => [k, `${t(k)} · ${num(GRIDS[k].g_per_kwh, lang)} g CO₂e/kWh`]), st.grid, upd("grid"))), out);
@@ -177,17 +177,17 @@ function waterExplorer(el, props, ctx, t) {
   const zones = ["servers", "cooling", "grid"];
   const res = h("p", { class: "aw-result" });
   const draw = () => {
-    svg.replaceChildren(
+    fill(svg, 
       s("rect", { x: 20, y: 40, width: 150, height: 110, rx: 10, class: `aw-z ${zone === "servers" ? "is-on" : ""}` }),
       ...[0, 1, 2].map((i) => s("rect", { x: 36 + i * 44, y: 60, width: 30, height: 74, rx: 3, class: "aw-rack" })),
       s("path", { d: "M190 150 V70 q20 -30 40 0 V150z", class: `aw-z ${zone === "cooling" ? "is-on" : ""}` }),
       s("path", { d: "M200 60 q10 -14 0 -26 M220 58 q10 -14 0 -26", class: "aw-steam" }),
       s("path", { d: "M262 150 L276 60 L290 150z M262 104 h28", class: `aw-z ${zone === "grid" ? "is-on" : ""}` }),
       s("path", { d: "M170 120 H190 M230 130 H262", class: "aw-pipe" }));
-    panel.replaceChildren(h("h4", { text: t("zone")[zone] }), h("p", { text: t("zoneText")[zone] }));
+    fill(panel, h("h4", { text: t("zone")[zone] }), h("p", { text: t("zoneText")[zone] }));
     res.textContent = t("waterFor", num(n, lang), fmtWater(waterFor(total(pub.wh, n)), lang));
   };
-  el.append(prompt(tr(props.prompt, lang)), svg,
+  add(el, prompt(tr(props.prompt, lang)), svg,
     h("div", { class: "aw-options", role: "group", "aria-label": t("zone").servers }, zones.map((z) => h("button", {
       type: "button", class: "aw-opt", "aria-pressed": "false", data: { zone: z },
       on: { click: (ev) => { zone = z; el.querySelectorAll("[data-zone]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.zone === z))); ev.currentTarget.setAttribute("aria-pressed", "true"); draw(); say(t("zoneText")[z]); } } }, t("zone")[z]))),
@@ -201,7 +201,7 @@ function gridSwitch(el, props, ctx, t) {
   const lang = ctx.lang;
   const wh = props.wh ?? pub.wh;
   const max = grams(wh, GRIDS.world.g_per_kwh);
-  el.append(prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: `${t("gridBars")} (${num(wh, lang, 2)} Wh)` }),
+  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: `${t("gridBars")} (${num(wh, lang, 2)} Wh)` }),
     h("ul", { class: "aw-bars" }, GRID_ORDER.map((k) => {
       const g = grams(wh, GRIDS[k].g_per_kwh);
       return h("li", { class: "aw-barrow" }, h("span", { class: "aw-bar-label", text: t(k) }),
@@ -223,10 +223,10 @@ function giantVsBird(el, props, ctx, t) {
     const r = ratio(st.big, st.small);
     const tilt = clamp(Math.log10(Math.max(1, r)) * 9, 0, 22);
     beam.setAttribute("transform", `rotate(${-tilt} 160 40)`);
-    beam.replaceChildren(s("path", { d: "M40 40 H280", class: "aw-balance-beam" }),
+    fill(beam, s("path", { d: "M40 40 H280", class: "aw-balance-beam" }),
       s("circle", { cx: 280, cy: 70, r: 10 + Math.sqrt(st.big) * 0.9, class: "aw-giant" }),
       s("circle", { cx: 40, cy: 66, r: 6 + Math.sqrt(st.small) * 0.9, class: "aw-bird" }));
-    out.replaceChildren(h("strong", { text: t("ratio", num(r, lang, 0)) }), " ",
+    fill(out, h("strong", { text: t("ratio", num(r, lang, 0)) }), " ",
       h("span", { class: "aw-muted", text: t("perWord", num(FLOPS.per_param * st.big * 1e9, lang), num(FLOPS.per_param * st.small * 1e9, lang)) }));
   };
   const slider = (k, label, min, max) => {
@@ -236,7 +236,7 @@ function giantVsBird(el, props, ctx, t) {
       h("input", { type: "range", id, min: String(min), max: String(max), step: "1", value: String(st[k]),
         on: { input: (ev) => { st[k] = Number(ev.target.value); o.textContent = num(st[k], lang); draw(); say(out.textContent); } } }), o);
   };
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-giant-row" }, ctx.art ? ctx.art("oiseau-academie", { cls: "aw-mini-art" }) : null,
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-giant-row" }, ctx.art ? ctx.art("oiseau-academie", { cls: "aw-mini-art" }) : null,
     svg, ctx.art ? ctx.art("robot-geant", { cls: "aw-mini-art" }) : null), out,
     slider("big", t("giant"), 50, 2000), slider("small", t("light"), 1, 50), sourceLine(ctx, "kaplan-2020"));
   draw();
@@ -255,11 +255,11 @@ function energyMap(el, props, ctx, t) {
   const draw = (announce) => {
     const key = SPOTS[at];
     const [bx, by] = coords[key];
-    map.replaceChildren(
+    fill(map, 
       ...SPOTS.map((k) => s("g", {}, s("circle", { cx: coords[k][0], cy: coords[k][1], r: 22, class: `aw-spot is-${k} ${k === key ? "is-on" : ""}` }),
         s("text", { x: coords[k][0], y: coords[k][1] + 36, "text-anchor": "middle", class: "aw-axis-label", text: k in GRIDS ? t(k) : t("short")[k] }))),
       s("path", { d: `M${bx - 10} ${by - 2} q10 -16 22 -4 l8 -2 -6 6 q-8 10 -24 0z`, class: "aw-map-bird" }));
-    panel.replaceChildren(h("p", {}, h("strong", { text: t("at", t("place")[key]) })),
+    fill(panel, h("p", {}, h("strong", { text: t("at", t("place")[key]) })),
       key in GRIDS ? h("p", { text: `${t("oneAnswer")} : ${t("perAnswer", fmtGrams(co2For(wh, key), lang))}` }) : h("p", { text: t("local") }),
       key in GRIDS ? urlLine(lang, GRIDS[key].source, GRIDS[key].url) : null);
     if (announce) say(panel.textContent);
@@ -271,7 +271,7 @@ function energyMap(el, props, ctx, t) {
     at = (at + d + SPOTS.length) % SPOTS.length;
     draw(true);
   });
-  el.append(prompt(tr(props.prompt, lang) || t("move")), map,
+  add(el, prompt(tr(props.prompt, lang) || t("move")), map,
     h("div", { class: "aw-options", role: "group", "aria-label": t("move") }, SPOTS.map((k, i) => h("button", {
       type: "button", class: "aw-opt", on: { click: () => { at = i; draw(true); } } }, k in GRIDS ? t(k) : t("place")[k]))), panel);
   draw(false);

@@ -2,7 +2,7 @@
 // sort-cards, flip-true-false, who-does-what, mode-picker, rights, right-size, risk-sorter, match.
 // props: { prompt?, columns?: [{ id, label }], items: [{ id, text, answer, why }] }. Buttons, never drag only.
 
-import { button, h, icon, live, prompt, strings, tr } from "./kit.js";
+import { add, button, fill, h, icon, live, prompt, strings, tr } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -56,7 +56,7 @@ export function mount(el, key, props, ctx) {
 
   const drawPyramid = () => {
     if (!pyramid) return;
-    pyramid.replaceChildren(...cols.map((c, i) => {
+    fill(pyramid, ...cols.map((c, i) => {
       const n = items.filter((it) => choices[it.id] === c.id).length;
       return h("div", { class: `aw-tier aw-tier-${i}` }, h("span", { text: c.label }), h("small", { text: t("tier", n) }));
     }));
@@ -85,12 +85,12 @@ export function mount(el, key, props, ctx) {
         done ? h("p", { class: "aw-why", tabindex: "-1" }, icon(ok ? "check" : "cross"), h("strong", { text: ok ? t("right") : t("review") }), " ", tr(it.why, lang)) : null));
     }
     const sc = score(choices, items);
-    foot.replaceChildren(sc.done
+    fill(foot, sc.done
       ? h("p", { class: "aw-result" }, h("strong", { text: t("score", sc.right, sc.total) }), " ",
           button(t("again"), () => { for (const k of Object.keys(choices)) delete choices[k]; draw(); }, { class: "ac-btn ac-btn-quiet" }))
       : h("p", { class: "aw-muted", text: t("left", items.length - Object.keys(choices).length) }));
     drawPyramid();
   };
-  el.append(prompt(tr(props.prompt, lang)), pyramid, list, foot);
+  add(el, prompt(tr(props.prompt, lang)), pyramid, list, foot);
   draw();
 }

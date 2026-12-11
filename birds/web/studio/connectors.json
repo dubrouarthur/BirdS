@@ -118,6 +118,20 @@
    "en": "Jobs and HR"
   }
  ],
+ "featured": [
+  "github",
+  "huggingface",
+  "context7",
+  "aws-knowledge",
+  "cloudflare-docs",
+  "deepwiki",
+  "notion",
+  "linear",
+  "figma",
+  "stripe",
+  "atlassian",
+  "canva"
+ ],
  "connectors": [
   {
    "id": "github",

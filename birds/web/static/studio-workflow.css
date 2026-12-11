@@ -44,7 +44,7 @@
   align-items: center;
   gap: var(--sp-2);
 }
-.wf-input .sd-field-msg {
+.wf-input .wf-msg {
   grid-column: 1 / -1;
 }
 .wf-select {
@@ -75,7 +75,7 @@
   border-color: var(--danger-line);
 }
 .wf-step.is-grabbed,
-.wf-step.is-dragging {
+.wf-step.wf-dragging {
   border-color: var(--accent);
   box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
   position: relative;
@@ -188,7 +188,7 @@
 .wf-menu-pop button:focus-visible {
   background: var(--hover);
 }
-.wf-menu-pop .is-danger {
+.wf-menu-pop .wf-danger {
   color: var(--danger-ink);
 }
 .wf-sum {
@@ -313,7 +313,7 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
-.wf-when-row .sd-input:not(select) {
+.wf-when-row .wf-value {
   flex: 1;
   min-inline-size: 90px;
 }
@@ -342,8 +342,11 @@
 /* the Tester's launch card */
 .wf-launch {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  box-sizing: border-box;
   gap: var(--sp-2);
-  inline-size: min(100%, 560px);
+  inline-size: 100%;
+  max-inline-size: 560px;
   margin: 0 auto var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--line);
@@ -368,7 +371,7 @@
   .wf-errs {
     padding-inline-start: 0;
   }
-  .wf-step-body.is-sheet {
+  .wf-step-body.wf-sheet {
     position: fixed;
     inset: 0;
     z-index: 60;
@@ -377,7 +380,7 @@
     border: 0;
     background: var(--surface);
   }
-  .wf-step-body.is-sheet .wf-sheet-head {
+  .wf-step-body.wf-sheet .wf-sheet-head {
     display: flex;
     position: sticky;
     inset-block-start: calc(-1 * var(--sp-3));
@@ -430,4 +433,19 @@
   .wf-head {
     gap: var(--sp-1);
   }
+}
+.wf-launch-row {
+  align-items: flex-start;
+}
+.wf-launch-row .wf-example {
+  justify-content: flex-start;
+  max-inline-size: 100%;
+  text-align: start;
+  white-space: normal;
+}
+.wf-launch textarea,
+.wf-launch input[type="file"] {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 100%;
 }

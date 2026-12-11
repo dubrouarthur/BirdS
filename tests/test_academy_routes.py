@@ -1,0 +1,105 @@
+"""Bird Academy pages (birds/web/academy.py, docs/ACADEMY.md): the French and English addresses, the same strict CSP
+as the chat, a readable <noscript> copy, nothing fetched from a third party, 404 for what does not exist, certificate
+pages kept out of search engines."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from birds.web.academy_content import content
+from birds.web.server import create_app
+from tests.test_web import settings
+
+PAGES_FR = ["/academie", "/academie/", "/academie/decouvrir", "/academie/decouvrir/une-idee",
+            "/academie/decouvrir/ia-faible-forte", "/academie/examen", "/academie/certificat", "/academie/glossaire",
+            "/academie/langage"]  # fmt: skip
+PAGES_EN = ["/en/academy", "/en/academy/decouvrir", "/en/academy/decouvrir/histoire", "/en/academy/exam",
+            "/en/academy/certificate", "/en/academy/glossary"]  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(create_app(settings())) as c:
+        yield c
+
+
+@pytest.mark.parametrize("url", PAGES_FR + PAGES_EN)
+def test_pages_answer_with_the_shell_in_their_language(client, url):
+    r = client.get(url)
+    assert r.status_code == 200, url
+    assert r.headers["content-type"].startswith("text/html")
+    lang = "en" if url.startswith("/en/") else "fr"
+    assert f'<html lang="{lang}"' in r.text
+    assert r.headers.get("content-language") == lang
+    assert '<script type="module" src="/static/v/' in r.text and "/academy/js/app.js" in r.text
+    assert "<noscript>" in r.text and "__" not in re.sub(r"<noscript>.*</noscript>", "", r.text, flags=re.S)
+
+
+def test_same_strict_csp_and_headers_as_the_chat(client):
+    chat = client.get("/")
+    for url in ("/academie", "/en/academy/decouvrir/histoire", "/academie/certificat/abcdefgh.ijklmnop"):
+        r = client.get(url)
+        assert r.headers["content-security-policy"] == chat.headers["content-security-policy"], url
+        assert "'unsafe-inline'" not in r.headers["content-security-policy"]
+        for h in ("x-content-type-options", "referrer-policy", "x-frame-options"):
+            if h in chat.headers:
+                assert r.headers.get(h) == chat.headers[h], (url, h)
+
+
+def test_shell_loads_nothing_from_a_third_party(client):
+    html = client.get("/academie").text
+    for attr in re.findall(r'(?:src|href)="([^"]+)"', html):
+        assert not re.match(r"(?i)(https?:)?//", attr), attr
+    assert "style=" not in re.sub(r"<noscript>.*</noscript>", "", html, flags=re.S)  # the CSP refuses inline styles
+
+
+def test_head_and_unknown_pages(client):
+    assert client.head("/academie").status_code == 200
+    assert client.head("/en/academy/decouvrir").status_code == 200
+    for url in ("/academie/inconnu", "/academie/decouvrir/inconnue", "/en/academy/nope", "/academie/Decouvrir",
+                "/academie/decouvrir/une-idee/plus", "/academie/certificat/<script>"):  # fmt: skip
+        assert client.get(url).status_code == 404, url
+
+
+def test_noscript_copy_is_readable_and_escaped(client):
+    html = client.get("/academie/decouvrir/une-idee").text
+    nos = re.search(r"<noscript>(.*)</noscript>", html, re.S).group(1)
+    les = content().lesson("decouvrir", "une-idee")
+    assert les["title"]["fr"].replace("'", "&#x27;") in nos or les["title"]["fr"] in nos
+    assert "<script" not in nos.lower()
+    home = client.get("/en/academy").text
+    assert 'href="/en/academy/decouvrir"' in home  # written courses are linked, the others say « coming soon »
+
+
+def test_alternate_language_and_robots(client):
+    fr = client.get("/academie/decouvrir/histoire").text
+    assert '<link rel="alternate" hreflang="en" href="/en/academy/decouvrir/histoire">' in fr
+    en = client.get("/en/academy/exam").text
+    assert '<link rel="alternate" hreflang="fr" href="/academie/examen">' in en
+    assert 'content="index, follow"' in fr
+    for url in ("/academie/certificat", "/en/academy/certificate/abcdefgh.ijklmnop"):
+        assert 'content="noindex, nofollow"' in client.get(url).text, url
+
+
+def test_certificate_switch_follows_signing(client):
+    assert 'data-cert="on"' in client.get("/academie").text
+    with TestClient(create_app(settings(signing="ephemeral"))) as c:
+        assert 'data-cert="off"' in c.get("/academie").text
+
+
+def test_api_is_never_cached(client):
+    r = client.get("/api/academy/quiz/decouvrir")
+    assert r.status_code == 200
+    assert "no-store" in r.headers.get("cache-control", "")
+
+
+def test_chat_links_to_the_academy():
+    from birds.web.assets import STATIC_DIR
+
+    index = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="nav-academy"' in index and 'href="/academie"' in index
+    app = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "function academyFromLink()" in app and '"/en/academy"' in app

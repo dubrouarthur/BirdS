@@ -739,10 +739,10 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
                     )
     d.line((left, y_of(max(lo, 0.0)), right, y_of(max(lo, 0.0))), fill=_hex(muted), width=2)
     if lo > 0:  # the value axis does not start at zero: two slanted strokes cut its foot (chart.js breakMark)
-        yb = y_of(lo)
-        d.rectangle((left - 14, yb - 18, left + 14, yb + 4), fill=(255, 255, 255))
-        for dx in (-12, 2):
-            d.line((left + dx, yb + 2, left + dx + 10, yb - 16), fill=_hex(muted), width=3)
+        yb, xb = y_of(lo), left + 22  # on the lowest grid line, clear of its tick label
+        d.rectangle((xb - 16, yb - 18, xb + 16, yb + 6), fill=(255, 255, 255))
+        for dx in (-14, 0):
+            d.line((xb + dx, yb + 4, xb + dx + 12, yb - 16), fill=_hex(muted), width=3)
     if unit:  # the axis title, above the value labels and inside the picture
         d.text((16, max(2, top - 40)), unit[:12], fill=_hex(muted), font=f_lab)
     out = io.BytesIO()

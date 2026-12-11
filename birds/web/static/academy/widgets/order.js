@@ -2,7 +2,7 @@
 // an agent's steps; sending before a human validates is flagged: human oversight). Up / down buttons, no drag needed.
 // props: { prompt?, steps: [{ id, text }] in the right order, rule?: { before, after, message } }
 
-import { button, h, icon, live, prompt, shuffled, strings, tr } from "./kit.js";
+import { add, button, fill, h, icon, live, prompt, shuffled, strings, tr } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -47,7 +47,7 @@ export function mount(el, key, props, ctx) {
   const list = h("ol", { class: "aw-steps" });
   const foot = h("div", { class: "aw-foot" });
   const draw = (focus) => {
-    list.replaceChildren(...order.map((id, i) => {
+    fill(list, ...order.map((id, i) => {
       const mark = result ? (result.positions[i] ? "is-right" : "is-wrong") : "";
       return h("li", { class: `aw-step ${mark}`.trim() },
         h("span", { class: "aw-step-n", text: String(i + 1), "aria-hidden": "true" }),
@@ -65,7 +65,7 @@ export function mount(el, key, props, ctx) {
     const id = order[i];
     order = move(order, i, d);
     result = null;
-    foot.replaceChildren(actions());
+    fill(foot, actions());
     say(t("moved", text[id], order.indexOf(id) + 1));
     draw({ id, d: String(d) });
   };
@@ -74,13 +74,13 @@ export function mount(el, key, props, ctx) {
       result = check(order, steps);
       const msg = result.ok ? t("ok") : t("partial", result.right, steps.length);
       const broken = breaks(order, props.rule);
-      foot.replaceChildren(actions(), h("p", { class: `aw-result ${result.ok ? "is-right" : ""}` }, icon(result.ok ? "check" : "cross"), " ", msg),
+      fill(foot, actions(), h("p", { class: `aw-result ${result.ok ? "is-right" : ""}` }, icon(result.ok ? "check" : "cross"), " ", msg),
         broken ? h("p", { class: "aw-rule" }, h("strong", { text: `${t("rule")} · ` }), tr(props.rule.message, lang)) : null);
       say(msg + (broken ? ` ${tr(props.rule.message, lang)}` : ""));
       draw();
     }, { class: "ac-btn" }),
-    button(t("again"), () => { order = shuffled(order, order.length + Math.floor(Math.random() * 97)); result = null; foot.replaceChildren(actions()); draw(); }, { class: "ac-btn ac-btn-quiet" }));
-  el.append(prompt(tr(props.prompt, lang)), list, foot);
+    button(t("again"), () => { order = shuffled(order, order.length + Math.floor(Math.random() * 97)); result = null; fill(foot, actions()); draw(); }, { class: "ac-btn ac-btn-quiet" }));
+  add(el, prompt(tr(props.prompt, lang)), list, foot);
   foot.append(actions());
   draw();
 }

@@ -211,6 +211,11 @@ def get_statistics(args: dict, ctx) -> str:
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec, "source": "data", "data_source": src}
     if p.get("level"):  # a stock or a count (inhabitants, GDP, start-ups): its axis starts at zero (chart.js, chartsense)
         spec["zero"] = True
+    elif spec.get("type") == "line":
+        from birds.harness import chartsense
+
+        if chartsense.look(spec).get("break"):  # a rate far from zero: the card cuts its axis and draws the break
+            spec["axis_break"] = True  # (chart.js lineAxis, the same rule): said in the spec for every reader
     ctx.charts.append(spec)
     n_src = http.cite(ctx, src["url"])
     ctx.step_info = {"chart": spec["id"], "values": len(rows), "series": len(names_shown), "type": spec["type"],

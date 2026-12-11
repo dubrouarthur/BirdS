@@ -165,8 +165,115 @@ test("the catalogue as the page uses it: texts in both languages, a privacy line
     }
     assert.match(c.monogram, /^[A-Za-z0-9]{1,3}$/); // a neutral monogram, the fallback of an icon
     assert.ok(!("logo" in c));
-    if ("icon" in c) assert.match(c.icon, /^[a-z0-9][a-z0-9-]*\.(svg|png|webp)$/); // a local file, never a remote one
+    if ("icon" in c) assert.match(c.icon.file, /^(si|logos|lobe|tsvg|site)-[a-z0-9][a-z0-9-]*\.(svg|png|webp)$/); // a local file, never a remote one
+    if ("icon" in c) assert.ok(!/^https?:|\//.test(c.icon.file), c.id);
     if (c.website) assert.ok(C.safeLink(c.website), `${c.id} website`);
   }
   assert.equal(C.text(null, "fr"), "");
+});
+
+// ------------------------------------------------------------------ hundreds of entries: filters, order, pages
+
+test("status filter: available, soon or all, combined with the search and the category", () => {
+  const all = C.filterConnectors(CAT, {});
+  const avail = C.filterConnectors(CAT, { status: "available" });
+  const soon = C.filterConnectors(CAT, { status: "soon" });
+  assert.equal(avail.length + soon.length, all.length);
+  assert.ok(avail.length >= 1 && avail.every((c) => !C.isSoon(c)));
+  assert.ok(soon.every((c) => C.isSoon(c)));
+  assert.ok(C.filterConnectors(CAT, { status: "available", query: "github" }).map((c) => c.id).includes("github"));
+  assert.deepEqual(C.filterConnectors(CAT, { status: "soon", query: "github" }).map((c) => c.id).includes("github"), false);
+  assert.ok(C.filterConnectors(CAT, { status: "available", category: "documentation" }).every((c) => c.category === "documentation" && !C.isSoon(c)));
+  assert.deepEqual(C.filterConnectors(CAT, { status: "nope" }).length, all.length); // an unknown status filters nothing
+  assert.deepEqual(C.STATUSES, ["all", "available", "soon"]);
+});
+
+test("facets: a category's count follows the search and the status, a status's the search and the category", () => {
+  const f = C.facets(CAT, {});
+  assert.equal(f.all, CAT.connectors.length);
+  assert.equal(Object.values(f.categories).reduce((a, b) => a + b, 0), CAT.connectors.length);
+  for (const cat of C.categoriesOf(CAT)) assert.equal(f.categories[cat.id], CAT.connectors.filter((c) => c.category === cat.id).length, cat.id);
+  assert.equal(f.status.available + f.status.soon, f.status.all);
+  // a category chosen: the status counts are its own, the category counts are not narrowed by it
+  const d = C.facets(CAT, { category: "documentation" });
+  assert.equal(d.status.all, CAT.connectors.filter((c) => c.category === "documentation").length);
+  assert.deepEqual(d.categories, f.categories);
+  // the status chosen narrows the categories' counts
+  const a = C.facets(CAT, { status: "available" });
+  assert.equal(a.all, C.filterConnectors(CAT, { status: "available" }).length);
+  assert.ok(!a.categories.marketing); // no marketing server connects today
+  // the search narrows both
+  const q = C.facets(CAT, { query: "cloudflare" });
+  assert.equal(q.all, C.filterConnectors(CAT, { query: "cloudflare" }).length);
+  assert.equal(q.status.all, q.all);
+  assert.deepEqual(C.facets(null, {}), { all: 0, categories: {}, status: { all: 0, available: 0, soon: 0 } });
+});
+
+test("sort: the catalogue's order by default (connectable first), by name or by publisher as a person reads them", () => {
+  const list = C.filterConnectors(CAT, {});
+  assert.deepEqual(C.sortConnectors(list).map((c) => c.id), CAT.connectors.map((c) => c.id));
+  assert.ok(!C.isSoon(C.sortConnectors(list, "recommended")[0])); // what connects comes first
+  const byName = C.sortConnectors(list, "name", "fr").map((c) => c.name);
+  const coll = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
+  for (let i = 1; i < byName.length; i++) assert.ok(coll.compare(byName[i - 1], byName[i]) <= 0, `${byName[i - 1]} > ${byName[i]}`);
+  const byPub = C.sortConnectors(list, "publisher", "en").map((c) => c.publisher);
+  for (let i = 1; i < byPub.length; i++) assert.ok(new Intl.Collator("en", { sensitivity: "base", numeric: true }).compare(byPub[i - 1], byPub[i]) <= 0);
+  // accents and case do not decide the order; the list given is never changed
+  const mini = [{ name: "zeta", publisher: "b" }, { name: "Éclair", publisher: "a" }, { name: "alpha", publisher: "c" }];
+  assert.deepEqual(C.sortConnectors(mini, "name").map((c) => c.name), ["alpha", "Éclair", "zeta"]);
+  assert.deepEqual(mini.map((c) => c.name), ["zeta", "Éclair", "alpha"]);
+  assert.deepEqual(C.sortConnectors(mini, "publisher").map((c) => c.publisher), ["a", "b", "c"]);
+  assert.deepEqual(C.sortConnectors(null), []);
+  assert.deepEqual(C.SORTS, ["recommended", "name", "publisher"]);
+});
+
+test("pages: 24 cards first, 24 more at each « Voir plus », never fewer than a page", () => {
+  const list = C.filterConnectors(CAT, {});
+  assert.equal(C.PAGE, 24);
+  const first = C.pageOf(list);
+  assert.equal(first.shown.length, 24);
+  assert.equal(first.rest, list.length - 24);
+  const second = C.pageOf(list, 48);
+  assert.deepEqual(second.shown.slice(0, 24), first.shown); // the next page adds, it never reorders
+  assert.equal(second.rest, list.length - 48);
+  const last = C.pageOf(list, 10_000);
+  assert.equal(last.shown.length, list.length);
+  assert.equal(last.rest, 0);
+  assert.equal(C.pageOf(list, 3).shown.length, 24); // a page at least
+  assert.deepEqual(C.pageOf([], 24), { shown: [], rest: 0 });
+  assert.deepEqual(C.pageOf(null), { shown: [], rest: 0 });
+});
+
+test("« À la une »: the catalogue's chosen entries, in its order, only when the library is at rest", () => {
+  const f = C.featuredOf(CAT);
+  assert.deepEqual(f.map((c) => c.id), CAT.featured);
+  assert.ok(f.length >= 6 && f.length <= 12);
+  assert.ok(f.slice(0, 6).every((c) => !C.isSoon(c))); // what connects today leads the row
+  assert.deepEqual(C.featuredOf({ featured: ["absent", "github"], connectors: CAT.connectors }).map((c) => c.id), ["github"]);
+  assert.deepEqual(C.featuredOf({}), []);
+  assert.equal(C.atRest({}), true);
+  assert.equal(C.atRest({ query: "  " }), true);
+  for (const busy of [{ query: "x" }, { category: "ai" }, { status: "soon" }, { sort: "name" }]) assert.equal(C.atRest(busy), false, JSON.stringify(busy));
+});
+
+test("logos: most publishers have one, local and credited; the strings that word them exist in both languages", () => {
+  const withLogo = CAT.connectors.filter((c) => c.icon);
+  assert.ok(withLogo.length >= 150, String(withLogo.length));
+  for (const c of withLogo) {
+    const credit = C.logoCredit(c);
+    assert.ok(credit && ["simple-icons", "svg-logos", "lobe-icons", "thesvg", "site"].includes(credit[0]), c.id);
+    if (credit[0] !== "site") assert.ok(credit[1], `${c.id}: a package's logo says its licence`);
+    for (const lang of ["fr", "en"]) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.logo.${credit[0]}`], `${lang} ${credit[0]}`);
+  }
+  assert.deepEqual(C.logoCredit(byId("github")), ["simple-icons", "CC0-1.0"]);
+  assert.equal(C.logoCredit({ icon: null }), null);
+  assert.deepEqual(C.logoCredit({ icon: { source: "site", url: "https://www.example.com/favicon.svg" } }), ["site", "www.example.com"]);
+  for (const lang of ["fr", "en"]) {
+    const credits = CONNECTOR_STRINGS[lang]["studio.lib.credits"];
+    assert.ok(/Simple Icons/.test(credits) && /CC0/.test(credits) && /MIT/.test(credits), lang); // source and licence shown
+    for (const key of ["studio.lib.featured", "studio.lib.sort", "studio.lib.status", "studio.lib.more", "studio.lib.shown", "studio.lib.logo.none", "studio.lib.logo.trademark"]) assert.ok(CONNECTOR_STRINGS[lang][key], `${lang} ${key}`);
+    for (const code of C.SORTS) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.sort.${code}`], `${lang} sort ${code}`);
+    for (const code of C.STATUSES) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.status.${code}`], `${lang} status ${code}`);
+    for (const key of ["studio.lib.shown", "studio.lib.more", "studio.lib.more.done"]) assert.ok(CONNECTOR_STRINGS[lang][`${key}.one`], `${lang} ${key}.one`);
+  }
 });

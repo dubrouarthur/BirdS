@@ -113,7 +113,9 @@ def _noscript_lesson(les: dict, lang: str) -> str:
                 out.append("<ul>" + "".join(f"<li>{_e(x[lang])}</li>" for x in b["items"]) + "</ul>")
             elif b["kind"] == "figure":
                 out.append(f"<p><strong>{_e(b['value'][lang])}</strong> {_e(b['caption'][lang])}</p>")
-    out.append(f"<h2>{w['takeaways']}</h2><ul>" + "".join(f"<li>{_e(x[lang])}</li>" for x in les["takeaways"]) + "</ul>")
+    out.append(
+        f"<h2>{w['takeaways']}</h2><ul>" + "".join(f"<li>{_e(x[lang])}</li>" for x in les["takeaways"]) + "</ul>"
+    )
     out.append(f"<p>{_e(w['noscript'])}</p>")
     return "".join(out)
 
@@ -176,34 +178,33 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             raise api_error(404, "not_found", "unknown page")
         return value
 
+    def bind(lang: str):
+        def p_home(request: Request):
+            return page(request, lang, "home")
+
+        def p_exam(request: Request):
+            return page(request, lang, "exam")
+
+        def p_cert(request: Request):
+            return page(request, lang, "cert")
+
+        def p_glossary(request: Request):
+            return page(request, lang, "glossary")
+
+        def p_verify(request: Request, token: str):
+            return page(request, lang, "verify", token=token)
+
+        def p_course(request: Request, course: str):
+            return page(request, lang, "course", ok_id(course))
+
+        def p_lesson(request: Request, course: str, lesson: str):
+            return page(request, lang, "lesson", ok_id(course), ok_id(lesson))
+
+        return p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson
+
     for lang, w in WORDS.items():
         home = w["home"]
-
-        def bind(lang=lang):
-            def p_home(request: Request):
-                return page(request, lang, "home")
-
-            def p_exam(request: Request):
-                return page(request, lang, "exam")
-
-            def p_cert(request: Request):
-                return page(request, lang, "cert")
-
-            def p_glossary(request: Request):
-                return page(request, lang, "glossary")
-
-            def p_verify(request: Request, token: str):
-                return page(request, lang, "verify", token=token)
-
-            def p_course(request: Request, course: str):
-                return page(request, lang, "course", ok_id(course))
-
-            def p_lesson(request: Request, course: str, lesson: str):
-                return page(request, lang, "lesson", ok_id(course), ok_id(lesson))
-
-            return p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson
-
-        p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson = bind()
+        p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson = bind(lang)
         opts = {"methods": ["GET", "HEAD"], "include_in_schema": False, "response_class": HTMLResponse}
         app.add_api_route(home, p_home, **opts)
         app.add_api_route(home + "/", p_home, **opts)

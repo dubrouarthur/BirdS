@@ -25,7 +25,7 @@ class Scripted:
         self.texts, self.prompts = list(texts), []
 
     def generate(self, prompt, max_tokens, stop=None, **kw):
-        self.prompts.append(json.loads(prompt))
+        self.prompts.append(json.JSONDecoder().raw_decode(prompt)[0])  # a thinking level appends its opening
         text = self.texts.pop(0) if self.texts else "Fini."
         return {"text": text, "completion_tokens": 20, "prompt_tokens": 100, "finish_reason": "stop"}
 
@@ -91,6 +91,24 @@ def test_an_honest_give_up_after_every_source_is_down_stands(offline, tmp_path):
     assert agentfirst.outages(run.steps) == {"lookup_entity", "web_search", "get_statistics"}
 
 
+def test_the_self_review_never_sends_back_an_honest_stop(offline, tmp_path, monkeypatch):
+    """J3, after 1: the self-review sent the honest answer back twice (« document, graphique missing ») and got a
+    document of seven sections each saying that no source answered. Three sources down: no review round."""
+    from birds.harness import selfcheck
+
+    judged = []
+    monkeypatch.setattr(selfcheck, "judge", lambda *a, **kw: judged.append(a) or pytest.fail("judged"))
+    texts = [call("lookup_entity", name="Saint-Cloud"), call("web_search", query="Saint-Cloud population"),
+             call("get_statistics", indicator="population", places="Saint-Cloud"),
+             "Rien n'a répondu.</think>\n\n" + HONEST]  # fmt: skip  (faucon thinks: the answer follows </think>)
+    agent, llm, _ = agent_for(texts, tmp_path)
+    run = agent.run("Crée un document sur Saint-Cloud avec un graphique de population.", lang="fr",
+                    reflexion="faucon")  # fmt: skip
+    assert run.answer.startswith("Aucune de mes sources") and not judged and not run.files
+    assert agentfirst.honest_stop(HONEST, "document sur Saint-Cloud", run.steps)
+    assert not agentfirst.honest_stop(HONEST, "document sur Saint-Cloud", run.steps[:1])
+
+
 def test_the_give_up_guard_never_offers_a_deliverable_tool():
     """make_document, make_slides, make_sheet, create_in_canvas… write what the model holds: never « not tried »."""
     steps = [Step(0, "web_search", {}, error="HTTP 429")]
@@ -150,6 +168,23 @@ def test_make_sheet_says_a_formula_cell_is_a_real_formula(tmp_path):
     assert "=SUM(B2:B6)" in sheet["function"]["description"] and "row 2" in sheet["function"]["description"]
 
 
+def test_a_sheet_of_values_says_nothing_is_computed(tmp_path):
+    """J5, after 1: values only, and the answer still claimed « totaux calculés par des formules ». The result now says
+    what is not in the file (agent mode only: the 4B keeps its trained result)."""
+    from birds.harness.config import Context
+    from birds.harness.tools.files import make_sheet
+
+    plain = {"title": "Budget", "columns": ["Libellé", "Montant"], "rows": [["Loyer", 800], ["Courses", 400]]}
+    ctx = Context(config=Config(workspace=tmp_path), http=None)
+    ctx.agent_first = True
+    assert "no formula: values only" in make_sheet(dict(plain), ctx)
+    summed = {**plain, "rows": [*plain["rows"], ["Total", "=SUM(B2:B3)"]]}
+    out = make_sheet(dict(summed, title="Budget 2"), ctx)
+    assert "1 formula(s)" in out and "no formula" not in out
+    ctx4 = Context(config=Config(workspace=tmp_path), http=None)
+    assert "no formula" not in make_sheet(dict(plain, title="Budget 3"), ctx4)
+
+
 def test_edit_file_matches_like_qwen_code_and_shows_the_change(tmp_path):
     """The deterministic cascade of the work loop (exactedit): an `old` quoted with a typographic apostrophe and
     without its indentation still lands, the file keeps its indentation, the result shows the lines changed; a miss
@@ -206,13 +241,53 @@ def test_a_month_series_is_read_as_time_never_as_a_ranking():
               "novembre", "décembre"]  # fmt: skip
     vals = [12400, 11800, 14100, 15350, 16900, 18200, 17650, 13900, 16100, 17400, 19800, 23500]
     res = {"title": "Total ventes par mois", "kind": "category", "unit": "", "total": 197100,
-           "query": {"op": "aggregate", "sort": "natural"}, "rows": [list(r) for r in zip(months, vals)]}  # fmt: skip
+           "query": {"op": "aggregate", "sort": "natural"}, "rows": [list(r) for r in zip(months, vals, strict=True)]}  # fmt: skip
     text = explain(res, "fr").replace(" ", " ")
     assert "décembre (23 500)" in text and "février (11 800)" in text and "arrive en tête" not in text
     regions = {**res, "title": "Par région", "rows": [["Sud", 5], ["Nord", 9], ["Est", 7]]}
     assert explain(regions, "fr").startswith("**Par région** : Nord arrive en tête avec 9, devant Est (7)")
     low = {**regions, "query": {"sort": "asc", "top": 3}}
     assert explain(low, "en") == "**Par région** : the lowest is Sud (5), then Est (7)."
+
+
+def test_a_line_over_months_keeps_the_months_order(tmp_path):
+    """J8, after 1: the planner chose « line » with « sort asc »: a line through février, janvier, août… A line over
+    a sequence follows the sequence; a ranking of regions keeps its sort."""
+    import sys
+
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
+    from test_analysis_planner import TOK, Scripted
+
+    from birds.harness.analysis.hooks import prepare
+
+    months = ["janvier", "février", "mars", "avril", "mai", "juin"]
+    rows = zip(months, [12400, 11800, 14100, 15350, 16900, 18200], ["Nord", "Sud"] * 3, strict=True)
+    (tmp_path / "ventes.csv").write_text("mois;ventes;region\n" + "".join(f"{m};{v};{r}\n" for m, v, r in rows))
+    asked = {"analysis": {"op": "aggregate", "measure": "ventes", "agg": "sum", "by": "mois", "sort": "asc"},
+             "chart": "line"}  # fmt: skip
+    prep = prepare(tmp_path, ["ventes.csv"], "graphique de l'évolution des ventes", llm=Scripted(asked), tok=TOK,
+                   mode="model", structured="x")  # fmt: skip
+    assert prep.chart["labels"] == months and prep.card["answer"]["query"]["sort"] == "natural"
+    ranked = {"analysis": {**asked["analysis"], "by": "region"}, "chart": "hbar"}
+    prep = prepare(tmp_path, ["ventes.csv"], "les régions du plus bas au plus haut", llm=Scripted(ranked), tok=TOK,
+                   mode="model", structured="x")  # fmt: skip
+    assert prep.card["answer"]["query"]["sort"] == "asc"
+
+
+def test_the_checklist_ticks_the_chart_the_analysis_drew():
+    """J8, after 1: « graphique – non disponible » in the checklist beside the chart of the analysis card."""
+    from birds.harness import plan
+    from birds.harness.analysis.hooks import NOTE
+
+    req = "Analyse ce fichier de ventes et fais un graphique de l'évolution des ventes."
+    drawn = NOTE["fr"].format(name="ventes.csv", rows=12, cols=3, title="Total", table="…", method="Somme.")
+    assert drawn.endswith(plan.CHART_SHOWN["fr"]) and NOTE["en"].endswith(plan.CHART_SHOWN["en"])
+    message = f"{req}\n\n[Fichier joint : ventes.csv]{drawn}"
+    items = plan.extract(req, "fr", message, True)
+    statuses = {s["kind"]: s["status"] for s in plan.status(items, [], "Voici.", set())}
+    assert statuses == {"read": "done", "chart": "done"}
+    bare = plan.extract(req, "fr", f"{req}\n\n[Fichier joint : ventes.csv]", True)
+    assert {s["kind"]: s["status"] for s in plan.status(bare, [], "Voici.", set())}["chart"] == "unavailable"
 
 
 def test_the_deck_check_never_asks_to_turn_a_caveat_into_a_fact():
@@ -222,7 +297,8 @@ def test_the_deck_check_never_asks_to_turn_a_caveat_into_a_fact():
     d = Deck("fr")
     d.bullets("Le solaire en France", ["Part du solaire : à confirmer", "Parcs au sol et toitures"])
     msg = next(p for p in d.problems if "placeholder" in p)
-    assert "only if a tool result" in msg and "never turn an unchecked figure into a certain one" in msg
+    assert "only if a tool result" in msg and "Never turn an unchecked figure into a certain one" in msg
+    assert "replace the whole slide by one that needs no figure" in msg  # after 1: the way out, said in full
 
 
 def test_a_long_program_output_keeps_its_end(tmp_path, monkeypatch):

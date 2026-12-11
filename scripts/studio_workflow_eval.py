@@ -67,6 +67,7 @@ def judge(case: dict, status: int, got: dict) -> dict:
     out["steps"] = len(steps)
     out["steps_ok"] = lo <= len(steps) <= hi
     kinds = {s["output"]["kind"] for s in steps}
+    out["kinds"] = sorted(kinds)
     out["kinds_ok"] = all(k in kinds or (k == "table" and "json" in kinds) for k in case["kinds"])
     fams = {FAMILY.get(t, t) for s in steps for t in s.get("tools") or []}
     out["tools_ok"] = all(f in fams for f in case["tools"])

@@ -195,16 +195,7 @@ export function stepProblems(problems, i) {
 
 // ------------------------------------------------------------------ operations (immutable, ids stable)
 
-/** The workflow as an agent keeps it (cleanAgent): a plain copy, or null. The server cleans it for real. */
-export function copyFlow(raw) {
-  if (!isObj(raw) || !Array.isArray(raw.steps) || !raw.steps.length) return null;
-  try {
-    const c = JSON.parse(JSON.stringify(raw));
-    return { inputs: Array.isArray(c.inputs) ? c.inputs.slice(0, MAX_INPUTS) : [], steps: c.steps.slice(0, MAX_STEPS), deliverable: Array.isArray(c.deliverable) ? c.deliverable.slice(0, MAX_DELIVERABLE) : [] };
-  } catch {
-    return null;
-  }
-}
+export { copyFlow } from "./studio-data.js"; // the copy an agent keeps (cleanAgent), with the chat
 
 export const emptyFlow = () => ({ inputs: [], steps: [], deliverable: [] });
 

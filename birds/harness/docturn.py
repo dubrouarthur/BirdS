@@ -29,7 +29,11 @@ DOC_NEW = (
     "8 sections (the subject's own parts, e.g. for a town: presentation, history, geography, heritage, economy, "
     "population with an analysis of the series, transport), each of 2 to 4 paragraphs of concrete facts (names, "
     "dates, figures) taken from those results only, never from memory, each fact followed by its source number "
-    "[n]. Do not write a « Sources » section: Bird lists the sources the tools gave. A chart made this turn "
+    "[n]. A section about a series (a population, a rate…) analyses it from every value the tool gave, in 2 "
+    "paragraphs: the trend period by period, the lowest and the highest point with their years, the change between "
+    "the first and the last value — never only its first and last value. When a source failed (rate limit, "
+    "unreachable), write what the other results support, shorter, never filled from memory. Do not write a "
+    "« Sources » section: Bird lists the sources the tools gave. A chart made this turn "
     "(get_statistics or make_chart: ids c1, c2…) goes INTO the document: give its id in the `chart` field of the "
     "section that discusses it, and Bird places the real chart there with its caption and source. `next_steps`: 2 "
     "or 3 concrete follow-ups for this document, as short requests the person could send. A short note, minutes or "
@@ -44,8 +48,8 @@ NEXT_FIELD = {
     "type": "array",
     "maxItems": 3,
     "items": {"type": "string", "minLength": 3, "maxLength": 90},
-    "description": "2 or 3 concrete follow-ups for this document, as short requests in the person's language "
-    "(« Ajoute une section sur les transports », « Prolonge la courbe jusqu'en 1968 »).",
+    "description": "2 or 3 concrete follow-ups for this document, as short requests in the person's language: a "
+    "part it still lacks, a comparison, another format — never something it already has.",
 }
 ARTICLE_FIELD = {
     "type": "boolean",

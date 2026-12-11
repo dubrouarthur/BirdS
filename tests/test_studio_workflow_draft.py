@@ -111,3 +111,17 @@ def test_route_flags_orders_and_says_the_demo_limits():
         r = c.post("/api/studio/workflow/draft", json={"description": "Ajoute une étape", "agent": AGENT,
                                                        "current": r.json()["workflow"]})  # fmt: skip
         assert r.status_code == 422 and r.json()["detail"]["code"] == "workflow_failed"  # the demo never pretends
+
+
+def test_a_step_for_each_file_makes_its_input_take_several_files():
+    from birds.web.studio import workflow_draft as wd
+
+    raw = {"shape": "workflow", "inputs": [{"id": "contrats", "label": "Contrats", "kind": "file"}],
+           "steps": [{"id": "s1", "title": "Clauses", "instruction": "Relève les clauses.", "uses": ["input:contrats"], "tools": [],
+                      "output": "text", "check": False, "each": "input:contrats"}]}  # fmt: skip
+    flow = wd.from_draft(raw)
+    assert flow["inputs"][0]["multiple"] is True
+    from birds.web.studio import workflow as wf
+
+    _, notes = wf.clean_workflow(flow, tools=[], strict=False)
+    assert notes["problems"] == []

@@ -1,0 +1,297 @@
+{
+  "observations" : [ {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2009",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29726.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2016",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 30193.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2007",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29542.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2014",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29360.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2010",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29873.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2011",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29194.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2017",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29973.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2021",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29727.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2008",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29772.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2015",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29362.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2012",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29436.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2006",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29385.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2019",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 30012.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2023",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29855.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2020",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29560.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2018",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 30038.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2013",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29109.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "2022",
+      "POPREF_MEASURE" : "PMUN"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 29859.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "1990",
+      "POPREF_MEASURE" : "PSDC"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 28597.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "1999",
+      "POPREF_MEASURE" : "PSDC"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 28157.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "1982",
+      "POPREF_MEASURE" : "PSDC"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 28561.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "1975",
+      "POPREF_MEASURE" : "PSDC"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 28139.0
+      }
+    }
+  }, {
+    "dimensions" : {
+      "GEO" : "2025-COM-92064",
+      "FREQ" : "A",
+      "TIME_PERIOD" : "1968",
+      "POPREF_MEASURE" : "PSDC"
+    },
+    "measures" : {
+      "OBS_VALUE_NIVEAU" : {
+        "value" : 28158.0
+      }
+    }
+  } ],
+  "identifier" : "DS_POPULATIONS_HISTORIQUES",
+  "paging" : {
+    "first" : "https://api.insee.fr/melodi/data/DS_POPULATIONS_HISTORIQUES?GEO=COM-92064&maxResult=100&page=1"
+  },
+  "publisher" : {
+    "id" : "INSEE",
+    "label" : [ {
+      "content" : "Institut national de la statistique et des etudes economiques (INSEE)",
+      "lang" : "fr"
+    }, {
+      "content" : "National Institute of Statistics and Economic Studies",
+      "lang" : "en"
+    } ]
+  },
+  "title" : {
+    "en" : "Municipal populations from 1968 to 2023",
+    "fr" : "Populations municipales de 1968 à 2023"
+  }
+}

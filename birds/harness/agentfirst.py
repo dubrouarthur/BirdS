@@ -471,6 +471,13 @@ def should_send_back(content: str, request: str, steps) -> bool:
     return failed(steps) and gives_up(content, request)
 
 
+def honest_stop(content: str, request: str, steps) -> bool:
+    """The answer gives up after OUTAGE_SOURCES sources were down: no guard pushes it again (give-up note, missing
+    deliverable, self-review). Live 11/12/2026, after 1 (J3): the self-review sent « je ne peux pas » back twice
+    (« document missing ») and got a document of seven sections each saying that no source answered."""
+    return len(outages(steps)) >= OUTAGE_SOURCES and gives_up(content, request)
+
+
 def untried(steps, available: set[str], hinted: list[str]) -> list[str]:
     """The information tools never tried this turn: the hinted ones, then FALLBACKS. Never a tool that writes a
     deliverable (``PRODUCERS``): offered after an information failure, it gets filled from memory."""

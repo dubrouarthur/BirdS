@@ -540,7 +540,7 @@ function drawLine(spec, fmt) {
       ),
     );
   }
-  if (broken) g.append(breakMark(m.l, m.t + ph)); // over the lowest grid line
+  if (broken) g.append(breakMark(m.l + 9, m.t + ph)); // on the lowest grid line, clear of its tick label
   // one label every k points so that two never touch: the widest label decides (dates like 2026-06-02 are wider
   // than the 64px a month name needs)
   const widest = Math.max(axis ? 24 : 52, ...labels.map((l) => textWidth(cut(l, 12))));

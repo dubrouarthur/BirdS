@@ -445,6 +445,15 @@ STORED_CHECKS = 6
 # answer said « les méchants suivent la voiture » while nothing moved in the page. Said once more by the gate like
 # any other problem; never for a new project nor a turn that changed no file.
 SEEN_CHECKS = 40
+# One check rewritten again and again. Live 11/12/2026 (multi-turn journeys, « ajoute un score et une barre de vie »):
+# « Le score augmente en conduisant » failed in eight forms in one turn, each guessing another exact number (« 1 »,
+# « 3 », « 210 ») for a score the game computes, with one change of the page in between: 16 page checks, 440 s. A
+# check can only wait for a text, a text gone, a change or a motion; a value it cannot know is not one of them. From
+# CHURN_AT failed forms of the same check in a turn, its result says so, once per check.
+CHURN_AT = 3
+CHURN = ("« {name} » has now failed in {n} different forms in this turn: guessing its expected text again will not "
+         "help. Keep it only with an expectation the feature surely produces ({{\"changed\":true}}, or a word only "
+         "that feature shows), else leave it out and say in your answer that it was not checked")  # fmt: skip
 NO_NEW_CHECK = ("none of these checks is about this turn's request (« {ask} »): all of them were already played in "
                 "an earlier turn. Add one that uses what was asked now from start to finish and ends on what only it "
                 "produces; keep at most two of the earlier ones")  # fmt: skip
@@ -567,6 +576,19 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
             lost = {_check_key(k) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed and not o.passed}
             st["checks_failed"] = sorted(set(st.get("checks_failed") or []) | lost)
+        churn: list[str] = []
+        if acc.ran:  # the forms each check failed in this turn, by name
+            tries = st.setdefault("check_tries", {})
+            for k, o in zip(checks, acc.outcomes, strict=False):
+                if o.timed or o.passed:
+                    continue
+                name = " ".join(str(k.get("name") or "").split())[:80]
+                forms = tries.setdefault(name, [])
+                key = _check_key(k)
+                if key not in forms and len(tries) <= 40:
+                    forms.append(key)
+                    if len(forms) == CHURN_AT:
+                        churn.append(CHURN.format(name=name, n=len(forms)))
         rewritten = min(len(st.get("checks_rewritten") or []), len(acc.played)) if acc.ran else 0
         # asked once more by the gate, like any other problem; never of a turn that changed no file (a question
         # answered, « the page already does that »: three gate rounds were spent asking for checks, test 11/12/2026)
@@ -594,6 +616,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             text += "\n" + acc.lines()
             if failed:
                 text += "\n" + ON_FAILED
+            text += "".join(f"\n{x}." for x in churn)
             text += "".join(f"\nNot done yet: {x}." for x in owed)
         elif owed:
             text += "\nNot done yet: " + NO_CHECKS + "."

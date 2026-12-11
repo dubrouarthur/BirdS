@@ -3,13 +3,16 @@
 import { h, icon, live, tr } from "../js/dom.js";
 
 export { h, icon, live, tr };
-export { button, clamp, num, reduced, s } from "../js/dom.js";
+export { button, clamp, fill, num, reduced, s } from "../js/dom.js";
 
 /** strings(STR, lang)(key, ...args): a module's own FR/EN strings; a function value receives the arguments. */
 export const strings = (STR, lang) => (key, ...args) => {
   const v = (STR[lang] && STR[lang][key]) ?? STR.fr[key] ?? key;
   return typeof v === "function" ? v(...args) : v;
 };
+
+/** el.append without the empty parts (append would write « null » for a missing prompt or illustration). */
+export const add = (el, ...kids) => el.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
 
 /** The instruction above a widget. */
 export const prompt = (text) => (text ? h("p", { class: "aw-prompt", text }) : null);

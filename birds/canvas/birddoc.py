@@ -1,0 +1,1484 @@
+"""birddoc: Bird's native-Word document library (docs/CANVAS.md § 27, docs/measures/documents-native-2026-12-11.md).
+
+The model (Bird 35B) writes a SHORT Python script against this library; the harness ships this one file into the
+script's folder on the Bird Runner with ``sources.json``, ``images.json`` and the pictures, runs the script there
+(never on Bird's own machine), then renders and checks the result (birds/harness/docrender.py). One method per
+intent, each designed here on Bird's tokens:
+
+    from birddoc import Doc
+    d = Doc("Bilan 2026", subtitle="Une année de croissance maîtrisée", kind="report", theme="corporate")
+    d.cover(facts=[("Période", "2026"), ("Rédigé par", "{{Nom}}")])
+    d.toc()
+    d.heading("L'essentiel")
+    d.kpis([("1 240", "adhérents", "+8 % sur un an"), ("36", "événements")], source="Chiffres communiqués")
+    d.para("Texte rédigé, avec du **gras** et un champ à remplir {{Date de l'assemblée}}.")
+    d.chart("column", ["2024", "2025", "2026"], {"Adhérents": [980, 1150, 1240]}, title="Adhérents par année")
+    d.table(["Poste", "Montant (€)"], [["Subventions", 42000], ["Cotisations", 18600]], total=True)
+    d.save()                                    # out.docx + doc.json (the manifest the harness reads)
+
+Five kinds share one look and change the page: ``report`` (cover, contents, running header, « page X / Y »),
+``memo`` (title block, no cover), ``letter`` (one page: ``d.letter(...)``), ``cv`` (a band and two columns:
+``cv_header``, ``cv_side``, ``cv_section``, ``cv_entry``) and ``contract`` (parties, numbered articles, signatures,
+initials in the footer). Python-docx and python-pptx (for the chart XML) and the standard library only. Everything is
+NATIVE and editable in Word: real heading styles (the navigation pane, the contents), real tables with a repeated
+header row, native charts with their workbook, page fields, bookmarks. Facts about the person the model was not
+given are FIELDS (``{{Nom de la société}}``): highlighted, listed in the manifest, never invented. Every problem is
+collected and raised at ``save`` as one ``DocError`` written for the model (« block 7 (table): … »).
+"""
+
+from __future__ import annotations
+
+import copy
+import datetime as _dt
+import json
+import os
+import re
+
+from docx import Document
+from docx.enum.section import WD_ORIENT
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING, WD_TAB_ALIGNMENT, WD_TAB_LEADER
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import qn
+from docx.shared import Cm, Emu, Pt, RGBColor
+
+__all__ = ["Doc", "DocError", "THEMES", "KINDS"]
+
+# ---------------------------------------------------------------- design tokens
+# the palettes of birddeck.THEMES (tests/test_birddoc.py checks they are equal): one Bird look, decks and documents
+THEMES = {
+    "corporate": {"ink": "121A2E", "head": "0B1B3F", "accent": "1E5BD8", "muted": "586078", "soft": "E2E9F8",
+                  "tint": "F4F6FB", "hair": "D9DEE8", "dark": "0B1B3F", "on-dark": "C9D3EA",
+                  "chart": "1E5BD8,0B1B3F,0F9E7A,C27A2C,7C83F2,586078"},
+    "modern": {"ink": "0F172A", "head": "111827", "accent": "0D9488", "muted": "64748B", "soft": "CCFBF1",
+               "tint": "F1F5F9", "hair": "E2E8F0", "dark": "111827", "on-dark": "CBD5E1",
+               "chart": "0D9488,6366F1,111827,B3611F,A58418,64748B"},
+    "warm": {"ink": "2B1D16", "head": "3B1F14", "accent": "C2410C", "muted": "7C6A5E", "soft": "FDE7D7",
+             "tint": "F8EEE4", "hair": "EADFD3", "dark": "3B1F14", "on-dark": "F3E5D8",
+             "chart": "C2410C,3B1F14,A58418,9A6B4F,4E8F57,7C6A5E"},
+    "forest": {"ink": "14231B", "head": "12301F", "accent": "2E7D52", "muted": "5C6B61", "soft": "DDEED6",
+               "tint": "F2F7EF", "hair": "DCE5DA", "dark": "12301F", "on-dark": "D3E6D5",
+               "chart": "2E7D52,12301F,5B7BB8,A58418,B3611F,5C6B61"},
+    "night": {"ink": "121A2E", "head": "070A14", "accent": "3D6FE0", "muted": "586078", "soft": "E2E9F8",
+              "tint": "F4F6FB", "hair": "D9DEE8", "dark": "070A14", "on-dark": "C9D3EA",
+              "chart": "3D6FE0,7C5CE0,0F9E7A,C27A2C,5B8DEF,586078"},
+}  # fmt: skip
+# a printed page is white whatever the deck theme: « night » keeps its dark cover and band, light pages
+FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the page breaks there are Word's
+SIZE = {"title": 30, "subtitle": 14, "h1": 17, "h2": 13, "h3": 11.5, "body": 10.5, "small": 9, "meta": 8.5,
+        "kpi": 22, "cv_name": 26, "cv_role": 13, "contract": 19}  # fmt: skip
+LINE = 1.22
+KINDS = {  # page margins (cm): top, bottom, left, right
+    "report": (2.4, 2.2, 2.3, 2.3), "memo": (2.2, 2.0, 2.3, 2.3), "letter": (2.0, 2.0, 2.5, 2.3),
+    "cv": (1.3, 1.2, 1.4, 1.4), "contract": (2.3, 2.2, 2.5, 2.5),
+}  # fmt: skip
+PAGE_W, PAGE_H = 21.0, 29.7
+MAX = {"title": 16, "heading": 14, "para": 170, "item": 45, "items": 10, "cell": 40, "cols": 8, "rows": 60,
+       "kpis": 4, "fields": 30, "quote": 70, "callout": 80}  # fmt: skip
+FIELD = re.compile(r"\{\{\s*([^{}]{1,60}?)\s*\}\}")
+PLACEHOLDER = re.compile(
+    r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer|remplir)|tbd|tbc|"
+    r"todo|lorem ipsum|xxx+|to be (?:defined|confirmed|completed))\b|\[[^\]]{0,40}\]|\?\?|_{3,}|\.{5,}|…{2,}")
+CHART_KINDS = ("column", "bar", "line", "pie", "doughnut", "stacked")
+NUMERIC = re.compile(r"^[\s+−\-]?[\d\s  .,]+(?:\s?(?:%|€|k€|M€|Md€|\$|£|h|j|ans?|kg|t|km|m²|m|pts?))?\s*$")
+WORDS = {
+    "fr": {"toc": "Sommaire", "sources": "Sources", "page": "Page", "of": "sur", "table": "Tableau",
+           "figure": "Figure", "source": "Source", "credit": "Crédit", "total": "Total", "between": "ENTRE LES SOUSSIGNÉS",
+           "agreed": "IL A ÉTÉ CONVENU CE QUI SUIT :", "article": "Article", "initials": "Paraphes",
+           "signature": "Date et signature, précédées de la mention « Lu et approuvé »", "and": "ET",
+           "made": "Fait en deux exemplaires originaux.", "months": ("janvier", "février", "mars", "avril", "mai",
+           "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")},
+    "en": {"toc": "Contents", "sources": "Sources", "page": "Page", "of": "of", "table": "Table", "figure": "Figure",
+           "source": "Source", "credit": "Credit", "total": "Total", "between": "BETWEEN THE UNDERSIGNED",
+           "agreed": "IT IS AGREED AS FOLLOWS:", "article": "Article", "initials": "Initials",
+           "signature": "Date and signature, preceded by « Read and approved »", "and": "AND",
+           "made": "Made in two original copies.", "months": ("January", "February", "March", "April", "May",
+           "June", "July", "August", "September", "October", "November", "December")},
+}  # fmt: skip
+_C = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+class DocError(Exception):
+    """What the document's script must change, one line per problem, written for the model that wrote it."""
+
+
+def _rgb(hexa: str) -> RGBColor:
+    return RGBColor.from_string(str(hexa).lstrip("#").upper())
+
+
+def _words(text) -> int:
+    return len(str(text or "").split())
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def fmt_number(v, lang: str = "fr", dec: int | None = None) -> str:
+    """« 42 000 », « 3,5 » (fr: narrow no-break space for thousands, comma for decimals); « 42,000 », « 3.5 » (en)."""
+    if dec is None:
+        dec = 0 if float(v).is_integer() else min(2, len(repr(round(float(v), 2)).split(".")[1]))
+    s = f"{float(v):,.{dec}f}"
+    if lang == "fr":
+        s = s.replace(",", " ").replace(".", ",")
+    return s
+
+
+# ---------------------------------------------------------------- low-level XML helpers
+
+
+def _shade(cell, color: str) -> None:
+    tcPr = cell._tc.get_or_add_tcPr()
+    for old in tcPr.findall(qn("w:shd")):
+        tcPr.remove(old)
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), color)
+    tcPr.append(shd)
+
+
+def _borders(el, tag: str, sides: dict) -> None:
+    """``sides``: {"top": (size_eighths, color) | None, …} on a tblPr / tcPr / pPr element."""
+    holder = el.find(qn(f"w:{tag}"))
+    if holder is None:
+        holder = OxmlElement(f"w:{tag}")
+        el.append(holder)
+    for side, spec in sides.items():
+        b = OxmlElement(f"w:{side}")
+        if spec is None:
+            b.set(qn("w:val"), "nil")
+        else:
+            b.set(qn("w:val"), "single")
+            b.set(qn("w:sz"), str(spec[0]))
+            b.set(qn("w:space"), str(spec[2] if len(spec) > 2 else 0))
+            b.set(qn("w:color"), spec[1])
+        holder.append(b)
+
+
+def _cell_margins(table, top=60, bottom=60, left=100, right=100) -> None:
+    tblPr = table._tbl.tblPr
+    mar = OxmlElement("w:tblCellMar")
+    for side, v in (("top", top), ("left", left), ("bottom", bottom), ("right", right)):
+        e = OxmlElement(f"w:{side}")
+        e.set(qn("w:w"), str(v))
+        e.set(qn("w:type"), "dxa")
+        mar.append(e)
+    tblPr.append(mar)
+
+
+def _no_split(row) -> None:
+    trPr = row._tr.get_or_add_trPr()
+    e = OxmlElement("w:cantSplit")
+    trPr.append(e)
+
+
+def _header_row(row) -> None:
+    trPr = row._tr.get_or_add_trPr()
+    e = OxmlElement("w:tblHeader")
+    trPr.append(e)
+
+
+def _widths(table, cms: list[float]) -> None:
+    """Column widths in cm, in the grid (LibreOffice reads it) and on every cell (Word reads it)."""
+    grid = table._tbl.tblGrid
+    for gc, w in zip(grid.findall(qn("w:gridCol")), cms, strict=False):
+        gc.set(qn("w:w"), str(int(w / 2.54 * 1440)))
+    for row in table.rows:
+        for cell, w in zip(row.cells, cms, strict=False):
+            cell.width = Cm(w)
+    tblPr = table._tbl.tblPr
+    for old in tblPr.findall(qn("w:tblW")):
+        tblPr.remove(old)
+    tw = OxmlElement("w:tblW")
+    tw.set(qn("w:w"), str(int(sum(cms) / 2.54 * 1440)))
+    tw.set(qn("w:type"), "dxa")
+    tblPr.append(tw)
+    lay = OxmlElement("w:tblLayout")
+    lay.set(qn("w:type"), "fixed")
+    tblPr.append(lay)
+
+
+def _fld(paragraph, instr: str, cached: str = "", size=None, color=None, bold=False) -> None:
+    """A Word field (PAGE, NUMPAGES, PAGEREF…) with its cached result, in runs Word and LibreOffice both update."""
+    def run(child):
+        r = OxmlElement("w:r")
+        rpr = OxmlElement("w:rPr")
+        if bold:
+            rpr.append(OxmlElement("w:b"))
+        if color:
+            c = OxmlElement("w:color")
+            c.set(qn("w:val"), color)
+            rpr.append(c)
+        if size:
+            s = OxmlElement("w:sz")
+            s.set(qn("w:val"), str(int(size * 2)))
+            rpr.append(s)
+        r.append(rpr)
+        r.append(child)
+        paragraph._p.append(r)
+
+    b = OxmlElement("w:fldChar")
+    b.set(qn("w:fldCharType"), "begin")
+    run(b)
+    t = OxmlElement("w:instrText")
+    t.set(qn("xml:space"), "preserve")
+    t.text = f" {instr} "
+    run(t)
+    s = OxmlElement("w:fldChar")
+    s.set(qn("w:fldCharType"), "separate")
+    run(s)
+    v = OxmlElement("w:t")
+    v.text = cached
+    run(v)
+    e = OxmlElement("w:fldChar")
+    e.set(qn("w:fldCharType"), "end")
+    run(e)
+
+
+def _bookmark(paragraph, name: str, bid: int) -> None:
+    s = OxmlElement("w:bookmarkStart")
+    s.set(qn("w:id"), str(bid))
+    s.set(qn("w:name"), name)
+    e = OxmlElement("w:bookmarkEnd")
+    e.set(qn("w:id"), str(bid))
+    ppr = paragraph._p.pPr
+    paragraph._p.insert(1 if ppr is not None else 0, s)
+    paragraph._p.append(e)
+
+
+def _plain_style_fonts(style) -> None:
+    """The style's font is FONT, never the theme's (python-docx's template ties headings to the theme fonts)."""
+    rpr = style.element.get_or_add_rPr()
+    fonts = rpr.find(qn("w:rFonts"))
+    if fonts is None:
+        fonts = OxmlElement("w:rFonts")
+        rpr.insert(0, fonts)
+    for k in list(fonts.attrib):
+        del fonts.attrib[k]
+    for k in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
+        fonts.set(qn(k), FONT)
+    for k in ("w:color",):
+        for old in rpr.findall(qn(k)):
+            rpr.remove(old)
+
+
+# ---------------------------------------------------------------- the document
+
+
+class Doc:
+    """One Word document. ``kind``: report | memo | letter | cv | contract; ``theme``: corporate | modern | warm |
+    forest | night; ``accent``: an RRGGBB colour that replaces the theme's (the person asked for one); ``lang``: fr |
+    en (the words Bird adds: Sommaire, Sources, page X sur Y); ``author`` and ``date`` (« 11 décembre 2026 » by
+    default) go on the cover and in the file's properties."""
+
+    def __init__(self, title: str, subtitle: str = "", kind: str = "report", theme: str = "corporate",
+                 accent: str | None = None, lang: str = "fr", author: str = "", date: str = "", folder: str = "."):  # fmt: skip
+        self.title, self.subtitle = str(title or "").strip(), str(subtitle or "").strip()
+        self.lang = "en" if lang == "en" else "fr"
+        self.w = WORDS[self.lang]
+        self.folder = folder
+        self.problems: list[str] = []
+        if kind not in KINDS:
+            self.problems.append(f"Doc: unknown kind {kind!r}; use one of {', '.join(KINDS)}")
+            kind = "report"
+        self.kind = kind
+        if theme not in THEMES:
+            self.problems.append(f"Doc: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
+            theme = "corporate"
+        self.theme = theme
+        self.c = dict(THEMES[theme])
+        if accent:
+            a = str(accent).lstrip("#")
+            if re.fullmatch(r"[0-9A-Fa-f]{6}", a):
+                self.c["accent"] = a.upper()
+                self.c["chart"] = ",".join([a.upper(), *self.c["chart"].split(",")[1:]])
+            else:
+                self.problems.append(f"Doc: accent {accent!r} is not a colour RRGGBB")
+        today = _dt.date.today()
+        self.date = str(date or "").strip() or (
+            f"{today.day} {self.w['months'][today.month - 1]} {today.year}" if self.lang == "fr"
+            else f"{self.w['months'][today.month - 1]} {today.day}, {today.year}")  # fmt: skip
+        self.author = str(author or "").strip()
+        self.doc = Document()
+        self.blocks: list[dict] = []  # the manifest
+        self.sources: dict[int, dict] = {}
+        self.images: dict[str, dict] = {}
+        self.cited: list[int] = []
+        self.credited: list[str] = []
+        self.fields: list[str] = []
+        self.toc_entries: list[dict] = []
+        self._toc_at = None
+        self._bid = 100
+        self._shape_id = 1000
+        self._n = {"table": 0, "figure": 0, "article": 0, "chart": 0}
+        self._cv = {"header": None, "side": [], "main": []}
+        self._has_cover = False
+        self._load()
+        self._setup()
+        if not self.title:
+            self.problems.append("Doc: the document has no title (Doc(title, …))")
+        self._check("Doc", "title", self.title, MAX["title"])
+        self._check("Doc", "subtitle", self.subtitle, 30)
+
+    # ------------------------------------------------------------ files the harness put in the folder
+
+    def _load(self) -> None:
+        p = os.path.join(self.folder, "sources.json")
+        if os.path.exists(p):
+            try:
+                for s in json.load(open(p, encoding="utf-8")):  # noqa: SIM115
+                    self.sources[int(s["n"])] = {"title": str(s.get("title") or ""), "url": str(s.get("url") or "")}
+            except (ValueError, KeyError, TypeError):
+                pass
+        p = os.path.join(self.folder, "images.json")
+        if os.path.exists(p):
+            try:
+                for m in json.load(open(p, encoding="utf-8")):  # noqa: SIM115
+                    f = os.path.join(self.folder, os.path.basename(str(m["file"])))
+                    if os.path.exists(f):
+                        self.images[str(m["id"])] = {**m, "path": f}
+            except (ValueError, KeyError, TypeError):
+                pass
+
+    def source(self, n: int, title: str, url: str = "") -> int:
+        """Add a source the document cites (a page your tools read: its title and https address); returns n."""
+        n = int(n)
+        if url and not str(url).startswith(("https://", "http://")):
+            self.problems.append(f"source {n}: {url!r} is not a web address")
+            url = ""
+        self.sources[n] = {"title": str(title)[:160], "url": str(url)[:300]}
+        return n
+
+    # ------------------------------------------------------------ the page and the styles
+
+    def _setup(self) -> None:
+        d = self.doc
+        top, bottom, left, right = KINDS[self.kind]
+        s = d.sections[0]
+        s.orientation = WD_ORIENT.PORTRAIT
+        s.page_width, s.page_height = Cm(PAGE_W), Cm(PAGE_H)
+        s.top_margin, s.bottom_margin, s.left_margin, s.right_margin = Cm(top), Cm(bottom), Cm(left), Cm(right)
+        s.header_distance, s.footer_distance = Cm(1.1), Cm(1.0)
+        self.text_w = PAGE_W - left - right  # cm
+        st = d.styles
+        normal = st["Normal"]
+        _plain_style_fonts(normal)
+        normal.font.size = Pt(SIZE["body"])
+        normal.font.color.rgb = _rgb(self.c["ink"])
+        pf = normal.paragraph_format
+        pf.space_before, pf.space_after = Pt(0), Pt(6)
+        pf.line_spacing_rule, pf.line_spacing = WD_LINE_SPACING.MULTIPLE, LINE
+        pf.widow_control = True
+        lang = OxmlElement("w:lang")
+        lang.set(qn("w:val"), "fr-FR" if self.lang == "fr" else "en-GB")
+        normal.element.get_or_add_rPr().append(lang)
+        for name, size, before, after, color in (
+                ("Title", SIZE["title"], 0, 6, self.c["head"]), ("Subtitle", SIZE["subtitle"], 0, 18, self.c["muted"]),
+                ("Heading 1", SIZE["h1"], 20, 8, self.c["head"]), ("Heading 2", SIZE["h2"], 14, 5, self.c["head"]),
+                ("Heading 3", SIZE["h3"], 10, 3, self.c["accent"])):  # fmt: skip
+            sty = st[name]
+            _plain_style_fonts(sty)
+            sty.font.size, sty.font.bold, sty.font.italic = Pt(size), name != "Subtitle", False
+            sty.font.color.rgb = _rgb(color)
+            spf = sty.paragraph_format
+            spf.space_before, spf.space_after = Pt(before), Pt(after)
+            spf.keep_with_next = name.startswith("Heading") or name == "Title"
+            spf.line_spacing_rule, spf.line_spacing = WD_LINE_SPACING.MULTIPLE, 1.08
+            ppr = sty.element.get_or_add_pPr()
+            for old in ppr.findall(qn("w:pBdr")):
+                ppr.remove(old)
+        h1 = st["Heading 1"].element.get_or_add_pPr()
+        _borders(h1, "pBdr", {"bottom": (6, self.c["hair"], 4)})
+        for name in ("List Bullet", "List Number", "Caption", "Quote", "Header", "Footer"):
+            sty = st[name]
+            _plain_style_fonts(sty)
+            sty.font.color.rgb = _rgb(self.c["ink"])
+        for name in ("List Bullet", "List Number"):
+            spf = st[name].paragraph_format
+            spf.space_after, spf.line_spacing = Pt(3), LINE
+            st[name].font.size = Pt(SIZE["body"])
+        cap = st["Caption"]
+        cap.font.size, cap.font.bold, cap.font.italic = Pt(SIZE["small"]), True, False
+        cap.font.color.rgb = _rgb(self.c["head"])
+        cap.paragraph_format.space_before, cap.paragraph_format.space_after = Pt(10), Pt(4)
+        cap.paragraph_format.keep_with_next = True
+        for name in ("Header", "Footer"):
+            st[name].font.size = Pt(SIZE["meta"])
+            st[name].font.color.rgb = _rgb(self.c["muted"])
+            ppr = st[name].element.get_or_add_pPr()
+            for old in ppr.findall(qn("w:tabs")):  # the template's centre / right tabs (16.5 cm): ours instead
+                ppr.remove(old)
+        for lvl in (1, 2):
+            name = f"TOC {lvl}"
+            sty = st[name] if name in [x.name for x in st] else st.add_style(name, 1)
+            sty.base_style = st["Normal"]
+            sty.font.size = Pt(SIZE["body"] + (0.5 if lvl == 1 else 0))
+            sty.font.bold = lvl == 1
+            sty.font.color.rgb = _rgb(self.c["ink"] if lvl == 1 else self.c["muted"])
+            spf = sty.paragraph_format
+            spf.left_indent = Cm(0 if lvl == 1 else 0.6)
+            spf.space_before, spf.space_after = Pt(6 if lvl == 1 else 0), Pt(2)
+            spf.tab_stops.add_tab_stop(Cm(self.text_w), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+        cp = d.core_properties
+        cp.title, cp.subject = self.title[:250], self.subtitle[:250]
+        cp.author = self.author or "Bird"
+        cp.language = "fr-FR" if self.lang == "fr" else "en-GB"
+        if self.kind in ("report", "memo", "contract"):
+            self._header_footer()
+
+    def _header_footer(self) -> None:
+        s = self.doc.sections[0]
+        s.different_first_page_header_footer = self.kind == "report"
+        hp = s.header.paragraphs[0]
+        hp.style = self.doc.styles["Header"]
+        if self.kind != "contract":
+            r = hp.add_run(self.title)
+            r.font.size = Pt(SIZE["meta"])
+            r.font.color.rgb = _rgb(self.c["muted"])
+            _borders(hp._p.get_or_add_pPr(), "pBdr", {"bottom": (4, self.c["hair"], 4)})
+        fp = s.footer.paragraphs[0]
+        fp.style = self.doc.styles["Footer"]
+        fp.paragraph_format.tab_stops.add_tab_stop(Cm(self.text_w), WD_TAB_ALIGNMENT.RIGHT)
+        left = f"{self.w['initials']} : ……… / ………" if self.kind == "contract" else \
+            ("" if FIELD.search(self.author) else self.author)  # fmt: skip
+        if left:
+            fp.add_run(left)
+        fp.add_run("\t" + self.w["page"] + " ")
+        _fld(fp, "PAGE", "1", size=SIZE["meta"], color=self.c["muted"])
+        fp.add_run(f" {self.w['of']} ")
+        _fld(fp, "NUMPAGES", "1", size=SIZE["meta"], color=self.c["muted"])
+        if s.different_first_page_header_footer:  # the cover: nothing
+            s.first_page_header.paragraphs[0].text = ""
+            s.first_page_footer.paragraphs[0].text = ""
+
+    # ------------------------------------------------------------ checks and inline text
+
+    def _where(self, kind: str) -> str:
+        return f"block {len(self.blocks) + 1} ({kind})"
+
+    def _check(self, where: str, what: str, text, max_words: int) -> None:
+        t = FIELD.sub("F", str(text or ""))
+        if PLACEHOLDER.search(t):
+            m = PLACEHOLDER.search(t)
+            self.problems.append(f"{where}: {what} holds « {m.group(0)} », a placeholder: write the real text; a fact "
+                                 "about the person you were not given (name, address, company, date, figure of "
+                                 "theirs) is a field: {{Nom de la société}}")  # fmt: skip
+        if _words(t) > max_words:
+            self.problems.append(f"{where}: {what} has {_words(t)} words, at most {max_words}: split or shorten it")
+
+    def _runs(self, p, text, size=None, color=None, bold=False, italic=False) -> None:
+        """``text`` into ``p``: **bold** spans and {{fields}} (highlighted, bracketed: the person fills them in)."""
+        parts = re.split(r"(\*\*[^*]+\*\*|\{\{[^{}]{1,60}?\}\})", str(text or ""))
+        for part in parts:
+            if not part:
+                continue
+            fb, fh = bold, False
+            if part.startswith("**") and part.endswith("**") and len(part) > 4:
+                part, fb = part[2:-2], True
+            m = FIELD.fullmatch(part)
+            if m:
+                label = m.group(1).strip()
+                self.fields.append(label)
+                part, fh = f"[{label}]", True
+            r = p.add_run(part)
+            r.bold = fb or None
+            r.italic = italic or None
+            if size:
+                r.font.size = Pt(size)
+            if color or fh:
+                r.font.color.rgb = _rgb("121A2E" if fh else color)  # a field reads dark on its highlight
+            if fh:
+                rpr = r._r.get_or_add_rPr()
+                hl = OxmlElement("w:highlight")
+                hl.set(qn("w:val"), "yellow")
+                rpr.append(hl)
+
+    def _cite(self, where: str, source) -> str:
+        """« Source : [1] Insee ; Chiffres communiqués » for a block, from numbers of sources.json or short texts."""
+        out = []
+        for s in source if isinstance(source, (list, tuple)) else [source] if source not in (None, "") else []:
+            if isinstance(s, bool):
+                continue
+            if isinstance(s, int) or (isinstance(s, str) and s.strip().isdigit()):
+                n = int(s)
+                if n not in self.sources:
+                    known = ", ".join(str(k) for k in sorted(self.sources)) or "none"
+                    self.problems.append(f"{where}: source {n} is unknown (sources: {known}); add it with "
+                                         "d.source(n, title, url) or write the source as a short text")  # fmt: skip
+                    continue
+                if n not in self.cited:
+                    self.cited.append(n)
+                out.append(f"[{n}] {self.sources[n]['title']}")
+            else:
+                out.append(str(s)[:140])
+        return " ; ".join(out)
+
+    def _source_line(self, text: str, align=WD_ALIGN_PARAGRAPH.LEFT) -> None:
+        if not text:
+            return
+        p = self.doc.add_paragraph()
+        p.alignment = align
+        p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(2), Pt(10)
+        r = p.add_run(f"{self.w['source']} : {text}")
+        r.font.size, r.italic = Pt(SIZE["meta"]), True
+        r.font.color.rgb = _rgb(self.c["muted"])
+
+    def _block(self, kind: str, **facts) -> dict:
+        b = {"n": len(self.blocks) + 1, "kind": kind, **facts}
+        self.blocks.append(b)
+        return b
+
+    def _p(self, style: str | None = None):
+        return self.doc.add_paragraph(style=style) if style else self.doc.add_paragraph()
+
+    # ------------------------------------------------------------ the cover, the contents
+
+    def cover(self, kicker: str = "", facts: list | None = None, image: str | None = None) -> None:
+        """The report's first page: a band in the theme's dark colour with the title and the subtitle, ``kicker`` (a
+        short line above the title: the organisation, the period), ``facts`` [(label, value)] at the foot (period,
+        author, version), ``image`` an id of images.json under the band. Reports and memos only, first call."""
+        where = self._where("cover")
+        if self.blocks:
+            self.problems.append(f"{where}: cover() must be the first call")
+        if self.kind not in ("report", "memo"):
+            self.problems.append(f"{where}: a {self.kind} has no cover (reports and memos only)")
+            return
+        self._check(where, "kicker", kicker, 12)
+        self._has_cover = True
+        band_h = 12.5 if not image else 10.5
+        p = self._p()
+        self._anchor_rect(p, 0, 0, PAGE_W, band_h, self.c["dark"])
+        self._anchor_rect(p, KINDS[self.kind][2], band_h - 0.9, 3.2, 0.22, self.c["accent"])
+        p.paragraph_format.space_before = Pt(70)
+        if kicker:
+            self._runs(p, str(kicker).upper(), SIZE["small"] + 1, self.c["on-dark"], bold=True)
+        t = self._p("Title")
+        t.paragraph_format.space_before = Pt(18 if kicker else 0)
+        self._runs(t, self.title, color="FFFFFF")
+        t.paragraph_format.line_spacing = 1.05
+        if self.subtitle:
+            s = self._p("Subtitle")
+            self._runs(s, self.subtitle, color=self.c["on-dark"])
+        used = None
+        if image:
+            m = self._image(where, image)
+            if m:
+                ip = self._p()
+                ip.paragraph_format.space_before = Pt(90)
+                ip.add_run().add_picture(m["path"], width=Cm(self.text_w))
+                self._credit_line(m)
+                used = m["id"]
+        foot = self._p()
+        foot.paragraph_format.space_before = Pt(250 if not image else 18)
+        rows = [(str(a), str(b)) for a, b in (facts or [])][:5] or [("Date", self.date)]
+        if not any(a.lower() == "date" for a, _ in rows) and len(rows) < 5:
+            rows.append(("Date", self.date))
+        for label, value in rows:
+            self._check(where, "fact", value, 14)
+            fp = self._p()
+            fp.paragraph_format.space_after = Pt(2)
+            self._runs(fp, label.upper() + "   ", SIZE["meta"], self.c["muted"], bold=True)
+            self._runs(fp, value, SIZE["body"], self.c["ink"])
+        brk = self._p()
+        brk.add_run().add_break(WD_BREAK.PAGE)
+        self._block("cover", title=self.title, image=used, facts=len(rows))
+
+    def toc(self) -> None:
+        """The contents (« Sommaire »): one line per heading of level 1 and 2 with its page number (Word page
+        fields, clickable), on a page of its own after the cover."""
+        where = self._where("toc")
+        if self._toc_at is not None:
+            self.problems.append(f"{where}: toc() is called twice")
+            return
+        p = self._p()
+        p.paragraph_format.space_after = Pt(14)
+        self._runs(p, self.w["toc"], SIZE["h1"] + 3, self.c["head"], bold=True)
+        self._toc_at = len(self.doc.element.body) - 1  # entries are inserted after this paragraph at save()
+        self._toc_par = p
+        self._block("toc")
+
+    def _toc_fill(self) -> None:
+        if self._toc_par is None:
+            return
+        anchor = self._toc_par._p
+        for e in [x for x in self.toc_entries if x["level"] <= 2][::-1]:
+            p = self.doc.add_paragraph(style=f"TOC {e['level']}")
+            el = p._p
+            link = OxmlElement("w:hyperlink")
+            link.set(qn("w:anchor"), e["bookmark"])
+            r = OxmlElement("w:r")
+            t = OxmlElement("w:t")
+            t.text = e["text"]
+            t.set(qn("xml:space"), "preserve")
+            r.append(t)
+            link.append(r)
+            el.append(link)
+            tab = OxmlElement("w:r")
+            tab.append(OxmlElement("w:tab"))
+            el.append(tab)
+            _fld(p, f"PAGEREF {e['bookmark']} \\h", "")
+            anchor.addnext(el)
+        last = anchor
+        n = sum(1 for x in self.toc_entries if x["level"] <= 2)
+        for _ in range(n):
+            last = last.getnext()
+        brk = OxmlElement("w:p")
+        r = OxmlElement("w:r")
+        b = OxmlElement("w:br")
+        b.set(qn("w:type"), "page")
+        r.append(b)
+        brk.append(r)
+        last.addnext(brk)
+
+    # ------------------------------------------------------------ text blocks
+
+    def heading(self, text: str, level: int = 1) -> None:
+        """A real Word heading (level 1-3): the navigation pane and the contents read it. In a contract, a level-1
+        heading is an article title (prefer d.article)."""
+        where = self._where("heading")
+        level = int(level) if str(level).isdigit() else 1
+        if level not in (1, 2, 3):
+            self.problems.append(f"{where}: level {level}, use 1, 2 or 3")
+            level = 1
+        self._check(where, "heading", text, MAX["heading"])
+        if not str(text or "").strip():
+            self.problems.append(f"{where}: an empty heading")
+        prev = [b for b in self.blocks if b["kind"] == "heading"]
+        if level > 1 and not prev:
+            self.problems.append(f"{where}: a level-{level} heading before any level-1 heading")
+        if prev and prev[-1]["level"] < level - 1:
+            self.problems.append(f"{where}: level {level} right after level {prev[-1]['level']}: do not skip a level")
+        p = self._p(f"Heading {level}")
+        self._runs(p, text)
+        self._bid += 1
+        mark = f"_Toc_bird_{self._bid}"
+        _bookmark(p, mark, self._bid)
+        self.toc_entries.append({"text": FIELD.sub(lambda m: f"[{m.group(1)}]", str(text)), "level": level,
+                                 "bookmark": mark})  # fmt: skip
+        self._block("heading", level=level, text=str(text))
+
+    def para(self, text: str, source=None, align: str = "left") -> None:
+        """A paragraph of real sentences (≤ 170 words): **bold** for the key words, {{field}} for what the person
+        fills in. ``align``: left | justify | center."""
+        where = self._where("para")
+        self._check(where, "paragraph", text, MAX["para"])
+        if not str(text or "").strip():
+            self.problems.append(f"{where}: an empty paragraph")
+        p = self._p()
+        p.alignment = {"justify": WD_ALIGN_PARAGRAPH.JUSTIFY, "center": WD_ALIGN_PARAGRAPH.CENTER}.get(
+            align, WD_ALIGN_PARAGRAPH.LEFT)
+        self._runs(p, text)
+        cite = self._cite(where, source)
+        if cite:
+            r = p.add_run(f"  ({cite})")
+            r.font.size = Pt(SIZE["meta"])
+            r.font.color.rgb = _rgb(self.c["muted"])
+        self._block("para", text=str(text), words=_words(text))
+
+    def bullets(self, items: list, numbered: bool = False, source=None) -> None:
+        """A list (2-10 items, each ≤ 45 words): a string, or (label, text) shown « **label** — text »."""
+        where = self._where("bullets")
+        items = list(items or [])
+        if not 1 <= len(items) <= MAX["items"]:
+            self.problems.append(f"{where}: {len(items)} items, 1 to {MAX['items']}")
+        texts = []
+        for it in items[: MAX["items"]]:
+            label, text = (it[0], it[1]) if isinstance(it, (list, tuple)) and len(it) >= 2 else ("", it)
+            self._check(where, "item", f"{label} {text}", MAX["item"])
+            p = self._p("List Number" if numbered else "List Bullet")
+            if label:
+                self._runs(p, str(label), bold=True)
+                self._runs(p, " — " + str(text))
+            else:
+                self._runs(p, str(text))
+            texts.append(f"{label} {text}".strip())
+        seen = [t.lower() for t in texts]
+        if len(set(seen)) < len(seen):
+            self.problems.append(f"{where}: the same item twice")
+        self._source_line(self._cite(where, source))
+        self._block("bullets", items=texts)
+
+    def callout(self, text: str, kind: str = "key", title: str = "") -> None:
+        """A framed box: ``kind`` key (the message to remember) | note | warning; ≤ 80 words."""
+        where = self._where("callout")
+        self._check(where, "callout", f"{title} {text}", MAX["callout"])
+        color = {"warning": "C27A2C", "note": self.c["muted"]}.get(kind, self.c["accent"])
+        t = self.doc.add_table(rows=1, cols=1)
+        t.alignment = WD_TABLE_ALIGNMENT.CENTER
+        _widths(t, [self.text_w])
+        cell = t.cell(0, 0)
+        _shade(cell, self.c["tint"] if kind != "warning" else "FFF4E0")
+        tcPr = cell._tc.get_or_add_tcPr()
+        _borders(tcPr, "tcBorders", {"left": (24, color), "top": None, "bottom": None, "right": None})
+        _cell_margins(t, 120, 120, 220, 180)
+        p = cell.paragraphs[0]
+        p.paragraph_format.space_after = Pt(2)
+        if title:
+            self._runs(p, title, SIZE["body"] + 0.5, color, bold=True)
+            p = cell.add_paragraph()
+        self._runs(p, text)
+        self._p().paragraph_format.space_after = Pt(2)
+        self._block("callout", text=f"{title} {text}".strip(), style=kind)
+
+    def quote(self, text: str, author: str = "", source=None) -> None:
+        """A real quotation, with its author (never one you are not sure of)."""
+        where = self._where("quote")
+        self._check(where, "quote", text, MAX["quote"])
+        p = self._p()
+        ppr = p._p.get_or_add_pPr()
+        _borders(ppr, "pBdr", {"left": (18, self.c["accent"], 12)})
+        p.paragraph_format.left_indent = Cm(0.6)
+        p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(8), Pt(2)
+        self._runs(p, f"« {text} »" if self.lang == "fr" else f"“{text}”", SIZE["body"] + 1.5, self.c["head"],
+                   italic=True)  # fmt: skip
+        if author:
+            a = self._p()
+            a.paragraph_format.left_indent = Cm(0.6)
+            self._runs(a, "— " + str(author), SIZE["small"], self.c["muted"])
+        self._source_line(self._cite(where, source))
+        self._block("quote", text=str(text), author=str(author))
+
+    def page_break(self) -> None:
+        self._p().add_run().add_break(WD_BREAK.PAGE)
+        self._block("page_break")
+
+    # ------------------------------------------------------------ figures: key figures, tables, charts, pictures
+
+    def kpis(self, items: list, source=None) -> None:
+        """2-4 key figures side by side: (value, label) or (value, label, context), the value as written
+        (« 1 240 », « +8 % », « 42 k€ »)."""
+        where = self._where("kpis")
+        items = [tuple(x) for x in items or [] if isinstance(x, (list, tuple)) and len(x) >= 2]
+        if not 2 <= len(items) <= MAX["kpis"]:
+            self.problems.append(f"{where}: {len(items)} key figures, 2 to {MAX['kpis']}")
+            items = items[: MAX["kpis"]] or [("—", "—")]
+        t = self.doc.add_table(rows=1, cols=len(items))
+        t.alignment = WD_TABLE_ALIGNMENT.CENTER
+        t.autofit = False
+        _cell_margins(t, 140, 140, 140, 140)
+        tblPr = t._tbl.tblPr
+        _borders(tblPr, "tblBorders", {"insideV": (24, "FFFFFF"), "top": None, "bottom": None, "left": None,
+                                       "right": None, "insideH": None})  # fmt: skip
+        _widths(t, [self.text_w / len(items)] * len(items))
+        for i, it in enumerate(items):
+            value, label = str(it[0]), str(it[1])
+            context = str(it[2]) if len(it) > 2 else ""
+            self._check(where, "value", value, 4)
+            self._check(where, "label", f"{label} {context}", 16)
+            cell = t.cell(0, i)
+            _shade(cell, self.c["tint"])
+            p = cell.paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
+            self._runs(p, value, SIZE["kpi"], self.c["accent"], bold=True)
+            q = cell.add_paragraph()
+            q.paragraph_format.space_after = Pt(0)
+            self._runs(q, label, SIZE["small"] + 0.5, self.c["head"], bold=True)
+            if context:
+                c = cell.add_paragraph()
+                c.paragraph_format.space_after = Pt(0)
+                self._runs(c, context, SIZE["meta"], self.c["muted"])
+        self._source_line(self._cite(where, source))
+        if not self._cite(where, source):
+            self._p().paragraph_format.space_after = Pt(4)
+        self._block("kpis", items=[" ".join(str(x) for x in it) for it in items])
+
+    def table(self, header: list, rows: list, title: str = "", total: bool | str = False, widths: list | None = None,
+              source=None, note: str = "") -> None:  # fmt: skip
+        """A real Word table: ``header`` the column names, ``rows`` lists of cells (numbers as numbers: 42000 shows
+        « 42 000 », right-aligned), ``title`` its caption (« Tableau 2 — Budget par poste »), ``total`` True: a total
+        row summing the numeric columns (or the label to show), ``widths`` relative widths. ≤ 8 columns, ≤ 60
+        rows; the header row repeats on each page."""
+        where = self._where("table")
+        header = [str(h) for h in header or []]
+        rows = [list(r) for r in rows or [] if isinstance(r, (list, tuple))]
+        if not 1 <= len(header) <= MAX["cols"]:
+            self.problems.append(f"{where}: {len(header)} columns, 1 to {MAX['cols']}")
+        if not rows:
+            self.problems.append(f"{where}: a table needs rows")
+        if len(rows) > MAX["rows"]:
+            self.problems.append(f"{where}: {len(rows)} rows, at most {MAX['rows']} (a long list goes in a workbook)")
+            rows = rows[: MAX["rows"]]
+        for i, r in enumerate(rows, 1):
+            if len(r) != len(header):
+                self.problems.append(f"{where}: row {i} has {len(r)} cells for {len(header)} columns")
+        empty = sum(1 for r in rows for c in r[1:] if str(c).strip() in ("", "—", "-", "–", "?", "n.c.", "N/A"))
+        cells = sum(max(0, len(r) - 1) for r in rows)
+        if cells and empty > cells / 3:
+            self.problems.append(f"{where}: {empty} of {cells} cells are empty or « — »: keep the columns you can "
+                                 "fill, or write a field {{…}} where the person fills a value in")  # fmt: skip
+        for h in header:
+            self._check(where, "header", h, 8)
+        numeric = [bool(rows) and all(_num(r[j]) or NUMERIC.match(str(r[j])) or str(r[j]).strip() == "" for r in rows
+                                      if j < len(r)) and any(_num(r[j]) for r in rows if j < len(r))
+                   for j in range(len(header))]  # fmt: skip
+        if title:
+            self._n["table"] += 1
+            self._check(where, "title", title, 16)
+            cp = self._p("Caption")
+            self._runs(cp, f"{self.w['table']} {self._n['table']} — {title}")
+        n_rows = len(rows) + 1 + (1 if total else 0)
+        t = self.doc.add_table(rows=n_rows, cols=max(1, len(header)))
+        t.alignment = WD_TABLE_ALIGNMENT.CENTER
+        t.autofit = False
+        _cell_margins(t, 50, 50, 100, 100)
+        _borders(t._tbl.tblPr, "tblBorders", {"top": None, "left": None, "right": None, "insideV": None,
+                                              "bottom": (8, self.c["head"]), "insideH": (4, self.c["hair"])})  # fmt: skip
+        ws = list(widths or [])
+        if len(ws) != len(header) or not all(_num(x) and x > 0 for x in ws):
+            ws = [max(4, min(30, max([len(str(h)) for h in [header[j]]] + [len(self._show(r[j])) for r in rows
+                                                                              if j < len(r)])))
+                  for j in range(len(header))]  # fmt: skip
+        tot = float(sum(ws)) or 1.0
+        _widths(t, [self.text_w * wj / tot for wj in ws])
+        sums = [0.0] * len(header)
+        for j, h in enumerate(header):
+            c = t.cell(0, j)
+            _shade(c, self.c["head"])
+            p = c.paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
+            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
+            self._runs(p, h, SIZE["small"] + 0.5, "FFFFFF", bold=True)
+        _header_row(t.rows[0])
+        for i, r in enumerate(rows, 1):
+            _no_split(t.rows[i])
+            for j in range(len(header)):
+                v = r[j] if j < len(r) else ""
+                if _num(v):
+                    sums[j] += float(v)
+                self._check(where, "cell", v, MAX["cell"])
+                c = t.cell(i, j)
+                if i % 2 == 0:
+                    _shade(c, self.c["tint"])
+                p = c.paragraphs[0]
+                p.paragraph_format.space_after = Pt(0)
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
+                self._runs(p, self._show(v), SIZE["small"] + 0.5, bold=(j == 0 and len(header) > 2))
+        if total:
+            i = n_rows - 1
+            for j in range(len(header)):
+                c = t.cell(i, j)
+                _shade(c, self.c["soft"])
+                p = c.paragraphs[0]
+                p.paragraph_format.space_after = Pt(0)
+                text = (str(total) if isinstance(total, str) else self.w["total"]) if j == 0 else \
+                    (fmt_number(sums[j], self.lang) if numeric[j] else "")  # fmt: skip
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
+                self._runs(p, text, SIZE["small"] + 0.5, self.c["head"], bold=True)
+        cite = self._cite(where, source)
+        if note or cite:
+            np_ = self._p()
+            np_.paragraph_format.space_before, np_.paragraph_format.space_after = Pt(3), Pt(10)
+            r = np_.add_run(" ".join(x for x in [note, f"{self.w['source']} : {cite}" if cite else ""] if x))
+            r.font.size, r.italic = Pt(SIZE["meta"]), True
+            r.font.color.rgb = _rgb(self.c["muted"])
+        else:
+            self._p().paragraph_format.space_after = Pt(4)
+        self._block("table", title=str(title), header=header, rows=len(rows), cols=len(header),
+                    cells=[self._show(c) for r in rows for c in r][:200])  # fmt: skip
+
+    def _show(self, v) -> str:
+        return fmt_number(v, self.lang) if _num(v) else str(v if v is not None else "")
+
+    def chart(self, kind: str, categories: list, series: dict, title: str = "", unit: str = "", source=None,
+              height: float = 7.5) -> None:  # fmt: skip
+        """A NATIVE Word chart (editable, its data in an embedded workbook): ``kind`` column | bar | line | pie |
+        doughnut | stacked; ``categories`` the labels; ``series`` {name: [numbers]} (pie / doughnut: one series);
+        ``title`` the caption that says the point (« Figure 1 — Les adhésions ont doublé en trois ans »);
+        ``unit`` on the labels (« € », « % »); ``height`` in cm."""
+        where = self._where("chart")
+        cats = [str(c) for c in categories or []]
+        ser = {str(k): list(v or []) for k, v in dict(series or {}).items()}
+        if kind not in CHART_KINDS:
+            self.problems.append(f"{where}: chart kind {kind!r} unknown: {', '.join(CHART_KINDS)}")
+            kind = "column"
+        if not cats or not ser:
+            self.problems.append(f"{where}: a chart needs categories and at least one series")
+        for name, vals in ser.items():
+            if len(vals) != len(cats):
+                self.problems.append(f"{where}: series « {name} » has {len(vals)} values for {len(cats)} categories")
+            if not all(_num(v) for v in vals):
+                self.problems.append(f"{where}: series « {name} » must hold numbers only (no text, no unit)")
+        if kind in ("pie", "doughnut") and len(ser) != 1:
+            self.problems.append(f"{where}: a {kind} chart takes exactly one series")
+        if len(cats) > 16:
+            self.problems.append(f"{where}: {len(cats)} categories, at most 16")
+        self._check(where, "title", title, 18)
+        ok = cats and ser and all(len(v) == len(cats) and all(_num(x) for x in v) for v in ser.values())
+        if title:
+            self._n["figure"] += 1
+            cp = self._p("Caption")
+            self._runs(cp, f"{self.w['figure']} {self._n['figure']} — {title}")
+        if ok:
+            p = self._p()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.keep_with_next = True
+            self._native_chart(p, kind, cats, ser, unit, Cm(self.text_w), Cm(max(4.0, min(12.0, float(height)))),
+                               title or self.title)  # fmt: skip
+        self._source_line(self._cite(where, source))
+        if not self._cite(where, source):
+            self._p().paragraph_format.space_after = Pt(2)
+        self._block("chart", chart=kind, title=str(title), categories=cats, series={k: v for k, v in ser.items()})
+
+    def _native_chart(self, p, kind, cats, ser, unit, cx, cy, alt) -> None:
+        from lxml import etree
+        from pptx.chart.chart import Chart
+        from pptx.chart.data import CategoryChartData
+        from pptx.chart.xlsx import CategoryWorkbookWriter
+        from pptx.chart.xmlwriter import ChartXmlWriter
+        from pptx.dml.color import RGBColor as PRGB
+        from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+        from pptx.oxml import parse_xml as pptx_xml
+        from pptx.util import Pt as PPt
+
+        from docx.opc.packuri import PackURI
+        from docx.opc.part import Part
+
+        ct = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+              "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "doughnut": XL_CHART_TYPE.DOUGHNUT,
+              "stacked": XL_CHART_TYPE.COLUMN_STACKED}[kind]  # fmt: skip
+        data = CategoryChartData()
+        data.categories = cats
+        for name, vals in ser.items():
+            data.add_series(name, [float(v) for v in vals])
+        cs = pptx_xml(ChartXmlWriter(ct, data).xml.encode("utf-8"))
+        chart = Chart(cs, None)
+
+        def _prgb(h):
+            return PRGB.from_string(str(h).lstrip("#").upper())
+
+        colors = self.c["chart"].split(",")
+        chart.has_title = False
+        chart.font.name, chart.font.size = FONT, PPt(9)
+        chart.font.color.rgb = _prgb(self.c["ink"])
+        dec = 0
+        for v in ser.values():
+            for x in v:
+                if isinstance(x, float) and not x.is_integer():
+                    dec = max(dec, min(2, len(repr(round(x, 2)).split(".")[1])))
+        fmt = "#,##0" + ("." + "0" * dec if dec else "") + (f' "{unit}"' if unit else "")
+        plot = chart.plots[0]
+        if kind in ("pie", "doughnut"):
+            chart.has_legend = True
+            chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.RIGHT, False
+            for i, pt in enumerate(plot.series[0].points):
+                pt.format.fill.solid()
+                pt.format.fill.fore_color.rgb = _prgb(colors[i % len(colors)])
+            plot.has_data_labels = True
+            dl = plot.data_labels
+            dl.number_format, dl.number_format_is_linked = fmt, False
+            dl.font.size, dl.font.bold = PPt(9), True
+            dl.font.color.rgb = _prgb("FFFFFF")
+        else:
+            chart.has_legend = len(ser) > 1
+            if chart.has_legend:
+                chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.BOTTOM, False
+            for i, s in enumerate(plot.series):
+                col = _prgb(colors[i % len(colors)])
+                if kind == "line":
+                    s.format.line.color.rgb = col
+                    s.format.line.width = PPt(2.25)
+                    s.smooth = False
+                else:
+                    s.format.fill.solid()
+                    s.format.fill.fore_color.rgb = col
+            if kind in ("column", "bar", "stacked"):
+                plot.gap_width = 70
+                if kind == "stacked":
+                    plot.overlap = 100
+            if len(ser) == 1 and len(cats) <= 12 and kind != "line":
+                plot.has_data_labels = True
+                dl = plot.data_labels
+                dl.number_format, dl.number_format_is_linked = fmt, False
+                dl.font.size = PPt(8.5)
+                dl.font.color.rgb = _prgb(self.c["ink"])
+            va = chart.value_axis
+            va.has_major_gridlines = True
+            va.major_gridlines.format.line.color.rgb = _prgb(self.c["hair"])
+            va.format.line.fill.background()
+            va.tick_labels.number_format, va.tick_labels.number_format_is_linked = fmt, False
+            va.tick_labels.font.color.rgb = _prgb(self.c["muted"])
+            ca = chart.category_axis
+            ca.format.line.color.rgb = _prgb(self.c["hair"])
+            ca.tick_labels.font.color.rgb = _prgb(self.c["muted"])
+            ca.has_major_gridlines = False
+        pkg = self.doc.part.package
+        self._n["chart"] += 1
+        k = self._n["chart"]
+        xpart = Part(PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{k}.xlsx"),
+                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     CategoryWorkbookWriter(data).xlsx_blob, pkg)  # fmt: skip
+        cpart = Part(PackURI(f"/word/charts/chart{k}.xml"),
+                     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml", b"", pkg)  # fmt: skip
+        rid_x = cpart.relate_to(xpart, f"{_R}/package")
+        ext = cs.makeelement(f"{{{_C}}}externalData", {f"{{{_R}}}id": rid_x})
+        ext.append(ext.makeelement(f"{{{_C}}}autoUpdate", {"val": "0"}))
+        cs.append(ext)
+        cpart._blob = etree.tostring(cs, xml_declaration=True, encoding="UTF-8", standalone=True)
+        rid = self.doc.part.relate_to(cpart, f"{_R}/chart")
+        self._shape_id += 1
+        alt_x = re.sub(r'[<>&"]', " ", str(alt))[:200]
+        p._p.append(parse_xml(
+            f'<w:r xmlns:w="{_W}"><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://'
+            f'schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="{int(cx)}" '
+            f'cy="{int(cy)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="{self._shape_id}" name="'
+            f'Chart {k}" descr="{alt_x}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.'
+            f'org/drawingml/2006/main"><a:graphicData uri="{_C}"><c:chart xmlns:c="{_C}" xmlns:r="{_R}" r:id="'
+            f'{rid}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'))  # fmt: skip
+
+    def _image(self, where: str, image) -> dict | None:
+        m = self.images.get(str(image))
+        if m is None:
+            known = ", ".join(sorted(self.images)) or "none in this document"
+            self.problems.append(f"{where}: image {image!r} is unknown: use an id of images.json ({known}); never a "
+                                 "file name of your own")  # fmt: skip
+            return None
+        if str(image) not in self.credited:
+            self.credited.append(str(image))
+        return m
+
+    def _credit_line(self, m: dict) -> None:
+        credit = str(m.get("credit") or "").strip()
+        if credit:
+            p = self._p()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_after = Pt(10)
+            label = self.w["credit"]
+            r = p.add_run(credit if credit.lower().startswith((label.lower(), "photo", "graphique", "chart", "©"))
+                          else f"{label} : {credit}")  # fmt: skip
+            r.font.size, r.italic = Pt(SIZE["meta"]), True
+            r.font.color.rgb = _rgb(self.c["muted"])
+
+    def image(self, image: str, caption: str = "", width: float = 0.0) -> None:
+        """A picture Bird's tools found (an id of images.json, e.g. "img1"), its caption above, its credit below;
+        ``width`` in cm (the text width by default)."""
+        where = self._where("image")
+        m = self._image(where, image)
+        if caption:
+            self._n["figure"] += 1
+            self._check(where, "caption", caption, 18)
+            cp = self._p("Caption")
+            self._runs(cp, f"{self.w['figure']} {self._n['figure']} — {caption}")
+        if m:
+            p = self._p()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.keep_with_next = True
+            w = float(width) if _num(width) and 2 <= float(width) <= self.text_w else self.text_w
+            try:
+                p.add_run().add_picture(m["path"], width=Cm(w))
+            except Exception:  # noqa: BLE001 - a picture python-docx cannot read
+                self.problems.append(f"{where}: image {image!r} could not be placed")
+            self._credit_line(m)
+        self._block("image", image=str(image), caption=str(caption))
+
+    def _anchor_rect(self, p, x_cm, y_cm, w_cm, h_cm, color) -> None:
+        """A filled rectangle anchored to the PAGE behind the text (a cover band, a CV band)."""
+        self._shape_id += 1
+        e = 360000  # EMU per cm
+        p._p.append(parse_xml(
+            f'<w:r xmlns:w="{_W}"><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/'
+            f'wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="'
+            f'{self._shape_id}" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+            f'<wp:positionH relativeFrom="page"><wp:posOffset>{int(x_cm * e)}</wp:posOffset></wp:positionH>'
+            f'<wp:positionV relativeFrom="page"><wp:posOffset>{int(y_cm * e)}</wp:posOffset></wp:positionV>'
+            f'<wp:extent cx="{int(w_cm * e)}" cy="{int(h_cm * e)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>'
+            f'<wp:wrapNone/><wp:docPr id="{self._shape_id}" name="Band {self._shape_id}"/><wp:cNvGraphicFramePr/>'
+            f'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://'
+            f'schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.'
+            f'microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/>'
+            f'<a:ext cx="{int(w_cm * e)}" cy="{int(h_cm * e)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/>'
+            f'</a:prstGeom><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln></wps:spPr>'
+            f'<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'))  # fmt: skip
+
+    # ------------------------------------------------------------ a letter
+
+    def letter(self, sender: list, recipient: list, subject: str, body: list, salutation: str = "",
+               closing: str = "", signature: str = "", place_date: str = "", ps: str = "") -> None:  # fmt: skip
+        """A whole letter on one page (kind="letter"), French layout: ``sender`` lines top left, ``recipient``
+        lines on the right, ``place_date`` (« Lyon, le 11 décembre 2026 »), ``subject`` (« Objet : … » is added),
+        ``salutation`` (« Madame, Monsieur, »), ``body`` 3-6 paragraphs of real sentences, ``closing`` (the
+        formula of politeness), ``signature`` (the name). Unknown facts of the person are {{fields}}."""
+        where = self._where("letter")
+        if self.kind != "letter":
+            self.problems.append(f"{where}: d.letter() needs Doc(…, kind=\"letter\")")
+        body = [str(x) for x in body or [] if str(x).strip()]
+        if not 2 <= len(body) <= 7:
+            self.problems.append(f"{where}: {len(body)} body paragraphs, 2 to 7")
+        for x in body:
+            self._check(where, "paragraph", x, 120)
+        for x in [*sender, *recipient]:
+            self._check(where, "address line", x, 14)
+        self._check(where, "subject", subject, 18)
+        fr = self.lang == "fr"
+        for line in sender or []:
+            p = self._p()
+            p.paragraph_format.space_after = Pt(0)
+            self._runs(p, line, bold=(line == (sender or [""])[0]))
+        gap = self._p()
+        gap.paragraph_format.space_after = Pt(14)
+        for line in recipient or []:
+            p = self._p()
+            p.paragraph_format.left_indent = Cm(9.0)
+            p.paragraph_format.space_after = Pt(0)
+            self._runs(p, line, bold=(line == (recipient or [""])[0]))
+        pd = self._p()
+        pd.paragraph_format.left_indent = Cm(9.0)
+        pd.paragraph_format.space_before, pd.paragraph_format.space_after = Pt(16), Pt(22)
+        self._runs(pd, place_date or (f"{{{{Ville}}}}, le {self.date}" if fr else self.date))
+        sp = self._p()
+        sp.paragraph_format.space_after = Pt(16)
+        subj = str(subject or "").strip()
+        if fr and not subj.lower().startswith("objet"):
+            subj = "Objet : " + subj
+        self._runs(sp, subj, bold=True, color=self.c["head"])
+        if salutation:
+            s = self._p()
+            s.paragraph_format.space_after = Pt(10)
+            self._runs(s, salutation)
+        for x in body:
+            p = self._p()
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.paragraph_format.space_after = Pt(8)
+            p.paragraph_format.first_line_indent = Cm(0) if not fr else Cm(0.8)
+            self._runs(p, x)
+        if closing:
+            c = self._p()
+            c.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            c.paragraph_format.first_line_indent = Cm(0.8) if fr else Cm(0)
+            c.paragraph_format.space_after = Pt(26)
+            self._runs(c, closing)
+        if signature:
+            g = self._p()
+            g.paragraph_format.left_indent = Cm(9.0)
+            self._runs(g, signature, bold=True)
+        if ps:
+            q = self._p()
+            q.paragraph_format.space_before = Pt(18)
+            self._runs(q, ("P.-S. : " if fr else "P.S. ") + ps, SIZE["small"], self.c["muted"])
+        self._block("letter", subject=subj, paragraphs=len(body), words=sum(_words(x) for x in body),
+                    text=" ".join([subj, *body]))  # fmt: skip
+
+    # ------------------------------------------------------------ a CV: a band, two columns
+
+    def cv_header(self, name: str, role: str, contacts: list | None = None, summary: str = "") -> None:
+        """The CV's band (kind="cv"): ``name``, ``role`` (the job sought), ``contacts`` (email, phone, city, links:
+        {{fields}} when not given), ``summary`` 2-3 sentences of profile."""
+        where = self._where("cv_header")
+        if self.kind != "cv":
+            self.problems.append(f"{where}: cv_header needs Doc(…, kind=\"cv\")")
+        self._check(where, "summary", summary, 70)
+        self._cv["header"] = {"name": str(name), "role": str(role), "contacts": [str(c) for c in contacts or []],
+                              "summary": str(summary)}  # fmt: skip
+        self._block("cv_header", text=f"{name} {role} {summary}")
+
+    def cv_side(self, title: str, items: list) -> None:
+        """A block of the side column: skills, languages, tools, interests (short items: « JavaScript (ES2023) »,
+        ("Anglais", "B2"))."""
+        where = self._where("cv_side")
+        items = list(items or [])
+        if not 1 <= len(items) <= 12:
+            self.problems.append(f"{where}: {len(items)} items, 1 to 12")
+        for it in items:
+            self._check(where, "item", " ".join(map(str, it)) if isinstance(it, (list, tuple)) else it, 12)
+        self._cv["side"].append({"title": str(title), "items": items})
+        self._block("cv_side", title=str(title), items=[" ".join(map(str, i)) if isinstance(i, (list, tuple)) else
+                                                        str(i) for i in items])  # fmt: skip
+
+    def cv_section(self, title: str) -> None:
+        """A section of the main column: Expérience, Formation, Projets…"""
+        self._check(self._where("cv_section"), "title", title, 6)
+        self._cv["main"].append({"section": str(title)})
+        self._block("cv_section", title=str(title))
+
+    def cv_entry(self, title: str, org: str = "", dates: str = "", place: str = "", bullets: list | None = None,
+                 text: str = "") -> None:  # fmt: skip
+        """One line of experience, education or project: ``title`` (the role, the diploma), ``org``, ``dates``
+        (« 2024 – 2025 »), ``place``, ``bullets`` 1-4 achievements (a verb, a result), or ``text``."""
+        where = self._where("cv_entry")
+        bl = [str(b) for b in bullets or []]
+        if len(bl) > 5:
+            self.problems.append(f"{where}: {len(bl)} bullets, at most 5")
+        for b in bl:
+            self._check(where, "bullet", b, 30)
+        self._check(where, "text", text, 50)
+        self._cv["main"].append({"title": str(title), "org": str(org), "dates": str(dates), "place": str(place),
+                                 "bullets": bl[:5], "text": str(text)})  # fmt: skip
+        self._block("cv_entry", text=" ".join([str(title), str(org), str(dates), *bl, str(text)]))
+
+    def _cv_build(self) -> None:
+        h = self._cv["header"]
+        if h is None:
+            self.problems.append("cv: call d.cv_header(name, role, contacts, summary) first")
+            return
+        p = self._p()
+        self._anchor_rect(p, 0, 0, PAGE_W, 4.4, self.c["dark"])
+        self._anchor_rect(p, 0, 4.4, 6.6, PAGE_H - 4.4, self.c["tint"])
+        p.paragraph_format.space_before = Pt(6)
+        p.paragraph_format.space_after = Pt(0)
+        self._runs(p, h["name"], SIZE["cv_name"], "FFFFFF", bold=True)
+        r = self._p()
+        r.paragraph_format.space_after = Pt(4)
+        self._runs(r, h["role"], SIZE["cv_role"], self.c["on-dark"], bold=True)
+        if h["contacts"]:
+            c = self._p()
+            c.paragraph_format.space_after = Pt(0)
+            for i, x in enumerate(h["contacts"]):
+                self._runs(c, ("   ·   " if i else "") + x, SIZE["small"], self.c["on-dark"])
+        gap = self._p()
+        gap.paragraph_format.space_after = Pt(18)
+        t = self.doc.add_table(rows=1, cols=2)
+        t.autofit = False
+        _borders(t._tbl.tblPr, "tblBorders", {k: None for k in ("top", "left", "bottom", "right", "insideH",
+                                                                 "insideV")})  # fmt: skip
+        _cell_margins(t, 0, 0, 0, 200)
+        side_w, main_w = 5.0, self.text_w - 5.0
+        _widths(t, [side_w, main_w])
+        left, right = t.cell(0, 0), t.cell(0, 1)
+        first = True
+        for blk in self._cv["side"]:
+            hp = left.paragraphs[0] if first else left.add_paragraph()
+            first = False
+            hp.paragraph_format.space_before, hp.paragraph_format.space_after = Pt(0 if hp is left.paragraphs[0]
+                                                                                   else 12), Pt(4)  # fmt: skip
+            self._runs(hp, blk["title"].upper(), SIZE["small"], self.c["accent"], bold=True)
+            for it in blk["items"]:
+                ip = left.add_paragraph()
+                ip.paragraph_format.space_after = Pt(2)
+                if isinstance(it, (list, tuple)) and len(it) >= 2:
+                    self._runs(ip, str(it[0]), SIZE["small"] + 0.5, self.c["ink"], bold=True)
+                    self._runs(ip, "  " + str(it[1]), SIZE["small"] + 0.5, self.c["muted"])
+                else:
+                    self._runs(ip, str(it), SIZE["small"] + 0.5, self.c["ink"])
+        para = right.paragraphs[0]
+        if h["summary"]:
+            self._runs(para, h["summary"], SIZE["body"], self.c["ink"])
+            para.paragraph_format.space_after = Pt(6)
+            para = None
+        for item in self._cv["main"]:
+            if "section" in item:
+                sp = para if para is not None else right.add_paragraph()
+                para = None
+                sp.paragraph_format.space_before, sp.paragraph_format.space_after = Pt(10), Pt(4)
+                sp.paragraph_format.keep_with_next = True
+                _borders(sp._p.get_or_add_pPr(), "pBdr", {"bottom": (6, self.c["hair"], 2)})
+                self._runs(sp, item["section"].upper(), SIZE["body"], self.c["head"], bold=True)
+                continue
+            tp = para if para is not None else right.add_paragraph()
+            para = None
+            tp.paragraph_format.space_before, tp.paragraph_format.space_after = Pt(6), Pt(0)
+            tp.paragraph_format.keep_with_next = True
+            tp.paragraph_format.tab_stops.add_tab_stop(Cm(main_w - 0.4), WD_TAB_ALIGNMENT.RIGHT)
+            self._runs(tp, item["title"], SIZE["body"] + 0.5, self.c["ink"], bold=True)
+            if item["dates"]:
+                self._runs(tp, "\t" + item["dates"], SIZE["small"], self.c["muted"], bold=True)
+            sub = " · ".join(x for x in (item["org"], item["place"]) if x)
+            if sub:
+                op = right.add_paragraph()
+                op.paragraph_format.space_after = Pt(2)
+                op.paragraph_format.keep_with_next = bool(item["bullets"] or item["text"])
+                self._runs(op, sub, SIZE["small"] + 0.5, self.c["accent"])
+            if item["text"]:
+                xp = right.add_paragraph()
+                xp.paragraph_format.space_after = Pt(2)
+                self._runs(xp, item["text"], SIZE["small"] + 0.5)
+            for b in item["bullets"]:
+                bp = right.add_paragraph(style="List Bullet")
+                bp.paragraph_format.space_after = Pt(1)
+                self._runs(bp, b, SIZE["small"] + 0.5)
+
+    # ------------------------------------------------------------ a contract
+
+    def parties(self, parties: list) -> None:
+        """The contract's parties (kind="contract"): [(role, [lines])], e.g. ("Le Prestataire", ["{{Raison
+        sociale}}, SAS au capital de {{montant}} €", "SIRET {{SIRET}}", "représentée par {{Nom}}, {{qualité}}"])."""
+        where = self._where("parties")
+        if self.kind != "contract":
+            self.problems.append(f"{where}: d.parties() needs Doc(…, kind=\"contract\")")
+        if len(parties or []) < 2:
+            self.problems.append(f"{where}: a contract has at least two parties")
+        t = self._p()
+        t.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        t.paragraph_format.space_before, t.paragraph_format.space_after = Pt(6), Pt(10)
+        self._runs(t, self.w["between"], SIZE["small"] + 0.5, self.c["muted"], bold=True)
+        for i, (role, lines) in enumerate(parties or []):
+            if i:
+                a = self._p()
+                a.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                a.paragraph_format.space_before, a.paragraph_format.space_after = Pt(4), Pt(4)
+                self._runs(a, self.w["and"], SIZE["small"], self.c["muted"], bold=True)
+            box = self.doc.add_table(rows=1, cols=1)
+            box.alignment = WD_TABLE_ALIGNMENT.CENTER
+            _cell_margins(box, 100, 100, 200, 160)
+            _widths(box, [self.text_w])
+            cell = box.cell(0, 0)
+            _shade(cell, self.c["tint"])
+            _borders(cell._tc.get_or_add_tcPr(), "tcBorders", {"left": (18, self.c["accent"]), "top": None,
+                                                               "bottom": None, "right": None})  # fmt: skip
+            p = cell.paragraphs[0]
+            p.paragraph_format.space_after = Pt(2)
+            for j, line in enumerate(lines or []):
+                self._check(where, "line", line, 30)
+                q = p if j == 0 else cell.add_paragraph()
+                q.paragraph_format.space_after = Pt(1)
+                self._runs(q, line)
+            q = cell.add_paragraph()
+            q.paragraph_format.space_after = Pt(0)
+            self._runs(q, f"ci-après dénommé « {role} »" if self.lang == "fr" else f"hereinafter « {role} »",
+                       SIZE["small"], self.c["muted"], italic=True)  # fmt: skip
+        c = self._p()
+        c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        c.paragraph_format.space_before, c.paragraph_format.space_after = Pt(14), Pt(6)
+        self._runs(c, self.w["agreed"], SIZE["small"] + 0.5, self.c["head"], bold=True)
+        self._block("parties", parties=[str(r) for r, _ in parties or []], text=" ".join(
+            str(x) for _, lines in parties or [] for x in lines))
+
+    def article(self, title: str, paragraphs: list | str, items: list | None = None) -> None:
+        """One numbered article: « Article 3 — Prix et modalités de paiement », its paragraphs (real clauses; the
+        amounts and dates the person did not give are {{fields}}), ``items`` an optional list inside it."""
+        where = self._where("article")
+        self._n["article"] += 1
+        n = self._n["article"]
+        paras = [paragraphs] if isinstance(paragraphs, str) else [str(x) for x in paragraphs or []]
+        if not paras:
+            self.problems.append(f"{where}: an article needs its text")
+        self._check(where, "title", title, 10)
+        p = self._p("Heading 2")
+        self._runs(p, f"{self.w['article']} {n} — {title}")
+        self._bid += 1
+        mark = f"_Toc_bird_{self._bid}"
+        _bookmark(p, mark, self._bid)
+        self.toc_entries.append({"text": f"{self.w['article']} {n} — {title}", "level": 2, "bookmark": mark})
+        for x in paras:
+            self._check(where, "paragraph", x, 140)
+            q = self._p()
+            q.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            self._runs(q, x)
+        for it in items or []:
+            self._check(where, "item", it, 45)
+            q = self._p("List Bullet")
+            self._runs(q, str(it))
+        self._block("article", n=n, title=str(title), text=" ".join(paras + [str(i) for i in items or []]))
+
+    def signatures(self, roles: list, place_date: str = "") -> None:
+        """The signature block: one column per party (« Pour le Prestataire », « Pour le Client »), the place and
+        the date (« Fait à {{Ville}}, le {{date}} »), the mention to write by hand."""
+        where = self._where("signatures")
+        roles = [str(r) for r in roles or []]
+        if not 2 <= len(roles) <= 4:
+            self.problems.append(f"{where}: {len(roles)} signatories, 2 to 4")
+            roles = roles[:4] or ["—", "—"]
+        p = self._p()
+        p.paragraph_format.space_before = Pt(18)
+        p.paragraph_format.keep_with_next = True
+        self._runs(p, place_date or ("Fait à {{Ville}}, le {{Date}}" if self.lang == "fr"
+                                     else "Made in {{City}}, on {{Date}}"))  # fmt: skip
+        m = self._p()
+        m.paragraph_format.keep_with_next = True
+        self._runs(m, self.w["made"], SIZE["small"], self.c["muted"])
+        t = self.doc.add_table(rows=2, cols=len(roles))
+        t.autofit = False
+        _borders(t._tbl.tblPr, "tblBorders", {k: None for k in ("top", "left", "bottom", "right", "insideH",
+                                                                 "insideV")})  # fmt: skip
+        _widths(t, [self.text_w / len(roles)] * len(roles))
+        for j, role in enumerate(roles):
+            c = t.cell(0, j)
+            q = c.paragraphs[0]
+            q.paragraph_format.keep_with_next = True
+            self._runs(q, role, bold=True, color=self.c["head"])
+            q2 = c.add_paragraph()
+            self._runs(q2, self.w["signature"], SIZE["meta"], self.c["muted"], italic=True)
+            box = t.cell(1, j)
+            _borders(box._tc.get_or_add_tcPr(), "tcBorders", {"bottom": (6, self.c["hair"])})
+            box.paragraphs[0].paragraph_format.space_before = Pt(56)
+        self._block("signatures", roles=roles)
+
+    # ------------------------------------------------------------ the end
+
+    def _sources_part(self) -> None:
+        cited = [n for n in self.cited if n in self.sources]
+        if not cited and not self.credited:
+            return
+        p = self._p("Heading 2" if self.kind != "report" else "Heading 1")
+        self._runs(p, self.w["sources"])
+        for n in cited:
+            s = self.sources[n]
+            q = self._p()
+            q.paragraph_format.space_after = Pt(2)
+            self._runs(q, f"[{n}] {s['title']}", SIZE["small"])
+            if s["url"]:
+                r = q.add_run(" — " + s["url"])
+                r.font.size = Pt(SIZE["small"])
+                r.font.color.rgb = _rgb(self.c["accent"])
+        for i in self.credited:
+            m = self.images.get(i) or {}
+            if m.get("credit"):
+                q = self._p()
+                q.paragraph_format.space_after = Pt(2)
+                self._runs(q, f"{self.w['credit']} — {m.get('alt') or i} : {m['credit']}", SIZE["small"],
+                           self.c["muted"])  # fmt: skip
+
+    def save(self, path: str = "out.docx") -> str:
+        """Write the document and its manifest (doc.json); every problem found raises one DocError."""
+        if self.kind == "cv":
+            self._cv_build()
+        if self.kind == "report" and not self._has_cover:
+            pass  # a report may open on its title: the model decides; the render check says when a cover helps
+        if self.kind in ("report", "memo") and not self._has_cover and self.blocks:
+            first = self.doc.element.body[0]
+            t = self.doc.add_paragraph(style="Title")
+            self._runs(t, self.title)
+            first.addprevious(t._p)
+            if self.subtitle:
+                s = self.doc.add_paragraph(style="Subtitle")
+                self._runs(s, self.subtitle)
+                t._p.addnext(s._p)
+        if self.kind == "contract" and self.blocks:
+            first = self.doc.element.body[0]
+            t = self.doc.add_paragraph()
+            t.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            t.paragraph_format.space_after = Pt(4)
+            self._runs(t, self.title.upper(), SIZE["contract"], self.c["head"], bold=True)
+            first.addprevious(t._p)
+            if self.subtitle:
+                s = self.doc.add_paragraph()
+                s.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                s.paragraph_format.space_after = Pt(12)
+                self._runs(s, self.subtitle, SIZE["body"] + 1, self.c["muted"])
+                t._p.addnext(s._p)
+        self._sources_part()
+        self._toc_par = getattr(self, "_toc_par", None)
+        if self._toc_par is not None:
+            if sum(1 for x in self.toc_entries if x["level"] <= 2) < 3:
+                self.problems.append("toc: a contents needs at least 3 headings (d.heading) after it")
+            self._toc_fill()
+        content = [b for b in self.blocks if b["kind"] not in ("cover", "toc", "page_break")]
+        if not content:
+            self.problems.append("Doc: the document is empty")
+        if len(set(self.fields)) > MAX["fields"]:
+            self.problems.append(f"Doc: {len(set(self.fields))} fields to fill: write the real text where you can "
+                                 f"(at most {MAX['fields']} fields; only facts about the person you were not given)")
+        if self.problems:
+            raise DocError("\n".join(dict.fromkeys(self.problems)))
+        # a stable body: python-docx leaves an empty first paragraph in a fresh document only if nothing was added
+        out = os.path.join(self.folder, os.path.basename(path))
+        self.doc.save(out)
+        manifest = {"title": self.title, "subtitle": self.subtitle, "kind": self.kind, "theme": self.theme,
+                    "lang": self.lang, "blocks": self.blocks, "fields": sorted(set(self.fields)),
+                    "toc": [{k: e[k] for k in ("text", "level", "bookmark")} for e in self.toc_entries]
+                    if self._toc_par is not None else [],
+                    "sources": {str(n): self.sources[n] for n in self.cited if n in self.sources},
+                    "images": [{"id": i, "credit": (self.images.get(i) or {}).get("credit", "")}
+                               for i in self.credited],
+                    "words": sum(int(b.get("words") or _words(b.get("text") or "")) for b in self.blocks)}  # fmt: skip
+        with open(os.path.join(self.folder, "doc.json"), "w", encoding="utf-8") as fh:
+            json.dump(manifest, fh, ensure_ascii=False)
+        return out
+
+
+def copy_of(obj):  # noqa: D401 - kept for scripts that copy a block list before changing it
+    return copy.deepcopy(obj)
+
+
+EMU = Emu

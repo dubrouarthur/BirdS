@@ -39,6 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from birds.harness import cachepolicy
 from birds.harness.tools.scope import parse as scope_parse  # « + Outils » › Recherche
 
+from . import academy as academy_mod  # Bird Academy (docs/ACADEMY.md)
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, session_web, tokens
 from . import contact as contact_mod
@@ -2719,6 +2720,8 @@ def create_app(
                          store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
     # the Session panel's snapshot (birds/web/session_web.py, docs/ENVIRONMENTS.md): 404 with BIRD_SESSION_PANEL=0
     session_web.register(app, s, guard_request=guard_request, check_access=check_access, client_ip=client_ip)
+    # Bird Academy (docs/ACADEMY.md): /academie, /en/academy, quizzes graded here, signed certificates
+    academy_mod.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(30))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

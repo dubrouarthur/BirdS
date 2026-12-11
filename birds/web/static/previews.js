@@ -149,8 +149,9 @@ export function chartSvg(ch, w, h) {
   // the value axis does not start at zero: two slanted strokes cut its foot (the chat card's chart.js breakMark)
   if (lk.break === true && ticks) {
     const by = y(lo);
-    svg.append(s("rect", { x: left - 9, y: by - 12, width: 18, height: 10, fill: "#ffffff", class: "sh-break" }));
-    svg.append(s("path", { d: `M${left - 9},${by - 2}L${left - 1},${by - 12}M${left + 1},${by - 2}L${left + 9},${by - 12}`,
+    const bx = left + 12; // on the lowest grid line, clear of its tick label
+    svg.append(s("rect", { x: bx - 9, y: by - 12, width: 18, height: 14, fill: "#ffffff", class: "sh-break" }));
+    svg.append(s("path", { d: `M${bx - 9},${by + 1}L${bx - 1},${by - 11}M${bx + 1},${by + 1}L${bx + 9},${by - 11}`,
                            fill: "none", stroke: "#586078", "stroke-width": 2, class: "sh-break" }));
   }
   // census years (1968, 1975 … 2006, 2007 …) stand at their distance in time on a line, never one slot each

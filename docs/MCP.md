@@ -75,8 +75,48 @@ le proxy de sortie refuse n'est jamais déclarée morte : elle reste « non vér
 « vérifié par Bird » que les entrées dont la poignée de main a réussi ; les autres restent trouvables par la recherche
 dans le registre. Chiffres, hôtes refusés et exclusions : `docs/measures/connectors-harvest-2026-12-11.md`.
 
-Icônes : champ `icon`, un fichier local de `birds/web/static/connectors/icons/` servi par Bird (CSP : le navigateur
-ne contacte aucun tiers) ; le validateur refuse une icône absente ou distante. Le monogramme reste la solution de repli.
+### Logos de la bibliothèque (11/12/2026)
+
+Chaque connecteur montre le vrai logo de son éditeur, servi par Bird depuis `birds/web/static/connectors/icons/`
+(CSP stricte : le navigateur ne contacte aucun tiers, aucun logo n'est chargé depuis un autre site). **157 connecteurs
+sur 284** (115 éditeurs sur 237) ont leur logo ; les 122 autres éditeurs gardent un monogramme soigné (initiales sur
+une teinte calculée à partir du nom), jamais un logo approchant.
+
+| Source | Licence | Logos |
+|---|---|---|
+| [Simple Icons](https://simpleicons.org) 16.40 | CC0 1.0 (une icône peut porter sa propre licence, gardée) | 75 |
+| [SVG Logos](https://github.com/gilbarbara/logos) (Gil Barbara, via Iconify) | CC0 1.0 | 15 |
+| [Lobe Icons](https://github.com/lobehub/lobe-icons) | MIT | 11 |
+| [theSVG](https://thesvg.org) | MIT pour le paquet ; licence propre à l'icône notée, sinon « marque déposée » | 14 |
+| Site de l'éditeur (`apple-touch-icon` ou favicon, même site uniquement, ≥ 48 px, réencodé en PNG 96 px) | marque de l'éditeur, adresse source notée | 0 pour l'instant |
+
+Les logos et noms de marque appartiennent à leurs propriétaires ; ils désignent le service, sans partenariat. Le crédit
+est affiché en pied de bibliothèque, et la fiche de chaque connecteur dit d'où vient son logo et sous quelle licence.
+
+- **Schéma** : `icon = {file, kind, color?, source, license?, url?}`. `file` suit `^(si|logos|lobe|tsvg|site)-…\.(svg|png|webp)$`
+  et doit exister ; le préfixe dit la source. `kind` vaut `glyph` (forme monochrome, peinte dans la couleur de la
+  marque, `color` en `RRGGBB`) ou `image` (logo en couleurs, posé sur une plaque blanche). Un logo de paquet porte sa
+  licence ; seule une icône de site porte son adresse `url` (https). Le validateur refuse tout le reste.
+- **Assainissement** (`birds/web/studio/connector_icons.py`) : chaque SVG est reconstruit depuis une liste blanche
+  (formes, dégradés, masques ; ni script, ni style, ni texte, ni image, ni lien extérieur, ni DOCTYPE/entité ; seules
+  les références internes `#id`), les règles de classe et le style en ligne deviennent des attributs ; taille, nombre de
+  nœuds et profondeur bornés. Un fichier servi est exactement ce que l'assainisseur rend (`is_clean`).
+- **Lisibilité** : une forme `glyph` prend la couleur de la marque, ajustée pour un contraste d'au moins 3:1 en clair
+  comme en sombre (`connector-tile.js`, vérifié par les tests) ; une marque presque noire ou presque blanche reste
+  neutre. Un logo qui ne se charge pas retombe sur le monogramme.
+- **Outil** : `scripts/connector_icons.py` (relançable) — `build` lit les paquets npm téléchargés (lus comme données,
+  jamais exécutés) selon `scripts/connector_icons.json` (hôte → source, nom revu à la main ; les refus y sont
+  expliqués), écrit les fichiers assainis, met le champ `icon`, retire les fichiers orphelins et valide le catalogue ;
+  `site` va chercher côté serveur l'icône des éditeurs encore sans logo (même site uniquement) et note l'adresse dans
+  `fetched` ; `report` donne la couverture. Ici le proxy de sortie refuse les sites des éditeurs : `site` est à lancer
+  depuis une machine qui y a accès, puis `build`. La moisson (`connectors_harvest.py write`) garde les logos et la
+  rangée « À la une ».
+
+L'interface tient des centaines d'entrées : recherche, puces de catégories avec leurs nombres, filtre d'état
+(tous / disponibles / bientôt), tri (recommandé, nom, éditeur), rangée « À la une » (`featured`, 12 au plus, revue à la
+main) visible quand rien n'est filtré, grille paginée par 24 avec « Voir plus » (le focus va à la première nouvelle
+carte), puces au clavier (flèches, Début, Fin). Le catalogue arrive en JSON et les logos se chargent à l'affichage.
+La carte de connecteur du chat montre le même logo.
 
 ## 4. Sécurité et confidentialité
 

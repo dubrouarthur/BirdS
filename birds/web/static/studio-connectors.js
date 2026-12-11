@@ -5,6 +5,7 @@
 // token, rate limit), the saved server is an ordinary one, and the server's own annotations gate every call.
 // Everything from the catalogue or from a server is shown with textContent.
 
+import { tile, styled as tileStyled } from "./connector-tile.js";
 import { button, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import * as C from "./studio-connectors-data.js";
@@ -14,14 +15,15 @@ import * as L from "./studio-lib.js";
 
 for (const [l, strings] of Object.entries(CONNECTOR_STRINGS)) Object.assign(STRINGS[l], strings);
 
-/** The library's own style sheet, versioned like this module: with it, never with the chat or the Studio's page. */
-export const styled = new Promise((done) => {
+/** The library's own style sheet and the tiles', versioned like this module: with it, never with the chat or the
+ *  Studio's page. */
+export const styled = Promise.all([new Promise((done) => {
   const href = new URL("./studio-connectors.css", import.meta.url).href;
   if (document.querySelector(`link[href="${href}"]`)) return done();
   const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
   link.onload = link.onerror = () => done();
   document.head.append(link);
-});
+}), tileStyled()]);
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
@@ -29,7 +31,7 @@ const tn = (key, n, vars = {}) => t(new Intl.PluralRules(locale()).select(Math.a
 const num = (n) => Number(n).toLocaleString(locale());
 
 // what the person was looking at: kept while the page lives (a redraw of the tab, a sheet closed)
-const ui = { query: "", category: "" };
+const ui = { query: "", category: "", status: "all", sort: "recommended", limit: C.PAGE };
 let catalogue = null; // the catalogue as the server gave it
 let loading = null;
 const listings = new Map(); // url → {at, tools, info}: a sheet opened twice does not connect twice (10 min)
@@ -54,63 +56,166 @@ async function liveListing(c, { force = false } = {}) {
   return out;
 }
 
-const monogram = (c, cls = "") => h("span", { class: `sdc-mono ${cls}`, "aria-hidden": "true", text: c.monogram });
 const badge = (code) => h("li", { class: `sd-badge sdc-badge is-${code}`, text: t(`studio.lib.badge.${code}`) });
 const badges = (c) => h("ul", { class: "sdc-badges" }, C.badgesOf(c).map(badge));
 
-/** The library: search, categories, cards. ``ctx``: {agent?, busy, note, errText, dialog, onChange(focusSel)?,
- *  onMine()?} from the page (studio.js). With an agent, connecting also picks the tools enabled on it. */
+/** Arrow keys move along a row of toggle buttons (categories, status): one tab stop for the row, the pressed one. */
+function roving(row) {
+  const items = () => [...row.querySelectorAll("button")];
+  const settle = () => {
+    const all = items();
+    const on = all.find((b) => b.getAttribute("aria-pressed") === "true") || all[0];
+    for (const b of all) b.tabIndex = b === on ? 0 : -1;
+  };
+  row.addEventListener("keydown", (e) => {
+    const all = items();
+    const i = all.indexOf(document.activeElement);
+    if (i < 0) return;
+    const rtl = getComputedStyle(row).direction === "rtl";
+    const next = { ArrowRight: rtl ? i - 1 : i + 1, ArrowLeft: rtl ? i + 1 : i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const to = all[(next + all.length) % all.length];
+    for (const b of all) b.tabIndex = b === to ? 0 : -1;
+    to.focus();
+    to.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  return settle;
+}
+
+/** The library: search, availability, sort, categories with their counts, « À la une », cards drawn a page at a
+ *  time. ``ctx``: {agent?, busy, note, errText, dialog, onChange(focusSel)?, onMine()?} from the page (studio.js).
+ *  With an agent, connecting also picks the tools enabled on it. */
 export function libraryView(ctx) {
   const root = h("div", { class: "sdc", id: "sdc-root" });
   const status = h("p", { class: "sr-only", role: "status", id: "sdc-status" });
-  const grid = h("ul", { class: "sd-grid sdc-grid", id: "sdc-grid" });
+  const grid = h("ul", { class: "sd-grid sdc-grid", id: "sdc-grid", "aria-labelledby": "sdc-grid-title" });
+  const gridTitle = h("h3", { class: "sdc-section-title", id: "sdc-grid-title" });
+  const gridCount = h("span", { class: "sdc-section-count num", id: "sdc-grid-count" });
+  const featured = h("section", { class: "sdc-featured", "aria-labelledby": "sdc-featured-title" });
   const cats = h("div", { class: "sdc-cats", role: "group", "aria-label": t("studio.lib.cats") });
+  const statuses = h("div", { class: "sdc-status", role: "group", "aria-label": t("studio.lib.status") });
   const search = h("input", { id: "sdc-search", class: "sd-input sdc-search", type: "search", placeholder: t("studio.lib.search"), "aria-label": t("studio.lib.search"), autocomplete: "off", spellcheck: "false", maxlength: "60" });
   search.value = ui.query;
-  const foot = h("p", { class: "sd-hint sdc-reviewed" });
+  const sort = h("select", { id: "sdc-sort", class: "sd-input sdc-sort-select" },
+    C.SORTS.map((code) => h("option", { value: code, text: t(`studio.lib.sort.${code}`) })));
+  sort.value = ui.sort;
+  const more = h("div", { class: "sdc-more", id: "sdc-more" });
+  const foot = h("div", { class: "sdc-foot-notes" });
+  const settleCats = roving(cats);
+  const settleStatus = roving(statuses);
+  const count = (n) => h("span", { class: "sdc-count num", "aria-hidden": "true", text: num(n) });
 
-  const paintCats = () => {
-    const chip = (id, label) => h("button", { class: "sdc-cat", type: "button", "aria-pressed": String(ui.category === id), "data-cat": id || "all",
-      onclick: () => ((ui.category = id), paintCats(), paintGrid(true)) }, label);
-    cats.replaceChildren(chip("", t("studio.lib.cat.all")), ...C.categoriesOf(catalogue).map((c) => chip(c.id, C.text(c, lang()))));
+  const opts = () => ({ query: ui.query, category: ui.category, status: ui.status, lang: lang() });
+  const paintFilters = () => {
+    const f = C.facets(catalogue, opts());
+    const chip = (id, label, n) => h("button", { class: "sdc-cat", type: "button", "aria-pressed": String(ui.category === id), "data-cat": id || "all",
+      "aria-label": t("studio.lib.cat.aria", { label, count: tn("studio.lib.count", n) }),
+      onclick: () => ((ui.category = id), changed()) }, h("span", { text: label }), count(n));
+    // a chosen category stays offered even when the search empties it: the person can always step back
+    const shown = C.categoriesOf(catalogue).filter((c) => f.categories[c.id] || c.id === ui.category);
+    cats.replaceChildren(chip("", t("studio.lib.cat.all"), f.all), ...shown.map((c) => chip(c.id, C.text(c, lang()), f.categories[c.id] || 0)));
+    settleCats();
+    statuses.replaceChildren(...C.STATUSES.map((code) => h("button", { class: "sdc-pill sdc-stat", type: "button", "aria-pressed": String(ui.status === code), "data-status": code,
+      "aria-label": t("studio.lib.cat.aria", { label: t(`studio.lib.status.${code}`), count: tn("studio.lib.count", f.status[code]) }),
+      onclick: () => ((ui.status = code), changed()) }, h("span", { text: t(`studio.lib.status.${code}`) }), count(f.status[code]))));
+    settleStatus();
+  };
+  const paintFeatured = () => {
+    const list = C.atRest(ui) ? C.featuredOf(catalogue) : [];
+    featured.hidden = !list.length;
+    if (!list.length) return void featured.replaceChildren();
+    featured.replaceChildren(h("h3", { class: "sdc-section-title", id: "sdc-featured-title", text: t("studio.lib.featured") }),
+      h("ul", { class: "sdc-feat-list" }, list.map((c) => h("li", { class: `sdc-feat${C.isSoon(c) ? " is-soon" : ""}`, "data-connector": c.id },
+        h("button", { class: "sdc-feat-btn", type: "button", id: `sdc-feat-${c.id}`, "aria-label": t("studio.lib.details.aria", { name: c.name }),
+          onclick: (e) => sheet(c, ctx, e.currentTarget, () => paintGrid()) },
+          tile(c, { size: "m" }),
+          h("span", { class: "sdc-feat-text" }, h("span", { class: "sdc-feat-name", text: c.name }),
+            h("span", { class: "sdc-feat-sub", text: C.isSoon(c) ? t("studio.lib.badge.soon") : t(`studio.lib.badge.${C.badgesOf(c)[0]}`) })))))));
+  };
+  // the cards: the first page, then « Voir plus » adds the next one (focus on the first card it brought)
+  let listed = [];
+  const paintMore = (rest) => {
+    const shown = Math.min(listed.length, ui.limit);
+    more.replaceChildren(...(listed.length > C.PAGE || rest ? [h("p", { class: "sd-hint sdc-shown num", text: tn("studio.lib.shown", listed.length, { shown: num(shown) }) })] : []),
+      ...(rest ? [button("btn-outline sdc-more-btn", null, tn("studio.lib.more", Math.min(rest, C.PAGE)), () => {
+        const from = ui.limit;
+        ui.limit += C.PAGE;
+        const page = C.pageOf(listed, ui.limit);
+        grid.append(...page.shown.slice(from).map((c) => card(c, ctx, () => paintGrid())));
+        paintMore(page.rest);
+        status.textContent = tn("studio.lib.more.done", page.shown.length);
+        grid.children[from]?.querySelector(".sd-card-link")?.focus();
+      }, { id: "sdc-more-btn" })] : []));
   };
   const paintGrid = (announce = false) => {
-    const shown = C.filterConnectors(catalogue, { query: ui.query, category: ui.category, lang: lang() });
-    if (!shown.length) {
+    listed = C.sortConnectors(C.filterConnectors(catalogue, opts()), ui.sort, lang());
+    gridTitle.textContent = C.atRest(ui) ? t("studio.lib.all") : t("studio.lib.results");
+    gridCount.textContent = num(listed.length);
+    if (!listed.length) {
       const reset = button("btn-outline btn-small", null, t("studio.lib.none.reset"), () => {
-        ui.query = ui.category = "";
+        Object.assign(ui, { query: "", category: "", status: "all", limit: C.PAGE });
         search.value = "";
-        paintCats();
-        paintGrid(true);
+        changed();
         search.focus();
       }, { id: "sdc-reset" });
       grid.replaceChildren(h("li", { class: "sdc-none" }, h("p", { text: t("studio.lib.none") }), reset));
-    } else grid.replaceChildren(...shown.map((c) => card(c, ctx, () => paintGrid())));
-    if (announce) status.textContent = shown.length ? tn("studio.lib.count", shown.length) : t("studio.lib.none");
+      more.replaceChildren();
+    } else {
+      const page = C.pageOf(listed, ui.limit);
+      grid.replaceChildren(...page.shown.map((c) => card(c, ctx, () => paintGrid())));
+      paintMore(page.rest);
+    }
+    if (announce) status.textContent = listed.length ? tn("studio.lib.count", listed.length) : t("studio.lib.none");
+  };
+  // a filter changed: back to the first page, counts and cards again, said once
+  const changed = (announce = true) => {
+    // the row is drawn again (its counts changed): the focus stays on the button that was pressed, at its place
+    const was = document.activeElement;
+    const keep = was?.dataset?.cat ? `[data-cat="${CSS.escape(was.dataset.cat)}"]` : was?.dataset?.status ? `[data-status="${CSS.escape(was.dataset.status)}"]` : "";
+    const left = cats.scrollLeft;
+    ui.limit = C.PAGE;
+    paintFilters();
+    paintFeatured();
+    paintGrid(announce);
+    cats.scrollLeft = left;
+    if (keep) root.querySelector(keep)?.focus({ preventScroll: true });
   };
   let timer = 0;
   search.addEventListener("input", () => {
     ui.query = search.value;
     clearTimeout(timer);
-    timer = setTimeout(() => paintGrid(true), 120);
+    timer = setTimeout(() => changed(), 120);
   });
   search.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !search.value) return;
     e.stopPropagation(); // Escape empties the field first; a second one leaves
     e.preventDefault();
     search.value = ui.query = "";
-    paintGrid(true);
+    changed();
+  });
+  sort.addEventListener("change", () => {
+    ui.sort = C.SORTS.includes(sort.value) ? sort.value : "recommended";
+    changed();
   });
 
   const ready = () => {
     if (!catalogue?.enabled || !catalogue.connectors.length) return failed({ code: "catalogue_unavailable" });
     if (ui.category && !catalogue.categories.some((c) => c.id === ui.category)) ui.category = "";
-    paintCats();
+    paintFilters();
+    paintFeatured();
     paintGrid();
-    foot.textContent = t("studio.lib.reviewed", { date: C.verifiedDate({ verified: { date: catalogue.reviewed } }, lang()) });
+    foot.replaceChildren(h("p", { class: "sd-hint sdc-reviewed", text: t("studio.lib.reviewed", { date: C.verifiedDate({ verified: { date: catalogue.reviewed } }, lang()) }) }),
+      h("p", { class: "sd-hint sdc-credits", text: t("studio.lib.credits") }));
     root.removeAttribute("aria-busy");
     root.replaceChildren(h("p", { class: "sdc-lead", text: t("studio.lib.lead") }),
-      h("div", { class: "sdc-filters" }, h("span", { class: "sdc-search-wrap" }, icon("search"), search), cats), status, grid, foot);
+      h("div", { class: "sdc-filters" },
+        h("div", { class: "sdc-bar" }, h("span", { class: "sdc-search-wrap" }, icon("search"), search),
+          h("label", { class: "sdc-sort", for: "sdc-sort" }, h("span", { class: "sdc-sort-label", text: t("studio.lib.sort") }), sort)),
+        statuses, cats),
+      status, featured,
+      h("section", { class: "sdc-all", "aria-labelledby": "sdc-grid-title" }, h("div", { class: "sdc-section-head" }, gridTitle, gridCount), grid, more),
+      foot);
     return undefined;
   };
   const failed = (e) => {
@@ -149,7 +254,7 @@ function card(c, ctx, repaint) {
       { id: `sdc-go-${c.id}`, "aria-label": t("studio.lib.connect.aria", { name: c.name }) });
   }
   return h("li", { class: `sd-card sdc-card${soon ? " is-soon" : ""}`, "data-connector": c.id },
-    h("div", { class: "sd-card-top" }, monogram(c),
+    h("div", { class: "sd-card-top" }, tile(c, { size: "m" }),
       h("div", { class: "sd-card-text" }, h("h4", { class: "sd-card-name" }, name), h("p", { class: "sdc-pub", text: t("studio.lib.by", { publisher: c.publisher }) }))),
     h("div", { class: "sdc-body" }, h("p", { class: "sd-card-desc sdc-desc", text: C.text(c.description, lang()) }), badges(c)),
     h("div", { class: "sd-card-foot sdc-foot" },
@@ -169,6 +274,16 @@ function quickConnect(c, ctx, btn, repaint) {
       ctx.note(`${c.name} : ${ctx.errText(e)}`, "error");
     }
   });
+}
+
+/** Where the logo comes from, in words: « Simple Icons · CC0-1.0 », « site de l'éditeur (x.com) », or the monogram. */
+function logoLine(c) {
+  const credit = C.logoCredit(c);
+  if (!credit) return t("studio.lib.logo.none");
+  const [source, extra] = credit;
+  if (source === "site") return t("studio.lib.logo.site", { host: extra });
+  const lic = extra === "trademark" ? t("studio.lib.logo.trademark") : extra;
+  return [t(`studio.lib.logo.${source}`), lic].filter(Boolean).join(" · ");
 }
 
 const link = (url, label) => {
@@ -378,7 +493,8 @@ function sheet(c, ctx, trigger, repaint) {
     h("dt", { text: t("studio.lib.sheet.address") }), h("dd", { class: "sd-mono", text: c.url }),
     h("dt", { text: t("studio.lib.sheet.registry") }), h("dd", { class: c.registry ? "sd-mono" : "", text: c.registry || t("studio.lib.sheet.registry.none") }),
     h("dt", { text: t(C.verifiedKey(c), { date: C.verifiedDate(c, lang()) }) }), h("dd", null, C.text(c.verified.what, lang()), c.verified.server ? ` (${c.verified.server})` : ""),
-    c.docs_url && h("dt", { text: t("studio.lib.sheet.docs") }), c.docs_url && h("dd", null, link(c.docs_url, C.hostOf(c.docs_url))));
+    c.docs_url && h("dt", { text: t("studio.lib.sheet.docs") }), c.docs_url && h("dd", null, link(c.docs_url, C.hostOf(c.docs_url))),
+    h("dt", { text: t("studio.lib.sheet.logo") }), h("dd", { text: logoLine(c) }));
   const close = button("btn-quiet sd-btn", null, t(soon || (linked && !agent) ? "studio.lib.sheet.close" : "studio.cancel"), () => dlg.close(), { id: "sdc-close" });
   const manage = linked && !agent && ctx.onMine && button("btn-outline sd-btn", null, t("studio.lib.sheet.manage"), () => ((dlg.returnFocus = null), dlg.close(), ctx.onMine(linked)), { id: "sdc-manage" });
   const useIt = linked && !agent && ctx.onAgent && button("btn-primary sd-btn sdc-main", "spark", t("studio.server.use"), () => {
@@ -389,7 +505,7 @@ function sheet(c, ctx, trigger, repaint) {
   }, { id: "sdc-use" });
   const done = linked && !agent;
   const dlg = ctx.dialog(c.name, trigger,
-    h("div", { class: "sdc-sheet-head" }, monogram(c, "sdc-large"),
+    h("div", { class: "sdc-sheet-head" }, tile(c, { size: "l" }),
       h("div", { class: "sdc-sheet-id" }, h("p", { class: "sdc-pub", text: `${t("studio.lib.by", { publisher: c.publisher })} · ${C.categoryLabel(catalogue, c.category, lang())}` }),
         h("p", { class: "sdc-sheet-desc", text: C.text(c.description, lang()) }), badges(c),
         done && h("p", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") })))),

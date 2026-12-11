@@ -152,7 +152,7 @@ def place_charts(doc: dict, args: dict, run, lang: str, repairs: list[str]) -> l
         if cid in placed or spec.get("source") == "model":
             continue
         topic = _words(spec.get("title")) | _words(" ".join(str(c) for c in (spec.get("columns") or [])[1:]))
-        title_of = _words(str((spec.get("title") or "")).split(",")[0])  # « Population » of « Population, Lyon (…) »
+        title_of = _words(str(spec.get("title") or "").split(",")[0])  # « Population » of « Population, Lyon (…) »
         best = None
         for b in blocks:
             head = {w.casefold() for w in _WORD.findall(str(b.get("title") or ""))}
@@ -185,6 +185,13 @@ def turn_sources(run) -> list[dict]:
             titles.setdefault(str(w["url"]), str(w.get("title") or ""))
             if isinstance(w.get("license"), dict) and w["license"].get("label"):
                 lic.setdefault(str(w["url"]), str(w["license"]["label"]))
+        src = w.get("source") if w and isinstance(w.get("source"), dict) else None
+        if src and src.get("url"):  # a card of open data (a commune, a company…): what it shows, then its provider
+            first = (w.get("communes") or [{}])[0] if isinstance(w.get("communes"), list) else {}
+            what = str(w.get("title") or w.get("name") or (first or {}).get("name") or "")
+            titles.setdefault(str(src["url"]), " — ".join(x for x in (what, str(src.get("label") or "")) if x))
+            if isinstance(w.get("license"), dict) and w["license"].get("label"):
+                lic.setdefault(str(src["url"]), str(w["license"]["label"]))
         page = info.get("page") if isinstance(info.get("page"), dict) else None
         if page and page.get("url") and page.get("title"):
             titles.setdefault(str(page["url"]), str(page["title"]))

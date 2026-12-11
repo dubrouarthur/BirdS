@@ -414,6 +414,11 @@ def harvested(result: dict) -> bool:
     return any(isinstance(f, dict) and f.get("name") == HARVEST_JSON for f in result.get("files") or [])
 
 
+WHY_FR = {"link": "lien", "large": "trop gros pour l'historique", "total": "au-delà de la récolte",
+          "unreadable": "illisible"}  # fmt: skip
+WHY_EN = {"link": "link", "large": "too large for the history", "total": "beyond the harvest", "unreadable": "unreadable"}
+
+
 @dataclass
 class Accepted:
     sha: str | None  # the commit made, None when nothing was taken
@@ -435,7 +440,8 @@ class Accepted:
             bits.append((f"Fichiers du projet enregistrés par la commande ({n}) : {names}" if fr else
                          f"Project files saved from the command ({n}): {names}") + f" — version {self.sha[:7]}.")  # fmt: skip
         if self.skipped:
-            names = ", ".join(f"{s['path']} ({s['why']})" for s in self.skipped[:5])
+            whys = WHY_FR if fr else WHY_EN
+            names = ", ".join(f"{s['path']} ({whys.get(s['why'], s['why'])})" for s in self.skipped[:5])
             bits.append(("Sur la machine seulement (non enregistrés) : " if fr else "On the machine only (not saved): ")
                         + names + ".")  # fmt: skip
         if self.conflicts:

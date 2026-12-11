@@ -2,7 +2,7 @@
 // can do »), values-rose (UNESCO's four values, paraphrased), balance-sheet (benefits and costs, sourced), task-split
 // (a job's tasks in three columns, reflective: no score).
 
-import { button, h, live, prompt, s, sourceLine, strings, tr } from "./kit.js";
+import { add, button, fill, h, live, prompt, s, sourceLine, strings, tr } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -38,7 +38,7 @@ function timeline(el, props, ctx, t) {
   const bar = h("div", { class: "aw-tl-bar", role: "tablist", "aria-orientation": "horizontal" });
   const panel = h("div", { class: "aw-tl-panel", role: "tabpanel", tabindex: "0" });
   const draw = (focus) => {
-    bar.replaceChildren(...events.map((e, i) => h("button", {
+    fill(bar, ...events.map((e, i) => h("button", {
       type: "button", role: "tab", class: "aw-tl-dot", "aria-selected": String(i === at), tabindex: i === at ? "0" : "-1",
       id: `aw-tl-${i}`, on: { click: () => { at = i; draw(true); }, keydown: (ev) => {
         const j = stepIndex(at, ev.key, events.length);
@@ -47,7 +47,7 @@ function timeline(el, props, ctx, t) {
     }, h("span", { class: "aw-tl-year", text: e.year }), h("span", { class: "aw-tl-title", text: tr(e.title, lang) }))));
     const e = events[at];
     panel.setAttribute("aria-labelledby", `aw-tl-${at}`);
-    panel.replaceChildren(h("p", { class: "aw-tl-when", text: e.year }), h("h4", { text: tr(e.title, lang) }),
+    fill(panel, h("p", { class: "aw-tl-when", text: e.year }), h("h4", { text: tr(e.title, lang) }),
       h("p", { text: tr(e.text, lang) }), e.source ? sourceLine(ctx, e.source) : null);
     if (focus) {
       bar.children[at].focus();
@@ -55,7 +55,7 @@ function timeline(el, props, ctx, t) {
       say(t("milestone", e.year, tr(e.title, lang)));
     }
   };
-  el.append(prompt(tr(props.prompt, lang)), bar, panel);
+  add(el, prompt(tr(props.prompt, lang)), bar, panel);
   draw(false);
 }
 
@@ -74,7 +74,7 @@ function tiles(el, props, ctx, t) {
       h("h4", { text: tr(tile.title, lang) }), h("p", { class: "aw-tile-k", text: t("framework") }),
       h("p", { text: tr(tile.framework, lang) }), btn, more));
   }
-  el.append(prompt(tr(props.prompt, lang)), grid);
+  add(el, prompt(tr(props.prompt, lang)), grid);
 }
 
 const VALUES = [
@@ -97,19 +97,19 @@ function valuesRose(el, props, ctx, t) {
   const svg = s("svg", { viewBox: "-110 -110 220 220", class: "aw-rose", "aria-hidden": "true" });
   const buttons = h("div", { class: "aw-rose-buttons" });
   const draw = () => {
-    svg.replaceChildren(...values.map((_, i) => s("path", {
+    fill(svg, ...values.map((_, i) => s("path", {
       d: "M0 0 C 30 -30 30 -80 0 -100 C -30 -80 -30 -30 0 0Z", transform: `rotate(${i * 90})`,
       class: `aw-petal aw-petal-${i} ${i === at ? "is-on" : ""}`,
     })), s("circle", { r: 16, class: "aw-rose-heart" }));
-    buttons.replaceChildren(...values.map((v, i) => h("button", {
+    fill(buttons, ...values.map((v, i) => h("button", {
       type: "button", class: "aw-opt", "aria-pressed": String(i === at),
       on: { click: () => { at = i; draw(); say(tr(v.title, lang)); } },
     }, tr(v.title, lang))));
-    panel.replaceChildren(at < 0 ? h("p", { class: "aw-muted", text: t("values") })
+    fill(panel, at < 0 ? h("p", { class: "aw-muted", text: t("values") })
       : h("div", {}, h("h4", { text: tr(values[at].title, lang) }), h("p", { text: tr(values[at].text, lang) }),
         sourceLine(ctx, "unesco-2021", t("paraphrase"))));
   };
-  el.append(prompt(tr(props.prompt, lang)), h("div", { class: "aw-rose-wrap" }, svg, h("div", {}, buttons, panel)));
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-rose-wrap" }, svg, h("div", {}, buttons, panel)));
   draw();
 }
 
@@ -125,14 +125,14 @@ function balanceSheet(el, props, ctx, t) {
   const draw = () => {
     const tilt = Math.max(-12, Math.min(12, (shown.costs - shown.benefits) * 4));
     beam.setAttribute("transform", `rotate(${tilt} 120 20)`);
-    beam.replaceChildren(s("path", { d: "M30 20 H210", class: "aw-balance-beam" }),
+    fill(beam, s("path", { d: "M30 20 H210", class: "aw-balance-beam" }),
       s("path", { d: "M30 20 l-18 30 h36z", class: "aw-balance-pan is-benefit" }), s("path", { d: "M210 20 l-18 30 h36z", class: "aw-balance-pan is-cost" }));
-    cols.replaceChildren(...["benefits", "costs"].map((side) => h("section", { class: `aw-sheet-col is-${side}` },
+    fill(cols, ...["benefits", "costs"].map((side) => h("section", { class: `aw-sheet-col is-${side}` },
       h("h4", { text: t(side) }),
       h("ul", {}, sides[side].slice(0, shown[side]).map((it) => h("li", {}, h("p", { text: tr(it.text, lang) }), it.source ? sourceLine(ctx, it.source) : null))),
       shown[side] < sides[side].length ? button(t("add"), () => { shown[side] += 1; draw(); say(t("balance", shown.benefits, shown.costs)); }, { class: "ac-btn ac-btn-quiet" }) : null)));
   };
-  el.append(prompt(tr(props.prompt, lang)), svg, cols);
+  add(el, prompt(tr(props.prompt, lang)), svg, cols);
   draw();
 }
 
@@ -145,7 +145,7 @@ function taskSplit(el, props, ctx, t) {
     let compare = false;
     const box = h("div", { class: "aw-split" });
     const draw = () => {
-      box.replaceChildren(h("h4", { text: tr(job.title, lang) }), h("ul", { class: "aw-cards" }, job.tasks.map((task, i) => h("li", { class: "aw-card" },
+      fill(box, h("h4", { text: tr(job.title, lang) }), h("ul", { class: "aw-cards" }, job.tasks.map((task, i) => h("li", { class: "aw-card" },
         h("p", { class: "aw-card-text", text: tr(task.text, lang) }),
         h("div", { class: "aw-options", role: "group", "aria-label": tr(task.text, lang) }, kinds.map((k) => h("button", {
           type: "button", class: "aw-opt", "aria-pressed": String(picks[i] === k), on: { click: () => { picks[i] = k; draw(); say(`${tr(task.text, lang)} : ${t(k)}`); } },
@@ -153,7 +153,7 @@ function taskSplit(el, props, ctx, t) {
         compare && task.hint ? h("p", { class: "aw-why", text: t("suggestion", t(task.hint)) + (task.why ? ` · ${tr(task.why, lang)}` : "") }) : null))),
       button(t("compare"), () => { compare = true; draw(); }, { class: "ac-btn ac-btn-quiet" }));
     };
-    el.append(box);
+    add(el, box);
     draw();
   }
   el.prepend(prompt(tr(props.prompt, lang)) || "");

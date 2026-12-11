@@ -3,7 +3,7 @@
 // certificate if the learner wishes).
 // props (dilemma): { prompt?, cases: [{ text, principles: [1-10], reveal }] }
 
-import { button, h, icon, live, prompt, sourceLine, strings, tr } from "./kit.js";
+import { add, button, fill, h, icon, live, prompt, sourceLine, strings, tr } from "./kit.js";
 
 export const PRINCIPLES = {
   fr: ["Proportionnalité et innocuité", "Sûreté et sécurité", "Équité et non-discrimination", "Durabilité",
@@ -63,7 +63,7 @@ function dilemma(el, props, ctx, t) {
   const draw = () => {
     const c = cases[at];
     const sc = score(chosen, c.principles);
-    box.replaceChildren(
+    fill(box, 
       h("p", { class: "aw-muted", text: t("caseOf", at + 1, cases.length) }),
       h("blockquote", { class: "aw-case", text: tr(c.text, lang) }),
       h("p", { class: "aw-prompt", text: t("pick") }),
@@ -82,7 +82,7 @@ function dilemma(el, props, ctx, t) {
       h("p", { class: "aw-actions" }, !shown ? button(t("reveal"), () => { shown = true; draw(); box.querySelector(".aw-reveal-box")?.focus(); say(tr(c.reveal, lang)); }, { class: "ac-btn", disabled: !chosen.length })
         : at < cases.length - 1 ? button(t("next"), () => { at += 1; chosen = []; shown = false; draw(); }, { class: "ac-btn" }) : null));
   };
-  el.append(prompt(tr(props.prompt, lang)), box);
+  add(el, prompt(tr(props.prompt, lang)), box);
   if (cases.length) draw();
 }
 
@@ -92,7 +92,7 @@ function pledge(el, props, ctx, t) {
   const list = h("div", { class: "aw-pledges" });
   const status = h("p", { class: "aw-muted" });
   const draw = () => {
-    list.replaceChildren(...PLEDGES.map((p, i) => {
+    fill(list, ...PLEDGES.map((p, i) => {
       const on = chosen.includes(p);
       return h("button", { type: "button", class: "aw-pledge", "aria-pressed": String(on), disabled: !on && chosen.length >= 3,
         on: { click: () => {
@@ -104,7 +104,7 @@ function pledge(el, props, ctx, t) {
     }));
     status.textContent = valid(chosen) ? t("saved") : t("chosen", chosen.length);
   };
-  el.append(prompt(tr(props.prompt, ctx.lang) || t("choose3")), list, status);
+  add(el, prompt(tr(props.prompt, ctx.lang) || t("choose3")), list, status);
   draw();
 }
 

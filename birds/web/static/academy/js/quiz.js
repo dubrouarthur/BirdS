@@ -1,7 +1,7 @@
 // Bird Academy quizzes: the lesson checks (graded here, answers in the course data, immediate feedback) and the
 // course quizzes and final exam (graded by the server: answers never reach the browser, docs/ACADEMY.md § 6).
 
-import { button, h, icon, live, tr } from "./dom.js";
+import { button, fill, h, icon, live, tr } from "./dom.js";
 import { guide } from "./guide.js";
 
 /** Pure: local grading of a lesson check. answers[i] is a choice index or null. */
@@ -107,13 +107,13 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
   const fail = (code) => {
     const key = code === "offline" ? "err.offline" : code === "rate_limited" ? "err.rate" : code === "bad_ticket" ? "err.ticket"
       : code === "exam_closed" ? "err.closed" : "err.generic";
-    body.replaceChildren(guide("surprised", t(key), { lang }), h("p", {}, button(t("quiz.restart"), start, { class: "ac-btn" })));
+    fill(body, guide("surprised", t(key), { lang }), h("p", {}, button(t("quiz.restart"), start, { class: "ac-btn" })));
     say(t(key));
   };
 
   async function start() {
     body.setAttribute("aria-busy", "true");
-    body.replaceChildren(h("p", { class: "ac-muted", text: t("quiz.loading") }));
+    fill(body, h("p", { class: "ac-muted", text: t("quiz.loading") }));
     const { body: data, error } = await call(url, { method: "GET" });
     body.setAttribute("aria-busy", "false");
     if (error) return fail(error);
@@ -133,7 +133,7 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
     const next = at < n - 1
       ? button(t("quiz.next"), () => { at += 1; question(); }, { class: "ac-btn" })
       : button(t("quiz.send"), send, { class: "ac-btn ac-btn-primary", disabled: answered < n });
-    body.replaceChildren(
+    fill(body, 
       h("p", { class: "ac-q-num", text: t("quiz.qOf", at + 1, n) }), bar,
       choiceGroup(q, lang, name, answers[at], (pick) => { answers[at] = pick; question(); body.querySelector(`#${name}-${pick}`)?.focus(); }),
       h("div", { class: "ac-quiz-nav" },
@@ -165,7 +165,7 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
         h("p", {}, h("span", { class: "ac-muted", text: `${t("quiz.answer")} ` }), tr(q.choices[e.answer], lang)),
         h("p", { class: "ac-why", text: tr(e.why, lang) })));
     });
-    body.replaceChildren(
+    fill(body, 
       h("div", { class: `ac-score ${res.passed ? "is-pass" : "is-fail"}`, tabindex: "-1" },
         h("p", { class: "ac-score-num" }, h("span", { text: `${res.score}` }), h("small", { text: ` / ${res.total}` })),
         h("p", { class: "ac-score-pct", text: `${pct} %` })),

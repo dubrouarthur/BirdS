@@ -61,7 +61,9 @@ def sign(payload: dict, key: bytes) -> str:
     return _b64(body) + "." + _b64(hmac.new(key, body, hashlib.sha256).digest()[:16])
 
 
-def verify(token: str, key: bytes, *, kind: str | None = None, ttl: int | None = None, now: float | None = None) -> dict:
+def verify(
+    token: str, key: bytes, *, kind: str | None = None, ttl: int | None = None, now: float | None = None
+) -> dict:
     """The payload of a token we signed, of ``kind`` when given, issued less than ``ttl`` seconds ago when given."""
     if not isinstance(token, str) or not token or len(token) > MAX_TOKEN or token.count(".") != 1:
         raise BadToken("format")

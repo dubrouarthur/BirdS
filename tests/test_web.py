@@ -731,12 +731,23 @@ def test_static_payload_budget():
     vendor = STATIC_DIR / "vendor"
     brand_type = STATIC_DIR / "type"
     media = STATIC_DIR / "media"
-    academy_img = STATIC_DIR / "academy" / "img"
-    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media, academy_img} & set(p.parents))
+    academy = STATIC_DIR / "academy"
+    academy_img = academy / "img"
+    logos = STATIC_DIR / "connectors" / "icons"
+    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media, academy, logos} & set(p.parents))
+    # the logos of the connector library (static/connectors/icons, docs/MCP.md « Logos de la bibliothèque »):
+    # sanitized SVGs (and the vendors' own 96 px PNGs once scripts/connector_icons.py site has run), each fetched lazily
+    # by the card that shows it, never with the chat: their own budget; 114 files measured 120454 bytes (11/12/2026),
+    # ceiling 450000 for the ~120 vendor icons still to fetch (each under 16 kB, tests/test_connector_icons.py)
+    assert sum(p.stat().st_size for p in logos.iterdir()) < 450_000
     # the Bird Academy's wool illustrations (static/academy/img, docs/ACADEMY.md § 8): loaded only by the Academy's
     # pages (/academie), lazily, never with the chat: their own budget; 64 images, 72 webp files and the manifest,
     # measured 2.8 MB (11/12/2026), ceiling 3.6 MB for the 13 pending generations
     assert sum(p.stat().st_size for p in academy_img.iterdir()) < 3_600_000
+    # the Bird Academy's own pages (static/academy outside img: shell, stylesheet, router, quiz, certificate, the 41
+    # interactive widgets, plan, sources, catalogue and the course files), loaded only on /academie, never with the
+    # chat: measured 389 kB with course 1 written (125 kB of course text FR + EN), ceiling 1.6 MB for the eight courses
+    assert sum(p.stat().st_size for p in academy.rglob("*") if p.is_file() and academy_img not in p.parents) < 1_600_000
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
     # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
     # the console, preload="none"), never with the chat: its own budget, outside the page's
@@ -1170,7 +1181,12 @@ def test_static_payload_budget():
     # Bird AI Studio package B (11/12/2026, docs/measures/studio-2026-12-11.md): the agent's Sources section
     # (studio-sources.js 13.2 kB, loaded with the Studio), « Améliorer » before/after, skills and MCP servers in the
     # editor, strings FR/EN; +45.1 kB over the Studio files: measured 5535300, ceiling 5537000
-    assert total < 5537000, f"static payload is {total} bytes"
+    # the connector library for hundreds of entries (11/12/2026, docs/MCP.md: connector-tile.js 7 kB and
+    # connector-tile.css 1.9 kB, the logo tile shared by the library and the chat's card; status filter, sort,
+    # counts, « À la une », « Voir plus » and the logo credits in studio-connectors*.js/.css +17.1 kB, all fetched at
+    # the first opening of the library; connectors-data.js +0.7 kB; +26.7 kB in all, the logos budgeted above):
+    # 5535300 + 26701 = 5562001, ceiling 5564000
+    assert total < 5564000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -136,7 +136,7 @@ export function renderCard(card, ui, act = {}, local = {}) {
   const bar = h("div", { class: "wfc-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(n), "aria-valuenow": String(done), "aria-label": t("studio.wf.card.progress", { done, n }) },
     fill);
   const list = h("ol", { class: "wfc-steps", role: "list" }, ...card.steps.map((s, i) => stepItem(card, s, i, ui, act, local)));
-  const tail = card.done && h("div", { class: `wfc-done is-${card.done.end}`, role: "status" },
+  const tail = card.done && h("div", { class: `wfc-done wfc-end-${card.done.end}`, role: "status" },
     h("p", { class: "wfc-done-line", text: card.done.end === "done" ? t("studio.wf.done.done", { secs: fmtMs(card.done.ms, ui.locale) }) : t(`studio.wf.done.${["stopped", "failed", "budget"].includes(card.done.end) ? card.done.end : "failed"}`) }),
     deliverables(card, ui, act));
   return h("section", { class: "wfc", "aria-label": t("studio.wf.card.title"), "aria-busy": running ? "true" : "false" }, head, bar, list, tail || null);
@@ -144,7 +144,7 @@ export function renderCard(card, ui, act = {}, local = {}) {
 
 function stepItem(card, s, i, ui, act, local) {
   const { h, icon, t } = ui;
-  const status = h("span", { class: `wfc-st is-${s.status}` },
+  const status = h("span", { class: `wfc-st wfc-s-${s.status}` },
     s.status === "running" ? h("span", { class: "wfc-spin", "aria-hidden": "true" }) : STATUS_ICON[s.status] ? icon(STATUS_ICON[s.status]) : h("span", { class: "wfc-dot", "aria-hidden": "true" }),
     h("span", { text: s.status === "running" && s.item?.n ? `${t("studio.wf.st.running")} · ${t("studio.wf.st.item", { i: s.item.i, n: s.item.n })}` : t(`studio.wf.st.${s.status}`) }));
   const meta = s.status === "done" || s.status === "waiting" ? [s.ms ? fmtMs(s.ms, ui.locale) : "", typeof s.wh === "number" && s.wh > 0 ? fmtWh(s.wh, ui.locale) : ""].filter(Boolean).join(" · ") : "";
@@ -153,7 +153,7 @@ function stepItem(card, s, i, ui, act, local) {
   const out = value !== undefined && (s.status === "done" || waiting) && (waiting
     ? h("div", { class: "wfc-out is-open" }, outputView(s.kind, value, ui, local.editing ? local : null))
     : h("details", { class: "wfc-out" }, h("summary", { text: t("studio.wf.out.show") }), outputView(s.kind, value, ui, null), h("p", { class: "wfc-src" }, icon("shield"), h("span", { text: t("studio.wf.out.source") }))));
-  return h("li", { class: `wfc-step is-${s.status}${card.deliverable.includes(s.id) ? " is-deliv" : ""}`, "data-step": s.id },
+  return h("li", { class: `wfc-step wfc-s-${s.status}${card.deliverable.includes(s.id) ? " wfc-deliv-step" : ""}`, "data-step": s.id },
     h("div", { class: "wfc-row" },
       h("span", { class: "wfc-n num", "aria-hidden": "true", text: String(i + 1) }),
       h("span", { class: "wfc-name" }, h("span", { class: "sr-only", text: `${t("studio.wf.step", { n: i + 1 })} : ` }), h("span", { text: s.title || t("studio.wf.step.untitled") })),

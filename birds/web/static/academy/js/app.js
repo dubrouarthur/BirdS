@@ -4,7 +4,7 @@
 
 import { art, credit, loadArt } from "./art.js";
 import { certificatePNG, certificateView } from "./cert.js";
-import { button, h, icon, tr } from "./dom.js";
+import { button, fill, h, icon, tr } from "./dom.js";
 import { guide } from "./guide.js";
 import { translator } from "./i18n.js";
 import * as P from "./progress.js";
@@ -71,7 +71,7 @@ function altHref() {
 function header() {
   const themeBtn = h("button", { type: "button", class: "ac-icon-btn", "aria-pressed": String(isDark()) });
   const drawTheme = () => {
-    themeBtn.replaceChildren(icon(isDark() ? "sun" : "moon"), h("span", { class: "ac-sr", text: isDark() ? t("nav.theme.light") : t("nav.theme.dark") }));
+    fill(themeBtn, icon(isDark() ? "sun" : "moon"), h("span", { class: "ac-sr", text: isDark() ? t("nav.theme.light") : t("nav.theme.dark") }));
     themeBtn.setAttribute("aria-pressed", String(isDark()));
     themeBtn.title = isDark() ? t("nav.theme.light") : t("nav.theme.dark");
   };
@@ -84,7 +84,7 @@ function header() {
   const langLink = h("a", { class: "ac-lang", href: altHref(), hreflang: lang === "en" ? "fr" : "en", lang: lang === "en" ? "fr" : "en", "aria-label": t("nav.langAria"),
     on: { click: () => setPref("lang", lang === "en" ? "fr" : "en") } }, lang === "en" ? "FR" : "EN");
   const head = document.getElementById("ac-head");
-  head.replaceChildren(h("div", { class: "ac-topbar" },
+  fill(head, h("div", { class: "ac-topbar" },
     h("a", { class: "ac-brand", href: BASE, data: { nav: "" }, "aria-label": t("nav.home") },
       h("img", { class: "ac-logo is-light", src: `${STATIC}brand/logo-horizontal.svg`, alt: "", width: 96, height: 26 }),
       h("img", { class: "ac-logo is-dark", src: `${STATIC}brand/logo-horizontal-dark.svg`, alt: "", width: 96, height: 26 }),
@@ -100,7 +100,7 @@ function header() {
 
 function footer() {
   const foot = document.getElementById("ac-foot");
-  foot.replaceChildren(h("div", { class: "ac-foot-in" },
+  fill(foot, h("div", { class: "ac-foot-in" },
     h("div", { class: "ac-foot-brand" }, h("p", { class: "ac-foot-line", text: t("app.brand") }),
       h("p", { class: "ac-muted" }, art("obj-france", { cls: "ac-foot-flag" }), t("app.made"), " · Bird Academy")),
     h("div", { class: "ac-foot-notes" },
@@ -172,7 +172,7 @@ async function home() {
   const started = seenCount() > 0;
   const first = catalog.courses.find((c) => c.published);
   const cta = next ? lessonUrl(next.course, next.lesson) : first ? courseUrl(first.id) : `${BASE}#parcours`;
-  main.replaceChildren(
+  fill(main, 
     h("section", { class: "ac-hero" },
       h("div", { class: "ac-hero-text" },
         h("p", { class: "ac-kicker", text: t("home.kicker") }),
@@ -232,7 +232,7 @@ async function coursePage(id) {
       h("p", { class: "ac-lead", text: tr(entry.lead, lang) })),
     h("div", { class: "ac-course-hero-art" }, art(entry.hero, { lang, eager: true, decorative: false, sizes: "(max-width: 700px) 92vw, 520px" })));
   if (!entry.published) {
-    main.replaceChildren(crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), hero, guide("thinking", t("course.soonText"), { lang }));
+    fill(main, crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), hero, guide("thinking", t("course.soonText"), { lang }));
     return;
   }
   const c = await course(id);
@@ -254,7 +254,7 @@ async function coursePage(id) {
       h("p", { class: "ac-lesson-row-end" }, h("span", { class: "ac-muted" }, icon("clock"), t("course.minutes", l.minutes)),
         done ? h("span", { class: "ac-pill is-pass" }, icon("check"), h("span", { class: "ac-sr-inline", text: t("quiz.right") })) : null));
   }));
-  main.replaceChildren(crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), hero,
+  fill(main, crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), hero,
     h("section", { class: "ac-section" }, list), quizSection(entry));
 }
 
@@ -297,7 +297,7 @@ function block(b) {
       const host = h("div", { class: "ac-widget-body" });
       const box = h("section", { class: "ac-widget", "aria-label": t("lesson.yourTurn") }, h("p", { class: "ac-widget-k" }, icon("spark"), t("lesson.yourTurn")), host);
       mountWidget(host, b.key, b.props || {}, widgetCtx()).then((ok) => {
-        if (!ok) host.replaceChildren(h("p", { class: "ac-muted", text: t("lesson.widgetError") }));
+        if (!ok) fill(host, h("p", { class: "ac-muted", text: t("lesson.widgetError") }));
       });
       return box;
     }
@@ -319,7 +319,7 @@ async function lessonPage(cid, lid) {
   const k = P.lessonKey(cid, lid);
   const prev = c.lessons[i - 1];
   const next = c.lessons[i + 1];
-  main.replaceChildren(
+  fill(main, 
     crumbs([t("app.name"), BASE], [tr(c.title, lang), courseUrl(cid)], [tr(l.title, lang)]),
     h("header", { class: "ac-lesson-head" },
       h("div", { class: "ac-lesson-art" }, art(l.art, { lang, eager: true })),
@@ -354,7 +354,7 @@ async function examPage() {
     return h("li", { class: ok ? "is-pass" : "" }, icon(ok ? "check" : "clock"), h("span", { text: tr(c.title, lang) }),
       h("span", { class: "ac-muted", text: ok ? ` · ${t("course.badge")}` : c.published ? "" : ` · ${t("course.soon")}` }));
   }));
-  main.replaceChildren(crumbs([t("app.name"), BASE], [t("exam.title")]),
+  fill(main, crumbs([t("app.name"), BASE], [t("exam.title")]),
     h("section", { class: "ac-split ac-exam-head" },
       h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang, eager: true }), art("obj-mortier", { lang, cls: "ac-seal-mini" })),
       h("div", {}, h("h1", { tabindex: "-1", text: t("exam.title") }), h("p", { class: "ac-lead", text: t("exam.lead") }), h("p", { class: "ac-muted", text: t("exam.rules") }))),
@@ -380,12 +380,12 @@ async function certPage() {
     const missing = catalog.courses.filter((c) => !progress.receipts[c.id]).map((c) => h("li", { text: t("cert.missingCourse", tr(c.title, lang)) }));
     if (!progress.exam) missing.push(h("li", {}, link(`${BASE}/${SEG.exam}`, t("cert.missingExam"))));
     parts.push(h("section", { class: "ac-box" }, h("h2", { text: t("cert.missing") }), h("ul", { class: "ac-list" }, missing)));
-    main.replaceChildren(...parts);
+    fill(main, ...parts);
     return;
   }
   if (document.documentElement.dataset.cert === "off") {
     parts.push(guide("thinking", t("cert.unavailable"), { lang }));
-    main.replaceChildren(...parts);
+    fill(main, ...parts);
     return;
   }
   const msg = h("p", { class: "ac-form-msg", role: "alert" });
@@ -414,13 +414,13 @@ async function certPage() {
     go(body.url);
   });
   parts.push(h("section", { class: "ac-box" }, form));
-  main.replaceChildren(...parts);
+  fill(main, ...parts);
 }
 
 async function verifyPage(token) {
   document.title = `${t("cert.heading")} · ${t("app.name")}`;
   const banner = h("p", { class: "ac-banner", role: "status", text: t("cert.checking") });
-  main.replaceChildren(banner);
+  fill(main, banner);
   let data;
   try {
     const r = await fetch(`/api/academy/certificate/${encodeURIComponent(token)}`);
@@ -430,15 +430,15 @@ async function verifyPage(token) {
   }
   if (!data.valid) {
     banner.className = "ac-banner is-bad";
-    banner.replaceChildren(icon("cross"), h("strong", { text: t("cert.invalid") }), " ", t(`cert.reason.${["signature", "revoked", "format", "unavailable"].includes(data.reason) ? data.reason : "other"}`));
+    fill(banner, icon("cross"), h("strong", { text: t("cert.invalid") }), " ", t(`cert.reason.${["signature", "revoked", "format", "unavailable"].includes(data.reason) ? data.reason : "other"}`));
     main.prepend(h("h1", { class: "ac-sr", tabindex: "-1", text: t("cert.invalid") }));
     return;
   }
   banner.className = "ac-banner is-good";
-  banner.replaceChildren(icon("check"), h("strong", { text: t("cert.valid") }), h("span", { class: "ac-muted", text: ` · ${data.id}` }));
+  fill(banner, icon("check"), h("strong", { text: t("cert.valid") }), h("span", { class: "ac-muted", text: ` · ${data.id}` }));
   const say = h("p", { class: "ac-sr", "aria-live": "polite" });
   const view = certificateView(data, { lang: data.lang || lang, t: translator(data.lang || lang), staticBase: STATIC });
-  main.replaceChildren(h("h1", { class: "ac-sr", tabindex: "-1", text: `${t("cert.heading")} · ${data.name}` }), banner,
+  fill(main, h("h1", { class: "ac-sr", tabindex: "-1", text: `${t("cert.heading")} · ${data.name}` }), banner,
     h("p", { class: "ac-actions ac-cert-actions" },
       button([icon("print"), t("cert.print")], () => window.print(), { class: "ac-btn" }),
       button([icon("download"), t("cert.png")], async () => {
@@ -464,7 +464,7 @@ async function glossaryPage() {
     for (const l of data.lessons) for (const g of l.glossary) entries.push({ g, c: c.id, l });
   }
   entries.sort((a, b) => tr(a.g.term, lang).localeCompare(tr(b.g.term, lang), lang));
-  main.replaceChildren(crumbs([t("app.name"), BASE], [t("glossary.title")]),
+  fill(main, crumbs([t("app.name"), BASE], [t("glossary.title")]),
     h("h1", { tabindex: "-1", text: t("glossary.title") }), h("p", { class: "ac-lead", text: t("glossary.lead") }),
     h("dl", { class: "ac-gloss ac-gloss-all" }, entries.map(({ g, c, l }) => h("div", {}, h("dt", { text: tr(g.term, lang) }),
       h("dd", {}, h("span", { text: tr(g.def, lang) }), " ", h("span", { class: "ac-muted" }, `${t("glossary.in")} `, link(lessonUrl(c, l.id), tr(l.title, lang))))))));
@@ -472,7 +472,7 @@ async function glossaryPage() {
 
 function notFound() {
   document.title = `${t("err.notFound")} · ${t("app.name")}`;
-  main.replaceChildren(h("h1", { tabindex: "-1", text: t("err.notFound") }), guide("surprised", t("err.notFound"), { lang }), h("p", {}, link(BASE, t("nav.home"), "ac-btn")));
+  fill(main, h("h1", { tabindex: "-1", text: t("err.notFound") }), guide("surprised", t("err.notFound"), { lang }), h("p", {}, link(BASE, t("nav.home"), "ac-btn")));
 }
 
 // ------------------------------------------------------------------ router
@@ -490,7 +490,7 @@ async function route(focus = false) {
     else notFound();
   } catch (err) {
     console.error("academy", err);
-    main.replaceChildren(guide("surprised", t("err.load"), { lang }));
+    fill(main, guide("surprised", t("err.load"), { lang }));
   }
   header();
   if (focus) {
@@ -530,7 +530,7 @@ async function boot() {
   try {
     [catalog, sources] = await Promise.all([json("catalog.json"), json("sources.json"), loadArt()]);
   } catch {
-    main.replaceChildren(h("p", { text: t("err.load") }));
+    fill(main, h("p", { text: t("err.load") }));
     return;
   }
   footer();

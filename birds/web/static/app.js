@@ -1798,6 +1798,8 @@ function applyStrings() {
   $("btn-side-close").title = `${t("side.collapse")} (${MOD}+B)`;
   syncLegal();
   syncProfile();
+  // Bird Academy (docs/ACADEMY.md): its own pages, in the interface's language
+  $("nav-academy")?.setAttribute("href", state.prefs.lang === "en" ? "/en/academy" : "/academie");
 }
 
 /** « Confidentialité · Conditions d'utilisation » under the message box: the site's pages in the page's language
@@ -6368,7 +6370,7 @@ async function init() {
   const sharedIn = /[?&]partage=/.test(location.search);
   if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
-  const linked = quickFromLink();
+  const linked = quickFromLink() || academyFromLink();
   if (!state.prefs.welcomed && !sharedIn) engine().then(() => V.openWelcome(), needEngine);
   else {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
@@ -6500,6 +6502,31 @@ function quickFromLink() {
   const a = qa.byKey(key);
   if (!a || a.docOnly) return false;
   pickSlash(a.key);
+  return true;
+}
+
+/** /?academie=<course>.<lesson>: « Essayer dans Bird » from an Academy lesson. The lesson's prompt (prompts.json,
+ * built from the course files) waits in the message box, in the interface's language: never sent without the person. */
+function academyFromLink() {
+  let key = "";
+  try {
+    key = new URLSearchParams(location.search).get("academie") || "";
+  } catch {
+    return false;
+  }
+  if (!key) return false;
+  history.replaceState(history.state, "", location.pathname + location.hash);
+  if (!/^[a-z0-9-]{2,24}\.[a-z0-9-]{2,24}$/.test(key)) return false;
+  fetch(new URL("academy/prompts.json", import.meta.url))
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((all) => {
+      const p = all && Object.hasOwn(all, key) ? all[key] : null;
+      const text = p && typeof p[state.prefs.lang] === "string" ? p[state.prefs.lang] : p && typeof p.fr === "string" ? p.fr : "";
+      if (!text || input().value.trim()) return; // a draft already there is never replaced
+      input().value = text.slice(0, 2000);
+      autosize();
+      input().focus();
+    }, () => {});
   return true;
 }
 

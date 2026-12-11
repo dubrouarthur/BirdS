@@ -80,6 +80,12 @@ export function icon(name) {
     s("path", { d: paths[name] || paths.spark }));
 }
 
+/** el.replaceChildren without the empty parts (a missing optional child would be written « null »). */
+export function fill(el, ...kids) {
+  el.replaceChildren(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+  return el;
+}
+
 /** A button. */
 export const button = (label, on, attrs = {}) =>
   h("button", { type: "button", class: "ac-btn", ...attrs, on: { click: on } }, label);

@@ -3,7 +3,7 @@
 // drawing of our own with clues to find). Every passage is a toggle button: reachable with Tab, never by pointer only.
 // props: { prompt?, segments: [{ text, flag?, why? }], hints?: [L], label? }
 
-import { button, h, icon, live, prompt, s, strings, tr } from "./kit.js";
+import { add, button, fill, h, icon, live, prompt, s, strings, tr } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -68,7 +68,7 @@ export function mount(el, key, props, ctx) {
   const body = h(code ? "ol" : "div", { class: code ? "aw-code" : key === "deepfake-clues" ? "aw-clues" : "aw-text" });
   const foot = h("div", { class: "aw-foot" });
   const draw = () => {
-    body.replaceChildren(...segments.map((sg, i) => {
+    fill(body, ...segments.map((sg, i) => {
       const on = selected.has(i);
       const state = shown ? (sg.flag ? (on ? "is-right" : "is-missed") : on ? "is-wrong" : "") : "";
       const label = tr(sg.text, lang);
@@ -83,10 +83,10 @@ export function mount(el, key, props, ctx) {
   };
   const actions = () => h("p", { class: "aw-actions" },
     button(shown ? t("again") : t("check"), () => {
-      if (shown) { shown = null; selected.clear(); hints = 0; foot.replaceChildren(actions()); draw(); return; }
+      if (shown) { shown = null; selected.clear(); hints = 0; fill(foot, actions()); draw(); return; }
       shown = score(selected, segments);
       const msg = shown.perfect ? t("all") : t("result", shown.found, shown.total, shown.wrong);
-      foot.replaceChildren(actions(), h("p", { class: `aw-result ${shown.perfect ? "is-right" : ""}` }, icon(shown.perfect ? "check" : "cross"), " ", msg));
+      fill(foot, actions(), h("p", { class: `aw-result ${shown.perfect ? "is-right" : ""}` }, icon(shown.perfect ? "check" : "cross"), " ", msg));
       say(msg);
       draw();
     }, { class: "ac-btn" }),
@@ -97,7 +97,7 @@ export function mount(el, key, props, ctx) {
       foot.append(p);
       say(p.textContent);
     }, { class: "ac-btn ac-btn-quiet" }) : null);
-  el.append(prompt(tr(props.prompt, lang)), key === "deepfake-clues" ? portrait() : null,
+  add(el, prompt(tr(props.prompt, lang)), key === "deepfake-clues" ? portrait() : null,
     props.label ? h("p", { class: "aw-tag", text: tr(props.label, lang) }) : null, body, foot);
   foot.append(actions());
   draw();

@@ -68,6 +68,12 @@ Une seule décision de mise en page, stockée sur le graphique (`look`) et lue p
 - barres horizontales dès qu'un libellé dépasse 14 caractères ou qu'il y a plus de 8 catégories ;
 - barres depuis zéro ; une courbe sur une plage ronde, et quand l'axe ne part pas de zéro (`break`), l'axe est
   **toujours dessiné avec ses valeurs** (aperçu et .pptx) ;
+- **axe honnête** (11/12/2026, capture « oulah n'importe quoi » : Saint-Cloud tracé sur 29 000 → 30 200) : un stock
+  ou un effectif marqué par l'outil (`zero` : population, PIB, créations) part de zéro ; sinon une courbe loin de zéro
+  garde sa plage et la **rupture d'axe est dessinée** (deux traits obliques au pied de l'axe) et dite au lecteur
+  d'écran (« Axe des valeurs coupé : il commence à … »). Même règle dans la carte du chat (`chart.js lineAxis`),
+  l'aperçu, l'image du .docx et l'outil de données (`axis_break` dans la spec) ; années de recensement (1968, 1975 …
+  2006, 2007 …) placées à leur distance dans le temps ;
 - valeurs écrites sur les marques jusqu'à 16, au-delà un axe et un quadrillage ; l'unité est le titre de l'axe quand
   les valeurs ne sont pas écrites ;
 - une valeur manquante reste un trou (courbe interrompue, emplacement vide), jamais un zéro.

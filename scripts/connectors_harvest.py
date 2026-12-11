@@ -305,7 +305,9 @@ def build(kept: list[dict], probes: dict, cur: dict, old: dict, day: str) -> dic
     for k in kept:
         p = probes.get(k["url"], {"result": "not_probed"})
         website = f"https://{k['domain']}/"
-        if k["id"] in previous:  # an entry reviewed by hand before: its verified block and texts stay, enriched
+        # an entry checked before: its verified block and texts stay, enriched; one still waiting for its check is
+        # built again from today's probe (so an address that answers now flips to verified, or available)
+        if k["id"] in previous and previous[k["id"]]["verified"]["result"] != "unverified":
             e = dict(previous[k["id"]])
             e.update(category=k["category"], website=website, transport=k["transport"])
             same = p.get("result") == e["verified"]["result"] == "open" and p.get("tools") is not None
@@ -328,6 +330,8 @@ def build(kept: list[dict], probes: dict, cur: dict, old: dict, day: str) -> dic
              "category": k["category"], "description": k["description"], "url": k["url"],
              "transport": k["transport"], "status": "available" if available else "soon", "auth": auth,
              "registry": k["registry"], "website": website, "verified": verified}  # fmt: skip
+        if previous.get(k["id"], {}).get("icon"):  # its logo (scripts/connector_icons.py), kept across harvests
+            e = {**{x: e[x] for x in ("id", "name", "publisher", "monogram")}, "icon": previous[k["id"]]["icon"], **e}
         docs = _https(k.get("docs_url") or k.get("website"))
         if docs:
             e["docs_url"] = docs
@@ -338,7 +342,9 @@ def build(kept: list[dict], probes: dict, cur: dict, old: dict, day: str) -> dic
     # what can be connected first, then what answered (sign-in), then the addresses waiting for their check
     rank = {"unauthorized": 0, "open": 1, "unverified": 2}
     entries.sort(key=lambda e: (e["status"] != "available", rank[e["verified"]["result"]], e["name"].casefold()))
-    return {"version": 1, "reviewed": day, "categories": cur["categories"], "connectors": entries}
+    ids = {e["id"] for e in entries}
+    featured = [x for x in old.get("featured", []) if x in ids]  # « À la une », an editorial choice, kept
+    return {"version": 1, "reviewed": day, "categories": cur["categories"], "featured": featured, "connectors": entries}
 
 
 def _monogram(name: str) -> str:

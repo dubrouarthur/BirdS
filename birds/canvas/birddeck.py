@@ -74,6 +74,7 @@ MAX_WORDS = {"item": 14, "message": 22, "title": 14, "cell": 12, "quote": 45, "t
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
     r"lorem ipsum|xxx+|to be (?:defined|confirmed|completed)|n/?a)\b|\[[^\]]{0,40}\]|\?\?|^\s*(?:…|\.\.\.)\s*$")
+CITATION = re.compile(r"\s?\[\d{1,2}\]")  # « … trois filières [1] »: a source number written inside the text
 # a label that says nothing (live 11/12/2026, after 2: steps « Étape 1 / Objectif 2027 », « Étape 2 / Objectif 2027 »)
 GENERIC = re.compile(r"(?i)^\s*(?:[ée]tape|step|phase|point|partie|part|objectif|objective|item|[ée]l[ée]ment|"
                      r"option|id[ée]e|idea)\s*\d*\s*$")
@@ -251,12 +252,23 @@ class Deck:
 
     def _check_text(self, where: str, what: str, text, max_words: int) -> None:
         t = str(text or "")
+        # ---- agent vs Qwen Code (live 11/12/2026, J4 after 2): « trois filières [1] » was refused 3 times as a
+        # placeholder, with « cite its source » for the fix: a numbered citation is no placeholder, the error says
+        # where a citation goes
+        cites = [c.strip() for c in CITATION.findall(t)]
+        if cites:
+            self.problems.append(f"{where}: {what} « {t[:60]} » cites {cites[0]} inside the text: remove it and pass "
+                                 f"source={cites[0].strip('[]')} to the slide (its source line)")  # fmt: skip
+            t = CITATION.sub("", t)
+        # ---- end agent vs Qwen Code
         if PLACEHOLDER.search(t):
             # agent vs Qwen Code (J4, 11/12/2026): « write the real fact » made the model drop « à confirmer » and
-            # keep an unchecked « 100 % »: a fact only from a tool result, otherwise the item or the slide goes
+            # keep an unchecked « 100 % »: a fact only from a tool result, otherwise the item or the slide goes.
+            # After 1: the same kpis title « À compléter… » sent 3 times, no deck: the way out is said in full
             self.problems.append(f"{where}: {what} « {t[:60]} » is a placeholder: write the fact only if a tool "
-                                 "result of this turn gave it (cite its source), otherwise drop the item or the "
-                                 "slide; never turn an unchecked figure into a certain one")  # fmt: skip
+                                 "result of this turn gave it (cite its source); otherwise delete this item, or "
+                                 "replace the whole slide by one that needs no figure (how it works, uses, stakes, "
+                                 "takeaways). Never turn an unchecked figure into a certain one")  # fmt: skip
         if _words(t) > max_words:
             self.problems.append(f"{where}: {what} has {_words(t)} words, at most {max_words}: shorten it "
                                  "(the details go in notes=)")  # fmt: skip

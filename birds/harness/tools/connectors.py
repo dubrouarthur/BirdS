@@ -94,6 +94,8 @@ def _from_catalogue(e: dict, lang: str) -> dict:
         "name": e["name"],
         "publisher": e["publisher"],
         "monogram": e["monogram"],
+        # its logo, a file Bird serves (the page draws it, or the monogram): what to draw, never an address
+        **({"icon": {k: v for k, v in e["icon"].items() if k in ("file", "kind", "color")}} if e.get("icon") else {}),
         "url": e["url"],
         "host": _host(e["url"]),
         "auth": auth,

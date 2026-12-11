@@ -62,6 +62,17 @@
       tries[i].setAttribute("href", to);
       if (/^https?:/i.test(url)) tries[i].setAttribute("rel", "noopener");
     }
+    // [data-academy="/academie"] : Bird Academy, servie par l'application (même hôte que « Essayer Bird »).
+    if (url.charAt(0) !== "#") {
+      var acs = document.querySelectorAll("[data-academy]");
+      var root = url.split(/[?#]/)[0].replace(/\/+$/, "");
+      for (var c = 0; c < acs.length; c++) {
+        var where = acs[c].getAttribute("data-academy") || "";
+        if (!/^\/(academie|en\/academy)$/.test(where)) continue;
+        acs[c].setAttribute("href", root + where);
+        if (/^https?:/i.test(url)) acs[c].setAttribute("rel", "noopener");
+      }
+    }
     // [data-app="#reglages-api"] : un panneau précis de l'application (même URL que « Essayer Bird », plus l'ancre).
     // Seulement quand l'API est ouverte dans le déploiement (API_OPEN, /config.js) : sinon le panneau n'existe pas et le
     // lien garde sa cible sur la page, comme sans application configurée (TRY_URL en « #… »).

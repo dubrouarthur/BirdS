@@ -6,6 +6,7 @@
 // descriptions are a registry's or a server's words, data here. Logic in connectors-data.js, strings in
 // connectors-i18n.js, styles in connectors.css (loaded with this file).
 
+import { tile } from "./connector-tile.js";
 import { announce, button, h, icon, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CONNECTORS_STRINGS } from "./connectors-i18n.js";
@@ -155,7 +156,7 @@ function candidateEl(c) {
       c.why && h("p", { class: "cn-desc", text: c.why }));
   return h("li", { class: `cn-item cn-${c.state}`, "data-state": c.state, "data-host": c.host },
     h("div", { class: "cn-head" },
-      h("span", { class: "cn-mono", "aria-hidden": "true", text: c.monogram }),
+      tile(c, { size: "m" }),
       h("div", { class: "cn-id" },
         h("p", { class: "cn-name", text: c.name }),
         h("p", { class: "cn-by muted", text: by })),

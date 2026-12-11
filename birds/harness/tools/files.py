@@ -829,4 +829,9 @@ def make_sheet(args: dict, ctx) -> str:
     extra = f", {stats['formulas']} formula(s)" if stats["formulas"] else ""
     if stats["blocked_formulas"]:
         extra += f", {stats['blocked_formulas']} formula(s) reaching outside the file written as text"
+    # ---- agent vs Qwen Code (live 11/12/2026, J5): the result says what is NOT in the file, so the answer cannot
+    # claim totals « calculés par des formules » over a sheet of plain values
+    if not stats["formulas"] and getattr(ctx, "agent_first", False):
+        extra += ", no formula: values only, nothing is computed in the file"
+    # ---- end agent vs Qwen Code
     return _done(ctx, p, f"{len(args['columns'])} columns, {len(args['rows'])} rows{extra}")

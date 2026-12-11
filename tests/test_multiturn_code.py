@@ -262,3 +262,38 @@ def test_a_later_turn_starts_from_the_projects_readme_and_is_told_the_files_show
     assert "ils comptent comme lus" in text
     en = canvas_work._overview(s.open(token), "en", [])
     assert "they count as read" in en
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_check_rewritten_again_and_again_is_told_to_change_kind_or_be_left_out(tmp_path, monkeypatch):
+    """Live 11/12/2026 (turn 3 of the 3D game): « Le score augmente en conduisant » failed in eight forms, each
+    guessing another exact score. At its third failed form the result says so, once."""
+    from birds.canvas import acceptance
+    from birds.web import canvas_work, codegit_web
+    from tests.test_code_path import WRITE, say
+    from tests.test_work_loop import SECRET
+
+    s = codegit_web.Store(tmp_path / "p", SECRET)
+    monkeypatch.setattr(codegit_web, "STORE", s)
+    monkeypatch.setattr(codegit_web, "WHO", lambda request: "user:42")
+    monkeypatch.setattr(acceptance, "offered", lambda cfg, client=None: (True, ""))
+    script_checks(monkeypatch, [checked()])
+
+    def fake(cfg, doc, frame, checks, **kw):
+        return acceptance.Result(status="ran", outcomes=tuple(
+            acceptance.Outcome(name=c["name"], passed=False, ran=True, why="the text is not on the page")
+            for c in checks))  # fmt: skip
+
+    monkeypatch.setattr(acceptance, "run", fake)
+
+    def score(n):
+        return {"name": "Le score augmente", "steps": [{"do": "press", "key": "ArrowUp", "times": 3}],
+                "expect": {"text": str(n)}}  # fmt: skip
+
+    texts = [WRITE, *[call("check_page", checks=[score(n)]) for n in (1, 3, 210, 7)], say("Fait.")]
+    run = canvas_work.run_new(agent_for(tmp_path, texts), plan(), Req(), Ctx(), user_sent="Un jeu", words="Un jeu",
+                              system=None, history=[], lang="fr")  # fmt: skip
+    tool = [str(m["content"]) for m in run.messages if m["role"] == "tool" and "Acceptance checks" in str(m["content"])]
+    told = [i for i, t in enumerate(tool) if "has now failed in 3 different forms" in t]
+    assert told == [2]  # the third form, said once (not at the fourth)
+    assert "« Le score augmente »" in tool[2] and '{"changed":true}' in tool[2]

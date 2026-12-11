@@ -4205,6 +4205,9 @@ class Agent:
                         # 07/12/2026). A bare question to a bare message stays the model's
                         and (not turnchecks.bare_question(content) or bool(run.steps) or len(ctx.request.split()) >= 8)
                         and deadline - time.monotonic() > selfcheck.MIN_LEFT_S
+                        # agent vs Qwen Code (live 11/12/2026, J3): an honest « je ne peux pas » after three sources
+                        # were down is the answer; the review never sends it back for the deliverable it cannot fill
+                        and not (af and agentfirst.honest_stop(content, ctx.request, run.steps))
                     ):
                         # Auto-vérification (selfcheck.py): the model re-reads its draft against the request in one
                         # short structured call and names what is wrong; the draft then goes back once per round,

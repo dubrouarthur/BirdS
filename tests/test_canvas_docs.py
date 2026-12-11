@@ -189,7 +189,17 @@ def test_docx_export_is_the_outline_of_the_preview():
     # cover page: the template's name, title, subtitle, date and the author named by the user; then the contents
     assert paras[0] == ("Bird Cover Date", "NOTE DE CADRAGE") and paras[1] == ("Title", "Projet CRM")
     assert any(s == "Bird Cover Date" and "Claire Martin" in t and d["date"] in t for s, t in paras)
-    assert "TOC Heading" in styles and styles.count("TOC 1") == 5
+    # a short document has no table of contents (owner's report 11/12/2026: a « Sommaire » over 93 words); the same
+    # document past 900 words has one, one line per section
+    assert "TOC Heading" not in styles and not docx_out.look(d)["toc"]
+    import copy
+
+    long = copy.deepcopy(d)
+    text = next(p for b in long["blocks"] for p in b["parts"] if p.get("t") == "text")
+    text["text"] += " " + " ".join(["mot"] * 900)
+    assert docx_out.look(long)["toc"] and docx_out.words(long) >= docx_out.TOC_WORDS
+    lstyles = [s for s, _ in _paras(export.export(long, "docx", {"w1": _png()})[0])[1]]
+    assert "TOC Heading" in lstyles and lstyles.count("TOC 1") == 5
     # callouts with their label, a table with a header row, two figures (picture + chart) with captions
     texts = [t for _, t in paras]
     assert "À retenir : Un seul outil pour toute l'équipe." in texts and "Attention : Adhésion des équipes." in texts

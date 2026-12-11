@@ -13,20 +13,81 @@ export const text = pick;
 
 export const categoryLabel = (catalogue, id, lang) => pick((catalogue?.categories || []).find((c) => c.id === id), lang);
 
-/** The entries a search and a category keep, in catalogue order: every word must be found in the name, the
- *  publisher, the description or the category (accents and case ignored). */
-export function filterConnectors(catalogue, { query = "", category = "", lang = "fr" } = {}) {
+const matcher = (catalogue, query, lang) => {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  return (catalogue?.connectors || []).filter((c) => {
-    if (category && c.category !== category) return false;
-    if (!words.length) return true;
+  if (!words.length) return () => true;
+  return (c) => {
     const hay = fold([c.name, c.publisher, pick(c.description, lang), categoryLabel(catalogue, c.category, lang)].join(" "));
     return words.every((w) => hay.includes(w));
-  });
+  };
+};
+
+/** What the status filter keeps: every entry, those Bird connects today, or those coming soon. */
+export const STATUSES = ["all", "available", "soon"];
+const statusOk = (c, status) => status === "available" ? !isSoon(c) : status === "soon" ? isSoon(c) : true;
+
+/** The entries a search, a category and a status keep, in catalogue order: every word must be found in the name, the
+ *  publisher, the description or the category (accents and case ignored). */
+export function filterConnectors(catalogue, { query = "", category = "", status = "all", lang = "fr" } = {}) {
+  const hit = matcher(catalogue, query, lang);
+  return (catalogue?.connectors || []).filter((c) => (!category || c.category === category) && statusOk(c, status) && hit(c));
 }
 
 /** The categories to offer as chips: those of the catalogue that have at least one entry. */
 export const categoriesOf = (catalogue) => (catalogue?.categories || []).filter((c) => (catalogue.connectors || []).some((x) => x.category === c.id));
+
+/** The counts beside each filter, faceted: a category's count follows the search and the status (not the category
+ *  chosen), a status's count follows the search and the category. {all, categories: {id: n}, status: {all, available,
+ *  soon}}. */
+export function facets(catalogue, { query = "", category = "", status = "all", lang = "fr" } = {}) {
+  const hit = matcher(catalogue, query, lang);
+  const found = (catalogue?.connectors || []).filter(hit);
+  const categories = {};
+  let all = 0;
+  for (const c of found)
+    if (statusOk(c, status)) {
+      all++;
+      categories[c.category] = (categories[c.category] || 0) + 1;
+    }
+  const inCat = found.filter((c) => !category || c.category === category);
+  const available = inCat.filter((c) => !isSoon(c)).length;
+  return { all, categories, status: { all: inCat.length, available, soon: inCat.length - available } };
+}
+
+/** The orders the library offers: the catalogue's (what connects first, then what answered, then the rest), by name,
+ *  by publisher. Names compare as the person reads them (accents, case and numbers). */
+export const SORTS = ["recommended", "name", "publisher"];
+export function sortConnectors(list, sort = "recommended", lang = "fr") {
+  if (sort !== "name" && sort !== "publisher") return [...(list || [])];
+  const coll = new Intl.Collator(lang === "en" ? "en" : "fr", { sensitivity: "base", numeric: true });
+  const key = sort === "publisher" ? (c) => [c.publisher, c.name] : (c) => [c.name, c.publisher];
+  return [...(list || [])].sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    return coll.compare(x[0], y[0]) || coll.compare(x[1], y[1]);
+  });
+}
+
+/** How many cards a page draws at first, then at each « Voir plus » (hundreds of entries, a phone included). */
+export const PAGE = 24;
+/** The cards drawn and how many wait behind « Voir plus ». */
+export function pageOf(list, limit = PAGE) {
+  const n = Math.max(PAGE, Number(limit) || PAGE);
+  return { shown: (list || []).slice(0, n), rest: Math.max(0, (list || []).length - n) };
+}
+
+/** The entries shown first (« À la une »), in the catalogue's chosen order: an editorial choice, never a measure. */
+export const featuredOf = (catalogue) => (catalogue?.featured || []).map((id) => (catalogue.connectors || []).find((c) => c.id === id)).filter(Boolean);
+
+/** Is the library at rest (no search, no filter, the default order)? Then « À la une » is shown above the grid. */
+export const atRest = ({ query = "", category = "", status = "all", sort = "recommended" } = {}) => !String(query).trim() && !category && status === "all" && sort === "recommended";
+
+/** Where a logo comes from, as codes the page words: [source, licence] (licence "" when none is recorded), or null
+ *  when the publisher has no logo yet (its monogram is drawn). */
+export function logoCredit(c) {
+  const i = c?.icon;
+  if (!i || !i.source) return null;
+  return [i.source, i.source === "site" ? hostOf(i.url) : i.license || ""];
+}
 
 /** Does connecting need a token typed by the person? (a token may also be optional: ``optionalToken``) */
 export const needsToken = (c) => c?.auth?.kind === "bearer" || c?.auth?.kind === "header";

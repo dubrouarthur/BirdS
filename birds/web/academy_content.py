@@ -227,6 +227,8 @@ def validate_course(data: dict, *, sources: dict, widgets: frozenset[str], arts:
             out.append(f"{w}: no HTML in texts ({text[:60]!r})")
         if FORBIDDEN.search(text):
             out.append(f"{w}: forbidden wording {FORBIDDEN.search(text).group(0)!r} ({text[:60]!r})")
+        if URL.search(text):
+            out.append(f"{w}: no web address in texts, cite a source id instead ({text[:60]!r})")
     return out
 
 

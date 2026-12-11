@@ -21,6 +21,7 @@ export const STRINGS = {
     "fp.chip.tip": "{tokens} jetons · voir l'empreinte",
     "nav.settings": "Réglages",
     "nav.about": "À propos de Bird",
+    "nav.academy": "Bird Academy",
     // « Bird API »: the sidebar entry and the console page's head, in the page itself (api-keys-i18n.js comes later)
     "apikeys.console.title": "Bird API",
     "apikeys.console.lead": "Bird Documents et le harnais complet de Bird, par API : vos clés, votre consommation, le journal de vos appels et des appels types prêts à copier.",
@@ -1684,6 +1685,7 @@ export const STRINGS = {
     "fp.chip.tip": "{tokens} tokens · see the footprint",
     "nav.settings": "Settings",
     "nav.about": "About Bird",
+    "nav.academy": "Bird Academy",
     "apikeys.console.title": "Bird API",
     "apikeys.console.lead": "Bird Documents and Bird's whole harness, by API: your keys, your usage, your call log and ready-to-copy quick-start calls.",
     "apikeys.console.nav": "API",
