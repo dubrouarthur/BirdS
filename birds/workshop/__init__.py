@@ -24,7 +24,8 @@ __all__ = ["facts", "lifecycle", "policy", "resolver", "store", "build", "SETTIN
 
 # every variable this package reads (to declare in birds/web/settings.py when that file is free)
 SETTINGS = {
-    "BIRD_ATELIER": "0 | owner | 1 — who gets the Atelier (read by birds/envs/route.switch); default 0",
+    "BIRD_ATELIER": "0 | owner | 1 — who gets the Atelier: nobody, the operator, every SIGNED-IN account (never a "
+                    "visitor: resolver.atelier_open); default 0",
     "BIRD_ATELIER_RAILWAY_TOKEN": "project token of the environment that holds the machines and nothing else (secret)",
     "BIRD_ATELIER_RAILWAY_ENVIRONMENT": "id of that environment",
     "BIRD_ATELIER_CHECKPOINT": "name of the golden checkpoint the machines boot from (scripts/atelier_golden.py)",
@@ -32,6 +33,8 @@ SETTINGS = {
     "BIRD_ATELIER_CAP": "machines alive per account; default 2",
     "BIRD_ATELIER_FLEET_CAP": "machines alive in all; default 40 (the plan allows 50 per environment)",
     "BIRD_ATELIER_IDLE_MIN": "minutes without activity before a machine is put away; default 30 (1–120)",
+    "BIRD_ATELIER_POOL": "machines kept started and unassigned, ready to be taken (warm pool); default 2, 0 disables",
+    "BIRD_ATELIER_MEMORY_GB": "memory ceiling of a machine; default 4 (1–8: the plan's maximum is 8); billed on use",
 }
 
 # the runner's own settings inside a machine (one tenant): to be tuned with runner v11 (WP-E6).
@@ -76,4 +79,5 @@ def build(settings, *, env=None, driver=None, db=None, **kw) -> lifecycle.Manage
     return lifecycle.Manager(db, driver, secret, cap=_int(env, "BIRD_ATELIER_CAP", 2, 1, 10),
                              fleet_cap=_int(env, "BIRD_ATELIER_FLEET_CAP", 40, 1, 100),
                              idle_min=_int(env, "BIRD_ATELIER_IDLE_MIN", 30, 1, 120),
+                             pool=_int(env, "BIRD_ATELIER_POOL", 2, 0, 10),
                              runner_env=RUNNER_ENV, **kw)  # fmt: skip

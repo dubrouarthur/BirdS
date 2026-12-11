@@ -1,7 +1,7 @@
 """Environment policies, the resolver and the life of Atelier machines (birds/workshop, docs/ENVIRONMENTS-POLICY.md).
 
 The store's contract is run twice when a throwaway Postgres is offered (``BIRD_TEST_PG="-h <socket dir> -p <port>
--d <db>"``, migration 0022 applied, roles anon / authenticated / service_role and ``auth.users`` present): once on
+-d <db>"``, migrations 0022 and 0023 applied, roles anon / authenticated / service_role and ``auth.users`` present): once on
 ``MemoryStore`` and once on the real SQL function, so the two cannot drift. Without it, memory only.
 Nothing here talks to Railway: the driver is the fake one, or the real one over a mock transport.
 """
@@ -252,7 +252,11 @@ class PgStore:
         self.sql(f"delete from auth.users where id = '{acct}'")
 
     def clean(self) -> None:
-        self.sql("delete from auth.users")
+        self.sql("delete from auth.users; delete from bird.environment_pool")
+
+    def shift_pool(self, seconds: float) -> None:
+        self.sql(f"update bird.environment_pool set created_at = created_at - interval '{seconds} seconds', "
+                 f"updated_at = updated_at - interval '{seconds} seconds'")  # fmt: skip
 
 
 class Mem(store.MemoryStore):
@@ -264,6 +268,9 @@ class Mem(store.MemoryStore):
         return store.new_account()
 
     def shift(self, seconds: float) -> None:
+        self.now.t += seconds
+
+    def shift_pool(self, seconds: float) -> None:
         self.now.t += seconds
 
     def clean(self) -> None:
@@ -876,7 +883,7 @@ def test_session_facts_say_the_fallback_honestly():
     assert "Compute" in facts.session_facts(r, "en")["note"]
     base = facts.session_facts(resolver.resolve(CFG), "en")
     assert (base["name"], base["place"], base["note"]) == ("Compute", "Shared computer, no network", "")
-    assert set(facts.NOTES) == set(resolver.FALLBACKS) - {""}
+    assert set(facts.NOTES) == set(resolver.FALLBACKS) - {""} | {"atelier_queued_cap", "atelier_queued_fleet"}
     assert facts.network_label("hosts", ["a.example.com"]) == "Paquets + 1 site autorisé"
 
 
@@ -929,7 +936,7 @@ def test_railway_driver_calls_follow_the_confirmed_api():
     assert "authorization" not in headers and "sandboxCreate($input: SandboxCreateInput!)" in body["query"]
     assert body["variables"]["input"] == {
         "environmentId": ENV_ID, "publicDomains": [{"port": 8080}], "networkIsolation": "PRIVATE",
-        "idleTimeoutMinutes": 30, "resources": {"cpu": 2, "memoryGB": 2},
+        "idleTimeoutMinutes": 30, "resources": {"cpu": 2, "memoryGB": 4.0},
         "variables": {"PORT": "8080", "RUNNER_TOKEN": "machine-token-0123456789"},
         "template": {"name": "bird-toolchain-10"}}  # fmt: skip
     st = drv.status("sbx_1")
@@ -1048,9 +1055,15 @@ def test_migration_is_private_and_for_the_service_role_only():
     assert "to anon" not in sql and "to authenticated" not in sql
     assert "check (level = 'atelier' or (network = 'none' and setup = ''))" in sql  # the hard gate, in the table too
     assert ">= 20" in sql and policy.MAX_POLICIES == store.MAX_POLICIES == 20
+    pool = (ROOT / "deploy/supabase/migrations/0023_environment_pool.sql").read_text(encoding="utf-8")
     for op in store.OPS:
-        assert f"'{op}'" in sql, op
-    code = "\n".join(ln.split("--")[0] for ln in sql.lower().splitlines())  # the statements, without the comments
+        assert f"'{op}'" in pool, op  # 0023 re-creates the one function in full
+        assert f"'{op}'" in sql or op in store.POOL_OPS, op
+    assert pool.count("security definer") == 1 and "alter table bird.environment_pool enable row level security" in pool
+    assert "revoke all on bird.environment_pool from public, anon, authenticated" in pool and "create policy" not in pool
+    assert "grant execute on function public.bird_environments(text, uuid, jsonb) to service_role" in pool
+    assert "to anon" not in pool and "to authenticated" not in pool
+    code = "\n".join(ln.split("--")[0] for ln in (sql + pool).lower().splitlines())  # the statements, no comments
     for column in ("token", "secret", "password", "sealed"):  # no secret is stored
         assert column not in code, column
 

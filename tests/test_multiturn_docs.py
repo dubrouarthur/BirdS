@@ -149,7 +149,7 @@ def test_no_second_try_when_a_version_was_delivered_or_after_one_try(tmp_path):
     ], tmp_path)  # fmt: skip
     run = agent.run("change la diapo 9")
     loop = [p for p in llm.prompts if "ANSWER:" not in p]
-    assert len(loop) == 4 and "diapo 8" in run.answer  # one retry, never two
+    assert len(loop) == 4 and "Non fait" in run.answer and "s8.1" in run.answer  # one retry, never two
     assert agent_mod.OFFICE_RETRY.count("{tool}") == 2
 
 
@@ -160,3 +160,49 @@ def test_the_edit_tool_refuses_with_an_actionable_reason(tmp_path):
         officetools.edit(None, {"path": "plan.pptx", "operations": [{"op": "move_slide", "id": "s3", "position": 7}]},
                          RunStub(), ctx)  # fmt: skip
     assert "the deck has 3 slides" in str(e.value) and "call edit_office_file again now" in str(e.value)
+
+
+# ---------------------------------------------------------------- set_theme on a deck Bird made
+
+
+def bird_deck(tmp_path) -> bytes:
+    from birds.harness.office_deck import build
+
+    p = tmp_path / "tour.pptx"
+    build(p, "La tour Eiffel", [{"title": "Histoire", "bullets": ["Construite en 1889", "330 m de haut"]},
+                                {"title": "Construction", "bullets": ["18 038 pièces", "2 ans de chantier"]},
+                                {"title": "Tourisme", "bullets": ["7 millions de visiteurs", "3 étages"]}],
+          "Symbole de Paris", "fr", {}, media=[], theme="corporate", sources=[], request="", options={})  # fmt: skip
+    return p.read_bytes()
+
+
+def test_a_deck_bird_made_is_painted_again_in_another_look_and_the_report_says_so(tmp_path):
+    from pptx import Presentation
+
+    data = bird_deck(tmp_path)
+    assert "a deck made by Bird, look « corporate »" in officemap.outline(data, "tour.pptx")["text"]
+    out, log = officemap.apply(data, "tour.pptx", [{"op": "set_theme", "theme": "modern"}])
+    assert log[0].startswith("set_theme theme corporate -> modern: ") and int(log[0].split(": ")[1].split()[0]) > 20
+    prs = Presentation(io.BytesIO(out))
+    assert officemap.bird_look(prs) == "modern"
+    used = officemap._slide_colours(prs)
+    assert "1E5BD8" not in used and "0D9488" in used  # corporate's blue is gone, modern's teal is there
+    assert titles(out) == titles(data)  # the words and the slides are untouched
+    rep = officemap.report(data, out, "tour.pptx", log)
+    assert rep["changes"][0]["before"] == "corporate" and rep["changes"][0]["after"] == "modern" and not rep["same"]
+
+
+def test_a_look_is_never_forced_on_the_persons_template_nor_light_to_dark():
+    own = (FIXTURES / "plan_strategique_verger.pptx").read_bytes()
+    out, log = officemap.apply(own, "plan.pptx", [{"op": "set_theme", "theme": "modern"}])
+    assert log[0].startswith("refused set_theme theme=modern: this deck was not made by Bird")
+    assert "a deck made by Bird" not in officemap.outline(own, "plan.pptx")["text"]
+    assert officetools.refused_lines({"refused": log}, "fr")[0].startswith("style « modern » : cette présentation n'a")
+    assert officemap.check_ops([{"op": "set_theme", "theme": "pastel"}])
+
+
+def test_light_to_dark_is_refused_with_the_way_to_do_it(tmp_path):
+    data = bird_deck(tmp_path)
+    _, log = officemap.apply(data, "tour.pptx", [{"op": "set_theme", "theme": "night"},
+                                                 {"op": "set_theme", "theme": "corporate"}])  # fmt: skip
+    assert "make_slides with its theme" in log[0] and log[1].endswith("the deck already has this look")

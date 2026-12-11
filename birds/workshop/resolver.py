@@ -28,6 +28,7 @@ from birds.envs import route
 
 from . import lifecycle
 from . import policy as policy_mod
+from . import store as store_mod
 
 SHARED_URL_VAR, SHARED_TOKEN_VAR = "BIRD_RUNNER_URL", "BIRD_RUNNER_TOKEN"
 MACHINE_TOKEN_VAR = lifecycle.TOKEN_VAR
@@ -124,6 +125,24 @@ _REFUSALS = {
         "en": "Installing packages ({what}) needs an environment at the “Workshop” level, available for a project "
               "of a signed-in person. This exchange runs in “Compute”, without network.",
     },
+    # every Atelier of this account is in use (BIRD_ATELIER_CAP): the person frees one
+    "install_atelier_full_account": {
+        "fr": "L'installation de paquets ({what}) demande le niveau « Atelier », mais vos {cap} environnements "
+              "« Atelier » sont déjà en service sur d'autres projets. Rangez-en un depuis le panneau Session, ou "
+              "attendez qu'il se range seul après une période sans activité, puis relancez. Cet échange s'exécute en "
+              "« Calcul », sans réseau.",
+        "en": "Installing packages ({what}) needs the “Workshop” level, but your {cap} “Workshop” environments are "
+              "already in use on other projects. Put one away from the Session panel, or wait until it is put away "
+              "after a while without activity, then run it again. This exchange runs in “Compute”, without network.",
+    },
+    # every Atelier of the service is in use (BIRD_ATELIER_FLEET_CAP)
+    "install_atelier_full_fleet": {
+        "fr": "L'installation de paquets ({what}) demande le niveau « Atelier », mais tous les environnements "
+              "« Atelier » de Bird sont occupés pour le moment. Réessayez dans quelques minutes. Cet échange "
+              "s'exécute en « Calcul », sans réseau.",
+        "en": "Installing packages ({what}) needs the “Workshop” level, but all of Bird's “Workshop” environments are "
+              "busy for the moment. Try again in a few minutes. This exchange runs in “Compute”, without network.",
+    },
     # the policy asks for « Atelier » but the turn fell back
     "install_atelier_unavailable": {
         "fr": "L'installation de paquets ({what}) demande le niveau « Atelier », momentanément indisponible : "
@@ -161,9 +180,10 @@ class Refusal:
     code: str
     what: tuple[str, ...]
     level: str = "atelier"  # the level that would allow it
+    cap: int = 2  # the per-account cap, for « install_atelier_full_account »
 
     def message(self, lang: str = "fr") -> str:
-        return _REFUSALS[self.code]["en" if lang == "en" else "fr"].format(what=", ".join(self.what))
+        return _REFUSALS[self.code]["en" if lang == "en" else "fr"].format(what=", ".join(self.what), cap=self.cap)
 
     def tool_result(self, lang: str = "fr") -> dict:
         """What the model reads instead of an obscure network error: a fact of the harness, with the way out."""
@@ -186,6 +206,7 @@ class Resolution:
     state: str = "ready"  # the Atelier machine's state when one was asked: preparing | ready | stored | queued | …
     packages: bool = False  # may this call reach the package registries (through the gate)
     refusal: Refusal | None = None
+    reason: str = ""  # with « atelier_queued »: cap (this account's machines are all in use) | fleet (the service's)
 
     @property
     def configured(self) -> bool:
@@ -208,7 +229,7 @@ class Resolution:
 
 
 def _refusal(needs: Needs | None, pol: policy_mod.Policy, level: str, fallback: str, state: str,
-             has_project: bool) -> Refusal | None:  # fmt: skip
+             has_project: bool, reason: str = "", cap: int = 2) -> Refusal | None:  # fmt: skip
     what = tuple(needs.install) if needs else ()
     if not what:
         return None
@@ -220,6 +241,9 @@ def _refusal(needs: Needs | None, pol: policy_mod.Policy, level: str, fallback: 
     if pol.level == "atelier":
         if fallback == "not_account":
             return Refusal("install_needs_project", what)
+        if fallback == "atelier_queued" and reason in ("cap", "fleet"):
+            return Refusal("install_atelier_full_account" if reason == "cap" else "install_atelier_full_fleet", what,
+                           cap=cap)  # fmt: skip
         return Refusal("install_atelier_preparing" if state == "preparing" else "install_atelier_unavailable", what)
     return Refusal("install_needs_atelier" if has_project else "install_needs_project", what)
 
@@ -233,18 +257,22 @@ def resolve(cfg, *, owner: str = "", project_key: str = "", policy: policy_mod.P
     ``create`` False: use a machine that is ready, never prepare one (a read-only call). Never raises."""
     pol = policy or policy_mod.BUILTIN["calcul"]
     shared = (getattr(cfg, "runner_url", None) or None, getattr(cfg, "runner_token", None) or None)
-    has_project = bool(owner and project_key)
+    # the Atelier is for signed-in accounts only: a visitor (no account behind the owner key) never gets a machine
+    signed_in = store_mod.account_id(owner) is not None
+    has_project = bool(signed_in and project_key)
+    cap = getattr(manager, "cap", 2)
 
-    def calcul(fallback: str = "", state: str = "ready") -> Resolution:
+    def calcul(fallback: str = "", state: str = "ready", reason: str = "") -> Resolution:
         return Resolution("calcul", pol.level, pol, shared[0], shared[1], SHARED_TOKEN_VAR, fallback, state, False,
-                          _refusal(needs, pol, "calcul", fallback, state, has_project))  # fmt: skip
+                          _refusal(needs, pol, "calcul", fallback, state, has_project, reason, cap),
+                          reason)  # fmt: skip
 
     if pol.level != "atelier":
         return calcul()
+    if not has_project:  # before the switch: a visitor is told what would open it (an account), not « off »
+        return calcul("not_account", "none")
     if manager is None or not atelier_open:
         return calcul("atelier_off", "none")
-    if not has_project:
-        return calcul("not_account", "none")
     try:
         got = manager.ensure(owner, project_key, pol, wait_s=wait_s) if create else manager.peek(owner, project_key)
     except Exception:  # noqa: BLE001 — a turn never fails because a machine could not be had
@@ -255,4 +283,13 @@ def resolve(cfg, *, owner: str = "", project_key: str = "", policy: policy_mod.P
     if got.reason == "not_account":
         return calcul("not_account", "none")
     fallback = {"preparing": "atelier_preparing", "queued": "atelier_queued"}.get(got.state, "atelier_unavailable")
-    return calcul(fallback, got.state if got.state != "ready" else "unavailable")
+    return calcul(fallback, got.state if got.state != "ready" else "unavailable",
+                  got.reason if got.state == "queued" else "")  # fmt: skip
+
+
+def atelier_open(owner: str, *, is_owner: bool = False, env=None) -> bool:
+    """Is the Atelier open to this caller? ``BIRD_ATELIER``: ``0`` nobody, ``owner`` the operator only, ``1`` every
+    SIGNED-IN account. Never a visitor without an account (tier anon), whatever the switch: they work in « Calcul »."""
+    if store_mod.account_id(owner) is None:
+        return False
+    return route.allowed("BIRD_ATELIER", owner=is_owner, env=env)

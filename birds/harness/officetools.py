@@ -188,7 +188,9 @@ EDIT_DESC = (
     "values become the categories; the report says the exact ranges used; a computed series such as a moving "
     "average or a trend is first a COLUMN of formulas, one per row, written with set_value on a range, and the "
     "chart then plots that column); add_sheet {id: « Name! »}; set_theme "
-    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB}. Each operation is applied or refused on its own: a "
+    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB} (the theme of the file's template), or {theme: corporate "
+    "(navy, vivid blue) | modern (slate grey, teal) | warm (brown, orange) | forest (greens)} for a deck Bird made "
+    "(its map says « a deck made by Bird »: its slides and charts are painted again in that look). Each operation is applied or refused on its own: a "
     "refused one comes back with its reason while the others are done, so call again in the same turn with ONLY "
     "the corrected operations. The result is a report verified by Bird: tell the person only what it shows. An "
     "empty list of operations on « name-v2.ext » restores that version as the newest."
@@ -696,6 +698,11 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "graphique en {id} : aucune valeur numérique dans {r}"),
     (r"^operation (?P<n>\d+): (?P<why>.*)$", "opération {n} : {why}"),
     (r"^set_theme background.*$", "fond : ce fichier n'a pas de fond de thème modifiable"),
+    (r"^set_theme theme=(?P<t>\w+): this deck was not made by Bird.*$",
+     "style « {t} » : cette présentation n'a pas été faite par Bird (ses couleurs sont celles de son modèle)"),
+    (r"^set_theme theme=(?P<t>\w+): a deck goes from a light look to the dark one.*$",
+     "style « {t} » : passer d'un style clair au style sombre se fait en refaisant la présentation"),
+    (r"^set_theme theme=(?P<t>\w+): the deck already has this look$", "style « {t} » : c'est déjà le style de la présentation"),
     (r"^move_slide (?P<id>.+?) to position (?P<n>\d+): the deck has (?P<k>\d+) slides$",
      "déplacer {id} en position {n} : la présentation n'a que {k} diapos"),
 ))  # fmt: skip

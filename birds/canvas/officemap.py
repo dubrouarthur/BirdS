@@ -57,6 +57,7 @@ THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "acc
 OPS = ("set_text", "set_value", "insert_after", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
        "add_chart", "add_sheet", "set_format", "move_slide", "format_text")  # fmt: skip
 ALIGNS = ("left", "center", "right", "justify")
+LOOKS = ("corporate", "modern", "warm", "forest", "night")  # the looks of the decks Bird makes (tokens.PRESETS)
 MAX_FORMAT = 60
 # an Excel number format as the file stores it: « 0.0% », « #,##0 € », « 0.00 », « dd/mm/yyyy »
 FORMAT_RE = re.compile(r"""^(?=.*[0#?@dmyhsDMYHS])[0-9#?.,% €$£¥"'+()/:;\[\]A-Za-z_*@\\ -]{1,60}$""")
@@ -89,7 +90,8 @@ OP_SCHEMA = {
                   "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT},
                   "position": {"type": "integer", "minimum": 1, "maximum": 999},
                   "bold": {"type": "boolean"}, "italic": {"type": "boolean"},
-                  "align": {"enum": list(ALIGNS)}}},
+                  "align": {"enum": list(ALIGNS)},
+                  "theme": {"enum": list(LOOKS)}}},
 }  # fmt: skip
 # what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id",), "insert_after": ("id", "text"), "delete": ("id",),
@@ -309,7 +311,7 @@ def _pptx_items(data: bytes) -> list[dict]:
         "id": "deck", "type": "deck", "text": "", "slides": len(slides),
         "size": f"{prs.slide_width / 914400:.2f} × {prs.slide_height / 914400:.2f} in",
         "layouts": [lay.name for lay in prs.slide_layouts], "masters": len(prs.slide_masters), "theme": theme,
-        "background": _master_bg(prs)}]
+        "background": _master_bg(prs), "look": bird_look(prs)}]
     for k, s in enumerate(slides, 1):
         items.append({"id": f"s{k}", "type": "slide", "layout": s.slide_layout.name, "text": ""})
         for sh, depth in _walk(s.shapes):
@@ -427,7 +429,9 @@ def _line(it: dict) -> str | None:
                                                                                                   "lt2")))  # fmt: skip
         return (f"[deck] {it['slides']} slides, {it['size']}, {it['masters']} master(s); layouts: "
                 f"{', '.join(it['layouts'])}" + (f"; theme « {th.get('name')} »: {cols}" if th else "")
-                + (f"; master background={it['background']}" if it.get("background") else ""))
+                + (f"; master background={it['background']}" if it.get("background") else "")
+                + (f"; a deck made by Bird, look « {it['look']} » (set_theme theme: {' | '.join(LOOKS)} recolours "
+                   "its slides and charts)" if it.get("look") else ""))
     if t == "workbook":
         return (f"[workbook] sheets: {', '.join(it['sheets'])}"
                 + (f"; names: {'; '.join(it['names'][:12])}" if it.get("names") else ""))
@@ -610,8 +614,11 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: {op['op']} needs a text")
         elif any(isinstance(op.get(k), str) and len(op[k]) > MAX_TEXT for k in ("text", "replace", "notes")):
             bad.append(f"operation {i + 1}: text longer than {MAX_TEXT}")
-        elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")):
-            bad.append(f"operation {i + 1}: set_theme needs colors and / or background")
+        elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")
+                                              or op.get("theme")):  # fmt: skip
+            bad.append(f"operation {i + 1}: set_theme needs theme, colors and / or background")
+        elif op["op"] == "set_theme" and op.get("theme") is not None and op["theme"] not in LOOKS:
+            bad.append(f"operation {i + 1}: set_theme theme is one of {' | '.join(LOOKS)}")
         elif op["op"] == "format_text" and not any(k in op for k in ("bold", "italic", "align")):
             bad.append(f"operation {i + 1}: format_text needs bold, italic and / or align")
         elif op["op"] == "format_text" and (op.get("align") is not None and op["align"] not in ALIGNS
@@ -1031,7 +1038,82 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     return out.getvalue()
 
 
+def _palettes() -> dict[str, dict[str, str]]:
+    from birds.canvas import tokens
+
+    return {k: tokens.office_c(tokens.resolve({"base": k})[0]) for k in LOOKS}
+
+
+def _slide_colours(prs) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for s in prs.slides:
+        for v in re.findall(r'srgbClr val="([0-9A-Fa-f]{6})"', s._element.xml):
+            counts[v.upper()] = counts.get(v.upper(), 0) + 1
+    return counts
+
+
+def bird_look(prs) -> str:
+    """The look of a deck Bird made (make_slides paints its slides with one palette of ``LOOKS``), read from the
+    colours its slides use: '' for any other deck (the person's own template is never taken for one of Bird's)."""
+    used = _slide_colours(prs)
+    if not used:
+        return ""
+    plain = {"FFFFFF", "000000"}
+    scores = []
+    for name, pal in _palettes().items():
+        mine = {v.upper() for k, v in pal.items() if k != "CHART"} - plain
+        scores.append((sum(n for c, n in used.items() if c in mine), name))
+    scores.sort(reverse=True)
+    total = sum(n for c, n in used.items() if c not in plain)
+    best, name = scores[0]
+    return name if best >= 6 and best >= 0.8 * total and best > scores[1][0] else ""
+
+
+def _recolour(prs, new: str, log: list[str]) -> None:
+    """A deck Bird made, painted again with another of its looks: every colour of its palette, role by role (navy,
+    blue, ink, muted…), on the slides and in the charts. Never on the person's own template."""
+    old = bird_look(prs)
+    if not old:
+        log.append(f"refused set_theme theme={new}: this deck was not made by Bird (its colours are its template's); "
+                   "use colors / background, or a script")  # fmt: skip
+        return
+    if "night" in (old, new) and old != new:
+        log.append(f"refused set_theme theme={new}: a deck goes from a light look to the dark one (night) or back "
+                   "only by being made again (make_slides with its theme)")  # fmt: skip
+        return
+    if old == new:
+        log.append(f"refused set_theme theme={new}: the deck already has this look")
+        return
+    pals = _palettes()
+    a, b = pals[old], pals[new]
+    swap: dict[str, str] = {}
+    for role, value in a.items():
+        if role == "CHART":
+            for x, y in zip(value.split(","), b[role].split(","), strict=False):
+                swap.setdefault(x.upper(), y.upper())
+        elif role in b:
+            swap.setdefault(value.upper(), b[role].upper())
+    n = 0
+    tag = "{http://schemas.openxmlformats.org/drawingml/2006/main}srgbClr"
+    for part in prs.part.package.iter_parts():
+        name = str(part.partname)
+        if not name.startswith(("/ppt/slides/slide", "/ppt/charts/")) or not hasattr(part, "_element"):
+            continue
+        for el in part._element.iter(tag):
+            v = str(el.get("val") or "").upper()
+            if v in swap and swap[v] != v:
+                el.set("val", swap[v])
+                n += 1
+        if old == "warm":  # its titles are in Georgia, the other looks' in Calibri (deck_pptx.HEAD_FONT)
+            for latin in part._element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}latin"):
+                if latin.get("typeface") == "Georgia":
+                    latin.set("typeface", "Calibri")
+    log.append(f"set_theme theme {old} -> {new}: {n} colour(s) of the slides and charts painted again")
+
+
 def _pptx_theme(prs, op: dict, log: list[str]) -> None:
+    if op.get("theme"):
+        _recolour(prs, str(op["theme"]), log)
     if isinstance(op.get("colors"), dict):
         part = _pptx_theme_part(prs)
         if part is None:
@@ -1518,6 +1600,8 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                 new = y.get("text") or y.get("layout") or ""
                 if x["type"] == "sheet":  # only its number formats make a sheet's own line differ (``_sig``)
                     old, new = (f"format {v.get('formats') or 'General'}" for v in (x, y))
+                elif x["type"] == "deck" and x.get("look") != y.get("look"):  # set_theme theme: the look changed
+                    old, new = (f"{v.get('look') or 'template'}" for v in (x, y))
                 elif x["type"] in ("deck", "workbook", "table", "group"):
                     old, new = _line(x) or "", _line(y) or ""
                 elif old == new and x.get("look") != y.get("look"):  # format_text: the look is the change

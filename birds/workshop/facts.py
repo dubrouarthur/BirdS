@@ -32,9 +32,22 @@ NOTES = {
                           "en": "Workshop is being prepared: meanwhile this project works in Compute, without packages."},
     "atelier_queued": {"fr": "Atelier attend une place : en attendant, ce projet travaille en Calcul, sans paquets.",
                        "en": "Workshop is waiting for a slot: meanwhile this project works in Compute, without packages."},
+    "atelier_queued_cap": {"fr": "Vos environnements Atelier sont tous en service sur d'autres projets : rangez-en un pour "
+                                 "ouvrir celui-ci. En attendant, ce projet travaille en Calcul, sans paquets.",
+                           "en": "Your Workshop environments are all in use on other projects: put one away to open this "
+                                 "one. Meanwhile this project works in Compute, without packages."},
+    "atelier_queued_fleet": {"fr": "Tous les Ateliers de Bird sont occupés : réessayez dans quelques minutes. En attendant, "
+                                   "ce projet travaille en Calcul, sans paquets.",
+                             "en": "All of Bird's Workshops are busy: try again in a few minutes. Meanwhile this project "
+                                   "works in Compute, without packages."},
     "not_account": {"fr": "Atelier demande un compte et un projet : cet échange travaille en Calcul, sans paquets.",
                     "en": "Workshop needs an account and a project: this exchange works in Compute, without packages."},
 }  # fmt: skip
+
+
+def _note(fallback: str, reason: str, lang: str) -> str:
+    key = f"{fallback}_{reason}" if fallback == "atelier_queued" and reason in ("cap", "fleet") else fallback
+    return NOTES[key][lang] if key in NOTES else ""
 
 
 def network_label(network: str, hosts, lang: str = "fr") -> str:
@@ -75,7 +88,7 @@ def session_facts(source, lang: str = "fr") -> dict:
         "packages": bool(res.packages) if res else pol.packages,
         "state": (res.state if res else "none"),
         "fallback": fallback,
-        "note": NOTES[fallback][lang] if fallback in NOTES else "",
+        "note": _note(fallback, res.reason if res else "", lang),
         "scope": pol.scope,
         "default": pol.default,
     }  # fmt: skip

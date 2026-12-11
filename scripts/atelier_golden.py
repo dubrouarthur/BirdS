@@ -152,11 +152,14 @@ def check_body(token_session: str) -> bytes:
 
 
 # the page check from inside the machine, MemAvailable sampled every 0.1 s meanwhile (lowest, MiB)
-CHECK = ("(while :; do awk '/MemAvailable/{print $2}' /proc/meminfo; sleep 0.1; done > /tmp/atelier_mem.log &) ; "
+CHECK = ("(while :; do awk '/MemAvailable/{print $2}' /proc/meminfo; sleep 0.1; done) >/tmp/atelier_mem.log 2>&1 </dev/null & "
+         "MP=$!; "
          "B=$(awk '/MemAvailable/{print $2}' /proc/meminfo); "
          "curl -sS -m 40 -H \"Authorization: Bearer $RUNNER_TOKEN\" -H 'content-type: application/json' "
-         "--data-binary @/tmp/atelier_check.json http://127.0.0.1:8080/v1/check-page | head -c 400; echo; "
-         "pkill -f 'atelier_mem.log' ; pkill -f 'sleep 0.1'; "
+         "--data-binary @/tmp/atelier_check.json http://127.0.0.1:8080/v1/check-page | /usr/bin/python3 -c "
+         "'import json,sys; d=json.load(sys.stdin); print(json.dumps({k: d.get(k) for k in "
+         "(\"ok\", \"rendered\", \"errors\", \"duration_ms\", \"error\", \"message\", \"timed_out\") if k in d}))'; "
+         "kill $MP; "
          "echo mem_before_mb $((B/1024)) mem_low_mb $(( $(sort -n /tmp/atelier_mem.log | head -1) / 1024 )) "
          "memtotal_mb $(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 ))")  # fmt: skip
 
@@ -226,8 +229,10 @@ def main(argv=None) -> int:
         if verdict.get("ok") is not True:
             raise SystemExit("self-test failed: " + json.dumps(out["selftest"]))
         if a.chromium:
-            if (verdict.get("health") or {}).get("browser") is not True:
-                raise SystemExit("the runner found no browser: " + json.dumps(verdict.get("health")))
+            health = json.loads(run(drv, sid, "curl -fsS -m 5 http://127.0.0.1:8080/healthz")["stdout"] or "{}")
+            out["health_browser"] = {k: health.get(k) for k in ("browser", "look", "check")}
+            if health.get("browser") is not True:
+                raise SystemExit("the runner found no browser: " + json.dumps(out))
             upload(drv, sid, "/tmp/atelier_check.json", check_body("golden-check"))
             got = drv.exec(sid, CHECK, 60)["stdout"].strip().splitlines()
             answer, mem = (got[0] if got else ""), (got[-1].split() if got else [])

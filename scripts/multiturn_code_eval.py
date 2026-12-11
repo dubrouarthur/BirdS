@@ -125,6 +125,8 @@ def run_turn(agent, k: int, ask: str, held: dict, convo: list[dict], events: lis
     if held.get("doc"):
         canvas = canvas_web.canvas_in({"aid": held["aid"], "version": held["version"], "doc": held["doc"],
                                        "open": True, "project": held.get("project")})  # fmt: skip
+        if canvas is None:
+            raise ValueError("the canvas the browser would send did not validate")
     req = ChatRequest(messages=[*convo, {"role": "user", "content": ask}], lang="fr", canvas=canvas)
     t0 = time.monotonic()
     if canvas is None:
