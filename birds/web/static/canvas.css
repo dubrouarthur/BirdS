@@ -6100,3 +6100,27 @@ button.cv-change .cv-change-name {
     transition: none;
   }
 }
+
+/* a phone (audit 11/12/2026, D14): the header clears the status bar and no longer starts 6 px under the top edge;
+   the row of tabs keeps its language tag inside the window (« HTML » ended 3 px outside at 390 px: the project chip
+   gives way first) */
+@media (max-width: 640px) {
+  .cv-head {
+    padding-block: calc(10px + var(--safe-t, 0px)) 8px;
+    padding-inline-start: calc(6px + var(--safe-l, 0px));
+  }
+  .cv-tabs {
+    gap: 2px;
+    min-inline-size: 0;
+  }
+  .cv-tab {
+    flex: none;
+    padding-inline: 10px;
+  }
+  .cv-tabs > .cv-gitchip {
+    flex: 0 1 auto;
+  }
+  .cv-lang {
+    flex: none;
+  }
+}
