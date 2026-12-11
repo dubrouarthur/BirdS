@@ -50,3 +50,55 @@ qui est la branche déployée en production). Rien n'est parti en production.
 - **Ensuite** : fenêtre de contexte du serveur à 131072, cas complexes de `evals/agent_journeys/complex_cases.json`
   branchés dans le banc, environnements « Atelier » sur Railway (offre payante nécessaire), connecteurs.
 - **Retour arrière** : re-promouvoir le déploiement Vercel précédent (`dpl_MAHcAbDtcqvFEMUQ9oJULWkkWL8n`).
+
+## POINT DE REPRISE — 11/12/2026, 20:45 UTC (à lire en premier pour continuer ce chantier)
+
+### Branches et déploiement
+- Travail : `claude/practical-planck-npk5ip`. Production : `claude/hopeful-cray-drzc5i` (Vercel `bird-s`, équipe `dubrou`).
+- Un push sur la branche de production ne déploie PAS Vercel : créer le déploiement (outil Vercel `create_deployment`,
+  `gitSource {type: github, org: dubrouarthur, repo: BirdS, ref: claude/hopeful-cray-drzc5i, sha}`, `target: production`).
+  Railway `bird-runner` se redéploie seul quand `deploy/runner/**` change sur la branche de production.
+- Méthode suivie : fusionner la branche de travail dans la branche de production (worktree à part), tests ciblés,
+  push, déploiement, puis refusionner la production dans la branche de travail.
+
+### En production ce soir (commit `01b2f3d`, déploiement `dpl_UMeHW2Gt7ix61cjvycWJom2qx2vW`, READY)
+1. Agent en boucle par défaut (sauf 4B), Bird Runner sans demande par défaut, réglage « Demander avant chaque exécution ».
+2. Documents : tableau modifié en place (v2 du même élément), diaporama contrôlé (un plan renvoyé à l'identique est
+   construit), fichiers Office réellement modifiés, Excel (graphiques, formats, refus opération par opération).
+3. Vue de travail, panneau de session à côté de l'aperçu, bloc-notes (outil `notes`, panneau, menu « + Outils »).
+4. Bilan honnête des vérifications (« N vérifications écrites par Bird… », « Page ouverte » si une vérification a été
+   réécrite), navigateur du runner chauffé au démarrage, vérification de page retentée une fois.
+5. Génération d'image (`generate_image`, `docs/IMAGES.md`) : `HF_TOKEN` posé par le propriétaire sur Vercel ;
+   aucune image sans compte (0), 15 / 100 / 2000 ; page `/admin/images` (par adresse, pas de lien dans la console).
+6. Migrations Supabase appliquées : `agent_systems` (0020), `image_endpoints` (0021). PAS appliquée : 0022.
+- Rien de tout cela n'a pu être essayé sur le site de production depuis la session (hôte bloqué) : à faire vérifier.
+
+### Mesures (chiffres réels) : `docs/measures/*2026-12-11*`
+code-path, documents, chat-ux, session-panel, project-create-…b.json.
+
+### En cours au moment de la note
+- Workflow environnements `wf_e4c54be2-b18` : `env:policies` rendu (birds/workshop/**, migration 0022, 
+  `docs/ENVIRONMENTS-POLICY.md` § 7 = liste de branchement) ; `env:machine` (deploy/atelier/**, service Railway
+  `bird-atelier-test`, id 2a0d7ad1-aa79-4f7c-a19d-69ebfdd6fe6d) puis revue de sécurité encore en cours.
+- Décision du propriétaire : Railway est en offre payante ; construire la vraie version (service « Atelier » de
+  production, machines par compte+projet), ne jamais toucher `bird-runner`. Dans le bac à sable l'utilisateur fait ce
+  qu'il veut ; ce qui compte : pas de réseau sortant hors dépôts de paquets (pas d'attaque de sites), isolation entre
+  comptes, coût borné.
+- Reste pour l'Atelier : lire la revue, créer le service de production, brancher le résolveur (liste § 7), appliquer
+  0022, poser les variables sur Vercel (`BIRD_ATELIER_*`), déployer, mesurer une installation de paquet de bout en bout.
+
+### À faire ensuite, par ordre
+1. Vérifier en production : image (une génération réelle), bloc-notes, présentation tour Eiffel (la fiche
+   encyclopédique a rendu « sans résultat » en production : cause inconnue), page vérifiée par le runner.
+2. `birds/web/canvas_work.py` : puces de journal en double dans la réponse d'un tour de code (détail a→e dans le
+   rapport du lot panneau, `docs/measures/session-panel-2026-12-11.md`) ; carte d'accord au mauvais motif quand la
+   demande vient du réglage ; en-tête « page vérifiée » de work-view.js après une vérification réécrite.
+3. Lot suivant : `docs/audit/2026-12-11/next-PLAN.md` (6 chantiers à fichiers disjoints, mesures avant/après),
+   analyses `next-boucle.md`, `next-outils.md`, `next-documents.md`, `next-chat.md`.
+4. Fenêtre de contexte du serveur du modèle à 131072 (+ `BIRD_MODEL_35B_FAST_CONTEXT`), à une pause entre mesures.
+5. Grille du classeur à côté du chat : montrer la version livrée par la boucle ; contenu Excel juste 1 fois sur 3.
+6. Lien `/admin/images` dans la console, style de la fiche image dans les conversations partagées, connecteurs.
+- Échecs de tests antérieurs au chantier (7) : pandas absent (test_pystate ×3, test_pyfix ×2), test_tools_mix,
+  test_tools_reliability (`look_at_site` absent de l'audit).
+- Banc : `scripts/documents_journeys.py` (sessions P, F, A, `--complex excel-charts --shared-slot`),
+  `scripts/project_create_eval.py`, `scripts/trigger_bench.py` (38565/38565, ne doit pas régresser).

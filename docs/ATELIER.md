@@ -79,8 +79,8 @@ la machine est l'image du runner + le profil posé par l'API, ce qui est précis
 | Bac à sable du runner | **refusé par la plateforme [V]** | `Starting Container` · `unshare: unshare failed: Permission denied` (root, uid 200000, uid 10001) · `CapEff: 00000000800405fb … Seccomp: 2` · `Bird Runner v10 on :8080 · network open · user per_session · sessions shared · packages off · REFUSING: no network isolation` |
 | Exécution | **refusée, échec fermé [V]** | `POST /v1/exec 503` ; `"tail":"network isolation is not available on this machine"` |
 | `pip` / `npm` par la passerelle | **non prouvé sur Railway** | conséquence du point précédent |
-| Mêmes refus ailleurs | **oui [V]** | 4 démarrages : région `iad` avec volume, `iad` sans volume, `ams` sans volume, veille activée ou non : `unshare` refusé à chaque fois |
-| Volume | RESULT_VOLUME |
+| Mêmes refus ailleurs | **oui [V]** | 7 démarrages : région `iad` avec volume (veille activée, puis non), `iad` sans volume, `ams` sans volume : `unshare` refusé à chaque fois |
+| Le volume garde le dossier | **oui [V]** | `atelier preflight boots=1 …` (20:34:19 UTC) puis, après redéploiement, `atelier preflight boots=2 userns=refused lsm=containers-default-0.67.0 (enforce) kernel=6.18.12+deb13-cloud-amd64` (20:36:46 UTC) : le compteur vit sur `/work` |
 | Veille | RESULT_SLEEP |
 
 À comparer, lu sans y toucher dans le journal du `bird-runner` en service (démarrage du 11/12 à 19:52 UTC, avant le
@@ -107,7 +107,7 @@ mesure existante est celle de `docs/RUNNER.md` (« Limites par profil »).
 
 Le runner construit son bac à sable sans privilège : un espace utilisateur (`unshare --user`), puis réseau, montage
 et processus. Dans le conteneur de l'offre payante, la création d'un espace utilisateur est refusée (filtre
-d'appels système et profil de sécurité de la plateforme ; capacités réduites, sans `CAP_SYS_ADMIN` ni
+d'appels système et profil de sécurité de la plateforme, lu dans la machine : `lsm=containers-default-0.67.0 (enforce)`, `Seccomp: 2` ; capacités réduites, sans `CAP_SYS_ADMIN` ni
 `CAP_NET_ADMIN`). Il n'existe alors **aucun** moyen, depuis l'intérieur, de couper le réseau d'un programme ou de
 ne lui laisser que les registres : un proxy posé dans des variables n'est pas une barrière. Ouvrir quand même
 (`RUNNER_STRICT=0`) donnerait au code écrit par le modèle un accès complet à Internet : **écarté**, c'est le niveau
@@ -172,7 +172,7 @@ la minute, montant **[U]** (non rendu par la recherche de documentation).
 | Au travail | hypothèse : 1 Go et 0,5 vCPU | ≈ 0,03 $ par heure |
 | Endormie | aucun calcul **[V doc]** ; reste le volume | volume seul **[U]** |
 
-Coût de l'essai : un service, un volume de 2 Go, 8 constructions d'image, quelques minutes de calcul ; facture en
+Coût de l'essai : un service, un volume de 2 Go, une demi-douzaine de constructions d'image, quelques minutes de calcul ; facture en
 cours 0 $ au moment de la mesure (crédits de l'offre). Aucune limite de dépense n'est posée sur l'espace de travail
 **[V `get-bill` : `hard: null`]** : à poser **[O]**.
 
