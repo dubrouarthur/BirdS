@@ -124,7 +124,7 @@ export function sourcesSection(ctx) {
     reportBox.replaceChildren(h("div", { class: `sd-check-line ${tone} sd-src-sum`, role: rep.bad.length ? "alert" : "status" },
       icon(rep.bad.length ? "alert" : "check"), h("span", { text: [ok, bad].filter(Boolean).join(" · ") }),
       button("btn-quiet btn-icon btn-small", "cross", t("studio.src.report.close"), () => ((run.report = null), paintReport(), addBtn.focus()), { id: "sd-src-report-x" })),
-    rep.bad.length > 0 && h("ul", { class: "sd-src-bad" }, rep.bad.map((why) => h("li", { text: why }))));
+    rep.bad.length ? h("ul", { class: "sd-src-bad" }, rep.bad.map((why) => h("li", { text: why }))) : "");
   }
 
   /** The agent's own base: one made by Studio for it and still on this device. */

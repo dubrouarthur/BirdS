@@ -473,9 +473,9 @@ def test_checks_the_browser_had_no_time_for_are_played_again_alone_and_never_cal
     checks = [{"name": n, "steps": [{"do": "press", "key": "p"}], "expect": {"moving": True}} for n in names]
     fake = FakeRunner({"lancer": True, "piloter": True, "pause": False, "reprise": True})
     res = acceptance.run(cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session="s", client=fake)
-    # each call plays what the one before had no time for; the first one also looks at the page at load
-    # (acceptance.AT_LOAD_CHECK, first, never sent again), and for it one more call is allowed than ROUNDS
-    assert fake.calls == [[acceptance.AT_LOAD_CHECK["name"], *names], names, names[1:], names[2:]]
+    # three calls at most: each plays what the one before had no time for (no call left to look at the page at
+    # load: acceptance.AT_LOAD_CHECK is never sent with the model's checks, it would take their time)
+    assert fake.calls == [names, names[1:], names[2:]]
     assert [(o.name, o.passed, o.timed) for o in res.outcomes] == [
         ("lancer", True, False), ("piloter", True, False), ("pause", False, False), ("reprise", False, True)]
     assert res.passed == 2 and res.skipped == 1 and not res.ok

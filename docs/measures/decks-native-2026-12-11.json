@@ -1,0 +1,1356 @@
+{
+ "date": "2026-12-11",
+ "model": "bird-35b-fast",
+ "machine": "Bird Runner local (deploy/runner/runner.py), no web (Wikipedia/search refused by the network)",
+ "before": [
+  {
+   "id": "eiffel",
+   "ask": "Fais une présentation sur la tour Eiffel",
+   "seconds": 11.0,
+   "model_calls": 6,
+   "tokens": {
+    "in": 27183,
+    "out": 592
+   },
+   "steps": [
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "lookup_entity",
+     "error"
+    ],
+    [
+     "make_slides",
+     "done"
+    ]
+   ],
+   "answer": "Voici ta présentation : 6 diapositives après la page de titre (l'histoire, la construction, la structure, le sommet, un symbole, ce qu'il faut retenir). À voir en pièce jointe.",
+   "original_run": null,
+   "first_run_without_recording": {
+    "ask": "Fais une présentation sur la tour Eiffel",
+    "seconds": 82.0,
+    "steps": [
+     [
+      "lookup_entity",
+      "error"
+     ],
+     [
+      "web_search",
+      "error"
+     ],
+     [
+      "make_slides",
+      "error"
+     ],
+     [
+      "make_slides",
+      "error"
+     ],
+     [
+      "web_search",
+      "error"
+     ]
+    ],
+    "answer": "Aucun chiffre n'a pu être vérifié : Wikipédia et la recherche web n'ont pas répondu. Je peux reprendre dès que tu me dis d'où chercher (une page, un fichier)."
+   },
+   "make_slides_args": [
+    {
+     "title": "La tour Eiffel",
+     "slides": [
+      {
+       "title": "L'histoire",
+       "bullets": [
+        "Construite pour l'exposition universelle de Paris",
+        "Un projet conçu par Gustave Eiffel",
+        "Construite en quelques années seulement",
+        "Initialement critiquée, devenue un symbole"
+       ]
+      },
+      {
+       "title": "La construction",
+       "bullets": [
+        "Une structure en fer puddlé",
+        "Des fondations profondes",
+        "Des milliers d'ouvriers mobilisés",
+        "Un chantier de plusieurs années"
+       ]
+      },
+      {
+       "title": "La structure",
+       "bullets": [
+        "Une charpente de fer assemblée sur site",
+        "Des piliers en fer pour supporter la structure",
+        "Une silhouette reconnaissable entre toutes",
+        "Un réseau de poutres et de croisillons"
+       ]
+      },
+      {
+       "title": "Le sommet",
+       "bullets": [
+        "Une antenne ajoutée pour la télédiffusion",
+        "Des plateformes accessibles au public",
+        "Des ascenseurs pour monter au sommet",
+        "Une vue panoramique sur Paris"
+       ]
+      },
+      {
+       "title": "Un symbole",
+       "bullets": [
+        "Le monument le plus visité de France",
+        "Une icône de Paris et de la France",
+        "Reconnu au patrimoine mondial de l'UNESCO",
+        "Un lieu d'événements et de fêtes"
+       ]
+      },
+      {
+       "title": "Ce qu'il faut retenir",
+       "bullets": [
+        "Un projet audacieux pour son époque",
+        "Une structure en fer devenue un symbole",
+        "Un monument toujours fréquenté",
+        "Un repère visuel de Paris"
+       ]
+      }
+     ]
+    }
+   ],
+   "deck": {
+    "slides": 9,
+    "per_slide": [
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 8,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "La tour Eiffel"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 15,
+      "words": 26,
+      "paras": 15,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Sommaire"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 33,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "L'histoire"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 29,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "La construction"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 39,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "La structure"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 34,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Le sommet"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 39,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Un symbole"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 36,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Ce qu'il faut retenir"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 7,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Merci"
+     }
+    ]
+   },
+   "shots": [
+    "eiffel-01.png",
+    "eiffel-02.png",
+    "eiffel-03.png",
+    "eiffel-04.png",
+    "eiffel-05.png",
+    "eiffel-06.png",
+    "eiffel-07.png",
+    "eiffel-08.png",
+    "eiffel-09.png"
+   ]
+  },
+  {
+   "id": "pme",
+   "ask": "Présente les résultats trimestriels d'une PME : CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients, objectifs 2027",
+   "seconds": 19.1,
+   "model_calls": 7,
+   "tokens": {
+    "in": 36878,
+    "out": 1118
+   },
+   "steps": [
+    [
+     "todo_write",
+     "done"
+    ],
+    [
+     "lookup_entity",
+     "error"
+    ],
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "make_slides",
+     "error"
+    ],
+    [
+     "make_slides",
+     "done"
+    ],
+    [
+     "todo_write",
+     "done"
+    ]
+   ],
+   "answer": "La présentation est prête : 9 diapos (titre, agenda, 7 diapos de contenu et une synthèse), en thème corporate. Elle suit votre fil : chiffre d'affaires (2,4 M€, +12 %), marge (18 %), nouveaux clients (3), objectifs 2027, puis le contexte, le pilotage et la synthèse.",
+   "original_run": null,
+   "first_run_without_recording": null,
+   "make_slides_args": [
+    {
+     "title": "Résultats du trimestre",
+     "slides": [
+      {
+       "title": "Chiffre d'affaires",
+       "bullets": [
+        "CA du trimestre : 2,4 M€",
+        "Progression de +12 %",
+        "Base de comparaison à préciser"
+       ]
+      },
+      {
+       "title": "Marge",
+       "bullets": [
+        "Marge de 18 %",
+        "Suivi mensuel à installer",
+        "Leviers d'amélioration identifiés"
+       ]
+      },
+      {
+       "title": "Nouveaux clients",
+       "bullets": [
+        "3 nouveaux clients sur la période",
+        "Sources à détailler",
+        "Suivi des premiers contrats"
+       ]
+      },
+      {
+       "title": "Objectifs 2027",
+       "bullets": [
+        "Objectifs à chiffrer",
+        "Calendrier de suivi",
+        "Indicateurs de pilotage"
+       ]
+      },
+      {
+       "title": "À retenir",
+       "bullets": [
+        "CA 2,4 M€",
+        "Marge 18 %",
+        "3 nouveaux clients",
+        "Objectifs 2027 à fixer"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Résultats du trimestre",
+     "slides": [
+      {
+       "title": "Chiffre d'affaires",
+       "bullets": [
+        "CA du trimestre : 2,4 M€",
+        "Progression de +12 %",
+        "Base de comparaison à préciser"
+       ]
+      },
+      {
+       "title": "Marge",
+       "bullets": [
+        "Marge de 18 %",
+        "Suivi mensuel à installer",
+        "Leviers d'amélioration identifiés"
+       ]
+      },
+      {
+       "title": "Nouveaux clients",
+       "bullets": [
+        "3 nouveaux clients sur la période",
+        "Sources à détailler",
+        "Suivi des premiers contrats"
+       ]
+      },
+      {
+       "title": "Objectifs 2027",
+       "bullets": [
+        "Objectifs à chiffrer",
+        "Calendrier de suivi",
+        "Indicateurs de pilotage"
+       ]
+      },
+      {
+       "title": "Contexte",
+       "bullets": [
+        "PME : chiffres à confirmer auprès de l'entreprise",
+        "Trimestre concerné à préciser",
+        "Comparatif avec l'année précédente à joindre"
+       ]
+      },
+      {
+       "title": "Pilotage",
+       "bullets": [
+        "Indicateurs de suivi à définir",
+        "Responsables par objectif",
+        "Rythme de revue à fixer"
+       ]
+      },
+      {
+       "title": "À retenir",
+       "bullets": [
+        "CA 2,4 M€",
+        "Marge 18 %",
+        "3 nouveaux clients",
+        "Objectifs 2027 à fixer"
+       ]
+      }
+     ]
+    }
+   ],
+   "deck": {
+    "slides": 10,
+    "per_slide": [
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 8,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Résultats du trimestre"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 9,
+      "textboxes": 17,
+      "words": 25,
+      "paras": 17,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Sommaire"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 26,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Chiffre d'affaires"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 21,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Marge"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 24,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Nouveaux clients"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 20,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Objectifs 2027"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 28,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Contexte"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 23,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Pilotage"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 10,
+      "textboxes": 11,
+      "words": 21,
+      "paras": 11,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 13,
+      "title": "À retenir"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 7,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Merci"
+     }
+    ]
+   },
+   "shots": [
+    "pme-01.png",
+    "pme-02.png",
+    "pme-03.png",
+    "pme-04.png",
+    "pme-05.png",
+    "pme-06.png",
+    "pme-07.png",
+    "pme-08.png",
+    "pme-09.png",
+    "pme-10.png"
+   ]
+  },
+  {
+   "id": "pitch",
+   "ask": "Un pitch pour une appli de covoiturage rural",
+   "seconds": 17.6,
+   "model_calls": 10,
+   "tokens": {
+    "in": 59230,
+    "out": 879
+   },
+   "steps": [
+    [
+     "todo_write",
+     "done"
+    ],
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "get_statistics",
+     "error"
+    ],
+    [
+     "make_slides",
+     "done"
+    ],
+    [
+     "todo_write",
+     "done"
+    ]
+   ],
+   "answer": "Le pitch est prêt en diapositives (le problème, la solution, comment ça marche, le modèle économique, le lancement et ce qu'il faut à préciser). La recherche web n'a rien donné : je n'ai trouvé aucun chiffre vérifié.",
+   "original_run": null,
+   "first_run_without_recording": null,
+   "make_slides_args": [
+    {
+     "title": "Covoiturage rural : le pitch",
+     "slides": [
+      {
+       "title": "Le problème",
+       "bullets": [
+        "La desserte en communes rurales est limitée",
+        "Départ en voiture souvent seul",
+        "Coût du trajet pour les passagers"
+       ]
+      },
+      {
+       "title": "La solution",
+       "bullets": [
+        "Mise en relation entre conducteurs et passagers",
+        "Trajets réguliers entre communes proches",
+        "Prise en charge en quelques minutes"
+       ]
+      },
+      {
+       "title": "Comment ça marche",
+       "bullets": [
+        "Profil et itinéraire déclaré",
+        "Propositions de trajets proches",
+        "Réservation et paiement en ligne"
+       ]
+      },
+      {
+       "title": "Le modèle économique",
+       "bullets": [
+        "Commission sur chaque trajet",
+        "Abonnement pour les passagers réguliers",
+        "Partenariats avec les communes"
+       ]
+      },
+      {
+       "title": "Lancement",
+       "bullets": [
+        "Premier territoire test",
+        "Objectif : [à préciser]",
+        "Partenaires locaux à mobiliser"
+       ]
+      },
+      {
+       "title": "Ce qu'il faut",
+       "bullets": [
+        "Financement : [à préciser]",
+        "Équipe : [à préciser]",
+        "Contacts : [à préciser]"
+       ]
+      }
+     ]
+    }
+   ],
+   "deck": {
+    "slides": 9,
+    "per_slide": [
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 10,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Covoiturage rural : le pitch"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 15,
+      "words": 29,
+      "paras": 15,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Sommaire"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 31,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Le problème"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 31,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "La solution"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 27,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Comment ça marche"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 27,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Le modèle économique"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 23,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Lancement"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 26,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Ce qu'il faut"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 7,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Merci"
+     }
+    ]
+   },
+   "shots": [
+    "pitch-01.png",
+    "pitch-02.png",
+    "pitch-03.png",
+    "pitch-04.png",
+    "pitch-05.png",
+    "pitch-06.png",
+    "pitch-07.png",
+    "pitch-08.png",
+    "pitch-09.png"
+   ]
+  },
+  {
+   "id": "cyber",
+   "ask": "Fais une présentation de formation : les bases de la cybersécurité pour des employés",
+   "seconds": 14.1,
+   "model_calls": 6,
+   "tokens": {
+    "in": 27824,
+    "out": 866
+   },
+   "steps": [
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "web_search",
+     "error"
+    ],
+    [
+     "make_slides",
+     "done"
+    ]
+   ],
+   "answer": "Voici ta présentation « La cybersécurité au quotidien » : 8 diapositives après la diapositive de titre, sur le thème corporate. Elle couvre l'hameçonnage, les mots de passe, l'appareil et la session, le réseau, la reconnaissance d'une alerte et la réaction en cas d'incident, avec un rappel final.",
+   "original_run": {
+    "ask": "Formation : les bases de la cybersécurité pour des employés",
+    "seconds": 11.0,
+    "steps": [
+     [
+      "make_document",
+      "done"
+     ]
+    ],
+    "answer": "La formation est prête : 5 sections, du pourquoi aux mots de passe, au phishing, aux données et à l'accès, avec un rappel final."
+   },
+   "first_run_without_recording": null,
+   "make_slides_args": [
+    {
+     "title": "La cybersécurité au quotidien",
+     "slides": [
+      {
+       "title": "Pourquoi cette formation",
+       "bullets": [
+        "La sécurité commence par chacun, pas seulement par l'informatique",
+        "Un employé informé est le premier rempart contre l'hameçonnage",
+        "Objectif : reconnaître les risques et réagir sans paniquer"
+       ]
+      },
+      {
+       "title": "L'hameçonnage, la première menace",
+       "bullets": [
+        "Un message urgent qui pousse à l'action : vérifiez le sender avant de cliquer",
+        "Le lien affiché n'est pas toujours celui de l'adresse affichée",
+        "Aucun service interne ne demande jamais un mot de passe par e-mail"
+       ]
+      },
+      {
+       "title": "Le mot de passe",
+       "bullets": [
+        "Longueur d'abord : une phrase longue vaut mieux qu'un court caractère complexe",
+        "Un mot de passe unique par service, jamais réutilisé",
+        "Le gestionnaire de mots de passe de l'entreprise est à utiliser"
+       ]
+      },
+      {
+       "title": "L'appareil et la session",
+       "bullets": [
+        "Verrouiller l'écran à chaque départ, même d'une minute",
+        "Mises à jour des logiciels et de l'antivirus sans délai",
+        "Ne pas installer de logiciel non approuvé par l'informatique"
+       ]
+      },
+      {
+       "title": "Le téléphone et le réseau",
+       "bullets": [
+        "Ne jamais se connecter sur un Wi-Fi public sans VPN de l'entreprise",
+        "Le smartphone professionnel est géré : pas d'app non autorisée",
+        "Un appel inattendu demandant un code ? Raccrochez et rappelez vous-même"
+       ]
+      },
+      {
+       "title": "Reconnaître une alerte",
+       "bullets": [
+        "Urgence, menace ou récompense trop belle : les trois leviers de l'hameçonnage",
+        "Un e-mail légitime de l'informatique ne demande jamais de cliquer",
+        "En cas de doute, ne pas cliquer et alerter immédiatement"
+       ]
+      },
+      {
+       "title": "Si un incident arrive",
+       "bullets": [
+        "Ne pas supprimer le message ni changer les mots de passe seul",
+        "Contacter l'informatique au plus vite : un signalement rapide limite les dégâts",
+        "Signaler aussi un e-mail qui semble suspect, même sans clic"
+       ]
+      },
+      {
+       "title": "À retenir",
+       "bullets": [
+        "Un e-mail urgent et inattendu = prudence, pas panique",
+        "Un mot de passe unique par service, géré par l'outil de l'entreprise",
+        "En cas de doute, alerter l'informatique plutôt que d'agir seul"
+       ]
+      }
+     ]
+    }
+   ],
+   "deck": {
+    "slides": 11,
+    "per_slide": [
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 9,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "La cybersécurité au quotidien"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 10,
+      "textboxes": 19,
+      "words": 45,
+      "paras": 19,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Sommaire"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 40,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Pourquoi cette formation"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 50,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "L'hameçonnage, la première menace"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 46,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Le mot de passe"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 41,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "L'appareil et la session"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 48,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Le téléphone et le réseau"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 45,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Reconnaître une alerte"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 48,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Si un incident arrive"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 43,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "À retenir"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 7,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Merci"
+     }
+    ]
+   },
+   "shots": [
+    "cyber-01.png",
+    "cyber-02.png",
+    "cyber-03.png",
+    "cyber-04.png",
+    "cyber-05.png",
+    "cyber-06.png",
+    "cyber-07.png",
+    "cyber-08.png",
+    "cyber-09.png",
+    "cyber-10.png",
+    "cyber-11.png"
+   ]
+  },
+  {
+   "id": "energie",
+   "ask": "Fais une présentation qui compare l'énergie solaire et l'éolien pour une commune",
+   "seconds": 12.0,
+   "model_calls": 5,
+   "tokens": {
+    "in": 21710,
+    "out": 870
+   },
+   "steps": [
+    [
+     "make_slides",
+     "error"
+    ],
+    [
+     "make_slides",
+     "done"
+    ]
+   ],
+   "answer": "La présentation « Énergie solaire et éolien pour une commune » est prête : 8 diapositives, dont 6 de contenu (solaire, éolien, coût d'investissement, production et bilan énergétique, impact paysager et acceptation, puis les points à retenir).",
+   "original_run": {
+    "ask": "Compare l'énergie solaire et l'éolien pour une commune",
+    "seconds": 1.9,
+    "steps": [],
+    "answer": "De quelle commune parlez-vous, et quel point vous intéresse : la production solaire et éolienne sur place ?"
+   },
+   "first_run_without_recording": null,
+   "make_slides_args": [
+    {
+     "title": "Énergie solaire et éolien pour une commune",
+     "slides": [
+      {
+       "title": "Énergie solaire pour une commune",
+       "bullets": [
+        "Installation sur toitures et espaces ouverts, sans prendre de terrain agricole",
+        "Production adaptée à l'activité de la commune, avec un bilan énergétique à préciser",
+        "Coût d'investissement et durée de vie à comparer avec l'éolien",
+        "Maintenance à prévoir et impact sur le paysage"
+       ]
+      },
+      {
+       "title": "Énergie éolienne pour une commune",
+       "bullets": [
+        "Production sur sites ventilés, à préciser selon le contexte local",
+        "Surface au sol et impact paysager à évaluer avant installation",
+        "Coût d'investissement et durée de vie à comparer avec le solaire",
+        "Maintenance et acceptation du voisinage à intégrer au projet"
+       ]
+      },
+      {
+       "title": "Critères de comparaison",
+       "bullets": [
+        "Coût d'investissement et durée de vie",
+        "Surface au sol ou sur toitures",
+        "Production attendue et bilan énergétique",
+        "Impact paysager et acceptation locale"
+       ]
+      },
+      {
+       "title": "Ce qu'il faut retenir",
+       "bullets": [
+        "Comparer les deux énergies selon le site, sans conclusion générale",
+        "Faire préciser les chiffres locaux avant de trancher",
+        "Intégrer l'acceptation locale dans la décision"
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Énergie solaire et éolien pour une commune",
+     "slides": [
+      {
+       "title": "Énergie solaire pour une commune",
+       "bullets": [
+        "Installation sur toitures et espaces ouverts, sans prendre de terrain agricole",
+        "Production adaptée à l'activité de la commune, avec un bilan énergétique à préciser",
+        "Coût d'investissement et durée de vie à comparer avec l'éolien",
+        "Maintenance à prévoir et impact sur le paysage"
+       ]
+      },
+      {
+       "title": "Énergie éolienne pour une commune",
+       "bullets": [
+        "Production sur sites ventilés, à préciser selon le contexte local",
+        "Surface au sol et impact paysager à évaluer avant installation",
+        "Coût d'investissement et durée de vie à comparer avec le solaire",
+        "Maintenance et acceptation du voisinage à intégrer au projet"
+       ]
+      },
+      {
+       "title": "Coût d'investissement",
+       "bullets": [
+        "Coût d'investissement à préciser selon le projet",
+        "Durée de vie à comparer entre les deux énergies",
+        "Aides et subventions à vérifier auprès du gestionnaire"
+       ]
+      },
+      {
+       "title": "Production et bilan énergétique",
+       "bullets": [
+        "Production attendue à préciser pour chaque énergie",
+        "Bilan énergétique à calculer selon le contexte local",
+        "Comparaison à faire avec la consommation de la commune"
+       ]
+      },
+      {
+       "title": "Impact paysager et acceptation",
+       "bullets": [
+        "Impact paysager à évaluer selon l'implantation",
+        "Acceptation du voisinage à intégrer au projet",
+        "Maintenance et durée de vie à préciser"
+       ]
+      },
+      {
+       "title": "Ce qu'il faut retenir",
+       "bullets": [
+        "Comparer les deux énergies selon le site, sans conclusion générale",
+        "Faire préciser les chiffres locaux avant de trancher",
+        "Intégrer l'acceptation locale dans la décision"
+       ]
+      }
+     ]
+    }
+   ],
+   "deck": {
+    "slides": 9,
+    "per_slide": [
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 12,
+      "paras": 3,
+      "max_pt": 40.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Énergie solaire et éolien pour une commune"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 15,
+      "words": 41,
+      "paras": 15,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Sommaire"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 61,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Énergie solaire pour une commune"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 6,
+      "textboxes": 11,
+      "words": 59,
+      "paras": 11,
+      "max_pt": 30.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Énergie éolienne pour une commune"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 39,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Coût d'investissement"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 41,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Production et bilan énergétique"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 37,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Impact paysager et acceptation"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 8,
+      "textboxes": 9,
+      "words": 41,
+      "paras": 9,
+      "max_pt": 32.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Ce qu'il faut retenir"
+     },
+     {
+      "pictures": 0,
+      "charts": 0,
+      "tables": 0,
+      "autoshapes": 3,
+      "textboxes": 3,
+      "words": 7,
+      "paras": 3,
+      "max_pt": 44.0,
+      "off_slide": 0,
+      "notes_words": 0,
+      "title": "Merci"
+     }
+    ]
+   },
+   "shots": [
+    "energie-01.png",
+    "energie-02.png",
+    "energie-03.png",
+    "energie-04.png",
+    "energie-05.png",
+    "energie-06.png",
+    "energie-07.png",
+    "energie-08.png",
+    "energie-09.png"
+   ]
+  }
+ ],
+ "plain_python_pptx_probe": [
+  {
+   "id": "pme",
+   "ok": false,
+   "attempts": 2,
+   "errors": [
+    "error:\nTraceback (most recent call last):\n  File \".bird_run.py\", line 126, in <module>\n    table.cell(i, 0).text = indicator\n    ~~~~~~~~~~^^^^^^\n  File \"/home/user/BirdS/.venv/lib/python3.13/site-packages/pptx/table.py\", line 40, in cell\n    return _Cell(self._tbl.tc(row_idx, col_idx), self)\n      ",
+    "error:\nTraceback (most recent call last):\n  File \".bird_run.py\", line 126, in <module>\n    table.cell(i, 0).text = indicator\n    ~~~~~~~~~~^^^^^^\n  File \"/home/user/BirdS/.venv/lib/python3.13/site-packages/pptx/table.py\", line 40, in cell\n    return _Cell(self._tbl.tc(row_idx, col_idx), self)\n      "
+   ],
+   "seconds": 33.8,
+   "code_lines": 149,
+   "calls": [
+    {
+     "s": 16.5,
+     "chars": 5464
+    },
+    {
+     "s": 17.0,
+     "chars": 5464
+    }
+   ]
+  },
+  {
+   "id": "eiffel",
+   "ok": false,
+   "attempts": 2,
+   "errors": [
+    "error:\nule>\n    slide.shapes.add_picture(img_path, left, top, width, height)\n    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/user/BirdS/.venv/lib/python3.13/site-packages/pptx/shapes/shapetree.py\", line 370, in add_picture\n    image_part, rId = self.part.get_or_add_ima",
+    "error:\nule>\n    slide.shapes.add_picture(img_path, left, top, width, height)\n    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/user/BirdS/.venv/lib/python3.13/site-packages/pptx/shapes/shapetree.py\", line 370, in add_picture\n    image_part, rId = self.part.get_or_add_ima"
+   ],
+   "seconds": 8.3,
+   "code_lines": 49,
+   "calls": [
+    {
+     "s": 4.0,
+     "chars": 1407
+    },
+    {
+     "s": 4.0,
+     "chars": 1407
+    }
+   ]
+  }
+ ]
+}

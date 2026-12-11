@@ -193,6 +193,8 @@ async function run(browser, cfg) {
   await page.press("#sd-test-input", "Enter");
   await page.waitForSelector(".sd-msg-cards .kb-card", { timeout: 15000 });
   check(await page.locator(".sd-cited-open").first().isVisible(), "the cited passage is listed under the answer");
+  // a part with nothing to show is nothing, never the word « false » (a bare `false` given to replaceChildren)
+  check(!/\bfalse\b/.test(await page.locator("#sd-test-log").innerText()) && !/\bfalse\b/.test(await page.locator("#sd-pane-edit").innerText()), "no stray « false » in the Tester or the form");
   await shot(page, cfg, "03-tester-documents", ".sd-msg-cards");
   await page.locator(".sd-msg-cards .kb-card [data-act=kb-open]").last().click();
   await page.waitForSelector("dialog.kb-viewer[open] mark.kb-cited", { timeout: 10000 });

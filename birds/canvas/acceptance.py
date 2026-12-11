@@ -90,15 +90,15 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
 # What the page showed at load, with no input. Owner's report, 11/12/2026 (« Mini GTA 3D », production): the game
 # opened on « COLLISION », speed 0, and no check said so: the model's checks pressed keys and waited for texts. The
 # fact is given with every played set of checks; what it means is the model's to judge (a title and a score are fine,
-# an end state is not). Where it comes from: the harness adds one check of its own to the first runner call,
-# ``AT_LOAD_CHECK`` (no input, no expectation: the runner, v10 as deployed, plays it on a fresh load like any other
-# and reports the page's text, ``text_after``). Nothing in Bird Runner changes for it. What that costs against a
+# an end state is not). Where it comes from: a check of the model's that only waits, else one check of the
+# harness's own, ``AT_LOAD_CHECK``, sent alone (no input, no expectation: the runner, v10 as deployed, plays it on a
+# fresh load like any other and reports the page's text, ``text_after``). Nothing in Bird Runner changes for it.
+# What that costs against a
 # runner-side fact read just before the first step: the text is cut at 240 characters (the runner's ``text_after``),
 # the values of form fields and the title are not in it, it is read about a second after load rather than at the
-# first step of each check, and the probe takes one page load out of the call's 15 s. A runner that does send
+# first step of each check, and the probe is one more runner call (a few seconds; see ``run``). A runner that does send
 # ``text_before`` / ``text_at_start`` per check (a later version) is read first.
 AT_LOAD_CHECK = {"name": "__bird_at_load", "steps": [{"do": "wait", "ms": 0}], "expect": {}}
-RUNNER_MAX = 6  # checks the runner takes in one call (runner.py ``ACCEPT_MAX``): no probe when the model sent 6
 AT_LOAD = ("Page text at load, before any input: « {text} ». A page must not open on an end or a failure (game "
            "over, collision, lost, an error): if this text shows one, the start is the defect to fix (where the "
            "player and the obstacles are placed, the state the game begins in), before anything else.")
@@ -329,37 +329,37 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     done: dict[int, Outcome] = {}
     todo = list(range(len(checks)))
     # The page with no input. A check of the model's own that only waits already shows it (« the game runs by
-    # itself »): its text is used, nothing is added. Otherwise ``AT_LOAD_CHECK`` is sent FIRST in the first call: the
-    # runner shares a call's time out evenly, and a probe played last on a heavy page (three.js in software WebGL)
-    # was left no time (live 11/12/2026, micro measure ma1: no fact at all). A model check it leaves no time for is
-    # played in a later call, never counted as a failure; for that, one more call than ``ROUNDS`` is allowed.
+    # itself »): its text is used, nothing is added. Otherwise ``AT_LOAD_CHECK`` is played ALONE, in a call of its
+    # own after the model's checks, when they left a call of ``ROUNDS`` unused: the runner shares a call's 15 s out
+    # evenly between the checks it is sent, and on a heavy page (three.js in software WebGL) one more check in the
+    # same call left none of them time to finish (micro measure 11/12/2026: probe first, 5 checks sent, 0 played;
+    # probe last, never played). Alone, it costs nothing to the model's checks: one more runner call, a few seconds.
     idle = next((i for i, c in enumerate(checks) if all(st["do"] == "wait" for st in c["steps"])
                  and not c.get("page")), None)  # fmt: skip
-    probe = idle is None and len(checks) < RUNNER_MAX
-    load_text = ""
-    for _ in range(ROUNDS + probe):
-        sent = ([AT_LOAD_CHECK] if probe else []) + [checks[i] for i in todo]
-        got = _post(cfg, doc, frame, sent, session, client)
+    calls = 0
+    for _ in range(ROUNDS):
+        got = _post(cfg, doc, frame, [checks[i] for i in todo], session, client)
+        calls += 1
         if not got.ran:
             if done:
                 break
             return got
-        outcomes = list(got.outcomes)
         progress = False
-        if probe:
-            probe = False
-            mine = outcomes.pop(0) if outcomes else None
-            if mine is not None and mine.ran and not mine.timed:
-                load_text, progress = str(mine.facts.get("text_after") or ""), True
-        for i, o in zip(todo, outcomes, strict=False):
+        for i, o in zip(todo, got.outcomes, strict=False):
             if not o.timed or i not in done:
                 done[i] = o
             progress = progress or not o.timed
         todo = [i for i in todo if i not in done or done[i].timed]
         if not todo or not progress:
             break
+    load_text = ""
     if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
         load_text = str(done[idle].facts.get("text_after") or "")
+    elif idle is None and calls < ROUNDS and not todo:
+        mine = _post(cfg, doc, frame, [AT_LOAD_CHECK], session, client)
+        o = mine.outcomes[0] if mine.ran and mine.outcomes else None
+        if o is not None and o.ran and not o.timed:
+            load_text = str(o.facts.get("text_after") or "")
     out = Result(status="ran", outcomes=tuple(_at_load(done[i], checks[i], load_text) for i in sorted(done)),
                  seconds=time.monotonic() - t0)  # fmt: skip
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)

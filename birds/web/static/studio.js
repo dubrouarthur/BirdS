@@ -2233,7 +2233,7 @@ function paintCards(turn) {
   const cited = turn.sources || [];
   el.cards.replaceChildren(
     ...kbCards.map((w) => renderKnowledge(w)).filter(Boolean),
-    cited.length > 0 && h("div", { class: "sd-cited" }, h("p", { class: "sd-cited-title", text: t("studio.test.cited") }),
+    cited.length === 0 ? "" : h("div", { class: "sd-cited" }, h("p", { class: "sd-cited-title", text: t("studio.test.cited") }),
       h("ol", { class: "sd-cited-list" }, cited.slice(0, 8).map((x) => h("li", null,
         h("span", { class: "sd-cited-n num", "aria-hidden": "true", text: String(x.n || "") }),
         h("button", { class: "sd-cited-open", type: "button", "data-kb-doc": String(x.kb.doc || ""),

@@ -443,8 +443,9 @@ def test_the_page_at_load_comes_from_a_check_of_the_harness_with_the_runner_as_d
     acting = [CHECKS[0], CHECKS[2]]  # every check presses a key: nothing of the model's shows the page untouched
     fake = LoadRunner(at_load=AT_LOAD, after="Score: 40 Vitesse: 0 km/h COLLISION")
     got = play(runner_cfg, fake, acting)
-    # one runner call, the probe first; it is never one of the outcomes the model or the page see
-    assert fake.calls == [[acceptance.AT_LOAD_CHECK["name"]] + [c["name"] for c in acting]]
+    # the model's checks, then the probe in a call of its own (never with them: it would take their time); it is
+    # never one of the outcomes the model or the page see
+    assert fake.calls == [[c["name"] for c in acting], [acceptance.AT_LOAD_CHECK["name"]]]
     assert [o.name for o in got.outcomes] == [c["name"] for c in acting] and got.as_dict()["total"] == 2
     collision, speed = got.outcomes
     assert collision.vacuous and not collision.passed and collision.facts["text_at_start"] is True
@@ -466,11 +467,19 @@ def test_a_check_of_the_model_that_only_waits_shows_the_page_untouched_and_no_pr
     assert got.lines().count(f"Page text at load, before any input: « {AT_LOAD} »") == 1
 
 
-def test_no_probe_when_the_runner_is_full_and_no_fact_when_the_probe_was_not_played(runner_cfg):
-    six = [{**CHECKS[0], "name": f"collision {i}"} for i in range(acceptance.RUNNER_MAX)]
-    fake = LoadRunner(at_load=AT_LOAD, after=AT_LOAD)
-    got = play(runner_cfg, fake, six)
-    assert fake.calls == [[c["name"] for c in six]] and got.ok  # as before: nothing to compare with
+def test_no_probe_on_a_page_too_heavy_for_the_checks_and_no_fact_when_the_probe_was_not_played(runner_cfg):
+    class Heavy(LoadRunner):  # time for one check a call, as a three.js page in software WebGL
+        def post(self, url, json=None, **kw):
+            r = super().post(url, json=json, **kw)
+            rows = r.json()["accept"]
+            for row in rows[1:]:
+                row.update(ran=False, timeout=True, **{"pass": False})
+            return type("R", (), {"status_code": 200, "json": staticmethod(lambda: {"ok": True, "accept": rows})})()
+
+    acting = [CHECKS[0], CHECKS[2], {**CHECKS[2], "name": "Freiner"}]
+    heavy = Heavy(at_load=AT_LOAD, after=AT_LOAD)
+    got = play(runner_cfg, heavy, acting)
+    assert len(heavy.calls) == acceptance.ROUNDS and acceptance.AT_LOAD_CHECK["name"] not in sum(heavy.calls, [])
     assert "Page text at load" not in got.lines()
     timed = play(runner_cfg, LoadRunner(at_load=AT_LOAD, after=AT_LOAD, probe_timed=True), [CHECKS[0], CHECKS[2]])
     assert timed.passed == 2 and "Page text at load" not in timed.lines()

@@ -148,7 +148,9 @@ async function run(browser, cfg) {
   await page.waitForSelector("#sd-pane-edit");
   check(/#studio\/agent\/agent-/.test(await page.evaluate(() => location.hash)), "the workspace has its address (#studio/agent/<id>)");
   const top = await page.evaluate(() => ({ first: document.querySelector("#sd-pane-edit :is(input, textarea)").getBoundingClientRect().top, input: document.getElementById("sd-test-input").getBoundingClientRect().bottom }));
-  check(top.first < (mobile ? 140 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
+  // a phone's workspace bar has two lines since 11/12/2026 (the name and status whole, « Utiliser dans le chat » in
+  // words): the first field starts lower, still in the first fifth of the screen
+  check(top.first < (mobile ? 180 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
   await shot(page, cfg, "editor");
   if (mobile) await click("#sd-ptab-test");
   await click(".sd-test-empty .sd-starter");
