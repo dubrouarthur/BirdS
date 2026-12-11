@@ -157,6 +157,16 @@ def _words(text) -> int:
     return len(str(text or "").split())
 
 
+def _decimals(series) -> int:
+    """Decimals the chart's labels need (0-2): as many as the most precise value holds."""
+    dec = 0
+    for vals in series:
+        for v in vals or []:
+            if isinstance(v, float) and not v.is_integer():
+                dec = max(dec, min(2, len(repr(round(v, 2)).split(".")[1])))
+    return dec
+
+
 def _rgb(hexa: str) -> RGBColor:
     return RGBColor.from_string(str(hexa).lstrip("#").upper())
 
@@ -297,6 +307,9 @@ class Deck:
         sp.fill.fore_color.rgb = _rgb(color)
         sp.line.fill.background()
         sp.shadow.inherit = False
+        style = sp._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}style")
+        if style is not None:  # the default shape style's theme effect (a shadow in LibreOffice): a flat panel
+            sp._element.remove(style)
         if role == "background":  # behind everything, the slide's title included
             tree = slide.shapes._spTree
             tree.remove(sp._element)
@@ -387,7 +400,8 @@ class Deck:
             self._text(entry, x, y, w, 0.25, str(m["credit"])[:140], (10, 9), color or self.c["muted"],
                        role="credit")  # fmt: skip
 
-    def _items(self, entry, items, x, y, w, h, sizes=(22, 20, 18), marker=True, color=None, head_color=None):
+    def _items(self, entry, items, x, y, w, h, sizes=(22, 20, 18), marker=True, color=None, head_color=None,
+               center=False):  # fmt: skip
         """A short list, one shape per item, spread evenly over ``h`` (a few items never crowd the top)."""
         where = entry["_where"]
         rows = []
@@ -407,12 +421,13 @@ class Deck:
         size = next((s for s in sizes if text_height(flat, tw, s, False, 0.9 * s) <= h), sizes[-1])
         heights = [text_height([f], tw, size) for f in flat]
         free = h - sum(heights)
-        step = min(0.55, max(0.12, free / max(1, len(rows))))
+        step = min(0.7 if center else 0.5, max(0.12, free / max(1, len(rows))))
         if sum(heights) + step * (len(rows) - 1) > h + 0.01:
             words = sum(_words(f) for f in flat)
             self.problems.append(f"{where}: {len(rows)} items ({words} words) do not fit at {sizes[-1]} pt: keep "
                                  f"{max(2, len(rows) - 1)} items or shorten each to about 8 words")  # fmt: skip
-        cy = y
+        used = sum(heights) + step * (len(rows) - 1)
+        cy = y + (max(0.0, (h - used) / 2) if center else 0.0)  # a few points sit in the middle of their place
         for (hd, tx), hh in zip(rows, heights, strict=True):
             if marker:
                 self._fill(entry["_slide"], x, cy + size * 0.38 / 72, 0.14, 0.14, self.c["accent"], entry,
@@ -485,9 +500,10 @@ class Deck:
             self._fill(e["_slide"], M, CONTENT_TOP + 0.1, 0.09, 4.45, self.c["accent"], e, role="rule")
             self._text(e, M + 0.4, CONTENT_TOP + 0.4, 3.9, 3.85, message, (28, 26, 24, 22), self.c["head"], True,
                        anchor="m", role="message")  # fmt: skip
-            self._items(e, items, 5.75, CONTENT_TOP + 0.25, W - M - 5.75, 4.2)
+            self._items(e, items, 5.75, CONTENT_TOP + 0.25, W - M - 5.75, 4.2, sizes=(24, 22, 20, 18),
+                        center=True)  # fmt: skip
         else:
-            self._items(e, items, M, CONTENT_TOP + 0.25, W - 2 * M, 4.3, sizes=(24, 22, 20, 18))
+            self._items(e, items, M, CONTENT_TOP + 0.25, W - 2 * M, 4.3, sizes=(26, 24, 22, 20, 18), center=True)
         self._footer(e)
 
     def big_number(self, value: str, label: str, context: str = "", title: str = "", kicker: str = "",
@@ -804,7 +820,7 @@ class Deck:
             for name, vals in ser.items():
                 data.add_series(str(name), [float(v) for v in vals])
             gf = e["_slide"].shapes.add_chart(ct, Inches(M), Inches(CONTENT_TOP), Inches(cw), Inches(4.6), data)
-            self._style_chart(gf.chart, str(kind), unit, len(ser))
+            self._style_chart(gf.chart, str(kind), unit, len(ser), _decimals(ser.values()))
             e["charts"] += 1
             e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": 4.6})
         if message:
@@ -816,12 +832,13 @@ class Deck:
                        self.c["head"], True, anchor="m", role="message")  # fmt: skip
         self._footer(e)
 
-    def _style_chart(self, chart, kind: str, unit: str, nser: int) -> None:
+    def _style_chart(self, chart, kind: str, unit: str, nser: int, dec: int = 0) -> None:
         colors = self.c["chart"].split(",")
         chart.has_title = False
         chart.font.name, chart.font.size = FONT, Pt(14)
         chart.font.color.rgb = _rgb(self.c["ink"])
-        fmt = '#,##0.##' + (f' "{unit}"' if unit else "")
+        num = "#,##0" + ("." + "0" * dec if dec else "")  # « 3 », never « 3. » (Excel's #,##0.## on integers)
+        fmt = num + (f' "{unit}"' if unit else "")
         plot = chart.plots[0]
         if kind in ("pie", "doughnut"):
             chart.has_legend = True
@@ -875,7 +892,7 @@ class Deck:
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(12)
         va.tick_labels.font.color.rgb = _rgb(self.c["muted"])
-        va.tick_labels.number_format, va.tick_labels.number_format_is_linked = '#,##0.##', False
+        va.tick_labels.number_format, va.tick_labels.number_format_is_linked = "General", False
         ca.tick_labels.font.size = Pt(14)
         ca.format.line.color.rgb = _rgb(self.c["hair"])
 
