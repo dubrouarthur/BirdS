@@ -2382,6 +2382,7 @@ textarea.sd-input {
 
 /* « Améliorer » that changed nothing: why, and requests to try (one tap each) */
 .sd-banner.is-same {
+  flex-wrap: nowrap;
   align-items: flex-start;
 }
 .sd-banner.is-same > .icon {
@@ -2389,7 +2390,7 @@ textarea.sd-input {
 }
 .sd-same {
   display: grid;
-  flex: 1 1 14rem;
+  flex: 1 1 auto;
   gap: var(--sp-2);
   min-inline-size: 0;
 }

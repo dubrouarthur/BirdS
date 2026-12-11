@@ -211,3 +211,7 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   port 2226 n'est pas prouvée depuis Vercel) ; battement de cœur obligatoire pendant les longues commandes ; 1 000
   requêtes API/h ; pas de Chromium dans l'Atelier ; limite de dépense Railway à poser (propriétaire). Branchement après
   le lot agent (fichiers communs).
+- 22:00 UTC : revue Sandbox = OUI pour brancher (conditions : point de reprise à refaire avec le start.sh corrigé,
+  battement de cœur obligatoire). Lancé `wf_00b07c5b-04d` (tâche `wb6dsv7no`) : point de reprise refait, mémoire réelle,
+  battement de cœur, réserve chaude, accès réservé aux comptes inscrits, plafonds, doc ; puis revue. Le branchement
+  dans les fichiers communs (backends.py, codegit_tools.py, harness, panneau) viendra après le lot agent `wf_f44fa961-d5a`.
