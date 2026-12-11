@@ -440,19 +440,30 @@ def play(cfg, fake, checks=CHECKS):
 
 
 def test_the_page_at_load_comes_from_a_check_of_the_harness_with_the_runner_as_deployed(runner_cfg):
+    acting = [CHECKS[0], CHECKS[2]]  # every check presses a key: nothing of the model's shows the page untouched
     fake = LoadRunner(at_load=AT_LOAD, after="Score: 40 Vitesse: 0 km/h COLLISION")
-    got = play(runner_cfg, fake)
-    # one runner call, the probe last; it is never one of the outcomes the model or the page see
-    assert fake.calls == [[c["name"] for c in CHECKS] + [acceptance.AT_LOAD_CHECK["name"]]]
-    assert [o.name for o in got.outcomes] == [c["name"] for c in CHECKS] and got.as_dict()["total"] == 3
-    collision, score, speed = got.outcomes
+    got = play(runner_cfg, fake, acting)
+    # one runner call, the probe first; it is never one of the outcomes the model or the page see
+    assert fake.calls == [[acceptance.AT_LOAD_CHECK["name"]] + [c["name"] for c in acting]]
+    assert [o.name for o in got.outcomes] == [c["name"] for c in acting] and got.as_dict()["total"] == 2
+    collision, speed = got.outcomes
     assert collision.vacuous and not collision.passed and collision.facts["text_at_start"] is True
     assert "« COLLISION » was already on the page before the first step" in collision.why
-    assert score.passed and speed.passed and not got.ok
+    assert speed.passed and not got.ok
     assert got.lines().count(f"Page text at load, before any input: « {AT_LOAD} »") == 1
     # the same checks on a page that starts well: the keys cause the collision, the check proves it
-    good = play(runner_cfg, LoadRunner(at_load="Score: 0 Vitesse: 0 km/h", after="Score: 0 Vitesse: 9 km/h COLLISION"))
+    good = play(runner_cfg, LoadRunner(at_load="Score: 0 Vitesse: 0 km/h", after="Score: 0 Vitesse: 9 km/h COLLISION"),
+                acting)  # fmt: skip
     assert good.ok and good.outcomes[0].facts["text_at_start"] is False and not good.outcomes[0].vacuous
+
+
+def test_a_check_of_the_model_that_only_waits_shows_the_page_untouched_and_no_probe_is_added(runner_cfg):
+    fake = LoadRunner(at_load=AT_LOAD, after="Score: 40 Vitesse: 0 km/h COLLISION")
+    got = play(runner_cfg, fake)  # « Le score est affiché » only waits
+    assert fake.calls == [[c["name"] for c in CHECKS]]
+    collision, score, speed = got.outcomes
+    assert collision.vacuous and score.passed and speed.passed
+    assert got.lines().count(f"Page text at load, before any input: « {AT_LOAD} »") == 1
 
 
 def test_no_probe_when_the_runner_is_full_and_no_fact_when_the_probe_was_not_played(runner_cfg):
@@ -461,8 +472,8 @@ def test_no_probe_when_the_runner_is_full_and_no_fact_when_the_probe_was_not_pla
     got = play(runner_cfg, fake, six)
     assert fake.calls == [[c["name"] for c in six]] and got.ok  # as before: nothing to compare with
     assert "Page text at load" not in got.lines()
-    timed = play(runner_cfg, LoadRunner(at_load=AT_LOAD, after=AT_LOAD, probe_timed=True))
-    assert timed.passed == 3 and "Page text at load" not in timed.lines()
+    timed = play(runner_cfg, LoadRunner(at_load=AT_LOAD, after=AT_LOAD, probe_timed=True), [CHECKS[0], CHECKS[2]])
+    assert timed.passed == 2 and "Page text at load" not in timed.lines()
     assert all("text_before" not in o.facts for o in timed.outcomes)
 
 

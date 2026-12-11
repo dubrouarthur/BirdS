@@ -947,8 +947,11 @@ def test_railway_driver_refuses_birds_own_project_and_bad_configuration():
             railway.RailwayDriver(token, env)
     assert railway.RailwayDriver.from_env({}) is None
     assert railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t"}) is None
-    got = railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: ENV_ID.upper()})
-    assert got.environment_id == ENV_ID
+    # no golden checkpoint: a bare machine never serves, so the fleet is not configured
+    assert railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: ENV_ID}) is None
+    got = railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: ENV_ID.upper(),
+                                          railway.CHECKPOINT_VAR: "bird-runner-v10-x"})  # fmt: skip
+    assert got.environment_id == ENV_ID and got.checkpoint == "bird-runner-v10-x"
     with pytest.raises(lifecycle.DriverError):
         railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: prod})
 

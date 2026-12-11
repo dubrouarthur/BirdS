@@ -328,13 +328,16 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     t0 = time.monotonic()
     done: dict[int, Outcome] = {}
     todo = list(range(len(checks)))
-    # the page at load (``AT_LOAD_CHECK``), played once, FIRST: the runner shares a call's time out evenly, so a probe
-    # played last on a heavy page (three.js in software WebGL) was often left no time (live 11/12/2026, micro
-    # measure: no fact at all); first, it always gets its share, and a model check it leaves no time for is played
-    # again in the next call (ROUNDS), never counted as a failure
-    probe = len(checks) < RUNNER_MAX
+    # The page with no input. A check of the model's own that only waits already shows it (« the game runs by
+    # itself »): its text is used, nothing is added. Otherwise ``AT_LOAD_CHECK`` is sent FIRST in the first call: the
+    # runner shares a call's time out evenly, and a probe played last on a heavy page (three.js in software WebGL)
+    # was left no time (live 11/12/2026, micro measure ma1: no fact at all). A model check it leaves no time for is
+    # played in a later call, never counted as a failure; for that, one more call than ``ROUNDS`` is allowed.
+    idle = next((i for i, c in enumerate(checks) if all(st["do"] == "wait" for st in c["steps"])
+                 and not c.get("page")), None)  # fmt: skip
+    probe = idle is None and len(checks) < RUNNER_MAX
     load_text = ""
-    for _ in range(ROUNDS):
+    for _ in range(ROUNDS + probe):
         sent = ([AT_LOAD_CHECK] if probe else []) + [checks[i] for i in todo]
         got = _post(cfg, doc, frame, sent, session, client)
         if not got.ran:
@@ -342,12 +345,12 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
                 break
             return got
         outcomes = list(got.outcomes)
+        progress = False
         if probe:
             probe = False
             mine = outcomes.pop(0) if outcomes else None
             if mine is not None and mine.ran and not mine.timed:
-                load_text = str(mine.facts.get("text_after") or "")
-        progress = False
+                load_text, progress = str(mine.facts.get("text_after") or ""), True
         for i, o in zip(todo, outcomes, strict=False):
             if not o.timed or i not in done:
                 done[i] = o
@@ -355,6 +358,8 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         todo = [i for i in todo if i not in done or done[i].timed]
         if not todo or not progress:
             break
+    if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
+        load_text = str(done[idle].facts.get("text_after") or "")
     out = Result(status="ran", outcomes=tuple(_at_load(done[i], checks[i], load_text) for i in sorted(done)),
                  seconds=time.monotonic() - t0)  # fmt: skip
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)

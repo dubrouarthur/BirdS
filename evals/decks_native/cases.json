@@ -1,10 +1,29 @@
 {
- "about": "Five new-deck requests (FR) used to measure deck design before / after the native-code path (docs/measures/decks-native-2026-12-11.md). One turn each, no attachment.",
+ "about": "Five new-deck requests (FR) used to measure deck design before / after the native-code path (docs/measures/decks-native-2026-12-11.md). One turn each, no attachment. Two asks name the deck (cyber, energie): their original wording gave a .docx and a question (original_result). Machine without web: the Eiffel encyclopedia summary is served from evals/office_edit/fixtures/encyclopedia_tour_eiffel.json when the real call fails (as scripts/documents_journeys.py).",
  "cases": [
-  {"id": "eiffel", "ask": "Fais une présentation sur la tour Eiffel"},
-  {"id": "pme", "ask": "Présente les résultats trimestriels d'une PME : CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients, objectifs 2027"},
-  {"id": "pitch", "ask": "Un pitch pour une appli de covoiturage rural"},
-  {"id": "cyber", "ask": "Formation : les bases de la cybersécurité pour des employés"},
-  {"id": "energie", "ask": "Compare l'énergie solaire et l'éolien pour une commune"}
+  {
+   "id": "eiffel",
+   "ask": "Fais une présentation sur la tour Eiffel"
+  },
+  {
+   "id": "pme",
+   "ask": "Présente les résultats trimestriels d'une PME : CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients, objectifs 2027"
+  },
+  {
+   "id": "pitch",
+   "ask": "Un pitch pour une appli de covoiturage rural"
+  },
+  {
+   "id": "cyber",
+   "ask": "Fais une présentation de formation : les bases de la cybersécurité pour des employés",
+   "original": "Formation : les bases de la cybersécurité pour des employés",
+   "original_result": "before 11/12/2026: routed to make_document (a .docx), no deck"
+  },
+  {
+   "id": "energie",
+   "ask": "Fais une présentation qui compare l'énergie solaire et l'éolien pour une commune",
+   "original": "Compare l'énergie solaire et l'éolien pour une commune",
+   "original_result": "before 11/12/2026: a clarifying question (« De quelle commune parlez-vous… »), no deck"
+  }
  ]
 }

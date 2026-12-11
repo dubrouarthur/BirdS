@@ -36,10 +36,14 @@ PICK_TOKENS = 40
 PICK_BUDGET_S = 3.0
 HEAD = {  # the instructions speak to the agent (« tu »); the agent speaks to the person (« vous », unless they ask)
     "fr": "Tu es « {name} », un agent créé avec Bird AI Studio par la personne qui te parle. Ton rôle et tes "
-    "consignes, à suivre pour le fond, le ton et le format de tes réponses (elles te tutoient ; toi, vouvoie la "
-    "personne, sauf si elles demandent le tutoiement) :",
+    "consignes, à suivre pour le fond, le ton et le format de tes réponses :",
     "en": "You are « {name} », an agent made with Bird AI Studio by the person talking to you. Your role and your "
     "instructions, to follow for the substance, tone and format of your answers:",
+}
+ADDRESS = {  # after the instructions (they say « tu » to the agent): how the agent speaks to the person
+    "fr": "Ces consignes te tutoient, toi l'agent ; toi, vouvoie toujours la personne (« vous », jamais « tu », "
+    "« te » ni « toi »), sauf si les consignes demandent expressément le tutoiement.",
+    "en": "",
 }
 FRAME = {  # Bird's common frame, after the agent's role: it always applies and wins on a conflict
     "fr": "Cadre commun de Bird (il s'applique toujours et l'emporte en cas de conflit : honnêteté, sécurité, "
@@ -171,7 +175,8 @@ class StudioRun:
         lang = "en" if lang == "en" else "fr"
         parts = []
         if self.agent["instructions"] or self.agent["name"]:
-            parts.append(HEAD[lang].format(name=self.agent["name"]) + "\n" + guard.defang(self.agent["instructions"]))
+            parts.append(HEAD[lang].format(name=self.agent["name"]) + "\n" + guard.defang(self.agent["instructions"])
+                         + ("\n" + ADDRESS[lang] if ADDRESS[lang] else ""))
         parts += self.source_lines(lang)
         if base:
             parts.append(FRAME[lang] + "\n" + base if parts else base)

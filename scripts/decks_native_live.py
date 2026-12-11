@@ -140,6 +140,23 @@ def main() -> int:
         return _orig(self, event, **kw)
 
     _guard.Audit.log = log
+    # this machine has no web: the Eiffel encyclopedia summary is served from its recording when the real call fails
+    # (the same recorded lead as scripts/documents_journeys.py, never used when the real call answers)
+    from birds.harness.tools.opendata import http as _od
+
+    _get = _od.get
+    rec = json.loads((ROOT / "evals/office_edit/fixtures/encyclopedia_tour_eiffel.json").read_text("utf-8"))
+
+    def get(ctx, u, _orig=_get, **kw):
+        try:
+            return _orig(ctx, u, **kw)
+        except Exception:
+            if rec["match"] in u.lower().replace("%20", "_"):
+                dj.RECORDED.append(u)
+                return dict(rec["answer"])
+            raise
+
+    _od.get = get
     from fastapi.testclient import TestClient
 
     from birds.web.entry import create_app_from_env

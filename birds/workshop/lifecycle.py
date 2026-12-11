@@ -34,6 +34,7 @@ from . import store as store_mod
 RUNNER_PORT = 8080
 TOKEN_VAR = "RUNNER_TOKEN"  # the machine's own variable; the shared runner's is BIRD_RUNNER_TOKEN on the server
 CREATING, RUNNING, FAILED, GONE = "creating", "running", "failed", "gone"
+START_TRIES = 3  # starts of the runner tried by one ``_settle``
 
 # what a person is told (env-DECISION § 3.1 Workspace.state)
 STATES = ("none", "preparing", "ready", "stored", "queued", "unavailable")
@@ -370,7 +371,7 @@ class Manager:
         ``/healthz`` with the machine's own token. Out of time: it stays « preparing » for the next call."""
         spec = self._spec(row["ws"], row["nonce"], pol)
         token = spec.env[TOKEN_VAR]
-        mid, url, started = row.get("machine_id"), row.get("url"), False
+        mid, url, started, tries = row.get("machine_id"), row.get("url"), False, 0
         while True:
             if not mid:  # claimed by another request that has not created it yet
                 fresh = self._call("machine_get", acct, {"ws": row["ws"]}).get("machine")
@@ -391,7 +392,10 @@ class Manager:
                     return self._failed(acct, row, "unavailable", "provider")
                 url = info.url or url
                 if info.status == RUNNING and url:
-                    if not started:
+                    if not started and tries < START_TRIES:
+                        # bounded: each try is a provider call (1 000 an hour) and start.sh already waits ≈ 10 s for
+                        # the runner; a machine that will not start is left to its idle timeout and the next call
+                        tries += 1
                         try:
                             self.driver.start(mid, spec)
                             started = True

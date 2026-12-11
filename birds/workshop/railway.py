@@ -121,7 +121,10 @@ class RailwayDriver:
         if not token or not environment:
             return None
         kw.setdefault("region", (env.get(REGION_VAR) or DEFAULT_REGION).strip().lower())
-        return cls(token, environment, checkpoint=(env.get(CHECKPOINT_VAR) or "").strip(), **kw)
+        drv = cls(token, environment, checkpoint=(env.get(CHECKPOINT_VAR) or "").strip(), **kw)
+        # without the golden checkpoint a machine boots the bare image: no runner, no start.sh, never « ready ».
+        # Every turn would then create a machine that bills until its idle timeout and serves nothing: not configured.
+        return drv if drv.checkpoint else None
 
     # --- transport
     def _http(self):
