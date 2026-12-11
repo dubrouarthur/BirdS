@@ -11,6 +11,11 @@
       "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
     },
     {
+      "name": "1440-light: the count is whole on screen",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "1440-light: opened, every try and re-reading is there",
       "ok": true,
       "detail": "7"
@@ -59,6 +64,11 @@
       "name": "360-light: the reason is under the row",
       "ok": true,
       "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
+    },
+    {
+      "name": "360-light: the count is whole on screen",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "360-light: opened, every try and re-reading is there",
@@ -111,6 +121,11 @@
       "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
     },
     {
+      "name": "1440-dark: the count is whole on screen",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "1440-dark: opened, every try and re-reading is there",
       "ok": true,
       "detail": "7"
@@ -161,6 +176,11 @@
       "detail": "[\"Le texte à remplacer n'a pas été trouvé dans index.html.\",\"Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer.\"]"
     },
     {
+      "name": "360-dark: the count is whole on screen",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "360-dark: opened, every try and re-reading is there",
       "ok": true,
       "detail": "7"
@@ -209,6 +229,11 @@
       "name": "360-light-en: the reason is under the row",
       "ok": true,
       "detail": "[\"The text to replace was not found in index.html.\",\"The text to replace appears 2 times in index.html: Bird cannot tell which one to change.\"]"
+    },
+    {
+      "name": "360-light-en: the count is whole on screen",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "360-light-en: opened, every try and re-reading is there",

@@ -430,7 +430,9 @@ def test_the_same_tool_error_three_times_gets_a_stop_naming_another_approach(pro
     got = results(run)
     assert "STOP" not in got[0] + got[1] and "edit_failed" in got[0]
     assert "STOP: project_edit failed 3 times with this same error. Do not send this call again." in got[2]
-    assert "read the file again (project_read)" in got[2] and "project_write" in got[2]
+    # the other approach named is never « read the file again »: it has not changed (tests/test_edit_failures.py)
+    assert "Reading the file again will show the same text" in got[2] and "project_write" in got[2]
+    assert "This is the same error as your last project_edit call on js/app.js" in got[1]
     assert "Saved as version" in got[3] and "STOP" not in got[4]  # a success clears the count
 
 

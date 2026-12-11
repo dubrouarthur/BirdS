@@ -148,8 +148,9 @@ test("the folded row's words, and no remote server's sentence under a step store
   const { WORK_STRINGS } = await import("../../birds/web/static/work-view.js");
   for (const lang of ["fr", "en"]) Object.assign(STRINGS[lang], WORK_STRINGS[lang]);
   const plainText = (s) => s.replace(/[  ]/g, " ");
-  assert.equal(plainText(makeT(() => "fr")("wk.row.edit.failed.many", { file: "index.html", n: 4 })), "Modification non appliquée : index.html · 4 essais");
-  assert.equal(makeT(() => "en")("wk.row.edit.failed.many", { file: "index.html", n: 4 }), "Change not applied: index.html · 4 tries");
+  const said = (lang) => plainText(`${makeT(() => lang)("wk.row.edit.failed", { file: "index.html" })} · ${makeT(() => lang)("wk.row.tries", { n: 4 })}`);
+  assert.equal(said("fr"), "Modification non appliquée : index.html · 4 essais");
+  assert.equal(said("en"), "Change not applied: index.html · 4 tries");
   const old = failEdit(0, "index.html", "tool_error", "L'outil a répondu par une erreur : rien d'autre n'a été fait.");
   const rows = W.workRows([old, reRead(1, "index.html"), { ...old, index: 2 }]);
   assert.equal(rows.length, 1);

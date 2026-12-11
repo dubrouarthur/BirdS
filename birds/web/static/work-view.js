@@ -46,7 +46,7 @@ const FR = {
   "wk.row.undo": "Est revenu à une version précédente",
   "wk.row.files": "{n} fichiers",
   "wk.row.edit.failed": "Modification non appliquée : {file}",
-  "wk.row.edit.failed.many": "Modification non appliquée : {file} · {n} essais",
+  "wk.row.tries": "{n} essais",
   "wk.row.edit.failed.bare": "Modification non appliquée",
   "wk.row.run": "A lancé {what}",
   "wk.row.run.running": "Lance {what}",
@@ -142,7 +142,7 @@ const EN = {
   "wk.row.undo": "Went back to an earlier version",
   "wk.row.files": "{n} files",
   "wk.row.edit.failed": "Change not applied: {file}",
-  "wk.row.edit.failed.many": "Change not applied: {file} · {n} tries",
+  "wk.row.tries": "{n} tries",
   "wk.row.edit.failed.bare": "Change not applied",
   "wk.row.run": "Ran {what}",
   "wk.row.run.running": "Running {what}",
@@ -266,7 +266,7 @@ function rowParts(row) {
   if (row.kind === "edit") {
     const name = row.files.length ? files(row.files) : "";
     // refused several times on the same file: one line with its count (work-data.js workRows), the reason once
-    if (row.status === "error") return { ico: "alert", text: t(!name ? "wk.row.edit.failed.bare" : row.tries > 1 ? "wk.row.edit.failed.many" : "wk.row.edit.failed", { file: name, n: row.tries }), bad: true, note: row.error, plain: true };
+    if (row.status === "error") return { ico: "alert", text: t(name ? "wk.row.edit.failed" : "wk.row.edit.failed.bare", { file: name }), tries: row.tries > 1 ? t("wk.row.tries", { n: row.tries }) : "", bad: true, note: row.error, plain: true };
     return { ico: "edit", text: running ? t(name ? `wk.now.${row.verb}` : `wk.now.${row.verb}.bare`, { file: name }) : t(`wk.row.${row.verb}`, { file: name }), stat: diffStat(row.plus, row.minus), note: row.message };
   }
   if (row.kind === "run") {
@@ -318,6 +318,8 @@ export function workRowsEl(turn, { detail, label, open = {}, remember = () => {}
           { title: p.title || null },
           h("span", { class: "wk-ico", "aria-hidden": "true" }, row.status === "running" ? h("span", { class: "wk-spin" }) : icon(p.ico)),
           h("span", { class: `wk-text${p.mono ? " wk-mono" : ""}`, text: p.text }),
+          // « · 4 essais »: beside the text, never cut with it on a phone
+          p.tries && h("span", { class: "wk-tries num", text: `· ${p.tries}` }),
           p.stat,
           p.verdict && h("span", { class: `wk-verdict${p.bad ? " is-bad" : p.good ? " is-good" : ""}`, text: p.verdict }),
           icon("chevron", "chev"),

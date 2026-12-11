@@ -161,7 +161,7 @@ def edit_fail_turn(emit, sleep, lang="fr"):
     emit({"type": "reflexion", "level": "faucon", "auto": True})
     sleep(0.8)
     call("project_files", {}, 0.3, studio("project_files", "Fichiers du projet", "Fichiers du projet", True))
-    for i in range(4):
+    for _ in range(4):
         call("project_read", {"path": "index.html"}, 0.4, read, result=GAME)
         call("project_edit", args, 0.6, edit, error=refusal(wrong))
     twice = [{"old": "  }\n}", "new": "  }\n  spawnPlayer();\n}"}]

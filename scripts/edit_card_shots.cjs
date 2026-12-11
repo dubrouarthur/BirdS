@@ -36,10 +36,12 @@ async function shot(browser, { width, height, theme, lang }) {
   const line = page.locator(".turn-bird details.steps > summary").first();
   if (await line.count()) await line.click();
   await page.waitForSelector(".wk-rows");
-  const rows = await page.$$eval(".wk-rows > .wk-row", (els) => els.map((el) => el.querySelector(".wk-text")?.textContent || el.textContent));
+  const rows = await page.$$eval(".wk-rows > .wk-row", (els) => els.map((el) => [el.querySelector(".wk-text")?.textContent || el.textContent, el.querySelector(".wk-tries")?.textContent || ""].join(" ").trim()));
   check(`${tag}: the four refusals are ONE row with its count`, rows.filter((r) => /non appliquée|not applied/.test(r)).length === 2 && rows.some((r) => /4 essais|4 tries/.test(r)), JSON.stringify(rows));
   const why = await page.$$eval(".wk-why", (els) => els.map((el) => el.textContent));
   check(`${tag}: the reason is under the row`, why.length === 2 && /n'a pas été trouvé|was not found/.test(why[0]) && /apparaît 2 fois|appears 2 times/.test(why[1]), JSON.stringify(why));
+  const seen = await page.$eval(".wk-tries", (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth; });
+  check(`${tag}: the count is whole on screen`, seen);
   await page.locator(".wk-rows").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/row-${tag}.png` });
   // the folded row opened, then its last try's card

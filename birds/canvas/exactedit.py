@@ -73,7 +73,8 @@ def reindent(found: list[str], old: list[str], new: list[str]) -> list[str]:
     the first non-blank line pair: the file's indentation is the model's plus a prefix (added to every non-blank
     replacement line) or minus one (taken from the lines that start with it). When ``new`` already carries the
     file's indentation (the model quoted ``old`` flush left but wrote ``new`` in place), it is written as is: never
-    indented twice. Anything else: ``new`` as written."""
+    indented twice. When the two indentations are of different kinds (a tab against spaces) and ``new`` carries the
+    model's own, that prefix is swapped for the file's. Anything else: ``new`` as written."""
     pair = next(((f, o) for f, o in zip(found, old, strict=False) if f.strip() and o.strip()), None)
     if pair is None:
         return new
@@ -92,6 +93,10 @@ def reindent(found: list[str], old: list[str], new: list[str]) -> list[str]:
     if gave.endswith(have):
         drop = gave[: len(gave) - len(have)]
         return [ln[len(drop):] if ln.startswith(drop) else ln for ln in new]
+    if gave and all(ln.startswith(gave) for ln in new if ln.strip()):
+        # another kind of indentation altogether (the file has a tab, the model typed spaces in `old` and in `new`
+        # alike): the model's prefix is swapped for the file's, what follows it is kept
+        return [have + ln[len(gave):] if ln.strip() else ln for ln in new]
     return new
 
 
