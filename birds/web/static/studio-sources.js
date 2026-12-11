@@ -119,7 +119,9 @@ export function sourcesSection(ctx) {
     if (!rep) return reportBox.replaceChildren();
     const ok = rep.ok ? t(rep.ok === 1 ? "studio.src.report.ok.one" : "studio.src.report.ok", { n: rep.ok, p: fmt(rep.passages) }) : "";
     const bad = rep.bad.length ? t(rep.bad.length === 1 ? "studio.src.report.bad.one" : "studio.src.report.bad", { n: rep.bad.length }) : "";
-    reportBox.replaceChildren(h("div", { class: `sd-check-line ${rep.bad.length ? "is-bad" : "is-ok"} sd-src-sum`, role: rep.bad.length ? "alert" : "status" },
+    // all refused: an error; some read, some refused: the count in ink, the reasons below; all read: done
+    const tone = !rep.bad.length ? "is-ok" : rep.ok ? "is-mixed" : "is-bad";
+    reportBox.replaceChildren(h("div", { class: `sd-check-line ${tone} sd-src-sum`, role: rep.bad.length ? "alert" : "status" },
       icon(rep.bad.length ? "alert" : "check"), h("span", { text: [ok, bad].filter(Boolean).join(" · ") }),
       button("btn-quiet btn-icon btn-small", "cross", t("studio.src.report.close"), () => ((run.report = null), paintReport(), addBtn.focus()), { id: "sd-src-report-x" })),
     rep.bad.length > 0 && h("ul", { class: "sd-src-bad" }, rep.bad.map((why) => h("li", { text: why }))));

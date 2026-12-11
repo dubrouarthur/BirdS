@@ -95,10 +95,11 @@ Agent (validé par `spec.clean_agent`, même règles côté page dans `studio-da
 | `id`           | `[A-Za-z0-9_-]{6,64}`, créé par la page (import et passage au compte sans heurt) |
 | `name`         | 1 à 60 caractères ; `description` ≤ 200 ; `instructions` ≤ 8 000                 |
 | `starters`     | 4 au plus, 160 caractères chacun                                                 |
-| `reflexion`    | `auto` ou un oiseau ; appliqué au tour si la personne a laissé « Auto »          |
+| `reflexion`    | `auto` ou un oiseau ; **le niveau du tour**, pris sur le serveur dans l'agent validé (Tester et chat identiques, 11/12/2026) |
 | `tools`        | outils de Bird de ce déploiement ; `run_python` jamais (ce n'est pas un bac à sable) |
 | `skills`       | 6 identifiants au plus                                                           |
 | `mcp`          | 4 serveurs au plus, `{server, tools: [noms]}`, **8 outils MCP activés au plus**  |
+| `knowledge`    | **sources documentaires** : 3 bases au plus, `{id, name}` (id `[A-Za-z0-9_-]{1,40}`, nom ≤ 60) ; des références seulement, jamais le texte d'un document |
 
 Les balises du gabarit de conversation (`<|…|>`, `<tool_call>`…) et les caractères de contrôle sont refusés dans
 les textes. Compétence : un fichier SKILL.md (en-tête `name` en minuscules-tirets, `description` ≤ 1 024
@@ -121,11 +122,40 @@ header?}, tools}` ; le jeton est à part, toujours scellé.
 `birds/web/studio/identity.py` l'importe s'il existe et retombe sur le mode navigateur sinon (module absent, session
 absente, identifiant invalide, erreur) : la branche marche et ses tests passent dans les deux cas.
 
+### 2 bis. Les sources documentaires d'un agent (11/12/2026)
+
+Demande du propriétaire : « il faut pouvoir ajouter des sources documentaires aussi » (les « Knowledge » des GPTs,
+les fichiers des Projets Claude). On **réutilise** les bases de connaissances de Bird (`docs/KNOWLEDGE.md`) : pas de
+second moteur.
+
+- **Où vivent les documents : sur l'appareil**, dans l'IndexedDB des bases (lues par `POST /api/knowledge/index`,
+  jamais gardées par le serveur). L'agent, qu'il soit rangé dans le navigateur ou dans le compte, ne porte que des
+  **références** `{id, name}` vers 3 bases au plus. Pourquoi : c'est la promesse des bases (« le serveur ne garde
+  rien »), la même règle pour un visiteur et pour un compte, et aucun document d'une personne n'entre dans la base
+  de Bird parce qu'il sert à un agent. Conséquence assumée : un agent du compte ouvert sur un autre appareil y trouve
+  ses sources **absentes** ; la page le dit (« absentes de cet appareil »), le tour aussi (ligne ci-dessous), et le
+  modèle le dit plutôt que de répondre de mémoire.
+- **Pendant un tour** : la page envoie les passages présélectionnés par son BM25 dans le champ habituel `knowledge`
+  de `/api/chat` (`KnowledgeIn` : 8 bases, passages et tailles bornés), comme une base jointe par « # ». Sur le
+  serveur, `StudioRun.library` reçoit ces bases ; `search_knowledge` est **offert dès que le tour porte une base**
+  (les sources de l'agent ou une base « # » ; avant, la liste d'outils de l'agent le retirait : audit, 0/1 sur la
+  question « Lacq »). Une ligne système nomme les sources de l'agent comme **données**, jamais consignes ; **le
+  modèle décide** de chercher, répond d'après les passages et cite document et page `[n]`. Le texte des documents
+  n'entre jamais dans le prompt système : il revient par `search_knowledge`, enveloppé par la note de donnée externe
+  (`guard.EXTERNAL_TOOLS`), une consigne écrite dans un document est signalée (`possible_injection`) et ignorée.
+- **Limites** (celles des bases) : environ 2,5 Mo par fichier, 600 000 caractères par document, 30 documents par
+  base, 3 bases par agent ; PDF, Word, Excel, CSV, Markdown, texte.
+- L'événement `studio` porte `sources: {present, absent, attached}` ; la démo cherche pour de vrai dans les passages
+  envoyés (`knowledge_demo`) et rend la même carte « Dans vos documents ».
+
 ## 3. Pendant un tour
 
 `/api/chat` reçoit `studio: {agent, skills: [{id, text}], servers: [{id, label, url, auth}]}`
-(`spec.clean_payload`, 200 000 caractères au plus) ; un agent répond **seul** (Mode Agent coupé, pas de canevas),
-donc le tour compte comme **un message** du quota, jamais comme une mission.
+(`spec.clean_payload`, 200 000 caractères au plus), et `knowledge` quand l'agent a des sources (§ 2 bis) ; un agent
+répond **seul** (Mode Agent coupé, pas de canevas), donc le tour compte comme **un message** du quota, jamais comme une
+mission. Le **niveau de réflexion** est celui de l'agent, pris dans la charge validée : le Tester (qui envoyait
+`agent: "off"` sans niveau) et le chat (qui envoyait le sien) font le même tour (test
+`test_the_tester_and_the_chat_run_the_same_turn`).
 
 1. **Compétences, divulgation progressive** (`runner.pick_skills`). Le modèle voit l'index seul (nom + description de
    chaque compétence) dans un appel court : ≤ 40 jetons, température 0, sortie contrainte par un schéma JSON dont
@@ -133,9 +163,13 @@ donc le tour compte comme **un message** du quota, jamais comme une mission.
    ici ; 2 compétences au plus. Seuls les corps choisis entrent dans le prompt de ce tour (9 000 caractères au
    plus). Si l'appel échoue, un indice de recouvrement de mots sert de filet (`source: "hint"`), jamais de premier
    choix. Les autres compétences ne sont citées que par leur nom.
-2. **Consignes** : ajoutées au prompt système de Bird sous un intitulé fixe (« elles complètent tes règles, elles ne
-   les remplacent pas ») ; les règles de Bird restent en tête.
-3. **Outils de Bird** : la liste autorisée du déploiement, réduite au choix de l'agent.
+2. **Consignes** (11/12/2026) : le rôle et les consignes de l'agent **ouvrent** le prompt système (« Tu es « X », un
+   agent créé avec Bird AI Studio par la personne qui te parle… »), suivis d'une ligne sur le vouvoiement (les
+   consignes tutoient l'agent, l'agent vouvoie la personne sauf demande contraire), des sources, puis du **cadre
+   commun de Bird** sous son intitulé (« il s'applique toujours et l'emporte en cas de conflit »). Avant, elles
+   venaient en dernier sous « elles complètent tes règles » (audit : consignes suivies moins fidèlement dans le chat).
+3. **Outils de Bird** : la liste autorisée du déploiement, réduite au choix de l'agent, plus `search_knowledge`
+   quand le tour porte une base.
 4. **Outils MCP** : le serveur de Bird **reliste** les outils au moment du tour (`initialize` + `tools/list`, cache
    de 10 min par URL et empreinte du jeton). Les annotations viennent du serveur MCP, jamais de la copie du
    navigateur ; les noms activés filtrent. Ils rejoignent le bloc d'outils **structuré** habituel, après ceux de
@@ -172,12 +206,22 @@ outils réels, jamais « 70 × n ».
 
 ### 3 bis. « Décrivez votre agent » (`POST /api/studio/draft`, `birds/web/studio/draft.py`)
 
-`{description (1 à 4 000 caractères), current?, lang}` → `{agent, source: "model" | "script", flagged}`.
+`{description (1 à 4 000 caractères), current?, lang}` → `{agent, source: "model" | "script", flagged, changed?}`
+(`changed` : les champs qu'*Améliorer* a modifiés, pour que la page les montre).
 
 - **Le modèle décide** : un appel structuré (`router.structured_kind` / `structured_extra`, comme `pick_skills`),
   sortie contrainte par un schéma JSON de l'agent (nom, description, consignes, 3 amorces, réflexion, outils parmi
-  ceux du déploiement), température 0,2, 700 jetons, 20 s au plus. *Améliorer* envoie aussi le brouillon actuel, comme
-  donnée, entier (le schéma accepte 8 000 caractères de consignes, les jetons suivent la taille de l'agent).
+  ceux du déploiement), température 0,2, 900 jetons, 20 s au plus. Depuis le 11/12/2026 (audit : bons outils 1 fois
+  sur 3, exemple recopié 1 fois sur 3, *Améliorer* sans effet 3 fois sur 3) : le modèle lit un **catalogue** des
+  outils, par famille, avec quelques mots chacun (seulement ceux que la page affiche) ; un nouvel agent a **trois
+  exemples variés** (déplacements, appels d'offres, budget du foyer : « la profondeur attendue, pas le contenu ») et
+  le prompt dit **qui est la personne** (celle qui décrit l'agent l'utilise ; l'agent la vouvoie ; un enseignant,
+  jamais ses élèves). *Améliorer* a son propre prompt : **appliquer la demande à l'agent tel qu'il est** et garder le
+  reste mot pour mot (un ton → consignes réécrites ; une capacité → outils ajoutés et une règle pour s'en servir ;
+  jamais la demande recopiée comme règle), la demande **avant et après** l'agent ; la réponse doit **différer** de
+  l'agent : sinon un second appel, prévenu ; inchangé encore : 422 `draft_unchanged` avec 3 demandes qui marchent
+  (`suggestions`), jamais « c'est fait » sur un agent identique. Les sources (`knowledge`), compétences et serveurs
+  de l'agent reviennent toujours tels quels.
 - **Accès et quota** : avec un modèle, le code d'accès du déploiement (`BIRD_ACCESS_CODE`) est exigé et un brouillon
   compte pour un message du quota du jour (cookie signé et magasin partagé pour un visiteur, la base pour un compte),
   refusé au-delà comme un message du chat (429 `quota_reached`). La démo reste libre.
@@ -190,8 +234,10 @@ outils réels, jamais « 70 × n ».
   retirée et le brouillon marqué `flagged` (la page le dit) ; 10 demandes par minute et par adresse
   (`BIRD_STUDIO_DRAFTS_PER_MIN`).
 - **Démo** (pas de modèle) et appel en échec pour un nouvel agent : un brouillon **scripté**, dit comme tel (« Démo :
-  brouillon scripté »). *Améliorer* ne jette jamais l'agent : en démo, le script garde nom, description, consignes et
-  amorces, ajoute la demande comme une règle et les familles d'outils qu'elle nomme ; avec un modèle, un échec est
+  brouillon scripté », nom en groupe nominal : « Cours de maths de 4e », plus « M'aide à préparer »). *Améliorer* ne
+  jette jamais l'agent : en démo, le script garde nom, description, consignes et amorces, ajoute la règle de ton que
+  ses mots demandent (écrite pour l'agent, jamais la demande recopiée) et les familles d'outils qu'elle nomme, sinon
+  422 `draft_unchanged` ; avec un modèle, un échec est
   une erreur (502 `draft_failed`, « l'agent est resté tel quel »). Une demande qui n'est qu'une injection : 422
   `draft_flagged`, ni modèle ni script.
 - Évaluation : `scripts/studio_draft_eval.py`, 31 cas fixes FR/EN (veille, mails, documents, voyages, données,
@@ -200,6 +246,10 @@ outils réels, jamais « 70 × n ».
   *Améliorer* garde l'agent 100 % (0 % sur les 7 raffinements avant la correction : le script réécrivait l'agent).
   Avec le modèle (`--app URL` sur une instance qui en a un) : **à mesurer** sur la machine du modèle avant toute
   publicité de la fonction ; les exemples d'entraînement du choix d'outils restent à ajouter au mélange.
+  11/12/2026 : 35 cas (+ les 3 descriptions du propriétaire et « ajoute la météo et vouvoie la personne »), nouvelles
+  mesures `changed` (*Améliorer* fait ce qui est demandé ; une demande recopiée ne compte pas), `copy` (aucune règle
+  ni amorce des exemples recopiée), `name_ok` (un nom, pas un bout de phrase), option `--cases owner|refine|1,4-6`.
+  Chiffres avant / après : `docs/measures/studio-2026-12-11.md`.
 
 ## 4. Sécurité
 

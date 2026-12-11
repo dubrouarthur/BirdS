@@ -2189,6 +2189,18 @@ textarea.sd-input {
 .sd-src-x {
   flex: none;
 }
+/* a base's name and counts are read whole (« Sources · Analyste de documents »), on two lines if they must */
+.sd-src .sd-row-name,
+.sd-src .sd-row-desc {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.sd-src-sum.is-mixed {
+  color: var(--ink);
+}
+.sd-src-sum.is-mixed .icon {
+  color: var(--warn-ink, var(--danger-ink));
+}
 .sd-src-why {
   padding-inline-start: calc(32px + var(--sp-3));
 }
@@ -2457,5 +2469,18 @@ textarea.sd-input {
   }
   .sd-src-why {
     padding-inline-start: 0;
+  }
+  /* « Retirer » as its × (named for screen readers): the base's name gets the row */
+  .sd-src-x {
+    inline-size: 36px;
+    padding: 0;
+  }
+  .sd-src-x .btn-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
