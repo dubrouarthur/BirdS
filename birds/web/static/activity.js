@@ -277,6 +277,9 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false } 
   if (live) a.peek.setAttribute("aria-hidden", "true");
   else a.peek.removeAttribute("aria-hidden");
   a.peek.hidden = !peek && !live; // a live reasoning keeps its two lines from its first word: nothing jumps
+  // … and a turn that may reason keeps that room from its first frame to its answer (work-view.css « act-reserve »;
+  // measured live on 11/12/2026: 57 → 102 → 80 px as the reasoning came and went)
+  a.el.classList.toggle("act-reserve", !writing && (!!turn.thinking || live || !!peek));
   const note = writing ? "" : failureNote(turn); // hidden while the list is open (CSS): the step's row says it
   if (a.note.textContent !== note) a.note.textContent = note;
   a.note.hidden = !note;

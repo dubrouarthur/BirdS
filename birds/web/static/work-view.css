@@ -277,6 +277,42 @@
   color: var(--muted);
 }
 
+/* ---- one height while Bird works (activity.js « act-reserve »): under the activity line, a slot of two lines of
+   reasoning, kept from the first frame. It holds the reasoning (two lines), or the quiet line and one line of
+   reasoning, or the quiet line alone: the reasoning coming and going moves nothing under it. */
+.act-reserve .act-sub:not([hidden]) {
+  display: flex;
+  align-items: center;
+  block-size: 20px;
+  min-block-size: 0;
+  white-space: nowrap;
+}
+.act-reserve .act-ctx {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.act-reserve .act-slow {
+  flex: none;
+}
+.act-reserve .act-peek {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  block-size: 3em;
+}
+.act-reserve:has(.act-ctx:not(:empty), .act-slow:not([hidden])) .act-peek {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  block-size: calc(3em - 22px); /* the quiet line (20 px) and the gap (2 px) come out of the two lines */
+}
+.act-reserve:not(:has(.act-peek:not([hidden])))::after {
+  content: "";
+  block-size: calc(2.7rem - 16px); /* the reasoning's slot (6 px + 3 × 0.9 rem) less the quiet line and the gap */
+}
+.act-reserve:has(.act[open])::after {
+  content: none; /* the list of steps is open: it is the view, nothing to hold under it */
+}
+
 /* ---- results a running turn holds until its answer lands (activity.js) */
 .act-held-pill {
   display: inline-flex;
