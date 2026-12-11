@@ -69,6 +69,11 @@ class Bound:
     extras: list = field(default_factory=list)
     reminder: str = ""
 
+    def system_note(self, loop: bool = False) -> str:
+        """The line for the turn's system note (notes.turn_note): the reminder; for a model that works in a loop
+        of tools (``loop``), also how to reach the tool, and one line while the notepad is empty."""
+        return notes_tool.turn_note(self.book, loop)
+
 
 def bind(raw, *, lang: str = "fr", emit: Callable[[dict], None] | None = None, temporary: bool = False) -> Bound:
     """The notepad of a turn from the request's ``notes`` ({"scope", "items"}, already ``plain()``-ed or not).

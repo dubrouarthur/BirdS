@@ -4344,8 +4344,13 @@ class HarnessBackend:
                     repo_note=codegit_web.repo_note_for(getattr(request, "canvas", None), getattr(request, "repo", None),
                                                         project_tools),
                 )
-                if notepad.reminder:  # one line: the notes' names and sizes, never their text
-                    system = (system or "") + "\n\n" + notepad.reminder
+                # one line: the notes' names and sizes, never their text; in the agent loop also the way to the
+                # tool (it waits behind search_tools in a large catalogue) and a line while the notepad is empty
+                from birds.harness import agentfirst as _af
+
+                notepad_note = notepad.system_note(studio is None and not api and _af.enabled(cfg))
+                if notepad_note:
+                    system = (system or "") + "\n\n" + notepad_note
                 if facts_for is not None and facts_for.log:
                     hist_stats["compaction"] = [{k: v for k, v in g.items() if k != "usage"} for g in facts_for.log[-4:]]
                     compact_usage = [g["usage"] for g in facts_for.log if g.get("usage")]  # counted in the meter

@@ -43,8 +43,9 @@ SCOPES = ("conversation", "project")
 
 # When to use it, said to the model (the model decides: no rule in the harness triggers it).
 DESCRIPTION = (
-    "Your notepad for this conversation (or its project): a few short named notes that YOU keep and that are still "
-    "there at the next step and at the next turn, when the earlier messages may have been summarised away. "
+    "Your notepad to save what the person asks you to remember for later. A few short named notes that YOU keep "
+    "for this conversation (or its project) and that are still there at the next step and at the next turn, when "
+    "the earlier messages may have been summarised away. "
     "Use it during long work in several steps (a plan and where you are in it, decisions taken and why, names, "
     "paths, figures, constraints the person gave, what is left to do), and whenever the person says something to "
     "remember for later. Before continuing earlier work, or when the person refers to something decided before, "
@@ -243,6 +244,31 @@ def reminder(book: Notebook | None) -> str:
     where = "this project" if book.scope == "project" else "this conversation"
     return (f"Notepad: you kept {len(book.notes)} note(s) for {where}: {names}. Their text is not shown here: read "
             f"one with the {TOOL} tool (command \"view\") only if this request needs it.")  # fmt: skip
+
+
+# Said to a model that works in a loop of tools (birds/harness/agentfirst.py). Live, 11/12/2026, through the
+# product: « retiens que mon client s'appelle Verger du Sud et que le budget est 12 000 € » was answered « C'est
+# noté » with NO call: in the agent loop a large catalogue shows only its core tools and `notes` waits behind
+# search_tools, so the model never saw it. The line says the notepad exists and how to reach its tool; the model
+# still decides alone whether this request needs it.
+LOAD = f' If "{TOOL}" is not among your tools yet, load it first: search_tools with the query "{TOOL}".'
+EMPTY = (f'Notepad: {{where}} has a notepad, empty for now (tool "{TOOL}"). When the person asks you to remember, '
+         "note or keep something for later, or when long work in several steps needs its plan or decisions kept, "
+         "write it there BEFORE you answer; never tell the person that something is noted unless the tool call "
+         "succeeded.")  # fmt: skip
+
+
+def turn_note(book: Notebook | None, loop: bool = False) -> str:
+    """What a turn's system note says about the notepad: ``reminder`` when notes exist; with ``loop`` (the model
+    works in a loop of tools) also the way to the tool, and one line when the notepad is still empty. '' without a
+    notepad; without ``loop`` an empty notepad says nothing (that turn's prompt is unchanged)."""
+    if book is None:
+        return ""
+    if book.notes:
+        return reminder(book) + (LOAD if loop else "")
+    if not loop:
+        return ""
+    return EMPTY.format(where="this project" if book.scope == "project" else "this conversation") + LOAD
 
 
 def extra_tool(book: Notebook, lang: str = "fr") -> ExtraTool:
