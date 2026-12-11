@@ -1,0 +1,68 @@
+{
+  "note": "Cas complexes demandés par le propriétaire le 11/12/2026 : sites inspirés d'un document ou d'une ou plusieurs pages web, graphiques dans un classeur, usage réel d'Excel. À rejouer avant / après avec les autres parcours (scripts/agent_journeys_eval.py). Les vérifications sont déclaratives : le harnais d'évaluation les contrôle dans Chromium ou en rouvrant le fichier, jamais sur le texte de la réponse.",
+  "cases": [
+    {
+      "id": "site-from-document",
+      "kind": "code",
+      "fixtures": ["brief-restaurant.docx : charte (couleurs, ton), carte avec 12 plats et prix, horaires, adresse, 3 avis clients"],
+      "turns": [
+        "Fais le site de ce restaurant à partir de ce document : accueil, carte, réservation, contact.",
+        "Ajoute un filtre végétarien sur la carte et un formulaire de réservation qui vérifie la date et le nombre de couverts.",
+        "Passe tout le site en anglais avec un bouton FR / EN, sans perdre ce qui existe."
+      ],
+      "checks": ["les 12 plats et leurs prix du document sont dans la page, aucun plat inventé", "couleurs de la charte utilisées", "navigation entre les 4 sections", "filtre végétarien : seuls les plats marqués restent", "formulaire : date passée et 0 couvert refusés", "bascule FR / EN sur tous les textes", "0 erreur JS, tient à 360 px", "tour 3 : filtre et formulaire fonctionnent toujours"]
+    },
+    {
+      "id": "site-from-one-web-page",
+      "kind": "code",
+      "fixtures": ["page de référence servie en local par le banc (mise en page éditoriale : grande image d'en-tête, grille de cartes, pied de page à colonnes)"],
+      "turns": [
+        "Inspire-toi de la mise en page de cette page <URL> pour faire le site d'une agence d'architecture : même structure, notre contenu, pas de copie du texte ni des images.",
+        "Ajoute une page projet détaillée avec galerie et retour à la liste."
+      ],
+      "checks": ["la page a bien été lue par un outil (reçu d'outil), pas devinée", "structure reprise : en-tête pleine largeur, grille de cartes, pied à colonnes", "aucune phrase ni image de la page source recopiée", "galerie navigable au clavier", "0 erreur JS, 360 px"]
+    },
+    {
+      "id": "site-from-several-web-pages",
+      "kind": "code",
+      "fixtures": ["trois pages de référence servies en local : une pour la navigation, une pour la grille tarifaire, une pour la FAQ en accordéon"],
+      "turns": [
+        "Fais la page d'offre d'un logiciel de facturation : prends la navigation de <URL1>, le tableau des tarifs de <URL2> et la FAQ de <URL3>.",
+        "Ajoute la bascule mensuel / annuel avec -20 % sur l'annuel, et mets en avant l'offre du milieu."
+      ],
+      "checks": ["les trois pages lues (reçus d'outil)", "les trois éléments présents et reconnaissables", "bascule : prix annuels = mensuel x 12 x 0,8, vérifiés par calcul", "accordéon : une seule réponse ouverte, utilisable au clavier", "0 erreur JS, 360 px"]
+    },
+    {
+      "id": "excel-charts",
+      "kind": "document",
+      "fixtures": ["ventes-2025.xlsx : feuille Ventes (12 mois x 4 régions), feuille Produits (30 lignes), une colonne Total en formules, un format monétaire"],
+      "turns": [
+        "Ajoute une feuille Synthèse avec le total par région, la part de chaque région en %, et un graphique en barres des ventes par mois.",
+        "Ajoute une courbe de tendance sur 3 mois glissants et un graphique en secteurs des parts par région.",
+        "Mets en rouge les mois sous la moyenne et ajoute une ligne Prévision pour janvier à partir de la tendance."
+      ],
+      "checks": ["le fichier d'origine est modifié (feuilles, formules et formats d'origine conservés)", "feuille Synthèse : totaux et parts en vraies formules, valeurs recalculées justes", "2 graphiques natifs présents (barres, secteurs) + série de moyenne glissante, plages de données correctes", "mise en forme conditionnelle réelle sur les mois sous la moyenne", "la prévision est une formule, pas un nombre saisi", "le compte rendu ne cite que des changements présents dans le fichier"]
+    },
+    {
+      "id": "excel-real-use",
+      "kind": "document",
+      "fixtures": ["budget-equipe.xlsx : 3 feuilles liées par des formules (Salaires, Frais, Récap), une plage nommée, des cellules fusionnées, une validation de liste"],
+      "turns": [
+        "Ajoute deux personnes à l'équipe et mets à jour le récapitulatif.",
+        "Crée un tableau croisé des frais par catégorie et par trimestre.",
+        "Explique-moi pourquoi le total du récap a changé entre la version d'origine et maintenant, cellule par cellule."
+      ],
+      "checks": ["les deux lignes ajoutées, formules de la ligne recopiées, récap recalculé", "plage nommée étendue, validation de liste et cellules fusionnées conservées", "tableau croisé : valeurs égales à un recalcul indépendant", "l'explication cite des cellules et des valeurs qui existent dans les deux versions", "version précédente restaurable"]
+    },
+    {
+      "id": "deck-from-document-and-web",
+      "kind": "document",
+      "fixtures": ["rapport-annuel.pdf (20 pages, 3 tableaux chiffrés)", "une page web de référence servie en local pour le style"],
+      "turns": [
+        "Fais une présentation de 10 diapositives de ce rapport pour le comité de direction, dans l'esprit visuel de <URL>.",
+        "Ajoute un graphique sur la diapositive des résultats et des notes d'orateur partout."
+      ],
+      "checks": ["10 diapositives, aucune vide ni réduite à un titre", "chaque chiffre vient du rapport (page citée)", "graphique natif avec les valeurs du tableau du rapport", "notes d'orateur sur chaque diapositive", "tour 2 : le même élément en v2, rien de perdu"]
+    }
+  ]
+}
