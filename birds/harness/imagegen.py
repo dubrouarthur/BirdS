@@ -298,7 +298,17 @@ def endpoints(env: Mapping[str, str] | None = None) -> tuple[list[Endpoint], str
 
 def key_of(ep: Endpoint, env: Mapping[str, str] | None = None) -> str:
     env = os.environ if env is None else env
-    return str(env.get(ep.key_env) or "").strip() if _KEY_ENV.fullmatch(ep.key_env) else ""
+    if not _KEY_ENV.fullmatch(ep.key_env):
+        return ""
+    got = str(env.get(ep.key_env) or "").strip()
+    if not got and ep.key_env == DEFAULT_KEY_ENV:
+        # Owner, 11/12/2026: no separate variable to create. The server's own Hugging Face account token
+        # (BIRD_API_KEY, the one that already calls the account's model endpoints) serves when HF_TOKEN is not set.
+        # It is a Hugging Face token (« hf_… ») or it is not used, and like HF_TOKEN it only ever leaves for
+        # Hugging Face's hosts (key_host_ok, checked at save and where the key leaves).
+        account = str(env.get("BIRD_API_KEY") or "").strip()
+        got = account if account.startswith("hf_") else ""
+    return got
 
 
 def active(env: Mapping[str, str] | None = None) -> Endpoint | None:

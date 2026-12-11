@@ -619,3 +619,13 @@ def test_the_page_registers_the_card_and_never_points_at_an_outside_address():
     css = (ROOT / "birds/web/static/image-card.css").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "http://" not in js and "https://" not in js
     assert "url(" not in css and "@import" not in css
+
+
+def test_the_account_token_serves_when_hf_token_is_not_set_and_only_a_hugging_face_one():
+    from birds.harness import imagegen
+
+    ep = imagegen.env_endpoints({})[0]
+    assert imagegen.key_of(ep, {"BIRD_API_KEY": "hf_abc"}) == "hf_abc"
+    assert imagegen.key_of(ep, {"BIRD_API_KEY": "hf_abc", "HF_TOKEN": "hf_own"}) == "hf_own"
+    assert imagegen.key_of(ep, {"BIRD_API_KEY": "sk-other-service"}) == ""
+    assert imagegen.configured({"BIRD_API_KEY": "hf_abc"}) and not imagegen.configured({})
