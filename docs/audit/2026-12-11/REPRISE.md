@@ -163,3 +163,14 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   de suite : missiles, méchants, score, niveau), compter par tour : modification appliquée ? version livrée ? demande
   réellement satisfaite (vérifiée dans le navigateur) ? temps ; corriger ce qui bloque ; avec le changement
   « plus tout dans un seul index.html » (§ 2).
+
+### 21:10 UTC — changement de modèle, lots relancés
+- Les lots `wf_ab7c77ba-61b` (échecs de modification) et `wf_638a0f40-e15` (Sandbox) ont été INTERROMPUS par une limite
+  d'usage ; leur travail partiel est dans l'arbre (commits de point d'étape).
+- Priorité du propriétaire : « en priorité l'agent, le multi turn, le travail sur les documents ».
+- Relancé : `wf_f44fa961-d5a` (tâche `w41tgptdj`) : finir les échecs de modification (+ remettre `deploy/runner/check_page.cjs`
+  comme en production) et la carte, puis multi-tours code (+ plus tout dans un seul index.html) et multi-tours documents,
+  mesurés, puis revue → déploiement.
+- En attente (après) : Sandbox Atelier (relancer `bird-atelier-sandbox-wf_638a0f40-e15.js`, jeton valide) ; images :
+  le propriétaire veut que le modèle reçoive des images (identifier ce qu'il y a dedans) et puisse modifier des images
+  (édition d'image, p. ex. un modèle d'édition Qwen-Image-Edit via HF Inference Providers) — à concevoir.
