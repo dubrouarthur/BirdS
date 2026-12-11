@@ -354,7 +354,7 @@ def test_a_theme_change_shows_in_the_report_and_a_rebuild_is_refused_in_the_same
     fresh = ctx_for(tmp_path)
     # (a sound deck: since 11/12/2026 the agent's thin deck is sent back first, tools/deckcheck.py)
     sound = [{"title": f"Axe {i}", "bullets": ["Un fait utile et daté", "Un second fait chiffré"]} for i in range(6)]
-    assert files_tool.make_slides({"title": "Plan", "slides": sound}, fresh)
+    assert files_tool.make_slides({"title": "Plan", "subtitle": "Les bons réflexes pour toute l'équipe", "slides": sound}, fresh)
     ctx.agent_first = False
     officetools.no_rebuild(ctx, "make_slides")  # only the agent loop's rule
 
@@ -628,7 +628,7 @@ def test_make_slides_respects_the_count_asked_and_takes_a_theme_and_an_accent(tm
     ctx.request = "une présentation de 8 diapos sur la cybersécurité"
     slides = [{"title": f"Point {i}", "bullets": ["Un fait utile", "Un second fait"]} for i in range(1, 8)]
     ctx.deck_options = {"total": 8, "theme": "night", "accent": "1D4ED8"}
-    text = files_tool.make_slides({"title": "Cybersécurité", "slides": slides}, ctx)
+    text = files_tool.make_slides({"title": "Cybersécurité", "subtitle": "Les bons réflexes pour toute l'équipe", "slides": slides}, ctx)
     path = tmp_path / ctx.files[-1]
     assert len(Presentation(path).slides) == 8  # the title slide + 7: no agenda, no closing slide added
     assert "exactly the 8 slides asked" in text and "theme night" in text and "accent 1D4ED8" in text
@@ -639,10 +639,10 @@ def test_make_slides_respects_the_count_asked_and_takes_a_theme_and_an_accent(tm
     # more slides than asked: refused with what to do, nothing written
     ctx.deck_options = {"total": 5}
     with pytest.raises(guard.ToolError) as e:
-        files_tool.make_slides({"title": "Cybersécurité", "slides": slides}, ctx)
+        files_tool.make_slides({"title": "Cybersécurité", "subtitle": "Les bons réflexes pour toute l'équipe", "slides": slides}, ctx)
     assert "Give 4 slides" in str(e.value)
     # without options: as before (the builder may add an agenda and a closing slide)
-    text = files_tool.make_slides({"title": "Cybersécurité", "slides": slides}, ctx)
+    text = files_tool.make_slides({"title": "Cybersécurité", "subtitle": "Les bons réflexes pour toute l'équipe", "slides": slides}, ctx)
     assert "exactly" not in text and len(Presentation(tmp_path / ctx.files[-1]).slides) >= 8
 
 
@@ -1018,3 +1018,103 @@ def test_the_agent_loop_gets_the_workbook_as_the_person_sees_it(tmp_path):
     assert wb_hooks._newer_version(tmp_path, "ventes.xlsx") is False
     (tmp_path / "ventes-v2.xlsx").write_bytes(path.read_bytes())
     assert wb_hooks._newer_version(tmp_path, "ventes.xlsx") is True
+
+
+# ---------------------------------------------------------------- second lot, 11/12/2026: excel-charts turn 2
+
+
+def _ventes() -> bytes:
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ventes"
+    ws.append(["Mois", "Nord", "Sud", "Total"])
+    for i, m in enumerate(("Janvier", "Février", "Mars", "Avril", "Mai"), 2):
+        ws.append([m, 10 * i, 20 * i, f"=SUM(B{i}:C{i})"])
+    s2 = wb.create_sheet("Synthèse")
+    for row in (["Région", "Total", "Part"], ["Nord", "=SUM(Ventes!B2:B6)", "=B2/$B$4"],
+                ["Sud", "=SUM(Ventes!C2:C6)", "=B3/$B$4"], ["Total", "=SUM(B2:B3)", "=B4/$B$4"]):
+        s2.append(row)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _charts(data: bytes) -> list[tuple]:
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(data))
+    return [(type(c).__name__, se.tx.strRef.f if se.tx is not None else None, se.val.numRef.f,
+             (se.cat.numRef or se.cat.strRef).f if se.cat is not None else None)
+            for ws in wb for c in ws._charts for se in c.series]  # fmt: skip
+
+
+def test_one_invalid_formula_is_refused_with_its_reason_and_the_valid_operations_are_kept(tmp_path):
+    """Live 11/12/2026 (excel-charts, turn 2): « =AVERAGE(Ventes!B{r-2}:Ventes!B{r}) » raised when the file was
+    saved, the pie chart of the same call was lost and the turn ended on « je corrige l'opération », no file."""
+    (tmp_path / "ventes.xlsx").write_bytes(_ventes())
+    ctx = ctx_for(tmp_path)
+    text = officetools.edit(None, {"path": "ventes.xlsx", "operations": [
+        {"op": "set_value", "id": "Synthèse!E2:E4", "value": "=AVERAGE(Ventes!B{r-2}:Ventes!B{r})"},
+        {"op": "add_sheet"},
+        {"op": "add_chart", "id": "Synthèse!G2", "chart": "pie", "values": "Synthèse!C2:C3"}]}, RunStub(), ctx)  # fmt: skip
+    entry = ctx.office_reports[-1]
+    assert entry["delivered"] and (tmp_path / "bird_out" / "ventes-v2.xlsx").exists()
+    assert "REFUSED (not done)" in text and "is a template" in text and "=AVERAGE(Ventes!B2:B4)" in text
+    assert "operation 2: add_sheet needs id" in text and "ONLY the refused operations" in text
+    assert _charts((tmp_path / "bird_out" / "ventes-v2.xlsx").read_bytes()) == [
+        ("PieChart", "'Synthèse'!$C$1", "'Synthèse'!$C$2:$C$3", "'Synthèse'!$A$2:$A$3")]
+    said = officetools.statement(entry, "fr")
+    assert "est un modèle à compléter, pas une formule" in said and "How:" not in said and "FIRST" not in said
+    assert "How:" not in officetools.statement(entry, "en")
+    # the corrected operation alone, in the same turn: version 3, the chart still there once
+    officetools.edit(None, {"path": "ventes.xlsx", "operations": [
+        {"op": "set_value", "id": "Ventes!E3:E6", "value": "=MOYENNE(D2:D3)", "format": "#,##0 €"}]}, RunStub(), ctx)
+    from openpyxl import load_workbook
+
+    wb = load_workbook(tmp_path / "bird_out" / "ventes-v3.xlsx")
+    assert wb["Ventes"]["E3"].value == "=AVERAGE(D2:D3)" and wb["Ventes"]["E6"].value == "=AVERAGE(D5:D6)"
+    assert wb["Ventes"]["E6"].number_format == "#,##0 €" and len(wb["Synthèse"]._charts) == 1
+
+
+def test_an_edit_with_nothing_valid_says_why_and_asks_for_the_call_again(tmp_path):
+    (tmp_path / "ventes.xlsx").write_bytes(_ventes())
+    ctx = ctx_for(tmp_path)
+    with pytest.raises(guard.ToolError) as e:
+        officetools.edit(None, {"path": "ventes.xlsx", "operations": [
+            {"op": "set_value", "id": "Synthèse!E2", "value": "=SUM(A1"}]}, RunStub(), ctx)  # fmt: skip
+    assert "unbalanced parentheses" in str(e.value) and "in this same turn" in str(e.value)
+    assert ctx.office_reports[-1]["delivered"] is False and not ctx.files
+    assert "parenthèses non fermées" in officetools.grounded_answer(None, "", ctx, "fr")[0]
+
+
+def test_a_chart_reads_the_header_for_its_series_names_and_keeps_every_data_row():
+    """Live 11/12/2026: « Ventes!B2:F13 » made January's amounts the series' names, the series started in February
+    and the months were numbered 1 to 11."""
+    data = _ventes()
+    for values, cats in (("Ventes!B2:C6", None), ("Ventes!B1:C6", "Ventes!A1:A6"), ("Ventes!A1:C6", None),
+                         ("Ventes!B2:B6,Ventes!C2:C6,Ventes!A2:", "Ventes!A2:A6")):  # fmt: skip
+        op = {"op": "add_chart", "id": "Synthèse!F2", "chart": "bar", "values": values}
+        out, log = officemap.apply(data, "v.xlsx", [op | ({"categories": cats} if cats else {})])
+        assert _charts(out) == [("BarChart", "'Ventes'!$B$1", "'Ventes'!$B$2:$B$6", "'Ventes'!$A$2:$A$6"),
+                                ("BarChart", "'Ventes'!$C$1", "'Ventes'!$C$2:$C$6", "'Ventes'!$A$2:$A$6")], values
+        assert "« Nord » Ventes!B2:B6" in log[0] and "categories Ventes!A2:A6" in log[0]
+    out, log = officemap.apply(data, "v.xlsx", [{"op": "add_chart", "id": "Synthèse!F2", "values": "Ventes!A2:A6"},
+                                                {"op": "add_chart", "id": "Synthèse!F2", "values": "Nulle!A2:A6"}])
+    assert out is not None and _charts(out) == [] and "no number in" in log[0] and "is not a range" in log[1]
+
+
+def test_a_number_format_is_set_and_is_a_change_of_the_report():
+    data = _ventes()
+    out, log = officemap.apply(data, "v.xlsx", [{"op": "set_format", "id": "Synthèse!C2:C4", "format": "0.0%"},
+                                                {"op": "set_format", "id": "Synthèse!B2", "format": "euro"},
+                                                {"op": "set_format", "id": "Synthèse!B3", "format": "<b>gras</b>"}])
+    from openpyxl import load_workbook
+
+    ws = load_workbook(io.BytesIO(out))["Synthèse"]
+    assert ws["C2"].number_format == "0.0%" == ws["C4"].number_format and "€" in ws["B2"].number_format
+    assert ws["B3"].number_format == "General" and log[-1].startswith("refused format « <b>gras</b> »")
+    rep = officemap.report(data, out, "v.xlsx", log)
+    assert rep["same"] is False and rep["changes"][0]["type"] == "sheet" and "0.0%" in rep["changes"][0]["after"]
+    assert officemap.number_format("percent") == "0.0%" and officemap.number_format("=1+1") is None

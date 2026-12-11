@@ -640,8 +640,8 @@ NO_FILE = {
     "en": "I wrote no file for this request, even after a second try: nothing was created. Send the request again, "
           "or say what the program must do.",
 }  # fmt: skip
-NO_WORDS = {"fr": "C'est écrit ; voici ce qui a été fait et vérifié :",
-            "en": "It is written; here is what was done and checked:"}
+NO_WORDS = {"fr": "C'est écrit ; voici ce qui a été fait et ce que le navigateur a montré :",
+            "en": "It is written; here is what was done and what the browser showed:"}
 LOST = {
     "fr": "Le travail en cours n'a pas pu être repris : cette instance ne garde pas le dépôt du projet. La dernière "
           "page affichée dans le canevas reste disponible ; relancez la demande pour continuer.",

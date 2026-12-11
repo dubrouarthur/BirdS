@@ -202,7 +202,7 @@
 }
 @media (max-width: 640px) {
   /* with the notepad row the foot is tall: on a phone it scrolls with the list instead of covering it */
-  .ss-box:has(.nt-menu) {
+  .nt-menu-foot {
     position: static;
   }
 }

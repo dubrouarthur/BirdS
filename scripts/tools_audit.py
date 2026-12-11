@@ -60,6 +60,8 @@ CASES: dict[str, dict] = {
     "connect_mcp": {"action": "add", "name": "Acme Notes"},  # the official MCP registry (Bird's own list has no Acme)
     "find_recipe": {"query": "crêpes"},  # the search answers one page (below); the page fetch gets the failure
     "read_page": {"url": "https://www.service-public.fr/particuliers/vosdroits/F1234"},
+    # the image endpoint (birds/harness/imagegen.py): the built-in entry, a placeholder key (run_case sets it)
+    "generate_image": {"prompt": "a lighthouse on a rocky coast at dusk, soft watercolour", "title": "Phare"},
 }
 
 FAULTS = ("timeout", "reset", "dns", "http500", "http503", "http429", "http404", "empty", "badjson", "html")
@@ -124,6 +126,14 @@ def run_case(tool: str, fault: str, lang: str) -> dict:
         from birds.harness.tools import StaticBackend
 
         ctx.search = StaticBackend([{"title": "Crêpes", "url": "https://recettes.example.org/crepes", "snippet": ""}])
+    if tool == "generate_image":  # the built-in image endpoint with a placeholder key; no pause before its one retry
+        import os
+
+        import birds.harness.tools.image  # noqa: F401 - registers generate_image in TOOLS
+        from birds.harness import imagegen
+
+        held_key, held_sleep = os.environ.get("HF_TOKEN"), imagegen.sleep
+        os.environ["HF_TOKEN"], imagegen.sleep = "hf_audit_placeholder", (lambda s: None)
     real_resolve = guard.resolve
     guard.resolve = (lambda h: (_ for _ in ()).throw(OSError("no dns"))) if fault == "dns" else (
         lambda h: ["93.184.216.34"])  # fmt: skip
@@ -146,6 +156,9 @@ def run_case(tool: str, fault: str, lang: str) -> dict:
         out.update(outcome="crash", message=f"{type(e).__name__}: {e}"[:300])
     finally:
         guard.resolve = real_resolve
+        if tool == "generate_image":  # the placeholder key never outlives the case
+            imagegen.sleep = held_sleep
+            os.environ.pop("HF_TOKEN", None) if held_key is None else os.environ.__setitem__("HF_TOKEN", held_key)
     if out["outcome"] in ("error", "blocked", "crash"):
         # what the step would show and what the model would read, through the harness's own mapping
         step = toolerrors.describe(tool, out["outcome"], out["message"], lang) if toolerrors else None

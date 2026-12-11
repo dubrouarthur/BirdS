@@ -49,6 +49,7 @@ WHAT: dict[str, tuple[str, str]] = {
     "find_school": ("L'Annuaire de l'éducation", "The French education directory"),
     "read_page": ("La page demandée", "The requested page"),
     "find_recipe": ("La recherche de recettes", "The recipe search"),
+    "generate_image": ("La génération d'image", "Image generation"),  # birds/harness/tools/image.py
     # Bird Runner (birds/harness/runner.py): only its own failures (RUNNER_SAID), never what a program printed
     "run_python": ("L'ordinateur distant de Bird", "Bird's remote computer"),
     "file_job": ("L'ordinateur distant de Bird", "Bird's remote computer"),

@@ -10,8 +10,8 @@ document or the connectors' sealed records: it sends them with each /api/chat re
 Nothing is written on the server, no network call is made, and a temporary chat has no notepad (the page sends
 none; ``bind`` refuses one anyway).
 
-THE HOOK (three places, not made by this module's author on 11/12/2026: server.py and backends.py belong to other
-work packages; see docs/measures/chat-ux-2026-12-11.md § « À brancher »):
+THE HOOK (three places, in place since the evening of 11/12/2026 and measured through the application:
+docs/measures/chat-ux-2026-12-11.md § 3 « À travers l'application »):
 
 1. birds/web/server.py, ``ChatBody``:        ``notes: NotesIn | None = None``  (from birds.web.notes_web)
    and where the ChatRequest is built:       ``notes=None if body.temp or body.temporary else

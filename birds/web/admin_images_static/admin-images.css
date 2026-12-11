@@ -1,0 +1,183 @@
+/* « Génération d'image — endpoints » (birds/web/admin_images.py): on top of the console's sheet (admin.css), its
+   tokens and its buttons. Light and dark come from those tokens; 360 px: the cards stack, no sideways scroll. */
+.img-head {
+  display: grid;
+  gap: var(--sp-2);
+}
+.img-head p {
+  color: var(--muted);
+  max-inline-size: 70ch;
+}
+.img-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.img-bar .grow {
+  flex: 1 1 auto;
+}
+.img-list {
+  display: grid;
+  gap: var(--sp-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.img-ep {
+  padding: var(--sp-4);
+  display: grid;
+  gap: var(--sp-3);
+}
+.img-ep[data-off="1"] .img-ep-title,
+.img-ep[data-off="1"] .img-facts {
+  opacity: 0.62;
+}
+.img-ep-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.img-ep-title {
+  font: 650 var(--fs-m) / 1.3 var(--display);
+  margin-inline-end: auto;
+  overflow-wrap: anywhere;
+}
+.img-tag {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.img-tag.ok {
+  background: var(--eco-soft);
+  border-color: transparent;
+  color: var(--eco);
+}
+.img-tag.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-ink);
+}
+.img-tag.accent {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.img-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.img-facts div {
+  min-inline-size: 0;
+}
+.img-facts dt {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.img-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.img-facts code,
+.img-form code {
+  font: 0.8125rem / 1.4 var(--mono);
+}
+.img-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.img-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: var(--fs-s);
+}
+.img-result[data-kind="error"] {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.img-result img {
+  inline-size: 96px;
+  block-size: 96px;
+  object-fit: cover;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.img-form {
+  padding: var(--sp-4);
+  display: grid;
+  gap: var(--sp-4);
+}
+.img-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--sp-3) var(--sp-4);
+}
+.img-form .field select {
+  inline-size: 100%;
+  min-block-size: 44px;
+  font-size: var(--fs-m);
+}
+.img-form .hint {
+  font-weight: 400;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.img-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-s);
+}
+.img-check input {
+  inline-size: 18px;
+  min-block-size: 18px;
+  block-size: 18px;
+  padding: 0;
+}
+.img-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+}
+.img-empty {
+  padding: var(--sp-5);
+  text-align: center;
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .img-actions .btn,
+  .img-form-actions .btn {
+    flex: 1 1 auto;
+  }
+  .top .pill {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .img-result[aria-busy="true"] {
+    animation: img-pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes img-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}

@@ -168,3 +168,17 @@ def test_a_clock_is_not_a_reaction_to_the_keys(service):
     assert not got["touches sans effet"]["pass"] and "by itself" in got["touches sans effet"]["why"]
     assert got["touches sans effet"]["facts"]["self_changing"] is True
     assert got["touche qui compte"]["pass"], got["touche qui compte"]
+
+
+@needs_browser
+def test_a_game_that_steps_twice_a_second_is_seen_moving(service):
+    # live 11/12/2026 (snake, evening): at 3 cells per second two captures 320 ms apart were identical, three checks
+    # read « not moving » on a snake that ran, and the model changed its grid to pass them
+    url, _ = service
+    slow = GAME.replace("},30); draw();", "},500); draw();")
+    assert slow != GAME
+    got = accept(url, slow, [
+        {"name": "avance lentement", "steps": [{"do": "press", "key": "ArrowRight"}], "expect": {"moving": True}},
+        {"name": "au repos", "steps": [{"do": "wait", "ms": 200}], "expect": {"moving": False}}], "acc-slow")  # fmt: skip
+    assert got["avance lentement"]["pass"], got["avance lentement"]["why"]
+    assert got["au repos"]["pass"]

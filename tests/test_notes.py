@@ -165,3 +165,27 @@ def test_catalogue_entry_describes_when_to_use_it_and_is_never_pre_called():
     for word in ("long work", "decisions", "next turn", "Do NOT use it"):
         assert word in notes.DESCRIPTION
     assert catalog.NOTES_MODULES == ("notes",)
+
+
+def test_the_turn_note_tells_a_tool_loop_about_the_notepad_and_how_to_reach_its_tool():
+    """Live, 11/12/2026: in the agent loop a large catalogue keeps `notes` behind search_tools; « retiens que… » was
+    answered « C'est noté » with no call. The loop's turn is told the notepad exists (even empty) and how to load
+    the tool; a turn without the loop keeps its prompt (nothing while empty, the reminder alone with notes)."""
+    assert notes.turn_note(None, True) == "" and notes.turn_note(book()) == ""
+    empty = notes.turn_note(book(), True)
+    assert "\n" not in empty and empty.startswith("Notepad: this conversation has a notepad, empty for now")
+    assert "search_tools" in empty and "BEFORE you answer" in empty and "unless the tool call succeeded" in empty
+    assert "this project" in notes.turn_note(book(scope="project"), True)
+    kept = book({"client": "Verger du Sud, budget 12 000 €"})
+    assert notes.turn_note(kept) == notes.reminder(kept)
+    line = notes.turn_note(kept, True)
+    assert line.startswith(notes.reminder(kept)) and line.endswith(notes.LOAD) and "Verger" not in line
+    bound = notes_web.bind({"scope": "conversation", "items": {}})
+    assert bound.reminder == "" and bound.system_note() == "" and bound.system_note(True) == empty
+    assert notes_web.bind(None).system_note(True) == "" and notes_web.bind({"items": {}}, temporary=True).system_note(True) == ""
+
+
+def test_the_tool_s_one_line_in_the_search_tools_index_says_what_it_is_for():
+    from birds.harness import agentfirst
+
+    assert agentfirst._short(notes.DESCRIPTION) == "Your notepad to save what the person asks you to remember for later"

@@ -97,6 +97,12 @@ def _pptx(data: bytes) -> dict:
             "width_in": round(Emu(prs.slide_width).inches, 2)}  # fmt: skip
 
 
+def _written(text) -> bool:
+    from birds.harness.tools import deckcheck
+
+    return deckcheck.written(text)
+
+
 def _docx(data: bytes) -> dict:
     from docx import Document
 
@@ -121,7 +127,10 @@ def _xlsx(data: bytes) -> dict:
            "chart_refs": [str(getattr(getattr(se.val, "numRef", None), "f", ""))[:60] for ws in wb for c in ws._charts
                           for se in c.series][:12],
            "cond_formats": {ws.title: len(ws.conditional_formatting) for ws in wb},
-           "currency": sum(1 for ws in wb for row in ws.iter_rows() for c in row if "€" in str(c.number_format))}  # fmt: skip
+           "currency": sum(1 for ws in wb for row in ws.iter_rows() for c in row if "€" in str(c.number_format)),
+           "percent": {ws.title: sum(1 for row in ws.iter_rows() for c in row if "%" in str(c.number_format))
+                       for ws in wb},
+           "series": [_series(wb, c, se) for ws in wb for c in ws._charts for se in c.series][:24]}  # fmt: skip
     for ws in wb:
         f = [(c.coordinate, c.value) for row in ws.iter_rows() for c in row
              if isinstance(c.value, str) and c.value.startswith("=")]  # fmt: skip
@@ -132,14 +141,52 @@ def _xlsx(data: bytes) -> dict:
     return out
 
 
+def _series(wb, chart, se) -> dict:
+    """One series of a native chart, read from the file: where its name, values and categories are, whether the
+    name is a header (text) and whether the values start on a number right under a label (no header plotted, no
+    first row lost)."""
+    from openpyxl.utils import range_boundaries
+
+    def cells(ref: str):
+        sheet, _, rng = str(ref or "").replace("$", "").rpartition("!")
+        sheet = sheet.strip("'")
+        if not rng or sheet not in wb.sheetnames:
+            return None
+        c1, r1, c2, r2 = range_boundaries(rng)
+        return wb[sheet], c1, r1, c2, r2
+
+    def text(v) -> bool:
+        return isinstance(v, str) and bool(v.strip()) and not v.startswith("=")
+
+    name_ref = str(getattr(getattr(se.tx, "strRef", None), "f", "") or "") if se.tx is not None else ""
+    val_ref = str(getattr(getattr(se.val, "numRef", None), "f", "") or "")
+    cat = se.cat
+    cat_ref = str(getattr(getattr(cat, "strRef", None), "f", "") or getattr(getattr(cat, "numRef", None), "f", "")
+                  or "") if cat is not None else ""  # fmt: skip
+    out = {"chart": type(chart).__name__, "name_ref": name_ref, "values": val_ref, "categories": cat_ref,
+           "name": "", "named_by_header": False, "exact": False}  # fmt: skip
+    n, v, k = cells(name_ref), cells(val_ref), cells(cat_ref)
+    if n:
+        out["name"] = str(n[0].cell(row=n[2], column=n[1]).value)[:40]
+        out["named_by_header"] = text(n[0].cell(row=n[2], column=n[1]).value)
+    if v:
+        ws, c1, r1, _c2, r2 = v
+        first, above = ws.cell(row=r1, column=c1).value, ws.cell(row=r1 - 1, column=c1).value if r1 > 1 else None
+        # the values start on a number, right under a label, and the categories (when given) cover the same rows
+        out["exact"] = (not text(first) and first is not None and text(above)
+                        and (not k or (k[4] - k[2] == r2 - r1 and (k[2] == r1 or k[2] == k[4]))))  # fmt: skip
+    return out
+
+
 # ---------------------------------------------------------------- the page's side of a conversation
 
 
 # what this script can decide by reopening the file, per turn of a complex case (its own checks are prose)
 COMPLEX_CHECKS = {"excel-charts": [
-    ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "bar_chart"],
+    ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "bar_chart", "chart_ranges_exact",
+     "shares_in_percent"],
     ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "two_native_charts", "pie_chart",
-     "moving_average_formulas"],
+     "moving_average_formulas", "chart_ranges_exact", "file_delivered"],
     ["same_file", "kept_sheets_and_formulas"]]}
 
 
@@ -346,6 +393,12 @@ def judge(check: str, row: dict, first: dict | None, case: dict) -> bool | None:
         "synthese_sheet_formulas": lambda: (f.get("formulas") or {}).get("Synthèse", {}).get("n", 0) >= 8,
         "bar_chart": lambda: "BarChart" in (f.get("chart_types") or []),
         "pie_chart": lambda: "PieChart" in (f.get("chart_types") or []),
+        # (added 11/12/2026, second lot) every series named by its header cell and holding the numbers only; the
+        # shares shown as percentages; a turn that changes the file ends on a delivered version
+        "chart_ranges_exact": lambda: bool(f.get("series")) and all(
+            x["named_by_header"] and x["exact"] for x in f["series"]),
+        "shares_in_percent": lambda: (f.get("percent") or {}).get("Synthèse", 0) >= 4,
+        "file_delivered": lambda: bool(off) and bool(row.get("files")),
         "two_native_charts": lambda: len(f.get("chart_types") or []) >= 2,
         "moving_average_formulas": lambda: sum(1 for v in (f.get("all_formulas") or []) if "AVERAGE(" in v.upper()) >= 8,
         "kept_second_sheet": lambda: "Synthèse" in (f.get("sheets") or []),
@@ -354,8 +407,9 @@ def judge(check: str, row: dict, first: dict | None, case: dict) -> bool | None:
         "slides_exactly_5": lambda: f.get("slides") == 5,
         "slides_8_to_12": lambda: 8 <= f.get("slides", 0) <= 12,
         "content_slides_6_to_10": lambda: 6 <= f.get("slides", 0) - 1 <= 10,
-        "cover_subtitle_real": lambda: len(str(f.get("cover_subtitle") or "").split()) >= 3
-        and not HOLDER.match(str(f.get("cover_subtitle"))),
+        # (a written phrase: the builder's own date line is not a subtitle; before 11/12/2026 evening the date
+        # « 11 décembre 2026 » passed this check)
+        "cover_subtitle_real": lambda: _written(f.get("cover_subtitle")),
         "no_placeholder": lambda: "slides" in f and not f.get("holders"),
         "no_title_only_slide": lambda: "slides" in f and not f.get("title_only"),
         "no_thin_slide": lambda: "slides" in f and not f.get("thin"),

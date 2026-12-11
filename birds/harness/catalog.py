@@ -749,6 +749,36 @@ MODULES += (
     ),
 )  # fmt: skip
 
+# ---- image generation (birds/harness/tools/image.py, docs/IMAGES.md): a picture made by an image model. A PREFILL:
+# the router chooses it and writes the description (the user's words, completed: subject, style, light), the harness
+# asks the image endpoint. Offered only where an image endpoint is configured (router.available_names): a deployment
+# without one keeps its catalogue byte for byte.
+IMAGE_PROMPT_MAX = 600  # a description, not a name (a module string is otherwise MAX_STR)
+MODULES += (
+    Module(
+        "generate_image", PREFILL, "image",
+        "image à CRÉER par IA (photo, illustration, visuel, affiche) : « génère / crée / imagine une image de … » ; "
+        "prompt = la description complète ; jamais pour trouver une photo existante (images), un graphique, un "
+        "schéma ni un dessin simple « dessine … » (draw_scene) ; edit change = retouche de l'image affichée",
+        "a picture to CREATE with AI (photo, illustration, visual, poster): \"generate / create / imagine a picture "
+        "of …\"; prompt = the full description; never to find an existing photo (images), a chart, a diagram or a "
+        "simple drawing \"draw …\" (draw_scene); edit change = a retouch of the picture shown",
+        {"prompt": Arg("str", True, fr="description complète de l'image", en="full description of the picture"),
+         "aspect": Arg("enum", choices=("square", "landscape", "portrait", "wide", "tall"), soft=True),
+         "edit": Arg("enum", choices=("new", "change"), soft=True)},
+        (("génère une image d'un chat astronaute", {"prompt": "un chat astronaute flottant dans l'espace, la Terre "
+                                                              "en arrière-plan, photo réaliste"}),
+         ("crée une illustration à l'aquarelle d'un phare breton au format paysage",
+          {"prompt": "un phare breton sur une côte rocheuse, aquarelle douce", "aspect": "landscape"}),
+         ("generate a picture of a red bicycle in the rain", {"prompt": "a red bicycle in the rain on a city street, "
+                                                                        "moody photo"}),
+         ("plus réaliste, au coucher du soleil", {"prompt": "un chat astronaute flottant dans l'espace, photo très "
+                                                            "réaliste, lumière de coucher de soleil",
+                                                  "edit": "change"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 BY_NAME = {m.name: m for m in MODULES}
 
 # research before writing (birds/harness/grounding.py): the tools a deck or a document's research may call, by the
@@ -831,6 +861,8 @@ def module_schema(m: Module) -> dict:
         props["query"]["maxLength"] = 6000  # a list « a ; b ; … » of up to 25 places (check_args checks each)
     if m.name == "look_at_site":
         props["url"]["maxLength"] = SITE_URL_MAX
+    if m.name == "generate_image":
+        props["prompt"]["maxLength"] = IMAGE_PROMPT_MAX
     return {
         "type": "object",
         "properties": {
@@ -955,6 +987,12 @@ def _check(m: Module, args) -> tuple[dict | None, str]:
             host = s.split("://", 1)[-1].split("/", 1)[0]
             if not s or len(s) > SITE_URL_MAX or _BAD_CHARS.search(s) or " " in s or "." not in host:
                 return None, f"{k} is not a web address"
+            out[k] = s
+        elif name == "generate_image" and k == "prompt":
+            # a description: longer than MAX_STR, its own punctuation and quotes kept; never markup or a paste
+            s = " ".join(v.split()) if isinstance(v, str) else ""
+            if len(s) < 3 or len(s) > IMAGE_PROMPT_MAX or re.search(r"[\[\]{}<>|\\]", s):
+                return None, f"{k} is not a description"
             out[k] = s
         elif name == "find_places" and k == "query" and isinstance(v, str) and ";" in v:
             # a list of places (« Louvre ; Musée d'Orsay ; … », up to 25): each item a short name, 6000 in all

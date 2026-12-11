@@ -197,7 +197,7 @@ THIN = {"title": "La tour Eiffel", "subtitle": "…", "slides": [
 
 
 def full_deck(n=7):
-    return {"title": "La tour Eiffel", "slides": [
+    return {"title": "La tour Eiffel", "subtitle": "Trois siècles de fer, de science et de lumière", "slides": [
         {"title": f"Partie {i}", "bullets": [f"Construite de 1887 à 1889 pour l'Exposition universelle, point {i}",
                                              "330 mètres de haut depuis 2022 avec son antenne",
                                              "Environ 7 millions de visiteurs par an"]} for i in range(1, n + 1)]}  # fmt: skip
@@ -240,9 +240,9 @@ def test_after_the_fix_rounds_the_deck_is_built_without_what_must_not_ship(tmp_p
     from birds.harness.tools import deckcheck
 
     ctx = ctx_for(tmp_path)
-    for _ in range(deckcheck.ROUNDS):
+    for i in range(deckcheck.ROUNDS):  # each round a different (still thin) deck: an unchanged one is built at once
         with pytest.raises(guard.ToolError):
-            deckcheck.review(THIN, ctx)
+            deckcheck.review({**THIN, "title": f"{THIN['title']} {i}"}, ctx)
     fixed, note = deckcheck.review(THIN, ctx)
     assert "subtitle" not in fixed and [s["title"] for s in fixed["slides"]] == ["Présentation"]
     assert "Removed before building" in note and "Still weak" in note
@@ -282,3 +282,36 @@ def test_the_fixed_cases_hold_the_two_reports_of_the_owner():
     assert cases["P"]["turns"][1]["open_table"] and "no_new_canvas" in cases["P"]["turns"][1]["checks"]
     assert cases["F"]["turns"][0]["ask"] == "Fais une présentation sur la tour Eiffel"
     assert set(cases) == set("ABCDEPFGH")
+
+
+def test_a_deck_sent_back_and_resubmitted_unchanged_is_built_not_refused_again():
+    """Production, 11/12/2026: the same 5-slide deck three times, the third call stopped by the repetition guard,
+    no presentation for the person."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from birds.harness.guard import ToolError
+    from birds.harness.tools import deckcheck
+
+    args = {"title": "La tour Eiffel", "slides": [
+        {"title": f"Partie {i}", "bullets": ["Un fait précis et complet sur la tour Eiffel à Paris",
+                                              "Un second fait précis et complet sur sa construction"]}
+        for i in range(1, 6)]}
+    ctx = SimpleNamespace()
+    with pytest.raises(ToolError):
+        deckcheck.review(dict(args), ctx)
+    built, note = deckcheck.review(dict(args), ctx)  # unchanged: built now
+    assert len(built["slides"]) == 5 and "Still weak" in note
+
+
+def test_the_cover_needs_a_written_subtitle_not_a_date():
+    """Deck F looked at on 11/12/2026: title, date and « 11 diapositives » on the cover, no sentence."""
+    from birds.harness.tools import deckcheck
+
+    deck = full_deck()
+    assert deckcheck.defects(deck) == []
+    assert any("no subtitle" in d for d in deckcheck.defects({k: v for k, v in deck.items() if k != "subtitle"}))
+    for date in ("11 décembre 2026", "Décembre 2026", "December 11th, 2026", "2026", "Paris"):
+        assert any("only a date or a word" in d for d in deckcheck.defects({**deck, "subtitle": date})), date
+    assert deckcheck.written("Une histoire de fer et de lumière") and not deckcheck.written("le 11 décembre 2026")

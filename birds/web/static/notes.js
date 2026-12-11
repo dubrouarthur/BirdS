@@ -328,7 +328,9 @@ function followToolsMenu() {
     const foot = menu.querySelector(".ss-box");
     if (!foot || foot.querySelector(".nt-menu")) return;
     const row = menuRow();
-    if (row) foot.append(row);
+    if (!row) return;
+    foot.classList.add("nt-menu-foot"); // a phone: the taller foot scrolls with the list (notes.css)
+    foot.append(row);
   };
   new MutationObserver(place).observe(menu, { childList: true });
   place();

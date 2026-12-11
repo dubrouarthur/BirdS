@@ -822,7 +822,8 @@ READ_START = {"type": "integer", "minimum": 0, "maximum": 100000,
               "description": "Line of the map to start from (the previous page's last line gives it)."}
 SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_office_file. A deck is a real "
               "presentation: first gather the facts with your tools (several sources, not one card), plan the "
-              "outline (the title slide is made from `title`; 6 to 10 content slides unless the person asks for a "
+              "outline (the title slide is made from `title` and `subtitle`, one written phrase that says what the "
+              "deck shows, never a date alone; 6 to 10 content slides unless the person asks for a "
               "number; a last slide with the key takeaways), then write every slide with 3 to 5 bullets of "
               "concrete facts (dates, figures, names) from what you gathered. Bird checks the deck before building "
               "it (no placeholder such as « … », no slide with only a title, no thin slide) and returns what to "
