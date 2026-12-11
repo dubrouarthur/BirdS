@@ -1,5 +1,5 @@
 {
- "note": "Reviewed by hand: which registry servers enter the Bird connector library, under what name, category and our own FR/EN description. Read by scripts/connectors_harvest.py.",
+ "note": "Reviewed by hand: which registry servers enter the Bird connector library, under what name, category and our own FR/EN description. Read by scripts/connectors_harvest.py. listing_only: the server lists its tools to anyone but acts on a private account (calls not tried): it stays « soon ».",
  "reviewed": "2026-12-11",
  "categories": [
   {
@@ -920,7 +920,8 @@
    "description": {
     "fr": "Gestion à distance des appareils et applications Android de l'entreprise.",
     "en": "Remote management of company Android devices and apps."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.bigtableadmin/mcp": {
    "id": "google-bigtable",
@@ -931,7 +932,8 @@
    "description": {
     "fr": "Gérer vos ressources Bigtable en langage naturel.",
     "en": "Manage your Bigtable resources in plain language."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.composer/mcp": {
    "id": "google-composer",
@@ -942,7 +944,8 @@
    "description": {
     "fr": "Gérer vos environnements Cloud Composer (Airflow).",
     "en": "Manage your Cloud Composer (Airflow) environments."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.compute/mcp": {
    "id": "google-compute",
@@ -953,7 +956,8 @@
    "description": {
     "fr": "Gérer l'infrastructure Compute Engine de Google Cloud.",
     "en": "Manage Google Cloud Compute Engine infrastructure."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.container/mcp": {
    "id": "google-gke",
@@ -964,7 +968,8 @@
    "description": {
     "fr": "Lire vos ressources GKE et Kubernetes.",
     "en": "Read your GKE and Kubernetes resources."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.datastream/mcp": {
    "id": "google-datastream",
@@ -975,7 +980,8 @@
    "description": {
     "fr": "Gérer vos flux de réplication Datastream.",
     "en": "Manage your Datastream replication streams."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.design/mcp": {
    "id": "google-design",
@@ -986,7 +992,8 @@
    "description": {
     "fr": "Aides à la conception d'interfaces pour les systèmes d'IA.",
     "en": "UX design capabilities for AI systems."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.developerknowledge/mcp": {
    "id": "google-developer-knowledge",
@@ -997,7 +1004,8 @@
    "description": {
     "fr": "La documentation publique des développeurs Google.",
     "en": "Google's public developer documentation."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.firestore/mcp": {
    "id": "google-firestore",
@@ -1008,7 +1016,8 @@
    "description": {
     "fr": "Gérer vos bases Firestore en langage naturel.",
     "en": "Manage your Firestore databases in plain language."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.mapstools/mcp": {
    "id": "google-maps",
@@ -1019,7 +1028,8 @@
    "description": {
     "fr": "Données géographiques fiables de Google Maps.",
     "en": "Trusted geospatial data from Google Maps."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.memorystore/mcp": {
    "id": "google-memorystore",
@@ -1030,7 +1040,8 @@
    "description": {
     "fr": "Gérer instances et sauvegardes Memorystore pour Valkey.",
     "en": "Manage Memorystore for Valkey instances and backups."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.monitoring/mcp": {
    "id": "google-monitoring",
@@ -1041,7 +1052,8 @@
    "description": {
     "fr": "Performances, disponibilité et santé de vos applications Google Cloud.",
     "en": "Performance, availability and health of your Google Cloud apps."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.run/mcp": {
    "id": "google-cloud-run",
@@ -1052,7 +1064,8 @@
    "description": {
     "fr": "Déployer des applications sur Cloud Run.",
     "en": "Deploy applications to Cloud Run."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.sqladmin/mcp": {
    "id": "google-cloud-sql",
@@ -1063,7 +1076,8 @@
    "description": {
     "fr": "Créer, gérer et interroger vos bases Cloud SQL.",
     "en": "Create, manage and query your Cloud SQL databases."
-   }
+   },
+   "listing_only": true
   },
   "com.googleapis.stitch/mcp": {
    "id": "google-stitch",
@@ -1074,7 +1088,8 @@
    "description": {
     "fr": "Générer des interfaces avec Stitch en langage naturel.",
     "en": "Generate interfaces with Stitch in plain language."
-   }
+   },
+   "listing_only": true
   },
   "com.green-api/whatsapp": {
    "id": "green-api",
@@ -3051,6 +3066,10 @@
    "description": {
     "fr": "Explorer en lecture les jeux de données publics français de data.gouv.fr.",
     "en": "Explore, read-only, the French public datasets of data.gouv.fr."
+   },
+   "sends": {
+    "fr": "les mots de votre recherche de jeux de données",
+    "en": "the words of your dataset search"
    }
   },
   {
@@ -3191,6 +3210,10 @@
    "description": {
     "fr": "La documentation, les guides et les nouveautés d'AWS.",
     "en": "AWS documentation, guides and announcements."
+   },
+   "sends": {
+    "fr": "votre question sur AWS et les mots de votre recherche",
+    "en": "your AWS question and the words of your search"
    }
   },
   {

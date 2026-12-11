@@ -53,7 +53,7 @@ import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { isWorkTurn } from "./work-data.js"; // a code / document work turn: its own activity view (work-view.js)
 import { heldHead, todoList, workEnd, workRowsEl } from "./work-view.js";
-import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
+import { isRunStep, threadCards } from "./terminal-data.js"; // the console of Bird Runner: in the details, never in the thread
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
 import { thinkingSeconds, thinkingTokens, thoughtHead, thoughtTokens, thoughtsOf, traceSegments, traced } from "./trace-data.js"; // the reasonings among the steps
@@ -379,112 +379,124 @@ function stepRow(turn, raw, asking) {
     step.status
   ];
   const what = target(step.tool, step.arguments);
-  return h(
-    "li",
-    { class: `step step-${step.status}${injection ? " step-flagged" : ""}` },
-    details(
-      "step-box",
-      turn.ui.stepOpen[step.index] ?? injection,
-      (value) => (turn.ui.stepOpen[step.index] = value),
-      [
-        h("span", { class: "step-icon" }, icon(step.tool)),
-        h(
-          "span",
-          { class: "step-title" },
-          h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
-          what && h("span", { class: "step-target", text: what }),
-          // a rung of the retry ladder (birds/harness/persist.py): Bird tried again before concluding. Inside the
-          // title, so that on a phone it wraps under the step's name instead of squeezing it
-          step.info?.ladder &&
-            h("span", {
-              class: "badge badge-auto badge-ladder",
-              title: t("step.ladder.title"),
-              text: t(`step.ladder.${step.info.ladder}`),
-            }),
-          // a real failure says why in the row itself, in the provider's calm sentence (never « échec » alone)
-          step.status === "error" && step.summary && step.info?.code && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
-        ),
-        step.info?.label &&
-          h("span", {
-            class: "badge badge-src", // a fallback is a calm line in the step, never a warning
-            title: step.info.fallback_from
-              ? t("steps.fallback", { from: step.info.fallback_from, label: step.info.label })
-              : t("steps.via", { label: step.info.label }),
-            // screen readers get the whole search trail, not only the engine that answered
-            "aria-label": step.info.trail
-              ? t("steps.trail", { trail: step.info.trail })
-              : t("steps.via", { label: step.info.label }),
-            text: step.info.label,
-          }),
-        browserRead(step) &&
-          h("span", { class: "badge badge-src", title: t("steps.browser"), text: t("steps.browser.short") }),
-        step.info?.auto &&
-          !step.info?.ladder &&
-          h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
-        injection &&
-          h(
-            "span",
-            { class: "badge badge-warn badge-flag", title: t("steps.flagged") },
-            icon("alert"),
-            h("span", { class: "badge-flag-text", text: t("steps.flagged") }),
-          ),
-        h(
-          "span",
-          { class: "step-status" },
-          step.status === "running"
-            ? h("span", { class: "spinner", "aria-hidden": "true" })
-            : icon(statusIcon || "check", `status-${step.status === "error" ? "failed" : step.status}`),
-          step.status === "awaiting"
-            ? h("span", { class: "step-await-text", text: t("status.awaiting") })
-            : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
-          step.status !== "running" &&
-            sumDuration(step.seconds) &&
-            h("span", { class: "num", text: sumDuration(step.seconds) }),
-        ),
-        icon("chevron", "chev"),
-      ],
+  // a run on Bird Runner opens on its console (command, output, how it ended; live while it runs): the one place it
+  // is shown, never in the thread (terminal.js stepConsole). Drawn when opened only
+  const run = isRunStep(step) ? h("div", { class: "step-console" }) : null;
+  const box = details(
+    "step-box",
+    turn.ui.stepOpen[step.index] ?? injection,
+    (value) => (turn.ui.stepOpen[step.index] = value),
+    [
+      h("span", { class: "step-icon" }, icon(step.tool)),
       h(
-        "div",
-        { class: "step-body" },
-        injection &&
-          h(
-            "p",
-            { class: "step-warning" },
-            icon("shield"),
-            h("span", { text: t("steps.injection") }),
-          ),
-        injection && step.flagged_excerpt && ignoredQuote(step),
-        // an MCP tool of a Studio agent: its own card (server, tool, what was sent, a readable answer)
-        ...(isMcpStep(step)
-          ? [mcpCard(step)]
-          : [
-              h("p", { class: "eyebrow", text: t("steps.args") }),
-              h("dl", { class: "kv" }, argRows(step.arguments)),
-              (step.preview || step.summary) && h("p", { class: "eyebrow", text: t("steps.result") }),
-              step.summary && h("p", { class: "step-summary", text: step.summary }),
-              step.preview && h("p", { class: "step-preview", text: step.preview }),
-            ]),
-        browserCard(step),
-        step.info?.fallback_from &&
-          !step.info?.trail &&
-          h("p", {
-            class: "hint",
-            text: t("steps.fallback", { from: step.info.fallback_from, label: step.info.label }),
+        "span",
+        { class: "step-title" },
+        h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
+        what && h("span", { class: "step-target", text: what }),
+        // a rung of the retry ladder (birds/harness/persist.py): Bird tried again before concluding. Inside the
+        // title, so that on a phone it wraps under the step's name instead of squeezing it
+        step.info?.ladder &&
+          h("span", {
+            class: "badge badge-auto badge-ladder",
+            title: t("step.ladder.title"),
+            text: t(`step.ladder.${step.info.ladder}`),
           }),
-        step.info?.trail &&
-          step.status !== "error" &&
-          h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
-        (step.repairs || []).length > 0 &&
-          h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
-        step.status === "error" &&
-          /^make_(slides|document|sheet)$/.test(step.tool) &&
-          turn.status !== "running" &&
-          button("btn-outline btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, step), {
-            "data-retry-step": String(step.index),
-          }),
+        // a real failure says why in the row itself, in the provider's calm sentence (never « échec » alone)
+        step.status === "error" && step.summary && step.info?.code && isFailure(step) && h("span", { class: "step-why", text: step.summary }),
       ),
+      step.info?.label &&
+        h("span", {
+          class: "badge badge-src", // a fallback is a calm line in the step, never a warning
+          title: step.info.fallback_from
+            ? t("steps.fallback", { from: step.info.fallback_from, label: step.info.label })
+            : t("steps.via", { label: step.info.label }),
+          // screen readers get the whole search trail, not only the engine that answered
+          "aria-label": step.info.trail
+            ? t("steps.trail", { trail: step.info.trail })
+            : t("steps.via", { label: step.info.label }),
+          text: step.info.label,
+        }),
+      browserRead(step) &&
+        h("span", { class: "badge badge-src", title: t("steps.browser"), text: t("steps.browser.short") }),
+      step.info?.auto &&
+        !step.info?.ladder &&
+        h("span", { class: "badge badge-auto", title: t("step.auto.title"), text: t("step.auto") }),
+      injection &&
+        h(
+          "span",
+          { class: "badge badge-warn badge-flag", title: t("steps.flagged") },
+          icon("alert"),
+          h("span", { class: "badge-flag-text", text: t("steps.flagged") }),
+        ),
+      h(
+        "span",
+        { class: "step-status" },
+        step.status === "running"
+          ? h("span", { class: "spinner", "aria-hidden": "true" })
+          : icon(statusIcon || "check", `status-${step.status === "error" ? "failed" : step.status}`),
+        step.status === "awaiting"
+          ? h("span", { class: "step-await-text", text: t("status.awaiting") })
+          : h("span", { class: "sr-only", text: t(`status.${step.status}`) }),
+        step.status !== "running" &&
+          sumDuration(step.seconds) &&
+          h("span", { class: "num", text: sumDuration(step.seconds) }),
+      ),
+      icon("chevron", "chev"),
+    ],
+    h(
+      "div",
+      { class: "step-body" },
+      injection &&
+        h(
+          "p",
+          { class: "step-warning" },
+          icon("shield"),
+          h("span", { text: t("steps.injection") }),
+        ),
+      injection && step.flagged_excerpt && ignoredQuote(step),
+      // an MCP tool of a Studio agent: its own card (server, tool, what was sent, a readable answer)
+      ...(run
+        ? [run]
+        : isMcpStep(step)
+        ? [mcpCard(step)]
+        : [
+            h("p", { class: "eyebrow", text: t("steps.args") }),
+            h("dl", { class: "kv" }, argRows(step.arguments)),
+            (step.preview || step.summary) && h("p", { class: "eyebrow", text: t("steps.result") }),
+            step.summary && h("p", { class: "step-summary", text: step.summary }),
+            step.preview && h("p", { class: "step-preview", text: step.preview }),
+          ]),
+      browserCard(step),
+      step.info?.fallback_from &&
+        !step.info?.trail &&
+        h("p", {
+          class: "hint",
+          text: t("steps.fallback", { from: step.info.fallback_from, label: step.info.label }),
+        }),
+      step.info?.trail &&
+        step.status !== "error" &&
+        h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
+      (step.repairs || []).length > 0 &&
+        h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
+      step.status === "error" &&
+        /^make_(slides|document|sheet)$/.test(step.tool) &&
+        turn.status !== "running" &&
+        button("btn-outline btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, step), {
+          "data-retry-step": String(step.index),
+        }),
     ),
   );
+  if (run) {
+    const fill = () => {
+      if (!box.open) return run.replaceChildren();
+      // the console module is lazy (widgets.js, terminal.css): the step is drawn again when it arrives
+      const el = heavy() ? lazy.mods.widgets.stepConsole(turn, step.index) : null;
+      run.replaceChildren(el || h("dl", { class: "kv" }, argRows(step.arguments)));
+    };
+    fill();
+    box.addEventListener("toggle", fill);
+  }
+  return h("li", { class: `step step-${step.status}${injection ? " step-flagged" : ""}` }, box);
 }
 
 /**
@@ -2315,20 +2327,16 @@ function quoteFirst(turn) {
 function widgetsFor(turn, entry, { held = false } = {}) {
   // the answer's cards, or the ones sent as each pre-called tool returned (`widget` event): shown while the model
   // writes, and kept when it fails
-  let cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
-  // while Bird works, a console is a step (its row opens on it), not a result waiting for the answer (owner,
-  // 11/12/2026: « la console s'affiche en gros sans raison en thinking »): it joins the answer when Bird is done
-  if (held) cards = cards.filter((w) => !w || w.type !== "terminal");
-  // + the runs on Bird's remote computer that have no card yet (terminal-data.js): the one in progress shows its
-  // command in the console at once, one that gave no result stays in the session
-  const pending = held ? [] : pendingRuns(turn, cards);
-  const list = pending.length ? [...cards, ...pending] : cards;
+  const cards = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
+  // the console of Bird Runner never sits in the thread, neither while Bird works nor after (owner, 11/12/2026: « pas
+  // besoin d'afficher le runner dans l'UI si on clique pas sur le détail du think ») : each run opens on its console
+  // from its step in the details (stepRow). The pictures a run drew stay, as their own card, once the answer is here
+  const list = held ? cards.filter((w) => !w || w.type !== "terminal") : threadCards(cards);
   if (!list.length || !heavy()) return null;
-  const runs = pending.map((w) => `${w.step}:${w.live || "card"}`).join();
   // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
-  if (entry.widgetsOf !== cards || entry.widgetsRuns !== runs || entry.widgetsStale !== state.stale) {
+  if (entry.widgetsOf !== cards || entry.widgetsHeld !== held || entry.widgetsStale !== state.stale) {
     entry.widgetsOf = cards;
-    entry.widgetsRuns = runs;
+    entry.widgetsHeld = held;
     entry.widgetsStale = state.stale;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
     // open full screen, an expanded list); others are drawn again and take over a full screen left open
@@ -2417,9 +2425,17 @@ function workBody(turn, { tail = 0 } = {}) {
       open: turn.ui.workOpen,
       remember: (key, value) => (turn.ui.workOpen[key] = value),
       label: (step) => toolLabel(stepTool(step)),
-      detail: (steps) => h("ol", { class: "timeline wk-detail" }, steps.map((s) => stepRow(turn, s, asking))),
+      detail: (steps) => runConsoles(turn, steps) || h("ol", { class: "timeline wk-detail" }, steps.map((s) => stepRow(turn, s, asking))),
     }),
   ].filter(Boolean);
+}
+
+/** A work row of runs on Bird Runner opens straight on their console (command, output, status; live while it runs),
+ *  never on a second fold; null when a step is not a run or the console module is not here yet. */
+function runConsoles(turn, steps) {
+  if (!steps.length || !steps.every(isRunStep) || !heavy()) return null;
+  const els = steps.map((s) => lazy.mods.widgets.stepConsole(turn, s.index));
+  return els.every(Boolean) ? h("div", { class: "step-console wk-console" }, els) : null;
 }
 
 function workLine(turn, plan, steps, flight) {

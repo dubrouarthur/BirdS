@@ -38,22 +38,27 @@ test("search: every word must match, accents and case ignored, name, publisher, 
   const ids = (opts) => C.filterConnectors(CAT, opts).map((c) => c.id);
   assert.equal(ids({}).length, CAT.connectors.length);
   assert.deepEqual(ids({ query: "CONTEXT7" }), ["context7"]);
-  assert.deepEqual(ids({ query: "upstash" }), ["context7"]); // the publisher
+  assert.ok(ids({ query: "upstash" }).includes("context7")); // the publisher
+  assert.ok(ids({ query: "upstash" }).every((id) => byId(id).publisher === "Upstash"));
   assert.ok(ids({ query: "depot" }).includes("deepwiki")); // « dépôt » without its accents
   assert.deepEqual(ids({ query: "repository", lang: "en" }).includes("deepwiki"), true);
   assert.deepEqual(ids({ query: "depot", lang: "en" }).includes("deepwiki"), false); // the other language is not searched
   assert.ok(ids({ query: "paiement" }).includes("stripe")); // the category's label
   assert.deepEqual(ids({ query: "documentation cloudflare" }), ["cloudflare-docs"]); // both words
   assert.deepEqual(ids({ query: "zzzz" }), []);
-  assert.deepEqual(ids({ category: "documentation" }), ["context7", "cloudflare-docs", "deepwiki"]); // catalogue order
-  assert.deepEqual(ids({ category: "documentation", query: "wiki" }), ["deepwiki"]);
+  const docs = ids({ category: "documentation" });
+  assert.deepEqual(docs, CAT.connectors.filter((c) => c.category === "documentation").map((c) => c.id)); // catalogue order
+  assert.ok(docs.includes("context7") && docs.includes("cloudflare-docs") && docs.includes("deepwiki"));
+  assert.deepEqual(ids({ category: "documentation", query: "deepwiki" }), ["deepwiki"]);
+  assert.ok(ids({ query: "jeux donnees francais" }).includes("datagouv")); // FR first, accents folded
   assert.deepEqual(C.filterConnectors(null, { query: "x" }), []);
 });
 
 test("categories: only those with an entry are offered, in the catalogue's order, in the person's language", () => {
   const shown = C.categoriesOf(CAT).map((c) => c.id);
-  assert.ok(!shown.includes("public-data")); // defined for later, no entry yet: no empty chip
-  assert.deepEqual(shown, ["documentation", "development", "ai", "productivity", "payments"]);
+  assert.deepEqual(shown, CAT.categories.map((c) => c.id).filter((id) => CAT.connectors.some((x) => x.category === id)));
+  assert.ok(shown.includes("france") && shown.includes("public-data") && shown.length >= 15);
+  assert.equal(C.categoriesOf({ categories: [{ id: "vide", fr: "Vide", en: "Empty" }], connectors: [] }).length, 0); // no empty chip
   assert.equal(C.categoryLabel(CAT, "ai", "fr"), "IA et modèles");
   assert.equal(C.categoryLabel(CAT, "ai", "en"), "AI and models");
   assert.equal(C.categoryLabel(CAT, "nope", "fr"), "");
@@ -65,12 +70,22 @@ test("badges: « sans compte », « jeton », « lecture seule » only when ever
   assert.deepEqual(C.badgesOf(byId("deepwiki")), ["free"]); // its tools do not declare themselves read-only
   assert.deepEqual(C.badgesOf(byId("huggingface")), ["free"]); // 3 of 11
   assert.deepEqual(C.badgesOf(byId("github")), ["token"]);
-  for (const id of ["notion", "linear", "sentry", "stripe"]) assert.deepEqual(C.badgesOf(byId(id)), ["soon"]);
+  for (const id of ["notion", "linear", "sentry", "stripe", "asana", "exa"]) assert.deepEqual(C.badgesOf(byId(id)), ["soon"]);
   assert.equal(C.needsToken(byId("github")), true);
   assert.equal(C.needsToken(byId("huggingface")), false);
   assert.equal(C.optionalToken(byId("huggingface")), true);
   assert.equal(C.optionalToken(byId("deepwiki")), false);
   assert.equal(C.isSoon(byId("notion")), true);
+  // why a « soon » entry waits, worded by the page
+  assert.equal(C.soonReason(byId("notion")), "oauth");
+  assert.equal(C.soonReason(byId("exa")), "unverified");
+  assert.equal(C.soonReason({ status: "soon", transport: "sse", auth: { kind: "none" }, verified: { result: "open" } }), "sse");
+  assert.equal(C.soonReason(byId("google-compute")), "account"); // its listing is public, its calls are not
+  assert.equal(C.soonReason(byId("context7")), "");
+  assert.equal(C.verifiedKey(byId("exa")), "studio.lib.unverified");
+  assert.equal(C.verifiedKey(byId("context7")), "studio.lib.verified");
+  for (const code of ["unverified", "sse", "account"]) for (const lang of ["fr", "en"]) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.perm.soon.${code}`], `${lang} ${code}`);
+  for (const lang of ["fr", "en"]) assert.ok(CONNECTOR_STRINGS[lang]["studio.lib.unverified"].includes("{date}"));
 });
 
 test("a connector is saved as an ordinary server: the pasted-URL shape, a token as Bearer, never a secret in it", () => {
@@ -146,10 +161,12 @@ test("the catalogue as the page uses it: texts in both languages, a privacy line
       assert.ok(C.text(c.description, lang), `${c.id} description ${lang}`);
       assert.ok(C.text(c.verified.what, lang), `${c.id} verified ${lang}`);
       if (!C.isSoon(c)) assert.ok(C.text(c.sends, lang), `${c.id} sends ${lang}`);
-      if (C.needsToken(c) || C.optionalToken(c)) assert.ok(C.text(c.auth.token_note, lang), `${c.id} token note ${lang}`);
+      if (!C.isSoon(c) && (C.needsToken(c) || C.optionalToken(c))) assert.ok(C.text(c.auth.token_note, lang), `${c.id} token note ${lang}`);
     }
-    assert.match(c.monogram, /^[A-Za-z0-9]{1,3}$/); // a neutral monogram, never a logo
-    assert.ok(!("logo" in c) && !("icon" in c));
+    assert.match(c.monogram, /^[A-Za-z0-9]{1,3}$/); // a neutral monogram, the fallback of an icon
+    assert.ok(!("logo" in c));
+    if ("icon" in c) assert.match(c.icon, /^[a-z0-9][a-z0-9-]*\.(svg|png|webp)$/); // a local file, never a remote one
+    if (c.website) assert.ok(C.safeLink(c.website), `${c.id} website`);
   }
   assert.equal(C.text(null, "fr"), "");
 });

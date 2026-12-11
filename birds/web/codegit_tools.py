@@ -1291,12 +1291,16 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                     s.info["widget"] = bg_card(tid)
 
     def run_todo(args: dict) -> str:
-        items = []
+        items, seen = [], set()
         for i, t in enumerate((args.get("todos") or [])[:TODO_MAX]):
             if isinstance(t, dict) and str(t.get("text") or "").strip():
                 status = t.get("status") if t.get("status") in ("pending", "in_progress", "done") else "pending"
-                items.append({"id": str(t.get("id") or i + 1)[:8], "text": " ".join(str(t["text"]).split())[:120],
-                              "status": status})  # fmt: skip
+                # a word id (« structure », live 11/12/2026: refused twice at 8 characters) is kept short for the
+                # card; two ids that end up alike get their rank instead
+                key = str(t.get("id") or i + 1)[:8]
+                key = key if key not in seen else str(i + 1)
+                seen.add(key)
+                items.append({"id": key, "text": " ".join(str(t["text"]).split())[:120], "status": status})
         st["todos"] = items
         last.clear()
         last.update({"work": {"kind": "todo", "todos": items}})
@@ -1378,7 +1382,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
              ("Revenir en arrière", "Go back"), ("Revenir (commit)", "Go back (commit)")),
         tool("todo_write", {"todos": {"type": "array", "maxItems": TODO_MAX, "items": {
                  "type": "object", "additionalProperties": False, "required": ["text", "status"], "properties": {
-                     "id": {"type": "string", "maxLength": 8},
+                     "id": {"type": "string", "maxLength": 40},
                      "text": {"type": "string", "minLength": 1, "maxLength": 120},
                      "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}}}},
              ["todos"], run_todo, "read", ("Liste de tâches", "To-do list"), ("Tâches", "To-do")),

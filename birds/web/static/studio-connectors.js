@@ -153,7 +153,7 @@ function card(c, ctx, repaint) {
       h("div", { class: "sd-card-text" }, h("h4", { class: "sd-card-name" }, name), h("p", { class: "sdc-pub", text: t("studio.lib.by", { publisher: c.publisher }) }))),
     h("div", { class: "sdc-body" }, h("p", { class: "sd-card-desc sdc-desc", text: C.text(c.description, lang()) }), badges(c)),
     h("div", { class: "sd-card-foot sdc-foot" },
-      linked && !ctx.agent && ctx.onAgent ? h("p", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") })) : h("p", { class: "sd-card-meta num", text: t("studio.lib.verified", { date: C.verifiedDate(c, lang()) }) }), action));
+      linked && !ctx.agent && ctx.onAgent ? h("p", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") })) : h("p", { class: "sd-card-meta num", text: t(C.verifiedKey(c), { date: C.verifiedDate(c, lang()) }) }), action));
 }
 
 /** « Connecter » on a card that asks nothing: the tools are listed through Bird's server, the server is saved. */
@@ -223,7 +223,7 @@ function sheet(c, ctx, trigger, repaint) {
   };
   const paintPerms = () => {
     permsPart.hidden = !soon && !(tools && tools.length);
-    if (soon) return void (perms.textContent = t("studio.lib.perm.soon", { publisher: c.publisher }));
+    if (soon) return void (perms.textContent = t(C.soonReason(c) === "oauth" ? "studio.lib.perm.soon" : `studio.lib.perm.soon.${C.soonReason(c)}`, { publisher: c.publisher }));
     if (!tools) return void (perms.textContent = "");
     const p = C.permissionsOf(tools);
     const said = p.kind === "all_read" ? tn("studio.lib.perm.all_read", p.total) : p.kind === "mixed" ? tn("studio.lib.perm.mixed", p.write, { read: num(p.read) }) : p.kind === "no_read" ? t("studio.lib.perm.no_read") : "";
@@ -377,7 +377,7 @@ function sheet(c, ctx, trigger, repaint) {
   const about = h("dl", { class: "sdc-about" },
     h("dt", { text: t("studio.lib.sheet.address") }), h("dd", { class: "sd-mono", text: c.url }),
     h("dt", { text: t("studio.lib.sheet.registry") }), h("dd", { class: c.registry ? "sd-mono" : "", text: c.registry || t("studio.lib.sheet.registry.none") }),
-    h("dt", { text: t("studio.lib.verified", { date: C.verifiedDate(c, lang()) }) }), h("dd", null, C.text(c.verified.what, lang()), c.verified.server ? ` (${c.verified.server})` : ""),
+    h("dt", { text: t(C.verifiedKey(c), { date: C.verifiedDate(c, lang()) }) }), h("dd", null, C.text(c.verified.what, lang()), c.verified.server ? ` (${c.verified.server})` : ""),
     c.docs_url && h("dt", { text: t("studio.lib.sheet.docs") }), c.docs_url && h("dd", null, link(c.docs_url, C.hostOf(c.docs_url))));
   const close = button("btn-quiet sd-btn", null, t(soon || (linked && !agent) ? "studio.lib.sheet.close" : "studio.cancel"), () => dlg.close(), { id: "sdc-close" });
   const manage = linked && !agent && ctx.onMine && button("btn-outline sd-btn", null, t("studio.lib.sheet.manage"), () => ((dlg.returnFocus = null), dlg.close(), ctx.onMine(linked)), { id: "sdc-manage" });

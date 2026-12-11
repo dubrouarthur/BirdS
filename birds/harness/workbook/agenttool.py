@@ -98,6 +98,18 @@ def note_state(workspace: Path, names: list[str], patches: dict | None) -> None:
         log.debug("workbook state not kept", exc_info=True)
 
 
+def patch_count(workspace, name: str) -> int:
+    """How many changes of the browser's patch log the person's workbook ``name`` carries this turn (its Classeur
+    versions are 1 + that): the office tools number the next version of the same file after them. 0 when none."""
+    try:
+        with _LOCK:
+            raw = dict(_STATE.get(str(Path(workspace).resolve())) or {})
+        got = next((v for k, v in raw.items() if Path(str(k)).name.lower() == Path(str(name)).name.lower()), [])
+        return len(got) if isinstance(got, list) else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _files(workspace) -> dict[str, list]:
     try:
         root = Path(workspace).resolve()

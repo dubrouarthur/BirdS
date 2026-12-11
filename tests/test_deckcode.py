@@ -32,6 +32,7 @@ d.kpis("Les indicateurs clés", [("+12 %", "croissance du CA"), ("18 %", "marge"
 d.chart("Le CA progresse", "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.2, 2.4]}, message="+12 % en un an",
         unit="M€")
 d.steps("Objectifs 2027", [("Recruter", "deux commerciaux"), ("Ouvrir", "un second site"), ("Viser", "3 M€")])
+d.two_columns("Ce qui a porté le trimestre", ("Moteurs", ["Trois nouveaux clients"]), ("Vigilance", ["Marge à tenir"]))
 d.closing("À retenir", ["CA de 2,4 M€, +12 %", "Marge de 18 %"], call="Valider le plan 2027")
 d.save()
 """
@@ -203,3 +204,43 @@ def test_the_agent_offers_make_deck_with_a_runner_and_hints_it_for_a_new_deck(cf
     finally:
         del os.environ[deckcode.ENV]
     assert json.dumps(deckcode.schema())  # a plain JSON schema
+
+
+def test_a_sketch_goes_back_unless_the_person_named_the_length(tmp_path):
+    from birds.canvas import birddeck
+
+    d = birddeck.Deck("T", folder=str(tmp_path))
+    d.cover()
+    d.big_number("330 m", "de haut", title="Haute")
+    d.closing("À retenir", ["a b", "c d"])
+    d.save()
+    man = json.loads((tmp_path / "deck.json").read_text())
+    data = (tmp_path / "out.pptx").read_bytes()
+    assert any("only 1 content slides" in x for x in deckrender.check(data, man, [], "Fais une présentation sur X"))
+    assert not any("content slides" in x for x in deckrender.check(data, man, [], "Fais 3 diapos sur X"))
+
+
+def test_with_make_deck_the_template_deck_is_only_loadable():
+    tools = [{"type": "function", "function": {"name": n, "description": "x", "parameters": {}}}
+             for n in ("make_slides", "make_document", "web_search")]
+    shown, later = agentfirst.split(tools, deck=True)
+    assert "make_slides" not in shown and [t["function"]["name"] for t in later] == ["make_slides"]
+    shown4b, later4b = agentfirst.split(tools)
+    assert "make_slides" in shown4b and not later4b
+
+
+def test_a_search_for_a_presentation_points_to_make_deck():
+    from types import SimpleNamespace
+
+    tools = [{"type": "function", "function": {"name": n, "description": d, "parameters": {"properties": {}}}}
+             for n, d in (("make_slides", "Make a presentation deck."), ("make_map", "A map."))]
+    agent = SimpleNamespace(tools=tools)
+    ctx = SimpleNamespace(deferred={"make_slides", "make_map"}, deck_native=True)
+    out = agentfirst._search(agent, {"query": "présentation presentation"}, None, ctx)
+    assert out.startswith("A new presentation") and "make_deck" in out and "make_slides" in ctx.deferred
+    out = agentfirst._search(agent, {"query": "make_slides"}, None, ctx)  # by its exact name: loaded
+    assert "- make_slides:" in out and "make_slides" not in ctx.deferred
+    ctx4b = SimpleNamespace(deferred={"make_slides"}, deck_native=False)
+    assert "- make_slides:" in agentfirst._search(agent, {"query": "presentation"}, None, ctx4b)
+    index = agentfirst.schemas([tools[0]], False, None, deck=True)
+    assert "fallback only: a new presentation is make_deck" in json.dumps(index)

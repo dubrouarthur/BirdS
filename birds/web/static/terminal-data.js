@@ -238,3 +238,41 @@ export function onceEach(make, drop, max = 120) {
     return v;
   };
 }
+
+/** The cards of an answer as the thread shows them: never the console of Bird Runner (owner, 11/12/2026: « pas besoin
+ *  d'afficher le runner dans l'UI si on clique pas sur le détail du think ») — it is opened from its step in the
+ *  turn's details (runCardOf). The pictures a run drew are a result the person asked for: they stay, as ONE card of
+ *  their own (« run_figures », terminal.js renderRunFigures), where the console was. */
+export function threadCards(list) {
+  const all = Array.isArray(list) ? list : [];
+  const runs = all.filter(isCard);
+  if (!runs.length) return all;
+  const images = runs.flatMap((w) => (Array.isArray(w.images) ? w.images : []));
+  const out = [];
+  let placed = false;
+  for (const w of all) {
+    if (!isCard(w)) out.push(w);
+    else if (!placed && images.length) {
+      out.push({ type: "run_figures", images });
+      placed = true;
+    }
+  }
+  return out;
+}
+
+/** The console card of one run step of the turn (what its row in the details opens on): the answer's own card, the
+ *  card sent when the run ended, or the run in progress (its command at once, its output as it prints). Null for a
+ *  step that is not a run, or a run with nothing to show. */
+export function runCardOf(turn, index) {
+  const step = stepOf(turn, index);
+  if (!step || !isRunStep(step)) return null;
+  const list = turn?.answer?.widgets?.length ? turn.answer.widgets : turn?.widgets || [];
+  const runs = sessionRuns(turn, [...list.filter(isCard), ...pendingRuns(turn, list)]);
+  const hit = runs.find((r) => r.card.step === index);
+  if (hit) return { ...hit.card, step: index };
+  const left = step.info.widget && step.info.widget.type === "terminal" ? step.info.widget : null;
+  if (left) return { ...left, step: index };
+  if (step.status === "running")
+    return { type: "terminal", v: 2, step: index, live: turn.status === "running" || turn.status === "slice" ? "running" : "stopped", at: step.at || null };
+  return null;
+}

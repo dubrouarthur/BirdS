@@ -265,6 +265,13 @@ def _next_path(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
 
     stem, ext, _ = family(src.name)
     n = max(got) + 1
+    if max(got) == 1 and ext == ".xlsx":
+        # the person's workbook already changed in the Classeur (its card said « version 2, 3… »: the browser's
+        # patch log, replayed on this copy by workbook/hooks._as_seen): the file's next version comes after those,
+        # never a second « version 2 » (journey MB, 11/12/2026)
+        from birds.harness.workbook import agenttool
+
+        n = max(n, agenttool.patch_count(ctx.workspace, got[1].name) + 2)
     if n > MAX_VERSIONS:
         raise guard.ToolError("this file already has 99 versions")
     out = Path(ctx.workspace).resolve() / OUT_DIR

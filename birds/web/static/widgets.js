@@ -41,6 +41,7 @@ import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; 
 import { CONNECTOR_RENDER, connectorAsks, connectorsText } from "./connectors.js"; // MCP connectors (connect_mcp)
 import { TERMINAL_RENDER, renderConsole, terminalText } from "./terminal.js"; // the runs on Bird's remote computer
 export { feedLive } from "./terminal.js"; // a running program's output, written in its console as it comes (app.js)
+export { stepConsole } from "./terminal.js"; // the console of one run, opened from its step in the turn's details (turns.js)
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 import { ASK_USER_RENDER, askUserText } from "./ask-user.js"; // Bird's clarifying question (clarify.py)
 import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)

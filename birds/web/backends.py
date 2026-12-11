@@ -391,6 +391,9 @@ class ChatRequest:
     # the person's MCP connectors (birds/web/studio/chat_connectors.resolve_chat): {"items", "owner", "storage",
     # "cfg"}; None: none (their tools join the turn, a few at a time; docs/MCP.md)
     connectors: dict | None = None
+    # a Studio agent's déroulé (birds/web/studio/workflow_web.py): {"start": {"inputs"}} or {"resume", "decision",
+    # "edited", "state" (verified), "sign"}; None: an ordinary turn
+    workflow: dict | None = None
     # the person's own recall (birds/web/workspace/recall.Recaller), bound by the server for this turn; None: off
     recall: object = None
     # the turn's knowledge bases (birds/harness/tools/knowledge.Library, from birds/web/knowledge_api); None: none
@@ -1067,6 +1070,10 @@ class DemoBackend:
     def _run(self, request: ChatRequest, ctx: RunContext) -> None:
         lang = demo_lang(request)
         run = _DemoRun(self, request, ctx, lang)
+        if getattr(request, "studio", None) and getattr(request, "workflow", None):  # its déroulé, scripted outputs
+            from birds.web.studio import workflow_web
+
+            return workflow_web.run_demo(run, request)
         if getattr(request, "studio", None):  # a Bird AI Studio agent, scripted (birds/web/studio/demo.py)
             from birds.web.studio import demo as studio_demo
 
@@ -4124,6 +4131,13 @@ class HarnessBackend:
                 # keeps search_knowledge whenever there is one (studio.allowed), and names its sources as data
                 studio.library = getattr(request, "knowledge", None)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
+                # the agent's déroulé, launched or resumed by an explicit gesture (docs/STUDIO_WORKFLOWS.md § 3.5): the
+                # harness runs its steps; an ordinary turn of the same agent goes on below, byte for byte unchanged
+                if getattr(request, "workflow", None) and studio.agent.get("workflow"):
+                    from birds.web.studio import workflow_web
+
+                    workflow_web.run_live(self, request, ctx, cfg, studio, out_lang=getattr(request, "conv_lang", None) or out)
+                    return
             # ---- the person's MCP connectors (birds/web/studio/chat_connectors.py, docs/MCP.md): listed now, a few
             # of their tools offered to this turn (the model chooses when they do not all fit); a tool waiting for
             # the person's go-ahead is always kept, so « Autoriser » resumes the same call

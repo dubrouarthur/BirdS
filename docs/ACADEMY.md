@@ -1,112 +1,124 @@
 # Bird Academy — conception
 
-_« Comprendre l'IA, l'utiliser bien, savoir ce qu'elle consomme. »_ État au 11 décembre 2026 : **conception, aucun code
-produit**. Ce document fixe le programme, l'architecture, le format des données, les composants interactifs,
-l'accessibilité, les tests et les sources. Résumé anglais en fin de document.
+_« Comprendre l'IA, bien l'utiliser, savoir ce qu'elle consomme. »_ — sous le titre de marque **« Rapprocher les
+besoins de l'énergie disponible »**, une académie **conçue en France**.
+
+État au 11 décembre 2026 : **conception, aucun code produit**. Ce document fixe le programme (8 parcours, 55 leçons,
+quiz, examen final, certificat vérifiable), l'architecture, le format des données, les composants interactifs,
+l'identité visuelle en laine feutrée (avec la table des illustrations), l'accessibilité, les tests et les sources.
+Résumé anglais en fin de document. Il remplace le premier brouillon (7 parcours, SVG maison, attestation locale) :
+le programme, l'architecture, les sources et l'accessibilité de ce brouillon sont repris ; l'identité visuelle et le
+certificat sont refaits.
 
 ---
 
-## 1. Décisions (résumé)
+## 1. Décisions
 
 | Sujet | Décision | Pourquoi |
 | --- | --- | --- |
-| Où vit l'Académie | Route applicative **`/academie`** (FR) et **`/en/academy`** (EN), servie par le même serveur FastAPI, **même CSP**, mêmes jetons de design, polices locales | Pas de nouvel hôte, pas de tiers ; « Essayer dans Bird » ouvre le chat sur la même origine |
-| Liens d'entrée | Menu latéral du chat (entrée « Académie », sous « Empreinte ») ; menu et pied de page du site corporate ; liens croisés depuis `energie.html` / `empreinte.html` | Les deux publics (utilisateurs du chat, visiteurs du site) y arrivent en un clic |
-| Contenu | **Données, pas du code** : `academy-data.js` (FR + EN côte à côte), une table de sources unique, des composants interactifs nommés par clé | Un nouveau cours = une entrée de données + des tests ; parité FR/EN vérifiée par test |
-| Interactivité | JS natif (modules ES), SVG et CSS faits maison, **aucune bibliothèque, aucun appel réseau** pendant une leçon | CSP stricte (`script-src 'self'`, `connect-src 'self'`), hors ligne possible, Bird local et mode sécurisé compris |
-| Chiffres | Chaque chiffre affiché porte un identifiant de source, rendu sous le chiffre (éditeur, année, licence, lien) | Règle « rien n'est inventé » ; un test refuse un chiffre sans source |
-| Énergie | Le calculateur **importe `footprint-data.js`** (constantes déjà sourcées du panneau Empreinte), il ne recopie rien | Une seule vérité des chiffres d'énergie dans tout Bird |
-| UNESCO | Idées **paraphrasées dans nos mots**, citations très courtes entre guillemets avec renvoi, lien vers le texte officiel | La publication est sous **CC BY-NC-SA 3.0 IGO** (clause non commerciale) : on ne reproduit ni n'adapte le texte |
-| « Essayer dans Bird » | Lien `/?academie=<id-leçon>` : le chat remplit la zone de saisie avec la consigne prévue par la leçon, **sans l'envoyer** ; seule une clé du catalogue est lue, jamais du texte venu de l'adresse | Même garde que `/?qa=<clé>` (`quickFromLink`, `app.js`) : aucune injection par URL |
-| Progression | `localStorage` (`bird.academy.v1`), sur l'appareil, jamais envoyée ; export / effacement en un clic | Confidentialité par défaut ; fonctionne sans compte |
-| Certificat | Badge par parcours + attestation finale générée en SVG local (téléchargeable, imprimable), nom saisi localement | Gratifiant, aucune donnée ne sort |
+| Où vit l'Académie | Route applicative **`/academie`** (FR) et **`/en/academy`** (EN), servie par le serveur FastAPI du chat, **même CSP** (`csp_for`), mêmes jetons de couleur, polices locales `static/type/` | Aucun nouvel hôte, aucun tiers ; « Essayer dans Bird » ouvre le chat sur la même origine |
+| Entrées | Menu latéral du chat (`#side-menu`, entrée « Académie ») ; menu et pied de page du site corporate ; encart « Comprendre en 10 minutes » sur `energie.html` / `empreinte.html` | Les deux publics y arrivent en un clic |
+| Contenu | **Données, pas du code** : un fichier JSON par parcours (FR + EN côte à côte), une table de sources unique, des composants nommés par clé | Un nouveau cours = un fichier de données + des tests ; parité FR/EN vérifiée par test |
+| Interactivité | Modules ES natifs, SVG et CSS maison, **aucune bibliothèque, aucun appel réseau** pendant une leçon (hors notation des quiz de parcours et de l'examen) | CSP stricte (`script-src 'self'`, `connect-src 'self'`) ; fonctionne en Bird local |
+| Identité visuelle | **Les personnages et objets en laine feutrée** du propriétaire (90 images Higgsfield existantes + 13 nouvelles au plus), en WebP détouré servi depuis `/static/academy/wool/` | Une signature visuelle unique, chaleureuse, cohérente avec le message de légèreté (l'oiseau léger face aux robots géants) |
+| Chiffres | Chaque chiffre affiché porte un identifiant de source rendu sous le chiffre (éditeur, année, licence, lien) | « Rien n'est inventé » ; un test refuse un chiffre sans source |
+| Énergie | Les composants énergie **importent `footprint-data.js`** (`GRIDS`, `WATER`, `REFERENCES`, `FLOPS`, `EQUIVALENTS`) | Une seule vérité des chiffres d'énergie dans Bird |
+| UNESCO | Idées **paraphrasées dans nos mots**, citations très courtes avec renvoi, lien vers le texte officiel | La Recommandation est sous **CC BY-NC-SA 3.0 IGO** (et non CC BY-SA) : clause non commerciale, on ne reproduit ni n'adapte le texte |
+| Quiz de leçon | Notés dans le navigateur (formatifs, réponses dans les données) | Retour immédiat, hors ligne |
+| Quiz de parcours + examen | **Notés côté serveur** ; les réponses ne sont jamais envoyées au navigateur ; le serveur rend un **reçu signé** (HMAC) | Le score ne peut pas être forgé dans le navigateur ; anti-triche proportionné |
+| Certificat | **Jeton signé sans état** (HMAC-SHA-256, clé dérivée de `BIRD_SIGNING_SECRET`) ; **aucune donnée personnelle stockée** ; page publique `/academie/certificat/<jeton>` qui vérifie la signature | Vérifiable par un recruteur ou une école ; rien à purger, rien à fuiter ; pas de nouvelle table Supabase |
+| Progression | `localStorage` (`bird.academy.v1`) ; synchronisation au compte **optionnelle, phase 2** (table `academy_progress` par `user.id`) | Confidentialité par défaut ; fonctionne sans compte |
+| « Essayer dans Bird » | Lien `/?academie=<parcours>.<leçon>` : le chat remplit la zone de saisie avec la consigne du catalogue **sans l'envoyer** ; seule une clé est lue, jamais du texte de l'URL | Même garde que `/?qa=<clé>` (`quickFromLink`, `app.js`) : aucune injection par URL |
+
+### 1.1 Trois façons d'utiliser Bird
+
+- **En ligne** : tout, certificat compris.
+- **Bird local** : l'Académie est servie par le serveur local ; notation et certificat passent par le **relais de Bird**
+  (comme toute fonction qui demande une clé serveur), la vérification publique reste sur l'adresse publique du chat.
+- **Mode sécurisé** : les leçons, composants et quiz de leçon marchent hors ligne. Les quiz de parcours, l'examen et le
+  certificat demandent le réseau : la page l'indique (« Le certificat se passe en ligne ») et ne tente aucune connexion.
 
 ---
 
 ## 2. Grandes idées tirées de l'UNESCO
 
-**Source principale.** UNESCO, _Recommandation sur l'éthique de l'intelligence artificielle_, adoptée par la Conférence
-générale le 23 novembre 2021 par les 193 États membres (document unesdoc `pf0000380455_fre`, réf. SHS/BIO/PI/2021/1).
+**Sources.** UNESCO, _Recommandation sur l'éthique de l'intelligence artificielle_, adoptée par la Conférence générale
+le 23 novembre 2021 par les 193 États membres, publiée en 2022 (unesdoc `pf0000380455_fre`, réf. SHS/BIO/PI/2021/1) ;
+page « Éthique de l'intelligence artificielle » (`unesco.org/fr/artificial-intelligence/recommendation-ethics`).
 
-> Note de session : `unesdoc.unesco.org` et `www.unesco.org` n'étaient pas joignables depuis l'environnement de
-> conception (réseau restreint). La structure ci-dessous vient de la connaissance du texte et de recherches web
-> secondaires (OECD.AI Policy Navigator, résumé UNESCO publié par la Commission néerlandaise pour l'UNESCO). **Avant
-> publication, l'équipe contenu relit chaque paraphrase sur le texte officiel** (case « relu sur l'original » par leçon,
-> voir § 9). La licence (CC BY-NC-SA 3.0 IGO) a été confirmée par la recherche ; à revérifier sur la page de notice.
+> Note de conception : `unesdoc.unesco.org` et `www.unesco.org` ne sont pas joignables depuis l'environnement de
+> conception (réseau restreint ; ces deux hôtes doivent être autorisés pour relire en ligne). La structure ci-dessous
+> vient de la connaissance du texte, recoupée par recherche (fiches OECD.AI, brochure de la Commission néerlandaise pour
+> l'UNESCO, copies unesdoc d'autres langues). **Licence confirmée par recherche : CC BY-NC-SA 3.0 IGO** (conditions :
+> `unesco.org/open-access/terms-use-ccbyncsa-en`). **Avant publication, chaque paraphrase est relue sur le texte
+> officiel** (champ `checked` par leçon, § 9).
 
 ### 2.1 Quatre valeurs (paraphrase)
 
-1. **Droits humains et dignité** : respect, protection et promotion des droits et libertés tout au long du cycle de vie d'un système d'IA.
-2. **Des sociétés pacifiques, justes et interconnectées.**
+1. **Droits humains et dignité** : respectés, protégés et promus à chaque étape de la vie d'un système d'IA.
+2. **Vivre en paix dans des sociétés justes et interconnectées.**
 3. **Diversité et inclusion** : personne n'est laissé de côté.
-4. **Un environnement et des écosystèmes florissants** : l'IA doit contribuer à la protection de l'environnement, pas l'abîmer.
+4. **Un environnement et des écosystèmes florissants** : l'IA doit aider à protéger l'environnement, pas l'abîmer.
 
 ### 2.2 Dix principes (paraphrase)
 
-| # | Principe | En une phrase pour l'Académie |
+| # | Principe | Pour l'Académie |
 | --- | --- | --- |
-| 1 | Proportionnalité et innocuité | Utiliser l'IA seulement quand c'est utile et à la mesure du but ; éviter le tort. |
-| 2 | Sûreté et sécurité | Prévenir les dommages accidentels et les attaques. |
-| 3 | Vie privée et protection des données | Les données personnelles sont protégées à chaque étape. |
-| 4 | Gouvernance multipartite et adaptative | États, entreprises, chercheurs, société civile décident ensemble, et le cadre évolue. |
-| 5 | Responsabilité et redevabilité | Une personne ou une organisation répond toujours des effets d'un système. |
-| 6 | Transparence et explicabilité | On sait qu'on parle à une IA et on peut comprendre ses décisions, selon le contexte. |
-| 7 | Contrôle et décision humains | La décision finale, surtout grave, reste humaine. |
-| 8 | Durabilité | Évaluer l'impact, y compris environnemental, au regard d'objectifs durables. |
-| 9 | Sensibilisation et éducation (« littératie ») | Tout le monde doit pouvoir comprendre l'IA : c'est la raison d'être de l'Académie. |
-| 10 | Équité et non-discrimination | Réduire les biais, partager les bénéfices. |
+| 1 | Proportionnalité et innocuité | Utiliser l'IA quand elle sert le but, à sa mesure ; éviter le tort |
+| 2 | Sûreté et sécurité | Prévenir les dommages accidentels et les attaques |
+| 3 | Équité et non-discrimination | Réduire les biais, partager les bénéfices |
+| 4 | Durabilité | Évaluer l'impact, y compris environnemental |
+| 5 | Droit à la vie privée et protection des données | Les données personnelles protégées à chaque étape |
+| 6 | Contrôle et décision humains | La décision grave reste humaine |
+| 7 | Transparence et explicabilité | On sait qu'on parle à une IA ; on peut comprendre une décision |
+| 8 | Responsabilité et redevabilité | Quelqu'un répond toujours des effets d'un système |
+| 9 | Sensibilisation et éducation (littératie) | Tout le monde doit pouvoir comprendre l'IA : la raison d'être de l'Académie |
+| 10 | Gouvernance et collaboration multipartites et adaptatives | États, entreprises, chercheurs, société civile décident ensemble |
 
-### 2.3 Onze domaines d'action (ceux que l'Académie exploite en gras)
+### 2.3 Onze domaines d'action
 
 Évaluation de l'impact éthique ; gouvernance et intendance éthiques ; politique des données ; développement et
 coopération internationale ; **environnement et écosystèmes** ; **égalité des genres** ; **culture** ; **éducation et
-recherche** ; communication et information ; **économie et travail** ; santé et bien-être social.
-
-Outils associés cités pour aller plus loin : la méthodologie d'évaluation de l'état de préparation (RAM) et l'évaluation
-de l'impact éthique (EIA), présentées comme liens, sans contenu repris.
+recherche** ; communication et information ; **économie et travail** ; **santé et bien-être social**. (En gras : ceux
+qui structurent le parcours 8.) Outils cités en lien seulement : méthodologie d'évaluation de l'état de préparation
+(RAM), évaluation de l'impact éthique (EIA). Pour la littératie, les **référentiels de compétences en IA de l'UNESCO
+pour les élèves et pour les enseignants** (2024) sont cités en « pour aller plus loin » (à relire avant publication).
 
 ### 2.4 Ce que l'Académie en fait
 
-- La valeur « environnement » et le principe « durabilité » rejoignent directement notre message : **« Rapprocher les
-  besoins de l'énergie disponible »**. Le parcours 3 en est le cœur.
-- Le principe « sensibilisation et éducation » est le mandat de l'Académie : chaque leçon explique, fait manipuler,
-  puis renvoie vers Bird pour essayer.
-- Le principe « contrôle humain » structure le parcours 7 (un workflow sans validation humaine est signalé).
-- Le principe « proportionnalité » structure la leçon sobriété (la juste taille, l'outil plutôt que le texte).
+- Valeur « environnement » + principe « durabilité » → parcours 3, cœur du message **« Rapprocher les besoins de
+  l'énergie disponible »**.
+- Principe « sensibilisation et éducation » → mandat de l'Académie : expliquer, faire manipuler, renvoyer vers Bird.
+- « Contrôle humain » → parcours 7 (un workflow sans validation humaine est signalé).
+- « Proportionnalité » → leçon sobriété (la juste taille, l'outil plutôt que le texte).
+- Les cartes dilemmes (6.2) révèlent le principe en jeu, paraphrasé, avec le renvoi au texte.
 
 ---
 
 ## 3. Architecture
 
-### 3.1 Où et comment c'est servi
+### 3.1 Service
 
-- `birds/web/academy.py` : `register(app, s)` ajoute `GET|HEAD /academie`, `/academie/{parcours}/{leçon}` et les
-  équivalents `/en/academy/...`. Toutes rendent la même coquille HTML (`static/academy.html`), la langue décidée par le
-  préfixe d'URL (jamais par l'en-tête seul : une URL partagée reste dans sa langue), `Cache-Control: no-cache`.
-  Les en-têtes de sécurité viennent du middleware existant (`SECURITY_HEADERS`, CSP de `csp_for`) : **aucune exception
-  de CSP** n'est demandée. La route est une seule ligne dans `server.py` (`academy.register(app, s)`), à côté de
-  `session_web.register`.
-- La navigation interne est côté client (`history.pushState`), chaque leçon a son adresse : partageable, Retour du
-  navigateur fiable, rafraîchissement sans perte.
-- Les fichiers statiques passent par `/static/...` (déjà servi). Pas de bundle séparé : `academy.html` charge
-  `academy.css` et le module `academy.js`, qui importe paresseusement le composant de chaque leçon.
-- **Mode sécurisé et Bird local** : l'Académie n'a besoin d'aucun serveur de modèle ; elle marche partout où la page
-  `/` marche. « Essayer dans Bird » pointe vers `/` de la même origine.
-- **Site corporate** : un lien « Académie » dans le menu et le pied de page de `site/*.html` (et `site/en/*.html`),
-  vers `/academie` (resp. `/en/academy`) — sur le domaine du chat, l'URL `/a-propos/` réécrit déjà les liens racine ;
-  sur un déploiement du site seul (Vercel), le lien pointe vers l'adresse publique du chat (`site/config.js`).
-  `energie.html` et `empreinte.html` gagnent un encart « Comprendre en 10 minutes → parcours 3 ».
+- `birds/web/academy.py` : `register(app, s, *, client_ip, api_error)` ajoute
+  - pages : `GET|HEAD /academie`, `/academie/{parcours}`, `/academie/{parcours}/{leçon}`, `/academie/examen`,
+    `/academie/certificat`, `/academie/certificat/{jeton}` et les équivalents `/en/academy/...` (`exam`,
+    `certificate`). Toutes rendent la coquille `static/academy.html`, langue décidée par le préfixe d'URL (une URL
+    partagée reste dans sa langue), `lang` posé côté serveur, `Cache-Control: no-cache`. Identifiants validés par
+    `^[a-z0-9-]{2,24}$` et présence au catalogue, sinon 404.
+  - API (même origine, `same_origin` exigé, limitation par IP, corps ≤ 16 Kio) : voir § 6.
+- En-têtes : middleware existant (`SECURITY_HEADERS`, `csp_for`) ; **aucune exception de CSP**. Images en `img-src
+  'self'` : déjà permis.
+- Navigation interne côté client (`history.pushState`) ; chaque leçon a son adresse ; Retour du navigateur fiable.
+- Câblage : une ligne dans `server.py`, à côté de `session_web.register`.
 
 ### 3.2 « Essayer dans Bird »
 
-1. Chaque leçon peut déclarer `tryIt: { fr, en }` (une consigne de 400 caractères au plus) dans les données.
-2. Le bouton est un lien `href="/?academie=<parcours>.<leçon>"` (sur `/en/academy`, `&lang=en` n'est pas nécessaire :
-   le chat garde la langue de l'utilisateur et choisit la variante correspondante).
-3. Dans `app.js`, une fonction `academyFromLink()` (sur le modèle de `quickFromLink`, ~20 lignes) lit **la clé**,
-   la valide par regex `^[a-z0-9-]{2,24}\.[a-z0-9-]{2,24}$`, importe paresseusement `academy-data.js`, retrouve la
-   consigne, la place dans la zone de saisie, sélectionne la partie à personnaliser, nettoie l'adresse. **Rien n'est
-   envoyé** ; aucun texte de l'URL n'arrive au modèle.
-4. Côté modèle, rien de spécial : c'est une consigne utilisateur ordinaire. Le modèle décide des outils comme d'habitude.
+1. Une leçon déclare `tryIt: { fr, en }` (≤ 400 caractères, partie à personnaliser entre crochets).
+2. Lien `href="/?academie=<parcours>.<leçon>"`.
+3. `app.js` : `academyFromLink()` (sur le modèle de `quickFromLink`) valide la clé
+   (`^[a-z0-9-]{2,24}\.[a-z0-9-]{2,24}$`), charge `/static/academy/prompts.json` (index généré des `tryIt`), remplit la
+   zone de saisie, sélectionne la partie entre crochets, nettoie l'adresse. **Rien n'est envoyé.**
+4. Côté modèle, rien de spécial : une consigne ordinaire, le modèle décide des outils.
 
 ### 3.3 Plan des fichiers
 
@@ -114,377 +126,607 @@ Fichiers nouveaux (propriété de l'Académie) :
 
 | Fichier | Rôle |
 | --- | --- |
-| `birds/web/academy.py` | Routes `/academie`, `/en/academy` (+ sous-chemins), validation des identifiants, coquille HTML |
-| `birds/web/static/academy.html` | Coquille : `<header>` (logo, langue, thème), `<main id="ac">`, `<noscript>` lisible, `lang` posé côté serveur |
-| `birds/web/static/academy.css` | Mise en page, typographie, composants ; jetons de couleur repris de `app.css` (parité vérifiée par test) |
-| `birds/web/static/academy.js` | Routeur client, rendu accueil / parcours / leçon, progression, accessibilité, lien « Essayer dans Bird » |
-| `birds/web/static/academy-data.js` | **Contenu FR + EN** (parcours, leçons, quiz, textes des composants) et table `SOURCES` |
-| `birds/web/static/academy-i18n.js` | Chaînes d'interface de l'Académie (boutons, aria, états) FR/EN |
-| `birds/web/static/academy-progress.js` | Module pur : lecture/écriture/validation de `bird.academy.v1`, export, effacement |
-| `birds/web/static/academy-art.js` | Illustrations SVG faites maison (une par parcours + motifs), fonctions pures qui rendent des nœuds |
-| `birds/web/static/academy-widgets/*.js` | Un module par composant interactif (liste § 5), chacun avec sa partie **pure** exportée (calcul) testable sans DOM |
-| `tests/test_academy_routes.py` | Routes, langues, CSP, en-têtes, 404 sur identifiant inconnu, aucune ressource externe dans la coquille |
-| `tests/js/academy-data.test.mjs` | Schéma du contenu, parité FR/EN, sources, prompts, mots interdits |
-| `tests/js/academy-widgets.test.mjs` | Fonctions pures des composants (découpe, softmax/température, seau de contexte, calculateur, notation) |
-| `tests/js/academy-progress.test.mjs` | Progression : migration, valeurs corrompues, export/effacement, badge |
-| `scripts/academy_shots.js` | Captures Playwright 360 px / 1280 px × clair / sombre de l'accueil, d'un parcours et de 4 leçons-types |
+| `birds/web/academy.py` | Routes pages + API (catalogue, notation, reçus, certificat, vérification) |
+| `birds/web/academy_cert.py` | Pur : signature / vérification des reçus et certificats (HMAC), encodage du jeton, ID court |
+| `birds/web/academy_bank/<parcours>.json` | **Banque serveur** : questions de fin de parcours et d'examen avec réponses et explications (jamais servie telle quelle) |
+| `birds/web/static/academy.html` | Coquille : `header` (logo, langue, thème), `main#ac`, `noscript` lisible, région `aria-live` globale |
+| `birds/web/static/academy.css` | Mise en page, typographie, cartes laine, impression du certificat (`@page A4 landscape`) |
+| `birds/web/static/academy.js` | Routeur, rendu accueil / parcours / leçon / examen / certificat, progression, guide oiseau |
+| `birds/web/static/academy/courses/<id>.json` | **Contenu FR + EN** d'un parcours (leçons, sections, glossaire, points clés, quiz de leçon, `tryIt`) |
+| `birds/web/static/academy/sources.json` | Table `SOURCES` unique |
+| `birds/web/static/academy/catalog.json` | Ordre des parcours, durées, illustrations (généré, vérifié par test) |
+| `birds/web/static/academy/prompts.json` | Index des `tryIt` (généré par `scripts/academy_build.py`) |
+| `birds/web/static/academy-i18n.js` | Chaînes d'interface FR/EN (boutons, ARIA, états, certificat) |
+| `birds/web/static/academy-progress.js` | Pur : lecture/écriture/validation de `bird.academy.v1`, export, effacement |
+| `birds/web/static/academy-widgets/*.js` | Un module par composant (§ 5), avec sa partie **pure** exportée, testable sans DOM |
+| `birds/web/static/academy/wool/*.webp` | Illustrations laine, 2 tailles (`-480`, `-1024`), noms sémantiques (§ 8) |
+| `scripts/academy_build.py` | Valide les JSON, génère `catalog.json` et `prompts.json`, vérifie la banque serveur |
+| `scripts/academy_wool.py` | Copie et renomme les WebP retenus depuis l'export Higgsfield, produit les 2 tailles, vérifie l'alpha |
+| `scripts/academy_shots.js` | Captures Playwright 360 / 1280 px × clair / sombre |
+| `tests/test_academy_routes.py`, `tests/test_academy_cert.py` | Routes, CSP, notation serveur, signature, vérification, falsification |
+| `tests/js/academy-*.test.mjs` | Données, parité, composants purs, progression |
 | `docs/screenshots/academy/` | Captures regardées avant livraison |
 
-Câblage minimal dans des fichiers existants (rien dans `studio*`, `connectors*`, `birds/harness`, `birds/canvas`) :
+Câblage minimal (relire chaque fichier juste avant de l'éditer ; rien dans `studio*`, `connectors*`, `birds/harness`,
+`birds/canvas`, `birds/workshop`, office/workbook) :
 
 | Fichier | Changement |
 | --- | --- |
-| `birds/web/server.py` | 2 lignes : import + `academy.register(app, s)` |
-| `birds/web/static/index.html` | 1 `<li>` « Académie » dans `#side-menu` (lien `<a role="menuitem" href="/academie">`, icône SVG maison) |
+| `birds/web/server.py` | import + `academy.register(app, s, client_ip=client_ip, api_error=ApiError)` |
+| `birds/web/static/index.html` | 1 entrée « Académie » dans `#side-menu` (`<a role="menuitem" href="/academie">`) |
 | `birds/web/static/i18n.js` | Clé `nav.academy` FR/EN |
-| `birds/web/static/app.js` | `academyFromLink()` appelée à côté de `quickFromLink()` |
-| `site/*.html`, `site/en/*.html` | Lien de menu et de pied de page ; encart dans `energie` / `empreinte` |
+| `birds/web/static/app.js` | `academyFromLink()` à côté de `quickFromLink()` |
+| `site/*.html`, `site/en/*.html` | Lien menu + pied de page ; encart sur `energie` / `empreinte` |
 | `docs/ROADMAP.md` | Ligne « Bird Academy » |
 
 ---
 
 ## 4. Programme
 
-Sept parcours, du débutant à l'utilisateur éclairé, 33 leçons de 4 à 7 minutes, plus une évaluation finale. Chaque
-leçon suit le même rythme : **une idée en une phrase → une illustration → un composant à manipuler → 2-3 questions →
-« Essayer dans Bird »**. Durée totale ≈ 3 h.
+**8 parcours, 55 leçons**, du débutant à l'utilisateur éclairé ; ≈ 9 h au total (leçon 8-12 min).
 
-Légende : « Composant » désigne l'élément interactif, « Essayer » la consigne pré-remplie ; les sources renvoient aux
-identifiants du § 10. Chaque leçon a aussi 2-3 questions de quiz (non détaillées ici, écrites dans les données).
+### 4.1 Gabarit d'une leçon
 
-### Parcours 1 — Qu'est-ce que l'IA ? (débutant, 4 leçons)
+Chaque leçon (données, § 7) contient, dans cet ordre :
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 1.1 Une idée, pas une magie | Définir l'IA simplement | Programmes qui accomplissent des tâches qu'on associe à l'intelligence ; règles écrites à la main **ou** apprises sur des exemples | **Règle ou apprentissage ?** Tri de 8 cartes (filtre anti-spam, GPS, traducteur, thermostat, reconnaissance de visage…) dans deux colonnes, correction expliquée carte par carte |
-| 1.2 Apprendre à partir d'exemples | Comprendre l'entraînement | Données → modèle → prédiction ; plus d'exemples variés = meilleure généralisation | **Mini-classifieur** : l'utilisateur pose des points de deux couleurs sur un plan SVG ; une frontière (centroïdes les plus proches, calculée en direct) se déplace ; un point « mystère » est classé. Clavier : flèches pour déplacer le curseur, Entrée pour poser |
-| 1.3 Prédire, classer, générer | Distinguer les familles d'IA | Prédictive, classificatoire, générative ; l'IA générative produit du texte, des images, du code | **Associer** 6 usages à 3 familles (menus déroulants accessibles plutôt que glisser-déposer obligatoire) |
-| 1.4 Ce que l'IA n'est pas | Démystifier | Pas de conscience ni d'intention ; pas une base de faits ; un outil qui se trompe parfois | **Vrai ou faux** en 6 cartes retournables, explication à chaque réponse |
+1. **Objectif** en une phrase (« À la fin, vous saurez… »), durée, illustration laine en tête.
+2. **4 à 8 sections** de vrai contenu explicatif (**700 à 1 200 mots en FR, autant en EN**) : titres courts,
+   paragraphes, exemples concrets, figures sourcées, encarts « Le saviez-vous ? » portés par l'oiseau guide, encart
+   UNESCO quand un principe est en jeu.
+3. **Le composant interactif** conçu pour la leçon (§ 5), placé là où il éclaire le texte.
+4. **Points clés** (3-5 puces).
+5. **Glossaire** de la leçon (4-8 termes, définitions courtes ; agrégé en glossaire général `/academie/glossaire`).
+6. **Vérification** : 3 à 5 questions (QCM, vrai/faux, association), notées localement, explication à chaque réponse.
+7. **Essayer dans Bird** (consigne pré-remplie).
+8. **Sources** de la leçon.
 
-Essayer (1.4) : « Explique-moi en 5 phrases ce qu'est l'intelligence artificielle, avec un exemple de ma vie quotidienne : [mon métier]. »
+Chaque **parcours** se termine par un **quiz de 10 questions** (8 minimum) noté côté serveur, avec explication par
+question après notation ; réussi à **70 %** ; reprise illimitée (questions tirées d'une banque de 15-20 par parcours,
+ordre et choix mélangés).
 
-### Parcours 2 — Comment un modèle de langage écrit (5 leçons)
+Le rédactionnel des 55 leçons (≈ 55 000 mots FR + EN) est écrit à l'implémentation dans les fichiers de données, à
+partir des plans ci-dessous ; aucune leçon n'est publiée sans ses sources et sa relecture.
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 2.1 Les jetons | Comprendre l'unité de calcul | Le texte est découpé en morceaux (jetons) ; un mot rare = plusieurs jetons ; on paie et on consomme au jeton | **Découpeur de phrases** : l'utilisateur tape, les jetons apparaissent en pastilles colorées alternées, avec le compte. Étiquette permanente : « Approximation pédagogique : le découpage réel de Bird est différent. » Algorithme local : mots et ponctuation, puis découpe des mots longs par une petite liste de préfixes/suffixes FR/EN fréquents (≤ 300 entrées, dans le fichier) |
-| 2.2 Le mot suivant | Comprendre la génération probabiliste | Le modèle estime la probabilité de chaque jeton suivant, en tire un, recommence | **Les dés du mot suivant** : une phrase amorce (« Le chat dort sur le… »), 6 candidats en barres (probabilités **illustratives, étiquetées comme telles**), un curseur **température** qui reforme les barres en direct (softmax recalculé), bouton « Tirer » qui échantillonne et prolonge la phrase. Montre pourquoi deux réponses diffèrent |
-| 2.3 La fenêtre de contexte | Comprendre la mémoire de travail | Le modèle ne voit qu'un nombre limité de jetons ; au-delà, le début sort | **Le seau de contexte** : un seau SVG de capacité fixe ; chaque message ajouté (boutons) remplit le seau ; quand il déborde, les plus anciens tombent (animation coupée si mouvement réduit). Question finale : « Le modèle se souvient-il du prénom donné au message 1 ? » |
-| 2.4 Entraîner, ajuster, outiller | Les étapes d'un assistant | Pré-entraînement sur beaucoup de textes ; ajustement aux consignes ; outils (calcul exact, recherche, données publiques) qui font ce que le texte ne sait pas faire sûrement | **Qui fait quoi ?** 8 tâches (multiplier 37 × 48, rédiger un mail, météo de demain, résumer un PDF…) à attribuer à « le modèle » ou « un outil » ; la correction montre que Bird appelle un outil et l'affiche dans un module |
-| 2.5 La taille d'un modèle | Relier taille et calcul | Paramètres ; calcul par jeton généré ≈ 2 × paramètres actifs ; un modèle plus petit calcule moins à chaque mot | **Curseur de taille** : on fait varier le nombre de paramètres (1 Md à 1 000 Md, échelle logarithmique) ; deux disques SVG d'aire proportionnelle et le rapport de calcul par mot. Source FLOPS (Kaplan et al.) affichée. Aucun nom de modèle de base |
+### 4.2 Les parcours
 
-Essayer (2.3) : « Résume notre conversation en 3 points, puis dis-moi ce dont tu ne te souviens plus. »
+Légende : **Comp.** = composant interactif (§ 5) ; **Ill.** = illustration (clé du § 8).
 
-### Parcours 3 — Pourquoi l'IA consomme (5 leçons)
+#### Parcours 1 — Découvrir l'IA (débutant, 6 leçons) · héros `hero-decouvrir`
 
-Le parcours phare, lié au message de marque.
+| # | Leçon | Contenu (sections) | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 1.1 | Une idée, pas une magie | Définitions (UNESCO, AI Act, OCDE) en mots simples ; l'IA dans la vie quotidienne ; ce qu'on appelle « intelligence » | `sort-cards` « IA ou pas ? » (thermostat, GPS, filtre anti-spam, traducteur…) | `obj-ampoule` |
+| 1.2 | Une brève histoire | Turing 1950, Dartmouth 1956, systèmes experts, hivers de l'IA, apprentissage profond 2012, Transformers 2017, IA générative grand public 2022 | `timeline` frise à explorer (clavier ←/→) | `obj-horloge` |
+| 1.3 | Règles écrites ou apprentissage | Programmes à règles vs apprentissage automatique ; supervisé, non supervisé, par renforcement | `sort-cards` « Règle ou apprentissage ? » | `obj-engrenages` |
+| 1.4 | Apprendre à partir d'exemples | Données, entraînement, généralisation, surapprentissage, jeu de test | `classifier` (points sur un plan, frontière en direct) | `obj-histogramme` |
+| 1.5 | Les réseaux de neurones | Neurone artificiel, poids, couches, activation, rétropropagation sans équation | `neural-toy` (curseurs de poids, sortie en direct) | `obj-curseurs` |
+| 1.6 | IA faible, forte, générale | Ce que l'IA n'est pas : ni conscience ni intention ; IA spécialisée vs « IA générale » ; débats | `flip-true-false` 6 idées reçues | `robot-geant` |
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 3.1 Où va l'électricité | Situer la consommation | Centres de données : calcul sur des puces spécialisées (souvent des cartes graphiques, GPU), refroidissement, réseau ; ≈ 415 TWh en 2024 (≈ 1,5 % de l'électricité mondiale), ≈ 945 TWh projetés en 2030 dans le scénario de référence, l'IA premier moteur de la hausse | **Barres 2024 → 2030** animées (SVG, valeurs AIE), source sous le graphique. Rien sur le matériel de Bird |
-| 3.2 Entraîner une fois, utiliser chaque jour | Distinguer entraînement et usage | L'entraînement est ponctuel ; l'usage se répète des milliards de fois : la sobriété se joue aussi à chaque réponse | **Le multiplicateur** : Wh par réponse (références publiées : 0,24 Wh mesuré avec méthode, 0,34 Wh déclaré) × réponses par jour × personnes × jours ; le total grimpe en kWh puis MWh, à l'écran. Les deux références sont étiquetées « publiée avec méthode » / « déclarée » comme dans le panneau Empreinte |
-| 3.3 Le calculateur d'énergie | Mettre ses usages en perspective | Wh → g CO₂e selon le mix électrique ; même réponse, empreinte très différente selon le réseau | **Calculateur** : réponses par jour, Wh par réponse (préréglages sourcés ou saisie), réseau France / UE / monde (`GRIDS` de `footprint-data.js`) ; résultat annuel en Wh, g CO₂e, mL d'eau, et équivalences : charges de smartphone (EPA), heures de streaming, recherches web, km en voiture (ADEME Impact CO2). Chaque équivalence affiche sa source. **Importe `footprint-data.js`**, aucun chiffre recopié |
-| 3.4 La juste taille, l'outil plutôt que le texte | La sobriété en pratique | Proportionnalité : un petit modèle pour les tâches courantes ; un outil qui calcule plutôt qu'un long raisonnement ; la veille quand personne n'utilise | **Choisis la bonne réponse** : 6 demandes, 3 options (petit modèle, grand modèle, outil) ; jauge d'énergie relative (qualitative, sans chiffre inventé) ; correction qui cite le principe UNESCO de proportionnalité |
-| 3.5 Rapprocher les besoins de l'énergie disponible | Le message de Bird | Un modèle léger se déplace : il s'installe là où l'énergie est disponible et propre (solaire, éolien, hydraulique, sur site, cloud choisi) ; conçu en France | **La carte de l'énergie** : illustration SVG (soleil, vent, eau, réseau) ; l'utilisateur déplace le point Bird vers une source ; la même réponse change d'empreinte selon le réseau (FR / UE / monde, sources RTE et Ember). Liens : page Énergie du site, panneau Empreinte du chat (`/#empreinte`) |
+#### Parcours 2 — Comment un modèle de langage écrit (8 leçons) · héros `hero-langage`
 
-Essayer (3.3) : « Combien d'énergie représentent [20] questions par jour à un assistant pendant un an ? Compare avec des usages du quotidien. »
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 2.1 | Les jetons | Découpage du texte ; mot rare = plusieurs jetons ; langues inégales ; on calcule au jeton | `tokenizer` (approximation locale étiquetée) | `new-jetons-perles` |
+| 2.2 | Le mot suivant | Probabilités, échantillonnage, température, pourquoi deux réponses diffèrent | `next-word` (dés du mot suivant) | `new-des` |
+| 2.3 | La fenêtre de contexte | Mémoire de travail limitée, ce qui sort, résumer, documents longs | `context-bucket` | `new-panier` |
+| 2.4 | Le pré-entraînement | Corpus, prédiction du mot suivant à grande échelle, ce que le modèle « sait » et ne sait pas, date de coupure | `match` données → capacité | `obj-registre` |
+| 2.5 | Affinage et alignement | Ajustement aux consignes, préférences humaines, sur-mesure (le tailleur) | `sort-cards` « pré-entraînement ou affinage ? » | `oiseau-tailleur` |
+| 2.6 | La taille d'un modèle | Paramètres, calcul par jeton ≈ 2 × paramètres actifs, distillation, experts spécialisés activés à la demande | `size-slider` (`FLOPS`) | `oiseau-pelote` |
+| 2.7 | Raisonner | Étapes intermédiaires, vérifier ses calculs, coût en jetons du raisonnement | `reason-steps` (problème en étapes à remettre dans l'ordre) | `oiseau-pensif` |
+| 2.8 | Outils et agents | Calcul exact, recherche, données publiques ; un agent enchaîne des outils ; Bird affiche l'outil dans un module | `who-does-what` (modèle ou outil ?) | `obj-prise` |
 
-Règle de ton : promotionnel et confiant ; on montre ce que Bird fait (compteur sous chaque réponse, veille, taille, outils), jamais de nombre de cartes, jamais d'énergie d'entraînement de Bird, jamais où le modèle tourne. L'explication « Bird tourne sur une carte graphique » reste réservée au panneau Empreinte, vers lequel la leçon renvoie.
+#### Parcours 3 — Pourquoi l'IA consomme (8 leçons, parcours phare) · héros `hero-energie`
 
-### Parcours 4 — Bien utiliser l'IA (5 leçons)
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 3.1 | Où va l'électricité | Centres de données : calcul sur cartes graphiques (GPU) et puces spécialisées, refroidissement, réseau ; ≈ 415 TWh en 2024 (≈ 1,5 %), ≈ 945 TWh projetés en 2030 (AIE) | `dc-bars` 2024 → 2030 | `datacenter-prise` |
+| 3.2 | Entraîner une fois, utiliser chaque jour | Entraînement ponctuel vs usage répété des milliards de fois | `multiplier` (Wh × réponses × personnes × jours) | `oiseau-sablier` |
+| 3.3 | Combien pour une réponse ? | Wh par réponse : références publiées (0,24 Wh avec méthode ; 0,34 Wh déclaré) ; ce qui fait varier (longueur, taille, raisonnement) | `energy-calc` (importe `footprint-data.js`) | `obj-eclair` |
+| 3.4 | L'eau et la chaleur | Refroidissement, eau sur site et eau de la production d'électricité ; 0,26 mL par requête médiane (Google) | `water-explorer` (choix du refroidissement et du réseau, effet qualitatif + chiffres sourcés) | `obj-goutte` |
+| 3.5 | Carbone et mix électrique | g CO₂e/kWh : France 29, UE 213, monde 473 ; même réponse, empreinte très différente | `grid-switch` (même réponse, trois réseaux) | `obj-nuage` |
+| 3.6 | Sobriété : la juste taille | Proportionnalité ; petit modèle pour les tâches courantes ; l'outil plutôt que le texte ; consignes précises | `right-size` | `oiseau-valises` |
+| 3.7 | Gros modèles, oiseau léger | Les géants consomment à chaque mot ; un modèle léger fait l'essentiel avec beaucoup moins ; veille quand personne n'utilise | `giant-vs-bird` (balance animée calcul par mot, `FLOPS`) | `robot-enveloppe` |
+| 3.8 | Rapprocher les besoins de l'énergie disponible | Le message de Bird : un modèle léger s'installe là où l'énergie est disponible, sur des sources variées ; conçu en France ; renvoi au panneau Empreinte | `energy-map` (déplacer l'oiseau vers une source) | `ile-energie` + `obj-france` |
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 4.1 Une bonne consigne | Écrire une demande efficace | Contexte, tâche, format, exemple, ton ; une consigne précise = moins d'allers-retours = moins d'énergie | **L'atelier de consigne (avant / après)** : une consigne vague ; 5 interrupteurs (contexte, tâche, format, exemple, contrainte) ajoutent chacun un morceau surligné ; une jauge de précision se remplit ; « Essayer dans Bird » avec la version améliorée |
-| 4.2 Vérifier | Réflexes de vérification | Relire, recouper, demander les sources, tester sur un cas connu | **Trois réflexes** : une réponse contient 5 affirmations ; l'utilisateur marque celles à vérifier ; révélation avec la bonne méthode pour chacune |
-| 4.3 Les sources | Lire une source | Une affirmation sourcée vaut mieux ; Bird cite et montre ses étapes ; une source se juge (auteur, date, nature) | **Associer** 4 affirmations à 4 fiches-sources fictives clairement marquées « exemple » ; repérer la source datée ou non pertinente |
-| 4.4 Mes données | Protéger sa vie privée | Ce qu'on ne colle pas (mots de passe, données de santé d'autrui, IBAN…) ; anonymiser ; les trois façons d'utiliser Bird (en ligne, local, **mode sécurisé** hors ligne garanti) | **Peut-on le coller ?** Tri de 10 cartes en « oui », « anonymiser d'abord », « non » ; explication et renvoi au principe « vie privée » |
-| 4.5 Itérer | Travailler en plusieurs tours | Chaque tour améliore une version ; garder l'historique ; demander 2-3 suites concrètes | **Les versions** : un document fictif évolue en 3 tours ; l'utilisateur choisit à chaque tour une suite parmi 3 puces ; frise des versions cliquable (écho de la règle « continuité des échanges ») |
+Ton : promotionnel et confiant ; on montre ce que Bird fait (compteur sous chaque réponse, veille, taille, outils).
+Jamais de nombre de cartes, jamais d'énergie d'entraînement de Bird, jamais le modèle de base ni le lieu d'exécution.
+« Bird tourne sur une carte graphique (GPU) » n'est dit que via le renvoi au panneau Empreinte, sans nombre.
 
-Essayer (4.1) : la consigne améliorée construite par l'utilisateur (le composant génère une **clé de variante** parmi un ensemble fini, jamais du texte libre dans l'URL).
+#### Parcours 4 — Bien utiliser l'IA (7 leçons) · héros `hero-usage`
 
-### Parcours 5 — Limites et erreurs (4 leçons)
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 4.1 | Une bonne consigne | Contexte, tâche, format, exemple, contrainte, ton | `prompt-builder` (avant / après) | `obj-bulle` |
+| 4.2 | Itérer | Travailler en tours, versions, demander des suites concrètes | `versions` | `obj-tricot` |
+| 4.3 | Vérifier | Relire, recouper, demander les sources, tester sur un cas connu | `flag-claims` | `obj-loupe` |
+| 4.4 | Les sources | Juger une source (auteur, date, nature), citations de Bird | `match` affirmations ↔ fiches-sources (marquées « exemple ») | `obj-documents` |
+| 4.5 | Documents et fichiers | Résumer, extraire, comparer ; limites des longs documents | `match` besoin → méthode | `obj-dossier` |
+| 4.6 | Mes données personnelles | Ce qu'on ne colle pas, anonymiser, droits | `sort-cards` « Peut-on le coller ? » | `obj-cle` |
+| 4.7 | Sécurité et trois façons d'utiliser Bird | En ligne, Bird local, **mode sécurisé** (hors ligne garanti, conversations qui ne sortent jamais) | `mode-picker` (situation → mode) | `oiseau-nid-serveur` |
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 5.1 Les hallucinations | Reconnaître une invention | Un modèle produit du texte plausible, pas forcément vrai ; références inventées, dates fausses | **Repère l'hallucination** : un court texte avec 4 passages cliquables, dont une référence inventée et une date fausse ; retour explicatif ; message : demander la source, utiliser la recherche |
-| 5.2 Les biais | Comprendre d'où viennent les biais | Les données d'entraînement reflètent le passé ; un modèle peut reproduire un déséquilibre | **Le jeu du tri** : 20 cartes de candidatures **fictives** ; l'utilisateur constitue un jeu d'entraînement déséquilibré ; un « modèle » de comptage reproduit le déséquilibre sur de nouveaux cas ; puis on rééquilibre et l'écart diminue. Calcul exact, visible |
-| 5.3 Quand l'IA ne sait pas | Calibrer sa confiance | Assurance ≠ exactitude ; préférer « je ne sais pas » ; outils et sources | **Ton degré de confiance** : 5 questions, l'utilisateur indique sa confiance (curseur) ; score de calibration (Brier simplifié) expliqué |
-| 5.4 Les consignes cachées | Comprendre l'injection | Une page ou un document peut contenir des instructions cachées ; Bird traite le contenu extérieur comme une donnée | **Trouve l'instruction cachée** : un extrait de page web rendu en SVG avec un passage en texte pâle ; l'utilisateur le trouve (clavier : tabulation sur les passages) ; explication de la garde de Bird |
+#### Parcours 5 — Limites et erreurs (6 leçons) · héros `hero-limites`
 
-### Parcours 6 — Éthique et droits (5 leçons)
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 5.1 | Les hallucinations | Plausible ≠ vrai ; références inventées, dates fausses ; remèdes | `spot-hallucination` | `new-bulle-defaite` |
+| 5.2 | Les biais | D'où viennent les biais ; reproduire un déséquilibre ; rééquilibrer | `bias-sort` (candidatures fictives, calcul visible) | `obj-pions` |
+| 5.3 | Confiance et calibration | Assurance ≠ exactitude ; « je ne sais pas » | `calibration` (Brier simplifié) | `obj-boussole` |
+| 5.4 | Désinformation | Production à grande échelle, réflexes de vérification, recherche inversée | `flag-claims` (fil d'actualité fictif) | `obj-telephone-bulles` |
+| 5.5 | Hypertrucages (deepfakes) | Images, voix, vidéos ; indices (mains, reflets, texte, ombres, contexte) ; marquage, provenance | `deepfake-clues` (illustration à indices cliquables, dessin SVG maison) | `new-cadres-jumeaux` |
+| 5.6 | Consignes cachées | Injection dans une page ou un document ; Bird traite le contenu extérieur comme une donnée | `hidden-instruction` | `obj-bouclier` |
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 6.1 Un cadre mondial | Connaître la Recommandation UNESCO | Adoptée en 2021 par 193 États ; premier cadre mondial ; 4 valeurs | **La rose des valeurs** : 4 pétales SVG ; chacun révèle une paraphrase et un exemple concret |
-| 6.2 Dix principes, dix questions | Relier principes et situations | Les 10 principes (§ 2.2) | **Cartes dilemmes** : 8 situations (« un outil de recrutement trie les CV seul », « un assistant ne dit pas qu'il est une IA », « un service tourne en continu même la nuit »…) ; l'utilisateur choisit le(s) principe(s) en jeu ; révélation du principe, paraphrase et renvoi à l'article |
-| 6.3 Ce que ça change pour vous | Domaines d'action | Éducation, environnement, égalité des genres, culture, travail, santé | **Grille de domaines** : 6 tuiles ; chacune ouvre « ce que dit le cadre » (paraphrase) et « ce que vous pouvez faire » (concret) |
-| 6.4 L'AI Act en une page | Comprendre le règlement européen | Approche par les risques : interdit, haut risque, transparence, risque minimal ; calendrier d'application progressif | **La pyramide des risques** : 4 étages SVG ; 8 exemples à classer ; frise du calendrier (dates du règlement (UE) 2024/1689 ; **revérifiées à la publication**, des reports ayant été proposés) |
-| 6.5 Vos droits | Agir | RGPD : information, accès, rectification, opposition ; transparence des IA ; à qui s'adresser (CNIL) | **Liste d'action** : 5 situations → le bon droit et la bonne démarche ; lien vers la CNIL |
+#### Parcours 6 — Éthique et droits (7 leçons) · héros `hero-ethique`
 
-Essayer (6.2) : « Mon équipe veut utiliser l'IA pour [tâche]. Quels principes éthiques de l'UNESCO faut-il regarder, et quelles précautions prendre ? »
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 6.1 | Un cadre mondial | Recommandation UNESCO 2021, 193 États, 4 valeurs | `values-rose` | `obj-globe` |
+| 6.2 | Dix principes, dix questions | Les 10 principes (§ 2.2) en situations | `dilemma` (cartes qui révèlent le principe UNESCO) | `obj-checklist` |
+| 6.3 | Des domaines d'action | Éducation, environnement, genre, culture, travail, santé | `tiles` | `obj-puzzle` |
+| 6.4 | L'AI Act en une page | Règlement (UE) 2024/1689 : inacceptable, haut risque, transparence, minimal ; calendrier (dates revérifiées à la publication) | `risk-sorter` (pyramide, 10 exemples) | `new-pyramide` |
+| 6.5 | Vos données, vos droits (RGPD) | Information, accès, rectification, opposition, décision automatisée ; CNIL | `rights` | `obj-telephone-cadenas` |
+| 6.6 | Droit d'auteur et création | Œuvres d'entraînement, exceptions de fouille de textes, sorties, mention de l'IA | `sort-cards` cas pratiques | `oiseau-chevalet` |
+| 6.7 | Emploi et travail | Tâches transformées plutôt que métiers effacés, compétences, dialogue social | `task-split` (métier → tâches automatisables / augmentées / humaines) | `obj-mallette` |
 
-### Parcours 7 — L'IA au travail (5 leçons)
+#### Parcours 7 — L'IA au travail (7 leçons) · héros `hero-travail`
 
-| Leçon | Objectif | Idées clés | Composant |
-| --- | --- | --- | --- |
-| 7.1 Documents | Produire des documents | Résumer, rédiger, réviser, diapositives ; le document reste visible et versionné | **Quelle sortie pour quel besoin ?** 6 besoins → document, diapos, tableau, mail ; aperçu miniature SVG de chaque sortie |
-| 7.2 Données et tableaux | Analyser avec l'IA | Le calcul est fait par un outil, le modèle explique ; vérifier les totaux | **Le tableau piège** : petit tableau de 8 lignes, deux analyses proposées, l'une avec une erreur de total ; l'utilisateur la trouve (calcul exact en JS) |
-| 7.3 Code | Coder avec l'IA | Expliquer, écrire, tester ; relire avant d'exécuter | **Trouve le bogue** : 10 lignes de code lisibles, une erreur ; indice progressif |
-| 7.4 Agents et workflows | Enchaîner des étapes | Un agent enchaîne outils et étapes ; une validation humaine aux points sensibles | **Construis ton workflow** : 6 étapes (lire les mails, extraire, tableau, brouillon, **valider**, envoyer) à ordonner (boutons monter/descendre, accessibles) ; si « envoyer » précède « valider », retour : principe « contrôle humain » ; Bird rédige, il n'envoie jamais à votre place |
-| 7.5 Cadrer un projet IA | Évaluer un cas d'usage | Valeur, données disponibles, risques, énergie, mesure ; commencer petit (preuve de concept) | **La grille de cadrage** : 5 curseurs → radar SVG et recommandation (« lancer une preuve de concept », « clarifier les données », « revoir le risque ») ; bouton « Ouvrir le Studio » (`/#studio`) sans dépendance de code au Studio |
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 7.1 | Documents et diapos | Rédiger, réviser, mettre en page ; versions visibles | `match` besoin → sortie (aperçus SVG) | `obj-portable` |
+| 7.2 | Données et tableaux | Le calcul par un outil, le modèle explique ; vérifier les totaux | `flag-claims` (tableau piège) | `obj-histogramme` |
+| 7.3 | Code | Expliquer, écrire, tester ; relire avant d'exécuter | `bug-hunt` | `oiseau-code` |
+| 7.4 | Agents et workflows | Enchaîner des étapes, validation humaine aux points sensibles | `workflow` (Bird rédige, n'envoie jamais à votre place) | `robot-atelier` |
+| 7.5 | Le Studio de Bird | Projets, outils, automatisations, garde-fous ; lien `/#studio` (aucune dépendance de code) | `tiles` | `obj-boite-outils` |
+| 7.6 | Cadrer un projet IA | Valeur, données, risques, énergie, mesure ; commencer petit | `framing` (grille + radar SVG) | `obj-cible` |
+| 7.7 | Mesurer le gain | Temps gagné, qualité, coût, énergie ; indicateurs avant / après | `roi-calc` (saisie utilisateur, aucun chiffre inventé) | `oiseau-horloge-piece` |
 
-### Évaluation finale et certificat
+#### Parcours 8 — L'IA et la société, demain (6 leçons) · héros `hero-societe`
 
-- 12 questions tirées des leçons (2 par parcours 2 à 7), retour immédiat, 75 % pour réussir, reprise illimitée.
-- **Attestation** : SVG généré localement (nom saisi sur l'appareil, date, 7 parcours, sceau Bird « conçu en France »),
-  téléchargeable en SVG ou imprimable (`@media print`). Mention : « attestation de suivi, non diplômante ».
-- **Badges** : un par parcours terminé (toutes leçons vues + quiz ≥ 2/3), dessinés en SVG maison.
+| # | Leçon | Contenu | Comp. | Ill. |
+| --- | --- | --- | --- | --- |
+| 8.1 | Éducation | Apprendre avec l'IA sans s'en remettre à elle ; référentiels UNESCO de compétences | `sort-cards` bons usages | `oiseau-sage` |
+| 8.2 | Santé | Imagerie, aide au diagnostic, décision humaine, données de santé | `dilemma` (cas santé) | `new-stethoscope` |
+| 8.3 | Culture et création | Diversité culturelle et linguistique, artistes, patrimoine | `tiles` | `oiseau-cadres` |
+| 8.4 | Environnement | L'IA pour le climat (prévision, réseaux) et son coût ; bilan net | `balance-sheet` (usages ↔ coûts, qualitatif sourcé) | `obj-eolienne` + `obj-soleil` |
+| 8.5 | Égalité et inclusion | Genre, langues, accessibilité, fracture numérique | `bias-sort` variante | `trois-oiseaux` |
+| 8.6 | Gouvernance et demain | Qui décide, normes, coopération ; ce que chacun peut faire ; conclusion de l'Académie | `pledge` (choisir 3 engagements, affichés sur le certificat en option) | `obj-drapeau` |
+
+### 4.3 Examen final et certificat
+
+- **Examen final : 30 questions** tirées par le serveur dans les banques des 8 parcours (3 à 5 par parcours,
+  difficulté mêlée), **≥ 80 % (24/30) pour réussir**, 45 min indicatives (pas de chronomètre bloquant :
+  accessibilité), reprise après 10 minutes, explications après notation.
+- **Conditions du certificat** : les 8 quiz de parcours réussis (reçus signés valides) + l'examen réussi.
 
 ---
 
-## 5. Composants
+## 5. Composants interactifs (`academy-widgets/`)
 
-### 5.1 Coque et navigation
+Tous : JS natif, SVG/CSS, aucun réseau ; partie **pure** exportée et testée ; utilisables au clavier ; résultats dans
+une région `aria-live="polite"` ; animations coupées sous `prefers-reduced-motion`. Les composants génériques
+(`sort-cards`, `match`, `flag-claims`, `tiles`, `dilemma`) sont paramétrés par les données : un nouvel exercice = une
+entrée de données.
 
-| Composant | Description |
-| --- | --- |
-| `AcademyHome` | Titre « Bird Academy », sous-titre de marque, grille des 7 parcours (illustration, durée, progression en anneau), bouton « Reprendre » |
-| `CoursePage` | Illustration, objectif, liste des leçons avec état (à faire / en cours / faite), badge |
-| `LessonPage` | Fil d'Ariane, titre, durée, sections (texte, figure sourcée, composant, quiz, essayer), « Précédent / Suivant » |
-| `Figure` | Un chiffre + sa légende + `SourceNote` (éditeur, année, licence, lien `rel="noopener noreferrer"`) |
-| `SourceNote` | Rendu d'une entrée `SOURCES` ; en bas de chaque leçon, liste « Sources de cette leçon » |
-| `Quiz` | QCM / vrai-faux ; une question à la fois ; retour dans une région `aria-live="polite"` |
-| `TryInBird` | Lien vers `/?academie=<id>` avec aperçu de la consigne |
-| `Progress` | Anneau SVG + texte (« 3 leçons sur 5 ») |
-| `Badge`, `Certificate` | SVG locaux |
-| `ThemeToggle`, `LangSwitch` | Même préférence que le chat (`bird.prefs.theme`, `bird.prefs.lang`) |
+| Clé | Leçons | Ce qu'on manipule | Cœur pur |
+| --- | --- | --- | --- |
+| `sort-cards` | 1.1, 1.3, 2.5, 4.6, 6.6, 8.1 | Cartes à ranger en 2-3 colonnes (boutons « placer dans… », glisser facultatif) | `score(answers, key)` |
+| `timeline` | 1.2 | Frise de dates, détail par jalon | — |
+| `classifier` | 1.4 | Points de deux couleurs, frontière des centroïdes, point mystère | `centroids`, `classify` |
+| `neural-toy` | 1.5 | 2 entrées → 3 neurones → 1 sortie, curseurs de poids, épaisseur des liens = poids | `forward(x, W)` (sigmoïde) |
+| `flip-true-false` | 1.6 | Cartes retournables | `score` |
+| `tokenizer` | 2.1 | Saisie → pastilles de jetons + compte ; « Approximation pédagogique : le découpage réel de Bird diffère » | `tokenize(text, lang)` (mots, ponctuation, préfixes/suffixes FR/EN ≤ 300) |
+| `next-word` | 2.2 | Amorce, 6 candidats (probabilités **illustratives, étiquetées**), curseur température, « Tirer » | `softmax(logits, T)`, `sample(probs, rng)` |
+| `context-bucket` | 2.3 | Seau/panier de capacité fixe, messages ajoutés, les plus anciens sortent | `fit(messages, capacity)` |
+| `match` | 2.4, 4.4, 4.5, 7.1 | Associer (menus accessibles) | `score` |
+| `size-slider` | 2.6 | Paramètres 1 Md → 1 000 Md (log), disques d'aire proportionnelle, calcul par mot | `flopsPerToken` (`FLOPS`) |
+| `reason-steps` | 2.7 | Remettre des étapes dans l'ordre (monter/descendre) | `check(order)` |
+| `who-does-what` | 2.8 | Tâche → modèle ou outil | `score` |
+| `dc-bars` | 3.1 | Barres 2024 → 2030 animées, tableau `sr-only` | `scale` |
+| `multiplier` | 3.2 | Wh × réponses × personnes × jours → Wh, kWh, MWh | `total` |
+| `energy-calc` | 3.3 | Réponses/jour, Wh/réponse (préréglages sourcés), réseau FR/UE/monde → Wh, g CO₂e, mL, équivalences sourcées | `yearly(wh, perDay, grid)` via `footprint-data.js` |
+| `water-explorer` | 3.4 | Coupe SVG d'un centre de données (serveurs, refroidissement, réseau) ; chaque zone révèle son rôle ; mL d'eau par volume d'usage | `waterFor(wh)` (`WATER`) |
+| `grid-switch` | 3.5 | Une réponse, trois réseaux, barres g CO₂e | `grams(wh, g)` |
+| `right-size` | 3.6 | 6 demandes → petit modèle / grand modèle / outil ; jauge relative qualitative | `score` |
+| `giant-vs-bird` | 3.7 | Le robot géant et l'oiseau sur une balance ; curseur de taille ; calcul par mot | `ratio(pBig, pSmall)` |
+| `energy-map` | 3.8 | Déplacer l'oiseau (clavier) vers soleil, vent, eau, réseau ; empreinte de la même réponse selon le réseau | `co2For(wh, grid)` |
+| `prompt-builder` | 4.1 | Consigne vague + 5 interrupteurs ; jauge de précision ; « Essayer » avec une **clé de variante** (ensemble fini) | `build(parts)`, `variantKey` |
+| `versions` | 4.2 | Un document évolue en 3 tours, frise de versions | `step(state, choice)` |
+| `flag-claims` | 4.3, 5.4, 7.2 | Marquer les passages à vérifier / faux | `score` |
+| `mode-picker` | 4.7 | Situation → en ligne / local / sécurisé | `score` |
+| `spot-hallucination` | 5.1 | Texte avec passages cliquables (référence inventée, date fausse…) | `score` |
+| `bias-sort` | 5.2, 8.5 | Constituer un jeu d'entraînement ; un « modèle » de comptage reproduit le déséquilibre ; rééquilibrer | `train(set)`, `predict` |
+| `calibration` | 5.3 | Confiance par question (curseur) → score de calibration expliqué | `brier` |
+| `deepfake-clues` | 5.5 | Image SVG maison avec 6 indices à trouver | `score` |
+| `hidden-instruction` | 5.6 | Extrait de page avec passage pâle à trouver (tabulation sur les passages) | `score` |
+| `values-rose` | 6.1 | 4 pétales → paraphrase + exemple | — |
+| `dilemma` | 6.2, 8.2 | Carte situation → choisir le(s) principe(s) → révélation UNESCO (paraphrase + renvoi) | `score(chosen, principles)` |
+| `tiles` | 6.3, 7.5, 8.3 | Tuiles « ce que dit le cadre / ce que vous pouvez faire » | — |
+| `risk-sorter` | 6.4 | Pyramide 4 étages, 10 exemples à classer ; frise du calendrier | `score` |
+| `rights` | 6.5 | Situation → droit + démarche | `score` |
+| `task-split` | 6.7 | Métier → tâches en 3 colonnes | — (réflexif) |
+| `bug-hunt` | 7.3 | 10 lignes de code, une erreur, indices progressifs | `score` |
+| `workflow` | 7.4 | Ordonner 6 étapes ; « envoyer » avant « valider » → principe contrôle humain | `check(order)` |
+| `framing` | 7.6 | 5 curseurs → radar SVG + recommandation (règles affichées) | `advise(scores)` |
+| `roi-calc` | 7.7 | Saisie temps/qualité/coût/énergie → avant/après | `gain(inputs)` |
+| `balance-sheet` | 8.4 | Usages bénéfiques ↔ coûts, sourcés | — |
+| `pledge` | 8.6 | Choisir 3 engagements parmi 10 | `valid(choice)` |
+| `quiz` | toutes | QCM / vrai-faux / association, une question à la fois | `grade(local)` ; distant : § 6 |
 
-### 5.2 Composants interactifs (`academy-widgets/`)
+Le **guide oiseau** (`guide.js`) accompagne : astuce (oiseau neutre), bonne réponse (oiseau content), erreur
+(oiseau surpris), question ouverte (oiseau pensif) ; image décorative (`alt=""`), le texte du guide porte le sens.
 
-| Clé | Leçon | Cœur pur testable |
+---
+
+## 6. Notation serveur, reçus et certificat
+
+### 6.1 API
+
+| Méthode | Chemin | Rôle |
 | --- | --- | --- |
-| `sort-cards` | 1.1, 4.4, 5.2 | `score(answers, key)` |
-| `classifier` | 1.2 | `centroids(points)`, `classify(point, centroids)` |
-| `match` | 1.3, 4.3, 7.1 | `score` |
-| `flip-true-false` | 1.4 | `score` |
-| `tokenizer` | 2.1 | `tokenize(text, lang)` → jetons + positions (déterministe) |
-| `next-word` | 2.2 | `softmax(logits, T)`, `sample(probs, rng)` (graine fixe en test) |
-| `context-bucket` | 2.3 | `fit(messages, capacity)` → gardés / sortis |
-| `who-does-what` | 2.4 | `score` |
-| `size-slider` | 2.5 | `flopsPerToken(params)` depuis `FLOPS` |
-| `dc-bars` | 3.1 | `scale(values, height)` |
-| `multiplier` | 3.2 | `total(whPerAnswer, perDay, people, days)` |
-| `energy-calc` | 3.3 | `yearly(wh, perDay, grid)` via `footprint-data.js` (`co2`, `WATER`, `EQUIVALENTS`) |
-| `right-size` | 3.4 | `score` |
-| `energy-map` | 3.5 | `co2For(wh, gridKey)` |
-| `prompt-builder` | 4.1 | `build(parts)`, `variantKey(parts)` |
-| `flag-claims` | 4.2, 5.1, 5.4, 7.2 | `score` |
-| `versions` | 4.5 | `step(state, choice)` |
-| `calibration` | 5.3 | `brier(conf, truth)` |
-| `values-rose` | 6.1 | — |
-| `dilemma` | 6.2 | `score(chosen, principles)` |
-| `tiles` | 6.3 | — |
-| `risk-pyramid` | 6.4 | `score` |
-| `rights` | 6.5 | `score` |
-| `bug-hunt` | 7.3 | `score` |
-| `workflow` | 7.4 | `check(order)` → humain avant envoi ? |
-| `framing` | 7.5 | `advise(scores)` (règles transparentes, affichées) |
+| `GET` | `/api/academy/quiz/{parcours}` | Tire 10 questions de la banque, **sans réponses** ; rend `{questions, ticket}` où `ticket` = jeton signé `{c, ids, seed, iat}` (questions servies, valable 2 h) |
+| `POST` | `/api/academy/quiz/{parcours}` | `{ticket, answers}` → vérifie le ticket, note côté serveur, rend `{score, total, passed, explanations, receipt}` ; `receipt` = jeton signé `{k:"course", c, s, n, iat}` si réussi |
+| `GET` | `/api/academy/exam` | 30 questions tirées dans les 8 banques, sans réponses, + ticket |
+| `POST` | `/api/academy/exam` | Notation ; reçu `{k:"exam", s, n, iat}` si ≥ 24/30 |
+| `POST` | `/api/academy/certificate` | `{name, lang, receipts[8], exam, pledges?}` → vérifie les 9 reçus (signature, types, 8 parcours distincts, âge ≤ 1 an), rend `{token, id, url}` |
+| `GET` | `/api/academy/certificate/{jeton}` | `{valid, name, date, score, courses, id}` ou `{valid:false, reason}` |
 
-Les composants réutilisables (`sort-cards`, `match`, `flag-claims`) sont paramétrés par les données : un nouvel
-exercice de ces types = une entrée de données, pas de code.
+Limites : `same_origin`, 30 requêtes/min/IP, corps ≤ 16 Kio, nom 2-60 caractères (normalisé NFC, caractères de
+contrôle et bidi refusés, espaces repliés), aucun journal du nom. Erreurs via `ApiError`.
+
+### 6.2 Signature
+
+- Clé : `K = HMAC-SHA-256(s.signing_secret, "bird-academy-v1")` (dérivée de `BIRD_SIGNING_SECRET` ; jamais la clé
+  brute). Version `v1` dans chaque jeton pour la rotation.
+- Jeton : `base64url(json_compact(payload)) + "." + base64url(HMAC(K, payload)[:16])` ; comparaison en temps constant.
+- **ID court** affiché : `BA-` + 4 groupes de 4 caractères base32 Crockford des 10 premiers octets de
+  `HMAC(K, "id" + payload)` (ex. `BA-7K2M-Q9XD-4FTP-H3WN`).
+- Si `s.signing == "ephemeral"` (pas de secret configuré) : l'API certificat répond 503
+  (« Le certificat n'est pas disponible sur cette instance ») ; l'apprenant garde un aperçu imprimable marqué « non
+  vérifiable ». Les instances publiques configurent `BIRD_SIGNING_SECRET` (déjà requis par les comptes).
+- **Aucune donnée stockée** : le nom ne vit que dans le jeton que l'apprenant détient et choisit de partager. Pas de
+  table Supabase (décision) ; révocation exceptionnelle par liste d'ID dans `BIRD_ACADEMY_REVOKED` (env).
+- Phase 2 facultative : si connecté, la progression (pas le nom) se synchronise dans `academy_progress` (par
+  `user.id`, migration dédiée).
+
+Anti-triche proportionné : réponses jamais envoyées au navigateur pour les quiz de parcours et l'examen ; tickets liant
+questions servies et réponses ; reçus non forgeables sans la clé ; limitation de débit. On n'empêche pas de chercher
+une réponse dans le cours : c'est un certificat de compréhension, pas un examen surveillé (mention sur le certificat :
+« certificat de suivi et de réussite, non diplômant »).
+
+### 6.3 Le certificat
+
+- Page `/academie/certificat` (après réussite) : champ nom, case « afficher mes engagements », bouton « Obtenir mon
+  certificat ». Puis page du certificat, la même que la page publique `/academie/certificat/<jeton>`.
+- Composition (A4 paysage, `@page { size: A4 landscape; margin: 0 }`, marges intérieures 18 mm) :
+  - en-tête : logo Bird (`brand/logo-horizontal.svg` / `-dark`) ;
+  - titre **« Certificat Bird Academy »**, sous-titre **« Comprendre et utiliser l'intelligence artificielle »** ;
+  - « décerné à » + **nom** en très grand (Plus Jakarta Sans) ;
+  - date (format long localisé), score de l'examen (ex. « 27/30 — 90 % »), les 8 parcours avec une coche laine ;
+  - illustration : l'oiseau qui célèbre avec son diplôme (`oiseau-diplome`) et le parchemin scellé (`obj-parchemin`)
+    en sceau ;
+  - ligne de signature « Pour Bird — l'équipe Bird Academy » (signature graphique maison en SVG), mention « conçu en
+    France » et message de marque en pied ;
+  - bloc vérification : ID court + adresse de vérification courte + « certificat de suivi et de réussite, non
+    diplômant » ; crédit des illustrations.
+- Actions : **Imprimer / Enregistrer en PDF** (`window.print()`, CSS d'impression : fond blanc, pas d'en-tête de
+  page, images en `-1024`) ; **Télécharger** (PNG 3508 × 2480 rendu localement par `canvas` à partir du SVG du certificat et des
+  images locales) ; **Copier le lien de vérification**.
+- Page publique : bandeau « Certificat authentique — signé par Bird » (vert, icône + texte) ou « Ce certificat n'est
+  pas valide » (raison : signature, révoqué, format) ; `noindex` ; aucune donnée tierce.
+- EN : « Bird Academy Certificate — Understanding and using artificial intelligence ».
 
 ---
 
-## 6. Format des données
+## 7. Format des données
 
-`birds/web/static/academy-data.js` — module ES pur, sans DOM, importable par Node pour les tests.
+`static/academy/courses/<id>.json` (un fichier par parcours, FR + EN). Type `L = { "fr": string, "en": string }`.
 
-```js
-/** Un texte bilingue : les deux langues sont obligatoires (test de parité). */
-// type L = { fr: string, en: string }
-
-export const SOURCES = {
-  "iea-2025": {
-    title: { fr: "Energy and AI", en: "Energy and AI" },
-    publisher: "Agence internationale de l'énergie (AIE)",
-    year: 2025,
-    url: "https://www.iea.org/reports/energy-and-ai/executive-summary",
-    licence: "cite", // cite | cc-by | cc-by-nc-sa-igo | public | ademe
-    checked: "2026-12",
-  },
-  // …
-};
-
-export const COURSES = [
-  {
-    id: "consomme", // [a-z0-9-]{2,24}, stable (adresses, progression)
-    level: 1, // 1 débutant → 3 éclairé
-    minutes: 30,
-    art: "energy", // illustration de academy-art.js
-    title: { fr: "Pourquoi l'IA consomme", en: "Why AI uses energy" },
-    lead: { fr: "…", en: "…" },
-    lessons: [
-      {
-        id: "calculateur",
-        minutes: 6,
-        title: { fr: "Le calculateur d'énergie", en: "The energy calculator" },
-        goal: { fr: "…", en: "…" },
-        body: [ // blocs ordonnés
-          { kind: "p", text: { fr: "…", en: "…" } },
-          { kind: "figure", value: { fr: "≈ 415 TWh", en: "≈ 415 TWh" },
-            caption: { fr: "…", en: "…" }, source: "iea-2025" },
-          { kind: "widget", key: "energy-calc", props: { defaults: { perDay: 20, grid: "fr" } } },
-          { kind: "unesco", principle: 8, text: { fr: "…paraphrase…", en: "…" } },
-        ],
-        quiz: [
-          { q: { fr: "…", en: "…" },
-            choices: [{ fr: "…", en: "…" }, { fr: "…", en: "…" }, { fr: "…", en: "…" }],
-            answer: 1,
-            why: { fr: "…", en: "…" } },
-        ],
-        tryIt: { fr: "…≤ 400 caractères, [partie à personnaliser]…", en: "…" },
-        sources: ["iea-2025", "ademe-impactco2", "rte-2025"],
-      },
-    ],
-  },
-];
-
-export const FINAL_QUIZ = [/* identifiants « parcours.leçon.question » */];
-export const lessonKey = (c, l) => `${c}.${l}`;
-export const byKey = (key) => /* { course, lesson } | null */;
+```json
+{
+  "id": "consomme",
+  "order": 3,
+  "level": 1,
+  "minutes": 80,
+  "hero": "hero-energie",
+  "title": { "fr": "Pourquoi l'IA consomme", "en": "Why AI uses energy" },
+  "lead": { "fr": "…", "en": "…" },
+  "lessons": [
+    {
+      "id": "calculateur",
+      "minutes": 10,
+      "art": "obj-eclair",
+      "checked": "2026-12",
+      "title": { "fr": "Combien pour une réponse ?", "en": "How much for one answer?" },
+      "goal": { "fr": "…", "en": "…" },
+      "sections": [
+        { "title": { "fr": "…", "en": "…" },
+          "blocks": [
+            { "kind": "p", "text": { "fr": "…", "en": "…" } },
+            { "kind": "figure", "value": { "fr": "≈ 0,24 Wh", "en": "≈ 0.24 Wh" },
+              "caption": { "fr": "…", "en": "…" }, "source": "google-2025" },
+            { "kind": "tip", "mood": "thinking", "text": { "fr": "…", "en": "…" } },
+            { "kind": "unesco", "principle": 4, "text": { "fr": "…paraphrase…", "en": "…" } },
+            { "kind": "widget", "key": "energy-calc", "props": { "perDay": 20, "grid": "fr" } }
+          ] }
+      ],
+      "takeaways": [{ "fr": "…", "en": "…" }],
+      "glossary": [{ "term": { "fr": "Wattheure (Wh)", "en": "Watt-hour (Wh)" }, "def": { "fr": "…", "en": "…" } }],
+      "check": [
+        { "q": { "fr": "…", "en": "…" }, "choices": [{ "fr": "…", "en": "…" }], "answer": 1, "why": { "fr": "…", "en": "…" } }
+      ],
+      "tryIt": { "fr": "Combien d'énergie représentent [20] questions par jour…", "en": "…" },
+      "sources": ["google-2025", "rte-2025", "ademe-impactco2"]
+    }
+  ]
+}
 ```
 
-Règles (vérifiées par test) : identifiants uniques et conformes à la regex ; chaque texte a `fr` et `en` non vides ;
-chaque `figure.source` et chaque entrée de `sources` existe dans `SOURCES` ; chaque `SOURCES[*].url` est en `https://` ;
-`tryIt` ≤ 400 caractères et sans URL ; `widget.key` existe dans le registre ; pas de HTML dans les textes (rendu par
-`h()`/`textContent`, jamais `innerHTML`) ; mots interdits absents (noms de modèles de base, « GPU » hors des leçons
-énergie générales, nombres de cartes, lieux d'hébergement).
+Banque serveur `birds/web/academy_bank/<id>.json` : `{ "questions": [ { "id": "consomme-q07", "q": L, "choices":
+[L], "answer": 2, "why": L, "lesson": "calculateur", "exam": true } ] }` (15-20 par parcours, dont ≥ 4 marquées
+`exam`).
 
-Progression (`bird.academy.v1`) :
+Règles vérifiées par test : identifiants uniques conformes ; chaque `L` a `fr` et `en` non vides ; 5-8 leçons par
+parcours, 4-8 sections par leçon, 3-5 questions de vérification, 4-8 termes de glossaire ; **nombre de mots FR par
+leçon entre 700 et 1 200** et écart EN/FR ≤ 25 % ; chaque `figure.source` et `sources[*]` existe dans `sources.json`
+(URL `https://`) ; `tryIt` ≤ 400 caractères, sans URL ; `widget.key` au registre ; `art` présent dans
+`static/academy/wool/` ; aucun HTML dans les textes (rendu par `h()` / `textContent`) ; **mots interdits** absents
+(noms de modèles de base, nombres de cartes graphiques, lieux d'hébergement, énergie d'entraînement de Bird) ; message
+de marque FR/EN présent en 3.8 et sur l'accueil ; « conçu en France » présent ; aucune réponse de la banque serveur
+dans `static/`.
+
+Progression `bird.academy.v1` :
 
 ```json
 { "v": 1, "seen": { "consomme.calculateur": 1765400000000 },
-  "quiz": { "consomme.calculateur": [1, 1, 0] }, "final": { "best": 0.83, "at": 1765400000000 },
-  "name": "" }
+  "check": { "consomme.calculateur": [1, 1, 0] },
+  "receipts": { "consomme": "<jeton>" }, "exam": "<jeton>", "cert": "<jeton>", "pledges": [] }
 ```
 
-Lecture tolérante (valeur corrompue → état vide, jamais d'erreur), taille bornée, effacement en un bouton.
+Lecture tolérante (valeur corrompue → état vide), taille bornée (≤ 64 Kio), export JSON et effacement en un bouton.
 
 ---
 
-## 7. Direction visuelle
+## 8. Direction visuelle et illustrations en laine
 
-- **Calme et magnifique** : une colonne de lecture de 680 px max, grands titres en Plus Jakarta Sans (`--display`),
-  texte en DM Sans 18 px / 1,65 sur bureau, 17 px sur 360 px ; espacements généreux (échelle `--sp-*`, sections de 64 à
-  96 px) ; une seule couleur d'interaction (`--accent`) ; le vert `--eco` réservé au parcours énergie, comme dans le chat.
-- **Accueil** : titre « Bird Academy », phrase « Comprendre l'IA, l'utiliser bien, savoir ce qu'elle consomme. »,
-  rappel du message de marque sous le titre, cartes de parcours en grille (1 colonne à 360 px, 2 en tablette, 3 en
-  bureau), chacune avec son illustration.
-- **Illustrations** : SVG faits maison, trait 1,5 px, formes géométriques simples, 2 couleurs + ligne ; une par parcours
-  (cerveau-réseau stylisé, pastilles de jetons, soleil-vent-eau reliés au point Bird, check-list, loupe, balance, mallette).
-  Variables CSS `currentColor` / `--accent` / `--eco` pour suivre clair et sombre sans fichiers doubles.
-- **Composants** : cartes 12 px de rayon, filets 1 px, pas d'ombre lourde ; les graphiques suivent le skill dataviz
-  (axes discrets, valeurs étiquetées directement, contraste vérifié en clair et sombre).
-- **Thème** : `data-theme` et `prefers-color-scheme` comme le chat ; jetons copiés de `app.css` dans `academy.css`
-  (un test compare les valeurs pour éviter la dérive).
-- **Polices** : `static/type/*.woff2` (SIL OFL 1.1), déjà servies ; aucune police externe.
-- **Mouvement** : transitions 150-250 ms ; animations de démonstration (seau, barres, dés) coupées sous
-  `prefers-reduced-motion: reduce` (état final affiché directement).
+### 8.1 Direction
+
+- **Magnifique, calme, généreux** : colonne de lecture 680 px, titres Plus Jakarta Sans (`--display`) 40-56 px,
+  texte DM Sans 18 px / 1,65 (17 px à 360 px), sections espacées de 64-96 px, une seule couleur d'interaction
+  (`--accent`), le vert `--eco` réservé au parcours énergie.
+- **La laine comme identité** : chaque parcours a une **scène héros** (carte teintée pleine largeur, image détourée
+  posée dessus) ; chaque leçon une **vignette** laine en tête (160-240 px) ; l'oiseau guide dans les encarts ; les
+  **robots géants gris** racontent « gros modèles » face à **l'oiseau léger** (accueil, parcours 3).
+- **Clair / sombre** : images WebP à fond transparent posées sur des cartes teintées (`--wool-card`: crème très pâle
+  en clair, bleu nuit `#16213a` en sombre) avec une ombre douce intégrée en CSS ; aucune double version d'image.
+- **Fonds non transparents** : les images du propriétaire sur fond gris ou bleu nuit sont **détourées** une fois
+  (outil de détourage Higgsfield, ou rejetées si le détourage abîme les fibres) avant d'entrer dans `wool/`.
+  Les images « film » 9:16 (forêt, papier, métal, chat) ne sont pas utilisées, sauf `94ab82d1` et `7d914279`
+  (laine, scène complète) en bandeau photo de l'histoire de marque (cartes à coins arrondis, plein cadre).
+- **Formats** : `-480.webp` (≤ 60 Ko) et `-1024.webp` via `srcset` ; `loading="lazy"` sauf le héros ;
+  `width`/`height` posés (pas de saut de mise en page).
+- **Crédit** affiché en pied de chaque page et sur le certificat : « Illustrations : Bird, laine feutrée (générées avec
+  Higgsfield) » / EN « Illustrations: Bird, needle-felted wool (generated with Higgsfield) ». Ce sont les générations
+  du propriétaire : pas de licence tierce.
+- **Mouvement** : légère respiration de l'oiseau guide (2 px, 4 s) et apparition des cartes ; tout coupé sous
+  `prefers-reduced-motion`.
+
+### 8.2 Table des illustrations
+
+Fichiers sources : export Higgsfield du propriétaire (90 WebP ≤ 1024 px). « Fond » : T = transparent, D = à détourer.
+Références Higgsfield : oiseau `0a9fa4d6-7c2d-4d44-b1cf-740a5383a649`, objets (style) `a80d421f-4017-4033-afc2-9521b6d2ef81`,
+robot géant `f285710a-e056-4d3a-9f75-49565fcca6f3`, scène oiseau + robot `c927377d-a042-4117-b767-921e6d6dc1ea`.
+
+**Personnages et scènes (existants)**
+
+| Clé | Usage | Fichier (job) | Fond |
+| --- | --- | --- | --- |
+| `oiseau-academie` | Accueil, guide « neutre », favicon de l'Académie | `0a9fa4d6` (oiseau au mortier) | T |
+| `chemin-drapeaux` | Héros de l'accueil (parcours en jalons) | `8d9102fc` | T |
+| `oiseau-pensif` | Guide « pensif » ; leçon 2.7 | `cf73ebf6` | T |
+| `oiseau-sage` | Examen final ; leçon 8.1 | `7f81ec6f` | T |
+| `grand-frere` | Encart « modèle plus grand de la famille Bird » (parcours 2.6) | `ca8ce2bd` | T |
+| `robot-geant` | Leçon 1.6 ; histoire « gros modèles » | `f285710a` | T |
+| `robot-enveloppe` | Leçon 3.7 (le géant peine sur une petite tâche, l'oiseau sourit) | `c927377d` | T |
+| `robot-bureau` | Accueil, bandeau marque | `5c41e317` | T |
+| `bandeau-main` | Bandeau photo marque (oiseau dans la main du géant de laine) | `94ab82d1` | scène |
+| `bandeau-geants` | Héros desktop parcours 3 (géants qui se mesurent, l'oiseau vole vers les éoliennes) | `7d914279` | scène |
+| `datacenter-prise` | Leçon 3.1 | `c9f39704` | T |
+| `serveurs-eolienne` | Encart 3.7 (trop gros pour l'énergie disponible) | `6dc5e619` | T |
+| `tour-serveurs` | Composant `water-explorer` | `223a434a` | T |
+| `ile-energie` | Héros parcours 3 ; leçon 3.8 | `21c2b67e` | T |
+| `oiseau-sablier` | Leçon 3.2 | `1fb1c147` | T |
+| `oiseau-valises` | Leçon 3.6 | `39f0181f` | T |
+| `oiseau-pelote` | Leçon 2.6 (distiller : grosse pelote → petite pelote dense) | `dc189e83` | T |
+| `oiseau-aiguilleur` | Encart 2.6 (experts activés à la demande) | `95cd91f0` | T |
+| `oiseau-tailleur` | Leçon 2.5 (affinage sur mesure) | `20e45392` | T |
+| `oiseau-bulle` | Héros parcours 2 | `92402255` | T |
+| `oiseau-code` | Leçon 7.3 | `54154f08` | T |
+| `oiseau-nid-serveur` | Leçon 4.7 (mode sécurisé, local) | `53ab2bad` | T |
+| `oiseau-chevalet` | Leçon 6.6 | `b36d79b4` | T |
+| `oiseau-cadres` | Leçon 8.3 | `4a3dec1a` | T |
+| `oiseau-horloge-piece` | Leçon 7.7 | `2e0a29e3` | T |
+| `robot-atelier` | Leçon 7.4 | `644d2b4f` | T |
+| `oiseau-boussole` → `hero-usage` | Héros parcours 4 | `e4401ce2` | D |
+| `oiseau-balance` → `hero-ethique` | Héros parcours 6 | `eebcf6e1` | D |
+| `trois-oiseaux` → `hero-societe` | Héros parcours 8 ; leçon 8.5 | `c84c0c94` | D |
+
+**Objets (existants)**
+
+| Clé | Leçon | Fichier | Fond |
+| --- | --- | --- | --- |
+| `obj-ampoule` | 1.1 | `047f63c5` | T |
+| `obj-horloge` | 1.2 | `7c941469` | T |
+| `obj-engrenages` | 1.3 | `ada08805` | T |
+| `obj-histogramme` | 1.4, 7.2 | `745aa4eb` | T |
+| `obj-curseurs` | 1.5 | `fd51b4ae` | T |
+| `obj-registre` | 2.4 | `753d55b6` | T |
+| `obj-prise` | 2.8 | `134e3b6b` | T |
+| `obj-eclair` | 3.3 | `245638a2` | T |
+| `obj-goutte` | 3.4 | `e5d99145` | T |
+| `obj-nuage` | 3.5 | `36332a4d` | T |
+| `obj-france` | 3.8, pied « conçu en France » | `a2d7b3a2` | T |
+| `obj-bulle` | 4.1 | `67aa1765` | T |
+| `obj-tricot` | 4.2 | `95d3a80e` | T |
+| `obj-loupe` | 4.3 | `574fa9d5` | T |
+| `obj-documents` | 4.4 | `2aba07e0` | T |
+| `obj-dossier` | 4.5 | `165de385` | T |
+| `obj-cle` | 4.6 | `2fd44108` | T |
+| `obj-pions` | 5.2 | `c1e1d769` | T |
+| `obj-boussole` | 5.3 | `87739b1f` | D |
+| `obj-telephone-bulles` | 5.4 | `483d45f0` | T |
+| `obj-bouclier` | 5.6 | `cc625353` | T |
+| `obj-globe` | 6.1 | `ddcc796c` | T |
+| `obj-checklist` | 6.2 | `3db0399e` | T |
+| `obj-puzzle` | 6.3 | `15efbc9a` | T |
+| `obj-telephone-cadenas` | 6.5 | `33f5af8d` | T |
+| `obj-mallette` | 6.7 | `4c3957cc` | T |
+| `obj-portable` | 7.1 (écran vide : aperçu de document en CSS par-dessus) | `89ea466f` | T |
+| `obj-boite-outils` | 7.5 | `a80d421f` | D |
+| `obj-cible` | 7.6 | `4b71ddd3` | D |
+| `obj-eolienne` | 8.4 | `488a3ee1` | T |
+| `obj-soleil` | 8.4, `energy-map` | `298cb0c7` | T |
+| `obj-drapeau` | 8.6 | `54cf762b` | T |
+| `obj-parchemin` | Certificat (sceau) | `38f553ae` | T |
+| `obj-badge` | Quiz de parcours réussi | `c78a00b6` | T |
+| `obj-mortier` | Page examen | `fcdd6d44` | D |
+
+**Nouvelles générations (13 sur un budget de 16)** — modèle `seedream_5_5`, fond transparent, mêmes tournures que les
+prompts du propriétaire.
+
+| Clé | Usage | Format | Références | Prompt |
+| --- | --- | --- | --- | --- |
+| `oiseau-content` | Guide « bonne réponse » | 1:1 | `0a9fa4d6`, `eebcf6e1` | The same small blue and cream needle-felted wool bird as the reference (blue cap, back, wings and tail, cream-white face and belly, dark beak, black bead eye, no hat), joyful, both wings slightly raised in a happy little hop, eyes squeezed in a smile. Handmade, visible wool fibres, same craft style and colours as the reference. One bird only, whole bird visible with margin. No letters, no text, no logo. Isolated on transparent background, soft studio light. |
+| `oiseau-surpris` | Guide « à revoir » | 1:1 | `0a9fa4d6`, `eebcf6e1` | The same small blue and cream needle-felted wool bird as the reference (no hat), surprised, leaning back a little, wings lifted, beak slightly open, bead eye wide, a tiny cream felt puff above its head. Gentle and funny, never sad. Handmade, visible wool fibres, same craft style and colours as the reference. One bird only, whole bird visible with margin. No letters, no text, no logo. Isolated on transparent background, soft studio light. |
+| `oiseau-diplome` | Certificat, page de réussite | 1:1 | `0a9fa4d6`, `38f553ae` | The same small blue wool bird with the small blue felt square academic hat and tassel as the reference, standing proudly and holding with one wing a rolled cream felt parchment tied with a blue felt ribbon and a round blue seal, as in the second reference. Celebration mood, a few tiny cream felt confetti dots floating around. Handmade needle-felted craft, same wool texture as the reference. No letters, no text, no logo. Isolated on transparent background, soft studio light. |
+| `new-jetons-perles` | 2.1 | 4:3 | `a80d421f`, `0a9fa4d6` | Handmade needle-felted wool scene, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference threads a long cream yarn through a row of round felt beads of different sizes and alternating blue and cream colours, like a necklace being made bead by bead. Clean, minimal, airy composition. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light. |
+| `new-des` | 2.2 | 1:1 | `a80d421f` | A single small needle-felted wool object: two soft rounded dice, one blue and one cream, with felt dots of the opposite colour, one tumbling slightly, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin around it, transparent background, no scenery, no table, no shadow, no text, no letters. |
+| `new-panier` | 2.3 | 1:1 | `a80d421f` | A single small needle-felted wool object: a round woven basket in blue felt filled to the brim with small cream and blue wool balls, one ball tumbling out over the rim, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters. |
+| `new-bulle-defaite` | 5.1 | 1:1 | `a80d421f`, `0a9fa4d6` | Handmade needle-felted wool scene, same wool texture as the reference. The same small blue wool bird as the reference, holding a tiny blue felt magnifying glass, inspects a large cream wool speech bubble whose edge is coming apart into a loose tangled thread. Curious, gentle, slightly humorous. Clean, minimal composition. No letters, no text, no logo. Isolated on transparent background, soft studio light. |
+| `new-cadres-jumeaux` | 5.5 | 4:3 | `a80d421f`, `0a9fa4d6` | Handmade needle-felted wool scene, same wool texture and blue and cream palette as the reference. Two identical small felt picture frames side by side, each holding a felted portrait of the same small blue bird; in the right frame the bird has a subtle oddity: three legs and a reflection that does not match. The same small blue wool bird as the reference stands in front, looking from one frame to the other. Clean, minimal. No letters, no text, no logo. Isolated on transparent background, soft studio light. |
+| `new-pyramide` | 6.4 | 1:1 | `a80d421f` | A single small needle-felted wool object: a stepped pyramid of four stacked felt tiers, the bottom tier wide and cream, then light blue, then mid blue, the small top tier deep blue, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters. |
+| `new-stethoscope` | 8.2 | 1:1 | `a80d421f` | A single small needle-felted wool object: a stethoscope with blue felt tubing and a cream felt chest piece, resting around a small soft cream wool heart, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters. |
+| `hero-decouvrir` | Héros parcours 1 | 16:9 | `0a9fa4d6`, `cf73ebf6` | Handmade needle-felted wool scene, front view, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference stands on the left, looking up at a large airy network of round cream felt nodes linked by blue yarn threads, arranged in three gentle layers like a neural network, a few nodes softly glowing. Clean, minimal, airy composition with empty space. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light. |
+| `hero-limites` | Héros parcours 5 | 16:9 | `0a9fa4d6`, `c927377d` | Handmade needle-felted wool scene, same wool texture as the reference. A huge grey wool robot proudly holds up a large cream wool speech bubble that is visibly tangled and knotted inside, while the same small blue wool bird as the reference, standing on a felt book at its feet, points at the knot with a tiny felt magnifying glass. Strong contrast of scale, humorous and gentle. Clean, minimal composition. No letters, no text, no logo. Isolated on transparent background, soft studio light. |
+| `hero-travail` | Héros parcours 7 | 16:9 | `0a9fa4d6`, `a80d421f` | Handmade needle-felted wool scene, front view, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference works at a tiny wooden desk with a felt laptop, a blue felt folder, a small felt bar chart and a cup of felt pencils; a small cute blue wool robot helper hands it a cream felt sheet. Calm, organised, cosy. Clean, minimal, airy composition. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light. |
+
+Réserve (3 générations) : reprises si un résultat ne tient pas le style ; détourage des 7 images marquées D
+(outil de détourage, pas une génération).
+
+Héros par parcours : 1 `hero-decouvrir` (NEW), 2 `oiseau-bulle`, 3 `ile-energie` (+ `bandeau-geants` en bureau),
+4 `oiseau-boussole`, 5 `hero-limites` (NEW), 6 `oiseau-balance`, 7 `hero-travail` (NEW), 8 `trois-oiseaux`.
+
+Écartés : `2bd20f53`, `b1f54524` (papier), `fc0f527b`, `f5a5b0cb` (métal), `d5ef72dc` (chat), `ccf5c39b`,
+`6eaff1fc`, `79f1f5c2`, `47ffe587`, `a7bbc2f6`, `79921467` (style film / décor forêt, autre personnage),
+`332b4562`, `6473352b`, `7f6b0b79`, `80102bbd` (autre oiseau, bec orange, fond bleu nuit), doublons
+(`387f9e8a`, `2341b43c`, `3c27f5ac`, `c736a08c`, `d822b7d9`, `ea3bfac6`, `e16bf882`, `2a9463a4`, `1737f592`,
+`30c4ebf3`). `d822b7d9` (oiseau en vol, D) est une option pour l'écran de chargement.
 
 ---
 
-## 8. Accessibilité
+## 9. Accessibilité
 
 - Structure : `header`, `nav` (fil d'Ariane `aria-label`), `main`, un `h1` par page, titres hiérarchisés ; lien
-  d'évitement « Aller au contenu ».
-- Clavier : tout composant est utilisable sans souris ; glisser-déposer jamais obligatoire (boutons « placer dans… »,
-  « monter / descendre ») ; focus visible (`:focus-visible`, contraste 3:1) ; ordre de tabulation logique ; `Échap`
-  ferme les révélations.
-- Lecteurs d'écran : retour de quiz et résultats de calcul dans une région `aria-live="polite"` (une par composant) ;
-  boutons de choix en `role="radiogroup"` / `aria-pressed` ; graphiques SVG en `role="img"` avec `aria-label` +
-  tableau de données équivalent masqué visuellement (`sr-only`) ; jetons du découpeur annoncés « 12 jetons ».
-- Couleur : jamais seule porteuse de sens (icône ✓/✗ dessinée + texte « Correct » / « À revoir ») ; contrastes AA en
-  clair et sombre vérifiés par test sur les jetons.
-- Mouvement réduit : voir § 7. Zoom 200 % et texte agrandi : mise en page en `rem`, pas de hauteur fixe.
-- Langue : `lang` sur `<html>` ; termes anglais balisés `lang="en"` dans les pages FR.
-- Cibles tactiles ≥ 44 × 44 px à 360 px.
+  d'évitement ; `lang` sur `<html>`, termes anglais balisés `lang="en"` en FR.
+- Clavier : tout composant utilisable sans souris ; glisser-déposer jamais obligatoire (boutons « placer dans… »,
+  « monter / descendre ») ; focus visible (`:focus-visible`, contraste 3:1) ; `Échap` ferme les révélations ; le
+  curseur de température, les poids et la carte de l'énergie répondent aux flèches.
+- Lecteurs d'écran : retours de quiz et résultats de calcul en `aria-live="polite"` (une région par composant) ;
+  choix en `role="radiogroup"` / `aria-pressed` ; SVG en `role="img"` + `aria-label` + tableau `sr-only` ;
+  illustrations laine décoratives `alt=""` sauf quand elles portent du sens (héros : `alt` court descriptif) ;
+  progression annoncée (« Leçon 3 sur 8 »).
+- Couleur jamais seule porteuse de sens (icône + texte « Correct » / « À revoir ») ; contraste AA en clair et sombre,
+  y compris texte posé sur les cartes laine.
+- Mouvement réduit : animations coupées, état final affiché. Zoom 200 % : `rem`, aucune hauteur fixe.
+- Cibles tactiles ≥ 44 × 44 px à 360 px. Aucun minuteur bloquant (examen compris).
+- Certificat : version imprimable à contraste élevé ; la page de vérification se lit sans image.
 
 ---
 
-## 9. Plan de tests et de vérification
+## 10. Tests et vérification
 
 | Niveau | Contenu |
 | --- | --- |
-| `tests/test_academy_routes.py` | 200 sur `/academie`, `/en/academy`, une leçon FR et EN ; 404 sur identifiant inconnu ou mal formé ; en-tête CSP identique à celui de `/` ; `lang` correct ; la coquille ne référence que `/static/` (aucun `http(s)://` dans `src`/`href` de ressources) ; HEAD accepté |
-| `tests/js/academy-data.test.mjs` | Schéma (§ 6), parité FR/EN, unicité des identifiants, sources existantes et `https`, chaque `figure` sourcée, `tryIt` ≤ 400 caractères sans URL, registre des composants complet, **mots interdits** (noms de modèles de base, nombres de GPU, lieux d'hébergement, énergie d'entraînement de Bird), message de marque présent FR/EN dans la leçon 3.5, « conçu en France » présent |
-| `tests/js/academy-widgets.test.mjs` | `tokenize` déterministe (cas FR/EN, ponctuation, emoji, chaîne vide, 10 000 caractères bornés) ; `softmax` somme à 1, T→0 argmax, T grand → uniforme ; `fit` du seau ; `yearly` = calcul à la main avec les constantes de `footprint-data.js` ; `brier` ; `check(order)` du workflow ; `advise` du cadrage |
-| `tests/js/academy-progress.test.mjs` | Valeurs corrompues, migration de version, bornes de taille, effacement, calcul des badges et du final |
-| `app.js` | Test JS : `academyFromLink` n'accepte qu'une clé du catalogue, ne lit jamais de texte libre, nettoie l'adresse, n'envoie rien |
-| Captures | `scripts/academy_shots.js` : accueil, parcours 3, leçons 2.1, 2.2, 3.3, 6.2 ; 360 × 780 et 1280 × 800 ; clair et sombre ; **regardées** avant livraison, rangées dans `docs/screenshots/academy/` |
-| Audit | Lighthouse accessibilité ≥ 95 hors ligne ; navigation clavier complète d'une leçon par parcours notée dans la PR |
-| Contenu | Relecture de chaque paraphrase UNESCO sur le texte officiel (case `checked` dans les données) ; revérification des dates de l'AI Act à la publication |
-| Non-régression | `pytest -q`, `node --test tests/js/*.mjs`, `ruff check birds tests scripts`, banc `scripts/trigger_bench.py` inchangé |
+| `tests/test_academy_routes.py` | 200 sur `/academie`, `/en/academy`, une leçon FR/EN, examen, certificat ; 404 sur identifiant inconnu ; CSP identique à `/` ; `lang` ; coquille sans `http(s)://` dans `src`/`href` de ressources ; HEAD |
+| `tests/test_academy_cert.py` | Quiz servi sans réponses ; notation exacte ; ticket expiré ou altéré refusé ; reçu forgé, rejoué sur un autre parcours, ou d'une autre clé refusé ; certificat refusé s'il manque un parcours ou si examen < 24/30 ; nom normalisé, bidi/contrôle refusés ; vérification d'un jeton valide / altéré d'un octet / révoqué ; 503 en signature éphémère ; limitation de débit ; aucun nom dans les journaux |
+| `tests/js/academy-data.test.mjs` | Schéma § 7, parité FR/EN, nombres de mots, sources, `tryIt`, registre, illustrations présentes, mots interdits, message de marque, « conçu en France », aucune réponse de banque dans `static/` |
+| `tests/js/academy-widgets.test.mjs` | `tokenize` déterministe (FR/EN, ponctuation, emoji, vide, borne 10 000), `softmax` (somme 1, T→0 argmax), `fit`, `forward`, `yearly` = calcul manuel avec `footprint-data.js`, `waterFor`, `brier`, `check(order)`, `advise`, `train/predict` |
+| `tests/js/academy-progress.test.mjs` | Valeurs corrompues, migration, bornes, export / effacement |
+| `app.js` | `academyFromLink` n'accepte qu'une clé du catalogue, ne lit aucun texte libre, n'envoie rien |
+| `scripts/academy_build.py` | Échoue sur toute incohérence ; vérifie l'alpha des WebP (`wool/`) |
+| Captures | `scripts/academy_shots.js` : accueil, parcours 3, leçons 2.1, 2.2, 3.3, 3.8, 6.2, examen, certificat (écran + aperçu d'impression), page de vérification ; 360 × 780 et 1280 × 800 ; clair et sombre ; **regardées** avant livraison |
+| Audit | Lighthouse accessibilité ≥ 95 ; parcours clavier complet d'une leçon par parcours |
+| Contenu | Relecture UNESCO sur le texte officiel (`checked`) ; dates de l'AI Act revérifiées à la publication |
+| Non-régression | `pytest -q`, `node --test tests/js/*.mjs`, `ruff check birds tests scripts`, `scripts/trigger_bench.py` inchangé |
 
 ---
 
-## 10. Sources
+## 11. Sources
 
-Toutes les URL ci-dessous sont des liens sortants (navigation de l'utilisateur), jamais des ressources chargées par
-la page : la CSP reste intacte. « Vérifiée » = lue ou déjà utilisée dans Bird ; « à vérifier » = non joignable depuis
-l'environnement de conception, à relire avant publication.
+Liens sortants (navigation de l'utilisateur), jamais chargés par la page : la CSP reste intacte.
 
 | Id | Source | Utilisée pour | URL | Licence / réutilisation | État |
 | --- | --- | --- | --- | --- | --- |
-| `unesco-2021` | UNESCO, _Recommandation sur l'éthique de l'intelligence artificielle_ (2021, SHS/BIO/PI/2021/1) | Valeurs, principes, domaines d'action (parcours 6, encarts) | https://unesdoc.unesco.org/ark:/48223/pf0000380455_fre | **CC BY-NC-SA 3.0 IGO** : paraphrase dans nos mots, citations courtes avec attribution, lien ; pas de reproduction ni d'adaptation du texte (clause NC) | Licence confirmée par recherche ; texte à relire |
-| `unesco-page` | UNESCO, page « Éthique de l'intelligence artificielle — Recommandation » | Lien « pour aller plus loin », outils RAM et EIA | https://www.unesco.org/fr/artificial-intelligence/recommendation-ethics | Lien et citation | À vérifier |
-| `oecd-ai-unesco` | OECD.AI Policy Navigator, fiche de la Recommandation | Recoupement de la structure (valeurs, principes, 11 domaines) | https://oecd.ai/en/dashboards/policy-initiatives/recommendation-on-the-ethics-of-artificial-intelligence | Citation | Trouvée par recherche |
-| `iea-2025` | AIE, _Energy and AI_ (avril 2025), résumé | 415 TWh (2024, ≈ 1,5 %), 945 TWh (2030, scénario de référence), IA premier moteur | https://www.iea.org/reports/energy-and-ai/executive-summary | Citation (déjà sur `site/energie.html`) | Vérifiée (Bird) |
-| `google-2025` | Google, _Measuring the environmental impact of AI inference_ (août 2025) | 0,24 Wh et 0,26 mL par requête texte médiane, avec méthode | https://cloud.google.com/blog/products/infrastructure/measuring-the-environmental-impact-of-ai-inference · https://arxiv.org/abs/2508.15734 | Citation | Vérifiée (`footprint-data.js`) |
-| `altman-2025` | S. Altman, _The Gentle Singularity_ (juin 2025) | 0,34 Wh par requête, chiffre **déclaré** (étiqueté comme tel) | https://blog.samaltman.com/the-gentle-singularity | Citation | Vérifiée (`footprint-data.js`) |
-| `kaplan-2020` | Kaplan et al., _Scaling Laws for Neural Language Models_ (2020) | ≈ 2 opérations par paramètre et par jeton | https://arxiv.org/abs/2001.08361 | Citation | Vérifiée (`footprint-data.js`) |
-| `rte-2025` | RTE, _Bilan électrique 2025_ | 29 g CO₂e/kWh (France, cycle de vie) | https://analysesetdonnees.rte-france.com/en/annual-review-2025/keyfindings | Citation | Vérifiée (`footprint-data.js`) |
-| `ember-eu-2025` | Ember, _European Electricity Review 2025_ | 213 g CO₂/kWh (UE-27, 2024) | https://ember-energy.org/latest-insights/european-electricity-review-2025/five-years-of-progress/ | CC BY | Vérifiée (`footprint-data.js`) |
-| `ember-world-2025` | Ember, _Global Electricity Review 2025_ | 473 g CO₂/kWh (monde, 2024) | https://ember-energy.org/latest-insights/global-electricity-review-2025/global-electricity-trends/ | CC BY | Vérifiée (`footprint-data.js`) |
-| `ademe-impactco2` | ADEME, Impact CO2 (Base Empreinte), 2026 | Équivalences : streaming, km voiture, recherche web, e-mail | https://impactco2.fr (pages citées dans `footprint-data.js`) | Réutilisation avec mention de l'ADEME | Vérifiée (`footprint-data.js`) |
-| `epa-2026` | US EPA, _Greenhouse Gas Equivalencies Calculator_ | 19 Wh par charge de smartphone | https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references | Domaine public | Vérifiée (`footprint-data.js`) |
-| `ai-act` | Règlement (UE) 2024/1689 sur l'intelligence artificielle, EUR-Lex | Niveaux de risque, calendrier (entrée en vigueur 1er août 2024 ; interdictions 2 février 2025 ; IA à usage général 2 août 2025 ; règle générale 2 août 2026 ; certains hauts risques 2 août 2027) | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | Textes de l'UE réutilisables avec mention de la source | **À vérifier** à la publication (reports proposés en 2025) |
-| `rgpd` | Règlement (UE) 2016/679 (RGPD), EUR-Lex | Droits des personnes (parcours 6.5) | https://eur-lex.europa.eu/eli/reg/2016/679/oj | Idem | À vérifier |
-| `cnil` | CNIL, pages « Intelligence artificielle » et « Vos droits » | Démarches, ressources | https://www.cnil.fr/fr/intelligence-artificielle | Licence Ouverte Etalab 2.0 (à confirmer sur la page) | À vérifier |
-| `bird-energie` | Bird, page Énergie et page Sobriété du site | Message de marque, installer là où l'énergie est disponible | `/a-propos/energie`, `/a-propos/empreinte` | Nôtre | Vérifiée |
+| `unesco-2021` | UNESCO, _Recommandation sur l'éthique de l'IA_ (2021, publ. 2022) | Valeurs, principes, domaines (parcours 6, 8, encarts) | https://unesdoc.unesco.org/ark:/48223/pf0000380455_fre | **CC BY-NC-SA 3.0 IGO** : paraphrase, citations courtes attribuées, lien ; pas de reproduction | Licence confirmée par recherche ; texte à relire (hôte bloqué en conception) |
+| `unesco-page` | UNESCO, page « Éthique de l'IA — Recommandation » | Pour aller plus loin, RAM, EIA | https://www.unesco.org/fr/artificial-intelligence/recommendation-ethics | Lien | À vérifier |
+| `unesco-competences` | UNESCO, référentiels de compétences en IA pour élèves / enseignants (2024) | Leçon 8.1, littératie | https://www.unesco.org/fr/digital-education/ai-future-learning/competency-frameworks | Lien | À vérifier |
+| `oecd-ai-unesco` | OECD.AI, fiche de la Recommandation | Recoupement de la structure | https://oecd.ai/en/dashboards/policy-initiatives/recommendation-on-the-ethics-of-artificial-intelligence | Citation | Trouvée par recherche |
+| `iea-2025` | AIE, _Energy and AI_ (2025) | 415 TWh (2024, ≈ 1,5 %), 945 TWh (2030) | https://www.iea.org/reports/energy-and-ai/executive-summary | Citation | Vérifiée (Bird) |
+| `google-2025` | Google, _Measuring the environmental impact of AI inference_ (2025) | 0,24 Wh, 0,26 mL par requête médiane | https://cloud.google.com/blog/products/infrastructure/measuring-the-environmental-impact-of-ai-inference | Citation | Vérifiée (`footprint-data.js`) |
+| `altman-2025` | S. Altman, _The Gentle Singularity_ (2025) | 0,34 Wh **déclaré** | https://blog.samaltman.com/the-gentle-singularity | Citation | Vérifiée (`footprint-data.js`) |
+| `kaplan-2020` | Kaplan et al., _Scaling Laws_ (2020) | ≈ 2 opérations / paramètre / jeton | https://arxiv.org/abs/2001.08361 | Citation | Vérifiée (`footprint-data.js`) |
+| `rte-2025` | RTE, _Bilan électrique 2025_ | 29 g CO₂e/kWh (France) | https://analysesetdonnees.rte-france.com/en/annual-review-2025/keyfindings | Citation | Vérifiée (`footprint-data.js`) |
+| `ember-eu-2025` | Ember, _European Electricity Review 2025_ | 213 g CO₂/kWh (UE) | https://ember-energy.org/latest-insights/european-electricity-review-2025/five-years-of-progress/ | CC BY | Vérifiée |
+| `ember-world-2025` | Ember, _Global Electricity Review 2025_ | 473 g CO₂/kWh (monde) | https://ember-energy.org/latest-insights/global-electricity-review-2025/global-electricity-trends/ | CC BY | Vérifiée |
+| `ademe-impactco2` | ADEME, Impact CO2 (2026) | Équivalences | https://impactco2.fr | Réutilisation avec mention ADEME | Vérifiée |
+| `epa-2026` | US EPA, _GHG Equivalencies Calculator_ | 19 Wh par charge de smartphone | https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references | Domaine public | Vérifiée |
+| `lbnl-2024` | LBNL, _United States Data Center Energy Usage Report_ (2024) | Ordre de grandeur des centres de données américains (leçon 3.4) | https://eta.lbl.gov/publications/2024-lbnl-data-center-energy-usage-report | Citation | À vérifier |
+| `ai-act` | Règlement (UE) 2024/1689, EUR-Lex | Niveaux de risque, calendrier | https://eur-lex.europa.eu/eli/reg/2024/1689/oj | Réutilisation avec mention | **À vérifier** à la publication (reports proposés) |
+| `rgpd` | Règlement (UE) 2016/679, EUR-Lex | Droits (6.5) | https://eur-lex.europa.eu/eli/reg/2016/679/oj | Idem | À vérifier |
+| `cnil` | CNIL, « Intelligence artificielle », « Vos droits » | Démarches | https://www.cnil.fr/fr/intelligence-artificielle | Licence Ouverte 2.0 (à confirmer) | À vérifier |
+| `bird-energie` | Bird, pages Énergie et Empreinte | Message de marque, panneau Empreinte | `/a-propos/energie`, `/a-propos/empreinte` | Nôtre | Vérifiée |
+| `bird-wool` | Bird, illustrations en laine feutrée (Higgsfield) | Toutes les illustrations | — | Générations du propriétaire | Vérifiée |
 
-Aucun autre chiffre n'entre dans l'Académie sans une ligne ici. Les probabilités du « mot suivant », les données du
-jeu de biais et les fiches d'exemple sont **illustratives et étiquetées comme telles** à l'écran.
+Les probabilités du « mot suivant », les données du jeu de biais, les fiches et fils d'actualité d'exemple sont
+**illustratifs et étiquetés comme tels** à l'écran.
 
 ---
 
-## 11. Livraison par étapes
+## 12. Livraison par étapes
 
-1. Coque, routes, données de deux parcours (2 et 3), composants `tokenizer`, `next-word`, `context-bucket`,
-   `energy-calc`, `energy-map`, quiz, progression, captures. Câblage menu + `academyFromLink`.
-2. Parcours 1, 4, 5 et composants génériques (`sort-cards`, `match`, `flag-claims`, `prompt-builder`).
-3. Parcours 6 et 7 (après relecture UNESCO / AI Act), évaluation finale, certificat, liens du site corporate.
-4. Mesure : temps moyen par leçon, taux de complétion (compteurs agrégés côté serveur seulement si l'utilisateur
-   l'accepte ; par défaut, rien ne sort).
+1. Coque, routes, accueil, parcours 2 et 3 complets (contenu, composants `tokenizer`, `next-word`, `context-bucket`,
+   `size-slider`, `energy-calc`, `water-explorer`, `energy-map`, `giant-vs-bird`), illustrations existantes
+   détourées et copiées, guide oiseau, progression, captures ; câblage menu + `academyFromLink`.
+2. Parcours 1, 4, 5 et composants génériques ; génération des 13 illustrations nouvelles.
+3. Parcours 6, 7, 8 (après relecture UNESCO / AI Act) ; quiz de parcours notés serveur ; examen ; certificat et page
+   de vérification ; liens du site corporate.
+4. Phase 2 : synchronisation de la progression au compte ; mesures agrégées (taux de complétion) seulement avec
+   accord.
 
 ---
 
 ## English summary
 
-**Bird Academy** is an interactive course to understand AI, use it well and know what it consumes. It lives at
-`/academie` and `/en/academy`, served by the chat's own FastAPI server under the **same strict CSP** and design
-tokens, linked from the chat's side menu and from the corporate site (Energy and Footprint pages included). Content is
-**data, not code**: `academy-data.js` holds 7 courses / 33 lessons with FR and EN side by side, a single `SOURCES`
-table, quizzes and "Try in Bird" prompts. Each lesson has one purpose-built interactive element made with plain JS,
-SVG and CSS (no library, no network): a tokenizer playground (honestly labelled approximation), next-word dice with
-a temperature slider, a context-window bucket, a model-size slider (FLOPs ≈ 2 × parameters), an energy calculator that
-**imports `footprint-data.js`** (IEA, Google, RTE, Ember, ADEME, EPA figures already sourced in Bird), an energy map
-for "Bringing needs closer to available energy", a prompt builder, spot-the-hallucination, a bias sorting game, a
-hidden-instruction hunt, UNESCO values and principle dilemmas, an EU AI Act risk pyramid, a workflow builder that
-enforces human validation and a project-framing grid. "Try in Bird" links to `/?academie=<course>.<lesson>`, which
-fills the chat composer from the catalogue only (never text from the URL) and sends nothing. Progress stays in
-`localStorage`; badges and a local SVG certificate reward completion. UNESCO's Recommendation (2021, CC BY-NC-SA 3.0
-IGO) is paraphrased in our own words, briefly quoted and linked, never reproduced. Accessibility: full keyboard use,
-ARIA live feedback, SVG charts with data tables, reduced motion, AA contrast in light and dark, 44 px targets at 360 px.
-Tests cover routes and CSP, data schema and FR/EN parity, sourced figures, forbidden words, pure widget logic and
-progress; screenshots at 360 px and desktop in light and dark are reviewed before delivery.
+**Bird Academy** is an interactive academy to understand AI, use it well and know what it consumes, under Bird's
+brand line **"Bringing needs closer to available energy"** and **designed in France**. It lives at `/academie` and
+`/en/academy`, served by the chat's FastAPI server under the **same strict CSP** and design tokens, linked from the
+chat's side menu and the corporate site. **8 courses, 55 lessons** (Discover AI; How a language model writes; Why AI
+uses energy; Using AI well; Limits and errors; Ethics and rights; AI at work; AI and society, tomorrow). Each lesson:
+goal, 4-8 sections of real explanation (700-1,200 words in FR and in EN), a purpose-built interactive (plain JS/SVG,
+no library, no network: tokenizer, next-word dice with temperature, context bucket, neural-network toy, energy
+calculator and water explorer importing Bird's sourced `footprint-data.js`, giant-vs-bird balance, energy map, prompt
+builder, spot-the-hallucination, bias sorting, deepfake clues, UNESCO dilemma cards, AI Act risk sorter, workflow and
+project-framing canvases), key takeaways, glossary, a 3-5 question check, "Try in Bird" (pre-fills the composer from
+the catalogue, never from URL text, sends nothing) and sources. Content is data: one JSON file per course, FR and EN
+side by side. Each course ends with a 10-question quiz and the academy with a **30-question final exam (≥ 80 %)**,
+both **graded server-side** (answers never reach the browser) and returning HMAC-signed receipts. The **certificate**
+("Bird Academy Certificate — Understanding and using artificial intelligence": name, date, courses, score, short ID,
+wool bird, signature line; A4 landscape print CSS, PNG download) is a **stateless signed token** (key derived from
+`BIRD_SIGNING_SECRET`, no personal data stored, no new table) verified by the public page
+`/academie/certificat/<token>`. The visual identity is the owner's **needle-felted wool** characters (Higgsfield):
+the small blue-and-cream bird guides the learner (neutral, thinking, happy, surprised, graduating), giant grey wool
+robots embody "giant models" against the light bird; 64 existing images are mapped (7 need background removal) and 13
+new ones are specified (budget 16). UNESCO's Recommendation (2021, **CC BY-NC-SA 3.0 IGO**) is paraphrased, briefly
+quoted and linked, never reproduced. Accessibility: full keyboard use, ARIA live feedback, SVG charts with data
+tables, reduced motion, AA contrast in light and dark, 44 px targets at 360 px, no blocking timer. Tests cover routes,
+CSP, server grading, signature forgery and replay, data schema and FR/EN parity, word counts, sourced figures,
+forbidden words, pure widget logic and progress; screenshots at 360 px and desktop in light and dark are reviewed
+before delivery.

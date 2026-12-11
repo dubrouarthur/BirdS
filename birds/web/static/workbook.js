@@ -917,8 +917,12 @@ class Viewer {
       "aria-expanded": String(!!this.fmtOpen), "aria-controls": fmtId, onclick: () => this.setFmt(!this.fmtOpen) }, glyph("format")); // prettier-ignore
     this.fbar.addEventListener("focus", () => this.placeFloat()); // typing in a cell: the selection's button steps aside
     this.fbar.addEventListener("blur", () => this.placeFloat());
-    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` }, this.fmtBar,
-      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.fmtBtn, names)); // prettier-ignore
+    // a version Bird delivered: said above the formula line (read only, how to change it), in place of « Mise en forme »
+    const note = this.att.delivered
+      ? h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: fill(w.delivered, { n: this.att.delivered.version }) }))
+      : null;
+    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` }, note || this.fmtBar,
+      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.att.delivered ? null : this.fmtBtn, names)); // prettier-ignore
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint() }); // prettier-ignore
@@ -965,11 +969,7 @@ class Viewer {
     // the Bird panel stays where it is (never moved: the person may be typing in it)
     const panel = this.assistOpen ? this.assist?.root : null;
     for (const el of [...this.root.children]) if (el !== panel) el.remove();
-    // a version Bird delivered: said above the grid (read only, how to change it), in place of the edit tools
-    const note = this.att.delivered
-      ? h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: fill(w.delivered, { n: this.att.delivered.version }) }))
-      : null;
-    this.root.prepend(...[this.top, note, fbar, wrap, foot, this.live].filter(Boolean));
+    this.root.prepend(this.top, fbar, wrap, foot, this.live);
     // the pane resized (the divider, the window, full screen ⇄ beside the chat, the Bird panel): the virtual window
     // follows
     this.ro?.disconnect();

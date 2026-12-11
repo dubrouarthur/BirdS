@@ -34,6 +34,7 @@ MAX_AGENTS, MAX_SKILLS, MAX_SERVERS = 50, 100, 20  # per person (also enforced b
 MAX_SOURCES = 3  # knowledge bases one agent carries as its sources (« Sources » in the editor)
 SOURCE_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")  # a base's id, as birds/web/knowledge_api checks it
 MAX_SOURCE_NAME = 60
+VERSION = 2  # the agent format: 1 = no ``v`` field (before 11/12/2026), 2 = with ``workflow``
 MAX_PAYLOAD = 200_000  # characters of one Studio payload sent with a chat request
 AUTH_KINDS = ("none", "bearer", "header")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -101,7 +102,17 @@ def clean_agent(raw) -> dict:
     reflexion = raw.get("reflexion") or "auto"
     color = raw.get("color") or "cobalt"
     sources = clean_sources(raw.get("knowledge"))
+    tools = [t for t in BUILTIN if t in set(tools)]
+    # the déroulé (docs/STUDIO_WORKFLOWS.md § 2): validated against the agent's own tools; an output kind brings its
+    # tool (make_document for a document…), added to the agent's tools too
+    from . import workflow as wf_mod
+
+    mcp_names = [f"mcp:{m['server']}:{n}" for m in mcp_out for n in m["tools"]]
+    flow, notes = wf_mod.clean_workflow(raw.get("workflow"), tools=tools, mcp_tools=mcp_names)
+    if flow is not None and notes["forced_tools"]:
+        tools = [t for t in BUILTIN if t in set(tools) | set(notes["forced_tools"])]
     return {
+        "v": VERSION,
         "id": check_id(raw.get("id")),
         "name": _text(raw.get("name"), MAX_NAME, "name", required=True),
         "description": _text(raw.get("description"), MAX_DESCRIPTION, "description"),
@@ -109,11 +120,31 @@ def clean_agent(raw) -> dict:
         "starters": [s for s in (_text(x, MAX_STARTER, "starters") for x in starters) if s],
         "reflexion": reflexion if reflexion in REFLEXION else "auto",
         "color": color if color in COLORS else "cobalt",
-        "tools": [t for t in BUILTIN if t in set(tools)],
+        "tools": tools,
         "skills": list(dict.fromkeys(check_id(s, "skills") for s in skill_ids)),
         "mcp": mcp_out,
         "knowledge": sources,
+        "workflow": flow,
     }
+
+
+def migrate_agent(raw: dict) -> dict:
+    """v1 (no ``v``, no ``workflow``) → v2, pure and idempotent: nothing else of a v1 agent changes."""
+    if not isinstance(raw, dict):
+        raise SpecError("type", "agent")
+    out = dict(raw)
+    out["v"] = VERSION
+    out.setdefault("workflow", None)
+    return out
+
+
+def keep_stored_workflow(sent: dict, stored: dict | None) -> tuple[dict, list[str]]:
+    """A page still open on the old version sends an agent without ``v`` (it rebuilt the agent field by field and
+    dropped the workflow): the stored workflow is kept, and said (``kept``). A v2 page's ``workflow: null`` is the
+    person's choice and stands."""
+    if isinstance(sent, dict) and "v" not in sent and isinstance(stored, dict) and stored.get("workflow"):
+        return {**sent, "workflow": stored["workflow"]}, ["workflow"]
+    return sent, []
 
 
 def clean_sources(raw) -> list[dict]:

@@ -118,8 +118,13 @@ def main(argv=None) -> int:
         if got.ready:  # the pool token opens THIS machine for this account; any other token is refused
             out["pooled"]["auth"] = {"own": auth(drv, by_url[got.url], got.url, got.token),
                                      "other": auth(drv, by_url[got.url], got.url, "0" * 64)}  # fmt: skip
-        n0 = sum(1 for _ in range(3) if pool_m.keepalive(bob, "proj"))
-        out["keepalive"] = {"answers_true": n0, "provider_calls_for_3_asks": "≤1 (rate limited per keepalive_s)"}
+        beats = []
+        real_keepalive = drv.keepalive
+        drv.keepalive = lambda mid: beats.append(mid) or real_keepalive(mid)
+        kept = [pool_m.keepalive(bob, "proj") for _ in range(3)]  # just after the claim's own heartbeat
+        pool_m._beats.clear()  # as if keepalive_s had passed: the row's kept_at still holds it back
+        kept.append(pool_m.keepalive(bob, "proj"))
+        out["keepalive"] = {"answers": kept, "provider_calls_for_4_asks": len(beats)}
         if a.check_page and got.ready:
             mid = by_url[got.url]
             upload(drv, mid, "/tmp/atelier_check.json", check_body("pool-check"))

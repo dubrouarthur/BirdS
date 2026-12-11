@@ -253,7 +253,8 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                                          "de 200 000 € sur 20 ans à 3,5 % »."}}, ["question"]),
     ]  # fmt: skip
     if deferred:
-        index = "; ".join(f"{t['function']['name']} ({_short(t['function'].get('description', ''))})"
+        index = "; ".join(f"{t['function']['name']} (" + (DECK_INDEX if deck and t["function"]["name"] ==
+                          "make_slides" else _short(t['function'].get('description', ''))) + ")"
                           for t in deferred)  # fmt: skip
         out.append(_fn("search_tools", "Load more of Bird's tools by keywords or exact names; once loaded you can "
                                        "call them. Tools you can load: " + index + ".",
@@ -286,6 +287,10 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
     return out
 
 
+DECK_INDEX = "template deck, fallback only: a new presentation is make_deck"
+DECK_SEARCH = ("A new presentation (slides, a deck, a pitch, a training) is made with make_deck, already in your "
+               "tools: call it now with its birddeck script. make_slides is only the template fallback (load it by "
+               "its exact name if make_deck failed twice).")
 DECK_NOT_CANVAS = "A new presentation (slides, a deck, a pitch) is made with make_deck, not here. "
 META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate",
         "edit_office_file", "run_office_script", "edit_workbook", "make_deck")  # fmt: skip
@@ -295,12 +300,18 @@ META = ("todo_write", "list_environment", "write_file", "edit_file", "search_too
 UNTRUSTED_RESULTS = ("list_environment", "search_tools", "edit_office_file", "run_office_script", "edit_workbook")
 
 
-def split(tools: list[dict]) -> tuple[list[str], list[dict]]:
-    """(names shown, schemas deferred) of the product tools offered this turn."""
+def split(tools: list[dict], deck: bool = False) -> tuple[list[str], list[dict]]:
+    """(names shown, schemas deferred) of the product tools offered this turn. ``deck``: make_deck is offered
+    (deck_on), so the template deck make_slides is only loadable (search_tools, or called by name): one deck tool
+    in view. Live 11/12/2026 (docs/measures/decks-native-2026-12-11.md, after 1): with both in view, « Présente les
+    résultats trimestriels d'une PME » went to make_slides, was refused by its checks and ended with no deck."""
+    later = {"make_slides"} if deck else set()
     if not defer_on(tools):
-        return [t["function"]["name"] for t in tools], []
-    shown = [t["function"]["name"] for t in tools if t["function"]["name"] in CORE]
-    rest = [t for t in tools if t["function"]["name"] not in CORE]
+        return [t["function"]["name"] for t in tools if t["function"]["name"] not in later], \
+            [t for t in tools if t["function"]["name"] in later]  # fmt: skip
+    shown = [t["function"]["name"] for t in tools if t["function"]["name"] in CORE and t["function"]["name"]
+             not in later]  # fmt: skip
+    rest = [t for t in tools if t["function"]["name"] not in CORE or t["function"]["name"] in later]
     return shown, rest
 
 
@@ -733,10 +744,19 @@ def _search(agent, args: dict, run, ctx) -> str:
 
         ranked = sorted(((score(t), i, t) for i, t in enumerate(pool)), key=lambda x: (-x[0], x[1]))
         hits = [t for s, _, t in ranked if s > 0][:5]
+    deck_note = ""
+    if getattr(ctx, "deck_native", False) and any(t["function"]["name"] == "make_slides" for t in hits):
+        # live 11/12/2026, after 2: « presentation » searched, make_slides loaded and used for 2 decks of 5 while
+        # make_deck was in view; a search by words now points to make_deck, the template stays loadable by name
+        deck_note = DECK_SEARCH
+        if not exact:
+            hits = [t for t in hits if t["function"]["name"] != "make_slides"]
     if not hits:
+        if deck_note:
+            return deck_note
         return ("No tool matched. Tools you can load: " + ", ".join(sorted(dset))) if dset else \
             "Every tool is already loaded."  # fmt: skip
-    out = []
+    out = [deck_note] if deck_note else []
     for t in hits:
         n = t["function"]["name"]
         dset.discard(n)

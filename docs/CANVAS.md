@@ -1223,3 +1223,56 @@ Mesure : `docs/measures/docs-sessions-fixes-2026-12-10.md`.
 **Reste** : modifier un .docx / .pptx joint en place depuis le chat (champ du routeur pour le fichier joint,
 `officemap` branché, journal des versions côté page), modifications « tout le document » bloc par bloc, partie
 `flow` (formes et flèches) et graphiques natifs pour les tableurs faits par Bird.
+
+## 26. Présentations écrites en code PowerPoint natif par Bird 35B (11/12/2026)
+
+Pourquoi : `make_slides` ne prend que des titres et des puces, et la disposition est devinée d'après la forme des
+puces. Résultat : tous les decks se ressemblaient (13,2 / 32 sur la grille, `docs/measures/decks-native-2026-12-11.md`).
+Avec ce chemin, Bird 35B **conçoit** le deck : il écrit un court script Python avec la bibliothèque de Bird, et le
+harnais l'exécute, le rend, le contrôle et le livre.
+
+- **La bibliothèque `birddeck`** (`birds/canvas/birddeck.py`, python-pptx et la bibliothèque standard seulement) :
+  - une méthode par intention : `cover`, `section`, `bullets(…, message=)`, `big_number`, `kpis`, `two_columns`,
+    `compare`, `table`, `image_text`, `timeline`, `steps`, `chart` (graphique natif et modifiable, avec son
+    message), `quote` et `closing` ;
+  - une trappe vers python-pptx : `custom(title)` renvoie une diapo placée sur la grille de Bird.
+- **Jetons de design** :
+  - les palettes de `tokens.py`, égales et vérifiées par un test ;
+  - Arial, dont Liberation Sans est le jumeau métrique sur le runner : le rendu du runner est celui de PowerPoint ;
+  - une échelle de tailles fixe, des marges de 0,6 pouce et un interligne exact.
+- **Contrôles de la bibliothèque** : chaque texte est mesuré avant d'être posé ; trop long, il descend d'un pas sur
+  l'échelle, jamais sous le plancher. Au-delà, la bibliothèque refuse avec une `DeckError` écrite pour le modèle
+  (« slide 4 (timeline): 7 dates, 2 to 6 »). Elle refuse aussi les bouche-trous (« à préciser », « [X] ») et les
+  images ou sources inconnues. Les notes de l'orateur sont écrites sur chaque diapo. Les sources et les crédits des
+  images sont posés sur la diapo, puis repris sur une diapo finale.
+- **Le tour** (`birds/harness/deckcode.py`, outil `make_deck`) :
+  - le script est contrôlé (liste blanche : `birddeck`, `pptx` et des modules standard inoffensifs ; ni `open`, ni
+    attribut dunder) ;
+  - il s'exécute **sur le Bird Runner**, jamais sur le serveur de Bird, sans réseau. Le runner reçoit avec lui
+    `birddeck.py`, `sources.json` et `images.json`, plus les images trouvées par les outils de Bird ;
+  - le fichier produit est validé ;
+  - il est rendu sur le runner par du code du harnais (`deckrender.py` : LibreOffice durci, puis `pdftoppm`).
+- **Contrôles du rendu** (`deckrender.check`, sans modèle) :
+  - encre hors de sa boîte ou hors de la diapo ;
+  - textes superposés ;
+  - texte sous le plancher ;
+  - diapo vide ;
+  - trois dispositions identiques de suite ;
+  - deck sans visuel ;
+  - deck trop court (sauf si la personne a donné un nombre de diapos) ;
+  - chiffre de la demande absent du deck.
+
+  La liste des défauts revient **une fois** au modèle, puis le deck est livré et ce qui reste est dit.
+- **Ce que la personne voit** : les diapositives **telles que rendues** (aperçu v2, une image par diapo, clé par
+  contenu) et le .pptx à télécharger.
+- **Continuité** : le script et le manifeste sont rangés **dans** le .pptx (une partie XML personnalisée, que
+  PowerPoint conserve). La note de contexte du tour suivant redonne le script au modèle. « Ajoute une diapo »,
+  « plus sobre » ou « mets la 3 en premier » deviennent `make_deck(path=…, replace=[…])`. Le harnais refait la
+  version suivante du même fichier (`…-v2.pptx`) et garde les précédentes.
+- **Qui prend quel chemin** :
+  - Bird 35B avec un runner configuré : `make_deck`. `make_slides` reste chargeable (`search_tools`) comme repli,
+    mais n'est plus dans la liste visible, pour qu'un seul outil de deck soit en vue.
+  - Bird S 4B, ou un déploiement sans runner : `make_slides` et la DSL du canevas, sans changement.
+  - Interrupteur : `BIRD_DECK_NATIVE=0`.
+
+Mesure avant / après : `docs/measures/decks-native-2026-12-11.md`.

@@ -74,6 +74,10 @@ MAX_WORDS = {"item": 14, "message": 22, "title": 14, "cell": 12, "quote": 45, "t
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer)|tbd|tbc|todo|"
     r"lorem ipsum|xxx+|to be (?:defined|confirmed|completed)|n/?a)\b|\[[^\]]{0,40}\]|\?\?|^\s*(?:…|\.\.\.)\s*$")
+# a label that says nothing (live 11/12/2026, after 2: steps « Étape 1 / Objectif 2027 », « Étape 2 / Objectif 2027 »)
+GENERIC = re.compile(r"(?i)^\s*(?:[ée]tape|step|phase|point|partie|part|objectif|objective|item|[ée]l[ée]ment|"
+                     r"option|id[ée]e|idea)\s*\d*\s*$")
+EMPTY_CELL = re.compile(r"^\s*(?:[-—–?]|n\.?\s?c\.?|nd|\.\.\.|…)?\s*$", re.I)
 CHART_KINDS = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
                "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "doughnut": XL_CHART_TYPE.DOUGHNUT,
                "stacked": XL_CHART_TYPE.COLUMN_STACKED}  # fmt: skip
@@ -252,6 +256,17 @@ class Deck:
         if _words(t) > max_words:
             self.problems.append(f"{where}: {what} has {_words(t)} words, at most {max_words}: shorten it "
                                  "(the details go in notes=)")  # fmt: skip
+        if GENERIC.match(t):
+            self.problems.append(f"{where}: {what} « {t.strip()} » says nothing: name the real step, part or goal "
+                                 "(or drop the slide if the facts are missing)")  # fmt: skip
+
+    def _distinct(self, where: str, texts) -> None:
+        """Items of one slide must differ: the same text twice is padding."""
+        seen = [str(t).strip().lower() for t in texts if str(t or "").strip()]
+        twice = sorted({t for t in seen if seen.count(t) > 1})
+        if twice:
+            self.problems.append(f"{where}: « {twice[0][:50]} » is written twice: each item says something of its "
+                                 "own; keep fewer items")  # fmt: skip
 
     def _cite(self, where: str, source) -> list[str]:
         """The source line(s) of a slide: numbers from sources.json / d.source(), or a short text (« Vos chiffres »)."""
@@ -349,7 +364,7 @@ class Deck:
         for i, p in enumerate(paras):
             para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
             para.alignment = {"l": PP_ALIGN.LEFT, "c": PP_ALIGN.CENTER, "r": PP_ALIGN.RIGHT}[align]
-            para.line_spacing = LINE * 0.97 if chosen >= 28 else 1.1
+            para.line_spacing = Pt(round(chosen * LINE, 1))  # exact: the measured height is the rendered one
             if i and gap:
                 para.space_before = Pt(gap * chosen)
             runs = p if isinstance(p, list) else [(p, bold)] if isinstance(p, str) else [(str(p[0]), bool(p[1]))]
@@ -411,6 +426,7 @@ class Deck:
             rows.append((str(head or ""), str(text or "")))
         if not rows:
             return
+        self._distinct(where, [b for _a, b in rows if b])
         ind = 0.38 if marker else 0
         tw = w - ind
 
@@ -472,7 +488,7 @@ class Deck:
         self._fill(s, M, top + 0.55, 1.1, 0.09, self.c["accent2"], e, role="rule")
         self._title(e, self.title, M, top + 0.85, tw, th + 0.1, "FFFFFF", sizes, anchor="t")
         if self.subtitle:  # right under the title, whatever its number of lines
-            y = top + 0.85 + th + 0.35
+            y = top + 0.85 + th + 0.4
             self._text(e, M, y, tw, min(1.7, 6.7 - y), self.subtitle, (26, 24, 22, 20), self.c["on-dark"],
                        role="subtitle")  # fmt: skip
         if not m:  # no picture: a quiet band of the accent on the right edge
@@ -613,6 +629,10 @@ class Deck:
                 self.problems.append(f"{where}: a row has {len(r)} cells, the header {ncol}: give each row "
                                      f"{ncol} cells")  # fmt: skip
         rows = [(r + [""] * ncol)[:ncol] for r in rows]
+        body = [c for r in rows for c in r[1:]]
+        if body and sum(bool(EMPTY_CELL.match(c)) for c in body) * 3 > len(body):
+            self.problems.append(f"{where}: most cells are empty (« — »): a table holds the facts you have; drop "
+                                 "the columns or rows you have no figure for")  # fmt: skip
         for r in rows:
             for c in r:
                 self._check_text(where, "cell", c, MAX_WORDS["cell"])
@@ -758,6 +778,7 @@ class Deck:
         cw = (W - 2 * M) / n
         line_y = 4.05
         self._fill(e["_slide"], M, line_y, W - 2 * M, 0.05, self.c["hair"], e, role="line")
+        self._distinct(e["_where"], [ev[1] for ev in events if len(ev) > 1])
         for i, ev in enumerate(events):
             date, text = str(ev[0]), str(ev[1]) if len(ev) > 1 else ""
             self._check_text(e["_where"], "date", date, 4)
@@ -781,9 +802,11 @@ class Deck:
         n = max(1, len(steps))
         cw = (W - 2 * M) / n
         self._fill(e["_slide"], M + 0.45, 3.0, cw * (n - 1), 0.05, self.c["hair"], e, role="line")
+        self._distinct(e["_where"], [st[1] for st in steps if len(st) > 1 and st[1]])
         for i, st in enumerate(steps):
             label, text = str(st[0]), str(st[1]) if len(st) > 1 else ""
             self._check_text(e["_where"], "step", f"{label} {text}", MAX_WORDS["item"] + 4)
+            self._check_text(e["_where"], "step label", label, 6)
             x = M + i * cw
             circle = self._fill(e["_slide"], x, 2.57, 0.9, 0.9, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
             self._text(e, x, 2.57, 0.9, 0.9, str(i + 1), (28,), "FFFFFF", True, "c", "m", role="step-number",

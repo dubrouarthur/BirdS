@@ -150,8 +150,9 @@ begin
       end if;
       return jsonb_build_object('ok', false);
     else
+      -- ok: this call took the row out; false: already gone (taken by a claim): the caller leaves its machine alone
       delete from bird.environment_pool p where p.nonce = v_nonce;
-      return jsonb_build_object('ok', true);
+      return jsonb_build_object('ok', found);
     end if;
   end if;
 

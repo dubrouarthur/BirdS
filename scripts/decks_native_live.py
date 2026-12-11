@@ -119,8 +119,10 @@ def main() -> int:
 
     out = Path(a.out) / a.label
     out.mkdir(parents=True, exist_ok=True)
-    work = out / "runner-work"
-    work.mkdir(exist_ok=True)
+    # the runner's sandbox user must reach its folder and LibreOffice must store there: a world-readable temporary
+    # folder, as tests/test_deckcode.py (under the repository, the render's PDF could not be stored: after 1)
+    work = Path(tempfile.mkdtemp(prefix="bird-deck-runner-"))
+    work.chmod(0o755)
     proc, url, token = dj.start_runner(work)
     os.environ.update({"BIRD_RUNNER_URL": url, "BIRD_RUNNER_TOKEN": token})
     # one shared slot (as documents_journeys --shared-slot): a queued side call does not hand the turn to the fallback

@@ -605,9 +605,14 @@ class Manager:
         return self._make_spec("bird-pool-" + nonce[:8], pool_token(self._secret, nonce), self.pool_policy)
 
     def _pool_drop(self, row: dict) -> bool:
-        if not self._destroy_quietly(row.get("machine_id")):
-            return False  # still there at the provider: the row stays, the next refill tries again
-        self._call("pool_delete", None, {"nonce": row["nonce"]})
+        """Take a pool row out, THEN destroy its machine. The row first: between the read of the pool and this
+        drop, a claim may have handed the machine to an account (the claim deletes the row in its own statement):
+        then the delete finds nothing and the machine, which is that account's now, is left alone. False: it was
+        taken. If the provider refuses the destroy, the machine has no row any more, but a pool machine never gets
+        a heartbeat: the provider's own idle timeout takes it within ``idle_min``."""
+        if not self._call("pool_delete", None, {"nonce": row["nonce"]}).get("ok"):
+            return False
+        self._destroy_quietly(row.get("machine_id"))
         return True
 
     def _shrink_pool(self, n: int) -> int:
@@ -657,8 +662,12 @@ class Manager:
                     self._call("pool_delete", None, {"nonce": nonce})
                     out["refused"] = "fleet" if e.code == "quota" else "provider"
                     break
-                upd = self._call("pool_update", None, {"nonce": nonce, "state": "preparing", "machine_id": info.id,
-                                                       "url": info.url})  # fmt: skip
+                try:
+                    upd = self._call("pool_update", None, {"nonce": nonce, "state": "preparing",
+                                                           "machine_id": info.id, "url": info.url})  # fmt: skip
+                except store_mod.StoreError:
+                    self._destroy_quietly(info.id)  # created but not recorded: nobody would ever put it away
+                    raise
                 if not upd.get("ok"):  # removed meanwhile: the machine is nobody's
                     self._destroy_quietly(info.id)
                     continue

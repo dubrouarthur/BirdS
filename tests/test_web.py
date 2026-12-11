@@ -731,7 +731,12 @@ def test_static_payload_budget():
     vendor = STATIC_DIR / "vendor"
     brand_type = STATIC_DIR / "type"
     media = STATIC_DIR / "media"
-    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media} & set(p.parents))
+    academy_img = STATIC_DIR / "academy" / "img"
+    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media, academy_img} & set(p.parents))
+    # the Bird Academy's wool illustrations (static/academy/img, docs/ACADEMY.md § 8): loaded only by the Academy's
+    # pages (/academie), lazily, never with the chat: their own budget; 64 images, 72 webp files and the manifest,
+    # measured 2.8 MB (11/12/2026), ceiling 3.6 MB for the 13 pending generations
+    assert sum(p.stat().st_size for p in academy_img.iterdir()) < 3_600_000
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
     # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
     # the console, preload="none"), never with the chat: its own budget, outside the page's

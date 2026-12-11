@@ -65,16 +65,18 @@ def offered(cfg) -> bool:
 
 # ---------------------------------------------------------------- the tool as the model sees it
 
-GUIDE = """Write a NEW presentation as native PowerPoint code (the default way to make a deck): a short Python \
+GUIDE = """Write a NEW presentation (slides, a deck, a pitch, a training, a talk, results to present) as native \
+PowerPoint code, the way Bird makes every new deck: a short Python \
 script using Bird's library birddeck, run on Bird's computer. Bird renders the slides, checks them and shows them to \
 the person with the .pptx download. First gather the facts with your tools; then design the deck like a \
 presentation designer: a story (where we are, what matters, what to do), one idea per slide, each title a short \
 sentence that says the point, a layout chosen for the content (a figure → big_number or kpis; figures over time or \
 parts → chart; options → compare; dates → timeline; a process → steps; a picture → image_text or the cover) and \
 varied (never three of the same in a row; bullets at most a third of the slides), few words (details in notes=), \
-every figure of the request on a slide, real facts only (dates, figures, names from the request or your tools; \
-never a placeholder such as « à préciser »: no fact, no slide). 6 to 12 slides unless the person asks for a \
-number.
+every figure of the request on a slide, real facts only: from the request, your tools, or well-established \
+knowledge you are sure of (a famous monument's dates and height, a technology's principles); never an invented \
+figure about the person's own business, never a placeholder such as « à préciser » or [X]. 7 to 12 slides unless \
+the person asks for a number: a full deck, never a sketch.
 Script (every call is one slide, in order; d.save() last):
 from birddeck import Deck
 d = Deck(title, subtitle="one sentence: what the deck shows", theme="corporate", lang="fr")  # theme: corporate | \
@@ -370,17 +372,20 @@ def run(agent, args: dict, run_, ctx) -> str:
     if bad or not isinstance(manifest, dict):
         raise guard.ToolError("the script ran but no deck came out (" + "; ".join(bad or ["no deck.json"])[:300]
                               + "): end the script with d.save()")  # fmt: skip
-    try:
-        from birds.harness import deckrender
+    from birds.harness import deckrender
 
+    try:
         jpegs = deckrender.render(ctx.config, session)
+    except Exception as e:  # noqa: BLE001 - a render that fails never loses the deck; the other checks still run
+        jpegs = []
+        ctx._deck_render_error = f"{type(e).__name__}: {str(e)[:160]}"
+    try:
         defects = deckrender.check(data, manifest, jpegs, str(getattr(ctx, "request", "") or ""))
         if metas and not manifest.get("images"):
             defects.append("deck: no picture used, while Bird found " + "; ".join(
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one on the cover or in image_text")
-    except Exception as e:  # noqa: BLE001 - a render that fails never loses the deck
-        jpegs, defects = [], []
-        ctx._deck_render_error = f"{type(e).__name__}: {str(e)[:160]}"
+    except Exception:  # noqa: BLE001 - a check that fails never loses the deck
+        defects = []
     if defects and not getattr(ctx, "_deck_fixed", False):
         ctx._deck_fixed = True  # one fix round, then the deck is delivered as it is
         raise guard.ToolError("Bird rendered the deck and found these defects (nothing was delivered yet). Fix "

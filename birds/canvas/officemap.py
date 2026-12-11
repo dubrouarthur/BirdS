@@ -1410,6 +1410,17 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
             log.append(f"refused set_value on {oid}: more than {MAX_FILL} cells")
             return
         origin = ws.cell(row=r1, column=c1).coordinate
+        if formula and r2 > r1:
+            # the first cell's formula reading another row of the range (« =B4+C4 » down D2:D13): refused with the
+            # formula of the first row (the same check as the Classeur's, workbook/ops.py _first_row_check)
+            from birds.harness.workbook.ops import PatchError, _first_row_check
+            from birds.harness.workbook.refs import Area
+
+            try:
+                _first_row_check(value, Area(sheet, r1, c1, r2, c2))
+            except PatchError as exc:
+                log.append(f"refused set_value on {oid}: {exc}")
+                return
         # every cell's value first (a formula is written for the first cell and filled down / across like a
         # spreadsheet does): a formula that cannot be shifted refuses the range before anything is written
         filled = {(r, c): Translator(value, origin=origin).translate_formula(ws.cell(row=r, column=c).coordinate)

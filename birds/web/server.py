@@ -412,6 +412,9 @@ class ChatBody(BaseModel):
     project: ProjectIn | None = None  # « Projets »: the conversation's project (never in a temporary chat)
     knowledge: KnowledgeIn | None = None  # « Bases de connaissances »: the bases of this turn (birds/web/knowledge_api)
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
+    # its déroulé, launched or resumed (birds/web/studio/workflow_web.clean_request): {"start": {"inputs"}} or
+    # {"resume": token, "decision", "edited"?, "outputs"?}
+    workflow: dict | None = None
     # the person's MCP connectors (docs/MCP.md, birds/web/studio/chat_connectors.resolve_chat): {"account": true}
     # signed in (the database's), or {"items": [records with sealed secrets]} kept by this browser
     connectors: dict | None = None
@@ -2193,6 +2196,29 @@ def create_app(
         for got in (agent_plan and agent_plan["payload"], agent_slice):
             if got is not None and (got.get("conv") != conv or got.get("bind") != binding):
                 raise ApiError(400, "agent_state_invalid", "this agent state belongs to another conversation or model")
+        workflow_in = None  # a Studio agent's déroulé (docs/STUDIO_WORKFLOWS.md § 3.5): checked before any cost
+        if body.workflow is not None:
+            from .studio import workflow_web
+
+            if studio_in is None or not studio_in["payload"]["agent"].get("workflow") or not workflow_web.enabled(s):
+                raise ApiError(422, "workflow_unavailable", "this agent has no workflow to run here")
+            try:
+                workflow_in = workflow_web.clean_request(body.workflow)
+                if "resume" in workflow_in:
+                    try:
+                        got = tokens.verify(workflow_in["resume"], s.signing_secret)
+                    except tokens.TokenError as e:
+                        raise workflow_web.WorkflowRequestError("workflow_token_invalid") from e
+                    if got.get("conv") != conv or got.get("bind") != binding:
+                        raise workflow_web.WorkflowRequestError("workflow_token_invalid")
+                    workflow_in["state"] = workflow_web.restore(got, workflow_in, studio_in["payload"]["agent"]["workflow"])
+            except workflow_web.WorkflowRequestError as e:
+                raise ApiError(400 if e.code.startswith("workflow_token") else 422, e.code, "this workflow request cannot be used") from None
+
+            def wf_sign(payload: dict) -> str:
+                return tokens.sign({**payload, "conv": conv, "bind": binding}, s.signing_secret, workflow_web.TTL)
+
+            workflow_in["sign"] = wf_sign
         once = ticket = None  # a signed agent state runs once at a time, and not again once its run ended normally
         if agent_slice is not None:
             once = f"slice:{agent_slice.get('run')}:{agent_slice.get('slice')}"
@@ -2202,6 +2228,8 @@ def create_app(
             # the work loop's state (a confirmed command, a segment's « continue »): its counters and budgets travel
             # in it, so the same token run twice would start them again; one run per token, as for a slice
             once = "work:" + tokens.digest((body.approved or body.denied)[0])
+        elif workflow_in is not None and "resume" in workflow_in:
+            once = "wf:" + tokens.digest(workflow_in["resume"])  # a validated pause runs once
         if once is not None:
             from birds.harness import crew_plan
 
@@ -2224,7 +2252,8 @@ def create_app(
         if qp is not None and member is not None:  # a free account: counted atomically per person, in the database
             q_now = app.state.quota_clock()
             q_next = agent_slice is not None or resume is not None
-            q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
+            q_m, q_a = quota_mod.cost(agent="on" if workflow_in and "start" in workflow_in else body.agent,
+                                      plan=agent_plan is not None, continuation=q_next or bool(workflow_in and "resume" in workflow_in))
             got = await asyncio.to_thread(accounts.charge, member, qp, q_m, q_a, q_now)
             if got is None:
                 qp = None  # the database cannot count: the turn goes (every doubt lets the person work)
@@ -2239,7 +2268,8 @@ def create_app(
             q_now = app.state.quota_clock()
             q_state = quota_state(request, qp, q_now)
             q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
-            q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
+            q_m, q_a = quota_mod.cost(agent="on" if workflow_in and "start" in workflow_in else body.agent,
+                                      plan=agent_plan is not None, continuation=q_next or bool(workflow_in and "resume" in workflow_in))
             scope = quota_mod.refusal(qp, q_state, q_m, q_a)
             if scope is not None:
                 release(False)
@@ -2354,6 +2384,7 @@ def create_app(
             home=body.home.plain() if body.home else None,
             personal=personal_norm,
             studio=studio_in,
+            workflow=workflow_in,
             connectors=connectors_in,
             recall=recaller,
             knowledge=knowledge_api_mod.library(body.knowledge),

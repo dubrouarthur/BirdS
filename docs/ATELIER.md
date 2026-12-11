@@ -6,6 +6,25 @@ qui a été prouvé sur Railway avec les sorties exactes, et ce qui ne l'est pas
 **appel réel** (API Railway, commande dans la machine, test) · **[D]** lu seulement dans la documentation Railway ·
 **[U]** non vérifié · **[O]** au propriétaire.*
 
+## État au 11/12/2026, 23:30 UTC : prêt à brancher (machine dorée unique, réserve chaude, battement de cœur, accès)
+
+| Sujet | État | Chiffres **[V]** |
+|---|---|---|
+| Machine dorée | **un seul** point de reprise sur Railway : `bird-runner-v10-35126aab-browser` (runner v10, `start.sh` corrigé et revu, **Chromium compris**) ; l'ancien `bird-runner-v10-73b191ec` (sans le correctif de `start.sh`) est supprimé | nom = hachage des fichiers actuels (`scripts/atelier_golden.py --chromium`) ; capturé seulement si le script de preuve **et** un vrai contrôle de page rendent `ok` |
+| Chromium (`/v1/check-page`) dans l'Atelier | **tient** dans une machine de 4 Go : le runner annonce `"browser": true` ; contrôle d'une page à 360 et 1 280 px : `ok`, rendu, 0 erreur, 6,2 s | pendant le contrôle, mémoire disponible la plus basse 1 519 Mio sur 2 003 visibles ; pic du groupe de contrôle (`memory.peak`) 626 Mio |
+| Mémoire réelle | une machine voit **la moitié** de sa taille au démarrage et grandit jusqu'à la taille demandée ; maximum de l'offre **8 Go** (au-delà : refus `at most 8 GB`) | 4 Go demandés : `memory.max` 3 999 997 952 o, `MemTotal` 2 003 Mio au démarrage, un programme a tenu **4 050 Mio** ; un bloc unique de 1 400 Mio passe, un de 2 500 Mio échoue (heuristique du noyau sur la mémoire visible) ; 1 / 2 / 8 Go : `MemTotal` 467 / 979 / 3 795 Mio |
+| Réglage retenu | `BIRD_ATELIER_MEMORY_GB` = **4** (défaut) ; `RUNNER_MEM_MB` = **1 536** par processus, `RUNNER_CONCURRENCY` = 2, `/tmp` 128 Mo par exécution : au pire ≈ 3,3 Go < 4 Go, une exécution gourmande rencontre son propre plafond (`MemoryError`) avant que le noyau ne tue quoi que ce soit, et jamais le runner (≈ 40 Mo) | — |
+| Réserve chaude (`BIRD_ATELIER_POOL`, défaut 2) | `lifecycle.Manager` : machines démarrées d'avance, runner prêt et contrôlé, attribuées à personne ; prise atomique en base ; jamais rendues ni réutilisées | **sans réserve : prête en 5,8 à 8,0 s** (3 essais par `Manager.ensure`) ; **avec réserve : prête en 1,0 à 1,6 s** (3 essais) ; remplir une place : 5,4 à 5,8 s |
+| Battement de cœur | `Manager.keepalive(owner, projet)` (au plus un appel Railway par machine et par `keepalive_s` = 10 min pour 30 min d'inactivité, quel que soit le nombre d'appelants, processus compris) ; `Manager.heartbeat(...)` : bloc `with` qui bat en arrière-plan et ne lève jamais | 4 demandes juste après la prise d'une machine : **0** appel Railway (la prise vient d'en envoyer un) |
+| Accès | comptes **connectés** seulement (`resolver.atelier_open`) : un visiteur sans compte reste en « Calcul », quelle que soit la valeur de `BIRD_ATELIER` ; 2 machines par compte, 40 en tout (réserve comprise) ; refus clairs `install_atelier_full_account` / `install_atelier_full_fleet` | — |
+| Jeton d'une machine de la réserve | dérivé par le serveur de sa clé et du nonce de la ligne de réserve (`lifecycle.pool_token`), donné à la machine à sa création, **stocké nulle part** ; à la prise, la ligne du compte reçoit ce nonce et seul ce compte reçoit le jeton | par le domaine public : jeton du compte → **200**, autre jeton → **401** |
+| Railway après les essais | 0 machine active ; 1 point de reprise | `sandboxes` : toutes `DESTROYED` |
+
+Scripts de mesure : `scripts/atelier_pool_live.py` (réserve, avec / sans, jeton, battement, contrôle de page),
+`scripts/atelier_memory.py` (mémoire par taille demandée), `scripts/atelier_golden.py` (machine dorée). Tests :
+`tests/test_workshop_pool.py` (réserve, battement, accès, plafonds ; mémoire et contrat SQL), 174 tests de l'Atelier
+passent.
+
 ## Résultat du 11/12/2026, 21:50 UTC : l'Atelier fonctionne sur les bacs à sable Railway
 
 - **Une vraie machine Atelier a tourné** : un bac à sable Railway (« Sandbox », une machine virtuelle) en
@@ -14,7 +33,7 @@ qui a été prouvé sur Railway avec les sorties exactes, et ce qui ne l'est pas
   espaces de noms utilisateur acceptés (le runner ne dit pas « REFUSING »), réseau isolé, sessions séparées, 401 sans
   jeton et avec un mauvais jeton, `pip install humanize` et `npm install is-odd` par la passerelle, `example.com`
   refusé, connexion directe refusée **[V]**.
-- **Machine dorée** : un point de reprise (« checkpoint ») `bird-runner-v10-73b191ec`, construit et prouvé par
+- **Machine dorée** (remplacée à 22:18 UTC, voir l'état ci-dessus) : un point de reprise (« checkpoint ») `bird-runner-v10-73b191ec`, construit et prouvé par
   `scripts/atelier_golden.py` **au travers du pilote de Bird** (80 s). Une machine neuve en repart prête en **4 à 6 s**
   **[V]**. C'est la seule ressource laissée sur Railway.
 - **Le pilote correspond à la réalité** : `birds/workshop/railway.py` utilise les noms confirmés par introspection
@@ -22,7 +41,9 @@ qui a été prouvé sur Railway avec les sorties exactes, et ce qui ne l'est pas
   `BIRD_ATELIER_LIVE=1`) : prête en 5,4 s, perdue (comme à l'expiration), recréée prête en 5,8 s, rangée **[V]**.
 - **Deux surprises mesurées** : (1) le trafic HTTPS vers le domaine public **ne repousse pas** l'arrêt pour
   inactivité ; seuls une commande ou `sandboxHeartbeat` le font ; (2) la taille demandée (`memoryGB: 2`) **n'est pas
-  donnée** : la machine voit environ 1 Go et une allocation de 1,5 Go échoue (`MemoryError`) **[V]**.
+  visible d'emblée** : la machine voit environ 1 Go et une allocation de 1,5 Go d'un bloc échoue (`MemoryError`) **[V]**.
+  Expliqué à 23:00 UTC : la machine démarre avec la moitié de sa taille et grandit à l'usage jusqu'à la taille
+  demandée (voir l'état ci-dessus).
 - **Ce qui n'est pas branché** : rien dans le chat n'utilise encore l'Atelier (`BIRD_ATELIER` = 0, migration 0022 non
   appliquée) ; le plan de branchement exact est plus bas (« Reste à brancher »).
 
@@ -145,7 +166,9 @@ du point de reprise** avec un **autre** jeton (machine 2), et dans `scripts/atel
 | `sandboxHeartbeat` toutes les 40 s | machine de 2 min gardée 330 s, jusqu'à l'arrêt des battements |
 | « réveil » | **il n'y en a pas** : une machine expirée est détruite ; son domaine répond `404 {"message":"Application not found"}` en 0,03 s ; l'appel suivant en recrée une depuis le point de reprise (≈ 5–6 s) et retrouve le projet par la synchronisation |
 | région | `europe-west4-drams3a` accepté à la création **[V]** ; le point de reprise y est, les machines qui en partent y restent |
-| taille | `resources: {cpu: 2, memoryGB: 2}` accepté sans erreur, mais `MemTotal` 0,74 à 1,0 Go et une allocation de 1,5 Go échoue : **la mémoire demandée n'est pas donnée** (plafond de l'offre ? **[U]**, à demander à Railway) |
+| taille | `resources: {cpu: 2, memoryGB: N}` : `memory.max` = N Go ; `MemTotal` au démarrage ≈ N/2 (467 / 979 / 2 003 / 3 795 Mio pour 1 / 2 / 4 / 8 Go) puis la mémoire est ajoutée à l'usage : un programme a tenu 950 Mio (1 Go), 1 800 à 1 950 (2 Go), 4 050 (4 Go) ; au-delà de 8 Go ou 8 vCPU : refus **[V]** |
+| réserve chaude | prise d'une machine prête : **1,0 à 1,6 s** jusqu'à « prête » (un battement + un `/healthz`) ; sans réserve, par `Manager.ensure` depuis le point de reprise avec Chromium : 5,8 à 8,0 s ; remplir une place : 5,4 à 5,8 s **[V]** |
+| contrôle de page dans l'Atelier | `ok`, 6,2 s, mémoire disponible la plus basse 1 519 Mio (4 Go demandés), pic 626 Mio **[V]** |
 
 ### Ce que le pilote a changé (`birds/workshop/railway.py`, `lifecycle.py`)
 
@@ -155,53 +178,112 @@ du point de reprise** avec un **autre** jeton (machine 2), et dans `scripts/atel
 - `keepalive` = `sandboxHeartbeat` (plus une commande `true`) ; `start` = `sandboxExec` de `/opt/bird-atelier/start.sh`
   (30 s au plus), un code de sortie non nul est une erreur ; transport des commandes `graphql` par défaut (seul prouvé),
   `http` (passerelle port 2226) en option ;
-- `memoryGB` 2 par défaut (4 risquait un refus au-delà du plafond) ; région par défaut `europe-west4-drams3a`
+- `memoryGB` **4** par défaut (`BIRD_ATELIER_MEMORY_GB`, 1 à 8 : le maximum de l'offre ; facturé à l'usage) ; région par défaut `europe-west4-drams3a`
   (`BIRD_ATELIER_REGION`) ;
 - `lifecycle.serving` exige `sessions == "separated"` (le silence ne vaut plus « séparé ») ; `Manager.keepalive_s` est
   ramené au tiers du délai d'inactivité, puisque le trafic ne repousse pas l'arrêt.
 
-## Reste à brancher (rien n'est fait ; derrière `BIRD_ATELIER`, `docs/ENVIRONMENTS-POLICY.md` § 7)
+## Réserve chaude (« elles peuvent être déjà lancées en attente »)
 
-Les fichiers marqués « occupé » sont en cours de réécriture par un autre lot : **ne pas les modifier avant sa fin**.
+- **Ce qu'elle est** : `BIRD_ATELIER_POOL` machines (défaut 2, de 0 à 10 ; `0` la coupe et la vide) démarrées depuis
+  la machine dorée, runner lancé et `/healthz` contrôlé (`ready`, réseau isolé, sessions séparées) avec **leur**
+  jeton, attribuées à **personne** (table `bird.environment_pool`, migration `0023_environment_pool.sql`). Nom d'une
+  machine de réserve : `bird-pool-<8 hex du nonce>` (ni compte ni projet).
+- **Prise** : `ensure(compte, projet)` appelle `machine_claim` avec `pool: true` ; dans **la même instruction**, sous
+  le même verrou que les plafonds, la plus ancienne machine prête de la réserve, de la même politique et assez jeune,
+  est retirée de la réserve et posée dans la ligne du compte avec son nonce. Puis un battement (le minuteur
+  d'inactivité de Railway repart pour toute la durée du compte, et un battement sur une machine détruite échoue : il
+  prouve qu'elle est là) et un `/healthz` avec son jeton : « prête ». Si quelque chose cloche, la machine est détruite
+  et une machine neuve est faite comme sans réserve. Une politique autre que celle de la réserve (Atelier intégré :
+  paquets npm et PyPI) ne prend jamais une machine de la réserve.
+- **Jeton** : dérivé (`pool_token` = HKDF(clé du serveur, « pool-token » + nonce)), donné à la machine à sa
+  création, stocké nulle part ; un vidage de la base n'ouvre rien. Une fois prise, la ligne du compte garde le nonce
+  (`pool`) et seul ce compte reçoit le jeton (mesuré : autre jeton → 401).
+- **Jamais rendue, jamais réutilisée** : une machine prise est détruite quand son compte la range (`sleep`, `reap`,
+  `destroy`, `destroy_account`) ; aucune opération ne remet une ligne de compte dans la réserve.
+- **Renouvellement** : `reap()` puis `refill()` retire les machines de réserve plus vieilles que `pool_max_age_s`
+  (25 min pour 30 min d'inactivité : une machine prise garde 5 min au moins pour son premier battement), celles
+  restées « en préparation », celles d'une autre politique, puis remplit dans la limite de la flotte.
+- **Plafond** : la réserve compte dans les 40 machines ; flotte pleine → une machine de réserve cède sa place à une
+  personne (`_shrink_pool`).
+- **Pas de battement pour une machine qui attend (choix)** : une machine de réserve est créée avec le délai
+  d'inactivité du compte (30 min) et remplacée toutes les 25 min : ≈ 7 appels d'API par machine et par 25 min
+  (création, 3-4 lectures d'état, démarrage, destruction), soit ≈ 34 appels par heure pour 2 machines sur 1 000
+  permis. La battre plutôt que la remplacer économiserait ≈ 20 appels par heure mais la garderait **sans limite** si
+  le ramasseur s'arrêtait ; ainsi, si `reap()` ne tourne plus, Railway détruit toute la réserve en 30 min : elle ne
+  peut jamais facturer plus longtemps seule. Avec 1,0-1,6 s contre 5,8-8,0 s, la réserve fait gagner ≈ 5-6 s au
+  premier usage d'un projet.
+- **Coût** : facturation à l'usage réel (mémoire et processeur) ; une machine de réserve au repos tient ≈ 0,26 Go
+  (mesuré : `MemTotal` 2 003 Mio, disponible 1 744 Mio au démarrage) et ≈ 0 de processeur. Au tarif des machines
+  virtuelles (20 $ par Go-mois, 40 $ par vCPU-mois **[D]**) : ≈ 5 $ par mois et par machine de réserve, ≈ 10 $ par mois
+  pour 2 ; la facture réelle d'une machine au repos reste à lire sur Railway **[U]**.
 
-1. `birds/web/server.py`, avant `session_web.register(...)` : `atelier = workshop.build(s)` ; passer
-   `workspaces=atelier.registry() if atelier else None`.
-2. `birds/web/session_web.py`, instantané : `store.list_policies`, `policy.pick`, `facts.session_facts(resolution)`
-   dans le bloc `environment`.
-3. **(occupé)** `birds/web/codegit_tools.py`, `run_command` et `upload` : `resolver.resolve(…, manager=atelier)` avant
-   `runner.execute` / `put_file` ; refus rendu par `res.refusal.tool_result(lang)` ; sinon `res.routed(cfg)` et
-   session par `route.session_for`.
-4. **(occupé)** `birds/harness/tools/actions.py`, `_runner_run` : refus `install_needs_project` sans projet.
-5. **Nouveau, mesuré aujourd'hui** : pendant une commande longue ou une tâche de fond (`/v1/bg`) dans l'Atelier, le
-   harnais (**occupé** : `birds/harness/runner.py`) doit appeler `atelier.keepalive` / `Manager._use` au moins toutes
-   les `idle_min / 3` minutes, sinon Railway détruit la machine en pleine commande (le trafic vers le domaine ne compte
-   pas). À défaut, régler l'inactivité au-dessus de la plus longue commande permise.
-6. `birds/web/accounts.py`, `delete` : `atelier.destroy_account(...)` **avant** `bird_forget`.
-7. Appel planifié de `atelier.reap()` toutes les 5 minutes (route interne + tâche Vercel Cron, ou le futur
-   `bird-driver`). L'arrêt pour inactivité de Railway est le second filet.
-8. `birds/web/settings.py` : déclarer les variables ci-dessous ; `docs/MIGRATIONS_PENDING.md` : `0022`.
+## Battement de cœur (commandes longues, tâches de fond)
+
+Le trafic vers le domaine d'une machine **ne repousse pas** son arrêt (mesuré) : pendant un `/v1/exec` long ou une
+tâche `/v1/bg`, le serveur doit battre.
+
+- `Manager.keepalive(owner, projet) -> bool` : un battement (`sandboxHeartbeat`, 0,15 s) si aucun n'a été envoyé
+  depuis `keepalive_s` (défaut 10 min, toujours ≤ un tiers du délai d'inactivité), par ce processus ou par un autre
+  (la ligne garde `kept_at`) ; au plus un appel Railway par machine et par période, quel que soit le nombre
+  d'appelants. `False` : pas de machine prête, ou Railway dit qu'elle n'est plus là. Ne lève jamais.
+- `with atelier.heartbeat(owner, projet): runner.execute(...)` : un fil d'arrière-plan (démon) demande `keepalive`
+  toutes les `keepalive_s / 6` (60 s au plus) jusqu'à la fin du bloc ; il s'arrête en moins d'une seconde, ne tient
+  aucun verrou pendant qu'il attend, n'interrompt jamais la commande.
+- Pour `/v1/bg` (serveur de développement qui dure plus que le tour) : chaque appel `status` / `logs` du harnais
+  passe par `keepalive` ; une tâche de fond que personne ne regarde laisse la machine s'arrêter après le délai
+  d'inactivité, c'est voulu (coût borné).
+
+## Reste à brancher (rien n'est branché ; derrière `BIRD_ATELIER`, `docs/ENVIRONMENTS-POLICY.md` § 7)
+
+Les fichiers marqués « occupé » sont en cours de réécriture par d'autres lots : **ne pas les modifier avant leur fin**.
+
+1. `birds/web/server.py`, avant `session_web.register(app, s, …)` (l. 2690) : `atelier = workshop.build(s)` ;
+   passer `workspaces=atelier.registry() if atelier else None`.
+2. `birds/web/session_web.py`, route de l'instantané : `store.list_policies`, `policy.pick(…, atelier=resolver.atelier_open(owner, is_owner=…))`,
+   `facts.session_facts(resolution)` dans le bloc `environment`.
+3. **(occupé)** `birds/web/codegit_tools.py`, `upload` (l. 969) et `run_command` (l. 986 ; et celle de la l. 164) :
+   `res = resolver.resolve(cfg, owner=…, project_key=…, policy=…, needs=Needs.of_command(command), manager=atelier,
+   atelier_open=resolver.atelier_open(owner, is_owner=…))` avant `runner.put_file` / `runner.execute` ; refus rendu par
+   `res.refusal.tool_result(lang)` ; sinon `res.routed(cfg)` et session par `route.session_for` ; si
+   `res.level == "atelier"` : `with atelier.heartbeat(owner, project_key): runner.execute(...)`.
+4. **(occupé)** `birds/harness/tools/actions.py`, `_runner_run` (l. 523) : refus `install_needs_project` sans projet ;
+   même `heartbeat` autour de l'exécution.
+5. **(occupé)** `birds/harness/runner.py`, `background(cfg, session, action, …)` (l. 246) : l'appelant ajoute
+   `atelier.keepalive(owner, projet)` à chaque `start` / `status` / `logs` d'une tâche de fond dans l'Atelier.
+6. `birds/web/accounts.py`, `delete` (l. 515) : `atelier.destroy_account(f"user:{uid}")` **avant** `bird_forget`.
+7. **`reap()` planifié toutes les 5 minutes** : une route interne `POST /internal/atelier/reap` (dans `server.py`),
+   protégée par `Authorization: Bearer $CRON_SECRET`, qui appelle `atelier.reap()` (range l'inactif **et** remplit la
+   réserve ; ≤ 40 s) ; et dans `vercel.json` : `"crons": [{"path": "/internal/atelier/reap", "schedule": "*/5 * * * *"}]`
+   (une planification à la minute demande l'offre Pro de Vercel **[D]** ; à défaut, une tâche quotidienne + le rangement
+   fait par `ensure` quand un plafond est plein + l'arrêt pour inactivité de Railway, second filet). Sans cette tâche,
+   la réserve ne se remplit jamais (seul `reap()` / `refill()` la remplit).
+8. `birds/web/settings.py` : déclarer les variables ci-dessous ; `docs/MIGRATIONS_PENDING.md` : `0022` puis `0023`.
 9. Routes d'écriture des politiques (carte signée) — le modèle n'a aucun outil qui en écrit une.
 10. Synchronisation (WP-E3) : une machine perdue revient vide ; tant que `birds/envs/sync.py` manque, les fichiers créés
     par une commande dans l'Atelier ne survivent pas à l'expiration.
+11. Ouverture : `BIRD_ATELIER=owner` d'abord (le propriétaire), puis `1` = **tous les comptes connectés** (décision du
+    propriétaire), jamais les visiteurs sans compte.
 
 **Variables Vercel (noms seulement)** : `BIRD_ATELIER` (`0` → `owner` → `1`), `BIRD_ATELIER_RAILWAY_TOKEN` (jeton du
 projet `bird-atelier`, environnement `sandboxes` — posé par le propriétaire), `BIRD_ATELIER_RAILWAY_ENVIRONMENT`
-(`7c63619a-f7e4-4c9e-8883-63dd4fafd923`), `BIRD_ATELIER_CHECKPOINT` (`bird-runner-v10-73b191ec`), et au besoin
-`BIRD_ATELIER_REGION`, `BIRD_ATELIER_CAP`, `BIRD_ATELIER_FLEET_CAP`, `BIRD_ATELIER_IDLE_MIN`. Les variables Supabase
-existantes servent au registre des machines.
+(`7c63619a-f7e4-4c9e-8883-63dd4fafd923`), `BIRD_ATELIER_CHECKPOINT` (**`bird-runner-v10-35126aab-browser`**),
+`CRON_SECRET` (tâche planifiée), et au besoin `BIRD_ATELIER_POOL` (2), `BIRD_ATELIER_MEMORY_GB` (4),
+`BIRD_ATELIER_CAP` (2), `BIRD_ATELIER_FLEET_CAP` (40), `BIRD_ATELIER_IDLE_MIN` (30), `BIRD_ATELIER_REGION`. Les
+variables Supabase existantes servent au registre des machines.
 
-**Migration `0022_environments.sql`** : **aucun changement nécessaire**. `machine_id` (1 à 120 caractères) reçoit
-l'identifiant UUID d'un bac à sable ; le contrôle `url ~ '^https://[a-z0-9.-]+$'` accepte
-`https://bird-atelier-<16 hex>.up.railway.app` ; rien de secret n'est stocké (le jeton de la machine est dérivé). Non
-appliquée.
+**Migrations** : `0022_environments.sql` puis `0023_environment_pool.sql` (réserve : table `bird.environment_pool`,
+colonne `pool` des machines, fonction `bird_environments` recréée en entier avec `pool_list` / `pool_add` /
+`pool_update` / `pool_delete` et la prise atomique). Rejouables, sécurité au niveau des lignes activée sans
+politique, fonction exécutable par `service_role` seulement, **aucun secret stocké**. Non appliquées.
 
-**Ce qui reste sur Railway** : le seul point de reprise `bird-runner-v10-73b191ec` (environnement `sandboxes`). Aucune
-machine active (`sandboxes(active: true)` vide, vérifié à 21:48 UTC). Les 10 machines de l'essai (2 neuves, dont celle de
-construction, et 8 reparties d'un point de reprise) sont détruites ; le premier point de reprise a été remplacé. Coût du stockage d'un point de reprise : **[U]**.
+**Ce qui reste sur Railway** (23:30 UTC) : le seul point de reprise `bird-runner-v10-35126aab-browser` ; **aucune
+machine active** (toutes `DESTROYED`, vérifié après chaque essai). Coût du stockage d'un point de reprise : **[U]**.
 
-**À décider [O]** : la mémoire (1 Go réel pour 2 Go demandés : suffit pour pip/npm, peut-être pas pour une construction
-Vite lourde) ; Chromium dans la machine dorée (contrôle de page dans l'Atelier, ~+400 Mo) ; poser une limite de
-dépense ; reconstruire le point de reprise à chaque version du runner (`scripts/atelier_golden.py --prune`).
+**À décider [O]** : poser une limite de dépense sur l'espace de travail Railway ; l'offre Vercel pour la tâche toutes
+les 5 minutes ; reconstruire le point de reprise à chaque version du runner
+(`scripts/atelier_golden.py --chromium --prune`, puis mettre à jour `BIRD_ATELIER_CHECKPOINT`) ; au-delà de 50
+machines par environnement (plafond de l'offre), offre Pro ou second environnement.
 
 ## Ce qui existe (fichiers)
 
@@ -211,7 +293,11 @@ dépense ; reconstruire le point de reprise à chaque version du runner (`script
 | `deploy/atelier/selftest.py` | la preuve : parle à une machine par son contrat et imprime **une** ligne `ATELIER-SELFTEST {json}` (forme du jeton, 401, isolation, dossier gardé, `pip` et `npm` par la passerelle, tout le reste refusé). N'imprime aucun secret. |
 | `deploy/atelier/README.md` | mode d'emploi court |
 | `deploy/atelier/start.sh` | dans la machine dorée : règle du noyau (seul root sort par `eth0`) puis runner détaché ; une commande par démarrage |
-| `scripts/atelier_golden.py` | construit, prouve (script de preuve `ok`) et capture la machine dorée, au travers du pilote ; `--prune` supprime les autres points de reprise |
+| `scripts/atelier_golden.py` | construit, prouve (script de preuve `ok`, et avec `--chromium` un vrai contrôle de page) et capture la machine dorée, au travers du pilote ; `--prune` supprime les autres points de reprise |
+| `scripts/atelier_pool_live.py` | mesure sur Railway, par `Manager` : prête sans réserve / avec réserve, jeton d'une machine prise (200 / 401), battements, contrôle de page et mémoire ; détruit tout |
+| `scripts/atelier_memory.py` | mémoire réelle par taille demandée (création nue, lecture, allocation, croissance), puis destruction |
+| `deploy/supabase/migrations/0023_environment_pool.sql` | la réserve chaude en base (prise atomique, plafond de flotte qui compte la réserve) |
+| `tests/test_workshop_pool.py` | réserve, battement de cœur, accès (comptes connectés), plafonds et refus ; contrat du magasin en mémoire et sur la vraie fonction SQL (`BIRD_TEST_PG`) ; battement sur réponses Railway enregistrées |
 | `birds/workshop/railway.py` | le pilote des bacs à sable (noms confirmés) ; `lifecycle.py` : création, état, garde en vie, rangement |
 | `tests/test_workshop_railway_live.py` | le pilote sur les réponses réelles enregistrées (sans secret) ; `BIRD_ATELIER_LIVE=1` : une vraie machine par `Manager` |
 | `tests/test_atelier_service.py` | 15 tests : profil, flotte contre une fausse API Railway, et le **vrai runner** lancé en local avec le profil (contrat, jeton, passerelle, dossier qui survit à un redémarrage, script de preuve) |
@@ -355,6 +441,21 @@ cours 0 $ au moment de la mesure (crédits de l'offre). Aucune limite de dépens
 
 Rappel : sur la primitive VM (bacs à sable), les tarifs sont doubles (40 $ par vCPU-mois, 20 $ par Go-mois) et la
 mémoire reste facturée tant que la VM attend ; la veille y devient une destruction après inactivité.
+
+### Coûts des bacs à sable (Atelier retenu)
+
+Tarif machines virtuelles **[D]** : 40 $ par vCPU-mois, 20 $ par Go-mois, à l'usage réel (≈ 0,027 $ par Go-heure,
+≈ 0,055 $ par vCPU-heure). Bornes posées dans le code : 2 machines par compte, 40 en tout (réserve comprise),
+arrêt après 30 min sans commande ni battement (Railway détruit la machine même si Bird ne fait rien), 4 Go et 2 vCPU
+au plus par machine.
+
+| Cas | Hypothèse | Coût |
+|---|---|---|
+| Machine de réserve au repos | ≈ 0,26 Go **[V]**, processeur ≈ 0 | ≈ 0,007 $ par heure ; ≈ 10 $ par mois pour 2 en continu |
+| Machine d'un compte au travail | 1 Go et 0,5 vCPU | ≈ 0,055 $ par heure |
+| Une session typique | 20 min de travail + 30 min avant l'arrêt au repos | ≈ 0,02 à 0,03 $ |
+| Pire cas théorique (plafond) | 40 machines à 4 Go et 2 vCPU en continu | ≈ 8,8 $ par heure : d'où la **limite de dépense** à poser **[O]** |
+| API Railway | réserve de 2 renouvelée toutes les 25 min ≈ 34 appels/h ; création ≈ 7 appels ; battement 1 appel par machine et par 10 min | sous les 1 000 appels/h de l'offre jusqu'à ≈ 80 créations/h |
 
 ## Ce qui n'est PAS fait
 

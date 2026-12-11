@@ -324,6 +324,20 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
         if ext:
             ex = client.post("/api/canvas/export", json={"doc": fin["doc"], "format": ext})
             data = ex.content if ex.status_code == 200 else None
+    dl = next((e for e in evs if e.get("type") == "canvas" and e.get("phase") == "deliver" and e.get("doc")
+               and e.get("format") in ("pptx", "docx", "xlsx")), None)  # fmt: skip
+    if dl is not None and data is None:
+        # « exporte en PowerPoint » on the canvas: the page downloads the file built from the canvas's document
+        # (canvas.js deliver → /api/canvas/export), as the person would hold it
+        ex = client.post("/api/canvas/export", json={"doc": dl["doc"], "format": dl["format"]})
+        if ex.status_code == 200:
+            data, ext = ex.content, dl["format"]
+            name = f"{re.sub(r'[^A-Za-z0-9]+', '-', str(dl['doc'].get('title') or 'document')).strip('-').lower()}.{ext}"
+            row["files"].append(name)
+            row["delivered_by_page"] = name
+            # the same element, at the version shown (no new version: an export)
+            row["canvas"] = {"kind": dl["doc"].get("kind"), "version": (page.canvas or {}).get("version") or
+                             dl.get("version"), "same_element": True, "export": True}  # fmt: skip
     office = [f for f in files if f["name"].rsplit(".", 1)[-1].lower() in ("docx", "pptx", "xlsx")]
     if office:
         f = office[-1]

@@ -92,6 +92,11 @@ def test_every_layout_builds_and_reopens_as_a_real_editable_deck(tmp_path):
     (lambda d: d.chart("T", "column", ["a", "b"], {"s": [1, "2 %"]}), "numbers only"),
     (lambda d: d.chart("T", "radar", ["a"], {"s": [1]}), "kind 'radar' unknown"),
     (lambda d: d.big_number("Beaucoup", "de gens"), "holds no figure"),
+    # live 11/12/2026, after 2: padding with no fact
+    (lambda d: d.steps("T", [("Étape 1", "recruter"), ("Étape 2", "ouvrir un site")]), "says nothing"),
+    (lambda d: d.steps("T", [("Recruter", "Objectif 2027"), ("Ouvrir", "Objectif 2027")]), "written twice"),
+    (lambda d: d.compare("T", ["Avant", "Après"], [("Marge", "—", "18 %"), ("Clients", "—", "3")]),
+     "most cells are empty"),
 ])  # fmt: skip
 def test_refusals_name_the_slide_and_the_fix(tmp_path, build, expect):
     _assets(tmp_path)
@@ -131,7 +136,7 @@ def test_measurement_steps_down_the_scale_then_holds(tmp_path):
     d = Deck("T", folder=str(tmp_path))
     d.cover()
     d.bullets("Un titre", ["court"])
-    d.bullets("Un titre", ["un point de douze mots qui prend de la place sur la ligne"] * 5)
+    d.bullets("Un titre", [f"un point {i} de douze mots qui prend de la place sur la ligne" for i in range(5)])
     d.save()
     man = json.loads((tmp_path / "deck.json").read_text())
     sizes = [[b["pt"] for b in s["boxes"] if b.get("role") == "item"] for s in man["slides"][1:3]]

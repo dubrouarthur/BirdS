@@ -437,3 +437,61 @@ def test_live_pool_client_strips_only_the_placeholder():
 
 
 _ = Clock  # the shared clock of tests/test_workshop.py (Mem uses it)
+
+
+# ================================================================== review 11/12/2026: drop vs claim, a lost record
+
+
+def test_store_pool_delete_says_whether_it_took_the_row(db):
+    n = "c" * 32
+    assert db.call("pool_add", None, {"nonce": n, "policy": WANT, "size": 2, "fleet_cap": 40})["added"]
+    assert db.call("pool_delete", None, {"nonce": n}) == {"ok": True}
+    assert db.call("pool_delete", None, {"nonce": n}) == {"ok": False}  # gone already (taken by a claim, dropped)
+
+
+def test_dropping_a_pool_machine_an_account_took_meanwhile_never_destroys_it():
+    # refill / _shrink_pool read the pool, then a claim hands the oldest machine to Bob, then the drop comes: the
+    # machine is Bob's now, the drop must leave it alone (before: destroyed under Bob's feet)
+    m, drv, db, bob = rig(pool=1)
+    m.refill()
+    seen = db.call("pool_list", None, {})["pool"][0]
+    got = m.ensure(bob, "proj", POL)
+    assert got.pooled and seen["machine_id"] in drv.machines
+    assert m._pool_drop(seen) is False
+    assert seen["machine_id"] in drv.machines and drv.health(got.url, got.token)
+
+
+def test_the_fleet_shrink_racing_a_claim_never_destroys_the_claimed_machine():
+    m, drv, db, alice = rig(pool=1, fleet_cap=1)
+    bob = f"user:{db.new_account()}"
+    m.refill()
+    real = db.call
+
+    def racing(op, owner, args):
+        out = real(op, owner, args)
+        if op == "pool_list" and out["pool"] and not racing.done:  # Bob's claim lands right after the read
+            racing.done = True
+            m.ensure(bob, "proj", POL)
+        return out
+
+    racing.done = False
+    db.call = racing
+    closed = policy.validate(policy.Policy("env_" + "3" * 16, "Sans paquets", "atelier", "none"))
+    m.ensure(alice, "proj", closed)
+    db.call = real
+    b = m.peek(bob, "proj")
+    assert b.ready and b.pooled and drv.health(b.url, b.token)
+
+
+def test_a_pool_machine_created_but_not_recorded_is_destroyed():
+    m, drv, db, _ = rig(pool=1)
+    real = db.call
+
+    def lost(op, owner, args):
+        if op == "pool_update" and args.get("machine_id"):
+            raise store.StoreError("store_down")
+        return real(op, owner, args)
+
+    db.call = lost
+    assert m.refill()["refused"] == "store"
+    assert drv.machines == {}  # nobody would ever put it away: it goes at once, not at the provider's idle timeout

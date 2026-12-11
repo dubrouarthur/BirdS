@@ -1,0 +1,1685 @@
+{
+ "credit": {
+  "fr": "Illustrations : Bird, laine feutrée (générées avec Higgsfield)",
+  "en": "Illustrations: Bird, needle-felted wool (generated with Higgsfield)"
+ },
+ "licence": {
+  "fr": "Générations du propriétaire de Bird, sans licence tierce",
+  "en": "Bird owner's own generations, no third-party licence"
+ },
+ "model_tool": "Higgsfield",
+ "images": [
+  {
+   "name": "oiseau-academie",
+   "role": "guide",
+   "use": "Accueil, guide « neutre », favicon de l'Académie",
+   "files": [
+    {
+     "file": "oiseau-academie-480.webp",
+     "width": 460,
+     "height": 480,
+     "bytes": 38708,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649",
+   "generated": false,
+   "alt": {
+    "fr": "Petit oiseau de laine bleu et crème coiffé d'un mortier de diplômé",
+    "en": "Small blue and cream wool bird wearing a graduation cap"
+   }
+  },
+  {
+   "name": "chemin-drapeaux",
+   "role": "hero",
+   "use": "Héros de l'accueil (parcours en jalons)",
+   "files": [
+    {
+     "file": "chemin-drapeaux-1024.webp",
+     "width": 886,
+     "height": 631,
+     "bytes": 54224,
+     "quality": 88
+    },
+    {
+     "file": "chemin-drapeaux-480.webp",
+     "width": 480,
+     "height": 342,
+     "bytes": 30492,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "8d9102fc-7d40-49ac-a0c4-9eec2223c1d7",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine au départ d'un chemin crème jalonné de petits drapeaux bleus",
+    "en": "The wool bird at the start of a cream path marked with small blue flags"
+   }
+  },
+  {
+   "name": "oiseau-pensif",
+   "role": "guide",
+   "use": "Guide « pensif » ; leçon 2.7",
+   "files": [
+    {
+     "file": "oiseau-pensif-480.webp",
+     "width": 405,
+     "height": 480,
+     "bytes": 41950,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "cf73ebf6-491d-444d-afa5-996277eaa142",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine à lunettes, pensif, entouré d'une constellation de petites perles reliées",
+    "en": "The bespectacled wool bird, thinking, under a small constellation of linked beads"
+   }
+  },
+  {
+   "name": "oiseau-sage",
+   "role": "guide",
+   "use": "Examen final ; leçon 8.1",
+   "files": [
+    {
+     "file": "oiseau-sage-480.webp",
+     "width": 462,
+     "height": 480,
+     "bytes": 36960,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "7f81ec6f-c346-4cdc-95e4-95613d15dc64",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine à lunettes lisant un livre bleu, de petites étoiles au-dessus de la tête",
+    "en": "The bespectacled wool bird reading a blue book, small stars above its head"
+   }
+  },
+  {
+   "name": "grand-frere",
+   "role": "scene",
+   "use": "Encart « modèle plus grand de la famille Bird » (parcours 2.6)",
+   "files": [
+    {
+     "file": "grand-frere-480.webp",
+     "width": 480,
+     "height": 411,
+     "bytes": 29658,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "ca8ce2bd-3f18-42a4-8413-bde1ae3a451b",
+   "generated": false,
+   "alt": {
+    "fr": "Le grand frère de l'oiseau, un oiseau de laine bleu et crème plus grand",
+    "en": "The bird's big sibling, a larger blue and cream wool bird"
+   }
+  },
+  {
+   "name": "robot-geant",
+   "role": "scene",
+   "use": "Leçon 1.6 ; histoire « gros modèles »",
+   "files": [
+    {
+     "file": "robot-geant-480.webp",
+     "width": 362,
+     "height": 480,
+     "bytes": 43118,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "f285710a-e056-4d3a-9f75-49565fcca6f3",
+   "generated": false,
+   "alt": {
+    "fr": "Un robot géant en laine grise, voyants allumés sur la poitrine",
+    "en": "A giant grey wool robot with lights glowing on its chest"
+   }
+  },
+  {
+   "name": "robot-enveloppe",
+   "role": "scene",
+   "use": "Leçon 3.7 (le géant peine sur une petite tâche, l'oiseau sourit)",
+   "files": [
+    {
+     "file": "robot-enveloppe-480.webp",
+     "width": 402,
+     "height": 480,
+     "bytes": 43442,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "c927377d-a042-4117-b767-921e6d6dc1ea",
+   "generated": false,
+   "alt": {
+    "fr": "Le robot géant de laine peine à ouvrir une petite enveloppe ; à ses pieds, l'oiseau sourit",
+    "en": "The giant wool robot struggles with a tiny envelope while the little bird looks on at its feet"
+   }
+  },
+  {
+   "name": "robot-bureau",
+   "role": "scene",
+   "use": "Accueil, bandeau marque",
+   "files": [
+    {
+     "file": "robot-bureau-480.webp",
+     "width": 384,
+     "height": 480,
+     "bytes": 35290,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "5c41e317-2766-4e50-bb58-8d080f7c626b",
+   "generated": false,
+   "alt": {
+    "fr": "Le robot géant de laine tape sur un petit ordinateur posé sur une table en bois",
+    "en": "The giant wool robot typing on a small laptop at a wooden table"
+   }
+  },
+  {
+   "name": "bandeau-main",
+   "role": "banner",
+   "use": "Bandeau photo marque (oiseau dans la main du géant de laine)",
+   "files": [
+    {
+     "file": "bandeau-main-1024.webp",
+     "width": 578,
+     "height": 1024,
+     "bytes": 74850,
+     "quality": 88
+    },
+    {
+     "file": "bandeau-main-480.webp",
+     "width": 271,
+     "height": 480,
+     "bytes": 28202,
+     "quality": 88
+    }
+   ],
+   "background": "scene",
+   "source_job": "94ab82d1-a154-41c3-b5fe-5e34c112dd2a",
+   "generated": false,
+   "alt": {
+    "fr": "Dans un paysage de collines de laine, l'oiseau bleu se pose dans la main d'un géant de laine",
+    "en": "In a landscape of wool hills, the blue bird rests in the hand of a wool giant"
+   }
+  },
+  {
+   "name": "bandeau-geants",
+   "role": "banner",
+   "use": "Héros desktop parcours 3 (géants qui se mesurent, l'oiseau vole vers les éoliennes)",
+   "files": [
+    {
+     "file": "bandeau-geants-1024.webp",
+     "width": 578,
+     "height": 1024,
+     "bytes": 97484,
+     "quality": 88
+    },
+    {
+     "file": "bandeau-geants-480.webp",
+     "width": 271,
+     "height": 480,
+     "bytes": 39438,
+     "quality": 88
+    }
+   ],
+   "background": "scene",
+   "source_job": "7d914279-349d-4309-b835-c92ba2d7d890",
+   "generated": false,
+   "alt": {
+    "fr": "Deux robots géants de laine se mesurent au crépuscule, près d'une rivière et d'éoliennes",
+    "en": "Two giant wool robots face each other at dusk near a river and wind turbines"
+   }
+  },
+  {
+   "name": "datacenter-prise",
+   "role": "scene",
+   "use": "Leçon 3.1",
+   "files": [
+    {
+     "file": "datacenter-prise-480.webp",
+     "width": 480,
+     "height": 402,
+     "bytes": 41956,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "c9f39704-9e46-4fc0-b236-e00a9b9bfb7c",
+   "generated": false,
+   "alt": {
+    "fr": "Un bloc de serveurs en laine bleu nuit relié à une prise et à un petit panneau solaire",
+    "en": "A block of navy wool servers plugged into a socket and a small solar panel"
+   }
+  },
+  {
+   "name": "serveurs-eolienne",
+   "role": "scene",
+   "use": "Encart 3.7 (trop gros pour l'énergie disponible)",
+   "files": [
+    {
+     "file": "serveurs-eolienne-480.webp",
+     "width": 480,
+     "height": 443,
+     "bytes": 40316,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "6dc5e619-e8c3-4fd7-9199-12439af03a02",
+   "generated": false,
+   "alt": {
+    "fr": "Une haute baie de serveurs en laine reliée par un fil à une petite éolienne",
+    "en": "A tall wool server rack wired to a small wind turbine"
+   }
+  },
+  {
+   "name": "tour-serveurs",
+   "role": "scene",
+   "use": "Composant `water-explorer`",
+   "files": [
+    {
+     "file": "tour-serveurs-480.webp",
+     "width": 290,
+     "height": 480,
+     "bytes": 35418,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "223a434a-b3bd-4180-87ef-955d44313c51",
+   "generated": false,
+   "alt": {
+    "fr": "Une pile haute de serveurs en laine grise",
+    "en": "A tall stack of grey wool servers"
+   }
+  },
+  {
+   "name": "ile-energie",
+   "role": "hero",
+   "use": "Héros parcours 3 ; leçon 3.8",
+   "files": [
+    {
+     "file": "ile-energie-1024.webp",
+     "width": 831,
+     "height": 683,
+     "bytes": 74584,
+     "quality": 88
+    },
+    {
+     "file": "ile-energie-480.webp",
+     "width": 480,
+     "height": 395,
+     "bytes": 38334,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "21c2b67e-8519-4153-ae6c-10730592a5cf",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine sur une petite île verte avec éolienne, panneau solaire et rivière",
+    "en": "The wool bird on a small green island with a wind turbine, a solar panel and a river"
+   }
+  },
+  {
+   "name": "oiseau-sablier",
+   "role": "scene",
+   "use": "Leçon 3.2",
+   "files": [
+    {
+     "file": "oiseau-sablier-480.webp",
+     "width": 388,
+     "height": 480,
+     "bytes": 31616,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "1fb1c147-52f6-4e32-b72f-abf1a322888c",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine perché sur un sablier, à côté d'une petite pile de pièces de feutre",
+    "en": "The wool bird perched on an hourglass next to a small stack of felt coins"
+   }
+  },
+  {
+   "name": "oiseau-valises",
+   "role": "scene",
+   "use": "Leçon 3.6",
+   "files": [
+    {
+     "file": "oiseau-valises-480.webp",
+     "width": 480,
+     "height": 215,
+     "bytes": 23834,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "39f0181f-345e-4e35-ab39-795daaa84976",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine entre un grand sac débordant de pelotes et une petite valise bleue",
+    "en": "The wool bird between a large bag overflowing with yarn and a small blue case"
+   }
+  },
+  {
+   "name": "oiseau-pelote",
+   "role": "scene",
+   "use": "Leçon 2.6 (distiller : grosse pelote → petite pelote dense)",
+   "files": [
+    {
+     "file": "oiseau-pelote-480.webp",
+     "width": 480,
+     "height": 239,
+     "bytes": 28566,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "dc189e83-6e19-4b84-a797-560a3a14df63",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine tire un fil d'une grosse pelote pour en former une petite, plus dense",
+    "en": "The wool bird draws yarn from a large ball into a small, denser one"
+   }
+  },
+  {
+   "name": "oiseau-aiguilleur",
+   "role": "scene",
+   "use": "Encart 2.6 (experts activés à la demande)",
+   "files": [
+    {
+     "file": "oiseau-aiguilleur-480.webp",
+     "width": 480,
+     "height": 277,
+     "bytes": 26458,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "95cd91f0-bd8f-4e28-a826-b429f1b16959",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine relie d'un fil une seule petite maison allumée parmi quatre",
+    "en": "The wool bird links one lit little house out of four with a thread"
+   }
+  },
+  {
+   "name": "oiseau-tailleur",
+   "role": "scene",
+   "use": "Leçon 2.5 (affinage sur mesure)",
+   "files": [
+    {
+     "file": "oiseau-tailleur-480.webp",
+     "width": 480,
+     "height": 303,
+     "bytes": 31414,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "20e45392-857c-4789-b842-db44d3d36691",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine, un mètre de couturière autour du cou, près d'une bobine et d'une aiguille",
+    "en": "The wool bird with a tape measure around its neck beside a spool and needle"
+   }
+  },
+  {
+   "name": "oiseau-bulle",
+   "role": "hero",
+   "use": "Héros parcours 2",
+   "files": [
+    {
+     "file": "oiseau-bulle-1024.webp",
+     "width": 687,
+     "height": 844,
+     "bytes": 48572,
+     "quality": 88
+    },
+    {
+     "file": "oiseau-bulle-480.webp",
+     "width": 391,
+     "height": 480,
+     "bytes": 27462,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "92402255-fc7a-4f54-877b-6b9fe6a2f98b",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine perché sur une grande bulle de dialogue en laine crème",
+    "en": "The wool bird perched on a large cream wool speech bubble"
+   }
+  },
+  {
+   "name": "oiseau-code",
+   "role": "scene",
+   "use": "Leçon 7.3",
+   "files": [
+    {
+     "file": "oiseau-code-480.webp",
+     "width": 480,
+     "height": 322,
+     "bytes": 33896,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "54154f08-4303-41fe-aeba-c2ccadbec307",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine entre les grands chevrons d'une balise de code en feutre bleu",
+    "en": "The wool bird between large blue felt code brackets"
+   }
+  },
+  {
+   "name": "oiseau-nid-serveur",
+   "role": "scene",
+   "use": "Leçon 4.7 (mode sécurisé, local)",
+   "files": [
+    {
+     "file": "oiseau-nid-serveur-480.webp",
+     "width": 399,
+     "height": 480,
+     "bytes": 42966,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "53ab2bad-b7af-489b-8cd0-ddc7c3ed7a3e",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine dans son nid, posé sur un petit serveur fermé par un cadenas",
+    "en": "The wool bird in its nest on top of a small padlocked server"
+   }
+  },
+  {
+   "name": "oiseau-chevalet",
+   "role": "scene",
+   "use": "Leçon 6.6",
+   "files": [
+    {
+     "file": "oiseau-chevalet-480.webp",
+     "width": 480,
+     "height": 382,
+     "bytes": 37102,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "b36d79b4-1839-4175-98cf-8ccf9b6f67a4",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine peint un paysage sur un petit chevalet",
+    "en": "The wool bird painting a landscape on a small easel"
+   }
+  },
+  {
+   "name": "oiseau-cadres",
+   "role": "scene",
+   "use": "Leçon 8.3",
+   "files": [
+    {
+     "file": "oiseau-cadres-480.webp",
+     "width": 480,
+     "height": 257,
+     "bytes": 34438,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "4a3dec1a-a5aa-4f79-9ee9-e4c9b88cde1b",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine, pinceau en main, devant trois tableaux de feutre",
+    "en": "The wool bird, brush in hand, in front of three felt pictures"
+   }
+  },
+  {
+   "name": "oiseau-horloge-piece",
+   "role": "scene",
+   "use": "Leçon 7.7",
+   "files": [
+    {
+     "file": "oiseau-horloge-piece-480.webp",
+     "width": 480,
+     "height": 304,
+     "bytes": 24182,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "2e0a29e3-f7fd-491e-9be9-7b9e3622d7c2",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine près d'une horloge de feutre et d'une grosse pièce",
+    "en": "The wool bird beside a felt clock and a large coin"
+   }
+  },
+  {
+   "name": "robot-atelier",
+   "role": "scene",
+   "use": "Leçon 7.4",
+   "files": [
+    {
+     "file": "robot-atelier-480.webp",
+     "width": 401,
+     "height": 480,
+     "bytes": 40174,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "644d2b4f-a8a3-4699-af85-765ab0c1bce1",
+   "generated": false,
+   "alt": {
+    "fr": "Un petit robot de laine bleu avec une clé et un tournevis sur un établi",
+    "en": "A small blue wool robot with a wrench and screwdriver on a workbench"
+   }
+  },
+  {
+   "name": "hero-usage",
+   "role": "hero",
+   "use": "Héros parcours 4",
+   "files": [
+    {
+     "file": "hero-usage-1024.webp",
+     "width": 1024,
+     "height": 1024,
+     "bytes": 41340,
+     "quality": 88
+    },
+    {
+     "file": "hero-usage-480.webp",
+     "width": 480,
+     "height": 480,
+     "bytes": 14542,
+     "quality": 88
+    }
+   ],
+   "background": "scene",
+   "source_job": "e4401ce2-9e9c-484f-bcdf-26f694a82940",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine se penche sur une boussole en laiton",
+    "en": "The wool bird leans over a brass compass"
+   }
+  },
+  {
+   "name": "hero-ethique",
+   "role": "hero",
+   "use": "Héros parcours 6",
+   "files": [
+    {
+     "file": "hero-ethique-1024.webp",
+     "width": 1024,
+     "height": 1024,
+     "bytes": 38004,
+     "quality": 88
+    },
+    {
+     "file": "hero-ethique-480.webp",
+     "width": 480,
+     "height": 480,
+     "bytes": 13894,
+     "quality": 88
+    }
+   ],
+   "background": "scene",
+   "source_job": "eebcf6e1-1b61-4cb0-a5d1-cc23ed163462",
+   "generated": false,
+   "alt": {
+    "fr": "L'oiseau de laine à côté d'une balance en laiton",
+    "en": "The wool bird beside a brass balance scale"
+   }
+  },
+  {
+   "name": "hero-societe",
+   "role": "hero",
+   "use": "Héros parcours 8 ; leçon 8.5",
+   "files": [
+    {
+     "file": "hero-societe-1024.webp",
+     "width": 1024,
+     "height": 1024,
+     "bytes": 40996,
+     "quality": 88
+    },
+    {
+     "file": "hero-societe-480.webp",
+     "width": 480,
+     "height": 480,
+     "bytes": 14508,
+     "quality": 88
+    }
+   ],
+   "background": "scene",
+   "source_job": "c84c0c94-8f9b-4ee3-ba81-429be1be5ef3",
+   "generated": false,
+   "alt": {
+    "fr": "Trois oiseaux de laine côte à côte, gris, bleu et ocre",
+    "en": "Three wool birds side by side, grey, blue and ochre"
+   }
+  },
+  {
+   "name": "obj-ampoule",
+   "role": "object",
+   "use": "1.1",
+   "files": [
+    {
+     "file": "obj-ampoule-480.webp",
+     "width": 311,
+     "height": 480,
+     "bytes": 20732,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "047f63c5-0cbc-432f-8701-bdc4c0ff9017",
+   "generated": false,
+   "alt": {
+    "fr": "Ampoule en laine crème allumée",
+    "en": "Lit cream wool light bulb"
+   }
+  },
+  {
+   "name": "obj-horloge",
+   "role": "object",
+   "use": "1.2",
+   "files": [
+    {
+     "file": "obj-horloge-480.webp",
+     "width": 480,
+     "height": 470,
+     "bytes": 39740,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "7c941469-0dbd-4202-a157-b7f1cda88bdb",
+   "generated": false,
+   "alt": {
+    "fr": "Horloge ronde en feutre bleu et crème",
+    "en": "Round blue and cream felt clock"
+   }
+  },
+  {
+   "name": "obj-engrenages",
+   "role": "object",
+   "use": "1.3",
+   "files": [
+    {
+     "file": "obj-engrenages-480.webp",
+     "width": 480,
+     "height": 327,
+     "bytes": 33224,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "ada08805-281f-43b1-99ee-6f76a99097f7",
+   "generated": false,
+   "alt": {
+    "fr": "Deux engrenages en feutre, un bleu et un crème",
+    "en": "Two felt gears, one blue and one cream"
+   }
+  },
+  {
+   "name": "obj-histogramme",
+   "role": "object",
+   "use": "1.4, 7.2",
+   "files": [
+    {
+     "file": "obj-histogramme-480.webp",
+     "width": 480,
+     "height": 451,
+     "bytes": 39282,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "745aa4eb-e452-426c-8523-eee517e80175",
+   "generated": false,
+   "alt": {
+    "fr": "Histogramme de trois barres en feutre qui montent",
+    "en": "Felt bar chart with three rising bars"
+   }
+  },
+  {
+   "name": "obj-curseurs",
+   "role": "object",
+   "use": "1.5",
+   "files": [
+    {
+     "file": "obj-curseurs-480.webp",
+     "width": 480,
+     "height": 417,
+     "bytes": 47222,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "fd51b4ae-9ed0-484c-82cc-dc83fdc8a555",
+   "generated": false,
+   "alt": {
+    "fr": "Panneau de trois curseurs en feutre",
+    "en": "Felt panel with three sliders"
+   }
+  },
+  {
+   "name": "obj-registre",
+   "role": "object",
+   "use": "2.4",
+   "files": [
+    {
+     "file": "obj-registre-480.webp",
+     "width": 480,
+     "height": 373,
+     "bytes": 27840,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "753d55b6-7571-430d-bfaa-0c9c3d81d89c",
+   "generated": false,
+   "alt": {
+    "fr": "Carnet ouvert en feutre, lignes brodées en bleu",
+    "en": "Open felt notebook with blue stitched lines"
+   }
+  },
+  {
+   "name": "obj-prise",
+   "role": "object",
+   "use": "2.8",
+   "files": [
+    {
+     "file": "obj-prise-480.webp",
+     "width": 462,
+     "height": 480,
+     "bytes": 42284,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "134e3b6b-3724-4d27-baf0-444f11a30ffc",
+   "generated": false,
+   "alt": {
+    "fr": "Prise électrique et câble en laine",
+    "en": "Wool plug and cable"
+   }
+  },
+  {
+   "name": "obj-eclair",
+   "role": "object",
+   "use": "3.3",
+   "files": [
+    {
+     "file": "obj-eclair-480.webp",
+     "width": 372,
+     "height": 480,
+     "bytes": 29776,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "245638a2-00ac-480f-bfc6-ecb08cfe210f",
+   "generated": false,
+   "alt": {
+    "fr": "Éclair en feutre crème bordé de bleu",
+    "en": "Cream felt lightning bolt edged in blue"
+   }
+  },
+  {
+   "name": "obj-goutte",
+   "role": "object",
+   "use": "3.4",
+   "files": [
+    {
+     "file": "obj-goutte-480.webp",
+     "width": 380,
+     "height": 480,
+     "bytes": 39140,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "e5d99145-f107-44f2-883d-c6871f71c85a",
+   "generated": false,
+   "alt": {
+    "fr": "Goutte d'eau en laine bleue",
+    "en": "Blue wool water drop"
+   }
+  },
+  {
+   "name": "obj-nuage",
+   "role": "object",
+   "use": "3.5",
+   "files": [
+    {
+     "file": "obj-nuage-480.webp",
+     "width": 480,
+     "height": 371,
+     "bytes": 27032,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "36332a4d-1ca7-4d25-83a1-845482e136a4",
+   "generated": false,
+   "alt": {
+    "fr": "Nuage en laine crème et bleue",
+    "en": "Cream and blue wool cloud"
+   }
+  },
+  {
+   "name": "obj-france",
+   "role": "object",
+   "use": "3.8, pied « conçu en France »",
+   "files": [
+    {
+     "file": "obj-france-480.webp",
+     "width": 480,
+     "height": 466,
+     "bytes": 44728,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "a2d7b3a2-78d7-4708-9e0e-23c388705090",
+   "generated": false,
+   "alt": {
+    "fr": "Carte de France en feutre bleu avec un repère crème",
+    "en": "Blue felt map of France with a cream pin"
+   }
+  },
+  {
+   "name": "obj-bulle",
+   "role": "object",
+   "use": "4.1",
+   "files": [
+    {
+     "file": "obj-bulle-480.webp",
+     "width": 480,
+     "height": 423,
+     "bytes": 38360,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "67aa1765-da31-4b89-a22f-b1f8003862ba",
+   "generated": false,
+   "alt": {
+    "fr": "Bulle de dialogue en feutre avec trois points",
+    "en": "Felt speech bubble with three dots"
+   }
+  },
+  {
+   "name": "obj-tricot",
+   "role": "object",
+   "use": "4.2",
+   "files": [
+    {
+     "file": "obj-tricot-480.webp",
+     "width": 480,
+     "height": 447,
+     "bytes": 46250,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "95d3a80e-b8be-464c-96ba-c5337fd415e2",
+   "generated": false,
+   "alt": {
+    "fr": "Pelote bleue et aiguilles à tricoter, un rang commencé",
+    "en": "Blue yarn ball and knitting needles with a row begun"
+   }
+  },
+  {
+   "name": "obj-loupe",
+   "role": "object",
+   "use": "4.3",
+   "files": [
+    {
+     "file": "obj-loupe-480.webp",
+     "width": 480,
+     "height": 459,
+     "bytes": 33714,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "574fa9d5-3331-4688-8b44-9664df8a5e87",
+   "generated": false,
+   "alt": {
+    "fr": "Loupe en feutre bleu et crème",
+    "en": "Blue and cream felt magnifying glass"
+   }
+  },
+  {
+   "name": "obj-documents",
+   "role": "object",
+   "use": "4.4",
+   "files": [
+    {
+     "file": "obj-documents-480.webp",
+     "width": 480,
+     "height": 419,
+     "bytes": 31054,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "2aba07e0-71b4-4995-b877-2934873926e0",
+   "generated": false,
+   "alt": {
+    "fr": "Pile de documents en feutre crème",
+    "en": "Stack of cream felt documents"
+   }
+  },
+  {
+   "name": "obj-dossier",
+   "role": "object",
+   "use": "4.5",
+   "files": [
+    {
+     "file": "obj-dossier-480.webp",
+     "width": 480,
+     "height": 451,
+     "bytes": 40368,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "165de385-91fd-45a2-b10a-a1ef3ee7c6bf",
+   "generated": false,
+   "alt": {
+    "fr": "Dossier bleu en feutre rempli de feuilles",
+    "en": "Blue felt folder filled with sheets"
+   }
+  },
+  {
+   "name": "obj-cle",
+   "role": "object",
+   "use": "4.6",
+   "files": [
+    {
+     "file": "obj-cle-480.webp",
+     "width": 477,
+     "height": 480,
+     "bytes": 31872,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "2fd44108-0fb9-475d-8219-00a000449ba5",
+   "generated": false,
+   "alt": {
+    "fr": "Clé en laine bleue et crème",
+    "en": "Blue and cream wool key"
+   }
+  },
+  {
+   "name": "obj-pions",
+   "role": "object",
+   "use": "5.2",
+   "files": [
+    {
+     "file": "obj-pions-480.webp",
+     "width": 264,
+     "height": 480,
+     "bytes": 25500,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "c1e1d769-b72e-4473-9581-dadfb11a2a61",
+   "generated": false,
+   "alt": {
+    "fr": "Pion de jeu en laine bleue à tête crème",
+    "en": "Blue wool game piece with a cream head"
+   }
+  },
+  {
+   "name": "obj-boussole",
+   "role": "object",
+   "use": "5.3",
+   "files": [
+    {
+     "file": "obj-boussole-480.webp",
+     "width": 440,
+     "height": 480,
+     "bytes": 39988,
+     "quality": 88
+    }
+   ],
+   "background": "transparent (détouré localement)",
+   "source_job": "87739b1f-4d43-43a0-8b5a-14fad59fa7cd",
+   "generated": false,
+   "alt": {
+    "fr": "Boussole en feutre bleu et crème",
+    "en": "Blue and cream felt compass"
+   }
+  },
+  {
+   "name": "obj-telephone-bulles",
+   "role": "object",
+   "use": "5.4",
+   "files": [
+    {
+     "file": "obj-telephone-bulles-480.webp",
+     "width": 350,
+     "height": 480,
+     "bytes": 33450,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "483d45f0-f61c-4aae-a829-28b248739412",
+   "generated": false,
+   "alt": {
+    "fr": "Téléphone en feutre avec bulles de message et cadenas",
+    "en": "Felt phone with message bubbles and a padlock"
+   }
+  },
+  {
+   "name": "obj-bouclier",
+   "role": "object",
+   "use": "5.6",
+   "files": [
+    {
+     "file": "obj-bouclier-480.webp",
+     "width": 435,
+     "height": 480,
+     "bytes": 40950,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "cc625353-ac34-49e2-ac47-6e4304c0889d",
+   "generated": false,
+   "alt": {
+    "fr": "Bouclier en feutre avec un cadenas",
+    "en": "Felt shield with a padlock"
+   }
+  },
+  {
+   "name": "obj-globe",
+   "role": "object",
+   "use": "6.1",
+   "files": [
+    {
+     "file": "obj-globe-480.webp",
+     "width": 440,
+     "height": 480,
+     "bytes": 40018,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "ddcc796c-8095-4350-b27d-db3ec663a7d6",
+   "generated": false,
+   "alt": {
+    "fr": "Globe terrestre en laine tenu par deux mains de feutre",
+    "en": "Wool globe held by two felt hands"
+   }
+  },
+  {
+   "name": "obj-checklist",
+   "role": "object",
+   "use": "6.2",
+   "files": [
+    {
+     "file": "obj-checklist-480.webp",
+     "width": 389,
+     "height": 480,
+     "bytes": 40916,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "3db0399e-7358-4357-b93f-2f3d9d2ea1db",
+   "generated": false,
+   "alt": {
+    "fr": "Liste de contrôle en feutre, trois cases cochées",
+    "en": "Felt checklist with three ticked boxes"
+   }
+  },
+  {
+   "name": "obj-puzzle",
+   "role": "object",
+   "use": "6.3",
+   "files": [
+    {
+     "file": "obj-puzzle-480.webp",
+     "width": 480,
+     "height": 406,
+     "bytes": 39458,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "15efbc9a-24e6-4614-a92f-65bcbb03d25b",
+   "generated": false,
+   "alt": {
+    "fr": "Deux pièces de puzzle en feutre emboîtées",
+    "en": "Two interlocking felt puzzle pieces"
+   }
+  },
+  {
+   "name": "obj-telephone-cadenas",
+   "role": "object",
+   "use": "6.5",
+   "files": [
+    {
+     "file": "obj-telephone-cadenas-480.webp",
+     "width": 246,
+     "height": 480,
+     "bytes": 19654,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "33f5af8d-223d-420b-972a-9a1b992ba920",
+   "generated": false,
+   "alt": {
+    "fr": "Téléphone en feutre bleu nuit attaché à un cadenas",
+    "en": "Navy felt phone attached to a padlock"
+   }
+  },
+  {
+   "name": "obj-mallette",
+   "role": "object",
+   "use": "6.7",
+   "files": [
+    {
+     "file": "obj-mallette-480.webp",
+     "width": 480,
+     "height": 463,
+     "bytes": 40434,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "4c3957cc-733f-4f25-ba5f-81e3bbdbd136",
+   "generated": false,
+   "alt": {
+    "fr": "Mallette en feutre bleu",
+    "en": "Blue felt briefcase"
+   }
+  },
+  {
+   "name": "obj-portable",
+   "role": "object",
+   "use": "7.1 (écran vide : aperçu de document en CSS par-dessus)",
+   "files": [
+    {
+     "file": "obj-portable-480.webp",
+     "width": 480,
+     "height": 364,
+     "bytes": 26912,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "89ea466f-a1fb-41ad-9be2-c0f925e5aa05",
+   "generated": false,
+   "alt": {
+    "fr": "Ordinateur portable en feutre, écran vide",
+    "en": "Felt laptop with a blank screen"
+   }
+  },
+  {
+   "name": "obj-boite-outils",
+   "role": "object",
+   "use": "7.5",
+   "files": [
+    {
+     "file": "obj-boite-outils-480.webp",
+     "width": 480,
+     "height": 470,
+     "bytes": 39210,
+     "quality": 88
+    }
+   ],
+   "background": "transparent (détouré localement)",
+   "source_job": "a80d421f-4017-4033-afc2-9521b6d2ef81",
+   "generated": false,
+   "alt": {
+    "fr": "Boîte à outils en feutre avec une clé",
+    "en": "Felt toolbox holding a wrench"
+   }
+  },
+  {
+   "name": "obj-cible",
+   "role": "object",
+   "use": "7.6",
+   "files": [
+    {
+     "file": "obj-cible-480.webp",
+     "width": 480,
+     "height": 457,
+     "bytes": 36248,
+     "quality": 88
+    }
+   ],
+   "background": "transparent (détouré localement)",
+   "source_job": "4b71ddd3-f40c-4ecd-bba9-bfceb4aec2f4",
+   "generated": false,
+   "alt": {
+    "fr": "Cible en laine, une flèche au centre",
+    "en": "Wool target with an arrow in the bullseye"
+   }
+  },
+  {
+   "name": "obj-eolienne",
+   "role": "object",
+   "use": "8.4",
+   "files": [
+    {
+     "file": "obj-eolienne-480.webp",
+     "width": 344,
+     "height": 480,
+     "bytes": 21946,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "488a3ee1-171e-44c0-8e2a-eaa82dcec6ab",
+   "generated": false,
+   "alt": {
+    "fr": "Éolienne en laine crème et bleue",
+    "en": "Cream and blue wool wind turbine"
+   }
+  },
+  {
+   "name": "obj-soleil",
+   "role": "object",
+   "use": "8.4, `energy-map`",
+   "files": [
+    {
+     "file": "obj-soleil-480.webp",
+     "width": 480,
+     "height": 475,
+     "bytes": 41368,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "298cb0c7-52a9-4314-a251-7e9738afe0d2",
+   "generated": false,
+   "alt": {
+    "fr": "Soleil en laine jaune",
+    "en": "Yellow wool sun"
+   }
+  },
+  {
+   "name": "obj-drapeau",
+   "role": "object",
+   "use": "8.6",
+   "files": [
+    {
+     "file": "obj-drapeau-480.webp",
+     "width": 354,
+     "height": 480,
+     "bytes": 22922,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "54cf762b-139c-4841-9481-d45289301714",
+   "generated": false,
+   "alt": {
+    "fr": "Petit drapeau en feutre bleu sur son socle",
+    "en": "Small blue felt flag on its stand"
+   }
+  },
+  {
+   "name": "obj-parchemin",
+   "role": "object",
+   "use": "Certificat (sceau)",
+   "files": [
+    {
+     "file": "obj-parchemin-480.webp",
+     "width": 480,
+     "height": 456,
+     "bytes": 23350,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "38f553ae-03d9-43de-9cdc-d98dd028ea83",
+   "generated": false,
+   "alt": {
+    "fr": "Parchemin roulé en feutre crème noué d'un ruban bleu",
+    "en": "Rolled cream felt scroll tied with a blue ribbon"
+   }
+  },
+  {
+   "name": "obj-badge",
+   "role": "object",
+   "use": "Quiz de parcours réussi",
+   "files": [
+    {
+     "file": "obj-badge-480.webp",
+     "width": 480,
+     "height": 477,
+     "bytes": 48952,
+     "quality": 88
+    }
+   ],
+   "background": "transparent",
+   "source_job": "c78a00b6-03a8-4b38-9621-eba1820b68f8",
+   "generated": false,
+   "alt": {
+    "fr": "Badge rond en feutre bleu avec une coche crème",
+    "en": "Round blue felt badge with a cream tick"
+   }
+  },
+  {
+   "name": "obj-mortier",
+   "role": "object",
+   "use": "Page examen",
+   "files": [
+    {
+     "file": "obj-mortier-480.webp",
+     "width": 480,
+     "height": 394,
+     "bytes": 31778,
+     "quality": 88
+    }
+   ],
+   "background": "transparent (détouré localement)",
+   "source_job": "fcdd6d44-3e0b-444d-865c-ba47adc03ba1",
+   "generated": false,
+   "alt": {
+    "fr": "Mortier de diplômé en feutre bleu avec son gland",
+    "en": "Blue felt graduation cap with its tassel"
+   }
+  }
+ ],
+ "pending_generation": [
+  {
+   "name": "oiseau-content",
+   "use": "Guide « bonne réponse »",
+   "stand_in": "oiseau-academie",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     },
+     {
+      "role": "image_references",
+      "value": "eebcf6e1-1b61-4cb0-a5d1-cc23ed163462"
+     }
+    ],
+    "prompt": "The same small blue and cream needle-felted wool bird as the reference (blue cap, back, wings and tail, cream-white face and belly, dark beak, black bead eye, no hat), joyful, both wings slightly raised in a happy little hop, eyes squeezed in a smile. Handmade, visible wool fibres, same craft style and colours as the reference. One bird only, whole bird visible with margin. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "oiseau-surpris",
+   "use": "Guide « à revoir »",
+   "stand_in": "oiseau-pensif",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     },
+     {
+      "role": "image_references",
+      "value": "eebcf6e1-1b61-4cb0-a5d1-cc23ed163462"
+     }
+    ],
+    "prompt": "The same small blue and cream needle-felted wool bird as the reference (no hat), surprised, leaning back a little, wings lifted, beak slightly open, bead eye wide, a tiny cream felt puff above its head. Gentle and funny, never sad. Handmade, visible wool fibres, same craft style and colours as the reference. One bird only, whole bird visible with margin. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "oiseau-diplome",
+   "use": "Certificat, page de réussite",
+   "stand_in": "oiseau-academie",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     },
+     {
+      "role": "image_references",
+      "value": "38f553ae-03d9-43de-9cdc-d98dd028ea83"
+     }
+    ],
+    "prompt": "The same small blue wool bird with the small blue felt square academic hat and tassel as the reference, standing proudly and holding with one wing a rolled cream felt parchment tied with a blue felt ribbon and a round blue seal, as in the second reference. Celebration mood, a few tiny cream felt confetti dots floating around. Handmade needle-felted craft, same wool texture as the reference. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "new-jetons-perles",
+   "use": "2.1",
+   "stand_in": "oiseau-pensif",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "4:3",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     },
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     }
+    ],
+    "prompt": "Handmade needle-felted wool scene, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference threads a long cream yarn through a row of round felt beads of different sizes and alternating blue and cream colours, like a necklace being made bead by bead. Clean, minimal, airy composition. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "new-des",
+   "use": "2.2",
+   "stand_in": "obj-pions",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     }
+    ],
+    "prompt": "A single small needle-felted wool object: two soft rounded dice, one blue and one cream, with felt dots of the opposite colour, one tumbling slightly, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin around it, transparent background, no scenery, no table, no shadow, no text, no letters."
+   }
+  },
+  {
+   "name": "new-panier",
+   "use": "2.3",
+   "stand_in": "oiseau-valises",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     }
+    ],
+    "prompt": "A single small needle-felted wool object: a round woven basket in blue felt filled to the brim with small cream and blue wool balls, one ball tumbling out over the rim, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters."
+   }
+  },
+  {
+   "name": "new-bulle-defaite",
+   "use": "5.1",
+   "stand_in": "obj-loupe",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     },
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     }
+    ],
+    "prompt": "Handmade needle-felted wool scene, same wool texture as the reference. The same small blue wool bird as the reference, holding a tiny blue felt magnifying glass, inspects a large cream wool speech bubble whose edge is coming apart into a loose tangled thread. Curious, gentle, slightly humorous. Clean, minimal composition. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "new-cadres-jumeaux",
+   "use": "5.5",
+   "stand_in": "oiseau-cadres",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "4:3",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     },
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     }
+    ],
+    "prompt": "Handmade needle-felted wool scene, same wool texture and blue and cream palette as the reference. Two identical small felt picture frames side by side, each holding a felted portrait of the same small blue bird; in the right frame the bird has a subtle oddity: three legs and a reflection that does not match. The same small blue wool bird as the reference stands in front, looking from one frame to the other. Clean, minimal. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "new-pyramide",
+   "use": "6.4",
+   "stand_in": "obj-histogramme",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     }
+    ],
+    "prompt": "A single small needle-felted wool object: a stepped pyramid of four stacked felt tiers, the bottom tier wide and cream, then light blue, then mid blue, the small top tier deep blue, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters."
+   }
+  },
+  {
+   "name": "new-stethoscope",
+   "use": "8.2",
+   "stand_in": "obj-bouclier",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "1:1",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     }
+    ],
+    "prompt": "A single small needle-felted wool object: a stethoscope with blue felt tubing and a cream felt chest piece, resting around a small soft cream wool heart, handmade, visible wool fibres, exactly the same craft style, colours and material as the reference objects. One object only, centred, whole object visible with wide margin, transparent background, no scenery, no table, no shadow, no text, no letters."
+   }
+  },
+  {
+   "name": "hero-decouvrir",
+   "use": "Héros parcours 1",
+   "stand_in": "oiseau-pensif",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "16:9",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     },
+     {
+      "role": "image_references",
+      "value": "cf73ebf6-491d-444d-afa5-996277eaa142"
+     }
+    ],
+    "prompt": "Handmade needle-felted wool scene, front view, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference stands on the left, looking up at a large airy network of round cream felt nodes linked by blue yarn threads, arranged in three gentle layers like a neural network, a few nodes softly glowing. Clean, minimal, airy composition with empty space. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "hero-limites",
+   "use": "Héros parcours 5",
+   "stand_in": "robot-enveloppe",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "16:9",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     },
+     {
+      "role": "image_references",
+      "value": "c927377d-a042-4117-b767-921e6d6dc1ea"
+     }
+    ],
+    "prompt": "Handmade needle-felted wool scene, same wool texture as the reference. A huge grey wool robot proudly holds up a large cream wool speech bubble that is visibly tangled and knotted inside, while the same small blue wool bird as the reference, standing on a felt book at its feet, points at the knot with a tiny felt magnifying glass. Strong contrast of scale, humorous and gentle. Clean, minimal composition. No letters, no text, no logo. Isolated on transparent background, soft studio light."
+   }
+  },
+  {
+   "name": "hero-travail",
+   "use": "Héros parcours 7",
+   "stand_in": "robot-bureau",
+   "params": {
+    "model": "seedream_5_5",
+    "resolution": "2k",
+    "background": "transparent",
+    "aspect_ratio": "16:9",
+    "medias": [
+     {
+      "role": "image_references",
+      "value": "0a9fa4d6-7c2d-4d44-b1cf-740a5383a649"
+     },
+     {
+      "role": "image_references",
+      "value": "a80d421f-4017-4033-afc2-9521b6d2ef81"
+     }
+    ],
+    "prompt": "Handmade needle-felted wool scene, front view, same wool texture and blue and cream palette as the reference. The same small blue wool bird as the reference works at a tiny wooden desk with a felt laptop, a blue felt folder, a small felt bar chart and a cup of felt pencils; a small cute blue wool robot helper hands it a cream felt sheet. Calm, organised, cosy. Clean, minimal, airy composition. No letters, no text, no numbers, no logo. Isolated on transparent background, soft studio light."
+   }
+  }
+ ]
+}

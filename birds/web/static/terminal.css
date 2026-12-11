@@ -401,3 +401,18 @@
     white-space: nowrap;
   }
 }
+
+/* the pictures a run drew, in the thread on their own (the console that made them is in the turn's details) */
+.widget-run-figures .term-figures {
+  margin: 0;
+}
+.widget-run-figures .term-img {
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+}
+.widget-run-figures .term-cap {
+  color: var(--muted);
+}
+/* a run step opened in the details: its console, at the step's width */
+.step-console .widget-terminal {
+  margin-block: 4px 2px;
+}

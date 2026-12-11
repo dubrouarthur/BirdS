@@ -24,6 +24,7 @@ import json
 import re
 import zipfile
 
+MIN_CONTENT = 5  # content slides of a deck the person gave no length for
 FLOOR_PT = 14  # body text; sources, credits and slide numbers (meta roles) may be smaller
 META_ROLES = {"source", "number", "credit", "kicker", "source-list"}
 VISUAL = {"chart", "image_text", "compare", "table", "timeline", "steps", "big_number", "kpis", "quote"}
@@ -159,6 +160,10 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "") ->
                        "them (big_number, chart, compare, timeline, steps, two_columns, quote…)")  # fmt: skip
             break
     content = [x for x in lays if x not in ("cover", "sources", "closing", "section")]
+    if len(content) < MIN_CONTENT and not asked_count(request):  # live 11/12/2026, after 1: 4-slide sketches
+        out.append(f"deck: only {len(content)} content slides — a presentation has 5 to 10 between the cover and "
+                   "the closing (unless the person asked for fewer): add the slides the topic needs, each with "
+                   "its own layout")  # fmt: skip
     if len(content) >= 4 and not any(x in VISUAL for x in content):
         out.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
     if request:
@@ -167,6 +172,12 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "") ->
             out.append("deck: figures of the request are missing — " + ", ".join(missing[:6])
                        + " — put each where it belongs (big_number, kpis or chart)")  # fmt: skip
     return list(dict.fromkeys(out))
+
+
+def asked_count(request: str) -> bool:
+    """The person named a number of slides (« en 3 diapos », « 5 slides »): the deck's length is theirs. A guard
+    against a false « too short » only, never a route."""
+    return bool(re.search(r"(?i)\b\d{1,2}\s*(?:diapo|diapositive|slide|page|transparent)s?\b", str(request or "")))
 
 
 def missing_figures(request: str, manifest: dict) -> list[str]:

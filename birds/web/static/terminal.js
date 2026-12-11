@@ -5,7 +5,7 @@
 // result (birds/harness/tools/actions.py), never from the model's text. The rules are in terminal-data.js (pure).
 // Built with h() only (text nodes): program output is never read as HTML, escape sequences are removed.
 import { button, copyText, elapsed, h, icon, state } from "./core.js";
-import { bgOf, feed, fixStory, onceEach, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
+import { bgOf, feed, fixStory, onceEach, runCardOf, runState, sessionRuns, stripAnsi, tailLines } from "./terminal-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 
@@ -65,6 +65,7 @@ export const TERMINAL_STRINGS = {
     bgstopped: "Tâche arrêtée",
     bgTag: "arrière-plan",
     bgTip: "Commande lancée en arrière-plan ({id}) : Bird continue de travailler pendant qu'elle tourne",
+    figuresNote: "Produites par le code que Bird a exécuté sur Bird Runner. Détail dans le travail de Bird.",
   },
   en: {
     title: "Bird's console",
@@ -121,6 +122,7 @@ export const TERMINAL_STRINGS = {
     bgstopped: "Task stopped",
     bgTag: "background",
     bgTip: "Command started in the background ({id}): Bird keeps working while it runs",
+    figuresNote: "Drawn by the code Bird ran on Bird Runner. Details in Bird's work.",
   },
 };
 
@@ -495,6 +497,26 @@ export function renderConsole(cards, turn) {
   );
 }
 
+/** The pictures the runs of an answer drew (« run_figures », terminal-data.js threadCards): a result the person asked
+ *  for, shown in the thread on its own; the console that made them is in the turn's details. */
+export function renderRunFigures(w) {
+  const pictures = (Array.isArray(w?.images) ? w.images : []).map(picture).filter(Boolean);
+  if (!pictures.length) return null;
+  return h(
+    "section",
+    { class: "widget widget-run-figures", "data-widget": "run_figures", "aria-label": tt("figures") },
+    h("div", { class: "term-figures run-figures" }, pictures),
+    h("p", { class: "widget-source", text: tt("figuresNote") }),
+  );
+}
+
+/** The console of ONE run step, for its row in the turn's details (turns.js stepRow): its command, its output (as
+ *  it prints while it runs), how it ended. Null when the step is not a run or has nothing to show. */
+export function stepConsole(turn, index) {
+  const card = runCardOf(turn, index);
+  return card ? renderConsole([card], turn) : null;
+}
+
 export const renderTerminal = (w, turn) => (w && w.type === "terminal" ? renderConsole([w], turn) : null);
 
 /** A running program printed something (the « step_output » event): kept on its step (the end of it) and written
@@ -511,4 +533,4 @@ export function feedLive(step, stream, text, root = document) {
   }
 }
 
-export const TERMINAL_RENDER = { terminal: renderTerminal };
+export const TERMINAL_RENDER = { terminal: renderTerminal, run_figures: renderRunFigures };

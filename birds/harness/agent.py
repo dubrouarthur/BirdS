@@ -1253,6 +1253,20 @@ def _read_untrusted(ctx: Context, tool: str | None = None) -> bool:
     return tainted(ctx)
 
 
+def _gate_tainted(run, ctx: Context, tool: str) -> bool:
+    """Is this gated call asked because of what the run read?
+
+    Code on Bird Runner (``guard.RUNNER_CODE_TOOLS``: no network but the package registries, none of the person's
+    data but the conversation's files, its output goes back to the model only) is asked after a DETECTED injection
+    (``run.flagged``), not merely because a web page or a search result was read: owner 11/12/2026, « Bird demande
+    toujours l'avis sans raison pour faire du travail sur le runner » (a data.gouv.fr page read, then a console run
+    stopped on « Un contenu lu … semblait contenir des instructions », where nothing had been detected). Every other
+    gated tool keeps the rule: any third-party content read makes it asked (``_read_untrusted``)."""
+    if getattr(run, "flagged", False):
+        return True
+    return tool not in guard.RUNNER_CODE_TOOLS and _read_untrusted(ctx, tool)
+
+
 def _check_untrusted_url(url: object, ctx: Context) -> None:
     """After a page or a file held an injection, read_page may only open a URL the user gave, a search result or a
     page already read. read_page itself applies the same rule as soon as the run holds any external content
@@ -2764,13 +2778,14 @@ class Agent:
                 messages[-1]["content"] += _person.PRIVACY_NOTE[lg]
             # the catalogue: everything the deployment offers; past DEFER_CHARS, the core tools are shown and the
             # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
-            _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed])
+            deck_native = agentfirst.deck_on(ctx, cfg)  # make_deck: new decks as native code (deckcode.py)
+            _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed],
+                                                deck=deck_native)  # fmt: skip
             ctx.deferred = {t["function"]["name"] for t in deferred}
             self._deferred_all = sorted(ctx.deferred)
             ctx.todos = []
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
-            deck_native = agentfirst.deck_on(ctx, cfg)  # make_deck: new decks as native code (deckcode.py)
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
                                             deck=deck_native)
             hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed,
@@ -4802,7 +4817,7 @@ class Agent:
                     step.decision = guard.gate(
                         # the approval follows what the run read, not what the injection regex caught: a draft
                         # addressed to someone the person never named is asked as soon as a page or a file was read
-                        name, args, tainted=run.flagged or _read_untrusted(ctx, name), side_effects=side_effects,
+                        name, args, tainted=_gate_tainted(run, ctx, name), side_effects=side_effects,
                         cfg=self.cfg, confirm=self.confirm,
                         user_text=None
                         if getattr(self.cfg, "confirm_deliverables", False)

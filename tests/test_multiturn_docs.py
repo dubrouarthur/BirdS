@@ -244,3 +244,62 @@ def test_a_right_summary_raises_no_warning():
         {"op": "set_value", "id": "Synthèse!D2:D3", "value": "=AVERAGE(Ventes!$B$2:$B$13)"}])  # fmt: skip
     assert not [x for x in log if x.startswith(("warning", "refused"))]
     assert "values Synthèse!C2:C3 computed by Bird: 21900, 17800" in log
+
+
+def test_a_column_formula_reading_another_row_is_refused_with_the_first_rows_formula():
+    """Live, journey MB t1 (before): « ajoute une colonne total » wrote D2 = B4 + C4 down D2:D13 (the row of the
+    planner's example): each total added another month's figures and the last two read empty cells."""
+    from birds.harness.workbook import ops as O
+    from birds.harness.workbook.model import open_book
+
+    data = (FIXTURES / "ventes_mensuelles_2026.xlsx").read_bytes()
+    # the agent loop's edit_office_file
+    _, log = officemap.apply(data, "v.xlsx", [{"op": "set_value", "id": "Ventes!D2:D13", "value": "=B4+C4"}])
+    assert log == ["refused set_value on Ventes!D2:D13: the formula is written for the first cell D2 and filled "
+                   "down, but it reads row 4: write =B2+C2"]  # fmt: skip
+    # the right one, a total row (=SUM over a range), a fixed cell ($) and a difference with the row above pass
+    for f, rg in (("=B2+C2", "D2:D13"), ("=SUM(B2:B13)", "D2:D3"), ("=B2*$B$4", "D2:D13"), ("=B3-B2", "D2:D12")):
+        _, log = officemap.apply(data, "v.xlsx", [{"op": "set_value", "id": f"Ventes!{rg}", "value": f}])
+        assert not log[0].startswith("refused"), (f, log)
+    # the Classeur's add_column (the planner's patch): refused before anything is applied, in French for the person
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "v.xlsx"
+        p.write_bytes(data)
+        st = O.State(open_book(p))
+        patch = {"ops": [{"op": "add_column", "region": "Ventes!A1:C13", "header": "Total", "formula": "=B4+C4"}]}
+        with pytest.raises(O.PatchError) as e:
+            O.apply(st, O.validate(patch, st))
+        assert e.value.fr == ("la formule est celle de la première cellule D2, recopiée vers le bas, mais elle lit "
+                              "la ligne 4 : écris =B2+C2")  # fmt: skip
+        st = O.State(open_book(p))
+        patch["ops"][0]["formula"] = "=B2+C2"
+        O.apply(st, O.validate(patch, st))
+        assert st.wb["Ventes"]["D13"].value == "=B13+C13"
+
+
+def test_the_files_next_version_comes_after_the_classeurs_versions(tmp_path):
+    """Journey MB (before): the Classeur's card said « version 2 » at turn 1, then the agent loop delivered
+    « ventes-v2.xlsx » at turn 3: two different versions 2 of one workbook."""
+    from birds.harness.workbook import agenttool
+
+    data = (FIXTURES / "ventes_mensuelles_2026.xlsx").read_bytes()
+    (tmp_path / "ventes.xlsx").write_bytes(data)
+    patch = {"title": "Total", "ops": [{"op": "add_column", "region": "Ventes!A1:C13", "header": "Total",
+                                        "formula": "=B2+C2"}], "id": "p1"}  # fmt: skip
+    agenttool.note_state(tmp_path, ["ventes.xlsx"], {"ventes.xlsx": [patch, {**patch, "id": "p2"}]})
+    assert agenttool.patch_count(tmp_path, "ventes.xlsx") == 2
+    ctx = ctx_for(tmp_path)
+    officetools.edit(None, {"path": "ventes.xlsx", "operations": [{"op": "set_format", "id": "Ventes!B2:C13",
+                                                                   "format": "#,##0 €"}]}, RunStub(), ctx)  # fmt: skip
+    assert ctx.office_reports[-1]["file"] == "ventes-v4.xlsx" and ctx.office_reports[-1]["version"] == 4
+    officetools.edit(None, {"path": "ventes.xlsx", "operations": [{"op": "set_value", "id": "Ventes!E1",
+                                                                   "value": "Note"}]}, RunStub(), ctx)  # fmt: skip
+    assert ctx.office_reports[-1]["file"] == "ventes-v5.xlsx"  # then one after the other
+    # a file without any Classeur change keeps its own count
+    agenttool.note_state(tmp_path, ["ventes.xlsx"], {})
+    (tmp_path / "plan.xlsx").write_bytes(data)
+    officetools.edit(None, {"path": "plan.xlsx", "operations": [{"op": "set_value", "id": "Ventes!E1",
+                                                                 "value": "Note"}]}, RunStub(), ctx)  # fmt: skip
+    assert ctx.office_reports[-1]["file"] == "plan-v2.xlsx"

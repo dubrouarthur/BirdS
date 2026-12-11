@@ -42,6 +42,10 @@ SHARED = {
     "icon", "btn", "is-on", "is-done", "is-full", "is-open", "is-active", "is-failed", "is-todo", "is-unavailable",
     "is-busy", "is-error", "is-hidden", "is-current", "is-selected", "is-new", "sr-only", "visually-hidden",
     "is-part", "is-bad", "is-ok", "is-low", "is-running",
+    "is-drop", "is-missing",  # states: a drop zone being hovered (app.css, studio.css « Sources »), a source absent here
+    # components restyled in another module's own scope: the knowledge card inside a Studio test message
+    # (.sd-msg-cards .kb-card), the legal line of the sign-in slot inside the image card (.image-signin .acct-legal)
+    "kb-card", "acct-legal",
     # the steps, the plan card and the reasoning fold (app.css), restyled inside the one activity line that
     # answers.css owns (docs/UX.md « Pendant que Bird travaille ») : same scope, loaded after app.css
     "chev", "reasoning-body", "spinner", "step", "steps", "steps-count", "tplan", "tplan-count", "tplan-item",

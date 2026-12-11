@@ -25,8 +25,8 @@ from . import store as store_mod
 MAX_TOKEN = 4096
 
 
-def fail(status: int, code: str, message: str = "") -> HTTPException:
-    return HTTPException(status, {"code": code, "message": message or code})
+def fail(status: int, code: str, message: str = "", **extra) -> HTTPException:
+    return HTTPException(status, {"code": code, "message": message or code, **extra})
 
 
 class SkillCheckBody(BaseModel):
@@ -320,10 +320,15 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
     async def agent_save(agent_id: str, body: AgentSaveBody, request: Request) -> dict:
         guard_request(request)
         me, st = account(request)
+        sent, kept = body.agent, []
+        if isinstance(sent, dict) and "v" not in sent:  # a page still on the v1 format: never erase a stored workflow
+            got_lib = await store_call(st, "library", me.user_id, {})
+            stored = next((a for a in got_lib.get("agents") or [] if a.get("id") == agent_id), None)
+            sent, kept = spec.keep_stored_workflow(sent, stored)
         try:
-            agent = spec.clean_agent({**body.agent, "id": agent_id})
+            agent = spec.clean_agent({**sent, "id": agent_id})
         except spec.SpecError as e:
-            raise fail(422, e.code, e.field) from None
+            raise fail(422, e.code, e.field, **({"problems": e.problems} if hasattr(e, "problems") else {})) from None
         if body.expected_version is not None:  # a draft made on v2 never silently overwrites a v3 published since
             try:
                 listed = await store_call(st, "agent_versions", me.user_id, {"id": agent["id"]})
@@ -336,7 +341,8 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
                 raise HTTPException(409, {"code": "version_conflict", "message": "a newer version was published",
                                           "version": latest})  # fmt: skip
         got = await store_call(st, "agent_save", me.user_id, {"agent": agent})
-        return {"agent": agent, "version": got.get("version"), "updated_at": got.get("updated_at")}
+        return {"agent": agent, "version": got.get("version"), "updated_at": got.get("updated_at"),
+                **({"kept": kept} if kept else {})}
 
     @app.delete("/api/studio/agents/{agent_id}")
     async def agent_delete(agent_id: str, request: Request) -> dict:

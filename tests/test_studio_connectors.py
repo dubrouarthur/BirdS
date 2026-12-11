@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -58,7 +59,8 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     connectors.catalogue.cache_clear()
     cat = connectors.catalogue()
     entries = cat["connectors"]
-    assert 6 <= len(entries) <= 12  # quality over count
+    # hundreds of reviewed publishers (registry namespace proven, or the vendor's own documentation)
+    assert 200 <= len(entries) <= connectors.MAX_ENTRIES
     assert len({e["id"] for e in entries}) == len(entries)
     raw = connectors.PATH.read_text(encoding="utf-8")
     assert connectors.validate(json.loads(raw)) == cat
@@ -68,22 +70,37 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
         mcp.normalize_url(e["url"], mcp.Policy())  # what the pasted-URL flow accepts
         assert e["verified"]["date"] <= cat["reviewed"]
         assert e["description"]["fr"] and e["description"]["en"] and e["verified"]["what"]["fr"]
-        # only OAuth waits, and it is never offered as connectable
-        assert (e["auth"]["kind"] == "oauth") == (e["status"] == "soon"), e["id"]
-        # an open server was listed (its counts are kept); a refusal has no invented tool count
-        if e["verified"]["result"] == "open":
-            assert e["auth"]["kind"] == "none" and e["verified"]["tools"] >= 1 and e["verified"]["server"], e["id"]
+        v = e["verified"]
+        # only what Bird reached, over streamable HTTP, without OAuth, is connectable; nothing unchecked is offered
+        if e["status"] == "available":
+            assert v["result"] in ("open", "unauthorized") and e["auth"]["kind"] in ("none", "bearer", "header"), e["id"]
+            assert e["transport"] == "streamable-http", e["id"]
+        if e["auth"]["kind"] in ("oauth", "unknown") or v["result"] == "unverified":
+            assert e["status"] == "soon", e["id"]
+        # an open server was listed (its counts are kept); a refusal or an unchecked address has no invented count
+        if v["result"] == "open":
+            assert e["auth"]["kind"] in ("none", "oauth", "unknown") and v["tools"] >= 1 and v["server"], e["id"]
         else:
-            assert e["verified"]["tools"] is None and e["verified"]["read_only"] is None, e["id"]
+            assert v["tools"] is None and v["read_only"] is None and (v["result"] != "unverified" or not v["server"]), e["id"]
+        # provenance: a registry name, or the vendor's documentation page
+        assert e["registry"] or e["docs_url"].startswith("https://"), e["id"]
+        assert e.get("website", "https://").startswith("https://"), e["id"]
         if e["status"] == "available":
             assert e["sends"]["fr"] and e["sends"]["en"], e["id"]  # what leaves Bird is said
-        if e["auth"]["kind"] in ("bearer", "header") or e["auth"].get("optional_token"):
+        asks = e["auth"]["kind"] in ("bearer", "header") or e["auth"].get("optional_token")
+        if asks and (e["status"] == "available" or "token_url" in e["auth"]):  # where to get the token, once connectable
             assert e["auth"]["token_url"].startswith("https://") and e["auth"]["token_note"]["en"], e["id"]
-    # no logo, no asset, no secret: monograms only, and nothing that looks like a credential
-    assert '"logo"' not in raw and '"icon"' not in raw and "Bearer " not in raw
-    for needle in ("sk-", "ghp_", "hf_", "xoxb-", "secret_"):
-        assert needle not in raw, needle
-    assert all(c["id"] in {e["category"] for e in entries} or c["id"] == "public-data" for c in cat["categories"])
+    # no remote logo, no secret: a monogram always, an icon only as a local file, nothing like a credential
+    assert '"logo"' not in raw and "Bearer " not in raw
+    for e in entries:
+        assert "icon" not in e or (connectors.ICONS / e["icon"]).is_file(), e["id"]
+    for needle in (r"\bsk-[A-Za-z0-9]{8}", r"\bghp_", r"\bhf_[A-Za-z]{8}", r"\bxoxb-", r"\bsecret_[A-Za-z0-9]{8}"):
+        assert not re.search(needle, raw), needle  # a key's shape (« task-mcp » is a host, not a key)
+    assert all(c["id"] in {e["category"] for e in entries} for c in cat["categories"])  # no empty category
+    # the sources the owner asked for are there: the largest MCP vendors and French public data
+    ids = {e["id"] for e in entries}
+    assert {"notion", "linear", "atlassian", "github", "gitlab", "sentry", "stripe", "paypal", "asana", "hubspot",
+            "intercom", "canva", "figma", "webflow", "wix", "vercel", "supabase", "neon", "zapier", "datagouv"} <= ids  # fmt: skip
 
 
 def _broken(change) -> dict:
@@ -120,13 +137,51 @@ def _broken(change) -> dict:
         (lambda c: c["connectors"][1].update(url="https://CARNET.example.com/mcp/"), "same address"),
         (lambda c: c.update(version=2), "version 1"),
         (lambda c: c["categories"].append({"id": "notes", "fr": "Notes", "en": "Notes"}), "duplicate id"),
-        (lambda c: c.update(connectors=[c["connectors"][0]] * 61), "at most"),
+        (lambda c: c.update(connectors=[c["connectors"][0]] * (connectors.MAX_ENTRIES + 1)), "at most"),
+        # nothing unchecked, SSE-only or of unknown sign-in is ever connectable
+        (lambda c: c["connectors"][0]["verified"].update(result="unverified", server="", tools=None, read_only=None), "soon"),
+        (lambda c: c["connectors"][0].update(transport="sse"), "soon"),
+        (lambda c: c["connectors"][0].update(transport="websocket"), "transport"),
+        (lambda c: c["connectors"][0]["auth"].update(kind="unknown"), "soon"),
+        (lambda c: c["connectors"][2]["auth"].update(kind="unknown"), "does not match"),
+        (lambda c: c["connectors"][2]["verified"].update(result="open", server="Agenda", tools=2, read_only=2)
+         or c["connectors"][2]["auth"].update(kind="bearer"), "does not match"),
+        # where an address comes from is said: the registry, or else the vendor's documentation
+        (lambda c: c["connectors"][0].pop("docs_url"), "docs_url"),
+        # an icon is a local file Bird serves (CSP: the browser contacts no third party)
+        (lambda c: c["connectors"][0].update(icon="https://cdn.example.com/carnet.svg"), "local file"),
+        (lambda c: c["connectors"][0].update(icon="carnet.gif"), "local file"),
+        (lambda c: c["connectors"][0].update(icon="absent-icon-for-tests.svg"), "icon file missing"),
+        (lambda c: c["connectors"][0].update(website="http://carnet.example.com/"), "https"),
+        (lambda c: c.update(categories=[{"id": f"c{i}", "fr": "C", "en": "C"} for i in range(25)]), "1 to 24"),
     ],
 )
 def test_the_validator_refuses_a_broken_entry(change, why):
     with pytest.raises(connectors.CatalogueError) as e:
         connectors.validate(_broken(change))
     assert why in str(e.value), str(e.value)
+
+
+def test_an_address_waiting_for_its_check_is_listed_as_soon_with_what_is_known():
+    """An entry harvested from the registry but not reached yet: « soon », no tool count, no sign-in invented."""
+    raw = copy.deepcopy(fx.CATALOGUE)
+    raw["connectors"].append({
+        "id": "registre", "name": "Registre", "publisher": "Bird (test)", "monogram": "Re", "category": "notes",
+        "description": {"fr": "Une adresse du registre.", "en": "An address from the registry."},
+        "url": "https://registre.example.com/mcp", "transport": "sse", "status": "soon", "auth": {"kind": "unknown"},
+        "registry": "com.example/registre", "website": "https://example.com/",
+        "verified": {"date": "2026-12-09", "result": "unverified", "server": "", "tools": None, "read_only": None,
+                     "what": {"fr": "Pas encore contrôlée.", "en": "Not checked yet."}}})  # fmt: skip
+    e = connectors.validate(raw)["connectors"][-1]
+    assert (e["status"], e["auth"], e["transport"], e["website"]) == ("soon", {"kind": "unknown"}, "sse", "https://example.com/")
+    assert connectors.validate(fx.CATALOGUE)["connectors"][0]["transport"] == "streamable-http"  # the default
+    # a listing open to anyone that acts on a private account waits too (Google Cloud servers)
+    raw["connectors"][-1].update(transport="streamable-http", verified={**raw["connectors"][-1]["verified"],
+                                 "result": "open", "server": "Registre 1", "tools": 4, "read_only": 2})  # fmt: skip
+    assert connectors.validate(raw)["connectors"][-1]["status"] == "soon"
+    raw["connectors"][-1]["status"] = "available"
+    with pytest.raises(connectors.CatalogueError, match="soon"):
+        connectors.validate(raw)
 
 
 def test_a_header_entry_keeps_its_header_name_and_an_optional_token_its_link():

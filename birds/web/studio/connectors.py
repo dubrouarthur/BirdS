@@ -5,10 +5,15 @@ An entry is a **suggestion of an address**, nothing more: connecting goes throug
 (``/api/studio/mcp/connect``: egress guard, sealed token, rate limit), the tools are listed live from the server and
 its own annotations gate every call (``birds/harness/extras.py``). The catalogue adds no trust and holds no secret.
 
-Every entry was checked against the real server with Bird's own client (``scripts/studio_connectors_check.py``):
-``verified`` says when and what was observed. A server that only offers OAuth is listed as ``soon`` (not
-connectable yet). The file is validated here on load; an invalid catalogue is an error at start-up of the tests, and
-an empty library online (never a half-read one).
+The entries come from the official MCP registry (a namespace proven by domain or GitHub organisation) or from the
+vendor's own documentation, reviewed by hand (``scripts/connectors_harvest.py``, ``scripts/connectors_curation.json``).
+``verified`` says when and what a real handshake observed (``scripts/studio_connectors_check.py``); an address not
+checked yet is ``unverified`` and never connectable. Only a server Bird reached, over streamable HTTP, without OAuth, is
+``available``; the others are ``soon``. The file is validated here on load; an invalid catalogue is an error at
+start-up of the tests, and an empty library online (never a half-read one).
+
+An ``icon`` is a file name in ``birds/web/static/connectors/icons/`` (served by Bird, never fetched from a third
+party, CSP); the file must exist.
 
 Operator switch, ``BIRD_STUDIO_LIBRARY``: unset or ``1`` shows the whole catalogue, ``0`` hides the library, a
 comma-separated list of ids shows only those (``context7,cloudflare-docs``). It restricts what is *suggested*; the
@@ -30,10 +35,14 @@ from . import mcp
 
 PATH = Path(__file__).with_name("connectors.json")
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
-AUTH_KINDS = ("none", "bearer", "header", "oauth")
+AUTH_KINDS = ("none", "bearer", "header", "oauth", "unknown")  # unknown: declared nowhere, not observed yet
 STATUSES = ("available", "soon")
-RESULTS = ("open", "unauthorized")  # what the real handshake returned without credentials
-MAX_ENTRIES = 60
+RESULTS = ("open", "unauthorized", "unverified")  # what the real handshake returned without credentials, or not run
+TRANSPORTS = ("streamable-http", "sse")  # Bird's client speaks streamable HTTP; an SSE-only server waits
+MAX_ENTRIES = 600
+MAX_CATEGORIES = 24
+ICONS = Path(__file__).resolve().parents[1] / "static" / "connectors" / "icons"
+ICON = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.(svg|png|webp)$")
 _OFF = ("0", "off", "false", "no", "none")
 _ON = ("", "1", "on", "true", "yes", "all")
 
@@ -87,7 +96,7 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
     where = f"connectors[{i}]"
     _need(isinstance(raw, dict), where, "an object")
     known = {"id", "name", "publisher", "monogram", "category", "description", "url", "status", "auth", "sends",
-             "registry", "docs_url", "verified"}  # fmt: skip
+             "registry", "docs_url", "verified", "transport", "website", "icon"}  # fmt: skip
     _need(not set(raw) - known, where, f"unknown field {sorted(set(raw) - known)}")
     cid = raw.get("id")
     _need(isinstance(cid, str) and bool(ID.match(cid)), where, "id in lowercase, digits and dashes")
@@ -112,25 +121,42 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
     optional = auth.get("optional_token", False)
     _need(isinstance(optional, bool) and (not optional or kind == "none"), where, "optional_token only with kind none")
     asks = kind in ("bearer", "header") or optional
-    if asks:  # where the person gets the token: an official page, and one line saying what it is
+    connectable = raw["status"] == "available"
+    if asks and (connectable or "token_url" in auth):  # where the person gets the token: an official page and a line
         out_auth["token_url"] = _https(auth.get("token_url"), where + ".auth.token_url")
         out_auth["token_note"] = _both(auth.get("token_note"), where + ".auth.token_note", 260)
         out_auth["optional_token"] = bool(optional)
     else:
         _need("token_url" not in auth and "token_note" not in auth, where, "token_url only when a token can be given")
-    # only OAuth waits: a server Bird can reach today is never « soon », an OAuth-only one never « available »
-    _need((kind == "oauth") == (raw["status"] == "soon"), where, "oauth entries are soon, the others available")
+    transport = raw.get("transport", "streamable-http")
+    _need(transport in TRANSPORTS, where, "transport is streamable-http or sse")
     v = raw.get("verified")
     _need(isinstance(v, dict) and set(v) == {"date", "result", "server", "tools", "read_only", "what"}, where, "verified block")
-    _need(v["result"] in RESULTS, where, "verified.result is open or unauthorized")
-    # the result must match how the entry connects: an open server needs no token, a refusal needs one (or OAuth)
-    _need((v["result"] == "open") == (kind == "none"), where, "verified.result does not match auth.kind")
+    _need(v["result"] in RESULTS, where, "verified.result is open, unauthorized or unverified")
+    # only what Bird reached and can connect today is « available »: never OAuth, never unchecked, never SSE-only
+    can = v["result"] != "unverified" and kind not in ("oauth", "unknown") and transport == "streamable-http"
+    _need(not connectable or can, where, "oauth entries are soon, and so is an unverified or SSE-only one")
+    # and what can be connected today is offered: an open server, or a token one whose token page is known
+    ready = can and (kind == "none" or "token_url" in out_auth)
+    _need(connectable or not ready, where, "oauth entries are soon, the others available once verified")
+    # the result must match how the entry connects: an open server needs no token, a refusal needs one (or OAuth);
+    # a listing open to anyone may still act on a private account (OAuth, or not known yet): then it waits
+    if v["result"] == "open":
+        _need(kind in ("none", "oauth", "unknown"), where, "verified.result does not match auth.kind")
+    elif v["result"] == "unauthorized":
+        _need(kind in ("bearer", "header", "oauth"), where, "verified.result does not match auth.kind")
     tools, ro = _count(v["tools"], where + ".verified.tools"), _count(v["read_only"], where + ".verified.read_only")
     _need((v["result"] == "open") == (tools is not None and ro is not None), where, "tool counts only when the listing was observed")
     _need(tools is None or ro <= tools, where, "more read-only tools than tools")
     _need(isinstance(v["server"], str) and len(v["server"]) <= 80, where, "verified.server")
     registry = raw.get("registry")
     _need(registry is None or (isinstance(registry, str) and bool(re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", registry))), where, "registry name or null")
+    # where the address comes from: the registry entry, or else the vendor's documentation page
+    _need(registry is not None or raw.get("docs_url") is not None, where, "an entry outside the registry needs its docs_url")
+    icon = raw.get("icon")
+    if icon is not None:
+        _need(isinstance(icon, str) and bool(ICON.match(icon)), where, "icon is a local file name (svg, png, webp)")
+        _need((ICONS / icon).is_file(), where, f"icon file missing: static/connectors/icons/{icon}")
     out = {
         "id": cid,
         "name": _line(raw.get("name"), where + ".name", 40),
@@ -139,6 +165,7 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
         "category": raw["category"],
         "description": _both(raw.get("description"), where + ".description", 120),
         "url": _https(raw.get("url"), where + ".url"),
+        "transport": transport,
         "status": raw["status"],
         "auth": out_auth,
         "registry": registry,
@@ -150,6 +177,10 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
     _need(raw["status"] == "soon" or "sends" in out, where, "a connectable entry says what leaves Bird (sends)")
     if raw.get("docs_url") is not None:
         out["docs_url"] = _https(raw["docs_url"], where + ".docs_url")
+    if raw.get("website") is not None:
+        out["website"] = _https(raw["website"], where + ".website")
+    if icon is not None:
+        out["icon"] = icon
     return out
 
 
@@ -158,7 +189,7 @@ def validate(raw) -> dict:
     _need(isinstance(raw, dict) and set(raw) == {"version", "reviewed", "categories", "connectors"}, "catalogue", "version, reviewed, categories, connectors")
     _need(raw["version"] == 1, "catalogue", "version 1")
     cats = raw["categories"]
-    _need(isinstance(cats, list) and 1 <= len(cats) <= 12, "categories", "1 to 12")
+    _need(isinstance(cats, list) and 1 <= len(cats) <= MAX_CATEGORIES, "categories", f"1 to {MAX_CATEGORIES}")
     categories = []
     for i, c in enumerate(cats):
         _need(isinstance(c, dict) and set(c) == {"id", "fr", "en"} and isinstance(c["id"], str) and bool(ID.match(c["id"])), f"categories[{i}]", "id, fr, en")

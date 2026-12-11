@@ -12,7 +12,8 @@ per-account cap, the fleet cap and « somebody else is already preparing it » a
 
 The warm pool (``bird.environment_pool``, migration 0023): machines started from the golden checkpoint, runner ready,
 assigned to NOBODY. ``pool_list``, ``pool_add`` (atomic: the pool's size and the fleet cap, which counts pool
-machines too), ``pool_update`` (compare-and-set on the pool row's nonce), ``pool_delete``. A pool machine is taken
+machines too), ``pool_update`` (compare-and-set on the pool row's nonce), ``pool_delete`` (says whether THIS call
+took the row out: a drop that finds nothing leaves the machine to the account that took it). A pool machine is taken
 by ``machine_claim`` with ``pool: true``, in the same statement that checks the caps: the pool row goes, the account's
 row receives the machine and the pool nonce (``pool``), from which its token is derived. A machine taken from the
 pool is never given back: it is destroyed when its account's row puts it away.
@@ -263,9 +264,8 @@ class MemoryStore:
                     row[k] = args[k]
             row["updated_at"] = now
             return {"ok": True, "row": copy.deepcopy(row)}
-        if op == "pool_delete":
-            self.pool.pop(nonce, None)
-            return {"ok": True}
+        if op == "pool_delete":  # ok: this call took the row out (False: already gone, e.g. taken by a claim)
+            return {"ok": self.pool.pop(nonce, None) is not None}
         raise StoreError("bad_request")
 
     # tests: what `on delete cascade` does when the account goes

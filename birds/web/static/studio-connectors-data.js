@@ -32,6 +32,20 @@ export const categoriesOf = (catalogue) => (catalogue?.categories || []).filter(
 export const needsToken = (c) => c?.auth?.kind === "bearer" || c?.auth?.kind === "header";
 export const optionalToken = (c) => c?.auth?.kind === "none" && c?.auth?.optional_token === true;
 export const isSoon = (c) => c?.status !== "available";
+/** An address harvested (registry or vendor docs) that no handshake has reached yet. */
+export const isUnverified = (c) => c?.verified?.result === "unverified";
+
+/** Why a « soon » entry waits, as a code the page words: the address is not checked yet, the server only speaks the
+ *  older SSE transport, it asks for OAuth, or its listing is open but its calls act on a private account. */
+export function soonReason(c) {
+  if (!isSoon(c)) return "";
+  if (isUnverified(c)) return "unverified";
+  if (c?.transport === "sse") return "sse";
+  return c?.auth?.kind === "oauth" ? "oauth" : "account";
+}
+
+/** The key of the verification line: « Vérifié le … » once a handshake was made, else « Relevé le … ». */
+export const verifiedKey = (c) => (isUnverified(c) ? "studio.lib.unverified" : "studio.lib.verified");
 
 /** A card's badges, as codes the page words: « bientôt », « sans compte », « jeton », « lecture seule ».
  *  « lecture seule » only when the verified listing had every tool declared read-only by the server. */

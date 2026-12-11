@@ -4,7 +4,8 @@
 //  2. the bird menu says the chosen model's own effort (Bird 35B: « Effort élevé »);
 //  3. « Comparer les modèles » from the model selector: the same message to two models side by side, with the
 //     server's figures, on a server whose Bird 35B is live (BIRD_LIVE_URL), the other model as it really is there;
-//  4. the console's « Relancer » on a finished command (a recorded console card: no Bird Runner here).
+//  4. the console's « Relancer » on a finished command (a recorded console card: no Bird Runner here), opened from
+//     its step in the details: never in the thread.
 // Light and dark, 360 px and 1280 px, FR and EN; no CSP or script error, no third-party request, no horizontal
 // scroll. Uses the preinstalled Playwright (never `playwright install`).
 //   .venv/bin/python scripts/serve.py --demo --port 9092 &
@@ -200,6 +201,11 @@ async function consoleCase(browser, cfg, lang) {
     await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: consoleStream(lang) });
   });
   await send(page, lang === "fr" ? "Liste les fichiers du dossier de sortie" : "List the files of the output folder");
+  // the console is never in the thread (owner, 11/12/2026): only in the turn's details, on its step
+  check((await page.locator(".turn-bird .widget-terminal").count()) === 0, `${tag}: no console in the thread`);
+  await page.locator(".turn-bird details.steps > summary").last().click();
+  await page.locator(".turn-bird details.steps li.wk-run > details > summary, .turn-bird details.steps details.step-box:has(.step-console) > summary").first().click();
+  check(await page.locator(".turn-bird details.steps .widget-terminal").first().isVisible(), `${tag}: the step opens on its console`);
   const rerun = page.locator('[data-act="term-rerun"]').first();
   check(await rerun.isVisible(), `${tag}: a finished command offers « ${lang === "fr" ? "Relancer" : "Run again"} »`);
   check(await noScroll(page), `${tag}: no horizontal scroll`);
