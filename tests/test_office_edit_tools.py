@@ -352,7 +352,9 @@ def test_a_theme_change_shows_in_the_report_and_a_rebuild_is_refused_in_the_same
     # …a document is another kind of file, and a turn that edited nothing makes what it wants
     officetools.no_rebuild(ctx, "make_document")
     fresh = ctx_for(tmp_path)
-    assert files_tool.make_slides({"title": "Plan", "slides": [{"title": "A", "bullets": ["b"]}]}, fresh)
+    # (a sound deck: since 11/12/2026 the agent's thin deck is sent back first, tools/deckcheck.py)
+    sound = [{"title": f"Axe {i}", "bullets": ["Un fait utile et daté", "Un second fait chiffré"]} for i in range(6)]
+    assert files_tool.make_slides({"title": "Plan", "slides": sound}, fresh)
     ctx.agent_first = False
     officetools.no_rebuild(ctx, "make_slides")  # only the agent loop's rule
 

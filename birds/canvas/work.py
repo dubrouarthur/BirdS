@@ -372,12 +372,23 @@ class WorkPolicy:
     same_result: int = 2  # the same call, state and result: refused once it happened this many times
     no_progress: int = 4
     end_gates: int = 2
+    # « ask before each execution » (the person's preference, default off: canvas_work.asks_runs). A command of the
+    # work loop runs in Bird Runner only: a container with no network interface and none of the person's data (a
+    # copy of the project, unzipped for the run), so it can neither send anything out nor touch anything the person
+    # keeps; every change it could make to the project itself goes through the write tools, each a version
+    # « Restaurer » brings back. Asking before each `node --test` only taught people to click « Autoriser » (live
+    # 11/12/2026, s2: two cards for a 44-line change). What still asks, whatever the preference: an install (it
+    # reaches a package registry: an outward action), and every run once a file or a result looked like orders.
+    ask_runs: bool = False
+    runs_idle: tuple = (5, 8)  # runs since the last change of a file: a directive at the first, refused from the second
+    extend_steps: int = 12  # one bounded extension of max_steps, granted to work that is still moving
     # counters
     calls: int = 0
     wrote: int = 0
     ran: int = 0
     spent_s: float = 0.0  # wall seconds of the earlier segments
     tainted: bool = False  # a project file or output looked like orders: every run asks from now on
+    extended: bool = False  # the extension of max_steps was granted (once)
     allowed: list[str] = field(default_factory=list)  # command prefixes the person allowed this turn
     lang: str = "fr"
 
@@ -385,6 +396,7 @@ class WorkPolicy:
     def for_cfg(cls, cfg, lang: str = "fr", **kw) -> WorkPolicy:
         """Limits of the model's profile: a server that answers within ``timeout_s`` gives a segment that long."""
         seg = float(getattr(cfg, "timeout_s", 240.0) or 240.0)
+        kw.setdefault("ask_runs", bool(getattr(cfg, "runner_ask", False)))
         return cls(segment_s=max(30.0, min(240.0, seg)), lang=lang if lang in LANGS else "fr", **kw)
 
     def dump(self) -> dict:
@@ -393,11 +405,14 @@ class WorkPolicy:
     @classmethod
     def load(cls, raw: dict) -> WorkPolicy:
         known = {k: raw[k] for k in cls.__dataclass_fields__ if k in raw}
+        if "runs_idle" in known:
+            known["runs_idle"] = tuple(known["runs_idle"])
         return cls(**known)
 
     def confirm(self, tool, args: dict) -> bool:
         """Whether this call asks the person first. Reads never; writes never (each is a commit: « Restaurer »
-        brings any version back) except a mass delete; a run once per command prefix per turn, every time after a
+        brings any version back) except a mass delete; a run in Bird Runner never by default (``ask_runs``: why),
+        once per command prefix per turn when the person chose « ask before each execution », every time after a
         file looked like orders, and always for an install (it would reach a package registry)."""
         kind = getattr(tool, "kind", "write")
         if kind == "read":
@@ -406,7 +421,7 @@ class WorkPolicy:
             return tool.name == "project_delete" and len(args.get("paths") or []) > 5
         if kind == "exec":
             cmd = str(args.get("command") or "")
-            return self.tainted or is_install(cmd) or command_prefix(cmd) not in self.allowed
+            return self.tainted or is_install(cmd) or (self.ask_runs and command_prefix(cmd) not in self.allowed)
         return True  # external (publish, another service): always
 
     def allow(self, tool, args: dict) -> None:
@@ -440,8 +455,11 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
+# « duration_ms 0.123 »: node --test prints one per test and one at the end, a different number at every run (live
+# 11/12/2026: the same failing test counted as three different errors, so « the same error ×3 » never fired)
 _NOISE = re.compile(r"0x[0-9a-f]+|\b\d{1,2}:\d{2}(?::\d{2})?\b|\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds|m|min)\b|"
-                    r"(?<=line )\d+|:\d+(?::\d+)?\b|\(\d+(?:\.\d+)?s\)|\bpid \d+")  # fmt: skip
+                    r"(?<=line )\d+|:\d+(?::\d+)?\b|\(\d+(?:\.\d+)?s\)|\bpid \d+|"
+                    r"(?<=duration_ms)[\s:=]*\d+(?:\.\d+)?|(?<=duration)[\s:=]+\d+(?:\.\d+)?")  # fmt: skip
 
 
 def error_signature(text: str, command: str = "") -> str:
@@ -452,6 +470,29 @@ def error_signature(text: str, command: str = "") -> str:
     lines = [ln.strip() for ln in str(text or "").split("\n") if ln.strip()]
     tail = "\n".join(lines[-12:])
     return _digest(" ".join(str(command or "").split()) + "\n" + _NOISE.sub("#", tail.lower()))
+
+
+# Exit status 1 of a command that ANSWERS with it (qwen-code v1.0.0-preview ``tools/shell-exit-status.ts``,
+# Apache-2.0: EXPECTED_EXIT_ONE; « exit codes >= 2 stay errors »). Before 11/12/2026 a `grep -n foo index.html` with
+# no match marked the last run failed: the end gate ran the grep again or sent GATE_FAILED, and three of them ended
+# the turn « the same error keeps coming back ».
+EXIT_ONE = {"grep": "no match", "egrep": "no match", "fgrep": "no match", "rg": "no match", "git grep": "no match",
+            "diff": "the files differ", "git diff": "the files differ", "cmp": "the files differ",
+            "test": "the condition is false", "[": "the condition is false"}  # fmt: skip
+_QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+
+
+def exit_one_answer(command: object) -> str | None:
+    """What exit status 1 of this command says when it is an answer and not a failure (« no match », « the files
+    differ »), else None. Only a single command: one that chains, pipes or redirects keeps the shell's own rule (its
+    status is its last command's, which this cannot read). Quoted text is set aside first, so « grep "a|b" f » is a
+    single command."""
+    raw = str(command or "").strip()
+    if not raw or _COMPOUND.search(_QUOTED.sub("''", raw)):
+        return None
+    words = raw.split()
+    two = " ".join(words[:2])
+    return EXIT_ONE.get(two) or EXIT_ONE.get(words[0])
 
 
 def _call_key(name: str, args: dict) -> str:
@@ -755,6 +796,71 @@ REDO_REFUSED = ("Error: not applied. This exact change was already applied {n} t
                 "time: you are alternating between two versions of {where}. Do not send this change or its opposite "
                 "again. Read the file as it is now (project_read); if the check still fails, the cause is elsewhere: "
                 "try a different fix, or write your final answer saying what blocks you.")
+# The same alternation seen by its RESULT: the project's tree (codegit_tools keeps the tree of every version the
+# turn made in ``project["trees"]``). Two changes worded differently each time (another quote of the same lines,
+# a whole-file write then an edit) escape REDO_AT, whose key is the call's arguments; the tree they give does not
+# lie: the project is, for the n-th time, exactly as it was. A note at FLIP_AT[0] visits of one state, a stop
+# directive at [1], the turn ended (« the work no longer moves ») at [2].
+FLIP_AT = (3, 4, 5)
+FLIP_NOTE = ("\n[The project is now exactly as it was {n} times before in this turn: your changes undo each other "
+             "(A, B, A, B…). Stop alternating. Read the file as it is now, decide from the last check's result which "
+             "version is right, keep it, and move on to something else.]")
+FLIP_STOP = ("\n[STOP: for the {n}th time the project is back in a state it already had in this turn. Do not send "
+             "this change or its opposite again: the cause is elsewhere. Try a different fix, or write your final "
+             "answer saying what blocks you. One more return to this state ends the turn.]")
+# Runs with no change in between. Live, 11/12/2026 (project_create_eval, portfolio pass 2): 25 different `node -e`
+# scripts in a row to look at what check_page did not show, each a different call, so no repetition guard applied,
+# until the run budget (25) ended the turn. Looking again does not fix anything: past ``WorkPolicy.runs_idle[0]``
+# runs (project_run or check_page) since the last change of a file the result carries a directive, from [1] the
+# run is refused until a file changes. The end gate's own runs are not counted.
+RUNS_NOTE = ("\n[{n} commands or page checks ran since your last change to a file. More of them will not change the "
+             "result. Now either fix what they showed (project_edit), or write your final answer: what works, what "
+             "was checked, what is left.]")
+RUNS_REFUSED = ("Error: not run. {n} commands or page checks already ran since your last change to a file. Change a "
+                "file first (project_edit, project_write), or write your final answer now: what works, what was "
+                "checked, what is left.")
+# The step budget, told to the model (qwen-code v1.0.0-preview ``core/turn-budget.ts`` and
+# ``turn-budget-reminders.ts``, Apache-2.0: « You have N turns left to complete the task », then « You are granted
+# an additional 24 turns »; « Do not use turn or budget terminology in user-facing responses… never report work as
+# complete when it is not »). Before 11/12/2026 the model learned its budget when a call was refused, mid-edit. One
+# line at half the budget and at STEPS_LAST steps left (each line costs context: never at every step), and one
+# bounded extension (``WorkPolicy.extend_steps``) for work that changed a file within the last EXTEND_RECENT steps.
+STEPS_LAST = 3
+EXTEND_RECENT = 6
+STEPS_LEFT = {
+    "fr": "Il te reste {n} étapes pour ce tour. Finis ce qui est commencé, vérifie, puis conclus. N'en parle pas à "
+          "l'utilisateur, et ne déclare terminé que ce qui l'est.",
+    "en": "You have {n} steps left in this turn. Finish what is started, check it, then conclude. Do not mention "
+          "this to the user, and report as done only what is done.",
+}  # fmt: skip
+STEPS_EXTENDED = {
+    "fr": "Tu as utilisé toutes les étapes prévues et le travail n'est pas terminé : {n} étapes de plus te sont "
+          "accordées, pas davantage. Va à l'essentiel, vérifie, et conclus en disant ce qui reste.",
+    "en": "You used all the planned steps and the work is not finished: you are granted {n} more steps, no more. "
+          "Go to what matters, check it, and conclude by saying what is left.",
+}  # fmt: skip
+# A tool call that could not be parsed (an unclosed tag, broken JSON the repairs could not read) while the output
+# was NOT cut: one retry (qwen-code ``core/malformed-tool-use.ts``: « Your tool call was malformed and could not be
+# parsed. Please retry. »), then its text is dropped from the answer; never shown to the person as an answer.
+MALFORMED_MAX = 1
+MALFORMED = {
+    "fr": "Ton appel d'outil était mal formé et n'a pas pu être lu : rien n'a été exécuté. Renvoie-le, complet, avec "
+          "le nom exact de l'outil et ses arguments.",
+    "en": "Your tool call was malformed and could not be parsed: nothing ran. Send it again, whole, with the tool's "
+          "exact name and its arguments.",
+}  # fmt: skip
+# After a handoff, the files the turn touched last are read again from the store (qwen-code
+# ``compression-v2/post-compact-finalize.ts``: « File recovery rereads current disk contents… only delivered complete
+# reads establish Edit baselines. Oversized files remain references »): the model edits from the text as it IS, and
+# the read-before-write record stays true.
+RESTORE_FILES = 2
+RESTORE_SHARE = 0.05  # of the window, per file
+RESTORED = {
+    "fr": "Les derniers fichiers que tu as changés, relus à l'instant dans le projet (tu peux les modifier sans les "
+          "relire) :",
+    "en": "The files you changed last, read again from the project just now (you may edit them without reading "
+          "them again):",
+}  # fmt: skip
 # The same tool failing the same way (qwen-code VALIDATION_RETRY_LOOP_THRESHOLD = 3, RETRY_LOOP_STOP_DIRECTIVE)
 SAME_TOOL_ERROR = 3
 STOP_RETRY = "\nSTOP: {tool} failed {n} times with this same error. Do not send this call again. {hint}"
@@ -855,6 +961,12 @@ class Loop:
         mem.setdefault("conts", 0)
         mem.setdefault("cuts", 0)  # tool calls cut by the output limit (never executed)
         mem.setdefault("parallel", 0)  # read-only calls run at the same time as another
+        mem.setdefault("runs_idle", 0)  # runs and page checks since the last change of a file
+        mem.setdefault("runs_refused", 0)
+        mem.setdefault("flips", 0)  # times the project came back to a state it already had (FLIP_AT)
+        mem.setdefault("malformed", 0)  # unparsed calls in a row (MALFORMED_MAX), and all of them
+        mem.setdefault("malformed_n", 0)
+        mem.setdefault("wrote_at", -99)  # the generation of the last change of a file
         box = STEER.open(self.steer) if self.steer else None
         # the person's request: fixed at the first segment (the harness's notes come later as « user » messages, and
         # a context too long must never cut the request or the project's overview)
@@ -993,7 +1105,8 @@ class Loop:
             note = HANDOFF_NOTE[lang].format(
                 summary=HANDOFF_SUMMARY[lang].format(text=summary) if summary else HANDOFF_NONE[lang],
                 state=self._state_lines(mem, lang))
-            new = [*head, *said, {"role": "user", "content": harness_note(note)}, *tail]
+            new = [*head, *said, {"role": "user", "content": harness_note(note)}, *self._restored(mem, window, cpt()),
+                   *tail]  # fmt: skip
             shift = len(new) - len(tail) - last_a
             mem["reads"] = [[a + shift, p] for a, p in mem["reads"] if a >= last_a]
             messages[:] = new
@@ -1071,7 +1184,10 @@ class Loop:
                                   "seconds": round(policy.spent_s, 1), "tokens_out": tokens_out(),
                                   "gates": mem["gates"], "reason": reason,
                                   "compactions": mem["compact"]["n"], "microcompactions": mem["compact"]["micro"],
-                                  "cut_calls": mem["cuts"], "parallel_reads": mem["parallel"]}  # fmt: skip
+                                  "cut_calls": mem["cuts"], "parallel_reads": mem["parallel"],
+                                  "malformed_calls": mem["malformed_n"], "flips": mem["flips"],
+                                  "runs_refused": mem["runs_refused"], "extended": policy.extended,
+                                  "max_steps": policy.max_steps}  # fmt: skip
             return run
 
         def prefetch() -> dict:
@@ -1120,9 +1236,23 @@ class Loop:
                 told = self._background_notes()
                 if told:
                     messages.append({"role": "user", "content": harness_note(told)})
+                if gen >= policy.max_steps and not policy.extended and policy.extend_steps > 0 \
+                        and gen - int(mem["wrote_at"]) <= EXTEND_RECENT:  # fmt: skip
+                    # the planned steps are spent on work that still moves: one bounded extension, said
+                    policy.max_steps += int(policy.extend_steps)
+                    policy.extended = True
+                    mem["steps_told"] = policy.max_steps - gen
+                    messages.append({"role": "user", "content": harness_note(
+                        STEPS_EXTENDED[lang].format(n=int(policy.extend_steps)))})  # fmt: skip
                 spent = budget_left()
                 if spent:
                     return finish("budget", wrap_up("budget", why=spent))
+                left_n = policy.max_steps - gen
+                if gen and mem.get("steps_told") != left_n and (
+                        left_n == STEPS_LAST < policy.max_steps // 2
+                        or (left_n == policy.max_steps // 2 and policy.max_steps >= 16 and not policy.extended)):
+                    mem["steps_told"] = left_n
+                    messages.append({"role": "user", "content": harness_note(STEPS_LEFT[lang].format(n=left_n))})
                 est = max(20.0, 1.3 * (sum(mem["speed"][-3:]) / len(mem["speed"][-3:]))) if mem["speed"] else 20.0
                 if self.clock() + est > segment_end:
                     return pause(None, "continue")  # never a generation cut by the request's end: the page continues
@@ -1183,6 +1313,21 @@ class Loop:
                         messages.append({"role": "assistant", "content": said,
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
                         messages.append({"role": "user", "content": harness_note(CUT_NOTE[lang].format(tokens=used))})
+                        continue
+                if calls:
+                    mem["malformed"] = 0
+                elif dangling is None and (bad := _CALL_OPEN.search(answer)) is not None:
+                    # a call nothing could read, in an output that was not cut: one retry, then its text is dropped
+                    mem["malformed_n"] += 1
+                    said = answer[: bad.start()].strip()
+                    content = guard.redact(said)
+                    if mem["malformed"] < MALFORMED_MAX:
+                        mem["malformed"] += 1
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            agent._reset("tool")
+                        messages.append({"role": "assistant", "content": said,
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "user", "content": harness_note(MALFORMED[lang])})
                         continue
                 if not calls:
                     if not content.strip() and think and out.get("finish_reason") in ("length", "think_budget"):
@@ -1293,7 +1438,15 @@ class Loop:
                         mem["hist"] = [*mem["hist"][-60:], [key, head, same[-1][2]]]
                         continue
                     grade = 0 if streak == REPEAT_AT[0] else 1 if streak == REPEAT_AT[1] else None
+                looks = (tool.kind == "exec" or name == "check_page") and not c.get("gate")
+                if looks and mem["runs_idle"] >= policy.runs_idle[1]:
+                    queue.pop(0)
+                    pre.pop(id(c), None)
+                    mem["runs_refused"] += 1
+                    messages.append({"role": "tool", "content": RUNS_REFUSED.format(n=mem["runs_idle"])})
+                    continue
                 redo = 0
+                made_n = len(self.project.get("made") or [])
                 if tool.kind == "write" and name != "todo_write" and not c.get("gate"):
                     redo = sum(1 for h in mem["hist"] if h[0] == key and h[3:] == ["ok"]) + 1
                     if redo >= REDO_AT[1]:
@@ -1345,6 +1498,17 @@ class Loop:
                     result += REPEAT_NOTES[grade].format(n=len(same) + 1)
                 if redo >= REDO_AT[0] and not step.error:
                     result += REDO_NOTE.format(n=redo, where=str(args.get("path") or "the project"))
+                flip = 0
+                if tool.kind == "write" and not step.error and len(self.project.get("made") or []) > made_n:
+                    trees = self.project.get("trees") or []
+                    flip = trees.count(trees[-1]) if trees else 0
+                    if flip >= FLIP_AT[0]:
+                        mem["flips"] += 1
+                        result += (FLIP_STOP if flip >= FLIP_AT[1] else FLIP_NOTE).format(n=flip - 1 if flip < FLIP_AT[1] else flip)
+                if looks and not step.error and step.decision in ("allow", "confirmed"):
+                    mem["runs_idle"] += 1
+                    if mem["runs_idle"] == policy.runs_idle[0]:
+                        result += RUNS_NOTE.format(n=mem["runs_idle"])
                 # ---- an over-long result keeps its head and its tail; the whole text stays readable by pages
                 cap = result_cap()
                 if len(result) > cap:
@@ -1373,6 +1537,7 @@ class Loop:
                 elif tool.kind == "write" and not step.error and name != "todo_write":
                     wrote_now = True
                 if tool.kind == "write" and not step.error and name != "todo_write":
+                    mem["runs_idle"], mem["wrote_at"] = 0, gen
                     for p in ([path] if path else [str(x) for x in (args.get("paths") or [])] or [str(args.get("to") or "")]):
                         if p:
                             mem["files"] = {**{k: v for k, v in mem["files"].items() if k != p},
@@ -1388,6 +1553,9 @@ class Loop:
                     mem["errors"][sig] = mem["errors"].get(sig, 0) + 1
                     if mem["errors"][sig] >= policy.same_error:
                         return finish("stuck", wrap_up("stuck", n=mem["errors"][sig]))
+                if flip >= FLIP_AT[2]:
+                    # the fifth return to one state: nothing the model sends moves the work any more
+                    return finish("no_progress", wrap_up("no_progress"))
                 if step.error == "runner_down" or "runner_down" in str(step.error or ""):
                     self.tools.pop("project_run", None)  # the remote computer is down: no more runs this turn
                     offered = [t.schema for t in self.tools.values()]
@@ -1447,6 +1615,34 @@ class Loop:
             rows.append(("- Tâches en arrière-plan en cours : " if fr else "- Background tasks running: ")
                         + ", ".join(running))  # fmt: skip
         return "\n".join(unforge(r) for r in rows)
+
+    def _restored(self, mem: dict, window: int, cpt: float) -> list[dict]:
+        """After a handoff: the RESTORE_FILES files this turn changed last, read again from the store (the project
+        tools' ``reread``: the text at the head, numbered, counted as read; None for a file that is gone, binary or
+        larger than its share), as one message of data. [] when the tools cannot, or nothing was changed."""
+        from birds.harness import guard
+
+        reread = self.live.get("reread")
+        if not callable(reread) or not window:
+            return []
+        lang = self.lang if self.lang in LANGS else "fr"
+        cap = int(window * RESTORE_SHARE * cpt)
+        parts = []
+        for path, op in reversed(list((mem.get("files") or {}).items())):
+            if len(parts) >= RESTORE_FILES:
+                break
+            if op in ("delete", "move"):
+                continue
+            try:
+                text = reread(path, cap)
+            except Exception:  # noqa: BLE001 - the model reads the file itself, as before
+                text = None
+            if text:
+                parts.append(f"{path}:\n{text}")
+        if not parts:
+            return []
+        data = unforge(guard.defang(guard.redact("\n\n".join(parts))))
+        return [{"role": "user", "content": harness_note(RESTORED[lang]) + "\n" + guard.wrap_untrusted(data, lang)}]
 
     def _todo_reminder(self, mem: dict, gen: int) -> str:
         """The to-do list recalled every ``TODO_EVERY`` generations without a todo_write while items are left (a

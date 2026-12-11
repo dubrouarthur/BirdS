@@ -21,7 +21,7 @@ from . import (
 
 # cards the harness computes itself (birds.harness.calc, birds.harness.research), kept from ``extra`` as they are
 HARNESS_CARDS = ("calc", "research", "graph", "timeline", "matrix", "checklist", "report", "figures", "proscons",
-                 "glossary", "sourcecards", "pagecheck", "officeedit")
+                 "glossary", "sourcecards", "pagecheck", "officeedit", "workbook")
 MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)
@@ -358,6 +358,9 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_QR_BYTES if w.get("type") == "qr" else cap  # a QR code (qrmake.py: at most 600 characters)
         cap = MAX_TERMINAL_BYTES if w.get("type") == "terminal" else cap
         cap = MAX_SITE_BYTES if w.get("type") == "sitelook" else cap
+        # the workbook card of a change the agent applied (workbook/agenttool.py): its patch is what the page appends
+        # to the file's history, so it is never cut (the same card is uncapped on a workbook turn, backends.py)
+        cap = MAX_DRAW_BYTES if w.get("type") == "workbook" else cap
         n = _size(w)
         while w.get("type") == "sitelook" and w.get("shots") and (n > cap or total + n > MAX_TOTAL_BYTES):
             w["shots"].pop("mobile" if "mobile" in w["shots"] else "desktop")  # the facts stay, the pictures go

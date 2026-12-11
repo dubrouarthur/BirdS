@@ -100,7 +100,10 @@ def _files(workspace) -> dict[str, list]:
         out = {}
         for n, patches in (raw or {}).items():
             p = (root / str(n)).resolve()
-            if root in p.parents and p.is_file() and str(n).lower().endswith(TABULAR_EXT):
+            # an .xlsx is the office tools' (officetools.py: the real file edited, a new version of the file);
+            # this tool is for the tables the spreadsheet opened as text (CSV, TSV) and for .xlsm
+            if root in p.parents and p.is_file() and str(n).lower().endswith(TABULAR_EXT) \
+                    and not str(n).lower().endswith(".xlsx"):
                 out[str(n)] = patches if isinstance(patches, list) else []
         return out
     except Exception:  # noqa: BLE001

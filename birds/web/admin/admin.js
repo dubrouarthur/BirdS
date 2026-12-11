@@ -75,6 +75,30 @@ export function errorKey(status, code) {
   return "err.generic";
 }
 
+// --- « Système d'agent par modèle » (GET /api/admin/agent-systems; docs/MODELS.md § 3 bis)
+
+/** Where a model's system comes from: {key, vars} of the line under its choices. */
+export function agentSourceLine(row) {
+  const src = row?.state?.source;
+  if (src === "admin") return { key: "agents.src.admin", vars: {} };
+  if (src === "env") return { key: "agents.src.env", vars: { name: row.env?.name || "" } };
+  return { key: "agents.src.default", vars: {} };
+}
+
+/** The « état actuel » chips of a model: [{key, vars, off}] (what is really in force, read-only). */
+export function agentStateItems(row, lang) {
+  const st = row?.state || {};
+  const n = Number(st.context_tokens || 0).toLocaleString(lang === "en" ? "en-GB" : "fr-FR");
+  const route = ["chat", "raw", "auto"].includes(st.route) ? st.route : "raw";
+  return [
+    { key: `agents.route.${route}`, vars: {} },
+    { key: st.context_source === "served" ? "agents.ctx.served" : "agents.ctx.profile", vars: { n } },
+    { key: st.agent_loop ? "agents.loop.on" : "agents.loop.off", vars: {}, off: !st.agent_loop },
+    { key: st.work_loop ? "agents.work.on" : "agents.work.off", vars: {}, off: !st.work_loop },
+    { key: st.router === "model" ? "agents.router.model" : "agents.router.auto", vars: {} },
+  ];
+}
+
 // --- « Réglages sécurisés » (GET /api/admin/vault): the server sends labels in both languages, never a secret
 
 /** The text of a catalog field ({fr, en}) in the page's language. */
@@ -1052,6 +1076,89 @@ async function setModel(data, row, on) {
   loadPanel({ keepFocus: `model-switch-${row.id}` });
 }
 
+// --- the agent system of each model (POST /api/admin/agent-systems {model, system | null})
+
+async function setAgentSystem(row, system) {
+  const r = await call("/api/admin/agent-systems", { method: "POST", body: { model: row.id, system } });
+  if (!r.ok) {
+    if (r.code === "incompatible") toast(t("agents.err.incompatible"), "error");
+    else failed(r);
+    return loadPanel({ keepFocus: `agent-${row.id}-${row.state?.system}` });
+  }
+  const name = pick((row.systems || []).find((x) => x.id === system)?.label, state.lang);
+  toast(system ? t("agents.done", { name: row.label, system: name }) : t("agents.done.reset", { name: row.label }));
+  loadPanel({ keepFocus: system ? `agent-${row.id}-${system}` : `agent-reset-${row.id}` });
+}
+
+function agentCard(row) {
+  const group = `agent-${row.id}`;
+  const current = row.state?.system;
+  const options = (row.systems || []).map((sys) => {
+    const id = `${group}-${sys.id}`;
+    const about = `${id}-about`;
+    const input = h("input", {
+      id,
+      type: "radio",
+      name: group,
+      value: sys.id,
+      checked: sys.id === current,
+      disabled: !sys.allowed,
+      "aria-describedby": about,
+      onchange: () => setAgentSystem(row, sys.id),
+    });
+    input.checked = sys.id === current;
+    return h("label", { class: `agent-opt${sys.id === current ? " is-on" : ""}${sys.allowed ? "" : " is-no"}`, for: id }, [
+      input,
+      h("span", { class: "agent-opt-body" }, [
+        h("span", { class: "agent-opt-top" }, [
+          h("strong", { text: pick(sys.label, state.lang) }),
+          sys.default ? h("span", { class: "badge badge-soft", text: t("agents.default") }) : null,
+        ]),
+        h("span", { id: about, class: "agent-opt-about" }, [
+          h("span", { class: "muted", text: pick(sys.description, state.lang) }),
+          sys.allowed
+            ? h("span", { class: "agent-needs", text: t("agents.needs", { what: pick(sys.needs, state.lang) }) })
+            : h("span", { class: "agent-why", text: t("agents.no", { why: pick(sys.reason_text, state.lang) }) }),
+        ]),
+      ]),
+    ]);
+  });
+  const src = agentSourceLine(row);
+  const forced = row.state?.forced || [];
+  const skipped = (row.state?.skipped || []).filter((x) => x.source === "env");
+  return h("li", { class: "agent-card" }, [
+    h("div", { class: "model-top" }, [
+      h("strong", { class: "model-name", text: row.label }),
+      row.configured ? null : h("span", { class: "badge agent-badge-off", text: t("agents.notconf") }),
+    ]),
+    h("fieldset", { class: "agent-opts" }, [h("legend", { class: "sr-only", text: t("agents.legend", { name: row.label }) }), ...options]),
+    h("p", { class: "agent-src" }, [
+      h("span", { class: "muted", text: t(src.key, src.vars) }),
+      row.chosen
+        ? h("button", { id: `agent-reset-${row.id}`, class: "btn btn-quiet btn-small", type: "button", text: t("agents.reset"), onclick: () => setAgentSystem(row, null) })
+        : null,
+    ]),
+    skipped.length ? h("p", { class: "note", text: t("agents.env.skipped", { name: row.env?.name || "" }) }) : null,
+    h("div", { class: "agent-state" }, [
+      h("span", { class: "agent-state-title", text: t("agents.state") }),
+      h("ul", { class: "agent-chips", "aria-label": t("agents.state.aria", { name: row.label }) },
+        agentStateItems(row, state.lang).map((it) => h("li", { class: `agent-chip${it.off ? " is-off" : ""}`, text: t(it.key, it.vars) }))),
+    ]),
+    forced.length ? h("p", { class: "note", text: t("agents.forced", { names: forced.join(", ") }) }) : null,
+  ]);
+}
+
+function agentSystemsSection(data) {
+  const rows = data.models || [];
+  return h("section", { class: "block agent-block", "aria-labelledby": "agents-title" }, [
+    h("h2", { id: "agents-title", text: t("agents.title") }),
+    h("p", { class: "muted svc-intro", text: t("agents.intro", { s: data.check_s || 30 }) }),
+    data.shared ? null : h("p", { class: "note", text: t("agents.noshared") }),
+    h("ul", { class: "model-list" }, rows.map(agentCard)),
+    h("p", { class: "muted cache-foot", text: t("agents.foot") }),
+  ]);
+}
+
 function modelsView(data) {
   const rows = data.models || [];
   const notes = [];
@@ -1479,7 +1586,10 @@ async function loadPanel({ keepFocus } = {}) {
     const r = await call("/api/admin/models");
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
+    const g = await call("/api/admin/agent-systems");
+    if (seq !== loadSeq) return;
     parts = modelsView(r.data);
+    if (g.ok) parts.push(agentSystemsSection(g.data));
   } else if (tab === "vault") {
     const r = await call("/api/admin/vault");
     if (seq !== loadSeq) return;

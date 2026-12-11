@@ -53,6 +53,8 @@ class FakeSupabase:
         self.down = False  # every call fails like an unreachable service
         # the hosted models switched on (0016_models_enabled.sql): None until the console chose
         self.models_enabled: list[str] | None = None
+        # the agent system chosen per model (0020_agent_systems.sql): None until the console chose
+        self.agent_systems: dict[str, str] | None = None
         # « Nous écrire » (0017_contact_messages.sql): newest last, as inserted
         self.contact: list[dict] = []
         self.model_reads = 0
@@ -259,6 +261,19 @@ class FakeSupabase:
             elif a.get("op") != "get":
                 return httpx.Response(400, json={"message": "bad op"})
             return httpx.Response(200, json={"enabled": self.models_enabled, "updated_at": None})
+        if name == "bird_agent_systems":  # 0020_agent_systems.sql
+            if a.get("op") == "set":
+                key, choice = a.get("model_key"), a.get("choice")
+                if not isinstance(key, str) or not (choice is None or isinstance(choice, str)):
+                    return httpx.Response(400, json={"message": "bad choice"})
+                cur = dict(self.agent_systems or {})
+                cur.pop(key, None)
+                if choice is not None:
+                    cur[key] = choice
+                self.agent_systems = cur
+            elif a.get("op") != "get":
+                return httpx.Response(400, json={"message": "bad op"})
+            return httpx.Response(200, json={"systems": self.agent_systems, "updated_at": None})
         if name == "bird_contact":
             return self.contact_rpc(a.get("op"), a.get("args") or {})
         if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",

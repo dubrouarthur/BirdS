@@ -3870,9 +3870,12 @@ class HarnessBackend:
         return out
 
     def _config(self, workspace: Path, request: ChatRequest, ctx: RunContext):
-        from birds.harness import Config
+        from birds.harness import Config, agentsystem
 
         cfg = Config(workspace=workspace, **self.config)
+        # the agent system chosen for this model in the console or by its environment variable (birds/harness/
+        # agentsystem.py); nothing chosen: the config stays exactly as this backend was built
+        agentsystem.apply(cfg, self.model_key)
         if self.workspace is None:
             # no durable disk: audit lines go to stdout, where the platform collects logs. read_file stays offered
             # even without an attachment (it then answers "file not found"): the tools block is part of the prompt

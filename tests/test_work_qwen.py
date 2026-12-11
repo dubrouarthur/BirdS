@@ -701,16 +701,22 @@ def test_two_edits_that_undo_each_other_are_named_then_refused(project, tmp_path
     store, token, _ = project
     there = call("project_edit", path="js/app.js", edits=[{"old": "speed = 200", "new": "speed = 250"}], message="Ralentit")
     back = call("project_edit", path="js/app.js", edits=[{"old": "speed = 250", "new": "speed = 200"}], message="Accélère")
-    loop, msgs, _ = loop_for(store, token, [there, back] * 6 + ["Bloqué : la vitesse."], tmp_path, seen=True)
+    # a first change takes the file away from the turn's start, so the alternation never passes through it: the
+    # guard by the call's arguments (REDO_AT) is the one that refuses (the guard by the project's tree, FLIP_AT,
+    # ends the turn one visit later: tests/test_code_loops.py)
+    first = call("project_edit", path="js/app.js", edits=[{"old": "speed = 200", "new": "speed = 250"}], message="Ralentit un peu")
+    there = call("project_edit", path="js/app.js", edits=[{"old": "speed = 250", "new": "speed = 300"}], message="Ralentit")
+    back = call("project_edit", path="js/app.js", edits=[{"old": "speed = 300", "new": "speed = 250"}], message="Accélère")
+    loop, msgs, _ = loop_for(store, token, [first] + [there, back] * 6 + ["Bloqué : la vitesse."], tmp_path, seen=True)
     run = loop.run(msgs)
-    got = results(run)
+    got = results(run)[1:]
     assert one_result_per_call(run.messages)
     assert all("applied" not in r for r in got[:4]) and "applied 3 times" in got[4] and "alternating" in got[4]
     refused = [r for r in got if r.startswith("Error: not applied")]
     assert refused and "project_read" in refused[0] and "js/app.js" in refused[0]
     # four applications each at most: the fifth of either is never run
-    assert sum(1 for s in run.steps if s.tool == "project_edit") == 8
-    assert "speed = 200" in tools_read(store, token, "js/app.js")
+    assert sum(1 for s in run.steps if s.tool == "project_edit") == 9
+    assert "speed = 250" in tools_read(store, token, "js/app.js")
 
 
 def test_a_change_made_once_per_file_is_never_taken_for_an_alternation(project, tmp_path):

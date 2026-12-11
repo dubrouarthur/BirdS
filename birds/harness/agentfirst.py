@@ -181,7 +181,6 @@ def office_on(ctx, cfg) -> dict | None:
     made by Bird): the office editing tools are then offered (officetools.py). None otherwise: a turn with no such
     file keeps its catalogue byte for byte."""
     from birds.harness import officetools, runner
-
     from birds.harness.workbook import agenttool
 
     # the table open in Bird's spreadsheet (a CSV made from an answer's table, the person's workbook): the loop can
@@ -767,7 +766,7 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
                 params["required"] = [*(params.get("required") or []), "revise"]
                 f["parameters"] = params
             t = {**t, "function": f}
-        elif n == "read_file" and getattr(ctx, "office", None):
+        elif n == "read_file" and getattr(ctx, "office", None) and ctx.office.get("files", True):
             # an office file is read as its map with ids, by pages (officetools.read_map): ``start`` reads on
             f = dict(t["function"])
             f["description"] = str(f.get("description") or "") + READ_OFFICE
@@ -794,7 +793,13 @@ READ_OFFICE = (" A Word, PowerPoint or Excel file is returned as its map: every 
                "file comes by pages: the last line says which `start` reads on.")
 READ_START = {"type": "integer", "minimum": 0, "maximum": 100000,
               "description": "Line of the map to start from (the previous page's last line gives it)."}
-SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_office_file. Give `total` when the "
+SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_office_file. A deck is a real "
+              "presentation: first gather the facts with your tools (several sources, not one card), plan the "
+              "outline (the title slide is made from `title`; 6 to 10 content slides unless the person asks for a "
+              "number; a last slide with the key takeaways), then write every slide with 3 to 5 bullets of "
+              "concrete facts (dates, figures, names) from what you gathered. Bird checks the deck before building "
+              "it (no placeholder such as « … », no slide with only a title, no thin slide) and returns what to "
+              "fix. Give `total` when the "
               "person asks for a number of slides: the file then holds exactly that many, the title slide counted "
               "(so give total - 1 slides), with no agenda or closing slide added.")
 DECK_OPTIONS = {

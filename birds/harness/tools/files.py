@@ -658,6 +658,17 @@ def make_slides(args: dict, ctx) -> str:
     from birds.harness.office import KEY_FIGURES, figure_bullets, missing_figures, plain
     from birds.harness.office_deck import build
 
+    deck_note = ""
+    if getattr(ctx, "agent_first", False):
+        # the agent's deck is checked before it is built, its defects go back for a fix round (tools/deckcheck.py;
+        # owner's report 11/12/2026: 3 slides, a « … » subtitle, two thin slides, shipped as they were)
+        from birds.harness.tools import deckcheck
+
+        try:
+            args, deck_note = deckcheck.review(args, ctx, (getattr(ctx, "deck_options", None) or {}).get("total"))
+        except ToolError:
+            ctx.deck_options = None  # this call's look and count: the corrected call gives its own
+            raise
     slides = [dict(s) for s in args["slides"]]
     # A small model drops figures the user gave ("CA 1,2 M€ (+8 %), marge 31 %") and then says they are in the
     # deck. Every figure of the request that is nowhere in the slides goes on a key-figures slide, first.
@@ -716,7 +727,7 @@ def make_slides(args: dict, ctx) -> str:
     return _done(ctx, p, f"title slide + {len(slides)} slides{extra}") + (
         f"\nSlides: {titles}.{added}{_added_note(out['added'], media, lang)}\n"
         "Describe the deck from this list only: do not claim content that is not in it."
-    ) + grounded
+    ) + deck_note + grounded
 
 
 def make_document(args: dict, ctx) -> str:

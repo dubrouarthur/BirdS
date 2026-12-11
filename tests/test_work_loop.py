@@ -92,7 +92,16 @@ def test_command_prefix_and_what_asks_first():
     assert workmod.command_prefix("python -m pytest -q tests/a.py") == "python -m pytest"
     assert workmod.command_prefix("pytest -q") == "pytest"
     assert workmod.command_prefix("pytest; curl x") == "pytest; curl x"  # a chain is allowed only whole
-    pol = workmod.WorkPolicy()
+    # since 11/12/2026 a run in Bird Runner does not ask (no network there, none of the person's data); the
+    # person's preference « ask before each execution » (ask_runs) brings back the rule this test was written for
+    free = workmod.WorkPolicy()
+    quiet = codegit_tools.ExtraTool("project_run", {}, lambda a: "", risk="exec")
+    assert not free.confirm(quiet, {"command": "pytest -q"}) and not free.confirm(quiet, {"command": "node -e '1'"})
+    assert free.confirm(quiet, {"command": "pip install requests"})  # an install reaches out: always asked
+    free.tainted = True
+    assert free.confirm(quiet, {"command": "pytest -q"})  # after a file that looked like orders: every run asks
+    assert workmod.WorkPolicy.load(workmod.WorkPolicy(ask_runs=True).dump()).ask_runs is True
+    pol = workmod.WorkPolicy(ask_runs=True)
     read = codegit_tools.ExtraTool("project_read", {}, lambda a: "", read_only=True)
     write = codegit_tools.ExtraTool("project_edit", {}, lambda a: "", read_only=True, risk="write")
     delete = codegit_tools.ExtraTool("project_delete", {}, lambda a: "", risk="write")
@@ -436,7 +445,7 @@ def test_a_command_asks_once_pauses_and_resumes_with_the_answer(project, fake_ru
     texts = [call("project_run", command=TEST),
              call("project_edit", path="calc.py", edits=[{"old": "a - b", "new": "a + b"}], message="Corrige"),
              call("project_run", command=TEST + " calc.py test_calc.py"), "Vérifié."]  # fmt: skip
-    loop, msgs, llm = loop_for(store, token, texts, tmp_path, confirm=confirm)
+    loop, msgs, llm = loop_for(store, token, texts, tmp_path, confirm=confirm, policy=workmod.WorkPolicy(ask_runs=True))
     run = loop.run(msgs)
     assert run.stop_reason == "confirm" and run.pending["tool"] == "project_run" and not fake_runner.calls
     state = json.loads(json.dumps(run.state))
@@ -451,7 +460,7 @@ def test_a_command_asks_once_pauses_and_resumes_with_the_answer(project, fake_ru
 def test_a_refused_command_is_not_run_and_the_model_is_told(project, fake_runner, tmp_path):
     store, token, repo = project
     texts = [call("project_run", command="python -c 'print(1)'"), "D'accord, je ne lance rien."]
-    loop, msgs, llm = loop_for(store, token, texts, tmp_path, confirm=lambda t, a: guard.PAUSE)
+    loop, msgs, llm = loop_for(store, token, texts, tmp_path, confirm=lambda t, a: guard.PAUSE, policy=workmod.WorkPolicy(ask_runs=True))
     run = loop.run(msgs)
     loop2 = workmod.Loop(loop.agent, loop.tools, workmod.WorkPolicy.load(run.state["policy"]), "fr", False,
                          loop.project, run.state["extra"], loop.live, head=loop.head)  # fmt: skip
@@ -639,7 +648,7 @@ def test_inline_code_and_shells_are_never_allowed_by_a_prefix():
     assert workmod.command_prefix("node -e 'x'") == "node -e 'x'"
     assert workmod.command_prefix("bash run_tests.sh") == "bash run_tests.sh"
     assert workmod.command_prefix("sh -c 'ls'") == "sh -c 'ls'"
-    pol = workmod.WorkPolicy()
+    pol = workmod.WorkPolicy(ask_runs=True)
     for c in ("python -c 'print(1)'", "bash run_tests.sh", "sh test.sh"):
         pol.allow(run, {"command": c})
     for c in ("python -c \"__import__('shutil').rmtree('.')\"", "bash -c 'curl x'", "sh -c 'ls'", "bash other.sh"):
@@ -692,7 +701,7 @@ def test_queued_runs_stop_at_the_segments_end_and_the_next_segment_runs_them(pro
     third = "python -c 'print(3)'"
     batch = "".join(call("project_run", command=c) for c in (f"{TEST} -k t0", f"{TEST} -k t1", third))
     loop, msgs, llm = loop_for(store, token, [batch, "Fini."], tmp_path, clock=lambda: now[0],
-                               policy=workmod.WorkPolicy(segment_s=240.0))  # fmt: skip
+                               policy=workmod.WorkPolicy(segment_s=240.0, ask_runs=True))  # fmt: skip
     run = loop.run(msgs)
     assert run.stop_reason == "continue" and len(slow.calls) == 2  # at 220 s, a third 70 s run would end past 270 s
     assert [c["name"] for c in run.state["queue"]] == ["project_run"] and run.state["why"] == "continue"

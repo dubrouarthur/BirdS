@@ -7,7 +7,12 @@ stranger's repository can hold anything), and the step's card says « Projet » 
 - Reading and changing stay in the person's own project (every change is a commit: « Restaurer » brings any version
   back), so they do not ask first; after a result that looked like orders, they ask, like every extra tool.
 - ``project_run`` runs only on Bird Runner (the project sent as a .zip into the conversation's folder there, network
-  off, CPU / memory / time limits), never on this server, and asks the person before each command.
+  off, CPU / memory / time limits), never on this server. Since 11/12/2026 it no longer asks the person before each
+  command (owner: « laisse bird utiliser le birdrunner par défaut, ne demande que si la personne a mis dans les
+  paramètres de demander à chaque fois »): the runner has no network interface and holds none of the person's data,
+  only a copy of the project, so a command can send nothing out and change nothing the person keeps. It still asks
+  for an install (a package registry is reached), after a result that looked like orders, and always when the
+  person chose « ask before each execution » (``Config.runner_ask``; birds/canvas/work.py ``WorkPolicy.ask_runs``).
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ import zipfile
 
 from birds.canvas import code as codemod
 from birds.canvas import commitmsg, gitrepo
+from birds.canvas import work as workmod
 from birds.harness.extras import ExtraTool
 
 READ_LINES = 300
@@ -231,7 +237,8 @@ def tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None) -> l
     if cfg is not None and runner.configured(cfg):
         out.append(ExtraTool("project_run", _schema("project_run", DESC["project_run"],
                              {"command": {"type": "string", "minLength": 1, "maxLength": COMMAND_MAX}}, ["command"]),
-                             wrap(run_command), read_only=False,
+                             wrap(run_command), read_only=False, sandboxed=True,
+                             asks=lambda a: workmod.is_install(a.get("command")),
                              label="Lancer une commande" if fr else "Run a command", origin="project",
                              info=info("project_run", "Commande (Bird Runner)" if fr else "Command (Bird Runner)")))  # fmt: skip
     return out
@@ -353,6 +360,52 @@ READ_FIRST = {
     "stale": "{path} changed since you read it (it is another version now): nothing was changed. Read it again with "
              "project_read {args}, then redo your change on what it really holds.",
 }  # fmt: skip
+
+
+# A write whose text stands for text it does not hold (« // rest of code ... », « <!-- unchanged --> », « # … reste
+# du code inchangé … »): saved as it is, the file loses its real content. Adapted from qwen-code v1.0.0-preview
+# ``tools/omissionPlaceholderDetector.ts`` (Apache-2.0; there: a comment line that is only « rest of code… »,
+# « unchanged code… », « rest of methods… »), with the French forms a French request brings. Only a line that is
+# NOTHING BUT the marker counts (a comment sign or brackets around it, an ellipsis or the « unchanged » family), and
+# only when the text it replaces did not hold that line already: a tutorial that shows such a line stays writable.
+_OMIT_OPEN = r"(?://+|#+|/\*+|<!--+|\{/\*|--|;+|%+)"
+_OMIT_BODY = (
+    r"(?:the\s+|le\s+|la\s+|les\s+|du\s+)?(?:"
+    r"(?:rest|remaining|remainder|reste|suite)\b(?:\s+(?:of|du|de|des|de\s+la))?(?:\s+[\w'’-]+){0,4}"
+    r"|(?:(?:[\w'’-]+\s+){0,3})(?:unchanged|unmodified|inchang[ée]e?s?|identique|as\s+before|comme\s+avant|"
+    r"same\s+as\s+(?:before|above))(?:\s+[\w'’-]+){0,3}"
+    r"|(?:existing|previous|original|other)\s+(?:code|content|methods?|functions?|styles?|rules?|markup|html|css|js|"
+    r"imports?|tests?|items?|rows?)(?:\s+[\w'’-]+){0,3}"
+    r"|(?:code|contenu|styles?|fonctions?|méthodes?)\s+(?:existante?s?|précédente?s?|d'origine)(?:\s+[\w'’-]+){0,3}"
+    r")"
+)
+_DOTS = r"(?:\.{3,}|…)"
+_OMISSION = re.compile(
+    rf"^\s*(?:{_OMIT_OPEN}\s*[\[(]?\s*{_DOTS}?\s*[\[(]?\s*{_OMIT_BODY}\s*(?:here|ici)?\s*{_DOTS}?\s*[\])]?\s*(?:\*/\}}?|--+>)?"
+    rf"|[\[(]\s*{_DOTS}?\s*{_OMIT_BODY}\s*{_DOTS}\s*[\])]"
+    rf"|{_DOTS}\s*{_OMIT_BODY}\s*{_DOTS})\s*$", re.I)  # fmt: skip
+_OMIT_NEEDS_DOTS = re.compile(r"\b(?:rest|remaining|remainder|reste|suite|existing|previous|original|other|existante?s?|"
+                              r"précédente?s?|origine)\b", re.I)  # fmt: skip
+OMITTED = ("the text you sent holds a placeholder instead of real content (line {n}: « {line} »). Saved as it is, "
+           "{path} would lose what that line stands for. Nothing was saved. Either change only the part that changes "
+           "with project_edit (quote the exact lines to replace), or send the whole real text: every line, no "
+           "« rest of code » marker.")  # fmt: skip
+
+
+def omission(new: str, old: str = "") -> tuple[int, str] | None:
+    """(line number, the line) of the first omission placeholder ``new`` holds and ``old`` did not, else None. The
+    « rest of / existing » family needs an ellipsis on the line (« // rest of the game loop » alone is a title);
+    the « unchanged » family does not (« <!-- unchanged --> »)."""
+    had = {ln.strip() for ln in str(old or "").split("\n")}
+    for n, raw in enumerate(str(new or "").split("\n"), 1):
+        line = raw.strip()
+        if not line or len(line) > 120 or line in had or not _OMISSION.match(line):
+            continue
+        if _OMIT_NEEDS_DOTS.search(line) and not re.search(_DOTS, line) \
+                and not re.search(r"unchanged|unmodified|inchang|identique|as before|comme avant|same as", line, re.I):  # fmt: skip
+            continue
+        return n, line[:80]
+    return None
 
 
 def read_first() -> bool:
@@ -615,6 +668,12 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
     st.setdefault("base", store.open(token).ref())
     st.setdefault("made", [])
     st.setdefault("head", st["base"])
+    if "trees" not in st:  # the tree of every version of this turn, its start first (work.py FLIP_AT: A/B/A/B)
+        try:
+            _r = store.open(token)
+            st["trees"] = [_r.commit_of(st["base"]).tree] if st["base"] else []
+        except Exception:  # noqa: BLE001 - the alternation is then seen from the turn's first change
+            st["trees"] = []
     # read-before-write (qwen-code priorReadEnforcement): {path: the blob the model read or wrote}, for the whole
     # turn (its segments and pauses included)
     seen: dict = st.setdefault("seen", {})
@@ -663,7 +722,27 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
                 got.append(path)
         return got
 
+    def reread(path: str, cap: int) -> str | None:
+        """A file at the head, numbered like project_read and counted as read, for the loop's restore after a
+        handoff (work.py ``_restored``); None when it is gone, binary, secret by its name or longer than ``cap``."""
+        from birds.canvas import exactedit
+
+        r = repo()
+        head = r.ref()
+        tree = r.read_tree(r.commit_of(head).tree) if head else {}
+        got = tree.get(path)
+        if got is None or got[0] not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC):
+            return None
+        data = r.get(got[1])[1]
+        low = "/" + path.lower()
+        if len(data) > cap or gitrepo.is_binary(data) or low.endswith((".env", ".pem", ".key")) or "/.env." in low:
+            return None
+        lines = data.decode("utf-8", "replace").split("\n")
+        seen[path] = got[1]
+        return exactedit.numbered(lines, 0, len(lines))
+
     live["shown"] = mark_shown
+    live["reread"] = reread
     live["examples"] = EXAMPLES  # one valid call per tool, given by the loop with a schema error
 
     def must_read(path: str, blob: str | None) -> None:
@@ -714,6 +793,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             store.write_meta(token, meta)
         st["made"].append(sha)
         st["head"] = sha
+        st["trees"] = [*st.get("trees", [])[-80:], new_tree]
         if on_commit:
             on_commit(sha)
         return sha, changes, note
@@ -748,8 +828,13 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             if gitrepo.is_binary(old[1]):
                 raise gitrepo.GitError("binary", path)
             must_read(path, blobs.get(path))
+            before = old[1].decode("utf-8", "replace")
+            for e in edits if isinstance(edits, list) else []:
+                lazy = omission(str(e.get("new") or ""), before) if isinstance(e, dict) else None
+                if lazy:
+                    raise gitrepo.GitError("omission", OMITTED.format(n=lazy[0], line=lazy[1], path=path))
             try:
-                got["res"] = exactedit.apply(old[1].decode("utf-8", "replace"), edits)
+                got["res"] = exactedit.apply(before, edits)
             except exactedit.EditError as e:
                 raise gitrepo.GitError("edit_failed", str(e)) from None
             files[path] = (old[0], got["res"].text.encode("utf-8"))
@@ -778,6 +863,10 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
             made["new"] = old is None
             if old is not None:
                 must_read(path, blobs.get(path))
+            lazy = omission(content, old[1].decode("utf-8", "replace") if old is not None
+                            and not gitrepo.is_binary(old[1]) else "")  # fmt: skip
+            if lazy:
+                raise gitrepo.GitError("omission", OMITTED.format(n=lazy[0], line=lazy[1], path=path))
             data = content.encode("utf-8")
             if append and old is not None:
                 if gitrepo.is_binary(old[1]):
@@ -869,6 +958,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         changes = r.changes(head, sha)
         st["made"].append(sha)
         st["head"] = sha
+        st["trees"] = [*st.get("trees", [])[-80:], r.commit_of(sha).tree]
         if on_commit:
             on_commit(sha)
         card(sha, changes, "undo")
@@ -928,13 +1018,18 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         err_n = int(getattr(cfg, "runner_err_chars", 1500) or 1500)
         out, err = str(got.get("stdout") or ""), str(got.get("stderr") or "")
         code = got.get("exit_code")
-        failed = bool(got.get("timed_out")) or code not in (0, None)
-        status = "timed out" if got.get("timed_out") else f"exit code {code}"
+        # exit status 1 of grep / rg / diff / test is the command's ANSWER (no match, the files differ), never a
+        # failed run: it must not feed the end gate nor « the same error ×3 » (work.py ``exit_one_answer``)
+        answer = workmod.exit_one_answer(command) if code == 1 and not got.get("timed_out") else None
+        failed = bool(got.get("timed_out")) or (code not in (0, None) and answer is None)
+        status = "timed out" if got.get("timed_out") else f"exit code {code}" + (
+            f": {answer} (an answer, not an error)" if answer else "")
         st["head"] = head
         # the failure's end (both streams: a test runner may write its summary on either), for « the same error »
         error = (err[-700:] + "\n" + out[-800:]).strip() if failed else ""
         st["last_run"] = {"command": command[:300], "ok": not failed, "exit": code, "head": head,
-                          "timed_out": bool(got.get("timed_out")), "error": error}  # fmt: skip
+                          "timed_out": bool(got.get("timed_out")), "error": error,
+                          **({"answer": answer} if answer else {})}  # fmt: skip
         last.clear()
         last.update({"runner": {"remote": True}, "widget": terminal_card(command, got, [], "sh"),
                      "work": {"kind": "run", "ok": not failed, "exit": code}})  # fmt: skip

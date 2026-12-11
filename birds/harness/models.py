@@ -173,6 +173,13 @@ class ModelSpec:
     code_env: Mapping | None = None
     # Bird local: what the installer downloads and the memory it needs (None: the installer's own default model)
     local_files: Mapping | None = None
+    # ---- the agent system (birds/harness/agentsystem.py, docs/MODELS.md § 3 bis)
+    # the model drives a loop of native tool calls over the whole catalogue (the « Agent » systems). False: it runs
+    # the guided harness only, with the prompts it was trained on (Bird S 4B)
+    tool_loop: bool = False
+    # environment variable that names the model's agent system (guided | agent | agent_loop) where no console
+    # stores the choice; the console's choice passes before it
+    env_system: str | None = None
 
     def template_kwargs(self, thinking: bool, level: str | None = None) -> dict:
         """The chat template's keyword arguments for this generation (thinking on or off, effort of the level)."""
@@ -192,7 +199,11 @@ class ModelSpec:
 
     def config(self) -> dict:
         """The harness ``Config`` fields this model sets."""
-        a = self.autonomy
+        from birds.harness import agentsystem
+
+        # the agent system set for this model by its environment variable (the console's choice is applied per turn:
+        # agentsystem.apply). Nothing set: ``self.autonomy`` itself, every value as written in this file
+        a = agentsystem.autonomy(self, live=False)
         out = {f.name: getattr(a, f.name) for f in fields(a)}
         out["max_tokens"] = self.max_tokens
         out["context_tokens"] = self.context_tokens  # the engine's own (probed, learnt from a refusal) still wins
@@ -246,6 +257,7 @@ BIRD_S_4B = ModelSpec(
     local=True,
     energy=None,  # filled from birds.web.settings by spec() (one source of truth for the figures)
     active_params_b=4.0,
+    env_system="BIRD_AGENT_SYSTEM",  # « guided » is the only system it runs: any other value is skipped
 )
 
 # Bird 35B writes whole interactive pages (games, simulations, 3D scenes, apps) on its own: where they run, said once
@@ -316,6 +328,8 @@ BIRD_35B = ModelSpec(
     env_route="BIRD_MODEL_35B_ROUTE",
     free_code=True,  # owner 10/12/2026: « il faut laisser le modèle coder »
     env_context="BIRD_MODEL_35B_CONTEXT",
+    tool_loop=True,
+    env_system="BIRD_MODEL_35B_AGENT_SYSTEM",
     vision=True,
     code_env=CODE_ENV,
     # what one turn sends to the model: at most 8 images, longest side 1 568 px (re-encoded below it), 5 MB each
@@ -355,6 +369,7 @@ BIRD_35B_FAST = replace(
     # page, a patch) was discarded for a weaker second generation. /v1/chat/completions returns the reasoning and
     # the answer apart, and the tool calls parsed by the server's own template
     env_context="BIRD_MODEL_35B_FAST_CONTEXT",
+    env_system="BIRD_MODEL_35B_FAST_AGENT_SYSTEM",
     description={"fr": "Notre grand modèle, en version rapide", "en": "Our large model, in its fast build"},
     local=False,  # Bird local offers the 35B itself (its GGUF files): this entry is the hosted fast endpoint
     local_files=None,

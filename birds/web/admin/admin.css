@@ -1540,6 +1540,149 @@ code {
   }
 }
 
+/* « Système d'agent par modèle » (docs/MODELS.md § 3 bis): one card per model, its systems as radio cards, the
+   read-only « état actuel » chips */
+.agent-block {
+  margin-block-start: var(--sp-6);
+}
+.agent-card {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.agent-badge-off {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+}
+.agent-opts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.agent-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  cursor: pointer;
+}
+.agent-opt:hover:not(.is-no) {
+  background: var(--hover);
+}
+.agent-opt.is-on {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.agent-opt.is-no {
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+.agent-opt:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.agent-opt input {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+.agent-opt input:focus-visible {
+  outline: none;
+}
+.agent-opt-body,
+.agent-opt-about {
+  display: grid;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+}
+.agent-opt-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.agent-opt-about {
+  font-size: var(--fs-s);
+}
+.agent-opt.is-no strong {
+  color: var(--muted);
+}
+.agent-needs {
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+}
+.agent-why {
+  color: var(--warn-ink);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.agent-src {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.agent-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-3);
+  padding-block-start: var(--sp-3);
+  border-block-start: 1px solid var(--line);
+}
+.agent-state-title {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--eco-soft);
+  color: var(--eco);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.agent-chip.is-off {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+@media (max-width: 860px) {
+  .agent-opts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .agent-card {
+    padding: var(--sp-3);
+  }
+}
+
 /* « Nous écrire »: the messages in « Demandes » (an unread one: a dot and a bolder name; the text kept as written) */
 .block h2 {
   display: flex;
