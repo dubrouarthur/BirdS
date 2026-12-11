@@ -190,7 +190,11 @@ def _overview(repo, lang: str, focus: list[str]) -> str:
         mode, sha = tree[path]
         size = len(repo.get(sha)[1]) if mode in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) else 0
         rows.append(f"- {path} ({size} B)")
-    order = [p for p in focus if p in tree] + [p for p in sorted(tree) if p not in focus]
+    # the project's own notes first (its README: each file and its role, asked by the creation prompt), then the
+    # page's files: a later turn starts from the map of the project, not from the file that sorts first
+    notes = [p for p in sorted(tree) if p.lower() in ("readme.md", "agents.md")]
+    order = notes + [p for p in focus if p in tree and p not in notes] + \
+        [p for p in sorted(tree) if p not in focus and p not in notes]  # fmt: skip
     for path in order:
         mode, sha = tree[path]
         if mode not in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC) or private(path):

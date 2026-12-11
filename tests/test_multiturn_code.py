@@ -246,3 +246,21 @@ def test_a_later_turn_that_states_a_new_check_and_a_new_project_are_never_asked_
                                edit_plan(), req, Ctx(), user_sent="ajoute vider", words="ajoute vider", system=None,
                                history=[], lang="fr")  # fmt: skip
     assert not any("none of these checks" in str(m["content"]) for m in run.messages)
+
+
+def test_a_later_turn_starts_from_the_projects_readme_and_is_told_the_files_shown_count_as_read(tmp_path):
+    from birds.web import canvas_work, codegit_web
+
+    s = codegit_web.Store(tmp_path / "p", b"k" * 32)
+    token, repo = s.new("Jeu", {"kind": "bird"}, owner="u")
+    big = "// " + "x" * 5000 + "\n"
+    with s.lock(token):
+        repo.commit({"index.html": b"<!doctype html><title>Jeu</title>", "js/a.js": big.encode(),
+                     "js/b.js": big.encode(), "README.md": b"# Jeu\n- js/game.js : les regles\n"}, "Jeu")  # fmt: skip
+    text = canvas_work._overview(s.open(token), "fr", ["index.html", "js/a.js", "js/b.js"])
+    shown = text.split("sans les relire", 1)[1]
+    # the README comes first among the files shown whole, before the page's own files
+    assert shown.index("README.md:") < shown.index("index.html:")
+    assert "ils comptent comme lus" in text
+    en = canvas_work._overview(s.open(token), "en", [])
+    assert "they count as read" in en

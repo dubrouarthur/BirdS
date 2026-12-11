@@ -63,6 +63,7 @@ montre comme une réponse de Bird **est** une réponse de Bird (signature du ser
 | Cartes personnelles : brief, souvenirs (`recall`), mémoire | **Jamais** |
 | Analyses de fichiers (`datacard`, `workbook`) | Seulement si la case est cochée |
 | Étapes et arguments des outils, raisonnement, brouillon d'e-mail, fichiers produits, canevas, autres versions | Non |
+| Console de Bird Runner (programme, sortie, fichiers écrits) | Non : seules les images que le programme a tracées, en carte à part |
 | Nom du modèle, point d'accès, machine | **Jamais** |
 | Instructions personnelles, mémoire, réglages | **Jamais** (ils ne font pas partie de la conversation) |
 
