@@ -151,3 +151,15 @@ La branche de travail `claude/practical-planck-npk5ip` contient du travail en co
 ### 4. Ensuite
 Liste inchangée de la section 20:45 UTC : finitions image, défauts du mode projet, Excel, lot `next-PLAN.md`, « sans
 résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifiée de secours : `trig_014G1iNiH3x63Md5hEQeEoqY` (21:13 UTC).
+
+### Ajouts 21:10 UTC
+- `bird-atelier-test` et son volume : SUPPRIMÉS (accord du propriétaire).
+- Jeton Railway `bird-atelier` valide ; lot `wf_638a0f40-e15` (tâche `w6wdxj0oh`) : essai d'une vraie Sandbox + revue.
+  Le propriétaire : « faut que les sandbox fonctionnent ».
+- Déploiement : `deploy/runner/check_page.cjs` diffère de la production (lot échecs de modification). À EXCLURE de la
+  fusion vers la branche de production tant que le redéploiement de `bird-runner` n'est pas sûr.
+- Nouveau retour du propriétaire : « en multi turn le code n'avance pas bien ». À FAIRE après le lot échecs de
+  modification (mêmes fichiers) : parcours mesuré à plusieurs tours sur un projet (création d'un jeu 3D, puis 4 demandes
+  de suite : missiles, méchants, score, niveau), compter par tour : modification appliquée ? version livrée ? demande
+  réellement satisfaite (vérifiée dans le navigateur) ? temps ; corriger ce qui bloque ; avec le changement
+  « plus tout dans un seul index.html » (§ 2).
