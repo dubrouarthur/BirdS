@@ -154,3 +154,69 @@ def test_an_mcp_servers_failure_keeps_its_own_sentence():
     ev = HarnessBackend._step_event(0, step, "fr")
     assert ev["summary"] == studio_mcp.message("tool_error", "fr") and ev["preview"] == "boom"
     assert "asked" not in ev["info"]["studio"]
+
+
+# ------------------------------------------------------------------ the whole path, as production ran it
+
+
+def test_the_report_sequence_reaches_the_page_with_its_code_through_the_real_loop(tmp_path, monkeypatch):
+    """The owner's run end to end: the real tool (``codegit_tools``), the real loop (``Agent`` + ``work.Loop``, whose
+    extras turn the refusal into ``guard.ToolError`` and record ``studio.failed``), then the event the page reads.
+    The code comes from the harness's own refusal; nothing written for the model reaches the page."""
+    import json
+
+    from birds.canvas import work as workmod
+    from birds.harness import runner
+    from birds.harness.agent import Agent, Hooks
+    from birds.harness.config import Config
+    from birds.web import codegit_tools, codegit_web
+
+    monkeypatch.setattr(runner, "background_offered", lambda cfg, client=None: None)
+    monkeypatch.delenv("BIRD_WORK_READ_FIRST", raising=False)
+    loop_line = "  for (let i = -2; i < 14; i++) {"
+    body = [f"  const v{i} = {i};" for i in range(100)] + ["function buildCars() {", loop_line, "    road(i);", "  }",
+                                                            loop_line, "    car(i);", "  }", "}"]  # fmt: skip
+    text = "\n".join(["<!doctype html>", "<script>", *body, "</script>", ""])
+    store = codegit_web.Store(tmp_path / "p", b"s" * 32)
+    token, repo = store.new("Mini GTA 3D", {"kind": "bird"})
+    repo.commit({"index.html": text.encode()}, "Crée le jeu")
+
+    def call(name, **args):
+        params = "".join(f"<parameter={k}>\n{v if isinstance(v, str) else json.dumps(v)}\n</parameter>\n"
+                         for k, v in args.items())  # fmt: skip
+        return f"<tool_call>\n<function={name}>\n{params}</function>\n</tool_call>"
+
+    class Tok:
+        def apply_chat_template(self, msgs, tools=None, add_generation_prompt=True, tokenize=False, **kw):
+            return json.dumps(msgs, ensure_ascii=False, default=str)
+
+    class Model:
+        def __init__(self, texts):
+            self.texts = list(texts)
+
+        def generate(self, prompt, max_tokens, stop=None, **kw):
+            out = self.texts.pop(0) if self.texts else "Fini."
+            return {"text": out, "completion_tokens": 1, "prompt_tokens": 1, "finish_reason": "stop"}
+
+    same = call("project_edit", path="index.html", message="Corriger la boucle des voitures",
+                edits=[{"old": " for (let i = -2; i < 14; i++) {", "new": " for (let i = 0; i < 6; i++) {"}])  # fmt: skip
+    cfg = Config(workspace=tmp_path, audit_file=None, context_tokens=0, max_tokens=1024, max_calls_per_step=6,
+                 max_result_chars=24000)  # fmt: skip
+    st, live = {}, {}
+    tools = codegit_tools.work_tools(store, token, lang="fr", cfg=cfg, state=st, live=live)
+    agent = Agent(Model([call("project_read", path="index.html"), same, same, "Bloqué."]), Tok(), cfg,
+                  confirm=lambda tool, args: True, hooks=Hooks(), extras=tools)  # fmt: skip
+    loop = workmod.Loop(agent, {t.name: t for t in tools}, workmod.WorkPolicy(no_progress=99, end_gates=0), "fr",
+                        False, st, {"token": token}, live, head=lambda: store.open(token).ref())  # fmt: skip
+    run = loop.run([{"role": "system", "content": "sys"}, {"role": "user", "content": "Corrige les voitures."}])
+    failed = [s for s in run.steps if s.tool == "project_edit" and s.error]
+    assert len(failed) == 2
+    for lang, want in (("fr", "Le texte à remplacer apparaît 2 fois dans index.html : Bird ne sait pas lequel changer."),
+                       ("en", "The text to replace appears 2 times in index.html: Bird cannot tell which one to change.")):  # fmt: skip
+        for i, step in enumerate(failed):
+            ev = HarnessBackend._step_event(i, step, lang)
+            assert ev["status"] == "error" and ev["summary"] == want
+            got = ev["info"]["studio"]
+            assert got["project"] is True and "asked" not in got  # nobody was asked: the policy allowed the write
+            assert got["failed"] == {"code": "edit_many", "n": 2, "lines": [104, 107]}
+            assert ev["preview"] == "" and "project_read" not in str(ev) and "matches" not in str(ev)
