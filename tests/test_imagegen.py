@@ -429,7 +429,7 @@ def test_the_callers_key_is_a_keyed_hash_and_limits_come_from_the_settings():
     env = Settings.from_env({"BIRD_ANON_DAILY_IMAGES": "1", "BIRD_USER_DAILY_IMAGES": "7", "BIRD_PRO_DAILY_IMAGES": "50",
                              "BIRD_TOTAL_DAILY_IMAGES": "300"})  # fmt: skip
     assert (env.anon_daily_images, env.user_daily_images, env.pro_daily_images, env.total_daily_images) == (1, 7, 50, 300)
-    assert images_web.limit_for(s, None) == (3, "anon")
+    assert images_web.limit_for(s, None) == (0, "anon")
     assert images_web.limit_for(s, SimpleNamespace(id="u1", tier="free")) == (15, "free")
     assert images_web.limit_for(s, SimpleNamespace(id="u1", tier="pro")) == (100, "pro")
     a, b = IG.caller_key(b"k" * 32, "member", "u1"), IG.caller_key(b"k" * 32, "member", "u2")
