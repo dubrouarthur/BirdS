@@ -53,7 +53,7 @@ def db(request):
 
 def test_store_pool_add_respects_its_size_and_the_fleet(db):
     a = db.new_account()
-    n = ["%032x" % i for i in range(1, 6)]
+    n = [f"{i:032x}" for i in range(1, 6)]
     assert db.call("pool_add", None, {"nonce": n[0], "policy": WANT, "size": 2, "fleet_cap": 3})["added"]
     assert db.call("pool_add", None, {"nonce": n[1], "policy": WANT, "size": 2, "fleet_cap": 3})["added"]
     assert db.call("pool_add", None, {"nonce": n[2], "policy": WANT, "size": 2, "fleet_cap": 3}) == {"added": False,

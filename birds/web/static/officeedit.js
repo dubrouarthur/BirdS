@@ -37,6 +37,7 @@ const FR = {
   "oe.back.original": "Revenir à l'original",
   "oe.back.ask": "Rétablis la version {n} de {name}",
   "oe.source": "Vérifié par Bird en rouvrant le fichier · {how}",
+  "oe.open": "Ouvrir dans le tableur",
   "tool.edit_office_file": "Modification du fichier",
   "tool.run_office_script": "Script sur le fichier",
   "live.edit_office_file": "Bird modifie votre fichier",
@@ -72,6 +73,7 @@ const EN = {
   "oe.back.original": "Go back to the original",
   "oe.back.ask": "Restore version {n} of {name}",
   "oe.source": "Verified by Bird by opening the file again · {how}",
+  "oe.open": "Open in the spreadsheet",
   "tool.edit_office_file": "File edit",
   "tool.run_office_script": "Script on the file",
   "live.edit_office_file": "Bird is editing your file",
@@ -118,6 +120,8 @@ export function officeEditView(w) {
     lost: "",
     back: [],
     source: "",
+    // a workbook version: one tap opens it in the grid beside the chat (workbook.js openDelivered)
+    open: w?.kind === "xlsx" && version >= 2 && file ? t("oe.open") : "",
   };
   if (how === "restore") view.none = fmt(t("oe.restored"), { from: num(w?.from), n: version });
   else {
@@ -224,8 +228,20 @@ export function renderOfficeEdit(w) {
           ),
         )
       : null,
+    v.open
+      ? h(
+          "div",
+          { class: "oe-back" },
+          h("button", { type: "button", class: "oe-chip", onclick: () => openGrid(v.file, w?.lang) }, icon("make_sheet"), h("span", { text: v.open })),
+        )
+      : null,
     h("p", { class: "widget-source", text: v.source }),
   );
+}
+
+/** The delivered workbook in the grid (loaded on first need: never a static import of the first screen). */
+function openGrid(file, lang) {
+  import("./workbook.js").then((m) => m.openDelivered(file, { lang: lang === "en" ? "en" : "fr" })).catch(() => {});
 }
 
 /** The card as plain text (copy, export). */

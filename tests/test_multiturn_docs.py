@@ -13,7 +13,6 @@ import pytest
 from birds.canvas import officemap
 from birds.harness import agent as agent_mod
 from birds.harness import officetools
-
 from tests.test_office_edit_tools import RunStub, agent_for, call, ctx_for, docx_bytes, pptx_bytes
 
 FIXTURES = Path(__file__).resolve().parents[1] / "evals/office_edit/fixtures"

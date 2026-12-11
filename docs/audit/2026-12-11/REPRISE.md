@@ -239,3 +239,8 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
 - **Bibliothèque de connecteurs** `wf_8ab392ff-4fa` : collecte registre MCP officiel + éditeurs officiels, poignée de main vérifiée, icônes locales (simple-icons CC0 + logos éditeurs), interface pour des centaines d'entrées.
 - **Studio workflows + Cadrage + POC** `wf_6e803876-aec` : docs/STUDIO_WORKFLOWS.md, étapes, modèles de cas complexes, note de cadrage, POC évalué et partageable.
 - Reprise : `Workflow({scriptPath, resumeFromRunId})`.
+
+## 23:15 UTC — relances et extensions
+- Documents natifs `wf_582009b8-f03` relancé et ÉTENDU : diapos en code natif, puis Word / Excel / PDF par le même moteur (avant/après mesurés), revues.
+- Atelier `wf_00b07c5b-04d` relancé et ÉTENDU : préparation (réserve chaude, inscrits) → exécuteur « façon Qwen Code » (outils, shell, tâches de fond, aperçu, /work ↔ git) → branchement au chat → mesures des parcours → revue finale + étapes de déploiement.
+- Academy relancée en v2 `wf_0192eb16-1f2` : 8 parcours très complets, examen final, certificat vérifiable, illustrations laine (90 existantes dans scratchpad/wool + ≤16 nouvelles Higgsfield, budget crédits ~34).

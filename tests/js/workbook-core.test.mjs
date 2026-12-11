@@ -394,3 +394,21 @@ test("a copied cell that starts with a quote is pasted back as it was", () => {
   const rows = [['"Bonjour" dit-il', "b"], ['"', "x"]];
   assert.deepEqual(K.parseTsv(K.toTsv(rows)).rows, rows);
 });
+
+// docs/measures/multiturn-docs-2026-12-11.md: the grid beside the chat shows the version Bird delivered by editing
+// the person's file (« ventes-v3.xlsx »), never the file as first attached
+test("the family of a delivered version and the newest one of a conversation", () => {
+  assert.deepEqual(K.officeFamily("Ventes_2026-v3.xlsx"), { stem: "ventes_2026", ext: ".xlsx", n: 3 });
+  assert.deepEqual(K.officeFamily("ventes_2026.xlsx"), { stem: "ventes_2026", ext: ".xlsx", n: 1 });
+  assert.deepEqual(K.officeFamily("plan-v.xlsx"), { stem: "plan-v", ext: ".xlsx", n: 1 });
+  const turns = [
+    { role: "user", files: [{ name: "ventes-v9.xlsx", data: "QQ==" }] }, // never the person's own message
+    { role: "assistant", files: [{ name: "ventes-v2.xlsx", data: "AA==" }, { name: "autre-v5.xlsx", data: "AA==" }] },
+    { role: "assistant", files: [{ name: "ventes-v3.xlsx", data: "BB==" }, { name: "ventes-v4.docx", data: "AA==" }] },
+    { role: "assistant", files: [{ name: "ventes-v4.xlsx", data: "" }] }, // no data kept: not openable
+  ];
+  assert.deepEqual(K.newestDelivered(turns, "ventes.xlsx"), { name: "ventes-v3.xlsx", data: "BB==", version: 3 });
+  assert.deepEqual(K.newestDelivered(turns, "Ventes-v2.xlsx"), { name: "ventes-v3.xlsx", data: "BB==", version: 3 });
+  assert.equal(K.newestDelivered(turns, "rapport.xlsx"), null);
+  assert.equal(K.newestDelivered(null, "ventes.xlsx"), null);
+});

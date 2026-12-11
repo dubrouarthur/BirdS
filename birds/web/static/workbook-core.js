@@ -716,10 +716,41 @@ export function cardOf(turn) {
   return all.find((w) => w && w.type === "workbook") || null;
 }
 
+// ------------------------------------------------------------------ the versions Bird delivered (edit_office_file)
+
+/** « ventes-v3.xlsx » → {stem: "ventes", ext: ".xlsx", n: 3}; a name without « -vN » is version 1 (the person's own
+ * file). The same rule as the server's (birds/harness/officetools.py family). */
+export function officeFamily(name) {
+  const m = /^(.*?)(\.[A-Za-z0-9]{1,5})$/.exec(String(name || ""));
+  const [stem, ext] = m ? [m[1], m[2].toLowerCase()] : [String(name || ""), ""];
+  const v = /^(.+?)-v([1-9]\d?)$/.exec(stem);
+  return v ? { stem: v[1].toLowerCase(), ext, n: Number(v[2]) } : { stem: stem.toLowerCase(), ext, n: 1 };
+}
+
+/** The newest version of the family of `name` that Bird delivered in `turns` (the answers' files, with their data):
+ * {name, data, version}, or null when there is none newer than version 1. The grid beside the chat shows it: live
+ * 11/12/2026, the agent delivered « ventes-2025-v4.xlsx » and the grid still showed the file as attached. */
+export function newestDelivered(turns, name) {
+  const want = officeFamily(name);
+  let best = null;
+  for (const turn of Array.isArray(turns) ? turns : []) {
+    if (!turn || turn.role !== "assistant") continue;
+    for (const f of Array.isArray(turn.files) ? turn.files : []) {
+      if (!f || typeof f.name !== "string" || typeof f.data !== "string" || !f.data) continue;
+      const fam = officeFamily(f.name);
+      if (fam.stem !== want.stem || fam.ext !== want.ext || fam.n < 2) continue;
+      if (!best || fam.n >= best.version) best = { name: f.name, data: f.data, version: fam.n };
+    }
+  }
+  return best;
+}
+
 // ------------------------------------------------------------------ words (FR first, EN parity)
 
 export const WORDS = {
   fr: {
+    delivered: "Version {n} livrée par Bird, en lecture seule : pour la modifier, demandez-le à Bird.",
+    deliveredShown: "Version {n} livrée par Bird affichée.", deliveredOnly: "Cette version livrée par Bird se lit seulement : demandez la modification à Bird.",
     sheets: "{n} feuilles", sheet1: "1 feuille", tables: "{n} tableaux Excel", table1: "1 tableau Excel",
     formulas: "{n} formules", formula1: "1 formule", open: "Ouvrir", download: "Télécharger", xlsx: "Classeur Excel",
     csv: "Feuille active en CSV", version: "v{n}", versionLong: "Version {n}", undo: "Annuler", undone: "Version {n} annulée : le classeur revient à la version {m}.",
@@ -800,6 +831,8 @@ export const WORDS = {
       addColumn: "Ajoute une colonne " },
   },
   en: {
+    delivered: "Version {n} delivered by Bird, read only: to change it, ask Bird.",
+    deliveredShown: "Version {n} delivered by Bird shown.", deliveredOnly: "This version delivered by Bird is read only: ask Bird for the change.",
     sheets: "{n} sheets", sheet1: "1 sheet", tables: "{n} Excel tables", table1: "1 Excel table", formulas: "{n} formulas",
     formula1: "1 formula", open: "Open", download: "Download", xlsx: "Excel workbook", csv: "Active sheet as CSV",
     version: "v{n}", versionLong: "Version {n}", undo: "Undo", undone: "Version {n} undone: the workbook is back to version {m}.",
