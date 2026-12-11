@@ -13941,9 +13941,8 @@ html[data-first] #btn-new {
   text-overflow: clip;
 }
 @container top (max-width: 620px) {
-  .btn-deliverables .deliv-label,
-  .btn-notes .nt-chip-word,
-  .btn-footprint .fp-chip-word {
+  .top .nt-chip-word,
+  .top .fp-chip-word {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

@@ -200,6 +200,11 @@ for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
 export const WORK_STRINGS = { fr: FR, en: EN };
 
 /** « +12 −3 », each side with its spoken label; null when nothing was counted. */
+// the heading of the results kept in the working area until the answer lands (turns.js heldResults)
+export function heldHead() {
+  return [h("p", { class: "work-h act-held-h", text: t("wk.results.title") }), h("p", { class: "act-held-hint", text: t("wk.results.hint") })];
+}
+
 export function diffStat(plus, minus) {
   if (!plus && !minus) return null;
   return h(

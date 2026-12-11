@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT))
 CASES = ROOT / "evals/office_edit/cases.json"
 FIXTURES = ROOT / "evals/office_edit/fixtures"
 EXT = {"deck": "pptx", "doc": "docx", "sheet": "xlsx"}
-CLOSING = re.compile(r"^\W*(merci|thank you|thanks|questions)\b", re.I)
+CLOSING = re.compile(r"^\W*(merci|thank you|thanks|questions|sources)\b", re.I)
 HOLDER = re.compile(r"^[\s\W_]*(?:todo|tbd|lorem ipsum.*|[àa] compl[ée]ter|sous-?titre|subtitle)?[\s\W_]*$", re.I)
 
 
@@ -90,10 +90,10 @@ def _pptx(data: bytes) -> dict:
             "notes": sum(s["notes"] for s in slides), "holders": [h for s in slides for h in s["holders"]],
             "title_only": [i for i, s in enumerate(slides, 1) if s["title_only"]],
             "cover_subtitle": slides[0]["body"][0][:160] if slides and slides[0]["body"] else "",
-            # (the builder's own closing slide, « Merci » and one line, is not a content slide)
+            # (the builder's own last slides, « Sources » and « Merci », are not content slides)
             "thin": [i for i, s in enumerate(slides[1:], 2) if not s["title_only"] and s["body_words"] < 12
                      and not s["tables"] and not s["pictures"] and not s["groups"]
-                     and not (i == len(slides) and CLOSING.match(s["title"]))],
+                     and not (i >= len(slides) - 1 and CLOSING.match(s["title"]))],
             "width_in": round(Emu(prs.slide_width).inches, 2)}  # fmt: skip
 
 
@@ -289,6 +289,7 @@ def run_turn(client, page: Page, turn: dict, out: Path, tag: str) -> dict:
         if w.get("type") == "workbook":
             p = w.get("patch") or {}
             row["workbook"] = {"name": w.get("name"), "version": w.get("version"), "applied": bool(p.get("applied")),
+                               "sheet_rows": [g.get("rows") for g in w.get("sheets") or []],
                                "rows": [g.get("n") for g in w.get("regions") or []], "lines": p.get("lines"),
                                "error": w.get("error"), "next": len(w.get("next") or [])}  # fmt: skip
             att = next((a for a in page.attachments if a["name"] == w.get("name")), None)
@@ -366,7 +367,11 @@ def judge(check: str, row: dict, first: dict | None, case: dict) -> bool | None:
         "workbook_card_applied": lambda: bool(wb.get("applied")),
         "same_name": lambda: wb.get("name") == "Apprendre-le-piano.csv",
         "version_2": lambda: wb.get("version") == 2,
-        "one_more_row": lambda: bool(wb.get("rows")) and row.get("rows0") is not None and wb["rows"][0] == row["rows0"] + 1,
+        # one more row in the sheet (header + the rows it had + 1); a labelled total row is not counted in the
+        # region's data rows by the workbook's map, so the sheet's own row count decides
+        "one_more_row": lambda: row.get("rows0") is not None and (
+            (bool(wb.get("rows")) and wb["rows"][0] == row["rows0"] + 1)
+            or (bool(wb.get("sheet_rows")) and wb["sheet_rows"][0] == row["rows0"] + 2)),
         "no_new_canvas": lambda: not cv,
         "no_new_file": lambda: not row.get("files"),
         "next_chips": lambda: (wb.get("next") or 0) + len(row.get("chips") or []) >= 2,
@@ -409,6 +414,8 @@ def main() -> int:
     ap.add_argument("--complex", default="", help="a case id of evals/agent_journeys/complex_cases.json (its xlsx "
                     "fixture under evals/agent_journeys/fixtures), run in place of the office_edit cases")
     ap.add_argument("--turns", type=int, default=0, help="with --complex: only the first N turns")
+    ap.add_argument("--shared-slot", action="store_true", help="the endpoint's single slot is shared with other "
+                    "runs: side calls may queue, a timeout does not switch the turn to the fallback model")
     ap.add_argument("--no-runner", action="store_true", help="no Bird Runner: typed operations only")
     a = ap.parse_args()
     cases = json.loads(CASES.read_text("utf-8"))
@@ -442,9 +449,20 @@ def main() -> int:
         return _orig(self, why)
 
     _models.TurnClient._switch = switch
+    if a.shared_slot:
+        # one model slot shared with other runs: a short side call (the Mode Réflexion picker, 2.5 s; the self-check,
+        # 8 s) that waits in the queue times out, and a timeout hands the whole turn to the fallback model. Here the
+        # « fallback » is the same endpoint under another profile, so the turn would be measured as another product:
+        # the side calls get the time to queue, and a timeout does not switch the turn's model
+        from birds.harness import reflexion as _reflexion
+        from birds.harness import selfcheck as _selfcheck
+
+        _models.FALLBACK_KINDS = _models.FALLBACK_KINDS - {"timeout"}
+        _reflexion.decide.__kwdefaults__["budget"] = 30.0
+        _selfcheck.BUDGET_S = 40.0
     from birds.harness.tools.opendata import http as _od
 
-    _get, rec = _od.get, json.loads((FIXTURES / "encyclopedia_tour_eiffel.json").read_text("utf-8"))
+    _get, rec = _od.get, json.loads((CASES.parent / "fixtures/encyclopedia_tour_eiffel.json").read_text("utf-8"))
 
     def get(ctx, u, _orig=_get, **kw):  # the encyclopedia, when this machine cannot reach it (a recorded lead)
         try:
@@ -473,7 +491,7 @@ def main() -> int:
 
     from birds.web.entry import create_app_from_env
 
-    report = {"label": a.label, "model": os.environ.get("BIRD_MODEL_EVAL") or os.environ.get("BIRD_MODEL"),
+    report = {"label": a.label, "shared_slot": a.shared_slot, "model": os.environ.get("BIRD_MODEL_EVAL") or os.environ.get("BIRD_MODEL"),
               "runner": not a.no_runner, "sessions": []}  # fmt: skip
     try:
         with TestClient(create_app_from_env()) as client:

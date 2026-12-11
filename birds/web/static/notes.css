@@ -30,7 +30,7 @@
   border-radius: 14px;
   background: var(--bg);
 }
-.nt-note.is-editing {
+.nt-note.nt-editing {
   border-color: var(--accent);
   background: var(--surface);
 }
@@ -174,11 +174,11 @@
   margin-block-start: 2px;
   color: var(--eco);
 }
-.btn-notes .icon {
+#btn-notes .icon {
   color: var(--ink-2, var(--ink));
 }
 @media (max-width: 480px) {
-  .notes-panel .modal-body {
+  .notes-panel .nt-shell {
     padding: 18px 14px;
   }
   .nt-note {
@@ -186,7 +186,7 @@
   }
 }
 @media (pointer: coarse) {
-  .nt-note-head .btn-icon {
+  .nt-note-head button {
     min-inline-size: 44px;
     min-block-size: 44px;
   }

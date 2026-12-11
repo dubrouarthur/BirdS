@@ -52,7 +52,7 @@ import { activityEl, answerSummary, slowText, sumDuration, summaryNodes, timeTex
 import { browserRead, groupSteps, isFailure } from "./activity-data.js";
 import { isMcpStep, mcpCard } from "./mcp-step.js"; // the card of a Studio agent's MCP tool call
 import { isWorkTurn } from "./work-data.js"; // a code / document work turn: its own activity view (work-view.js)
-import { todoList, workEnd, workRowsEl } from "./work-view.js";
+import { heldHead, todoList, workEnd, workRowsEl } from "./work-view.js";
 import { pendingRuns } from "./terminal-data.js"; // the console of Bird's remote computer while a run is in progress
 export { applyThinkEvent } from "./activity-data.js"; // the live reasoning's event, for app.js (which loads this module lazily)
 import { thinkingTail } from "./activity-data.js";
@@ -2395,8 +2395,7 @@ function heldResults(turn, entry) {
     n,
     nodes: () =>
       [
-        h("p", { class: "work-h act-held-h", text: t("wk.results.title") }),
-        h("p", { class: "act-held-hint", text: t("wk.results.hint") }),
+        ...heldHead(),
         h("div", { class: "act-held" }, widgetsFor(turn, entry), renderCharts(turn)),
       ],
   };

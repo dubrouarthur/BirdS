@@ -191,7 +191,7 @@ function editor(notes, was) {
 }
 
 function noteCard(notes, name) {
-  if (editing === name) return h("li", { class: "nt-note is-editing" }, editor(notes, name));
+  if (editing === name) return h("li", { class: "nt-note nt-editing" }, editor(notes, name));
   const asking = confirming === name;
   return h(
     "li",
@@ -246,7 +246,7 @@ function draw() {
         ? []
         : [h("div", { class: "nt-empty" }, icon("edit"), h("p", { class: "nt-empty-title", text: t("nt.empty") }), h("p", { class: "muted", text: t("nt.empty.hint") }))]),
     ...(editing === ""
-      ? [h("div", { class: "nt-note is-editing" }, editor(notes, ""))]
+      ? [h("div", { class: "nt-note nt-editing" }, editor(notes, ""))]
       : full
         ? []
         : [h("button", { class: "btn btn-outline btn-small nt-add", type: "button", "data-act": "nt-add", onclick: () => ((editing = ""), (confirming = ""), draw()) }, icon("plus"), h("span", { text: t("nt.add") }))]),
@@ -260,7 +260,7 @@ function build() {
   dialog = h(
     "dialog",
     { id: "notes-panel", class: "modal notes-panel", "aria-labelledby": "nt-title", "aria-describedby": "nt-lead" },
-    h("div", { class: "modal-body" }, h("div", { class: "modal-head" }, h("h2", { id: "nt-title", text: t("nt.title") }), close), h("div", { class: "nt-body" })),
+    h("div", { class: "modal-body nt-shell" }, h("div", { class: "modal-head" }, h("h2", { id: "nt-title", text: t("nt.title") }), close), h("div", { class: "nt-body" })),
   );
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (e) => e.target === dialog && dialog.close()); // a click on the backdrop
