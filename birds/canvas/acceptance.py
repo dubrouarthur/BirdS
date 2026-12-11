@@ -328,10 +328,14 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     t0 = time.monotonic()
     done: dict[int, Outcome] = {}
     todo = list(range(len(checks)))
-    probe = len(checks) < RUNNER_MAX  # the page at load, played once, last (``AT_LOAD_CHECK``)
+    # the page at load (``AT_LOAD_CHECK``), played once, FIRST: the runner shares a call's time out evenly, so a probe
+    # played last on a heavy page (three.js in software WebGL) was often left no time (live 11/12/2026, micro
+    # measure: no fact at all); first, it always gets its share, and a model check it leaves no time for is played
+    # again in the next call (ROUNDS), never counted as a failure
+    probe = len(checks) < RUNNER_MAX
     load_text = ""
     for _ in range(ROUNDS):
-        sent = [checks[i] for i in todo] + ([AT_LOAD_CHECK] if probe else [])
+        sent = ([AT_LOAD_CHECK] if probe else []) + [checks[i] for i in todo]
         got = _post(cfg, doc, frame, sent, session, client)
         if not got.ran:
             if done:
@@ -340,8 +344,7 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         outcomes = list(got.outcomes)
         if probe:
             probe = False
-            mine = outcomes[len(todo)] if len(outcomes) > len(todo) else None
-            outcomes = outcomes[: len(todo)]
+            mine = outcomes.pop(0) if outcomes else None
             if mine is not None and mine.ran and not mine.timed:
                 load_text = str(mine.facts.get("text_after") or "")
         progress = False

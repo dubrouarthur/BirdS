@@ -262,16 +262,15 @@ async function run(browser, cfg) {
   check(!(await page.locator(".sd-src [data-doc-remove]").count()), "no document of an attached base can be removed from here");
 
   // ---- a reference whose base is not on this device
-  await sleep(900); // the draft is written 600 ms after the last change
   const id2 = await page.evaluate(() => location.hash.split("/").pop());
+  await page.click(".sd-back"); // the draft is written on the way out
+  await page.waitForSelector(`[data-agent="${id2}"] .sd-card-link`);
   await page.evaluate((id) => {
     const key = "bird.studio.drafts.v1:browser";
     const all = JSON.parse(localStorage.getItem(key) || "{}");
     all[id].agent.knowledge.push({ id: "kbElsewhere1", name: "Contrats 2026" });
     localStorage.setItem(key, JSON.stringify(all));
   }, id2);
-  await page.click(".sd-back");
-  await page.waitForSelector(`[data-agent="${id2}"] .sd-card-link`);
   await page.click(`[data-agent="${id2}"] .sd-card-link`);
   await page.waitForSelector(".sd-src.is-missing");
   check(tx.missing.test(await page.locator(".sd-src.is-missing").innerText()), "a base of another device says « Absente de cet appareil »");

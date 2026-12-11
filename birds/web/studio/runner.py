@@ -34,9 +34,10 @@ from . import mcp, seal, spec
 SKILL_BUDGET = 9000  # characters of skill bodies loaded into one turn (≈ 2 600 tokens)
 PICK_TOKENS = 40
 PICK_BUDGET_S = 3.0
-HEAD = {
+HEAD = {  # the instructions speak to the agent (« tu »); the agent speaks to the person (« vous », unless they ask)
     "fr": "Tu es « {name} », un agent créé avec Bird AI Studio par la personne qui te parle. Ton rôle et tes "
-    "consignes, à suivre pour le fond, le ton et le format de tes réponses :",
+    "consignes, à suivre pour le fond, le ton et le format de tes réponses (elles te tutoient ; toi, vouvoie la "
+    "personne, sauf si elles demandent le tutoiement) :",
     "en": "You are « {name} », an agent made with Bird AI Studio by the person talking to you. Your role and your "
     "instructions, to follow for the substance, tone and format of your answers:",
 }

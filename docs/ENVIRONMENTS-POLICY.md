@@ -153,7 +153,8 @@ adresse, un jeton, un identifiant de machine, un fournisseur.
 | `BIRD_ATELIER` | `0` / `owner` / `1` : qui reçoit l'Atelier (défaut `0`) |
 | `BIRD_ATELIER_RAILWAY_TOKEN` | jeton de projet de l'environnement Railway qui ne contient **que** les machines (secret, jamais dans un fichier) |
 | `BIRD_ATELIER_RAILWAY_ENVIRONMENT` | identifiant de cet environnement |
-| `BIRD_ATELIER_CHECKPOINT` | nom du point de reprise « outils » dont démarrent les machines |
+| `BIRD_ATELIER_CHECKPOINT` | nom du point de reprise (machine dorée, `scripts/atelier_golden.py`) dont démarrent les machines |
+| `BIRD_ATELIER_REGION` | région d'une machine créée sans point de reprise (défaut `europe-west4-drams3a`) ; avec un point de reprise, celle de sa capture |
 | `BIRD_ATELIER_CAP` | machines vivantes par compte (défaut 2) |
 | `BIRD_ATELIER_FLEET_CAP` | machines vivantes au total (défaut 40) |
 | `BIRD_ATELIER_IDLE_MIN` | minutes d'inactivité avant rangement (défaut 30, de 1 à 120) |

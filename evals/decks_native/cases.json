@@ -1,0 +1,10 @@
+{
+ "about": "Five new-deck requests (FR) used to measure deck design before / after the native-code path (docs/measures/decks-native-2026-12-11.md). One turn each, no attachment.",
+ "cases": [
+  {"id": "eiffel", "ask": "Fais une présentation sur la tour Eiffel"},
+  {"id": "pme", "ask": "Présente les résultats trimestriels d'une PME : CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients, objectifs 2027"},
+  {"id": "pitch", "ask": "Un pitch pour une appli de covoiturage rural"},
+  {"id": "cyber", "ask": "Formation : les bases de la cybersécurité pour des employés"},
+  {"id": "energie", "ask": "Compare l'énergie solaire et l'éolien pour une commune"}
+ ]
+}

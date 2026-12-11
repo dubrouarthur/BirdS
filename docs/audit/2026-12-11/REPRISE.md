@@ -200,3 +200,7 @@ résultat » de la recherche encyclopédique, connecteurs / MCP. Tâche planifi�
   `docs/measures/decks-native-2026-12-11.md`, captures `docs/screenshots/decks-{before,after}-2026-12-11/`. Ensuite, même
   méthode pour Word (rapports) et Excel (tableurs) neufs : À FAIRE après ce lot (le lot multi-tours documents couvre
   l'édition des fichiers téléversés).
+- 21:55 UTC : panneau Session « Part de la fenêtre non mesurée pour ce modèle » → `BIRD_MODEL_35B_FAST_CONTEXT=32768`
+  posée sur Vercel (production + preview ; valeur lue sur `/props` du point d'accès, `n_ctx` 32768) ; elle sert aussi à
+  ajuster l'historique (`fit_history`). Redéploiement du même commit : `dpl_6bLaqS2MdpYjutHx5yREJkvnowwc`.
+  `BIRD_MODEL_35B_CONTEXT` (35B non rapide) non posée : son point d'accès n'est pas joignable depuis la session.
