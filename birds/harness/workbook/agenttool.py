@@ -29,6 +29,7 @@ import copy
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 
 from birds.harness import guard
@@ -36,7 +37,9 @@ from birds.harness.workbook.model import TABULAR_EXT
 
 log = logging.getLogger("bird.workbook")
 
-STATE_FILE = ".bird_workbook.json"
+_STATE: dict[str, dict[str, list]] = {}  # {workspace: {file: patch log}}, this process, newest last
+_LOCK = threading.Lock()
+MAX_STATES = 256
 MAX_PATCHES = 200
 MAP_CHARS = 1500
 NAME = "edit_workbook"
@@ -74,31 +77,34 @@ CONTEXT = {
 
 def note_state(workspace: Path, names: list[str], patches: dict | None) -> None:
     """Called by ``hooks.prepare`` for every turn whose conversation holds a tabular file: the files and the patch
-    logs the browser sent are written beside them, so that the agent loop (which only has the workspace) works on
-    the workbook as the person sees it. Never raises."""
+    logs the browser sent are kept for the agent loop of the same request (which only has the workspace), so that
+    it works on the workbook as the person sees it. In memory, keyed by the workspace (a web request has its own
+    temporary one): nothing is written beside the person's files. Never raises."""
     try:
         files = {}
         for n in names:
             p = Path(workspace) / n
             if str(n).lower().endswith(TABULAR_EXT) and p.is_file():
                 got = (patches or {}).get(n) or (patches or {}).get(p.name) or []
-                files[str(n)] = got[:MAX_PATCHES] if isinstance(got, list) else []
-        if files:
-            (Path(workspace) / STATE_FILE).write_text(json.dumps({"files": files}, ensure_ascii=False, default=str),
-                                                      encoding="utf-8")  # fmt: skip
-    except Exception:  # noqa: BLE001 - a note that cannot be written: the turn goes on without the tool
-        log.debug("workbook state not written", exc_info=True)
+                files[str(n)] = json.loads(json.dumps(got[:MAX_PATCHES], default=str)) if isinstance(got, list) else []
+        key = str(Path(workspace).resolve())
+        with _LOCK:
+            _STATE.pop(key, None)
+            if files:
+                _STATE[key] = files
+                while len(_STATE) > MAX_STATES:
+                    _STATE.pop(next(iter(_STATE)))
+    except Exception:  # noqa: BLE001 - a note that cannot be kept: the turn goes on without the tool
+        log.debug("workbook state not kept", exc_info=True)
 
 
 def _files(workspace) -> dict[str, list]:
     try:
         root = Path(workspace).resolve()
-        f = root / STATE_FILE
-        if not f.is_file() or f.is_symlink():
-            return {}
-        raw = json.loads(f.read_text(encoding="utf-8")).get("files")
+        with _LOCK:
+            raw = dict(_STATE.get(str(root)) or {})
         out = {}
-        for n, patches in (raw or {}).items():
+        for n, patches in raw.items():
             p = (root / str(n)).resolve()
             # an .xlsx is the office tools' (officetools.py: the real file edited, a new version of the file);
             # this tool is for the tables the spreadsheet opened as text (CSV, TSV) and for .xlsm

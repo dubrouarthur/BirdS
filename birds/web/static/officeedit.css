@@ -9,7 +9,7 @@
   margin: 0;
   min-inline-size: 0;
 }
-.mod-officeedit .mod-title .icon {
+.mod-officeedit > h3 .icon {
   color: var(--eco);
 }
 .oe-file {

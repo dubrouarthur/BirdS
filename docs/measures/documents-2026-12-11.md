@@ -30,7 +30,7 @@ la main). Données : `documents-2026-12-11.json`.
 | D t1 | présentation de 8 diapos (cybersécurité) | 18,1 | 2/3 | 11 diapos pour 8 demandées |
 | D t2 | raccourcir la diapo 4, ajouter une conclusion | 5,1 | 1/1 | conclusion ajoutée ; « Les risques business » en double (non contrôlé par le banc) |
 | D t3 | exporter en PowerPoint | 0,6 | 1/1 | fichier rendu, 10 diapos |
-| E t1 | rapport Word de 2 pages avec tableau | 39,0 | 1/2 | 2 tableaux ; longueur hors de la cible de 2 pages |
+| E t1 | rapport Word de 2 pages avec tableau | 39,0 | 1/2 | 2 tableaux ; hors de la fourchette de 500 à 1 100 mots que le banc prend pour 2 pages |
 | E t2 | ajouter une section risques | 8,1 | 0/0 | aucun contrôle décidable sur le seul fichier |
 
 Total : **11/24** contrôles décidables sur les fichiers. Les contrôles qui demandent le flux d'événements (même
@@ -78,7 +78,11 @@ ligne ». Cette lecture n'a pas pu être confirmée par une trace réelle (point
 | F, deck de 2 diapos avec sous-titre « … » | refusé avec 4 défauts nommés ; le deck corrigé (7 diapos) est construit, 8 diapos et plus, aucun « … » |
 | F, après 2 refus | construit sans le sous-titre factice ni la diapo réduite à son titre, le résultat dit ce qui reste faible |
 
-Suite des fichiers du lot : `656 passed` (19 fichiers de tests nommés), `ruff` propre.
+Suite des fichiers du lot : `713 passed, 1 warning in 41.56s` (20 fichiers de tests nommés), `ruff` propre.
+Hors lot, sur les 67 fichiers de tests qui touchent ces modules : 4 échecs qui ne viennent pas de ce lot ou le
+dépassent — `test_pyfix` (2, pandas absent), `test_tools_reliability` (`look_at_site` absent de l'audit),
+`test_web::test_static_payload_budget` (5 296 165 octets pour un plafond de 5 285 000 ; `officeedit.js` et
+`officeedit.css` pèsent 14 646 octets).
 
 ## Exemples d'entraînement (`scripts/build_office_edit.py --n 120`)
 
