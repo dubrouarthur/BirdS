@@ -195,6 +195,10 @@ Demande du propriétaire : « dans l'admin, laisse-nous choisir le système d'ag
   Quand un réglage de test du déploiement (`BIRD_AGENT_FIRST`, `BIRD_WORK_LOOP`) passe après le choix, une note le
   nomme et l'état en tient compte : la ligne dit ce qui tourne vraiment.
 - **Effet** : dès le tour suivant sur cette instance, en 30 secondes au plus sur les autres ; aucun redémarrage.
+- **Plusieurs instances** : la console relit la base à chaque affichage (jamais la copie d'une instance, qui peut
+  dater de 30 secondes) ; un tour de chat lit la copie de son instance, relue au plus toutes les 30 secondes. Si la
+  base ne répond pas, la section le dit (« La base n'a pas répondu… », champ `reachable` de la réponse) et montre la
+  dernière copie connue.
 - **Stockage et audit** : `bird.app_settings`, clé `agent_systems`, par `public.bird_agent_systems`
   (`deploy/supabase/migrations/0020_agent_systems.sql`, **à appliquer sur le projet Bird** : tant qu'elle ne l'est
   pas, la console affiche la section, l'enregistrement répond « La base n'a pas répondu » et rien ne change ; les

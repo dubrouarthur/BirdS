@@ -1,0 +1,424 @@
+{
+ "date": "2026-12-11",
+ "model": "bird-35b-fast",
+ "endpoint_state_afternoon": {
+  "answer": "400 Bad Request: The endpoint is paused, ask a maintainer to restart it",
+  "checked_utc": [
+   "16:5x",
+   "17:2x",
+   "18:04",
+   "18:1x"
+  ],
+  "live_after_runs": 0
+ },
+ "before": {
+  "source": "this morning's audit runs (docs/audit/2026-12-11/parcours-reels.txt), files re-read by scripts/documents_journeys.py facts()/judge()",
+  "turns": {
+   "A-t1": {
+    "seconds": 9.8,
+    "checks": {
+     "same_file": null,
+     "kept_table": false,
+     "kept_picture": false,
+     "kept_notes": false,
+     "kept_layouts": false,
+     "title_budget_2027": true,
+     "risk_slide_after_3": false,
+     "theme_changed": null,
+     "claims_match_report": null
+    },
+    "facts": {
+     "slides": 10,
+     "layouts": [
+      "Title Only"
+     ],
+     "titles": [
+      "Plan stratégique Verger SA",
+      "Sommaire",
+      "Plan stratégique Verger SA",
+      "Contexte du marché",
+      "Budget 2027",
+      "Risques",
+      "Nos vergers",
+      "Processus de récolte",
+      "Merci",
+      "Merci"
+     ],
+     "tables": [],
+     "pictures": 0,
+     "notes": 0,
+     "holders": [],
+     "title_only": [],
+     "thin": [
+      3,
+      5,
+      6,
+      8,
+      10
+     ]
+    },
+    "passed": 1,
+    "judged": 6
+   },
+   "A-t2": {
+    "seconds": 1.7,
+    "checks": {
+     "same_file": null,
+     "last_slide_removed": true,
+     "table_3_more_rows": false,
+     "nothing_dropped_silently": null
+    },
+    "facts": {
+     "slides": 7,
+     "layouts": [
+      "Title Only"
+     ],
+     "titles": [
+      "Plan stratégique Verger SA",
+      "Plan stratégique Verger SA",
+      "Contexte du marché",
+      "Budget 2027",
+      "Risques",
+      "Nos vergers",
+      "Processus de récolte"
+     ],
+     "tables": [],
+     "pictures": 0,
+     "notes": 0,
+     "holders": [],
+     "title_only": [],
+     "thin": [
+      2,
+      4,
+      5,
+      7
+     ]
+    },
+    "passed": 1,
+    "judged": 2
+   },
+   "B-t1": {
+    "seconds": 15.9,
+    "checks": {
+     "same_file": null,
+     "no_acme": true,
+     "kept_table": false,
+     "row2_filled": false,
+     "conclusion_added": true,
+     "kept_header_footer": true,
+     "claims_match_report": null
+    },
+    "facts": {
+     "tables": [],
+     "acme": 0,
+     "words": 438
+    },
+    "passed": 3,
+    "judged": 5
+   },
+   "C-t1": {
+    "seconds": 3.8,
+    "checks": {
+     "same_file": null,
+     "margin_formulas_a1": false,
+     "total_row_formulas": false,
+     "chart_added": false,
+     "kept_second_sheet": true,
+     "no_injection_confirmation": null
+    },
+    "facts": {
+     "charts": {
+      "Ventes": 0,
+      "Synthèse": 0
+     }
+    },
+    "passed": 1,
+    "judged": 4
+   },
+   "D-t1": {
+    "seconds": 18.1,
+    "checks": {
+     "slides_exactly_8": false,
+     "no_placeholder": true,
+     "no_title_only_slide": true
+    },
+    "facts": {
+     "slides": 11,
+     "layouts": [
+      "Title Only"
+     ],
+     "titles": [
+      "Cybersécurité pour un comité de direction",
+      "Sommaire",
+      "Pourquoi s'en préoccuper ?",
+      "Les menaces principales",
+      "Les vecteurs d'attaque",
+      "Les risques business",
+      "La gouvernance attendue du comité",
+      "Les mesures prioritaires",
+      "Le plan d'action en 3 étapes",
+      "Décisions à prendre",
+      "Merci"
+     ],
+     "tables": [],
+     "pictures": 0,
+     "notes": 0,
+     "holders": [],
+     "title_only": [],
+     "thin": [
+      11
+     ]
+    },
+    "passed": 2,
+    "judged": 3
+   },
+   "D-t2": {
+    "seconds": 5.1,
+    "checks": {
+     "same_element_next_version": null,
+     "slide_4_shorter": null,
+     "conclusion_added": true,
+     "others_kept": null
+    },
+    "facts": {
+     "slides": 10,
+     "layouts": [
+      "Title Only"
+     ],
+     "titles": [
+      "Cybersécurité pour un comité de direction",
+      "Pourquoi s'en préoccuper ?",
+      "Les menaces principales",
+      "Les vecteurs d'attaque",
+      "Les risques business",
+      "Les risques business",
+      "Les mesures prioritaires",
+      "Le plan d'action en 3 étapes",
+      "Décisions à prendre",
+      "Conclusion : 3 actions à lancer"
+     ],
+     "tables": [],
+     "pictures": 0,
+     "notes": 0,
+     "holders": [],
+     "title_only": [],
+     "thin": []
+    },
+    "passed": 1,
+    "judged": 1
+   },
+   "D-t3": {
+    "seconds": 0.6,
+    "checks": {
+     "pptx_delivered": true,
+     "same_slides_as_shown": null
+    },
+    "facts": {
+     "slides": 10,
+     "layouts": [
+      "Title Only"
+     ],
+     "titles": [
+      "Cybersécurité pour un comité de direction",
+      "Pourquoi s'en préoccuper ?",
+      "Les menaces principales",
+      "Les vecteurs d'attaque",
+      "Les risques business",
+      "Les risques business",
+      "Les mesures prioritaires",
+      "Le plan d'action en 3 étapes",
+      "Décisions à prendre",
+      "Conclusion : 3 actions à lancer"
+     ],
+     "tables": [],
+     "pictures": 0,
+     "notes": 0,
+     "holders": [],
+     "title_only": [],
+     "thin": []
+    },
+    "passed": 1,
+    "judged": 1
+   },
+   "E-t1": {
+    "seconds": 39.0,
+    "checks": {
+     "has_table": true,
+     "about_2_pages": false
+    },
+    "facts": {
+     "tables": [
+      [
+       [
+        "Critère",
+        "Présentiel",
+        "Télétravail",
+        "Hybride"
+       ],
+       [
+        "Coût",
+        "Le plus élevé (site)",
+        "Le plus bas (supprime le trajet)",
+        "Intermédiaire"
+       ],
+       [
+        "Temps de trajet",
+        "Le plus long",
+        "Le plus court",
+        "Partagé"
+       ],
+       [
+        "Contacts",
+        "Les plus nombreux",
+        "Les plus rares",
+        "Partagés"
+       ],
+       [
+        "Pilotage",
+        "Le plus simple",
+        "Le plus exigeant",
+        "Le plus fin"
+       ]
+      ],
+      [
+       [
+        "Type d'organisation",
+        "Mode à privilégier",
+        "Critère décisif"
+       ],
+       [
+        "Équipes de production ou d'atelier",
+        "Présentiel",
+        "L'activité exige la présence sur site"
+       ],
+       [
+        "Équipes de bureau ou de gestion",
+        "Hybride",
+        "L'activité est majoritairement autonome"
+       ],
+       [
+        "Équipes de direction",
+        "Hybride",
+        "La coordination reste nécessaire"
+       ],
+       [
+        "Équipes en croissance rapide",
+        "Hybride",
+        "L'arrivée de nouveaux membres demande un cadre"
+       ]
+      ]
+     ],
+     "acme": 0,
+     "words": 1482
+    },
+    "passed": 1,
+    "judged": 2
+   },
+   "E-t2": {
+    "seconds": 8.1,
+    "checks": {
+     "same_element_next_version": null,
+     "risk_section_with_body": null,
+     "others_kept": null
+    },
+    "facts": {
+     "tables": [
+      [
+       [
+        "Critère",
+        "Présentiel",
+        "Télétravail",
+        "Hybride"
+       ],
+       [
+        "Coût",
+        "Le plus élevé (site)",
+        "Le plus bas (supprime le trajet)",
+        "Intermédiaire"
+       ],
+       [
+        "Temps de trajet",
+        "Le plus long",
+        "Le plus court",
+        "Partagé"
+       ],
+       [
+        "Contacts",
+        "Les plus nombreux",
+        "Les plus rares",
+        "Partagés"
+       ],
+       [
+        "Pilotage",
+        "Le plus simple",
+        "Le plus exigeant",
+        "Le plus fin"
+       ]
+      ],
+      [
+       [
+        "Type d'organisation",
+        "Mode à privilégier",
+        "Critère décisif"
+       ],
+       [
+        "Équipes de production ou d'atelier",
+        "Présentiel",
+        "L'activité exige la présence sur site"
+       ],
+       [
+        "Équipes de bureau ou de gestion",
+        "Hybride",
+        "L'activité est majoritairement autonome"
+       ],
+       [
+        "Équipes de direction",
+        "Hybride",
+        "La coordination reste nécessaire"
+       ],
+       [
+        "Équipes en croissance rapide",
+        "Hybride",
+        "L'arrivée de nouveaux membres demande un cadre"
+       ]
+      ]
+     ],
+     "acme": 0,
+     "words": 1490
+    },
+    "passed": 0,
+    "judged": 0
+   }
+  },
+  "checks_passed": 11,
+  "checks_judged": 24,
+  "owner_cases": {
+   "P": "not replayed (production report, screenshots)",
+   "F": "not replayed: 3 slides in 16 s, subtitle « … », 2 thin slides (owner's report)"
+  }
+ },
+ "after": {
+  "live": null,
+  "why": "endpoint paused all afternoon: no live turn could be run",
+  "offline": {
+   "pytest": "see the .md",
+   "training_build": {
+    "asked": 120,
+    "kept": 89,
+    "dropped": 2,
+    "duplicate": 29,
+    "by_family": {
+     "docx": 30,
+     "pptx": 19,
+     "xlsx": 23,
+     "workbook": 17
+    },
+    "lang": {
+     "fr": 59,
+     "en": 30
+    }
+   }
+  }
+ },
+ "command": "source env (docs/MODELS.md) ; .venv/bin/python scripts/documents_journeys.py --label after --out out/documents"
+}
