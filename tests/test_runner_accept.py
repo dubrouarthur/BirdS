@@ -148,3 +148,23 @@ def test_a_check_plays_on_the_page_it_names_in_a_site_of_several_pages(service):
     assert not got["absente"]["pass"] and "commande.html" in got["absente"]["why"] and not got["absente"]["ran"]
     for bad in ("https://evil.example/x.html", "../x.html", "x.js", 3):
         assert check(url, body(SITE, "acc-site", widths=[1280], shot=0, accept=[{"name": "x", "page": bad, **total}])).status_code == 400
+
+
+CLOCK = """<!doctype html><html><head><meta charset=utf-8><title>Tetris</title></head><body>
+<canvas id=c width=200 height=300></canvas><p>TEMPS</p><p id=t>0:00</p><p id=s>Score 0</p>
+<script>let n=0,k=0;setInterval(()=>{n++;t.textContent='0:0'+(n%10)},400);
+document.addEventListener('keydown',e=>{ if(e.key==='ArrowUp'){k++;s.textContent='Score '+k;} /* the other keys: a piece that never came */ });</script></body></html>"""
+
+
+@needs_browser
+def test_a_clock_is_not_a_reaction_to_the_keys(service):
+    # live 11/12/2026: a Tetris with an empty board passed « play with the keyboard: changed » 4/4, its timer being
+    # the only thing that moved; the answer said « Scénarios 4/4 réussis » over a game nobody could play
+    url, _ = service
+    got = accept(url, CLOCK, [
+        {"name": "touches sans effet", "steps": [{"do": "press", "key": "ArrowLeft", "times": 3}], "expect": {"changed": True}},
+        {"name": "touche qui compte", "steps": [{"do": "press", "key": "ArrowUp", "times": 2}], "expect": {"changed": True}}],
+        "acc-clock")  # fmt: skip
+    assert not got["touches sans effet"]["pass"] and "by itself" in got["touches sans effet"]["why"]
+    assert got["touches sans effet"]["facts"]["self_changing"] is True
+    assert got["touche qui compte"]["pass"], got["touche qui compte"]

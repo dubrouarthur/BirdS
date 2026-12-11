@@ -221,7 +221,7 @@ def parse(got: dict, seconds: float = 0.0) -> Result:
         if not isinstance(row, dict):
             continue
         facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
-        keep = {k: facts[k] for k in ("text_changed", "pixels_changed", "animated", "moving_after") if isinstance(facts.get(k), bool)}
+        keep = {k: facts[k] for k in ("text_changed", "pixels_changed", "animated", "moving_after", "self_changing") if isinstance(facts.get(k), bool)}
         if isinstance(facts.get("handlers"), int):
             keep["handlers"] = facts["handlers"]
         if isinstance(facts.get("text_after"), str):

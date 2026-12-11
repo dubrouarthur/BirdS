@@ -332,6 +332,14 @@ def _workspace_names(ctx, limit: int = 8) -> list[str]:
     return [str(f.relative_to(root)) for f in _near_files(root)][:limit]
 
 
+def _no_rebuild(ctx, tool: str) -> None:
+    """Refused when a file of this kind was edited in place in this turn (officetools.no_rebuild says why)."""
+    if getattr(ctx, "office_reports", None):
+        from birds.harness import officetools
+
+        officetools.no_rebuild(ctx, tool)
+
+
 def _own(ctx, p: Path) -> bool:
     """``p`` is a file the person attached to this conversation (the top of a request's folder, or the attachments
     folder of a kept workspace): never the open deliverable's files (canvas/), which Bird wrote, possibly from web
@@ -637,6 +645,7 @@ def _deck_theme(deck: dict, asked: str | None, request: str, title: str) -> tupl
 
 
 def make_slides(args: dict, ctx) -> str:
+    _no_rebuild(ctx, "make_slides")
     args, grounded = _ground("make_slides", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_slides", args, ctx)
@@ -706,6 +715,7 @@ def make_slides(args: dict, ctx) -> str:
 
 
 def make_document(args: dict, ctx) -> str:
+    _no_rebuild(ctx, "make_document")
     args, grounded = _ground("make_document", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_document", args, ctx)
@@ -777,6 +787,7 @@ def blank_sheet_asked(request: str) -> bool:
 
 
 def make_sheet(args: dict, ctx) -> str:
+    _no_rebuild(ctx, "make_sheet")
     if sheet_rows_empty(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
         # the harness refuses the empty deliverable; the model retries with its rows or a Markdown table
         raise ToolError(EMPTY_SHEET)

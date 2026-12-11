@@ -352,6 +352,22 @@ function readState() {
 
 const INPUT_EVENTS = ["keydown", "keyup", "keypress", "click", "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart",
   "input", "change", "submit"];
+// The page's visible state, element by element: its text lines and a digest of each canvas it can read.
+function signature() {
+  const lines = String(document.body ? document.body.innerText : "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 400);
+  const canv = [...document.querySelectorAll("canvas")].slice(0, 6).map((c) => {
+    try { const d = c.toDataURL(); let h = 0; for (let i = 0; i < d.length; i += 5) h = (h * 31 + d.charCodeAt(i)) | 0; return d.length + ":" + h; }
+    catch { return "x"; }
+  });
+  return { lines, canv };
+}
+function sigDiff(a, b) {
+  const out = new Set();
+  if (a.lines.length !== b.lines.length) out.add("#lines");
+  for (let i = 0; i < Math.min(a.lines.length, b.lines.length); i++) if (a.lines[i] !== b.lines[i]) out.add("l" + i);
+  for (let i = 0; i < Math.max(a.canv.length, b.canv.length); i++) if (a.canv[i] !== b.canv[i]) out.add("c" + i);
+  return out;
+}
 const handled = (a, b) => INPUT_EVENTS.reduce((n, k) => n + Math.max(0, (b.calls[k] || 0) - (a.calls[k] || 0)), 0);
 
 async function acceptOne(browser, input, html, libs, cc, check, deadline) {
@@ -385,6 +401,16 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
     await page.waitForTimeout(220);
     const p1 = await page.screenshot({ type: "png", timeout: 3000 });
     const animated = !p0.equals(p1);
+    // what the page changes BY ITSELF (a clock, a falling piece), element by element, over a second: a change
+    // the steps are credited with must be one the page does not make alone. Live 11/12/2026: a Tetris whose board
+    // stayed empty passed « play with the keyboard: changed » four times, its timer being the only thing that moved.
+    let idle = null, sig1 = null;
+    if (check.expect && check.expect.changed === true && Date.now() < deadline - 2400) {
+      const sig0 = await page.evaluate(signature).catch(() => null);
+      await page.waitForTimeout(1150);
+      sig1 = await page.evaluate(signature).catch(() => null);
+      idle = sig0 && sig1 ? sigDiff(sig0, sig1) : null;
+    }
     const before = await page.evaluate(readState);
     row.ran = true;
     for (const st of check.steps || []) {
@@ -459,8 +485,20 @@ async function acceptOne(browser, input, html, libs, cc, check, deadline) {
       if (ex.moving === false && f.moving_after === true)
         fails.push("the page is still moving after the steps (two captures 300 ms apart differ)");
       if (ex.changed === true) {
-        const moved = f.text_changed || (f.pixels_changed && !animated) || (animated && f.handlers > 0);
-        if (!moved)
+        let moved = f.text_changed || (f.pixels_changed && !animated) || (animated && f.handlers > 0);
+        let alone = false;
+        if (idle && idle.size && (check.steps || []).some((st) => st.do !== "wait")) {
+          const sig2 = await page.evaluate(signature).catch(() => null);
+          const step = sig2 ? sigDiff(sig1, sig2) : new Set();
+          const more = [...step].some((k) => !idle.has(k));
+          const live = [...step].some((k) => k[0] === "c" && idle.has(k)); // a canvas that animates: the handlers say
+          f.self_changing = true;
+          alone = !(more || (live && f.handlers > 0));
+          moved = !alone;
+        }
+        if (alone)
+          fails.push("only what the page changes by itself changed (a clock, a counter): the steps had no visible effect");
+        else if (!moved)
           fails.push(f.handlers === 0 && (check.steps || []).some((s) => s.do !== "wait")
             ? "nothing changed on the page and no input handler of the page ran for these steps"
             : "nothing visible changed on the page after the steps");

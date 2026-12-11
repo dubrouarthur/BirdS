@@ -342,6 +342,28 @@ def model_text(entry: dict) -> str:
 # ---------------------------------------------------------------- the tools
 
 
+_MAKERS = {"make_slides": ".pptx", "make_document": ".docx", "make_sheet": ".xlsx"}
+
+
+def no_rebuild(ctx, tool: str) -> None:
+    """A file of this kind was edited in place in this turn: the tool that builds a NEW one is refused, with what to
+    do instead. Live 11/12/2026 (Bird 35B, plan_strategique_verger.pptx): after edit_office_file had changed the
+    title and added the slide, the model called make_slides « for the blue theme » — a second deck in Bird's own
+    template, without the person's table, picture, notes or master, and the turn went to the canvas. A fact of the
+    turn (what was edited), never the person's words."""
+    ext = _MAKERS.get(tool)
+    if not ext or not getattr(ctx, "agent_first", False):
+        return
+    name = next((e["name"] for e in getattr(ctx, "office_reports", None) or []
+                 if str(e.get("name") or "").lower().endswith(ext)), "")  # fmt: skip
+    if name:
+        raise guard.ToolError(
+            f"« {name} » is being edited in place in this turn (edit_office_file / run_office_script): {tool} "
+            "would build a NEW file in Bird's own template and lose the person's. Make what is left on the real "
+            "file (set_theme for colours and background, add_slide, add_rows, set_text, a script…), or tell the "
+            "person plainly what could not be done.")
+
+
 def third_party(run, ctx) -> bool:
     """Something else than the person's own attachments was read this turn, or an injection was flagged."""
     return bool(getattr(run, "flagged", False)) or len(getattr(ctx, "fetched", None) or []) > int(
@@ -444,8 +466,9 @@ _W = {
            "t.title": "titre", "t.text": "texte", "t.notes": "notes", "t.row": "ligne", "t.paragraph": "paragraphe",
            "t.picture": "image", "t.table": "tableau", "t.slide": "diapo", "t.group": "groupe", "t.chart": "graphique",
            "t.sheet": "feuille", "t.header": "en-tête", "t.footer": "pied de page", "t.shape": "forme",
-           "t.deck": "thème", "t.workbook": "classeur",
-           "added": "ajouté", "removed": "supprimé", "more": "… et {n} autre(s) changement(s)",
+           "t.deck": "thème", "t.theme": "thème", "t.workbook": "classeur",
+           "added": "— ajout", "removed": "— suppression", "more": "… et {n} autre(s) changement(s)", "sep": " : ",
+           "layout": "disposition « {name} »",
            "rows": "{n} lignes modifiées", "rows_added": "{n} lignes ajoutées",
            "p.slides": "diapos", "p.masters": "masque(s)", "p.layouts": "dispositions", "p.pictures": "image(s)",
            "p.tables": "tableau(x)", "p.groups": "groupe(s)", "p.charts": "graphique(s)", "p.notes": "notes",
@@ -457,9 +480,10 @@ _W = {
            "deck": "deck", "workbook": "workbook",
            "t.title": "title", "t.text": "text", "t.notes": "notes", "t.row": "row", "t.paragraph": "paragraph",
            "t.picture": "picture", "t.table": "table", "t.slide": "slide", "t.group": "group", "t.chart": "chart",
-           "t.sheet": "sheet", "t.header": "header", "t.footer": "footer", "t.shape": "shape", "t.deck": "theme",
+           "t.sheet": "sheet", "t.header": "header", "t.footer": "footer", "t.shape": "shape", "t.deck": "theme", "t.theme": "theme",
            "t.workbook": "workbook",
-           "added": "added", "removed": "removed", "more": "… and {n} more change(s)",
+           "added": "— added", "removed": "— removed", "more": "… and {n} more change(s)", "sep": ": ",
+           "layout": "layout « {name} »",
            "rows": "{n} rows changed", "rows_added": "{n} rows added",
            "p.slides": "slides", "p.masters": "master(s)", "p.layouts": "layouts", "p.pictures": "picture(s)",
            "p.tables": "table(s)", "p.groups": "group(s)", "p.charts": "chart(s)", "p.notes": "notes",
@@ -511,8 +535,15 @@ def change_items(rep: dict, lang: str, limit: int) -> list[dict]:
         for ch in chs:
             where = _where(ch, w)
             lead = f"{where}, {t}" if where and where.split(" ")[0] != t else where or t
-            if what == "changed" and typ in ("deck", "workbook"):
-                out.append({"what": "note", "lead": t, "before": "", "after": _theme_delta(ch["before"], ch["after"])})
+            if what == "changed" and typ == "theme":
+                out.append({"what": "note", "lead": t, "before": "", "after": _theme_delta(ch["before"], ch["after"], lang)})
+            elif what == "changed" and typ in ("deck", "workbook"):
+                continue  # the file's own line (its number of slides or sheets): the items below say what changed
+            elif typ == "slide" and what != "changed":
+                # a slide that came or went: its layout's name is what the map holds for it
+                name = w["layout"].format(name=ch["after"] or ch["before"])
+                out.append({"what": what, "lead": where, "before": name if what == "removed" else "",
+                            "after": name if what == "added" else ""})  # fmt: skip
             elif what == "changed":
                 before, after = _window(ch["before"], ch["after"])
                 out.append({"what": what, "lead": lead, "before": before, "after": after})
@@ -567,23 +598,37 @@ def _window(before: str, after: str, around: int = 28, short: int = 90) -> tuple
 def change_lines(rep: dict, lang: str, limit: int) -> list[str]:
     """``change_items`` as lines of text (the answer's statement)."""
     w = _W["en" if lang == "en" else "fr"]
-    out = []
+    out, sep = [], w["sep"]
     for it in change_items(rep, lang, limit):
         if it["what"] == "changed":
-            out.append(f"{it['lead']} : « {it['before']} » → « {it['after']} »")
+            out.append(f"{it['lead']}{sep}« {it['before']} » → « {it['after']} »")
         elif it["what"] == "added":
-            out.append(f"{it['lead']} {w['added']} : « {it['after']} »")
+            out.append(f"{it['lead']} {w['added']}{sep}« {it['after']} »")
         elif it["what"] == "removed":
-            out.append(f"{it['lead']} {w['removed']} : « {it['before']} »")
+            out.append(f"{it['lead']} {w['removed']}{sep}« {it['before']} »")
         else:
-            out.append(f"{it['lead']} : {it['after']}" if it["lead"] else it["after"])
+            out.append(f"{it['lead']}{sep}{it['after']}" if it["lead"] else it["after"])
     return out
 
 
-def _theme_delta(before: str, after: str) -> str:
-    a = dict(re.findall(r"(\w+)=([0-9A-F]{6})", before))
-    b = dict(re.findall(r"(\w+)=([0-9A-F]{6})", after))
-    d = [f"{k} {a.get(k, '?')} → {v}" for k, v in b.items() if a.get(k) != v]
+_SLOT = {"fr": {"accent": "couleur d'accent", "background": "fond", "dk": "couleur sombre", "lt": "couleur claire",
+                "hlink": "couleur des liens", "folHlink": "couleur des liens visités"},
+         "en": {"accent": "accent colour", "background": "background", "dk": "dark colour", "lt": "light colour",
+                "hlink": "link colour", "folHlink": "visited link colour"}}  # fmt: skip
+
+
+def _theme_delta(before: str, after: str, lang: str = "fr") -> str:
+    """« couleur d'accent 1 #0B3D2E → #1F6FEB, fond #FFFFFF → #0B1F3A » from the report's « slot=RRGGBB » lists."""
+    a = dict(re.findall(r"(\w+)=([0-9A-Fa-f]{6})?", before))
+    b = dict(re.findall(r"(\w+)=([0-9A-Fa-f]{6})?", after))
+    names = _SLOT["en" if lang == "en" else "fr"]
+
+    def name(slot: str) -> str:
+        m = re.fullmatch(r"(accent|dk|lt)(\d)", slot)
+        return f"{names[m.group(1)]} {m.group(2)}" if m else names.get(slot, slot)
+
+    d = [f"{name(k)} {('#' + a[k]) if a.get(k) else '—'} → {('#' + v) if v else '—'}" for k, v in b.items()
+         if a.get(k) != v]  # fmt: skip
     return ", ".join(d) if d else f"« {after[:120]} »"
 
 

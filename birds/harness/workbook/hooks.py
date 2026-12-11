@@ -274,6 +274,14 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         return None
     if to_agent and got.card.get("error") and plan["intent"] == "edit":
         raise _hand_over("the patch was refused when applied: " + str(got.card["error"]), meta)
+    if to_agent and (got.card.get("patch") or {}).get("applied") and got.note.endswith("]"):
+        # a model that can call tools is told the work is done (live 11/12/2026, Bird 35B: after the patch was
+        # applied it read the file again, ran Python and made a second workbook with make_sheet); the trained
+        # note of the other models is left byte for byte
+        got.note = got.note[:-1] + (" The workbook is already changed: call no tool and make no other file.]"
+                                    if lang == "en" else
+                                    " Le classeur est déjà modifié : n'appelle aucun outil et ne crée aucun autre "
+                                    "fichier.]")  # fmt: skip
     return got
 
 

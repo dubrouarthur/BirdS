@@ -1078,6 +1078,22 @@ def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
 # ------------------------------------------------------------------ the harness's change report
 
 
+def _theme_colors(data: bytes, counted: dict) -> dict:
+    """{slot: RRGGBB} of the file's first theme part, plus « background » (a deck's master background)."""
+    out: dict = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            part = next((n for n in ("ppt/theme/theme1.xml", "word/theme/theme1.xml", "xl/theme/theme1.xml")
+                         if n in z.namelist()), None)  # fmt: skip
+            if part and z.getinfo(part).file_size <= 2_000_000:
+                out.update(_theme_of(z.read(part)).get("colors") or {})
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        pass
+    if counted.get("background"):
+        out["background"] = counted["background"]
+    return out
+
+
 def facts(data: bytes, name: str) -> dict:
     """What a file holds, counted by opening it (never from what a tool or the model said): the numbers the report
     compares before / after to say what was preserved."""
@@ -1144,6 +1160,8 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
     counts = {"changed": 0, "added": 0, "removed": 0}
 
     def note(what: str, items, idx, old="", new=""):
+        if what != "changed" and items[idx]["type"] == "notes" and not str(items[idx].get("text") or "").strip():
+            return  # the empty notes page of a slide that came or went: nothing the person wrote
         counts[what] += 1
         if len(changes) < max_changes:
             it = items[idx]
@@ -1179,6 +1197,17 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
         counts["removed"] -= 1
         counts["changed"] += 1
     fa, fb = facts(before, name), facts(after, name)
+    # the theme's colours and the masters' background are not items of the map's diff: compared on their own. Live
+    # 11/12/2026: « set_theme accent1 » was applied and the report showed nothing, so the model, reading no theme
+    # change, rebuilt the whole deck with make_slides to « make it blue ».
+    ta, tb = _theme_colors(before, fa), _theme_colors(after, fb)
+    if ta != tb:
+        slots = [k for k in tb if ta.get(k) != tb[k]] + [k for k in ta if k not in tb]
+        counts["changed"] += 1
+        changes.insert(0, {"what": "changed", "id": "theme", "type": "theme", "where": "",
+                           "before": ", ".join(f"{k}={ta.get(k, '')}" for k in slots),
+                           "after": ", ".join(f"{k}={tb.get(k, '')}" for k in slots)})  # fmt: skip
+        fa = {k: v for k, v in fa.items() if k != "background"}  # a change that was made, not something lost
     preserved = [{"what": k, "before": fa[k], "after": fb.get(k),
                   "kept": fa[k] == fb.get(k) or (k in _ADDED_OK and isinstance(fa[k], int)
                                                  and isinstance(fb.get(k), int) and fb[k] >= fa[k])}
