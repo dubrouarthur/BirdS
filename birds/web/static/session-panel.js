@@ -272,7 +272,8 @@ function draw() {
   if (state.busy) soon(1500);
   // opens by itself once per conversation on a wide screen, the first time Bird works on a project; never again
   // once the person has closed it
-  if (!ui.open && p.project && p.run && mode() === "rail" && ui.autoFor !== state.conv?.id && store.get(QUIET_KEY) !== "1") {
+  // (live turn of 11/12/2026: a new page gets its project after its first version, so the run alone decides)
+  if (!ui.open && p.run && mode() === "rail" && ui.autoFor !== state.conv?.id && store.get(QUIET_KEY) !== "1") {
     ui.autoFor = state.conv?.id || "";
     open({ auto: true });
     return;
