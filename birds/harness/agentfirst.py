@@ -47,7 +47,7 @@ DEFER_CHARS = 24_000
 # always shown: the tools most turns need (a search, data, a computation, a file, a chart, a mail)
 CORE = ("web_search", "read_page", "read_file", "get_statistics", "make_chart", "run_python", "run_command",
         "make_document", "make_slides", "make_sheet", "draft_email", "get_weather", "convert_currency",
-        "lookup_entity", "search_knowledge", "recall", "memory_lookup", "file_job")  # fmt: skip
+        "lookup_entity", "search_knowledge", "recall", "memory_lookup", "file_job", "notes")  # fmt: skip
 
 # what an information give-up is sent back to try, in this order (after the hinted tools)
 FALLBACKS = ("get_statistics", "web_search", "read_page", "lookup_entity", "run_python", "search_tools")

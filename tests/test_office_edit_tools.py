@@ -1088,7 +1088,7 @@ def test_rows_added_to_a_new_sheet_start_in_row_1():
     out, log = officemap.apply(_ventes(), "v.xlsx", [
         {"op": "add_sheet", "id": "Bilan!"},
         {"op": "add_rows", "id": "Bilan!", "rows": [["Région", "Total"], ["Nord", "=SUM(Ventes!B2:B6)"]]},
-        {"op": "add_rows", "id": "Bilan!", "rows": [["Sud", "=SUM(Ventes!C2:C6)"]]},
+        {"op": "add_rows", "id": "Bilan !", "rows": [["Sud", "=SUM(Ventes!C2:C6)"]]},  # a stray space is the same sheet
         {"op": "add_chart", "id": "Bilan!D2", "chart": "bar", "values": "Bilan!B2:B3", "format": "#,##0 €"}])
     from openpyxl import load_workbook
 

@@ -1161,8 +1161,8 @@ def test_static_payload_budget():
     # merged with « l'agent a la main » and its review (10/12/2026, calculate labels +0.1 kB): measured 5283418,
     # ceiling 5285000
     # agent rebuild of 11/12/2026 (office edit card, session panel, notes, environment settings, canvas files; the
-    # static files are the UI batches', still in progress): measured 5438811 (+153811), ceiling 5440000
-    assert total < 5440000, f"static payload is {total} bytes"
+    # static files are the UI batches', still in progress): measured 5438811 (+153811), ceiling 5440000, then 5520000 the same evening (notepad menu row, image card)
+    assert total < 5520000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

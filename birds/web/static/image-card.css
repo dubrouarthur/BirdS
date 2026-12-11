@@ -1,0 +1,229 @@
+/* Image card (image-card.js, generate_image): a picture made by the deployment's image model, in a quiet frame that
+   reads in light and dark. Tokens of the app only (app.css); no style attribute (the ratio is a custom property set
+   through CSSOM). 360 px: the picture takes the full width, the actions wrap, nothing scrolls sideways. */
+.widget-image {
+  gap: 12px;
+  max-inline-size: 640px;
+}
+.image-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.image-head .widget-title {
+  flex: 1 0 100%;
+}
+.image-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.image-badge {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 600;
+  color: var(--ink-2, var(--ink));
+  white-space: nowrap;
+}
+.image-figure {
+  position: relative;
+  margin: 0;
+  aspect-ratio: var(--image-ratio, 1 / 1);
+  max-block-size: min(70vh, 640px);
+  inline-size: 100%;
+  max-inline-size: calc(min(70vh, 640px) * var(--image-w, 1));
+  justify-self: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius, 12px) - 2px);
+  background: var(--surface-2, #f4f4f5);
+}
+.image-picture {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+.image-figure[data-loading] .image-picture {
+  opacity: 0;
+}
+.image-figure[data-loading]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--ink) 7%, transparent) 45%,
+    transparent 70%
+  );
+  background-size: 220% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .image-figure[data-loading]::before {
+    animation: image-sheen 1.6s linear infinite;
+  }
+  .image-picture {
+    transition: opacity 220ms var(--ease, ease);
+  }
+}
+@keyframes image-sheen {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+.image-status,
+.image-caption,
+.image-note,
+.image-left {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.image-note:not(.muted) {
+  font-size: 0.95rem;
+}
+.image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.image-actions:empty,
+.image-more:empty {
+  display: none;
+}
+.image-more {
+  display: grid;
+  gap: 10px;
+}
+.image-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.image-chip {
+  min-block-size: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.image-chip:hover {
+  border-color: var(--line-strong, var(--muted));
+  background: var(--surface-2);
+}
+.image-versions {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.image-versions[hidden] {
+  display: none;
+}
+.image-version {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.image-version-name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86rem;
+}
+.image-thumb {
+  flex: none;
+  inline-size: 56px;
+  block-size: 56px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.image-details {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 8px;
+  font-size: 0.86rem;
+}
+.image-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  min-block-size: 28px;
+}
+.image-details[open] {
+  display: grid;
+  gap: 6px;
+}
+.image-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.image-prompt-meta {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.image-details .btn {
+  justify-self: start;
+}
+.image-notice {
+  border-inline-start: 3px solid var(--line-strong, var(--muted));
+}
+.image-zoom {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius, 12px);
+  background: var(--surface);
+  max-inline-size: min(96vw, 1400px);
+  max-block-size: 94vh;
+  overflow: auto;
+}
+.image-zoom::backdrop {
+  background: rgb(13 13 16 / 0.72);
+}
+.image-zoom img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: calc(94vh - 56px);
+  inline-size: auto;
+  block-size: auto;
+  margin: 0 auto;
+}
+.image-zoom-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 12px;
+}
+@media (max-width: 480px) {
+  .image-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .image-version {
+    flex-wrap: wrap;
+  }
+  .image-version-name {
+    flex-basis: calc(100% - 70px);
+    white-space: normal;
+  }
+}

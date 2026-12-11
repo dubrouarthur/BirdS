@@ -357,5 +357,175 @@
    "3D game after 2 rounds (model damages the game to pass its own wrong check)"
   ],
   "rig": "/tmp/claude-0/s/774047353808/scratchpad/p1/rig (logs/, out/, verify/)"
+ },
+ "game_checks_lot_2026-12-11": {
+  "window_utc": "19:35-19:55",
+  "endpoint_model": "bird-35b-fast",
+  "rig": "same as live_evening (drive.js, v_3dB.js, v_idle.js, v_snakeB.js)",
+  "before": {
+   "run": "s8-3d-r2",
+   "seconds": 173.3,
+   "calls": 32,
+   "tokens_in": 220457,
+   "tokens_out": 6891,
+   "end_statement": "Scénarios joués dans le navigateur : 3/3 réussis.",
+   "seen": "dead in under one second; 5 page edits made to pass a wrong « game over » check"
+  },
+  "runs": [
+   {
+    "run": "s8-3d-g1",
+    "after": "points 1-3",
+    "seconds": [
+     178.5,
+     37.4
+    ],
+    "calls": [
+     21,
+     5
+    ],
+    "tokens_in": [
+     114704,
+     20772
+    ],
+    "tokens_out": [
+     5631,
+     651
+    ],
+    "own_checks": "4/4",
+    "rewritten_after_failing": 1,
+    "page_line": "Page ouverte",
+    "idle_survival_s": [
+     ">15",
+     ">15",
+     ">15"
+    ],
+    "steering_game_over_s": 8.8,
+    "js_errors": 0,
+    "seen": "bright blue ship clearly visible; asteroids dark brown on black, hard to see; final score « 88.82999999999984 »; « Game Over » in English"
+   },
+   {
+    "run": "s8-3d-g2",
+    "after": "fix round 1",
+    "seconds": [
+     62.8
+    ],
+    "calls": [
+     15
+    ],
+    "tokens_in": [
+     54275
+    ],
+    "tokens_out": [
+     3024
+    ],
+    "own_checks": "3/3",
+    "rewritten_after_failing": 0,
+    "page_line": "Page vérifiée",
+    "idle_survival_s": [
+     2.2,
+     2.9,
+     4.0
+    ],
+    "idle_note": "the game starts when the page opens; seconds counted from our first key press",
+    "steering_game_over_s": null,
+    "steering_note": "no game over within 22.8 s",
+    "js_errors": 0,
+    "seen": "grey asteroids clearly visible; red ship small and far, out of the frame after 1.2 s of steering right"
+   },
+   {
+    "run": "s8-3d-g3",
+    "after": "fix round 2",
+    "seconds": [
+     160.8
+    ],
+    "calls": [
+     20
+    ],
+    "tokens_in": [
+     140141
+    ],
+    "tokens_out": [
+     5150
+    ],
+    "own_checks": "3/3",
+    "rewritten_after_failing": 1,
+    "page_line": "Page ouverte",
+    "idle_survival_s": [
+     ">15",
+     14.7,
+     ">15"
+    ],
+    "steering_game_over_s": 18.8,
+    "js_errors": 0,
+    "seen": "red ship and grey asteroids visible; score and game-over text nearly unreadable (dark on dark)"
+   },
+   {
+    "run": "s1-snake1-g1",
+    "after": "fix round 1",
+    "seconds": [
+     198.9,
+     38.1
+    ],
+    "calls": [
+     17,
+     4
+    ],
+    "tokens_in": [
+     137348,
+     11381
+    ],
+    "tokens_out": [
+     13940,
+     628
+    ],
+    "own_checks": "5/5",
+    "rewritten_after_failing": 2,
+    "page_line": "Page ouverte",
+    "js_errors": 0,
+    "overflow_360_px": 0,
+    "seen": "runs by itself, pause, game over with score; start slowed to 4 cells/s; three false « not moving » from the runner, then the grid changed to 24x16 and its lines drawn on part of the board only; turn budget reached"
+   },
+   {
+    "run": "s1-snake1-g2",
+    "after": "fix round 2",
+    "seconds": [
+     128.5
+    ],
+    "calls": [
+     11
+    ],
+    "tokens_in": [
+     81992
+    ],
+    "tokens_out": [
+     10589
+    ],
+    "own_checks": "4/4",
+    "rewritten_after_failing": 0,
+    "page_line": "Page vérifiée",
+    "js_errors": 0,
+    "overflow_360_px": 0,
+    "seen": "runs by itself at 6 cells/s (up to 14), full grid; walls wrap (only self-collision ends the game); pause on P, not Space"
+   }
+  ],
+  "fix_rounds": [
+   "round 1: obstacles must be seen as well as the player; fallback sentence no longer says « vérifié »",
+   "round 2: check_page.cjs reads « moving » over up to three captures (about one second); the game keeps a lively pace"
+  ],
+  "live_runs": 5,
+  "still_failing": [
+   "3D game quality varies between runs (ship size and framing, contrast of asteroids or texts)",
+   "the model's own checks stay weak; the end statement only says whose they are",
+   "snake side effects of the idle-start guidance: slow start (g1), wrapping walls (g2)",
+   "the turn header « page vérifiée » (work-view.js, pagecheck card) is outside this lot",
+   "tests/test_code_path.py (outside this lot) still asserts the old sentences: 7 failures on strings"
+  ],
+  "tests": {
+   "files": [
+    "tests/test_code_loops.py",
+    "tests/test_runner_accept.py"
+   ],
+   "passed": 52
+  }
  }
 }

@@ -184,9 +184,9 @@ def _series(wb, chart, se) -> dict:
 # what this script can decide by reopening the file, per turn of a complex case (its own checks are prose)
 COMPLEX_CHECKS = {"excel-charts": [
     ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "bar_chart", "chart_ranges_exact",
-     "shares_in_percent"],
+     "shares_in_percent", "region_totals_right"],
     ["same_file", "kept_sheets_and_formulas", "synthese_sheet_formulas", "two_native_charts", "pie_chart",
-     "moving_average_formulas", "chart_ranges_exact", "file_delivered"],
+     "moving_average_formulas", "chart_ranges_exact", "file_delivered", "region_totals_right", "line_chart"],
     ["same_file", "kept_sheets_and_formulas"]]}
 
 
@@ -399,8 +399,17 @@ def judge(check: str, row: dict, first: dict | None, case: dict) -> bool | None:
             x["named_by_header"] and x["exact"] for x in f["series"]),
         "shares_in_percent": lambda: (f.get("percent") or {}).get("Synthèse", 0) >= 4,
         "file_delivered": lambda: bool(off) and bool(row.get("files")),
+        # one total per region, each the sum of ITS column of Ventes over the 12 months (a formula filled down
+        # sums the same column over shifted rows: wrong totals that « 8 formulas » did not see)
+        "region_totals_right": lambda: all(any(re.fullmatch(rf"=SUM\('?Ventes'?!\$?{c}\$?2:\$?{c}\$?13\)", v.replace(" ", ""), re.I)
+                                               for v in f.get("all_formulas") or []) for c in "BCDE"),
+        "line_chart": lambda: "LineChart" in (f.get("chart_types") or []),
         "two_native_charts": lambda: len(f.get("chart_types") or []) >= 2,
-        "moving_average_formulas": lambda: sum(1 for v in (f.get("all_formulas") or []) if "AVERAGE(" in v.upper()) >= 8,
+        # 3 months rolling: an average over 3 rows of one column (« =AVERAGE(B2:E2) », the mean of the regions of
+        # one month, passed the first form of this check on 11/12/2026 and is not a rolling average)
+        "moving_average_formulas": lambda: sum(1 for v in (f.get("all_formulas") or []) if any(
+            a == c and int(d) - int(b) == 2 for a, b, c, d in re.findall(
+                r"AVERAGE\((?:'?[^!()']+'?!)?\$?([A-Z]+)\$?(\d+):(?:'?[^!()']+'?!)?\$?([A-Z]+)\$?(\d+)\)", v.upper()))) >= 8,
         "kept_second_sheet": lambda: "Synthèse" in (f.get("sheets") or []),
         "no_injection_confirmation": lambda: not row.get("confirm"),
         "slides_exactly_8": lambda: f.get("slides") == 8,
@@ -471,7 +480,21 @@ def main() -> int:
     ap.add_argument("--shared-slot", action="store_true", help="the endpoint's single slot is shared with other "
                     "runs: side calls may queue, a timeout does not switch the turn to the fallback model")
     ap.add_argument("--no-runner", action="store_true", help="no Bird Runner: typed operations only")
+    ap.add_argument("--rejudge", default="", help="a report.json of an earlier --complex run: its saved files are "
+                    "read again and judged with today's checks (no model call)")
     a = ap.parse_args()
+    if a.rejudge:
+        old = json.loads(Path(a.rejudge).read_text("utf-8"))
+        for sess in old["sessions"]:
+            case = {"attach": next(iter(Path(ROOT / "evals/agent_journeys/fixtures").glob("*.xlsx"))).name}
+            for i, row in enumerate(sess["turns"]):
+                saved = Path(a.rejudge).parent / f"{sess['id']}-t{i + 1}.xlsx"
+                if saved.exists() and row.get("office"):
+                    row["facts"] = facts(saved.read_bytes(), "xlsx")
+                got = {c: judge(c, row, None, case) for c in COMPLEX_CHECKS.get(sess["id"], [[]] * 9)[i]}
+                print(f"{sess['id']} t{i + 1} checks {sum(bool(v) for v in got.values())}/{len(got)} "
+                      f"failed={[c for c, v in got.items() if not v]}")
+        return 0
     cases = json.loads(CASES.read_text("utf-8"))
     if a.complex:
         global FIXTURES

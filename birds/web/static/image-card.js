@@ -316,6 +316,7 @@ export function renderImage(w, turn) {
 
   const figure = h("figure", { class: "image-figure", "data-loading": "1", "aria-busy": "true" });
   figure.style.setProperty("--image-ratio", `${w.width} / ${w.height}`); // CSSOM (CSP: no style attribute)
+  figure.style.setProperty("--image-w", String(Math.round((w.width / w.height) * 1000) / 1000));
   const status = h("p", { class: "image-status muted", role: "status", text: it("loading") });
   const actions = h("div", { class: "image-actions" });
   const more = h("div", { class: "image-more" });
@@ -367,7 +368,7 @@ export function renderImage(w, turn) {
     actions.replaceChildren(
       button("btn-outline btn-small", "download", it("download"), () => download(fileName(w), "image/jpeg", made.blob), { "data-act": "image-download" }),
       button("btn-outline btn-small", "retry", it("regen"), () => ask(it("regen.ask")), { "data-act": "image-regen" }),
-      button("btn-outline btn-small", "sparkle", it("vary"), () => ask(it("vary.ask")), { "data-act": "image-vary" }),
+      button("btn-outline btn-small", "spark", it("vary"), () => ask(it("vary.ask")), { "data-act": "image-vary" }),
       button("btn-ghost btn-small", "expand", it("zoom"), () => zoom(made, w), { "data-act": "image-zoom" }),
       toggle,
     );
@@ -405,8 +406,10 @@ export function renderImage(w, turn) {
     const file = findFile(w.file, turn);
     if (file) return show(file);
     tries += 1;
-    if (tries > 40 || turn?.done === true || turn?.status === "done") return tries > 3 ? gone() : setTimeout(look, 250);
-    setTimeout(look, 250);
+    const final = Boolean(turn?.answer); // the answer is complete: its files are all here
+    if ((final && tries > 4) || tries > 450) return gone();
+    if (tries > 8 && !section.isConnected) return undefined; // replaced by a newer drawing of the same card
+    return setTimeout(look, 400);
   };
   look();
   return section;

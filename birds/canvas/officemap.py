@@ -1023,7 +1023,7 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
     name, oid = op["op"], str(op.get("id") or "").strip()
     m, rg = CELL_RE.match(oid), RANGE_RE.match(oid)
     sheet = (m or rg).group("sheet") if (m or rg) else oid[:-1] if oid.endswith("!") else ""
-    sheet = sheet.strip("'")
+    sheet = sheet.strip().strip("'")  # (« Synthèse !A1 », live 11/12/2026: the stray space refused the rows twice)
     if name == "set_theme":
         if op.get("background"):
             log.append("refused set_theme background: a workbook has no theme background")
