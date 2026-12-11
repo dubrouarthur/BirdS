@@ -206,10 +206,12 @@ export function sourceLine(w) {
     .join(" · ");
 }
 
+const ruleOf = (w) => (Object.hasOwn(IMAGE_STRINGS.fr.refused, String(w.rule)) ? String(w.rule) : "provider");
+
 /** The card as plain text (copy, export). */
 export function imageText(w) {
   if (!checkImage(w)) return "";
-  if (w.state === "refused") return `${it("refused.title")} — ${it(`refused.${w.rule || "provider"}`)}`;
+  if (w.state === "refused") return `${it("refused.title")} — ${it(`refused.${ruleOf(w)}`)}`;
   if (w.state === "quota") return `${it("quota.title")}`;
   return [
     it("text", { title: w.title || "" }) + (w.version > 1 ? ` (${it("version", { n: w.version })})` : ""),
@@ -307,7 +309,7 @@ export function renderImage(w, turn) {
   useSheet();
   const uid = `image-${++seq}`;
   if (w.state === "refused") {
-    return notice("refused", uid, it("refused.title"), [it(`refused.${w.rule in IMAGE_STRINGS.fr.refused ? w.rule : "provider"}`), it("refused.tip")]);
+    return notice("refused", uid, it("refused.title"), [it(`refused.${ruleOf(w)}`), it("refused.tip")]);
   }
   if (w.state === "quota") {
     const key = w.cap === "deployment" ? "quota.deployment" : "quota.person";
@@ -347,7 +349,7 @@ export function renderImage(w, turn) {
       button("btn-outline btn-small", "retry", it("gone.again"), () => ask(it("gone.ask", { prompt: w.prompt })), { "data-act": "image-again" }),
     );
     more.replaceChildren(h("p", { class: "image-note muted", text: it("gone.tip") }));
-    section.dataset.state = "gone";
+    section.setAttribute("data-state", "gone");
   };
 
   const show = (file) => {
@@ -355,7 +357,7 @@ export function renderImage(w, turn) {
     if (!made) return gone();
     const img = h("img", { class: "image-picture", alt: w.alt || w.title || it("caption"), width: w.width, height: w.height, decoding: "async" });
     const ready = () => {
-      delete figure.dataset.loading;
+      figure.removeAttribute("data-loading");
       figure.removeAttribute("aria-busy");
       status.remove();
     };

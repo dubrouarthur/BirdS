@@ -17,10 +17,9 @@ import httpx
 import pytest
 
 import birds.harness.tools.image as T
-from birds.harness import catalog, guard, router, toolerrors
+from birds.harness import Context, catalog, guard, router, toolerrors
 from birds.harness import imagegen as IG
 from birds.harness.config import Config
-from birds.harness import Context
 from birds.harness.tools import TOOLS
 from birds.image_schemas import ASPECTS, IMAGE_SCHEMAS, IMAGE_TEXT
 from birds.tools import PRODUCT_TOOL_NAMES

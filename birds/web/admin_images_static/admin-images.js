@@ -38,7 +38,7 @@ const TEXT = {
     "e.bad_model": "Identifiant de modèle invalide.", "e.bad_key_env": "Variable de clé : HF_TOKEN ou un nom commençant par BIRD_IMAGE_ (majuscules).",
     "e.bad_provider": "Fournisseur invalide pour ce type.", "e.bad_steps": "Étapes : de 0 à 100.", "e.bad_list": "12 endpoints au plus.",
     "e.duplicate_id": "Cet identifiant existe déjà.", "e.default_disabled": "Activez cet endpoint avant de le choisir par défaut.",
-    "e.unknown_field": "Une entrée ne contient jamais de clé.", "e.unavailable": "La base de données n'a pas répondu. Réessayez.",
+    "e.unknown_field": "Une entrée ne contient jamais de clé.", "e.bad_entry": "Entrée invalide.", "e.bad_flag": "Activé : oui ou non.", "e.unavailable": "La base de données n'a pas répondu. Réessayez.",
     "e.generic": "L'action n'a pas abouti. Réessayez.",
   },
   en: {
@@ -75,7 +75,7 @@ const TEXT = {
     "e.bad_model": "Invalid model id.", "e.bad_key_env": "Key variable: HF_TOKEN or a name starting with BIRD_IMAGE_ (capitals).",
     "e.bad_provider": "Invalid provider for this kind.", "e.bad_steps": "Steps: 0 to 100.", "e.bad_list": "At most 12 endpoints.",
     "e.duplicate_id": "This identifier already exists.", "e.default_disabled": "Enable this endpoint before making it the default.",
-    "e.unknown_field": "An entry never carries a key.", "e.unavailable": "The database did not answer. Try again.",
+    "e.unknown_field": "An entry never carries a key.", "e.bad_entry": "Invalid entry.", "e.bad_flag": "Enabled: yes or no.", "e.unavailable": "The database did not answer. Try again.",
     "e.generic": "That did not work. Try again.",
   },
 }; // prettier-ignore

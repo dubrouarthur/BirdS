@@ -245,6 +245,7 @@ def register(app, s, adm, accounts=None, *, api_error, audit, rpc=None, http_fac
         if one is None:
             raise closed()
         if not one["enabled"]:
+            audit("image_endpoint_default", p["via"], False, public={"endpoint": eid})
             raise bad("default_disabled")
         return save([{**r, "default": r["id"] == eid} for r in rows], p["via"], "image_endpoint_default", eid)
 
