@@ -67,7 +67,7 @@ def test_35b_profile():
     m = models.spec("bird-35b")
     # config.json of the model: max_position_embeddings 1 048 576; Bird local offers it (GGUF, enough memory)
     assert m.label == "Bird 35B" and m.context_tokens == 1_048_576 and m.local and m.params_b == 35.0
-    assert m.vision and m.route == "auto" and m.template == "chat_template_35b.jinja"
+    assert m.vision and m.route == "chat" and m.template == "chat_template_35b.jinja"
     assert m.template_kwargs(False) == {"enable_thinking": False, "reasoning_effort": "off"}
     assert m.template_kwargs(True, "hirondelle")["reasoning_effort"] == "low"
     assert m.template_kwargs(True, "albatros")["reasoning_effort"] == "xhigh"

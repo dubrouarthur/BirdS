@@ -309,7 +309,10 @@ BIRD_35B = ModelSpec(
     params_b=35.0,
     template="chat_template_35b.jinja",
     think_close="</think>",  # the template writes « reasoning</think>answer », trimmed, nothing in between
-    route="auto",
+    # the chat route by default, like its fast build (owner 11/12/2026: « le déployer partout »): the server returns
+    # the reasoning and the answer apart, so a thinking answer is never read as reasoning only. Measured live on the
+    # fast build (llama.cpp); this endpoint (vLLM) was paused that day: BIRD_MODEL_35B_ROUTE=raw puts it back
+    route="chat",
     env_route="BIRD_MODEL_35B_ROUTE",
     free_code=True,  # owner 10/12/2026: « il faut laisser le modèle coder »
     env_context="BIRD_MODEL_35B_CONTEXT",
@@ -347,11 +350,10 @@ BIRD_35B_FAST = replace(
     env_model="BIRD_MODEL_35B_FAST",
     env_key="BIRD_MODEL_35B_FAST_API_KEY",
     env_route="BIRD_MODEL_35B_FAST_ROUTE",
-    # the chat route by default (11/12/2026, measured live): on /v1/completions a llama.cpp server does not print
+    # the chat route (inherited; 11/12/2026, measured live): on /v1/completions a llama.cpp server does not print
     # the special token « </think> », so every thinking generation read as reasoning only and its answer (a whole
     # page, a patch) was discarded for a weaker second generation. /v1/chat/completions returns the reasoning and
     # the answer apart, and the tool calls parsed by the server's own template
-    route="chat",
     env_context="BIRD_MODEL_35B_FAST_CONTEXT",
     description={"fr": "Notre grand modèle, en version rapide", "en": "Our large model, in its fast build"},
     local=False,  # Bird local offers the 35B itself (its GGUF files): this entry is the hosted fast endpoint

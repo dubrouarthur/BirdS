@@ -289,7 +289,7 @@ def test_endpoint_route_and_context_from_env():
     ep = models.endpoint(models.BIRD_35B, env)
     assert (ep.route, ep.context) == ("chat", 131072)
     ep = models.endpoint(models.BIRD_35B, {"BIRD_MODEL_35B_BASE_URL": "x", "BIRD_MODEL_35B_ROUTE": "nope"})
-    assert (ep.route, ep.context) == ("auto", None)
+    assert (ep.route, ep.context) == ("chat", None)
 
 
 def test_bird_local_serving_the_35b():
@@ -301,7 +301,7 @@ def test_bird_local_serving_the_35b():
     b = build_server_backend(s)
     assert b.model_key == "bird-35b" and b.history_tokens == models.BIRD_35B.history_tokens
     assert isinstance(b.tok, models.ModelTemplate) and b.config["router"] == "model"
-    assert getattr(b.llm, "route", None) == "auto"
+    assert getattr(b.llm, "route", None) == "chat"
     from birds.web import models_web
 
     h = models_web.Hosted(b, {}, local=True, served="bird-35b")
