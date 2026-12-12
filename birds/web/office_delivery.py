@@ -6,6 +6,7 @@ import base64
 import os
 import time
 from contextlib import ExitStack
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
@@ -18,6 +19,40 @@ from birds.harness.tools.files import read_sources
 _NATIVE = {"make_deck": ("pptx", "deck"), "make_word": ("docx", "document"), "make_excel": ("xlsx", "workbook")}
 _EDITS = ("edit_office_file", "run_office_script")
 _OUTPUT = PurePosixPath("bird_out")
+
+
+def _content_issue(data, ext, manifest, meta):
+    """Opening an Office package does not prove its body is populated. Ignore headers, notes and previews."""
+    def populated(root):
+        for node in root.iter():
+            if not isinstance(node.tag, str):
+                continue
+            tag = node.tag.rsplit("}", 1)[-1]
+            if tag == "t" and (node.text or "").replace("\u200b", "").replace("\ufeff", "").strip():
+                return True
+            if tag in {"blip", "imagedata", "chart", "custGeom", "cxnSp", "relIds"}:
+                return True  # A photo, chart or diagram can be the whole content.
+        return False
+
+    if ext == "docx":
+        from docx import Document
+
+        if not populated(Document(BytesIO(data)).element.body):
+            return "empty"
+    elif ext == "pptx":
+        from pptx import Presentation
+
+        slides = Presentation(BytesIO(data)).slides
+        body = [populated(slide.element) for slide in slides]
+        if not any(body):
+            return "empty"
+        planned = manifest.get("slides") or []
+        if len(slides) != len(planned) or len(slides) != meta.get("slides"):
+            return "incomplete"
+        # A deliberately blank separator is fine. A missing slide with a declared title is not.
+        if any(not present and slide.get("title") for present, slide in zip(body, planned, strict=True)):
+            return "incomplete"
+    return ""
 
 
 def _preview(info, meta, manifest, ext, data):
@@ -90,6 +125,8 @@ def _office_info(tool, info, path, data):
         embedded = writer.embedded(data)
         if not embedded or embedded[1].get("fp") != writer.fingerprint(data):
             raise ValueError
+        if issue := _content_issue(data, ext, embedded[1], meta):
+            return {"issue": issue}
         preview = _preview(info, meta, embedded[1], ext, data)
         safe["rendered"] = bool(preview and preview.get("rendered"))
         if preview:
@@ -148,16 +185,20 @@ def _read(db, row):
                 raise ValueError
             info = _office_info(tool, step["info"], path, data)
             steps[cid] = (step["generation"], tool, info)
-        outputs[rel] = (step["generation"], ext == ".pdf", data)
+        outputs[rel] = (step["generation"], ext == ".pdf", data, cid)
     for cid, name in companions.items():
         _, tool, info = steps[cid]
+        if "issue" in info:
+            continue  # Its PDF will also be excluded.
         if tool not in ("make_word", "make_excel"):
             raise ValueError
         meta = info[_NATIVE[tool][1]]
         if meta.get("pdf") is not True or PurePosixPath(meta["file"]).with_suffix(".pdf").name != name:
             raise ValueError
     # JSON object order is not reliable in a store. Deliver revisions in tool order, each PDF after its source.
-    ordered = {rel: outputs[rel][2] for rel in sorted(outputs, key=lambda key: outputs[key][:2])}
+    rejected = {cid for cid, (_, _, info) in steps.items() if "issue" in info}
+    by_turn = sorted(outputs.items(), key=lambda pair: pair[1][:2])
+    ordered = {rel: data for rel, (_, _, data, cid) in by_turn if cid not in rejected}
     return ordered, sorted(steps.values(), key=lambda s: s[0])
 
 
@@ -216,7 +257,13 @@ def collect(db, tid, owner_key, workspace, run) -> int:
     run.sources.extend(url for url in sources if url not in run.sources)
     for entry in titles:
         run.source_titles.setdefault(entry["url"], guard.redact(entry["title"])[:160])
+    issues = {}
     for _, tool, info in steps:
+        # A subsequent successful correction supersedes a rejected draft of the same format.
+        if "issue" in info:
+            issues[tool] = info["issue"]
+            continue
+        issues.pop(tool, None)
         if not info.get("preview"):
             run.report["office_preview_missing"] = True
         match = next((s for s in run.steps if not s.error and s.tool.removeprefix("mcp__bird__") == tool
@@ -227,4 +274,6 @@ def collect(db, tid, owner_key, workspace, run) -> int:
             match.tool = tool
             # The original info is also held by an already emitted public CLI event.
             match.info = {**match.info, **info}
+    if issues:
+        run.report["office_delivery_issues"] = issues
     return len(outputs)

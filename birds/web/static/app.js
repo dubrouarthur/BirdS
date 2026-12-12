@@ -49,7 +49,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { accountEmail, initAccount, openPanel as openAccountPanel, profile, signOutNow } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
+import { accountEmail, initAccount, loadAccount, openPanel as openAccountPanel, profile, signOutNow } from "./account.js";
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -100,9 +100,7 @@ import {
 import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
-// « Projets » (projects.js: conversations, instructions and files grouped, docs/PROJECTS.md) come right after the first
-// screen, with import() like the conversation's modules (tests/test_lot3.py): `prj` is null until then, and what
-// shows projects is drawn again when they are here (projects())
+// Load projects after first paint and redraw when ready (docs/PROJECTS.md).
 let prj = null;
 let prjAsk = null;
 let projectHooks = {};
@@ -111,8 +109,7 @@ function projects() {
     (m) => {
       prj = m;
       m.setProjectHooks(projectHooks);
-      // the conversation restored before they came (init, loadConv) follows its index entry too: a sync may have
-      // moved it into a project or out of one since its stored copy was written
+      // The synced index may have moved this conversation.
       if (state.conv) m.reconcile(state.conv);
       renderSidebar();
       updateTop();
@@ -126,8 +123,7 @@ function projects() {
   );
   return prjAsk;
 }
-// « Bases de connaissances » (knowledge.js, docs/KNOWLEDGE.md): the person's documents, indexed on this device, attached
-// with « # » in the message box or by a project. Like projects: import() after the first screen, `kb` null until then
+// Lazy local document index for # and project sources (docs/KNOWLEDGE.md).
 let kb = null;
 let kbAsk = null;
 function knowledge() {
@@ -147,13 +143,7 @@ function knowledge() {
 }
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
-// — the conversation's modules, after the first screen
-// The empty chat and its composer need none of these: the turns and their answers (turns.js, Markdown, previews,
-// footprint), the pages (views.js: Réglages, Empreinte, À propos, the welcome), agents, research, the task plan,
-// Bird's next steps, code blocks, the small delights. They come when the page is idle, at once when a stored
-// conversation, a page (#reglages) or a message needs them (with the whole style sheets, all.css: the first screen
-// blocks on its own rules only, birds/web/assets.py). Until then T, V… are null: there is nothing of theirs on screen,
-// and their arrival draws what is open (afterEngine).
+// Load conversation modules at idle or first use. afterEngine redraws the active view.
 let MA = null; // made-data.js
 let T = null; // turns.js
 let V = null; // views.js
@@ -170,9 +160,7 @@ let RP = null; // repo-picker.js: « Connecter un dépôt », the conversation's
 let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
-/** The whole style sheets (all.css), right after the first screen's own rules: the cascade keeps its order, and the
- * first-screen sheet, now a copy of what all.css holds, goes. Resolves when they apply; rejects when they failed to
- * load (the conversation's modules then fail with them: never a conversation drawn without its styles). */
+// Append the full cascade before module styles and retire the first-screen sheet after load.
 let allCss = null;
 function loadAllCss() {
   allCss ||= new Promise((done, failed) => {
@@ -747,7 +735,9 @@ function openConv(id) {
   // reference to it); that conversation is opened from memory, never from its saved copy
   const conv =
     (id && running.get(id)?.conv) || (id && loadConv(id)) || newConv();
+  if (state.waitTurn) stopWaiting(false);
   if (state.conv && !state.editing) setDraft(state.conv, input().value); // the text typed stays with its conversation
+  if (state.conv && !state.convs.some(c => c.id === state.conv.id)) pending.drop(state.conv.id);
   state.conv = conv;
   input().value = getDraft(conv);
   autosize();
@@ -1244,6 +1234,7 @@ function deleteConv(id, title) {
   store.set(`bird.conv.${id}`, null);
   store.set(`bird.draft.${id}`, null);
   drafts.delete(id);
+  pending.drop(id);
   state.convs = state.convs.filter((c) => c.id !== id);
   store.set("bird.convs", JSON.stringify(state.convs));
   if (menuFor !== null) {
@@ -1308,6 +1299,7 @@ async function clearAll() {
   for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
   window.clearTimeout(draftTimer);
   drafts.clear();
+  pending.drop();
   input().value = "";
   kept.dropAll();
   state.convs = [];
@@ -1498,7 +1490,22 @@ function bindProfileMenu() {
     closeProfileMenu(false);
     signOutNow();
   });
-  document.addEventListener("bird:account", syncProfile);
+  let member;
+  document.addEventListener("bird:account", ({ detail }) => {
+    syncProfile();
+    if (!detail) return;
+    if (member && member !== detail.email) {
+      pending.drop();
+      sentImages = new WeakMap();
+      stopWaiting(false);
+      state.late?.abort();
+      for (const { turn, controller } of running.values())
+        if (turn.mode === "server") controller.abort();
+      renderAttachments();
+      updateComposer();
+    }
+    member = detail.email;
+  });
   syncProfile();
 }
 
@@ -2059,13 +2066,7 @@ function trackViewport() {
   apply();
 }
 
-// Typing on a narrow screen hides the dock's notes (.dock.is-typing, app.css). A tap in the conversation takes the
-// focus from the composer; if the notes came back at once, the dock would grow by a line mid-tap, cover the bottom of
-// the conversation and the click would land on the dock instead (seen on an iPhone SE, 320 and 375 x 568: « Réessayer »,
-// « Revenir au mode simple », the team's fold lost). So the notes stay hidden while a pointer is down outside the
-// dock, and come back only once its click has fired.
-// html.kb-nav: the last move was a key (Tab, Escape, F6), not a pointer: the message box shows its focus ring then
-// only (a box focused on load or by a tap shows none, as in ChatGPT)
+// Keep the dock stable until a tap outside has fired, especially on short screens. Show focus rings for keyboard navigation.
 function trackKeyboardNav() {
   const root = document.documentElement;
   document.addEventListener(
@@ -2095,11 +2096,9 @@ function trackTyping() {
   const dock = $("dock");
   let held = false;
   let timer = 0;
-  // typing is the text box only: a tap on a dock button (« 1 document en contexte », a tool) must not move the dock
-  // under the finger (since a phone closes its keyboard after a send, SYS-05, such a tap is often the first focus)
+  // Only the input should move the dock.
   const sync = () => {
-    // the photo sheet belongs to the box: while it is open, and when Escape hands the focus back to its button,
-    // the composer stays unfolded (folded, that button is not displayed and the focus would fall on the page)
+    // Keep the dock open until the photo menu returns focus.
     const at = document.activeElement;
     if (!held) dock.classList.toggle("is-typing", at === input() || !!at?.closest?.("#btn-photo, #photo-menu"));
   };
@@ -2136,6 +2135,13 @@ function pendingConfirm() {
     : null;
 }
 
+// A single failed request is inconclusive. Hold drafts only when the hosted catalogue confirms an outage.
+function hostedDown() {
+  const health = state.health;
+  return activeMode() === "server" && health?.model_state === "down" && Array.isArray(health.models) &&
+    health.models.some(m => m?.reason === "down") && !health.models.some(m => m?.available);
+}
+
 function updateComposer() {
   renderQuota(); // the day's quota: a line when close to the limit, a card at the limit (quota.js)
   const el = input();
@@ -2143,8 +2149,7 @@ function updateComposer() {
   const send = $("btn-send");
   const awaiting = pendingConfirm();
   const images = readyImages().length;
-  // a document of the conversation whose content this browser lost: attach it again (or remove it) first, never
-  // a question about it answered « je n'ai pas accès à vos fichiers »
+  // A lost attachment must be restored or removed before sending.
   const lostDoc = (state.conv?.attachments || []).find((a) => a.lost);
   // while Bird answers, a typed message goes to the queue (chatux.js): Send says « Ajouter à la file d'attente »
   const queues = state.busy && !!CU && !!text.trim();
@@ -2152,13 +2157,15 @@ function updateComposer() {
     ? "composer.send.offline"
     : modelState() === "off" // every hosted model switched off: Bird in beta, the box stays, Send waits
       ? "composer.send.off"
+      : !queues && hostedDown()
+      ? "status.draft"
       : state.busy && !queues
       ? "composer.send.busy"
       : queues
         ? ""
         : awaiting
         ? "composer.send.pending"
-        : busyImages()
+        : readingFiles()
           ? "att.reading"
           : lostDoc
             ? "cx.ctx.lost.block"
@@ -2188,8 +2195,7 @@ function updateComposer() {
   else send.removeAttribute("aria-disabled");
   const photo = $("btn-photo");
   const canImages = imagesAvailable();
-  // C10: a phone's one « + » (a file, a photo, the tools) in place of the paperclip, the camera and « Outils »:
-  // the same row whether the box is empty or not
+  // The phone’s single + opens photos, files and tools.
   const plus = window.matchMedia("(max-width: 640px)").matches;
   photo.setAttribute("aria-disabled", String(!canImages && !plus));
   photo.title = plus ? t("composer.plus") : canImages ? t("att.photo") : t("att.img.unsupported");
@@ -2244,9 +2250,7 @@ function updateComposer() {
   updateSlash();
 }
 
-/** « Conversation longue »: the ring beside the send button once the conversation uses 60 % of its history budget
- *  (the last answer's usage event, context-note-data.js); nothing below. Redrawn only when its value changes, so an
- *  open note stays open while the person types. */
+// The context meter beside Send loads on demand.
 let cmKey = "";
 function syncContextMeter() {
   const slot = $("cm-slot");
@@ -2259,8 +2263,7 @@ function syncContextMeter() {
   const sameConv = cmKey.split("|")[0] === String(state.conv?.id);
   cmKey = key;
   if (!usage) return slot.replaceChildren();
-  // « Conversation longue »: the composer's context meter (context-note.js) comes with its first long conversation,
-  // after the first screen (tests/test_lot3.py: at most 45 modules before the composer)
+  // Keep the same meter on subsequent renders.
   import("./context-note.js")
     .then(({ contextMeterEl }) => {
       if (cmKey !== key) return; // the conversation moved on while the module came
@@ -2270,8 +2273,7 @@ function syncContextMeter() {
     .catch(() => {});
 }
 
-/** Bird local (birds/harness/capacity.py): the levels its model server holds. A bird it cannot hold gives way to
- *  « Auto » (said once, quietly); the person's own choice stays stored and comes back with the hosted model. */
+// Bird local can restrict thinking levels. Preserve the preference for hosted chats.
 let rfAdaptedSaid = false;
 let rfPref = null; // the person's own choice in memory too: storage may be off (private window, blocked site data)
 function syncReflexionLimits() {
@@ -2311,8 +2313,7 @@ function renderAttachments() {
 }
 function drawAttachments(box) {
   const all = state.conv?.attachments || [];
-  // the composer holds only what the next message brings; the files of earlier messages sit in their message, and
-  // a small « 2 documents en contexte » pill lists them (read only when a question is about them)
+  // Only pending files belong in the tray. Earlier ones appear under context.
   const { pending: docs, context, lost } = contextDocs(all);
   const imgs = pending.images;
   box.hidden = !docs.length && !imgs.length && !context.length && !lost.length;
@@ -2438,8 +2439,7 @@ function addAttachment(name, content, encoding = "text", size = 0) {
   return true;
 }
 
-/** Images work in the demo (scripted), with the operator's model if it serves /v1/chat/completions, and with
- * "Mon endpoint" unless "Tester la connexion" found no such route. */
+// Respect the image support of the current mode.
 function imagesAvailable() {
   const modes = state.health?.images_modes || {};
   const mode = activeMode();
@@ -2448,10 +2448,7 @@ function imagesAvailable() {
   return !!modes[mode];
 }
 
-/** Files dropped anywhere in the window, not only on the composer: a full-window layer says where they go, and a
- * drop never makes the browser open the file (which would leave Bird and cut an answer). The dialogs
- * (Studio) and the composer keep their own handling; the canvas has none, so a file dropped on it joins the message.
- * Outside the chat view a drop is only stopped. */
+// Prevent browser navigation on drop. Dialogs and the composer handle their own files.
 function bindPageDrop() {
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   const own = (e) => !!e.target?.closest?.("dialog, #composer");
@@ -2500,8 +2497,30 @@ function bindPageDrop() {
   });
 }
 
+const reads = new WeakMap();
+const readingFiles = () => busyImages() || reads.has(state.conv);
+
 async function onFiles(files) {
+  const conv = state.conv, owner = accountEmail();
+  const here = () => state.conv === conv && owner === accountEmail();
+  reads.set(conv, (reads.get(conv) || 0) + 1);
+  updateComposer();
+  try {
+    await loadAllCss();
+    if (here()) await attachBatch(files, here);
+  } catch {
+    if (here()) toast(t("error.attachment_invalid"), "error");
+  } finally {
+    const n = reads.get(conv) - 1;
+    if (n) reads.set(conv, n);
+    else reads.delete(conv);
+    if (here()) updateComposer();
+  }
+}
+
+async function attachBatch(files, here) {
   const imageMode = imagesAvailable();
+  const images = [];
   const maxImages = state.health?.image_limits?.max || 3;
   let room = Math.max(0, maxImages - pending.images.length); // computed once: one message for the whole drop
   let skipped = 0;
@@ -2516,7 +2535,7 @@ async function onFiles(files) {
         continue;
       }
       room--;
-      addImage(file, () => (renderAttachments(), updateComposer(), renderEmpty()));
+      images.push(addImage(file, () => (renderAttachments(), updateComposer(), renderEmpty())));
       continue;
     }
     if (file.size > 2_000_000 && !/\.(pdf|docx|xlsx|xlsm|xls|pptx)$/i.test(file.name)) {
@@ -2531,12 +2550,15 @@ async function onFiles(files) {
       continue;
     }
     const doc = await readDocument(file);
+    if (!here()) return;
     if (doc.error) {
       toast(t(doc.error, { name: doc.name }), "error");
       continue;
     }
     addAttachment(doc.name, doc.content, doc.encoding, doc.size);
   }
+  await Promise.all(images);
+  if (!here()) return;
   if (skipped)
     toast(
       t(skipped > 1 ? "att.img.skipped" : "att.img.skipped1", {
@@ -2881,8 +2903,7 @@ function syncPlaceholder() {
     el.placeholder = t(`composer.ph.${qa.filesWord(fileNames())}`);
     return;
   }
-  // an example longer than the box (a phone's one-line composer) is skipped for the next one that fits; none fits:
-  // « Écrivez à Bird… » (never cut mid-word)
+  // A long example should not scroll the input horizontally.
   const show = () => {
     const n = qa.PLACEHOLDERS.length;
     for (let k = 0; k < n; k++) {
@@ -2906,7 +2927,45 @@ function syncPlaceholder() {
 
 // — the model: state, menu, pauses (TURN-01/07)
 
-/** The calm line above the message box while the hosted model wakes up or is paused. */
+let checkingModel = false;
+let checkedDown = null;
+async function checkHosted() {
+  const r = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error();
+  return r.json();
+}
+
+async function recheckModel() {
+  if (checkingModel || !hostedDown()) return;
+  const previous = state.health;
+  const owner = accountEmail();
+  checkingModel = true;
+  syncStatusLine();
+  try {
+    const health = await checkHosted();
+    if (previous !== state.health || !hostedDown() || accountEmail() !== owner) return;
+    if (!health?.modes?.server || !["down", "waking", "ready", "off", "probing"].includes(health.model_state))
+      throw new Error();
+    if (health.model_state === "probing") return settleProbe();
+    state.health = health;
+    state.modelTrouble = null;
+    if (health.model_state === "ready") {
+      if (state.waitTurn && waitCheck) {
+        clearTimeout(waitTimer);
+        waitCheck(true);
+      } else announce(t("status.back"));
+    } else if (hostedDown()) checkedDown = health;
+  } catch {
+    if (state.health === previous && hostedDown()) toast(t("error.network"), "error");
+  } finally {
+    checkingModel = false;
+    updateComposer();
+    updateTop();
+    if (state.view === "chat" && document.activeElement === document.body)
+      ($("model-status").querySelector("[data-check-model]") || input()).focus({ preventScroll: true });
+  }
+}
+
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
@@ -2917,8 +2976,7 @@ function syncStatusLine(ms = modelState()) {
   if (!show) return line.replaceChildren();
   line.className = `model-status is-${ms === "down" || ms === "off" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
   if (waking) {
-    // the machine starts: a card (title, bar, « Votre message partira dès que Bird est prêt », « Jouer en
-    // attendant »), never a modal over the message box; the same element from one refresh to the next
+    // Reuse the waking card across refreshes.
     const queued = !!state.waitTurn || (state.busy && activeMode() === "server");
     const turns = state.conv?.turns || [];
     const live = state.busy && turns[turns.length - 1]?.live?.state === "waking"; // its own line and bar, in the thread
@@ -2926,8 +2984,7 @@ function syncStatusLine(ms = modelState()) {
     if (line.firstChild !== el || line.childNodes.length !== 1) line.replaceChildren(el);
     return;
   }
-  // the conversation's last answer is the pause's card: it already offers Bird local, the line
-  // under it does not repeat the button
+  // The last error card may already offer local mode.
   const turns = state.conv?.turns || [];
   const last = turns[turns.length - 1];
   const cardOffers = last?.role === "assistant" && last.status === "error" && last.mode === "server";
@@ -2939,9 +2996,11 @@ function syncStatusLine(ms = modelState()) {
     "";
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-    h("span", { text: t(ms === "down" ? downKey("status") : ms === "off" ? "status.off" : "status.waking") }),
-    // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
-    // (« || "" »: replaceChildren writes a bare false as the text « false », seen in production on 29/11)
+    h("span", { text: t(hostedDown() ? (checkedDown === state.health ? "status.still" : "error.pause.title")
+      : ms === "down" ? downKey("status") : ms === "off" ? "status.off" : "status.waking") }),
+    (hostedDown() && h("button", { class: "link", type: "button", "data-check-model": "",
+      disabled: checkingModel, text: t(checkingModel ? "status.checking" : "status.check"), onclick: recheckModel })) || "",
+    // Offer the demo only on demo-only deployments.
     (ms === "down" &&
       state.health?.modes?.demo &&
       !state.health?.modes?.server &&
@@ -2985,8 +3044,7 @@ function useDemoNow(turn) {
   else input().focus({ preventScroll: true });
 }
 
-/** « Passer sur Bird local » from a paused or limited hosted model: connected in one click when it runs (the last
- *  message then goes to the person's computer), else its install card in the settings. */
+// Connect locally on request, otherwise offer setup.
 function useLocalNow(turn) {
   useLocal({ onPrefs: refreshAll }).then((r) => {
     if (r !== "ok") return showLocalSettings();
@@ -3004,32 +3062,56 @@ const waitEvery = () => (wakingWatched() ? 5000 : 30000);
 /** « Me prévenir »: the health is asked every 30 s; when the hosted model is ready, the message goes on its own. */
 function waitForModel(turn) {
   const conv = state.conv;
+  const owner = accountEmail();
+  const model = state.prefs.hostedModel;
+  const eligible = () => state.conv === conv && conv.turns.at(-1) === turn && turn.status === "error" &&
+    turn.mode === "server" && activeMode() === "server" && accountEmail() === owner &&
+    state.prefs.hostedModel === model && !state.busy;
+  if (!eligible()) return;
+  const user = conv.turns.at(-2);
+  if (user?.role !== "user") return;
+  if (missingOriginals(conv, user)) return requestFiles(conv, user);
   state.waitTurn = turn.id;
   clearTimeout(waitTimer);
-  const check = async () => {
+  const current = () => waitCheck === check && state.waitTurn === turn.id;
+  const check = async (ready = false) => {
+    if (!current()) return;
+    if (!eligible()) return stopWaiting();
     // the waiting card or sheet already asks the health every 5 s and runs this check at once on « Prêt »: one poller
-    if (wakingWatched()) {
+    if (!ready && wakingWatched()) {
       waitTimer = setTimeout(check, waitEvery());
       return;
     }
-    try {
-      const response = await fetch("/api/health", { cache: "no-store" });
-      const health = await response.json();
-      if (state.health) state.health.model_state = health.model_state;
-      if (health.model_state === "ready") {
-        state.modelTrouble = null;
-        stopWaiting(false);
-        backMark = document.hidden;
-        const i = state.conv === conv ? conv.turns.indexOf(turn) : -1;
-        announce(t("error.notify.sent"));
-        if (i >= 0 && i === conv.turns.length - 1 && !state.busy) regenerate(i);
-        else refreshAll();
-        return;
+    if (!ready) {
+      try {
+        const health = await checkHosted();
+        // The user can cancel, change thread, switch mode or arm another wait while fetching.
+        if (!current()) return;
+        if (!eligible()) return stopWaiting();
+        if (health?.model_state === "ready" && !health.models_off) {
+          if (state.health) state.health = { ...state.health, ...health };
+          ready = true;
+        }
+      } catch {
+        /* the next check */
       }
-    } catch {
-      /* the next check */
     }
-    waitTimer = setTimeout(check, waitEvery());
+    if (!current()) return;
+    if (!eligible()) return stopWaiting();
+    if (!ready || !state.online) {
+      waitTimer = setTimeout(check, waitEvery());
+      return;
+    }
+    state.modelTrouble = null;
+    stopWaiting(false);
+    if (missingOriginals(conv, user)) {
+      renderConversation();
+      syncTitle();
+      return requestFiles(conv, user);
+    }
+    backMark = document.hidden;
+    regenerate(conv.turns.length - 1);
+    if (conv.turns.at(-1) !== turn) announce(t("error.notify.sent"));
   };
   waitCheck = check;
   waitTimer = setTimeout(check, waitEvery());
@@ -3079,33 +3161,36 @@ function rateCountdown(turn) {
 
 function afterTurn(turn) {
   if (turn.mode === "server" || turn.mode === "user") {
-    if (turn.status === "done") state.modelTrouble = null;
+    if (turn.status === "done") {
+      state.modelTrouble = null;
+      if (turn.mode === "server" && hostedDown() && turn.usage?.model_id) {
+        state.health.model_state = "ready";
+        updateComposer();
+      }
+    }
     else if (turn.status === "error" && ["waking", "endpoint_down"].includes(turn.error?.code))
       state.modelTrouble = turn.error.code === "waking" ? "waking" : "down";
-    // one failed connection to the hosted model is not a paused model (the health's probe, which tries again, says
-    // it): never the opening card for a machine that is merely starting
+    // A failed request alone does not establish a hosted outage.
     else if (turn.status === "error" && turn.error?.code === "unreachable" && turn.mode === "user")
       state.modelTrouble = "down";
   }
-  // a message to the hosted model while its machine starts: ready when it answered; still starting, it stays queued
-  // and goes on its own (« Me prévenir », armed for the person: the card above the message box says so); any other
-  // end closes an open waiting sheet
+  // Only a starting model can arm an automatic retry.
   if (turn.mode === "server") {
     if (turn.status === "done") wakingReady();
     else if (turn.status === "error" && turn.error?.code === "waking") {
-      if (state.waitTurn !== turn.id) waitForModel(turn);
+      if (state.conv?.turns.at(-1) === turn && state.waitTurn !== turn.id) waitForModel(turn);
     } else if (wakingShown()) closeWaking();
   }
   updateTop();
 }
 
-/** The one model menu (N1): model-picker.js draws it from the composer's pill, or from the top bar's status dot; the
- *  ways to run Bird (demo, hosted, one's own server, Bird local) are this file's, handed over as rows. */
+// The composer and the top bar share a model picker.
 function closeModelMenu(focusPill = true) {
   MP?.closeModelPicker(focusPill);
 }
 function chooseMode(mode) {
   closeModelMenu();
+  if (state.waitTurn && mode !== "server") stopWaiting();
   if (mode === "demo") {
     if (state.health?.modes?.server)
       state.demoNow = true; // a deployment with a real model: the demo for this visit
@@ -3118,8 +3203,7 @@ function chooseMode(mode) {
     state.demoNow = false;
     state.prefs.mode = "user";
   } else if (mode === "local") {
-    // one click: found and connected in place, no code; when it does not run yet (the install card) or asks for its
-    // code, the settings panel opens — directly, never by calling chooseMode again (that looped)
+    // Open settings directly when pairing is needed.
     useLocal({ onPrefs: refreshAll }).then((r) => {
       if (r !== "ok") showLocalSettings();
     });
@@ -3205,21 +3289,19 @@ function sentSource(ds) {
   return out.label ? out : null;
 }
 
-function apiMessages(resend = false) {
+function apiMessages(resend = false, conv = state.conv) {
   const messages = [];
-  const turns = state.conv.turns;
+  const turns = conv.turns;
   const lastUser = turns.map((x) => x.role).lastIndexOf("user");
-  // a conversation resumed from someone else's link (« Reprendre dans Bird »): its exchanges are quoted to the model as
-  // context it did not write, ahead of the visitor's first own message, never replayed as Bird's own turns
+  // Quote shared exchanges once, ahead of the visitor's first message.
   let quoted = V?.share.quotedContext(turns, state.prefs.lang) || "";
   const withQuoted = (text) => {
     const out = !quoted || V.share.startsQuoted(text) ? text : `${quoted}\n\n${text}`;
     quoted = "";
     return out;
   };
-  // the reasoning of the last two answers that wrote a code page, sent back with them: the server keeps it only for
-  // the model and the measured arm that read it (birds/harness/codearms.py « keepthink »), within its history budget
-  const codeKind = (x) => state.conv.canvas?.list?.[x.answer?.canvas?.aid]?.kind === "code";
+  // Keep the last two code answers' reasoning for codearms.py « keepthink ».
+  const codeKind = (x) => conv.canvas?.list?.[x.answer?.canvas?.aid]?.kind === "code";
   const thought = new Set(
     turns
       .map((x, i) => (x.role === "assistant" && !x.shared && x.answer?.content && codeKind(x) && x.reasoning?.trim() ? i : -1))
@@ -3248,7 +3330,7 @@ function apiMessages(resend = false) {
         role: "user",
         // quoted passages: between Bird's markers, every line « > » (answer-menu-data.js withQuotes); a resumed
         // shared conversation's exchanges ahead of the first own message (withQuoted)
-        content: withQuoted(withQuotes([turn.content, ...notes].join("\n"), turn.quotes, state.conv.lang || state.prefs.lang)),
+        content: withQuoted(withQuotes([turn.content, ...notes].join("\n"), turn.quotes, conv.lang || state.prefs.lang)),
       });
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
@@ -4001,8 +4083,86 @@ function resumeTurn(turn) {
   runTurn(turn, { reattach: true }, partial);
 }
 
+async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
+  await studioReady(conv);
+  if (conv.project) await projects().catch(() => null);
+  await prj?.ready(conv);
+  const lastUser = conv.turns.filter((x) => x.role === "user").pop();
+  const photo = lastUser?.scope?.kind === "photo";
+  const target = photo ? null : MA.reviewFor(lastUser, lastUser?.content);
+  const docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
+  const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
+  if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
+  // Retrieve matching passages on this device.
+  const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
+  // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
+  const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
+  const problem = MA.reviewError(target, conv, state, extra.images);
+  const files = photo ? (await import("./image-edit.js")).editPayload(conv, lastUser, sentImages)
+    : !problem && MA.madePayload(conv, turn, {
+    target, docs: docs.concat(inProject.attachments), images: extra.images, health: state.health,
+    canvas: lazy.mods.canvas, lastUser, resend, sent: (tn) => sentImages.get(tn) || [],
+  });
+  if (!files) {
+    const message = photo ? t("error.rate.file") : problem || t("error.attachment_too_long");
+    turn.status = "error";
+    turn.error = { code: "attachment_invalid", message };
+    if (state.conv === conv) toast(message, "error");
+    return;
+  }
+  const sentModel = (await import("./model-picker-data.js")).modelForRequest(model, state.health, headers["X-Bird-Mode"]);
+  const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
+  const body = photo ? {
+    ...files, lang: state.prefs.lang, conversation_id: conv.cid, temporary: !!pz.isTemp(conv),
+    ...(sentModel ? { model: sentModel } : {}),
+  } : {
+    messages: apiMessages(!!resend, conv),
+    ...convLangToSend(conv),
+    conversation_id: conv.cid,
+    // No server memo for a temporary chat.
+    temporary: !!pz.isTemp(conv),
+    tz: browserTz(),
+    thinking: !!turn.thinking,
+    reflexion: normalizeChoice(turn.reflexion || state.reflexion),
+    ...(sentModel ? { model: sentModel } : {}),
+    agent, // "off" for the resend of « Revenir au mode simple »
+    ...(CU ? CU.scopePayload() : {}),
+    ...(NT ? NT.payload(conv) : {}),
+    ...(CU ? CU.runAskPayload() : {}),
+    // Teams start directly unless the plan approval flow was requested.
+    ...(agent !== "off"
+      ? { agent_flow: store.get("bird.agentPlan") === "1" ? "plan" : "run" }
+      : {}),
+    lang: state.prefs.lang,
+    attachments: docs.map(({ name, content, encoding, ocr, wb }) => ({
+      name,
+      content,
+      encoding: encoding || "text",
+      fresh: brought.has(name),
+      ...(ocr && encoding === "base64" ? { ocr } : {}),
+      // the workbook's patch log (workbook.js): the server replays it, the file stays the original
+      ...(wb?.patches?.length ? { patches: wb.patches } : {}),
+      // Include all ranges selected in the workbook panel or the main chat.
+      ...selectionOf(lastUser, name),
+    })).concat(inProject.attachments),
+    ...inProject.payload,
+    ...inKb,
+    ...files,
+    ...placePayload(),
+    ...personalPayload(conv),
+    ...memoryPayload(conv),
+    // Bird AI Studio: the agent, and its « Sources » joined to the bases the turn carries
+    ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion), inKb.knowledge),
+    ...(await connectorsPayload().catch(() => ({}))),
+    ...sentRepo,
+    ...extra,
+  };
+  return { body, docs };
+}
+
 async function runTurn(turn, extra = {}, partial = null) {
-  const conv = state.conv; // the conversation this answer belongs to, even if the user opens another one
+  const conv = state.conv, owner = accountEmail(), headers = requestHeaders();
+  const agent = turn.agent || state.agent, model = state.prefs.hostedModel;
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
   const controller = new AbortController();
   running.set(conv.id, { conv, turn, controller });
@@ -4012,8 +4172,7 @@ async function runTurn(turn, extra = {}, partial = null) {
   state.runDone = new Promise((resolve) => (release = resolve)); // awaited by « Revenir au mode simple »
   turn.status = "running";
   turn.error = null;
-  // before the first draw: a turn that goes on after an approval (or a slice) starts its wait over, or the
-  // activity line would come back with the old start (« 46 s », « Toujours en cours… » at once)
+  // Reset the elapsed time after approvals and between slices.
   turn.started = turn.workFrom = Date.now();
   endThinking(turn);
   updateComposer();
@@ -4024,8 +4183,7 @@ async function runTurn(turn, extra = {}, partial = null) {
   let late = false; // « final » came with events still to read (readLate)
   let events = null;
   const ticker = window.setInterval(tick, 1000);
-  // a stream that goes silent (tunnel, Wi-Fi to 4G handover, NAT timeout) never ends on its own: the server sends
-  // a heartbeat every 10 s, so no byte for STALL_MS means the connection is gone
+  // A silent stream has missed several 10 s heartbeats.
   let stalled = false;
   let lastByte = Date.now();
   let watchdog = 0;
@@ -4038,102 +4196,26 @@ async function runTurn(turn, extra = {}, partial = null) {
     const { resend, reattach: reattachOnly, ...rest } = extra;
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
-    // conv.lang: the language the server read in the FIRST message (conv_lang of the « user » event), sent back on every turn so the
-    // conversation keeps it; never the interface's (owner's report, 02/12/2026: an English UI, a French request)
-    // already there most often (asked for when the page was idle); without it the message still goes
     await lazy.load().catch(() => null);
-    await studioReady(conv); // Bird AI Studio: the conversation's agent is known before the turn leaves (account)
-    // « Projets »: the project's files, read from this device (projects.js is here long before, most often)
-    if (conv.project) await projects().catch(() => null);
-    await prj?.ready(conv);
-    const lastUser = conv.turns.filter((x) => x.role === "user").pop();
-    const photo = !reattachOnly && lastUser?.scope?.kind === "photo";
-    const target = reattachOnly || photo ? null : MA.reviewFor(lastUser, lastUser?.content);
-    const docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
-    // its files after the conversation's own, within the same limits
-    const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
-    if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
-    // « Bases de connaissances »: the passages of the attached bases that best match the message, read on this device
-    const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
-    // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
-    const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
-    const problem = MA.reviewError(target, conv, state, extra.images);
-    const files = photo ? (await import("./image-edit.js")).editPayload(conv, lastUser, sentImages)
-      : !problem && MA.madePayload(conv, turn, {
-      target, docs: docs.concat(inProject.attachments), images: extra.images, health: state.health,
-      canvas: lazy.mods.canvas, lastUser, resend, sent: (tn) => sentImages.get(tn) || [],
-    });
-    if (!files) {
-      const message = photo ? t("error.rate.file") : problem || t("error.attachment_too_long");
+    // Reading a live stream never needs a new request body or a second file upload.
+    const prepared = reattachOnly ? { docs: MA.reviewDocs(conv.attachments) }
+      : await prepareTurn(conv, turn, extra, resend, headers, agent, model);
+    if (!prepared) return;
+    const { body, docs } = prepared;
+    // Another chat can open while files load. A different account or endpoint cannot inherit this request.
+    const current = requestHeaders();
+    if (owner !== accountEmail() ||
+        Object.keys({ ...headers, ...current }).some(k => k !== "X-Bird-Lang" && headers[k] !== current[k])) {
       turn.status = "error";
-      turn.error = { code: "attachment_invalid", message };
-      if (state.conv === conv) toast(message, "error");
+      turn.error = { code: reattachOnly ? "dropped" : "stopped" };
       return;
     }
-    // the selector loads after the first screen; its pure part is fetched here if it is not there yet
-    const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
-    // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
-    const sentRepo = photo || state.health?.bird_local ? {} : (await import("./repo-picker-data.js")).repoPayload(conv);
-    const body = photo ? {
-      ...files, lang: state.prefs.lang, conversation_id: conv.cid, temporary: !!pz.isTemp(conv),
-      ...(sentModel ? { model: sentModel } : {}),
-    } : {
-      messages: apiMessages(!!resend),
-      ...convLangToSend(conv),
-      conversation_id: conv.cid,
-      // the memo of repeated questions (docs/CACHES.md): a temporary chat is never kept, even as a sealed memo
-      temporary: !!pz.isTemp(conv),
-      tz: browserTz(),
-      thinking: !!turn.thinking,
-      reflexion: normalizeChoice(turn.reflexion || state.reflexion),
-      // the hosted model chosen in the selector; only where there is a choice (the server checks it again)
-      ...(sentModel ? { model: sentModel } : {}),
-      agent: turn.agent || state.agent, // "off" for the resend of « Revenir au mode simple »
-      // « + Outils » › Recherche: the sources and speed of web_search, a hint the server checks (tools/scope.py)
-      ...(CU ? CU.scopePayload() : {}),
-      // Bird's notepad for this conversation or its project (notes.js; never in a temporary chat): the model reads
-      // and writes it with its `notes` tool, each change comes back as a `notes` event
-      ...(NT ? NT.payload(conv) : {}),
-      // « + Outils » › Bird Runner: « Demander avant chaque exécution », only once the person chose (chatux.js)
-      ...(CU ? CU.runAskPayload() : {}),
-      // a decided team starts at once: no plan card to approve (asked for nothing but the task); "run" lets the
-      // server split a long task into slices the app continues on its own
-      // (the plan-card-first flow stays for its tests: localStorage « bird.agentPlan » = "1")
-      ...((turn.agent || state.agent) !== "off"
-        ? { agent_flow: store.get("bird.agentPlan") === "1" ? "plan" : "run" }
-        : {}),
-      lang: state.prefs.lang,
-      attachments: docs.map(({ name, content, encoding, ocr, wb }) => ({
-        name,
-        content,
-        encoding: encoding || "text",
-        fresh: brought.has(name),
-        ...(ocr && encoding === "base64" ? { ocr } : {}),
-        // the workbook's patch log (workbook.js): the server replays it, the file stays the original
-        ...(wb?.patches?.length ? { patches: wb.patches } : {}),
-        // a turn asked from this workbook's Bird panel (sheet-assist.js): its selection, the default range
-        // …or typed in the message box while the sheet is open beside the chat (lastUser.sel): what is selected
-        // there goes with the turn too, every range of a Ctrl + click selection
-        ...selectionOf(lastUser, name),
-      })).concat(inProject.attachments),
-      ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
-      ...inKb, // « Bases de connaissances »: the bases and the passages preselected here (knowledge-data.js)
-      ...files,
-      ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
-      ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
-      ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
-      // Bird AI Studio: the agent, and its « Sources » joined to the bases the turn carries
-      ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion), inKb.knowledge),
-      ...(await connectorsPayload().catch(() => ({}))), // the person's MCP connectors (sealed values only, or « the account's »)
-      ...sentRepo,
-      ...extra,
-    };
     attempt = linkedAbort(controller);
     let response = reattachOnly
       ? await reattach(turn, controller, (a) => (attempt = a), "rs.picking")
       : await fetch("/api/chat", {
           method: "POST",
-          headers: { ...requestHeaders(), Accept: "text/event-stream" },
+          headers: { ...current, Accept: "text/event-stream" },
           body: JSON.stringify(body),
           signal: attempt.signal,
         });
@@ -4154,7 +4236,7 @@ async function runTurn(turn, extra = {}, partial = null) {
       const unpaired = detail?.code === "pair_locked";
       // the day's quota has its own code and card (quota.js): no countdown, no automatic resend
       const quotaHit = response.status === 429 && detail?.code === "quota_reached";
-      if (quotaHit) quotaRefused(detail, response.headers);
+      if (quotaHit && owner === accountEmail()) quotaRefused(detail, response.headers);
       turn.error = response.status === 429 && !unpaired && !quotaHit ? rateLimitError(detail, response) : {
         code: quotaHit ? "quota_reached" : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
@@ -4203,7 +4285,7 @@ async function runTurn(turn, extra = {}, partial = null) {
           }
           if (event.type === "done") finished = true;
       else if (event.type === "quota") {
-        if (turn.mode === "server") quotaEvent(event); // what is left today; a refund or supplement ticket
+        if (turn.mode === "server" && owner === accountEmail()) quotaEvent(event);
       } else if (event.type === "final") {
         // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
         finished = true;
@@ -4385,22 +4467,27 @@ async function runTurn(turn, extra = {}, partial = null) {
 function unsendForQuota(conv, turn, content, images, docs) {
   if (turn.error?.code !== "quota_reached") return;
   const n = conv.turns.length;
-  if (conv.turns[n - 1] !== turn || conv.turns[n - 2]?.role !== "user") return;
+  const user = conv.turns[n - 2];
+  if (conv.turns[n - 1] !== turn || user?.role !== "user") return;
+  // Only remove the refused pair when the original composer can take it back in full.
+  // A background chat, a workbook question or a newer draft must never be replaced.
+  if (state.conv !== conv || user.scope || input().value || pending.images.length || readingFiles() || conv.quotes?.length ||
+      state.editing || conv.attachments.some(a => !a.sent && !docs.includes(a))) return;
   conv.turns.splice(n - 2, 2);
   for (const a of docs) a.sent = false;
-  if (state.conv === conv) {
-    if (!input().value.trim()) input().value = content;
-    if (!pending.images.length) pending.images = images;
-    autosize();
-    renderChat();
-    updateComposer();
-  }
+  input().value = content;
+  setDraft(conv, content);
+  pending.images = images;
+  conv.quotes = user.quotes || [];
+  autosize();
+  renderChat();
+  updateComposer();
   saveConv(conv);
+  return true;
 }
 
 let sendWaits = null; // the message waiting for the conversation's modules: the last one asked
-/** What is selected in the sheet open beside the chat (workbook.js answers the event), for a message typed in the
- * message box: {name, sheet, range, ranges?} or null. Only for a file of this conversation. */
+// Return a selection only from this conversation and the requested workbook.
 function openSheetSelection(conv, panel = null) {
   const d = panel ? { any: true } : {}; // from the workbook's own panel: full screen too, for that file only
   document.dispatchEvent(new CustomEvent("bird:selection-request", { detail: d }));
@@ -4411,17 +4498,16 @@ function openSheetSelection(conv, panel = null) {
 }
 
 function send(text, opts = {}) {
-  // the conversation's modules are not here yet (a message typed in the first seconds): it goes once they are. One
-  // message only, the last asked; one typed in the message box goes as the box then reads (the person may have
-  // changed it meanwhile: never sent stale, never their newer text wiped by the old one)
+  // Hold only the last send while loading. Read the draft again when ready.
   if (!T) {
     const first = !sendWaits;
-    sendWaits = { text, opts, typed: text === input().value };
+    sendWaits = { text, opts, typed: text === input().value, conv: state.conv, owner: accountEmail(), mode: activeMode() };
     if (first)
       engine().then(
         () => {
           const w = sendWaits;
           sendWaits = null;
+          if (w.conv !== state.conv || w.owner !== accountEmail() || w.mode !== activeMode()) return;
           send(w.typed ? input().value : w.text, w.opts);
         },
         () => ((sendWaits = null), needEngine()),
@@ -4437,8 +4523,7 @@ function send(text, opts = {}) {
   }
   // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
   if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text)) return;
-  // a queued message (sendQueued) goes like a panel's question: its text only; the box, its files, quotes and images
-  // wait for the next message typed there
+  // Queued messages leave the current draft and its attachments alone.
   const scope = panel || (opts.queued ? { kind: "queued" } : null);
   const images = scope ? [] : readyImages();
   let content = String(text ?? "").trim();
@@ -4448,16 +4533,19 @@ function send(text, opts = {}) {
     state.busy ||
     pendingConfirm() ||
     !state.online ||
-    (scope?.kind !== "photo" && (busyImages() || (state.conv.attachments || []).some((a) => a.lost))) // attach it again or remove it first (the pill says so)
+    (scope?.kind !== "photo" && (readingFiles() || (state.conv.attachments || []).some((a) => a.lost)))
   )
     return;
   // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
+  if (modelState() === "off") return betaPause(true);
+  if (hostedDown()) return announce(t("status.draft"));
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
   // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
   if (scope?.kind !== "photo" && !review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
       upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
     return;
   const conv = state.conv;
+  if (state.waitTurn) stopWaiting(false);
   const edited = !!state.editing && !scope;
   const prev = conv.turns[conv.turns.length - 1];
   if (prev?.status === "plan" && prev.crewPlan) {
@@ -4525,8 +4613,7 @@ function send(text, opts = {}) {
   scrollToEnd(true);
   announce(t("live.sent"));
   if (!scope) afterSend(); // the panel keeps the focus in its own input
-  // The explicit Spreadsheet action opens the original even if Bird only replies in prose.
-  // Never pick arbitrarily between two books, or switch files on a background/queued turn.
+  // Open only the unambiguous original requested by the spreadsheet shortcut.
   if (!scope && !sheetSel && [t("qa.sheet.doc"), t("qa.sheet.tpl")].includes(content)) {
     const books = (newDocs.some((a) => qa.SHEET_FILE.test(a.name)) ? newDocs : conv.attachments)
       .filter((a) => !a.lost && a.content && /\.(xlsx|xlsm|xls|csv|tsv)$/i.test(a.name));
@@ -4535,12 +4622,11 @@ function send(text, opts = {}) {
         return m.openViewer(books[0].name);
     }).catch(() => { if (state.conv === conv) toast(t("files.lost"), "error"); });
   }
-  // written while the hosted model's machine starts: the card above the message box says it waits (redrawn by
-  // renderChat above); an open waiting sheet says « Votre message est gardé »
+  // Show the queued message on an open wake sheet.
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
+  const owner = accountEmail();
   runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
-    if (!edited && scope?.kind !== "photo") unsendForQuota(conv, turn, content, images, newDocs);
-    if (review && turn.error?.code === "quota_reached" && state.conv === conv && input().value === content)
+    if (!edited && !scope && owner === accountEmail() && unsendForQuota(conv, turn, content, images, newDocs) && review)
       MA.bindReview(conv, review);
   });
 }
@@ -4552,10 +4638,9 @@ function editPhoto(detail) {
     return state.conv.turns.length > n;
   })).catch(() => toast(t("error.network"), "error"));
 }
-const sentImages = new WeakMap(); // user turn -> the images it sent (in memory only), for a regenerate or an edit
+let sentImages = new WeakMap(); // user turn -> originals in memory for retries and edits
 
-/** The request part that sends the question of `user` again: its images while this page still has them, else the
- * exact text the model got (transcriptions included). */
+// Reuse originals in memory, otherwise the text received by the model.
 function againFor(user) {
   const imgs = (user && sentImages.get(user)) || [];
   if ((user?.images || []).length && imgs.length) {
@@ -4565,8 +4650,24 @@ function againFor(user) {
   return user?.sent ? { resend: true } : {};
 }
 
-/** A new answer to the question before turns[at] (the last answer by default). The answer it replaces stays one
- * click away: the « ‹ 1/2 › » pager under the answer. */
+function missingOriginals(conv, user) {
+  // Thumbnails and image transcripts cannot replace originals for a failed request.
+  if ((user.images?.length || 0) > (sentImages.get(user)?.length || 0)) return true;
+  return user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content));
+}
+
+function requestFiles(conv, user) {
+  if (!input().value && !state.editing) {
+    input().value = user.content;
+    setDraft(conv, user.content);
+    autosize();
+    updateComposer();
+  }
+  input().focus();
+  toast(t("error.rate.file"), "info");
+}
+
+// Branch an answer and keep the original in its version picker.
 function regenerate(at, intent = "retry") {
   if (state.busy) return;
   const conv = state.conv;
@@ -4575,22 +4676,11 @@ function regenerate(at, intent = "retry") {
   if (turns[i]?.role !== "assistant" || turns[i - 1]?.role !== "user") return;
   const failed = turns[i].status === "error";
   const dropped = turns[i];
-  if (dropped.error?.code === "rate_limited") {
-    if (dropped.error.retryAt > Date.now()) return;
-    const user = turns[i - 1];
-    // A thumbnail after a reload cannot replace the original.
-    if ((user.images?.length && !sentImages.get(user)?.length) ||
-        user.attachments?.some(({ name }) => !conv.attachments.some(a => a.name === name && !a.lost && a.content))) {
-      input().value ||= user.content;
-      autosize();
-      updateComposer();
-      input().focus();
-      return toast(t("error.rate.file"), "info");
-    }
-  }
+  if (dropped.error?.code === "rate_limited" && dropped.error.retryAt > Date.now()) return;
+  if (failed && missingOriginals(conv, turns[i - 1])) return requestFiles(conv, turns[i - 1]);
+  if (state.waitTurn) stopWaiting(false);
   const turn = newAssistantTurn();
-  // « Refaire autrement »: the intent of this version (a bird for « Avec réflexion » / « Plus sobre », a typed
-  // request field for the others, birds/harness/redo.py); kept on the version, measured under it (« 412 → 128 mots »)
+  // Record redo intent and the size used for comparison.
   const r = redoOf(intent);
   const prevText = dropped.answer?.content || "";
   if (r.reflexion) {
@@ -5342,7 +5432,8 @@ function bind() {
       const turns = state.conv?.turns || [];
       const last = turns[turns.length - 1];
       if (last?.resume?.project) renderConversation(); // explicit project checks only
-      else if (canResume(last)) engine().then(() => resumeTurn(last), () => {});
+      else if (canResume(last))
+        Promise.all([engine(), healthSeen]).then(() => loadAccount()).then(() => resumeTurn(last), () => {});
     })
     .catch(() => {});
   import("./model-picker.js")
@@ -5833,7 +5924,7 @@ async function init() {
       if (state.health) state.health.model_state = "ready";
       if (state.waitTurn && waitCheck) {
         clearTimeout(waitTimer);
-        waitCheck(); // the queued message goes now, not at the next 30 s check
+        waitCheck(true); // waking.js has already seen the ready response
       }
       updateTop();
     },
@@ -5851,7 +5942,11 @@ async function init() {
   initAccount({
     onAccount: (account, workspace) => wsp.initWorkspace(account, workspace),
     beforeSignOut: () => wsp.signingOut(),
-    afterSignOut: (remove) => wsp.signedOut(remove),
+    afterSignOut: (remove) => {
+      pending.drop();
+      stopWaiting(false);
+      wsp.signedOut(remove);
+    },
     typed: () => input().value.trim(),
     send: () => send(input().value),
     localOffered: () => localOffered() && activeMode() !== "local",
@@ -6128,6 +6223,7 @@ async function init() {
       refreshAll();
     },
     onReset: () => {
+      pending.drop();
       state.convs = [];
       state.reflexion = "auto";
       store.set("bird.reflexion", "auto");
@@ -6199,7 +6295,7 @@ async function init() {
     if (pendingConfirm()) return void (d.status = "confirm");
     // a message being edited in the chat: the panel never cuts the conversation under it (nor takes its files)
     if (state.editing) return void (d.status = "editing");
-    if (busyImages()) return void (d.status = "busy");
+    if (readingFiles()) return void (d.status = "busy");
     if ((state.conv.attachments || []).some((a) => a.lost)) return void (d.status = "lost");
     if (activeMode() === "server" && quotaStop()) return void (d.status = "quota");
     const ranges = sc.range && Array.isArray(sc.ranges) ? sc.ranges.filter((r) => typeof r === "string" && A1_RANGE.test(r)).slice(0, 10) : [];

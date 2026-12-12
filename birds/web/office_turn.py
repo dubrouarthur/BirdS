@@ -222,21 +222,70 @@ def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, p
         run.report["atelier_incomplete"] = True
 
 
+def _without_delivery_claims(answer):
+    """Keep the CLI's question or analysis, without affirming an unverified download."""
+    answer = atelier_turn._without_verdict(answer, unsaved=True)
+    claim = re.compile(
+        r"\b(?:voici|ci-joint\w*|télécharg\w*|here (?:is|are|you)|attached|download\w*)\b|\.(?:pptx|docx)\b|"
+        r"\b(?:fichiers?|documents?|versions?|pr[ée]sentations?|powerpoint|word|rapports?|notes?|files?|"
+        r"reports?|slides?|decks?|both|les deux|tout|everything|j[’']ai|i(?:[’']ve| have)?)\b.*"
+        r"\b(?:prête?s?|ready|disponibles?|available|créée?s?|générée?s?|livrée?s?|préparée?s?|"
+        r"created|generated|delivered|completed|prepared)\b", re.I)
+    return " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", answer)
+                    if s.rstrip().endswith("?") or not claim.search(s)).strip()
+
+
 def _no_delivery(run, lang):
     """Keep the CLI's actual question. Only the server knows whether a download exists."""
-    answer = atelier_turn._without_verdict(run.answer, unsaved=True)
-    claim = re.compile(
-        r"\b(?:voici|ci-joint|télécharg\w*|here (?:is|are|you)|attached|download\w*|"
-        r"(?:est|sont|is|are) (?:prêt\w*|ready|disponible\w*|available))\b", re.I)
-    details = " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", answer)
-                       if s.rstrip().endswith("?") or not claim.search(s)).strip()
-    if details.endswith("?") and not run.report.get("atelier_incomplete"):
+    details = _without_delivery_claims(run.answer)
+    if (details.endswith("?") and details.split() == run.answer.split()
+            and not run.report.get("atelier_incomplete")):
         run.answer = details
         run.report["awaiting_input"] = True
         return
     run.report["atelier_incomplete"] = True
     note = "Aucun fichier n’a été produit." if lang == "fr" else "No file was produced."
     run.answer = (details + "\n\n" + note).strip()
+
+
+def _check_delivery(run, subject, workspace, limit, lang):
+    """After the CLI finishes, check the last file of each requested type against the chat's download limit."""
+    from .backends import output_file
+
+    issues = run.report.get("office_delivery_issues", {})
+    if not run.files and not issues:
+        if not run.report.get("engine_failure"):
+            _no_delivery(run, lang)
+        return
+    notices = []
+    for tool in writers(subject):
+        ext, label = (".pptx", "PowerPoint") if tool == "make_deck" else (".docx", "Word")
+        rel = next((name for name in reversed(run.files) if name.lower().endswith(ext)), None)
+        path = output_file(workspace, rel)
+        issue = issues.get(tool)
+        if not issue:
+            try:
+                size = path.stat().st_size if path and path.is_file() else None
+            except OSError:
+                size = None
+            if size is None:
+                issue = "missing"
+            elif not size:
+                issue = "empty"
+            elif limit is not None and size > limit:
+                issue = "too_large"
+        if issue:
+            fr, en = {
+                "missing": ("manque", "is missing"),
+                "empty": ("est vide", "is empty"),
+                "incomplete": ("est incomplet", "is incomplete"),
+                "too_large": ("est trop volumineux pour être joint au chat", "is too large to attach to the chat"),
+            }[issue]
+            notices.append(f"Le fichier {label} {fr}." if lang == "fr" else f"The {label} file {en}.")
+    if notices:
+        run.report["atelier_incomplete"] = True
+        details = run.answer if run.report.get("engine_failure") else _without_delivery_claims(run.answer)
+        run.answer = (" ".join(notices) + "\n\n" + details).strip()
 
 
 def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject):
@@ -305,15 +354,8 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
                      min(ctx.deadline - 25, time.monotonic() + seconds), (token, mcp_token),
                      getattr(request, "personal", None))
         stage = "office_collect"
-        count = office_delivery.collect(db, tid, owner_key, agent.cfg.workspace, run)
-        if not count and "engine_failure" not in run.report:
-            _no_delivery(run, lang)
-        elif count and subject == PAIR:
-            for ext, label in ((".pptx", "PowerPoint"), (".docx", "Word")):
-                if not any(path.lower().endswith(ext) for path in run.files):
-                    run.report["atelier_incomplete"] = True
-                    missing = (f"Le fichier {label} manque." if lang == "fr" else f"The {label} file is missing.")
-                    run.answer = missing + "\n\n" + atelier_turn._without_verdict(run.answer, unsaved=True)
+        office_delivery.collect(db, tid, owner_key, agent.cfg.workspace, run)
+        _check_delivery(run, subject, agent.cfg.workspace, getattr(ctx, "max_inline_file_bytes", None), lang)
         if run.report.get("office_preview_missing"):
             run.answer += "\n\n" + ("Aperçu indisponible." if lang == "fr" else "Preview unavailable.")
     except Exception as exc:  # noqa: BLE001 - No provider credentials or user content in diagnostics.

@@ -155,6 +155,54 @@ def test_clarifications_stay_intact(question):
     assert run.report["awaiting_input"]
 
 
+def test_an_offer_after_a_false_success_does_not_count_as_a_clarifying_question():
+    run = Run(answer="Le document est prêt. Le budget disponible atteint 8 M€. Voulez-vous une autre version ?")
+    office_turn._no_delivery(run, "fr")
+    assert run.report["atelier_incomplete"] and not run.report.get("awaiting_input")
+    assert "est prêt" not in run.answer and "budget disponible atteint 8 M€" in run.answer
+    assert "Aucun fichier" in run.answer
+
+
+@pytest.mark.parametrize(("subject", "files", "lang", "claim", "notice"), [
+    ("make_word", {"related.pdf": b"pdf"}, "fr", "Le Word est prêt.", "Le fichier Word manque."),
+    ("make_deck", {"deck.pptx": b""}, "en", "The deck is ready.", "The PowerPoint file is empty."),
+    (office_turn.PAIR, {"deck.pptx": b"deck"}, "fr", "Les deux fichiers sont prêts.", "Le fichier Word manque."),
+    (office_turn.PAIR, {"note.docx": b"note"}, "en", "Both files are available.", "The PowerPoint file is missing."),
+    ("make_deck", {"deck.pptx": b"first", "deck-v2.pptx": b"too large"}, "fr", "Voici la nouvelle version.",
+     "Le fichier PowerPoint est trop volumineux"),
+])
+def test_chat_delivery_checks_each_requested_format_and_latest_version(tmp_path, subject, files, lang, claim, notice):
+    dest = tmp_path / "bird_out"
+    dest.mkdir()
+    run = Run(answer=claim + " 18 % = 432 000 €.")
+    for name, data in files.items():
+        (dest / name).write_bytes(data)
+        run.files.append("bird_out/" + name)
+    office_turn._check_delivery(run, subject, tmp_path, 5, lang)
+    assert run.report["atelier_incomplete"]
+    assert notice in run.answer and claim not in run.answer
+    assert "18 % = 432 000 €." in run.answer
+
+
+def test_engine_answer_is_preserved_when_both_formats_are_present(tmp_path):
+    (tmp_path / "bird_out").mkdir()
+    run = Run(answer="Les deux fichiers sont prêts.", files=["bird_out/x.docx", "bird_out/y.pptx"])
+    for rel in run.files:
+        (tmp_path / rel).write_bytes(b"abcde")
+    office_turn._check_delivery(run, office_turn.PAIR, tmp_path, 5, "fr")
+    assert not run.report and run.answer == "Les deux fichiers sont prêts."
+
+
+def test_unusable_latest_document_does_not_confirm_a_previous_version(tmp_path):
+    (tmp_path / "bird_out").mkdir()
+    (tmp_path / "bird_out/x.docx").write_bytes(b"earlier")
+    run = Run(answer="La nouvelle version a été créée.", files=["bird_out/x.docx"],
+              report={"office_delivery_issues": {"make_word": "empty"}})
+    office_turn._check_delivery(run, "make_word", tmp_path, 100, "fr")
+    assert run.answer == "Le fichier Word est vide."
+    assert run.report["atelier_incomplete"] and run.files == ["bird_out/x.docx"]
+
+
 def test_no_machine_charge_while_model_is_known_down(scenario, monkeypatch):  # noqa: F811
     args, spec, *_ = scenario
     status = Obj(value="down", clock=lambda: 60, at=50, ttl=30)

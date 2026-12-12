@@ -138,6 +138,9 @@ export function effectiveModel(chosen, health, mode) {
   const rows = pickerRows(health, mode);
   const row = !autoPicked(health, mode) && rows.find((r) => r.id === chosen && !r.disabled);
   if (row) return row.id;
+  // With automatic routing no id is sent. Keep the name of the hosted model during maintenance.
+  if (autoPicked(health, mode) && !rows.some(r => !r.disabled))
+    return hostedModels(health).find(m => m.isDefault && m.reason === "down")?.id || DEFAULT_MODEL;
   // no choice made: the model the server starts conversations on (Bird 35B when it is ready), else the default
   return (
     (rows.find((r) => r.isDefault && !r.disabled) ||

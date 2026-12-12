@@ -747,29 +747,36 @@ class Status:
     """« ready » | « waking » | « down » of one endpoint, from its GET /v1/models, cached ``ttl`` seconds and read
     in the background (the page's health call never waits more than ``wait`` seconds)."""
 
+    WAKING_TTL_S = 8.0  # keep the startup indicator in sync with the single-model health check
+
     def __init__(self, llm, ttl: float = 60.0, wait: float = 1.5, clock=time.monotonic):
         self.llm, self.ttl, self.wait, self.clock = llm, ttl, wait, clock
         self.value: str | None = None
         self.at = -1e18
         self.since: float | None = None  # when the current start was first seen (Unix s), for the page's waiting bar
         self._running = False
+        self._observations = 0
         self._lock = threading.Lock()
 
     def get(self) -> str:
         with self._lock:
-            start = self.clock() - self.at >= self.ttl and not self._running
+            ttl = min(self.ttl, self.WAKING_TTL_S) if self.value == "waking" else self.ttl
+            start = self.clock() - self.at >= ttl and not self._running
             if start:
                 self._running = True
+                observations = self._observations
         if start:
             done = threading.Event()
 
             def run():
+                asked = time.time()
                 try:
                     v = self.llm.status()
                 except Exception:  # noqa: BLE001
                     v = "down"
                 with self._lock:
-                    self._keep(v if v in ("ready", "waking", "down") else "down")
+                    if observations == self._observations:  # no more recent evidence from a live turn
+                        self._keep(v if v in ("ready", "waking", "down") else "down", asked)
                     self._running = False
                 done.set()
 
@@ -780,11 +787,12 @@ class Status:
     def note(self, value: str) -> None:
         """A live turn's own evidence (an endpoint that just failed is down until the next read)."""
         with self._lock:
+            self._observations += 1
             self._keep(value)
 
-    def _keep(self, value: str) -> None:
+    def _keep(self, value: str, seen_at: float | None = None) -> None:
         if value == "waking" and self.value != "waking":
-            self.since = time.time()
+            self.since = time.time() if seen_at is None else seen_at
         elif value != "waking":
             self.since = None
         self.value, self.at = value, self.clock()

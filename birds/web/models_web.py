@@ -75,12 +75,13 @@ class Hosted:
         return st.get() if st is not None else "down"
 
     def lead_since(self) -> int | None:
-        st = self.status.get(self.first_choice())
+        # Match the source of the health indicator without triggering another probe.
+        st = self.status.get(self.extra_starting() or models.DEFAULT)
         since = getattr(st, "since", None)
         return int(since) if since and getattr(st, "value", None) == "waking" else None
 
     # ---- availability
-    def why_not(self, key: str) -> str | None:
+    def why_not(self, key: str, *, cached: bool = False) -> str | None:
         """None when ``key`` can answer now, else the reason code (models.REASONS)."""
         m = models.REGISTRY.get(key)
         if m is None:
@@ -95,7 +96,7 @@ class Hosted:
             if self.default is None:
                 return "not_configured"
             st = self.status.get(key)
-            if self.extra_ready() or self.extra_starting():
+            if cached or self.extra_ready() or self.extra_starting():
                 # the 35B answers: the 4B is not probed (a probe wakes a paused machine for nothing, owner
                 # 10/12/2026: « d'abord le 35B puis le 4B »); it starts only if someone picks it. What a live turn
                 # already saw (a failure noted « down ») still counts
@@ -103,7 +104,8 @@ class Hosted:
             return "down" if st is not None and st.get() == "down" else None
         if key not in self.extra:
             return "not_configured"
-        return "down" if self.status[key].get() == "down" else None
+        st = self.status[key]
+        return "down" if (st.value if cached else st.get()) == "down" else None
 
     def alternative(self, key: str) -> str | None:
         """Another configured model that can answer now (the default first), or None. Never on Bird local."""
@@ -177,7 +179,9 @@ class Hosted:
         out = []
         start = self.preselected()
         for key, m in models.REGISTRY.items():
-            why = self.why_not(key)
+            # preselected() already checked the priority chain. Listing a hidden
+            # backup must not start a paused replica or delay the health response.
+            why = self.why_not(key, cached=not self.choice and key != start)
             out.append(models.public(m, available=why is None, reason=why,
                                      default=key == start,
                                      context=getattr(self.backend(key), "served_context", None)))

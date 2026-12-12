@@ -32,7 +32,7 @@ def turn(tmp_path):
     return db, row["tid"], _OWNER, chat, Run(answer="CLI verdict", stop_reason="finish", report={"cli": True})
 
 
-def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="done"):
+def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="done", content="normal"):
     db, tid, owner, chat, _ = turn
     work = chat.parent / "mcp"
     row = db.load_session(tid)[0]
@@ -42,9 +42,19 @@ def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="d
     images = [jpeg.getvalue()] if render else []
     if tool == "make_deck":
         deck = Presentation()
-        deck.slides.add_slide(deck.slide_layouts[0]).shapes.title.text = "Ville"
+        slide = deck.slides.add_slide(deck.slide_layouts[0])
+        if content == "empty":
+            slide.notes_slide.notes_text_frame.text = "Private notes do not count as a slide."
+        elif content == "picture":
+            slide.shapes.add_picture(BytesIO(jpeg.getvalue()), 0, 0)
+        else:
+            slide.shapes.title.text = "Ville"
+        if content == "title_missing":
+            deck.slides.add_slide(deck.slide_layouts[6])
         deck.save(raw)
         manifest = {"title": "Ville", "slides": [{"n": 1, "layout": "cover", "title": "Ville"}]}
+        if content in ("incomplete", "title_missing"):
+            manifest["slides"].append({"n": 2, "layout": "timeline", "title": "Lost slide"})
         deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, [], None, 1)
     elif tool == "make_excel":
         wb = Workbook()
@@ -55,7 +65,15 @@ def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="d
                          docrender.Rendered(), [], None, 1, [], False)
     else:
         doc = Document()
-        doc.add_paragraph("La Seine")
+        if content == "empty":
+            doc.sections[0].header.paragraphs[0].text = "Letterhead"
+            doc.add_paragraph("\xa0\u200b")
+        elif content == "picture":
+            doc.add_picture(BytesIO(jpeg.getvalue()))
+        elif content == "table":
+            doc.add_table(rows=1, cols=1).cell(0, 0).text = "La Seine"
+        else:
+            doc.add_paragraph("La Seine")
         doc.save(raw)
         rendered = docrender.Rendered(images, b"%PDF-1.6\n%%EOF", ["La Seine"], len(images))
         doccode._deliver(ctx, "docx", "private script", raw.getvalue(), {"title": "Paris"}, rendered, [],
@@ -111,6 +129,34 @@ def test_native_workbook_rebuilds_an_excerpt_without_claiming_a_render(turn):
     previews, _ = delivered_previews(run)
     assert previews["bird_out/loyers.xlsx"]["excerpt"]
     assert not run.steps[0].info["workbook"]["rendered"]
+
+
+@pytest.mark.parametrize(("writer", "content", "issue"), [
+    ("make_word", "empty", "empty"), ("make_deck", "empty", "empty"),
+    ("make_deck", "incomplete", "incomplete"), ("make_deck", "title_missing", "incomplete"),
+])
+def test_unusable_package_cannot_hide_a_valid_peer_or_publish_its_own_pdf(turn, writer, content, issue):
+    peer = "make_word" if writer == "make_deck" else "make_deck"
+    _make(turn, writer, content=content, pdf=True)
+    _make(turn, peer)
+    assert collect(*turn) == 1
+    chat, run = turn[-2:]
+    assert [s.tool for s in run.steps] == [peer]
+    assert run.report["office_delivery_issues"] == {writer: issue}
+    assert run.answer == "CLI verdict" and run.stop_reason == "finish"
+    assert list((chat / "bird_out").iterdir()) == [chat / run.files[0]]
+
+
+@pytest.mark.parametrize(("tool", "content"), [
+    ("make_word", "picture"), ("make_word", "table"), ("make_deck", "picture"),
+])
+def test_visual_only_outputs_and_corrected_drafts_are_valid(turn, tool, content):
+    _make(turn, tool, content="empty")
+    _make(turn, tool, content=content)
+    assert collect(*turn) == 1
+    run = turn[-1]
+    assert "office_delivery_issues" not in run.report
+    assert len(run.files) == 1 and "-2." in run.files[0]
 
 
 @pytest.mark.parametrize("tool", ["make_word", "make_deck"])

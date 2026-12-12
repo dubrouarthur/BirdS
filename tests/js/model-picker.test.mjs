@@ -172,3 +172,16 @@ test("a model the owner switched off (reason « disabled »): listed « En rése
   const none = { model_choice: false, models: [off, { ...big(false, "disabled"), reason_text: off.reason_text }] };
   assert.ok(pickerRows(none, "server", "fr").every((r) => r.disabled && r.reason === "En réserve"));
 });
+
+test("a paused Fast endpoint keeps its label without selecting a disabled 4B or sending an id", () => {
+  const h = { model_choice: false, models: [
+    { ...four, default: false, available: false, reason: "disabled" },
+    { ...big(false, "down"), default: true, id: "bird-35b-fast", label: "Bird 35B Fast" },
+  ] };
+  assert.equal(effectiveModel("bird-s-4b", h, "server"), "bird-35b-fast");
+  assert.equal(modelForRequest("", h, "server"), undefined);
+  assert.ok(pickerRows(h, "server").every(r => r.disabled));
+  assert.equal(effectiveModel("", h, "local"), DEFAULT_MODEL);
+  h.models[0].available = true;
+  assert.equal(effectiveModel("", h, "server"), DEFAULT_MODEL);
+});

@@ -1368,10 +1368,15 @@ def create_app(
                 return "waking"  # the priority model restarts: shown starting, the default's machine is not woken
             if not selector.on(models_web.DEFAULT):
                 return selector.lead_state()  # the default switched off: never probed (a probe wakes it)
+            # With several models the selector already watches the fallback.
+            # Its own cache must also serve health, or one refresh probes it twice.
+            if (st := selector.status.get(models_web.DEFAULT)) is not None:
+                state = st.get()
+                return state if st.value is not None else "probing"
         return ep.model_state(getattr(server, "llm", None))
 
     def waking_at() -> int | None:
-        if not getattr(app.state, "bird_local", None) and not selector.on(models_web.DEFAULT):
+        if not getattr(app.state, "bird_local", None) and selector.status:
             return selector.lead_since()
         return ep.waking_since()
 
@@ -1449,8 +1454,11 @@ def create_app(
             cap.refresh()  # the context again after a restart of the model server (background, at most every 30 s)
         hosted_state = model_state()
         available = hosted_models()
-        active_label = next((m["label"] for m in available
-                             if m.get("default") and m.get("available") and m["id"] != models_web.DEFAULT), None)
+        # A paused primary is still the selected model. During startup name the
+        # model whose waiting indicator is shown, even if a fallback is enabled.
+        starting = selector.extra_starting() if hosted_state == "waking" and not local else None
+        active = starting or next((m["id"] for m in available if m.get("default")), None)
+        active_label = next((m["label"] for m in available if m["id"] == active and active != models_web.DEFAULT), None)
         return {
             **({"bird_local": local.public(paired)} if local else {}),
             # what the model server can hold: the Mode Réflexion levels it allows (birds/harness/capacity.py)
@@ -2448,6 +2456,16 @@ def create_app(
         if (images or made_in) and isinstance(last_user, str):
             image_who = images_web.for_turn(image_who, chat_request, last_user)
 
+        def note_answering_model(value: str) -> None:
+            # A turn can switch to a fallback before its first token. Only that
+            # endpoint's status cache should learn the result of the last call.
+            answered = getattr(getattr(backend, "llm", None), "answered_by", model_key)
+            answered = answered if isinstance(answered, str) else model_key
+            if (st := selector.status.get(answered)) is not None:
+                st.note(value)
+            else:
+                ep.note_model_state(value)
+
         def worker() -> None:
             from birds.harness import guard
             from birds.harness.llm import EndpointError
@@ -2466,22 +2484,14 @@ def create_app(
                 if finished and used_notes and touch is not None and someone is not None:
                     threading.Thread(target=touch, args=(someone, used_notes), daemon=True).start()  # off the path
                 if mode == "server":
-                    ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again
-                    answered = getattr(getattr(backend, "llm", None), "answered_by", model_key)
-                    answered = answered if isinstance(answered, str) else model_key
-                    if answered != models_web.DEFAULT and (st := selector.status.get(answered)) is not None:
-                        st.note("ready")
+                    note_answering_model("ready")
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
                 # an endpoint in error or paused is « down »; one failed connection is not (the status probe, which
                 # tries again, decides): a model that is merely starting is never shown as « Bird est en maintenance »
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
-                    ep.note_model_state("waking" if exc.kind == "waking" else "down")
-                    # a model other than the default (Bird 35B) keeps its own state: with the default switched off,
-                    # the page's « Bird 35B se réveille » reads it
-                    if (st := selector.status.get(model_key)) is not None and model_key != models_web.DEFAULT:
-                        st.note("waking" if exc.kind == "waking" else "down")
+                    note_answering_model("waking" if exc.kind == "waking" else "down")
                 # the hosted model paused: words for the people chatting (maintenance, back soon); one's own server
                 # keeps the administrator's sentence
                 said = "maintenance" if mode == "server" and exc.kind == "endpoint_down" else exc.kind

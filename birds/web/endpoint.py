@@ -212,7 +212,7 @@ def probe(client: CompletionsClient, lang: str) -> dict:
 MODEL_STATE_TTL_S = 60.0  # per instance; a live turn says the state at once (note_model_state)
 MODEL_STATE_WAKING_TTL_S = 8.0  # while a machine starts, ask more often: the waiting sheet closes as soon as it runs
 MODEL_STATE_WAIT_S = 1.5
-_STATE: dict = {"at": -1e9, "value": None, "running": False, "since": None}  # None: never probed yet
+_STATE: dict = {"at": -1e9, "value": None, "running": False, "since": None, "observations": 0}
 _STATE_LOCK = threading.Lock()
 
 
@@ -229,6 +229,7 @@ def _keep(value: str, seen_at: float | None = None) -> None:
 def note_model_state(value: str) -> None:
     if value in ("ready", "waking", "down"):
         with _STATE_LOCK:
+            _STATE["observations"] += 1
             _keep(value)
             _STATE["at"] = time.monotonic()
 
@@ -249,6 +250,7 @@ def model_state(llm) -> str:
         start = time.monotonic() - _STATE["at"] >= ttl and not _STATE["running"]
         if start:
             _STATE["running"] = True
+            observations = _STATE["observations"]
     if start:
         done = threading.Event()
 
@@ -259,9 +261,11 @@ def model_state(llm) -> str:
             except Exception:  # noqa: BLE001 - the probe reports, never breaks health; a bug is not a paused model
                 value = None
             with _STATE_LOCK:
-                if value in ("ready", "waking", "down"):
-                    _keep(value, asked)
-                _STATE.update(at=time.monotonic(), running=False)
+                if observations == _STATE["observations"]:  # live turns supersede an earlier probe
+                    if value in ("ready", "waking", "down"):
+                        _keep(value, asked)
+                    _STATE["at"] = time.monotonic()
+                _STATE["running"] = False
             done.set()
 
         threading.Thread(target=run, name="bird-model-state", daemon=True).start()

@@ -71,7 +71,24 @@ export function middle(name, max = 26) {
 
 // ------------------------------------------------------------------ pending images (this message only)
 
-export const pending = { images: [] };
+// In memory only. Reopening a saved chat recreates its object but keeps its id.
+const imageDrafts = new Map();
+function releaseImage(img) {
+  for (const u of [img.thumb, img.view]) if (u?.startsWith("blob:")) URL.revokeObjectURL(u);
+}
+export const pending = {
+  get images() { return imageDrafts.get(state.conv?.id) || []; },
+  set images(list) {
+    if (list.length) imageDrafts.set(state.conv.id, list);
+    else imageDrafts.delete(state.conv?.id);
+  },
+  drop(id) {
+    for (const key of id ? [id] : imageDrafts.keys()) {
+      imageDrafts.get(key)?.forEach(releaseImage);
+      imageDrafts.delete(key);
+    }
+  },
+};
 
 function safeName(name, fallback) {
   const s = String(name || "")
@@ -190,9 +207,11 @@ const fit = (w, h, side) => {
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 };
 
-export async function addImage(file, onChange) {
+export async function addImage(file, render) {
+  const conv = state.conv;
   // the model the message goes with must read images (/api/health capabilities); said plainly, never sent unread
   const md = await import("./model-picker-data.js");
+  if (conv !== state.conv) return;
   if (!md.acceptsImages(state.prefs.hostedModel || md.DEFAULT_MODEL, state.health, activeMode())) {
     const id = md.effectiveModel(state.prefs.hostedModel || md.DEFAULT_MODEL, state.health, activeMode());
     toast(t("att.img.model", { name: md.labelOf(id, state.health, "Bird") }), "error");
@@ -206,7 +225,11 @@ export async function addImage(file, onChange) {
     toast(t("att.img.toomany", { max: lim.max || MAX_IMAGES }), "error");
     return;
   }
-  pending.images.push(item);
+  pending.images = [...pending.images, item];
+  const onChange = () => {
+    if (!imageDrafts.get(conv.id)?.includes(item)) releaseImage(item);
+    else if (state.conv?.id === conv.id) render();
+  };
   onChange();
   let bitmap;
   try {
@@ -259,7 +282,7 @@ export function removeImage(id, onChange) {
   const i = pending.images.findIndex((x) => x.id === id);
   if (i >= 0) {
     const [gone] = pending.images.splice(i, 1);
-    for (const u of [gone.thumb, gone.view]) if (u?.startsWith("blob:")) URL.revokeObjectURL(u);
+    releaseImage(gone);
     announce(t("att.removed", { name: gone.name }));
   }
   onChange();
