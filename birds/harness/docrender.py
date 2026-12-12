@@ -87,10 +87,13 @@ print("OK", n)
 
 
 def _profile(lang: str) -> str:
-    from birds.harness.filejobs import LO_PROFILE, _lo_item
+    """The conversion profile (macros off, links never updated) in the person's locale: « 131 500 € » in French.
+    The locale lives under /org.openoffice.Setup/L10N, not under Office (_lo_item's root)."""
+    from birds.harness.filejobs import LO_PROFILE
 
     loc = LOCALES.get(lang, "fr-FR")
-    extra = _lo_item("Setup/L10N", "ooSetupSystemLocale", loc) + _lo_item("Setup/L10N", "ooLocale", loc)
+    extra = "".join(f'<item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="{k}" oor:op="fuse"><value>{loc}'
+                    "</value></prop></item>\n" for k in ("ooSetupSystemLocale", "ooLocale"))  # fmt: skip
     return LO_PROFILE.replace("</oor:items>", extra + "</oor:items>")
 
 

@@ -346,3 +346,10 @@ def test_with_make_word_the_canvas_no_longer_offers_documents_or_sheets():
 
     assert kinds(True) == ["deck", "code"]
     assert {"doc", "sheet"} <= set(kinds(False))
+
+
+def test_the_render_profile_sets_the_persons_locale_where_libreoffice_reads_it():
+    fr, en = docrender._profile("fr"), docrender._profile("en")
+    assert '<item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooSetupSystemLocale"' in fr
+    assert "<value>fr-FR</value>" in fr and "fr-FR" not in en and "DisableMacrosExecution" in fr
+    assert "org.openoffice.Office.Setup" not in fr  # the earlier slip: a path LibreOffice never reads

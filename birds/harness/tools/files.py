@@ -875,7 +875,24 @@ def make_sheet(args: dict, ctx) -> str:
     p = _new_path(ctx, args["title"], ".xlsx")
     preview: dict = {}
     stats = build_xlsx(p, args["title"], args["columns"], args["rows"], preview, getattr(ctx, "lang", "fr") or "fr")
+    # ---- one spreadsheet (workbook/made.py, owner 12/12/2026): the file read back by Bird, column by column (a
+    # « Variation » named and left empty in its 12 rows was delivered as « prêt »); the exact defect goes back once
+    from birds.harness.workbook import made
+
+    defects = [] if blank_sheet_asked(getattr(ctx, "request", "") or "") else made.check_file(p)
+    if defects and not getattr(ctx, "sheet_checked", False):
+        try:
+            ctx.sheet_checked = True
+        except AttributeError:
+            pass
+        p.unlink(missing_ok=True)
+        raise ToolError("No file made: Bird read the sheet back and found:\n- " + "\n- ".join(made.model_text(defects))
+                        + "\nFix the rows and call make_sheet again now with every column filled.")  # fmt: skip
     _show(ctx, preview)
+    card = made.deliver(ctx, p, tool="make_sheet", defects=defects, title=str(args["title"]))
+    if card is not None and card.get("sample"):
+        made.note_sample(p, getattr(ctx, "lang", "fr") or "fr")
+    # ---- end one spreadsheet
     extra = f", {stats['formulas']} formula(s)" if stats["formulas"] else ""
     if stats["blocked_formulas"]:
         extra += f", {stats['blocked_formulas']} formula(s) reaching outside the file written as text"
@@ -884,4 +901,14 @@ def make_sheet(args: dict, ctx) -> str:
     if not stats["formulas"] and getattr(ctx, "agent_first", False):
         extra += ", no formula: values only, nothing is computed in the file"
     # ---- end agent vs Qwen Code
-    return _done(ctx, p, f"{len(args['columns'])} columns, {len(args['rows'])} rows{extra}")
+    out = _done(ctx, p, f"{len(args['columns'])} columns, {len(args['rows'])} rows{extra}")
+    if card is not None:  # one spreadsheet: shown in Bird's Classeur, not as a download card
+        out = out.replace("shown to the user as a download card", "opened for the person in Bird's spreadsheet "
+                          "(the Classeur, with its download)")  # fmt: skip
+        if card.get("sample"):
+            out += ("\nBird labelled the figures « Valeurs d'exemple » on the card and in the file (they come from no "
+                    "source): say they are example values to replace.")  # fmt: skip
+    if defects:
+        out += ("\nStill wrong in the file, said on its card: " + "; ".join(made.model_text(defects)) + ". Say "
+                "plainly in your answer what is missing; never call the sheet ready or complete.")  # fmt: skip
+    return out

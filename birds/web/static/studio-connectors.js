@@ -205,8 +205,10 @@ export function libraryView(ctx) {
     paintFilters();
     paintFeatured();
     paintGrid();
+    // the logos' credits name the sources the catalogue uses, each with its licence
+    const credited = C.logoSources(catalogue).map((src) => t(`studio.lib.credit.${src}`));
     foot.replaceChildren(h("p", { class: "sd-hint sdc-reviewed", text: t("studio.lib.reviewed", { date: C.verifiedDate({ verified: { date: catalogue.reviewed } }, lang()) }) }),
-      h("p", { class: "sd-hint sdc-credits", text: t("studio.lib.credits") }));
+      ...(credited.length ? [h("p", { class: "sd-hint sdc-credits", text: t("studio.lib.credits", { list: new Intl.ListFormat(locale(), { type: "conjunction" }).format(credited) }) })] : []));
     root.removeAttribute("aria-busy");
     root.replaceChildren(h("p", { class: "sdc-lead", text: t("studio.lib.lead") }),
       h("div", { class: "sdc-filters" },

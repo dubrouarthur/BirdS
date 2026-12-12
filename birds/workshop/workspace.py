@@ -223,13 +223,14 @@ class Workspace:
         if push is not None:
             sst.update(machine=t.machine, mark=push.mark, commit=push.head, pending="", resend=[])
         saved = self._take(t, command) if harvest and sync.harvested(got) else None
+        lost = sync.harvest_failed(got) if harvest else ""  # what it wrote stays on the machine: say it, never hide it
         got["stdout"] = sync.clean_output(str(got.get("stdout") or ""))
         got["stderr"] = sync.clean_output(str(got.get("stderr") or ""))
         got["files"] = [f for f in got.get("files") or [] if isinstance(f, dict) and f.get("name") not in OWN_NAMES]
         pushed = None if push is None else {"full": push.full, "files": push.files, "removed": push.removed,
                                             "bytes": len(push.data)}  # fmt: skip
         return {"got": got, "head": head, "saved": saved, "push": pushed, "resynced": resynced,
-                "join": got.pop("_join", "")}  # fmt: skip
+                "join": got.pop("_join", ""), "harvest_error": lost}  # fmt: skip
 
     def _exec(self, t: Target, code: str, timeout_s: float, on_output, join: str) -> dict:
         def relay(ev):
@@ -510,6 +511,8 @@ class Workspace:
             skipped = next((s for s in (ran["saved"].skipped if ran["saved"] else []) if s.get("path") == out), None)
             if skipped:
                 raise WorkspaceError("convert", f"{out} was made but stays on the machine ({skipped.get('why')})")
+            if ran.get("harvest_error"):
+                raise WorkspaceError("convert", f"{out} was made but could not be saved ({ran['harvest_error']})")
             raise WorkspaceError("convert", f"{out} was not made")
         if not looks_like(out, data):
             raise WorkspaceError("convert", f"{out} is not a valid {out.rsplit('.', 1)[-1].upper()} file")

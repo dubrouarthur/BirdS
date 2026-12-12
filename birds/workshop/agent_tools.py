@@ -277,6 +277,8 @@ def atelier_tools(store, token: str, ws: Workspace, *, lang: str = "fr", on_comm
         text = (f"Command: {command}\nDirectory: {where}\nOutput (stdout and stderr):\n{shown or '(empty)'}\n{status}"
                 + (f"\n[the whole output is kept: read it by pages with project_output {json.dumps({'id': rid})}]" if rid else "")
                 + ("\n" + saved.note("en") if saved and (saved.sha or saved.skipped or saved.conflicts) else "")
+                + (f"\nThe files this command wrote could not be saved to the project ({ran['harvest_error']}): they "
+                   "are on the machine only for now." if ran.get("harvest_error") else "")
                 + shellguard.slow_hint(got.get("duration_ms"), wall, "en")
                 + ("\nThe command failed: read the error above, fix the cause, then run it again." if failed else ""))  # fmt: skip
         return text

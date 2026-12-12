@@ -375,7 +375,7 @@ def score(c: dict) -> dict:
     total = round(sum(gauges.values()) / len(gauges))
     if act["niveau"] == "interdit":
         verdict = {"code": "blocked", "n": 0}
-    elif total >= 70 and act["confirme_par_vous"] and not clash:
+    elif total >= 70 and act["confirme_par_vous"] and not clash and rgpd_done:  # personal data: treated first
         verdict = {"code": "ready", "n": len(points)}
     else:
         verdict = {"code": "todo", "n": len(points) + len(alerts)}

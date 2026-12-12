@@ -21,6 +21,7 @@
   display: grid;
   gap: var(--sp-3);
   min-inline-size: 0;
+  container: sdc-filters / inline-size; /* the status control adapts to its room (a page, or a dialog on a phone) */
 }
 /* the search and the order on one line; the order goes under the search on a phone */
 .sdc-bar {
@@ -235,6 +236,7 @@
   align-items: center;
   gap: var(--sp-3);
   inline-size: 100%;
+  block-size: 100%; /* a row's buttons share the height of its tallest */
   min-block-size: 56px;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--line);
@@ -258,11 +260,16 @@
   display: grid;
   min-inline-size: 0;
 }
+/* a long name (« Atlassian (Jira, Confluence) ») takes a second line rather than being cut */
 .sdc-feat-name {
+  display: -webkit-box;
   overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .sdc-feat-sub {
   font-size: var(--fs-s);
@@ -552,5 +559,26 @@
   .sdc-cat,
   .sdc-pill {
     min-block-size: 40px;
+  }
+}
+
+/* « Tous · Disponibles · Bientôt » in a narrow room (the library's dialog on a phone): three equal segments, each count
+   under its label, instead of a third segment wrapping alone under a pill-shaped control (screenshot 12/12/2026) */
+@container sdc-filters (max-width: 21rem) {
+  .sdc-status {
+    display: grid;
+    grid-auto-columns: auto; /* each segment as wide as its label, the room left shared out: « Coming soon » on one line */
+    grid-auto-flow: column;
+    justify-self: stretch;
+    border-radius: var(--radius);
+  }
+  .sdc-status .sdc-stat {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    min-block-size: 44px;
+    padding: var(--sp-1);
+    border-radius: calc(var(--radius) - 2px);
+    line-height: 1.2;
   }
 }

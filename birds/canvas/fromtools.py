@@ -187,13 +187,17 @@ def place_charts(doc: dict, args: dict, run, lang: str, repairs: list[str]) -> l
         if cid in placed or spec.get("source") == "model":
             continue
         topic = _words(spec.get("title")) | _words(" ".join(str(c) for c in (spec.get("columns") or [])[1:]))
-        title_of = _words(str(spec.get("title") or "").split(",")[0])  # « Population » of « Population, Lyon (…) »
-        best = None
-        for b in blocks:
-            head = {w.casefold() for w in _WORD.findall(str(b.get("title") or ""))}
-            if head & (title_of | topic) or head & {w.casefold() for w in _WORD.findall(str(spec.get("title")))}:
-                best = b
-                break
+        # what the chart measures first (« Population » of « Population, Lyon (…) », « chômage » of « Taux de
+        # chômage, France »), then its places and series: a « Histoire de Saint-Cloud » never takes the population
+        # chart from « Population » (review 12/12/2026)
+        what = {w.casefold() for w in _WORD.findall(str(spec.get("title") or "").split(",")[0])} - {
+            "evolution", "évolution", "graphique", "chart", "depuis", "entre", "selon", "about"}  # fmt: skip
+
+        def heads(b: dict) -> set[str]:
+            return {w.casefold() for w in _WORD.findall(str(b.get("title") or ""))}
+
+        body = [b for b in blocks if not _SOURCES.match(str(b.get("title") or ""))]
+        best = next((b for b in body if heads(b) & what), None) or next((b for b in body if heads(b) & topic), None)
         if best is None:
             if len(blocks) >= dsl.MAX_BLOCKS:
                 continue

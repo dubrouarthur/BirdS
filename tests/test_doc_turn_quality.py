@@ -400,3 +400,20 @@ def test_an_article_asked_and_not_read_is_said_never_asked_again(monkeypatch):
     assert "n'a pas pu être lu" in text and "article: true" not in text and ctx.step_info["article"] == 0
     plain = entity._agent_text(_ctx(), w, "Saint-Cloud est une commune.", "", "", "en", 1)
     assert "call lookup_entity with article: true" in plain  # not asked: the agent may still ask for it
+
+
+def test_a_chart_not_placed_goes_to_what_it_measures_before_its_place(stat_ctx):
+    """« Histoire de Saint-Cloud » came first and took the population chart: what it measures decides first."""
+    secs = [{"heading": "Histoire de Saint-Cloud", "content": "Le domaine national est un parc de 460 hectares [2]."},
+            {"heading": "Population", "content": "La population passe de 28 158 habitants en 1968 à 29 855 en 2023 [1]."}]
+    run = _turn(stat_ctx, secs)
+    doc = convert.from_tool("make_document", run.steps[-1].arguments, "fr")
+    fromtools.complete(doc, run, "fr", [])
+    where = [b["title"] for b in doc["blocks"] if any(p["t"] == "chart" for p in b["parts"])]
+    assert where == ["Population"]
+    # no section about the population: its place's section takes it, never the « Sources »
+    run2 = _turn(stat_ctx, [secs[0], {"heading": "Sources", "content": "Insee [1]"}])
+    doc2 = convert.from_tool("make_document", run2.steps[-1].arguments, "fr")
+    fromtools.complete(doc2, run2, "fr", [])
+    assert [b["title"] for b in doc2["blocks"] if any(p["t"] == "chart" for p in b["parts"])] == [
+        "Histoire de Saint-Cloud"]

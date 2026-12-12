@@ -238,7 +238,10 @@ def harvest():
         return
     total, rows = 0, []
     hid = "%08x" % random.getrandbits(32)
-    with zipfile.ZipFile(os.path.join(R, "bird_harvest.zip.new"), "w", zipfile.ZIP_DEFLATED) as z:
+    # strict_timestamps off: a file dated before 1980 (a starter copied with its dates, an unpacked archive) is
+    # stored as of 1980 instead of failing the whole harvest (seen live 12/12/2026: « bird-new » files of 1970)
+    with zipfile.ZipFile(os.path.join(R, "bird_harvest.zip.new"), "w", zipfile.ZIP_DEFLATED,
+                         strict_timestamps=False) as z:
         for rel in changed:
             sha, mode, size = found[rel]
             if total + size > MAXH:
@@ -378,7 +381,8 @@ def shell(command: str, *, push: Push | None, mark: str, directory: str = "", ha
     if background:
         return "\n".join([*head, f"cd {shlex.quote(where)} && {command}\n"])
     body = f"( cd {shlex.quote(where)} && {command}\n)\n__bird_rc=$?"
-    tail = ["bird_sync harvest >/dev/null 2>&1", "exit $__bird_rc"] if harvest else ["exit $__bird_rc"]
+    # the harvest's failure line stays on stderr (``harvest_failed``); the exit code stays the command's
+    tail = ["bird_sync harvest >/dev/null", "exit $__bird_rc"] if harvest else ["exit $__bird_rc"]
     return "\n".join([*head, body, *tail])
 
 
@@ -397,6 +401,17 @@ def failed(result: dict) -> str:
     if result.get("exit_code") != FAILED_CODE:
         return ""
     for line in str(result.get("stderr") or "").splitlines():
+        if line.startswith(FAILED_MARK):
+            return line[len(FAILED_MARK):].strip()[:200]
+    return ""
+
+
+def harvest_failed(result: dict) -> str:
+    """The harvest's own failure AFTER the command ran (empty when it did not fail): what the command wrote stays on
+    the machine, the next harvest tries again; the command's exit code is still its own."""
+    if result.get("exit_code") == FAILED_CODE:
+        return ""
+    for line in reversed(str(result.get("stderr") or "").splitlines()):
         if line.startswith(FAILED_MARK):
             return line[len(FAILED_MARK):].strip()[:200]
     return ""

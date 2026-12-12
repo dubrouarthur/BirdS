@@ -81,6 +81,13 @@ export const featuredOf = (catalogue) => (catalogue?.featured || []).map((id) =>
 /** Is the library at rest (no search, no filter, the default order)? Then « À la une » is shown above the grid. */
 export const atRest = ({ query = "", category = "", status = "all", sort = "recommended" } = {}) => !String(query).trim() && !category && status === "all" && sort === "recommended";
 
+/** The places logos may come from (docs/MCP.md « Logos de la bibliothèque »), in the order the credits name them. */
+export const LOGO_SOURCES = ["simple-icons", "svg-logos", "lobe-icons", "thesvg", "site"];
+
+/** The sources the catalogue's logos actually come from, in that order: the footer credits these, and only these
+ *  (no « sites des éditeurs » while no logo was taken from one). */
+export const logoSources = (catalogue) => LOGO_SOURCES.filter((s) => (catalogue?.connectors || []).some((c) => c?.icon?.source === s));
+
 /** Where a logo comes from, as codes the page words: [source, licence] (licence "" when none is recorded), or null
  *  when the publisher has no logo yet (its monogram is drawn). */
 export function logoCredit(c) {

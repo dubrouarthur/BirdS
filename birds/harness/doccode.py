@@ -538,6 +538,15 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")
     except Exception:  # noqa: BLE001 - a check that fails never loses the file
         defects = []
+    if st.get("render_error"):  # said in the log, never hidden behind « pages as rendered »
+        import logging
+
+        logging.getLogger("bird.doccode").warning("%s render failed: %s", k["tool"], st["render_error"])
+    if kind == "xlsx":  # ---- one spreadsheet (workbook/made.py): column by column, Bird's own engine, no render
+        from birds.harness.workbook import made
+
+        st["made"] = made.check_bytes(data)
+        defects = defects + [x for x in made.model_text(st["made"]) if x not in defects]
     rounds = 2 if any("in error after recalculation" in d for d in defects) else 1  # a broken formula: 2 rounds
     if defects and int(st["fixed"]) < rounds:
         st["fixed"] = int(st["fixed"]) + 1  # one fix round (two for formulas in error), then delivered as it is
@@ -599,7 +608,16 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
     ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), **info}
     st = _st(ctx, kind)
     st.update(runs=0, fixed=0)
-    lines = [f"File created and shown to the person with its pages as rendered: {path.name}"
+    card = None
+    if kind == "xlsx":  # ---- one spreadsheet: the Classeur card of the workbook (workbook/made.py)
+        from birds.harness.workbook import made
+
+        card = made.deliver(ctx, path, tool=k["tool"], version=n, defects=st.pop("made", None),
+                            title=str(manifest.get("title") or ""))  # fmt: skip
+    shown = ("opened for the person in Bird's spreadsheet (the Classeur), with its download" if card is not None
+             else "shown to the person with its pages as rendered" if rendered.jpegs
+             else "handed to the person as a download (its pages could not be rendered for a preview)")  # fmt: skip
+    lines = [f"File created and {shown}: {path.name}"
              + (f" (version {n} of the same {k['what']}; the earlier versions are kept)" if n > 1 else "")
              + (f", and its PDF {pdf_name}" if pdf_name else "") + ". Do not write its path."]
     if kind == "docx":
@@ -624,6 +642,11 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
         lines.append("Sources cited: " + "; ".join(f"[{s}] {v['title']}" for s, v in manifest["sources"].items()) + ".")
     if defects:
         lines.append("Still seen by Bird's check (say it plainly): " + "; ".join(defects[:6]) + ".")
+        if kind == "xlsx":
+            lines.append("Never call the workbook ready or complete while these remain.")
+    if card is not None and card.get("sample"):
+        lines.append("Bird labelled its figures « Valeurs d'exemple » on the card (none came from a source): say "
+                     "they are example values to replace.")  # fmt: skip
     if not rendered.jpegs:
         lines.append(f"The pages could not be rendered for the preview: the .{kind} is the result.")
     lines.append(f"Describe the {k['what']} from this list only, in two or three sentences, then offer 2-3 concrete "

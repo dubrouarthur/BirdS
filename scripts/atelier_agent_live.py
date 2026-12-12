@@ -53,6 +53,7 @@ from birds.workshop import RUNNER_ENV, agent_tools, lifecycle, policy, railway, 
 from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect, png_size  # noqa: E402
 
 CHUNK = 12_000  # characters of base64 per sandboxExec (a command of 16 000 characters passes, 34 000 is refused)
+OUT_CHUNK = 40_000  # characters of base64 read back per sandboxExec (a 60 KB screenshot did not come back whole)
 
 
 class ExecTransport(httpx.BaseTransport):
@@ -84,13 +85,25 @@ class ExecTransport(httpx.BaseTransport):
                    f"-H 'content-type: application/json' {data} -D /tmp/h{tag} -o /tmp/b{tag} '{base}{path}'; "
                    f"echo \"BIRD-RC $?\"; echo \"BIRD-STATUS $(head -1 /tmp/h{tag})\"; "
                    f"echo \"BIRD-TYPE $(grep -i '^content-type:' /tmp/h{tag} | tail -1 | cut -d' ' -f2-)\"; "
-                   f"echo \"BIRD-BODY $(base64 -w0 /tmp/b{tag})\"; rm -f /tmp/q{tag}* /tmp/h{tag} /tmp/b{tag}")  # fmt: skip
+                   f"base64 -w0 /tmp/b{tag} > /tmp/b{tag}.64; echo \"BIRD-LEN $(wc -c < /tmp/b{tag}.64)\"; "
+                   f"echo \"BIRD-BODY $(head -c {OUT_CHUNK} /tmp/b{tag}.64)\"; rm -f /tmp/q{tag}* /tmp/h{tag} /tmp/b{tag}")  # fmt: skip
             self.calls += 1
             got = self.drv.exec(mid, cmd, min(wait, 85) + 10)
+            out = {m.group(1): m.group(2).strip() for m in re.finditer(r"^BIRD-(RC|STATUS|TYPE|LEN|BODY) ?(.*)$",
+                                                                         got["stdout"], re.M)}  # fmt: skip
+            body64 = out.get("BODY") or ""
+            # an answer longer than one command's output (a screenshot): read back in pieces
+            while len(body64) < int(out.get("LEN") or 0):
+                self.calls += 1
+                part = self.drv.exec(mid, f"tail -c +{len(body64) + 1} /tmp/b{tag}.64 | head -c {OUT_CHUNK}", 30)["stdout"].strip()
+                if not part:
+                    break
+                body64 += part
+            self.drv.exec(mid, f"rm -f /tmp/b{tag}.64", 15)
         except lifecycle.DriverError as e:
             raise httpx.ConnectError(f"machine: {e.code}", request=request) from None
         self.ms.append((time.monotonic() - t0) * 1000)
-        out = {m.group(1): m.group(2).strip() for m in re.finditer(r"^BIRD-(RC|STATUS|TYPE|BODY) ?(.*)$", got["stdout"], re.M)}
+        out["BODY"] = body64
         if out.get("RC") != "0":
             raise httpx.ConnectError(f"curl {out.get('RC')}", request=request)
         status = re.search(r"HTTP/\S+ (\d{3})", out.get("STATUS", ""))
@@ -214,8 +227,9 @@ def main(argv=None) -> int:
             m._destroy_quietly(mid)
         time.sleep(3)
         out["after"] = len(live(drv))
+        out["mine_left"] = len(set(live(drv)) & set(by_url.values()))
     sys.stdout.write("ATELIER-AGENT " + json.dumps(out, separators=(",", ":"), ensure_ascii=False, default=str) + "\n")
-    return 0 if all(s["ok"] for s in out["steps"].values()) and out["after"] == 0 else 1
+    return 0 if all(s["ok"] for s in out["steps"].values()) and out["mine_left"] == 0 else 1
 
 
 if __name__ == "__main__":

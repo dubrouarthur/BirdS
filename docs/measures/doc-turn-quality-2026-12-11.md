@@ -254,3 +254,35 @@ section sur l'économie », « Compare Vannes à Lorient », « Ajouter le PIB p
 Fichiers touchés par la mesure après : `scripts/doc_turn_shots.js` (nouveau), cette page,
 `doc-turn-quality-2026-12-11-after.json`, `docs/screenshots/doc-turn-2026-12-11/`.
 
+
+## Relecture avant production (12/12/2026)
+
+Le correctif seul, appliqué sur l'arbre de production (`8edad2c`, sans les autres lots), même banc, demande SC :
+
+| Passage | Conditions | Étapes | Document | Note |
+| --- | --- | --- | --- | --- |
+| `review_prodpatch` | Wikipédia : résumé lu, article refusé (429 sur cette machine) | fiche, série, `make_document` | 2 sections, 114 mots, courbe Insee 1968-2023 dans le document et le .docx, 3 suites du modèle | 12/16 |
+| `review_prodpatch_article` | l'article lu (texte réel de la page Wikipédia, l'API étant en 429 ici ; la production la joint) | fiche + article, série, `make_document` | **6 sections, 581 mots** (présentation, histoire, géographie et transports, population analysée, économie, patrimoine), courbe dans « Population », 2 sources en notes, 3 suites propres au document | **15/16** |
+| `review_prodpatch2` | fiche entière refusée (429) | série, `make_document` | 1 section, 127 mots, sans rien de mémoire | 12/16 |
+
+Défauts trouvés et corrigés à la relecture (tests dans `tests/test_doc_turn_quality.py`, `tests/js/doc-turn-chips.test.mjs`) :
+
+- contrôle des chiffres trop large : le résultat de `make_document` lui-même comptait comme « outil », donc une recette
+  écrite sans recherche perdait « 250 g de farine » et toute sa « Préparation » ; et « mets-le dans un document »
+  perdait les chiffres d'une réponse précédente. Contrôle seulement sur un tour qui a cherché son sujet
+  (`fromtools.researched`), avec les messages de la personne, les réponses des tours précédents et le document ouvert ;
+- une lettre recevait une section « Sources » après la formule de politesse : plus de graphique ni de sources ajoutés
+  à une lettre ;
+- graphique non placé par le modèle : « Histoire de Saint-Cloud » prenait la courbe de population avant
+  « Population » ; ce que mesure le graphique décide d'abord ;
+- puces : les demandes de la fiche (« Météo à Saint-Cloud demain ») passaient avant les suites du document ; un
+  document fait ou modifié dans le tour mène désormais la rangée (`followups.chipItems`) ;
+- article coupé après une initiale (« conçue par l'architecte J. ») ; article demandé puis refusé : l'outil disait
+  encore « appelle lookup_entity avec article: true » (non mesuré en direct : au 3e passage la fiche entière était
+  refusée) ;
+- `docturn.missing` lisait `agentfirst.outages` d'un autre lot, absent de la production : lu avec `getattr`.
+
+Captures du passage `review_prodpatch_article`, rejoué dans la page de production corrigée (clair et sombre, 1280 et
+360 px) : `docs/screenshots/doc-turn-2026-12-11/review-prodpatch/`. « Au 1 janvier 2024 » y vient de la conversion de
+la page HTML de Wikipédia faite pour la mesure (l'exposant « er » perdu), pas du produit ; « l'architecte J. » est la
+coupe corrigée ensuite (`article.cut`).

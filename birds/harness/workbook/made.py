@@ -1,0 +1,344 @@
+"""A workbook Bird MADE (make_excel, native code on the Bird Runner; make_sheet, one table): checked, then opened in
+the Classeur (workbook.js), the one spreadsheet of Bird.
+
+Owner's report, 12/12/2026 (production): « crée un tableau des ventes d'une boutique par mois » gave a sheet whose
+« Variation » column was empty in its 12 rows (the model wrote "" in every cell, docs/audit/2026-12-12/
+tableur-diagnostic.md § 1), the answer said « Le tableur est prêt : … avec ventes et variation », and the table
+opened in the canvas's old mini-sheet while the newer grid only opened for a table already there. Decision: one
+spreadsheet — every table Bird makes is a real Excel workbook, shown in the Classeur, and the harness verifies it
+before it is delivered.
+
+- ``check``: what the file holds, read back with Bird's own formula engine (birds/harness/workbook/formula.py:
+  bounded, no eval, no LibreOffice): a named column with no value nor formula in any data row, a column of figures
+  all at 0, a formula that gives an error, a table of one row under a total. Structural facts, never words.
+- ``model_text``: those defects as the tool error the model reads once, to fix and call again (« column C
+  "Variation" is empty in its 12 data rows: write its formula »).
+- ``sample``: whether the figures are the model's own (``tools/chart.py`` ``chart_source``: none of them in the
+  request, the conversation, a file or a page read) — the card then says « Valeurs d'exemple ».
+- ``card``: the Classeur card of the delivered file (``type: workbook``, ``made``), its defects said plainly, and its
+  next steps built from its own columns (``turn.sheet_chips``).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from pathlib import Path
+
+log = logging.getLogger("bird.workbook")
+
+MIN_ROWS = 3  # a column is judged empty or all-zero over at least this many data rows
+MAX_DEFECTS = 8
+CHECK_SECONDS = 2.0
+
+WORDS = {
+    "fr": {"empty": "Colonne {col} « {head} » vide ({n} lignes)",
+           "zeros": "Colonne {col} « {head} » toute à 0 ({n} lignes)",
+           "error": "{ref} : la formule {f} donne {v}",
+           "single": "Tableau {where} : une seule ligne avant le total",
+           "fill": "Remplis la colonne {head}",
+           "fill_ask": "Remplis la colonne « {head} » du classeur (une formule ou des valeurs pour chaque ligne)."},
+    "en": {"empty": "Column {col} “{head}” is empty ({n} rows)",
+           "zeros": "Column {col} “{head}” is all 0 ({n} rows)",
+           "error": "{ref}: the formula {f} gives {v}",
+           "single": "Table {where}: a single row above the total",
+           "fill": "Fill the {head} column",
+           "fill_ask": "Fill the “{head}” column of the workbook (a formula or values for each row)."},
+}  # fmt: skip
+
+
+def _blank(v) -> bool:
+    """No value: nothing, an empty text, or a placeholder (« à compléter », « TBD »)."""
+    if v is None:
+        return True
+    if isinstance(v, str):
+        if not v.strip():
+            return True
+        from birds.harness.persist import _HOLDER_CELL
+
+        return bool(_HOLDER_CELL.match(v))
+    return False
+
+
+def _number(v) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return None
+    return float(v)
+
+
+def open_checked(path: Path | str, name: str | None = None):
+    """The workbook at ``path`` read by Bird (model.Book), its formulas computed by Bird's engine within a bound."""
+    from birds.harness.workbook import formula as F
+    from birds.harness.workbook.model import open_book
+
+    book = open_book(path, name)
+    book._engine = F.Engine(book, max_seconds=CHECK_SECONDS)
+    return book
+
+
+def _totalled(book, g) -> bool:
+    """The region has a total under it: its own total row, or the next row's formulas aggregate its data rows (an
+    Excel table's total written below it, birdsheet's ``total``)."""
+    from birds.harness.workbook import formula as F
+
+    if g.total_row:
+        return True
+    s = book.sheet(g.sheet)
+    for c in range(g.c0, g.c1 + 1):
+        raw = s.cells.get((g.r1 + 1, c))
+        if isinstance(raw, str) and raw.startswith("=") and "(" in raw:
+            try:
+                refs = F.references(raw, g.sheet)
+            except Exception:  # noqa: BLE001
+                continue
+            if any(sh.lower() == g.sheet.lower() and r0 <= g.r0 and r1 >= g.r1 for sh, r0, _c0, r1, _c1 in refs):
+                return True
+    return False
+
+
+def check(book) -> list[dict]:
+    """The structural defects of a workbook (model.Book): [{code, sheet, col, head, n, ref, f, v, where}]."""
+    from birds.harness.workbook import values as V
+    from birds.harness.workbook.model import build_map
+    from birds.harness.workbook.refs import cell_name
+
+    out: list[dict] = []
+    seen: set[tuple] = set()
+    try:
+        wmap = build_map(book)
+    except Exception:  # noqa: BLE001 - a map Bird cannot draw: the formula pass below still runs
+        log.debug("workbook map failed", exc_info=True)
+        wmap = None
+    unchecked = book.engine.unchecked
+    for g in wmap.all_regions() if wmap is not None else []:
+        n = g.r1 - g.r0 + 1
+        for ci in g.columns:
+            head = str(ci.header or "").strip()
+            if not head or head.startswith("Colonne ") and head[8:] == ci.letter:  # no header: not a named column
+                continue
+            vals = []
+            for r in range(g.r0, g.r1 + 1):
+                if (g.sheet, r, ci.c) in unchecked:
+                    vals.append("?")  # a function Bird does not evaluate: never called empty
+                    continue
+                vals.append(book.value(g.sheet, r, ci.c))  # an error is a value (said by the formula pass)
+            if n >= MIN_ROWS and all(_blank(v) for v in vals):
+                out.append({"code": "empty", "sheet": g.sheet, "col": ci.letter, "head": head, "n": n})
+                continue
+            nums = [x for x in (_number(v) for v in vals) if x is not None]
+            if n >= MIN_ROWS and len(nums) >= MIN_ROWS and len(nums) >= 0.8 * n and all(x == 0 for x in nums):
+                out.append({"code": "zeros", "sheet": g.sheet, "col": ci.letter, "head": head, "n": n})
+        if n < 2 and len(g.columns) >= 2 and _totalled(book, g):
+            out.append({"code": "single", "sheet": g.sheet, "where": f"{g.sheet}!{cell_name(g.header, g.c0)}", "n": n})
+    errors = 0
+    for s in book.sheets:
+        for (r, c), raw in sorted(s.cells.items()):
+            if not (isinstance(raw, str) and raw.startswith("=") and len(raw) > 1) or (s.name, r, c) in unchecked:
+                continue
+            v = book.value(s.name, r, c)
+            if isinstance(v, V.XLError) and errors < 4:
+                key = (s.name, str(v))
+                if key in seen:
+                    continue
+                seen.add(key)
+                errors += 1
+                out.append({"code": "error", "sheet": s.name, "ref": f"{s.name}!{cell_name(r, c)}", "f": raw[:80],
+                            "v": str(getattr(v, "code", v))})  # fmt: skip
+    return out[:MAX_DEFECTS]
+
+
+def check_file(path: Path | str, name: str | None = None) -> list[dict]:
+    """``check`` on a file; [] when Bird cannot read it (the other checks of the tool still run)."""
+    try:
+        return check(open_checked(path, name))
+    except Exception:  # noqa: BLE001 - a verdict needs a readable file
+        log.debug("workbook check failed", exc_info=True)
+        return []
+
+
+def model_text(defects: list[dict]) -> list[str]:
+    """The defects as the model reads them (English, exact cells and columns, the fix)."""
+    out = []
+    for d in defects:
+        if d["code"] == "empty":
+            out.append(f"column {d['col']} \"{d['head']}\" (sheet {d['sheet']}) has no value and no formula in any of "
+                       f"its {d['n']} data rows: write its formula (or its values) for every row, or remove the "
+                       "column if it is not needed — never a column left empty")  # fmt: skip
+        elif d["code"] == "zeros":
+            out.append(f"column {d['col']} \"{d['head']}\" (sheet {d['sheet']}) is 0 in all its {d['n']} data rows: "
+                       "write realistic values (or the formula that computes them) for every row")  # fmt: skip
+        elif d["code"] == "error":
+            semi = ";" in re.sub(r'"[^"]*"', "", d["f"])
+            out.append(f"{d['ref']} {d['f']} gives {d['v']}: fix that formula ("
+                       + ("Excel formulas separate arguments with commas, never ;" if semi else
+                          "a reference to the header row or to an empty cell, a wrong range, a function name") + ")")
+        elif d["code"] == "single":
+            out.append(f"the table at {d['where']} has a single data row above its total: write every row it "
+                       "should hold (one per item or period), not one")  # fmt: skip
+    return out
+
+
+def person_text(defects: list[dict], lang: str) -> list[str]:
+    w = WORDS["en" if lang == "en" else "fr"]
+    out = []
+    for d in defects:
+        if d["code"] in ("empty", "zeros"):
+            out.append(w[d["code"]].format(col=d["col"], head=d["head"][:40], n=d["n"]))
+        elif d["code"] == "error":
+            out.append(w["error"].format(ref=d["ref"], f=d["f"][:40], v=d["v"]))
+        elif d["code"] == "single":
+            out.append(w["single"].format(where=d["where"]))
+    return out
+
+
+# ---------------------------------------------------------------- sample figures
+
+
+def figures(book, limit: int = 400) -> list[float]:
+    """The numbers written as constants in the workbook's tables (formulas' results excluded): what was typed in."""
+    from birds.harness.workbook.model import build_map
+
+    out: list[float] = []
+    try:
+        regions = build_map(book).all_regions()
+    except Exception:  # noqa: BLE001
+        regions = []
+    for g in regions:
+        s = book.sheet(g.sheet)
+        for r in range(g.r0, g.r1 + 1):
+            for c in range(g.c0, g.c1 + 1):
+                x = _number(s.cells.get((r, c)))
+                if x is not None:
+                    out.append(x)
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
+def sample(book, ctx) -> bool:
+    """True when the workbook's figures are the model's own: none came from the request, the conversation, a file
+    or a page a tool read (the chart's rule, tools/chart.py chart_source). The harness decides, never the model."""
+    nums = figures(book)
+    if not nums or ctx is None:
+        return False
+    try:
+        from birds.harness.tools.chart import chart_source
+
+        return chart_source({"rows": [["x", v] for v in nums]}, ctx) == "model"
+    except Exception:  # noqa: BLE001 - a context without what the rule reads: no label rather than a wrong one
+        return False
+
+
+# ---------------------------------------------------------------- the card and its next steps
+
+
+def _preview(book) -> tuple[str, list[str], list[list[str]]]:
+    """(sheet, headers, rows as shown) of the workbook's main table, for its next steps."""
+    from birds.harness.workbook.model import build_map
+
+    g = build_map(book).main_region()
+    if g is None:
+        return "", [], []
+    heads = [str(ci.header) for ci in g.columns]
+    rows = []
+    for r in range(g.r0, (g.total_row or g.r1) + 1):
+        rows.append([str(book.display(g.sheet, r, c) or "") for c in range(g.c0, g.c1 + 1)])
+    return g.sheet, heads, rows
+
+
+def chips(book, title: str, defects: list[dict], lang: str) -> list[dict]:
+    """2-3 next steps from the workbook's own columns and rows: fill a column left empty first, then a Total row,
+    a chart, more rows (``turn.sheet_chips``, the same rules as before for a table)."""
+    from birds.canvas import turn
+
+    w = WORDS["en" if lang == "en" else "fr"]
+    out = []
+    for d in defects:
+        if d["code"] in ("empty", "zeros") and len(out) < 1:
+            out.append({"label": w["fill"].format(head=d["head"][:28])[:48], "prompt": w["fill_ask"].format(
+                head=d["head"][:40])})  # fmt: skip
+    try:
+        _sheet, heads, rows = _preview(book)
+    except Exception:  # noqa: BLE001
+        heads, rows = [], []
+    if heads:
+        for c in turn.sheet_chips({"title": title, "sheet": {"columns": heads, "rows": rows}}, lang):
+            if all(c["label"] != x["label"] for x in out):
+                out.append(c)
+    return out[:3]
+
+
+def card(path: Path, *, lang: str, tool: str, version: int = 1, defects: list[dict] | None = None,
+         is_sample: bool = False, title: str = "") -> dict:
+    """The Classeur card of a workbook Bird made: what the file holds (read back, formulas computed by Bird), the
+    defects still in it, « Valeurs d'exemple » when the harness found the figures are the model's own."""
+    from birds.harness.workbook import hooks
+
+    lg = "en" if lang == "en" else "fr"
+    st, _err = hooks.load(Path(path), Path(path).name, [], lg)
+    out = hooks.base_card(st, [], lg)
+    out.pop("audit", None)
+    out.pop("versions", None)
+    defects = list(defects or [])
+    out.update({
+        "id": "wbm-" + hashlib.sha256(f"{Path(path).name}|{version}|{tool}".encode()).hexdigest()[:10],
+        "version": version,
+        "made": {"file": Path(path).name, "version": version, "tool": tool, "title": str(title or "")[:120]},
+        "sample": bool(is_sample),
+        "missing": person_text(defects, lg),
+        "chips": chips(st.book, title or Path(path).stem, defects, lg),
+    })  # fmt: skip
+    return out
+
+
+def deliver(ctx, path: Path, *, tool: str, version: int = 1, defects: list[dict] | None = None,
+            title: str = "") -> dict | None:
+    """The card of a delivered workbook, put with the turn's widgets (the card comes from the tool's result); None
+    when the file cannot be read back (the file card stays)."""
+    try:
+        book = open_checked(path)
+        c = card(path, lang=str(getattr(ctx, "lang", "fr") or "fr"), tool=tool, version=version, defects=defects,
+                 is_sample=sample(book, ctx), title=title)  # fmt: skip
+    except Exception:  # noqa: BLE001 - never lose the file for its card
+        log.debug("made workbook card failed", exc_info=True)
+        return None
+    widgets = getattr(ctx, "widgets", None)
+    if isinstance(widgets, list):
+        widgets[:] = [w for w in widgets if not (isinstance(w, dict) and (w.get("made") or {}).get("file") ==
+                                                 c["made"]["file"])]  # fmt: skip
+        widgets.append(c)
+    return c
+
+
+NOTE = {"fr": "Valeurs d'exemple — à remplacer par les vôtres", "en": "Sample values — replace them with yours"}
+
+
+def note_sample(path: Path, lang: str) -> None:
+    """The « Valeurs d'exemple » label written into the file too (a note on the first cell, read in Excel): only for
+    a one-table file of make_sheet (openpyxl rewrites the whole file and would drop a chart of another tool)."""
+    try:
+        from openpyxl import load_workbook
+        from openpyxl.comments import Comment
+
+        wb = load_workbook(str(path))
+        ws = wb.worksheets[0]
+        if getattr(ws, "_charts", None):
+            return
+        ws.cell(1, 1).comment = Comment(NOTE["en" if lang == "en" else "fr"], "Bird")
+        wb.properties.description = NOTE["en" if lang == "en" else "fr"]
+        wb.save(str(path))
+    except Exception:  # noqa: BLE001 - the card still says it
+        log.debug("sample note not written", exc_info=True)
+
+
+def check_bytes(data: bytes | None) -> list[dict]:
+    """``check`` on a workbook's bytes (the file the runner made, before it is delivered)."""
+    if not data:
+        return []
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="bird-wb-") as d:
+        p = Path(d) / "book.xlsx"
+        p.write_bytes(data)
+        return check_file(p)

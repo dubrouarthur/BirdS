@@ -238,3 +238,13 @@ def test_the_project_arm_on_the_machine(on_machine, project):
     # the turn's end: nothing left running, the cards follow
     live["bg_end"]([])
     assert ws.running_task() == ""
+
+
+def test_files_a_command_wrote_but_could_not_be_saved_are_said(on_machine, project):
+    # seen live 12/12/2026: a harvest that failed after the command was silent, the files stayed on the machine and
+    # the model believed them saved
+    _, _, repo = project
+    tools, ws, _, _, _ = on_machine("qwen")
+    out, _ = call(tools, "run_shell_command", command="echo [] > ../.bird/manifest.json && echo ok > kept.txt")
+    assert "Exit code: 0" in out and "could not be saved to the project (AttributeError" in out
+    assert "BIRD-SYNC" not in out and "kept.txt" not in repo.files_at(None)

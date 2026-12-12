@@ -268,9 +268,20 @@ test("logos: most publishers have one, local and credited; the strings that word
   assert.deepEqual(C.logoCredit(byId("github")), ["simple-icons", "CC0-1.0"]);
   assert.equal(C.logoCredit({ icon: null }), null);
   assert.deepEqual(C.logoCredit({ icon: { source: "site", url: "https://www.example.com/favicon.svg" } }), ["site", "www.example.com"]);
+  // the footer credits the sources the catalogue uses, each with its licence, and no other (screenshot 12/12/2026:
+  // « sites des éditeurs » was credited while no logo came from one)
+  const used = C.logoSources(CAT);
+  assert.deepEqual(used, C.LOGO_SOURCES.filter((s) => withLogo.some((c) => c.icon.source === s)));
+  assert.ok(used.includes("simple-icons"));
+  assert.deepEqual(C.logoSources({ connectors: [{ icon: { source: "site" } }, { icon: null }, {}] }), ["site"]);
+  assert.deepEqual(C.logoSources(null), []);
   for (const lang of ["fr", "en"]) {
     const credits = CONNECTOR_STRINGS[lang]["studio.lib.credits"];
-    assert.ok(/Simple Icons/.test(credits) && /CC0/.test(credits) && /MIT/.test(credits), lang); // source and licence shown
+    assert.ok(credits.includes("{list}"), lang);
+    for (const src of C.LOGO_SOURCES) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.credit.${src}`], `${lang} credit ${src}`);
+    const named = used.map((src) => CONNECTOR_STRINGS[lang][`studio.lib.credit.${src}`]).join(" ");
+    assert.ok(/Simple Icons/.test(named) && /CC0/.test(named), lang); // source and licence shown
+    if (used.some((s) => s === "lobe-icons" || s === "thesvg")) assert.match(named, /MIT/);
     for (const key of ["studio.lib.featured", "studio.lib.sort", "studio.lib.status", "studio.lib.more", "studio.lib.shown", "studio.lib.logo.none", "studio.lib.logo.trademark"]) assert.ok(CONNECTOR_STRINGS[lang][key], `${lang} ${key}`);
     for (const code of C.SORTS) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.sort.${code}`], `${lang} sort ${code}`);
     for (const code of C.STATUSES) assert.ok(CONNECTOR_STRINGS[lang][`studio.lib.status.${code}`], `${lang} status ${code}`);

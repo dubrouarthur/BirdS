@@ -1,0 +1,2204 @@
+{
+ "_comment": "Readiness fixtures shared by tests/test_studio_cadrage.py and tests/js/studio-cadrage.test.mjs: the validated cadrage and the score computed by birds/web/studio/cadrage.py (cases-data.js gives the same). Regenerate with make_score_cases.py.",
+ "cases": [
+  {
+   "name": "empty",
+   "cadrage": {
+    "v": 1,
+    "nom": "",
+    "description": "",
+    "besoin": {
+     "probleme": "",
+     "situation_actuelle": "",
+     "declencheur": ""
+    },
+    "utilisateurs": [],
+    "valeur": {
+     "gains": [],
+     "kpis": []
+    },
+    "donnees": [],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": null,
+     "langues": [],
+     "integrations": []
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": null,
+      "motif": "",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [],
+     "rgpd": {
+      "donnees_personnelles": null,
+      "base_legale": null,
+      "aipd_probable": null,
+      "minimisation": "",
+      "duree_conservation": ""
+     },
+     "autres": []
+    },
+    "effort": {
+     "complexite": null,
+     "etapes_estimees": null,
+     "jours_estimes": null,
+     "competences": []
+    },
+    "go_no_go": [],
+    "questions": [],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 0,
+     "valeur": 0,
+     "donnees": 0,
+     "risques": 0,
+     "faisabilite": 0
+    },
+    "total": 0,
+    "verdict": {
+     "code": "todo",
+     "n": 9
+    },
+    "points": [
+     {
+      "code": "need_problem",
+      "field": "besoin.probleme"
+     },
+     {
+      "code": "need_users",
+      "field": "utilisateurs"
+     },
+     {
+      "code": "value_kpi",
+      "field": "valeur.kpis"
+     },
+     {
+      "code": "data_none",
+      "field": "donnees"
+     },
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 10
+     },
+     {
+      "code": "risk_gdpr",
+      "field": "risques.rgpd"
+     },
+     {
+      "code": "feas_mode",
+      "field": "contraintes.mode"
+     },
+     {
+      "code": "feas_effort",
+      "field": "effort"
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "tender-fr",
+   "cadrage": {
+    "v": 1,
+    "nom": "Réponse aux appels d'offres",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque réponse à un appel d'offres public mobilise deux chargés d'affaires pendant trois jours, surtout pour relire le cahier des charges et remplir la matrice de conformité.",
+     "situation_actuelle": "Lecture manuelle du cahier des charges, matrice dans un tableur, mémoire technique repris d'anciennes réponses.",
+     "declencheur": "Des appels d'offres laissés de côté faute de temps."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Chargés d'affaires",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Répondre à plus d'appels d'offres",
+      "Ne plus rater d'exigence obligatoire",
+      "Décider go / no-go plus tôt"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps par réponse",
+       "unite": "jours",
+       "actuel": 3,
+       "cible": 1,
+       "mesure": "Temps noté par les chargés d'affaires"
+      },
+      {
+       "nom": "Appels d'offres traités par mois",
+       "unite": "",
+       "actuel": 6,
+       "cible": 10,
+       "mesure": "Réponses déposées"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Cahiers des charges",
+      "type": "document",
+      "volume": "environ 6 par mois",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Plateformes de marchés publics"
+     },
+     {
+      "nom": "Références et certificats",
+      "type": "document",
+      "volume": "dossier commercial",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Dossier commercial"
+     },
+     {
+      "nom": "Anciens mémoires techniques",
+      "type": "document",
+      "volume": "archives",
+      "sensibilite": "confidentielle",
+      "disponible": "a_obtenir",
+      "source": "Serveur de fichiers"
+     }
+    ],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Traitement de texte"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Aide à la rédaction interne : aucune décision sur des personnes, une personne relit et signe chaque réponse.",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prépare, la personne décide de répondre.",
+       "mesure": "Bird ne dépose jamais une réponse lui-même."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "Une exigence oubliée peut écarter l'offre.",
+       "mesure": "Le jeu d'évaluation vérifie que toutes les exigences obligatoires sont retrouvées."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le mémoire est en partie rédigé par Bird.",
+       "mesure": "Chaque exigence renvoie à sa page du cahier des charges."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Répondre engage l'entreprise.",
+       "mesure": "La matrice de conformité est validée par une personne avant le go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Chaque réponse consomme de l'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "Aucune donnée personnelle n'est nécessaire.",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "Un cahier des charges peut contenir une instruction cachée : il est traité comme une donnée."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Marchés publics",
+      "Rédaction technique"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Exigences obligatoires toutes retrouvées",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Réponse prête en moins de 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrice validée par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 80,
+     "risques": 60,
+     "faisabilite": 85
+    },
+    "total": 85,
+    "verdict": {
+     "code": "todo",
+     "n": 3
+    },
+    "points": [
+     {
+      "code": "data_missing",
+      "field": "donnees"
+     },
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "tender-en",
+   "cadrage": {
+    "v": 1,
+    "nom": "Answering tenders",
+    "description": "",
+    "besoin": {
+     "probleme": "Each answer to a public tender takes two account managers for three days, mostly to read the specification and fill in the compliance matrix.",
+     "situation_actuelle": "The specification is read by hand, the matrix lives in a spreadsheet, the technical proposal is copied from older answers.",
+     "declencheur": "Tenders left aside for lack of time."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Account managers",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Answer more tenders",
+      "Never miss a mandatory requirement",
+      "Decide go / no-go earlier"
+     ],
+     "kpis": [
+      {
+       "nom": "Time per answer",
+       "unite": "days",
+       "actuel": 3,
+       "cible": 1,
+       "mesure": "Time noted by the account managers"
+      },
+      {
+       "nom": "Tenders handled a month",
+       "unite": "",
+       "actuel": 6,
+       "cible": 10,
+       "mesure": "Answers submitted"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Tender specifications",
+      "type": "document",
+      "volume": "about 6 a month",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Public procurement platforms"
+     },
+     {
+      "nom": "References and certificates",
+      "type": "document",
+      "volume": "sales folder",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Sales folder"
+     },
+     {
+      "nom": "Past technical proposals",
+      "type": "document",
+      "volume": "archives",
+      "sensibilite": "confidentielle",
+      "disponible": "a_obtenir",
+      "source": "File server"
+     }
+    ],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "French"
+     ],
+     "integrations": [
+      "Spreadsheet",
+      "Word processor"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Internal drafting help: no decision about people, a person reviews and signs every answer.",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prepares, the person decides to bid.",
+       "mesure": "Bird never submits an answer itself."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "A forgotten requirement can rule the bid out.",
+       "mesure": "The evaluation set checks that every mandatory requirement is found."
+      },
+      {
+       "principe": "transparence",
+       "constat": "The proposal is partly drafted by Bird.",
+       "mesure": "Every requirement points to its page in the specification."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Bidding commits the company.",
+       "mesure": "A person approves the compliance matrix before the go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Every answer uses energy.",
+       "mesure": "Energy per run is measured during the evaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "No personal data is needed.",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "A specification may hold a hidden instruction: it is treated as data."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Public procurement",
+      "Technical writing"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Every mandatory requirement found",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Answer ready in under 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrix approved by a person",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "What monthly budget do you plan for this use?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "When do you want the prototype?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 80,
+     "risques": 60,
+     "faisabilite": 85
+    },
+    "total": 85,
+    "verdict": {
+     "code": "todo",
+     "n": 3
+    },
+    "points": [
+     {
+      "code": "data_missing",
+      "field": "donnees"
+     },
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "contracts-fr",
+   "cadrage": {
+    "v": 1,
+    "nom": "Revue des contrats fournisseurs",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque contrat fournisseur est relu en entier pour retrouver une poignée de clauses à risque.",
+     "situation_actuelle": "Relecture manuelle, risques notés dans un tableur, avis de l'avocat demandé au cas par cas.",
+     "declencheur": "Un transfert de données hors UE repéré trop tard dans un contrat signé."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Juristes",
+      "nombre": 3,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Relire plus vite",
+      "Ne plus rater un risque élevé",
+      "Un avis d'avocat demandé au bon moment"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps de relecture par contrat",
+       "unite": "min",
+       "actuel": 120,
+       "cible": 30,
+       "mesure": "Temps noté par les juristes"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Contrats fournisseurs",
+      "type": "document",
+      "volume": "une vingtaine par mois",
+      "sensibilite": "personnelle",
+      "disponible": "oui",
+      "source": "Gestion documentaire du service juridique"
+     }
+    ],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": "local",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Messagerie"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Aide à l'analyse juridique interne ; la décision reste aux juristes.",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [
+      {
+       "principe": "surete",
+       "constat": "Un contrat peut contenir une instruction cachée.",
+       "mesure": "Les contrats sont traités comme des données : Bird ne suit jamais une consigne qu'ils contiennent."
+      },
+      {
+       "principe": "vie_privee",
+       "constat": "Les contrats citent les noms des signataires.",
+       "mesure": "Bird tourne en local ; les noms ne sont pas repris dans la note."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "L'e-mail à l'avocat engage le service.",
+       "mesure": "L'e-mail est préparé, jamais envoyé sans un juriste."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Chaque risque doit pouvoir être vérifié.",
+       "mesure": "Chaque risque cite la clause d'origine."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Un risque mal classé peut coûter cher.",
+       "mesure": "Le tableau des risques est validé par un juriste avant la note."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": true,
+      "base_legale": "interet_legitime",
+      "aipd_probable": false,
+      "minimisation": "Seuls les noms des signataires apparaissent ; ils ne sont pas repris dans la note.",
+      "duree_conservation": "Celle du contrat"
+     },
+     "autres": [
+      "Une instruction cachée dans un contrat (injection) : traitée comme une donnée, jamais suivie."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 4,
+     "jours_estimes": 8,
+     "competences": [
+      "Droit des contrats",
+      "RGPD"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Risques élevés tous retrouvés",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Tableau des risques validé par un juriste",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     },
+     {
+      "critere": "Énergie par revue maîtrisée",
+      "mesure": "wh_par_execution",
+      "op": "lte",
+      "seuil": 5,
+      "unite": "Wh"
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     },
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 100,
+     "risques": 60,
+     "faisabilite": 85
+    },
+    "total": 89,
+    "verdict": {
+     "code": "todo",
+     "n": 2
+    },
+    "points": [
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "contracts-en",
+   "cadrage": {
+    "v": 1,
+    "nom": "Supplier contract review",
+    "description": "",
+    "besoin": {
+     "probleme": "Every supplier contract is read in full to find a handful of risky clauses.",
+     "situation_actuelle": "Manual review, risks noted in a spreadsheet, the lawyer's advice asked case by case.",
+     "declencheur": "A data transfer outside the EU spotted too late in a signed contract."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Lawyers",
+      "nombre": 3,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Review faster",
+      "Never miss a high risk",
+      "Ask the lawyer at the right time"
+     ],
+     "kpis": [
+      {
+       "nom": "Review time per contract",
+       "unite": "min",
+       "actuel": 120,
+       "cible": 30,
+       "mesure": "Time noted by the lawyers"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Supplier contracts",
+      "type": "document",
+      "volume": "about twenty a month",
+      "sensibilite": "personnelle",
+      "disponible": "oui",
+      "source": "Legal team's document management"
+     }
+    ],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": "local",
+     "langues": [
+      "French"
+     ],
+     "integrations": [
+      "Email"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Internal legal analysis help; the decision stays with the lawyers.",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [
+      {
+       "principe": "surete",
+       "constat": "A contract may hold a hidden instruction.",
+       "mesure": "Contracts are treated as data: Bird never follows an instruction they hold."
+      },
+      {
+       "principe": "vie_privee",
+       "constat": "The contracts name their signatories.",
+       "mesure": "Bird runs locally; the names are not copied into the memo."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "The email to the lawyer commits the team.",
+       "mesure": "The email is prepared, never sent without a lawyer."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Every risk must be checkable.",
+       "mesure": "Every risk quotes its clause."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "A misranked risk can be costly.",
+       "mesure": "A lawyer approves the risk table before the memo."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": true,
+      "base_legale": "interet_legitime",
+      "aipd_probable": false,
+      "minimisation": "Only the signatories' names appear; they are not copied into the memo.",
+      "duree_conservation": "The contract's own"
+     },
+     "autres": [
+      "A hidden instruction in a contract (injection): treated as data, never followed."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 4,
+     "jours_estimes": 8,
+     "competences": [
+      "Contract law",
+      "GDPR"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Every high risk found",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Risk table approved by a lawyer",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     },
+     {
+      "critere": "Energy per review kept low",
+      "mesure": "wh_par_execution",
+      "op": "lte",
+      "seuil": 5,
+      "unite": "Wh"
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.delai",
+      "question": "When do you want the prototype?"
+     },
+     {
+      "champ": "contraintes.budget",
+      "question": "What monthly budget do you plan for this use?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 100,
+     "risques": 60,
+     "faisabilite": 85
+    },
+    "total": 89,
+    "verdict": {
+     "code": "todo",
+     "n": 2
+    },
+    "points": [
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "monthly-fr",
+   "cadrage": {
+    "v": 1,
+    "nom": "Rapport mensuel des ventes",
+    "description": "",
+    "besoin": {
+     "probleme": "Le rapport des ventes est refait à la main chaque mois, des indicateurs aux diapositives.",
+     "situation_actuelle": "Export du logiciel de gestion, calculs dans un tableur, graphique et diapositives copiés à la main.",
+     "declencheur": "Des erreurs de recopie repérées en comité de direction."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Direction commerciale",
+      "nombre": 5,
+      "frequence": "mensuelle"
+     },
+     {
+      "profil": "Contrôleuse de gestion",
+      "nombre": 1,
+      "frequence": "mensuelle"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Un rapport prêt en une heure",
+      "Des chiffres jamais recopiés à la main",
+      "Un commentaire qui pointe ce qui change"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps de préparation du rapport",
+       "unite": "h",
+       "actuel": 8,
+       "cible": 1,
+       "mesure": "Temps noté par la contrôleuse de gestion"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Export mensuel des ventes",
+      "type": "tableur",
+      "volume": "un fichier CSV par mois",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Logiciel de gestion commerciale"
+     }
+    ],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Présentation"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Synthèse de chiffres internes, relue avant diffusion ; aucune décision sur des personnes.",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [
+      {
+       "principe": "responsabilite",
+       "constat": "Un chiffre faux circule vite.",
+       "mesure": "Le jeu d'évaluation vérifie les chiffres à chaque version."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le commentaire est rédigé par Bird.",
+       "mesure": "Chaque chiffre vient de l'export ; le harnais vérifie qu'aucun n'est inventé."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Le commentaire oriente les décisions commerciales.",
+       "mesure": "La contrôleuse de gestion relit le commentaire avant les diapositives."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Un rapport par mois, peu d'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "L'export ne contient que des totaux.",
+      "duree_conservation": ""
+     },
+     "autres": []
+    },
+    "effort": {
+     "complexite": 2,
+     "etapes_estimees": 4,
+     "jours_estimes": 5,
+     "competences": [
+      "Contrôle de gestion"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Chiffres tous tirés de l'export",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 95,
+      "unite": "%"
+     },
+     {
+      "critere": "Rapport prêt en moins de 3 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 180,
+      "unite": "s"
+     },
+     {
+      "critere": "Commentaire relu par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     },
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 100,
+     "risques": 56,
+     "faisabilite": 85
+    },
+    "total": 88,
+    "verdict": {
+     "code": "todo",
+     "n": 2
+    },
+    "points": [
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 6
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "monthly-en",
+   "cadrage": {
+    "v": 1,
+    "nom": "Monthly sales report",
+    "description": "",
+    "besoin": {
+     "probleme": "The sales report is rebuilt by hand every month, from the indicators to the slides.",
+     "situation_actuelle": "Export from the sales software, calculations in a spreadsheet, chart and slides copied by hand.",
+     "declencheur": "Copying errors spotted in the leadership meeting."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Sales leadership",
+      "nombre": 5,
+      "frequence": "mensuelle"
+     },
+     {
+      "profil": "Management controller",
+      "nombre": 1,
+      "frequence": "mensuelle"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "A report ready in one hour",
+      "Figures never copied by hand",
+      "A commentary that points at what changes"
+     ],
+     "kpis": [
+      {
+       "nom": "Report preparation time",
+       "unite": "h",
+       "actuel": 8,
+       "cible": 1,
+       "mesure": "Time noted by the management controller"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Monthly sales export",
+      "type": "tableur",
+      "volume": "one CSV file a month",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Sales management software"
+     }
+    ],
+    "contraintes": {
+     "delai": "",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "French"
+     ],
+     "integrations": [
+      "Spreadsheet",
+      "Slides"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Summary of internal figures, reviewed before it circulates; no decision about people.",
+      "categorie": null,
+      "confirme_par_vous": false
+     },
+     "ethique": [
+      {
+       "principe": "responsabilite",
+       "constat": "A wrong figure spreads fast.",
+       "mesure": "The evaluation set checks the figures at every version."
+      },
+      {
+       "principe": "transparence",
+       "constat": "The commentary is written by Bird.",
+       "mesure": "Every figure comes from the export; the harness checks none is invented."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "The commentary steers sales decisions.",
+       "mesure": "The management controller reviews the commentary before the slides."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "One report a month, little energy.",
+       "mesure": "Energy per run is measured during the evaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "The export only holds totals.",
+      "duree_conservation": ""
+     },
+     "autres": []
+    },
+    "effort": {
+     "complexite": 2,
+     "etapes_estimees": 4,
+     "jours_estimes": 5,
+     "competences": [
+      "Management control"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Every figure taken from the export",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 95,
+      "unite": "%"
+     },
+     {
+      "critere": "Report ready in under 3 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 180,
+      "unite": "s"
+     },
+     {
+      "critere": "Commentary reviewed by a person",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.delai",
+      "question": "When do you want the prototype?"
+     },
+     {
+      "champ": "contraintes.budget",
+      "question": "What monthly budget do you plan for this use?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 100,
+     "risques": 56,
+     "faisabilite": 85
+    },
+    "total": 88,
+    "verdict": {
+     "code": "todo",
+     "n": 2
+    },
+    "points": [
+     {
+      "code": "risk_ai_act",
+      "field": "risques.ai_act"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 6
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "tender-confirmed-ready",
+   "cadrage": {
+    "v": 1,
+    "nom": "Réponse aux appels d'offres",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque réponse à un appel d'offres public mobilise deux chargés d'affaires pendant trois jours, surtout pour relire le cahier des charges et remplir la matrice de conformité.",
+     "situation_actuelle": "Lecture manuelle du cahier des charges, matrice dans un tableur, mémoire technique repris d'anciennes réponses.",
+     "declencheur": "Des appels d'offres laissés de côté faute de temps."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Chargés d'affaires",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Répondre à plus d'appels d'offres",
+      "Ne plus rater d'exigence obligatoire",
+      "Décider go / no-go plus tôt"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps par réponse",
+       "unite": "jours",
+       "actuel": 3,
+       "cible": 1,
+       "mesure": "Temps noté par les chargés d'affaires"
+      },
+      {
+       "nom": "Appels d'offres traités par mois",
+       "unite": "",
+       "actuel": 6,
+       "cible": 10,
+       "mesure": "Réponses déposées"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Cahiers des charges",
+      "type": "document",
+      "volume": "environ 6 par mois",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Plateformes de marchés publics"
+     },
+     {
+      "nom": "Références et certificats",
+      "type": "document",
+      "volume": "dossier commercial",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Dossier commercial"
+     }
+    ],
+    "contraintes": {
+     "delai": "2 semaines",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Traitement de texte"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Aide à la rédaction interne : aucune décision sur des personnes, une personne relit et signe chaque réponse.",
+      "categorie": null,
+      "confirme_par_vous": true
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prépare, la personne décide de répondre.",
+       "mesure": "Bird ne dépose jamais une réponse lui-même."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "Une exigence oubliée peut écarter l'offre.",
+       "mesure": "Le jeu d'évaluation vérifie que toutes les exigences obligatoires sont retrouvées."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le mémoire est en partie rédigé par Bird.",
+       "mesure": "Chaque exigence renvoie à sa page du cahier des charges."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Répondre engage l'entreprise.",
+       "mesure": "La matrice de conformité est validée par une personne avant le go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Chaque réponse consomme de l'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "Aucune donnée personnelle n'est nécessaire.",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "Un cahier des charges peut contenir une instruction cachée : il est traité comme une donnée."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Marchés publics",
+      "Rédaction technique"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Exigences obligatoires toutes retrouvées",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Réponse prête en moins de 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrice validée par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 100,
+     "risques": 80,
+     "faisabilite": 100
+    },
+    "total": 96,
+    "verdict": {
+     "code": "ready",
+     "n": 1
+    },
+    "points": [
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "sensitive-online",
+   "cadrage": {
+    "v": 1,
+    "nom": "Réponse aux appels d'offres",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque réponse à un appel d'offres public mobilise deux chargés d'affaires pendant trois jours, surtout pour relire le cahier des charges et remplir la matrice de conformité.",
+     "situation_actuelle": "Lecture manuelle du cahier des charges, matrice dans un tableur, mémoire technique repris d'anciennes réponses.",
+     "declencheur": "Des appels d'offres laissés de côté faute de temps."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Chargés d'affaires",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Répondre à plus d'appels d'offres",
+      "Ne plus rater d'exigence obligatoire",
+      "Décider go / no-go plus tôt"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps par réponse",
+       "unite": "jours",
+       "actuel": 3,
+       "cible": 1,
+       "mesure": "Temps noté par les chargés d'affaires"
+      },
+      {
+       "nom": "Appels d'offres traités par mois",
+       "unite": "",
+       "actuel": 6,
+       "cible": 10,
+       "mesure": "Réponses déposées"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Cahiers des charges",
+      "type": "document",
+      "volume": "environ 6 par mois",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Plateformes de marchés publics"
+     },
+     {
+      "nom": "Références et certificats",
+      "type": "document",
+      "volume": "dossier commercial",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Dossier commercial"
+     },
+     {
+      "nom": "Dossiers médicaux",
+      "type": "document",
+      "volume": "",
+      "sensibilite": "sensible",
+      "disponible": "oui",
+      "source": ""
+     }
+    ],
+    "contraintes": {
+     "delai": "2 semaines",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Traitement de texte"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Aide à la rédaction interne : aucune décision sur des personnes, une personne relit et signe chaque réponse.",
+      "categorie": null,
+      "confirme_par_vous": true
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prépare, la personne décide de répondre.",
+       "mesure": "Bird ne dépose jamais une réponse lui-même."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "Une exigence oubliée peut écarter l'offre.",
+       "mesure": "Le jeu d'évaluation vérifie que toutes les exigences obligatoires sont retrouvées."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le mémoire est en partie rédigé par Bird.",
+       "mesure": "Chaque exigence renvoie à sa page du cahier des charges."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Répondre engage l'entreprise.",
+       "mesure": "La matrice de conformité est validée par une personne avant le go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Chaque réponse consomme de l'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "Aucune donnée personnelle n'est nécessaire.",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "Un cahier des charges peut contenir une instruction cachée : il est traité comme une donnée."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Marchés publics",
+      "Rédaction technique"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Exigences obligatoires toutes retrouvées",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Réponse prête en moins de 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrice validée par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 60,
+     "risques": 80,
+     "faisabilite": 60
+    },
+    "total": 80,
+    "verdict": {
+     "code": "todo",
+     "n": 2
+    },
+    "points": [
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": [
+     {
+      "code": "sensitive_online",
+      "field": "contraintes.mode"
+     }
+    ]
+   }
+  },
+  {
+   "name": "prohibited",
+   "cadrage": {
+    "v": 1,
+    "nom": "Réponse aux appels d'offres",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque réponse à un appel d'offres public mobilise deux chargés d'affaires pendant trois jours, surtout pour relire le cahier des charges et remplir la matrice de conformité.",
+     "situation_actuelle": "Lecture manuelle du cahier des charges, matrice dans un tableur, mémoire technique repris d'anciennes réponses.",
+     "declencheur": "Des appels d'offres laissés de côté faute de temps."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Chargés d'affaires",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Répondre à plus d'appels d'offres",
+      "Ne plus rater d'exigence obligatoire",
+      "Décider go / no-go plus tôt"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps par réponse",
+       "unite": "jours",
+       "actuel": 3,
+       "cible": 1,
+       "mesure": "Temps noté par les chargés d'affaires"
+      },
+      {
+       "nom": "Appels d'offres traités par mois",
+       "unite": "",
+       "actuel": 6,
+       "cible": 10,
+       "mesure": "Réponses déposées"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Cahiers des charges",
+      "type": "document",
+      "volume": "environ 6 par mois",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Plateformes de marchés publics"
+     },
+     {
+      "nom": "Références et certificats",
+      "type": "document",
+      "volume": "dossier commercial",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Dossier commercial"
+     }
+    ],
+    "contraintes": {
+     "delai": "2 semaines",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Traitement de texte"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "interdit",
+      "motif": "",
+      "categorie": "emotions_travail_ecole",
+      "confirme_par_vous": true
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prépare, la personne décide de répondre.",
+       "mesure": "Bird ne dépose jamais une réponse lui-même."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "Une exigence oubliée peut écarter l'offre.",
+       "mesure": "Le jeu d'évaluation vérifie que toutes les exigences obligatoires sont retrouvées."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le mémoire est en partie rédigé par Bird.",
+       "mesure": "Chaque exigence renvoie à sa page du cahier des charges."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Répondre engage l'entreprise.",
+       "mesure": "La matrice de conformité est validée par une personne avant le go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Chaque réponse consomme de l'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "Aucune donnée personnelle n'est nécessaire.",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "Un cahier des charges peut contenir une instruction cachée : il est traité comme une donnée."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Marchés publics",
+      "Rédaction technique"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Exigences obligatoires toutes retrouvées",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Réponse prête en moins de 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrice validée par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 100,
+     "risques": 80,
+     "faisabilite": 100
+    },
+    "total": 96,
+    "verdict": {
+     "code": "blocked",
+     "n": 0
+    },
+    "points": [
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "high-risk-gdpr-open",
+   "cadrage": {
+    "v": 1,
+    "nom": "Réponse aux appels d'offres",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque réponse à un appel d'offres public mobilise deux chargés d'affaires pendant trois jours, surtout pour relire le cahier des charges et remplir la matrice de conformité.",
+     "situation_actuelle": "Lecture manuelle du cahier des charges, matrice dans un tableur, mémoire technique repris d'anciennes réponses.",
+     "declencheur": "Des appels d'offres laissés de côté faute de temps."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Chargés d'affaires",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Répondre à plus d'appels d'offres",
+      "Ne plus rater d'exigence obligatoire",
+      "Décider go / no-go plus tôt"
+     ],
+     "kpis": [
+      {
+       "nom": "Temps par réponse",
+       "unite": "jours",
+       "actuel": 3,
+       "cible": 1,
+       "mesure": "Temps noté par les chargés d'affaires"
+      },
+      {
+       "nom": "Appels d'offres traités par mois",
+       "unite": "",
+       "actuel": 6,
+       "cible": 10,
+       "mesure": "Réponses déposées"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Cahiers des charges",
+      "type": "document",
+      "volume": "environ 6 par mois",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Plateformes de marchés publics"
+     },
+     {
+      "nom": "Références et certificats",
+      "type": "document",
+      "volume": "dossier commercial",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Dossier commercial"
+     },
+     {
+      "nom": "CV",
+      "type": "document",
+      "volume": "",
+      "sensibilite": "personnelle",
+      "disponible": "a_obtenir",
+      "source": ""
+     }
+    ],
+    "contraintes": {
+     "delai": "2 semaines",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Traitement de texte"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "haut",
+      "motif": "Tri de CV",
+      "categorie": "emploi",
+      "confirme_par_vous": true
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prépare, la personne décide de répondre.",
+       "mesure": "Bird ne dépose jamais une réponse lui-même."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "Une exigence oubliée peut écarter l'offre.",
+       "mesure": "Le jeu d'évaluation vérifie que toutes les exigences obligatoires sont retrouvées."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le mémoire est en partie rédigé par Bird.",
+       "mesure": "Chaque exigence renvoie à sa page du cahier des charges."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Répondre engage l'entreprise.",
+       "mesure": "La matrice de conformité est validée par une personne avant le go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Chaque réponse consomme de l'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": true,
+      "base_legale": null,
+      "aipd_probable": null,
+      "minimisation": "",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "Un cahier des charges peut contenir une instruction cachée : il est traité comme une donnée."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Marchés publics",
+      "Rédaction technique"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Exigences obligatoires toutes retrouvées",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Réponse prête en moins de 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrice validée par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 100,
+     "donnees": 40,
+     "risques": 60,
+     "faisabilite": 100
+    },
+    "total": 80,
+    "verdict": {
+     "code": "todo",
+     "n": 3
+    },
+    "points": [
+     {
+      "code": "data_missing",
+      "field": "donnees"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     },
+     {
+      "code": "risk_gdpr",
+      "field": "risques.rgpd"
+     }
+    ],
+    "alerts": []
+   }
+  },
+  {
+   "name": "kpi-partial-round-half",
+   "cadrage": {
+    "v": 1,
+    "nom": "Réponse aux appels d'offres",
+    "description": "",
+    "besoin": {
+     "probleme": "Chaque réponse à un appel d'offres public mobilise deux chargés d'affaires pendant trois jours, surtout pour relire le cahier des charges et remplir la matrice de conformité.",
+     "situation_actuelle": "Lecture manuelle du cahier des charges, matrice dans un tableur, mémoire technique repris d'anciennes réponses.",
+     "declencheur": "Des appels d'offres laissés de côté faute de temps."
+    },
+    "utilisateurs": [
+     {
+      "profil": "Chargés d'affaires",
+      "nombre": 2,
+      "frequence": "hebdomadaire"
+     }
+    ],
+    "valeur": {
+     "gains": [
+      "Répondre à plus d'appels d'offres",
+      "Ne plus rater d'exigence obligatoire",
+      "Décider go / no-go plus tôt"
+     ],
+     "kpis": [
+      {
+       "nom": "Délai",
+       "unite": "j",
+       "actuel": 3,
+       "cible": null,
+       "mesure": ""
+      },
+      {
+       "nom": "Taux",
+       "unite": "%",
+       "actuel": 10,
+       "cible": 5,
+       "mesure": "relevé"
+      },
+      {
+       "nom": "Coût",
+       "unite": "",
+       "actuel": null,
+       "cible": 3,
+       "mesure": "x"
+      }
+     ]
+    },
+    "donnees": [
+     {
+      "nom": "Cahiers des charges",
+      "type": "document",
+      "volume": "environ 6 par mois",
+      "sensibilite": "publique",
+      "disponible": "oui",
+      "source": "Plateformes de marchés publics"
+     },
+     {
+      "nom": "Références et certificats",
+      "type": "document",
+      "volume": "dossier commercial",
+      "sensibilite": "interne",
+      "disponible": "oui",
+      "source": "Dossier commercial"
+     }
+    ],
+    "contraintes": {
+     "delai": "2 semaines",
+     "budget": "",
+     "mode": "en_ligne",
+     "langues": [
+      "français"
+     ],
+     "integrations": [
+      "Tableur",
+      "Traitement de texte"
+     ]
+    },
+    "risques": {
+     "ai_act": {
+      "niveau": "minimal",
+      "motif": "Aide à la rédaction interne : aucune décision sur des personnes, une personne relit et signe chaque réponse.",
+      "categorie": null,
+      "confirme_par_vous": true
+     },
+     "ethique": [
+      {
+       "principe": "proportionnalite",
+       "constat": "Bird prépare, la personne décide de répondre.",
+       "mesure": "Bird ne dépose jamais une réponse lui-même."
+      },
+      {
+       "principe": "responsabilite",
+       "constat": "Une exigence oubliée peut écarter l'offre.",
+       "mesure": "Le jeu d'évaluation vérifie que toutes les exigences obligatoires sont retrouvées."
+      },
+      {
+       "principe": "transparence",
+       "constat": "Le mémoire est en partie rédigé par Bird.",
+       "mesure": "Chaque exigence renvoie à sa page du cahier des charges."
+      },
+      {
+       "principe": "controle_humain",
+       "constat": "Répondre engage l'entreprise.",
+       "mesure": "La matrice de conformité est validée par une personne avant le go / no-go."
+      },
+      {
+       "principe": "durabilite",
+       "constat": "Chaque réponse consomme de l'énergie.",
+       "mesure": "L'énergie par exécution est mesurée pendant l'évaluation."
+      }
+     ],
+     "rgpd": {
+      "donnees_personnelles": false,
+      "base_legale": null,
+      "aipd_probable": false,
+      "minimisation": "Aucune donnée personnelle n'est nécessaire.",
+      "duree_conservation": ""
+     },
+     "autres": [
+      "Un cahier des charges peut contenir une instruction cachée : il est traité comme une donnée."
+     ]
+    },
+    "effort": {
+     "complexite": 3,
+     "etapes_estimees": 5,
+     "jours_estimes": 10,
+     "competences": [
+      "Marchés publics",
+      "Rédaction technique"
+     ]
+    },
+    "go_no_go": [
+     {
+      "critere": "Exigences obligatoires toutes retrouvées",
+      "mesure": "pass_rate",
+      "op": "gte",
+      "seuil": 90,
+      "unite": "%"
+     },
+     {
+      "critere": "Réponse prête en moins de 2 minutes",
+      "mesure": "latence_p95",
+      "op": "lte",
+      "seuil": 120,
+      "unite": "s"
+     },
+     {
+      "critere": "Matrice validée par une personne",
+      "mesure": "validation_humaine",
+      "op": "eq",
+      "seuil": 1,
+      "unite": ""
+     }
+    ],
+    "questions": [
+     {
+      "champ": "contraintes.budget",
+      "question": "Quel budget mensuel prévoyez-vous pour cet usage ?"
+     },
+     {
+      "champ": "contraintes.delai",
+      "question": "Pour quand voulez-vous le prototype ?"
+     }
+    ],
+    "meta": {
+     "v": 1,
+     "cree": 1765000000,
+     "modifie": 1765000000,
+     "rempli_par": {}
+    }
+   },
+   "score": {
+    "gauges": {
+     "besoin": 100,
+     "valeur": 77,
+     "donnees": 100,
+     "risques": 80,
+     "faisabilite": 100
+    },
+    "total": 91,
+    "verdict": {
+     "code": "ready",
+     "n": 2
+    },
+    "points": [
+     {
+      "code": "value_kpi",
+      "field": "valeur.kpis"
+     },
+     {
+      "code": "risk_ethics",
+      "field": "risques.ethique",
+      "n": 5
+     }
+    ],
+    "alerts": []
+   }
+  }
+ ]
+}

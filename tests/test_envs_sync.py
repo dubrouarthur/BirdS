@@ -219,6 +219,21 @@ def test_the_machines_own_failure_is_said_and_its_lines_never_reach_the_model(co
     assert sync.clean_output(got["stderr"]).strip() == "" or sync.FAILED_MARK not in sync.clean_output(got["stderr"])
 
 
+def test_files_dated_before_1980_come_back_and_a_failed_harvest_is_said(copy, repo):
+    # seen live 12/12/2026: « bird-new » copies a starter with its dates (1970); a ZIP cannot hold them, and the whole
+    # harvest failed in silence, for that command and every later one
+    copy.command("true")
+    got, acc, _ = copy.command("mkdir -p app && echo '<div id=root>' > app/index.html && touch -d @0 app/index.html")
+    assert got["exit_code"] == 0 and acc is not None and acc.changed == ["app/index.html"]
+    assert repo.files_at(None)["app/index.html"] == b"<div id=root>\n" and not sync.harvest_failed(got)
+    # a harvest that fails after the command: the command's exit code stays its own, the failure is said, and its
+    # line never reaches the model
+    (copy.m.root / ".bird/manifest.json").write_text("[]")  # a manifest the machine cannot use
+    got = copy.m.run(sync.shell("echo done > b.txt; exit 3", push=None, mark=copy.state["mark"]))
+    assert got["exit_code"] == 3 and "AttributeError" in sync.harvest_failed(got) and not sync.failed(got)
+    assert sync.FAILED_MARK not in sync.clean_output(got["stderr"])
+
+
 def test_a_push_too_large_for_one_transfer_is_refused(repo, monkeypatch):
     monkeypatch.setattr(sync, "MAX_PUSH", 50)
     with pytest.raises(gitrepo.GitError):

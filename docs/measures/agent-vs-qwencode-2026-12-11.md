@@ -203,6 +203,37 @@ icônes de connecteurs).
 - J4 : 4 diapos au lieu de 6 sans le dire ; J10 t1 : pas de tableau. À reprendre avec un web joignable pour mesurer
   aussi le cas nominal.
 
+## 9. Revue adverse avant production (12/12/2026)
+
+**Correctif production indépendant des lots en cours**, appliqué sur la production `8edad2c` (copie `git archive`) :
+`agentfirst.py` (`REPORT`, `METHOD`, `GIVEUP_NOTE`, `PRODUCERS`/`outages`/`should_send_back`/`honest_stop`/`untried`,
+`failure_text`, `todo_write`, `make_sheet` + `SHEET_FORMULAS`), `agent.py` (`_calm_failure`, porte de l'auto-vérification,
+tête + queue), `guard.py`, `selfcheck.py`, `tools/files.py` (formule circulaire, « no formula »), `analysis/card.py`,
+`analysis/hooks.py`, `plan.py`, `tests/test_agent_qwencode.py` (18 tests). **Exclus** : `birddeck.py` et `docturn.py`
+(absents de la production : lots documents natifs et qualité du tour), cascade `edit_file` (`exactedit.py` de la
+production n'a ni `line` ni `snippet` : lot agent multi-tours). Sur ce correctif : suite complète 12045 passés, 29 en
+échec, **les 29 identiques sur la production d'origine** (runner, navigateur, pyfix, pystate…) ; banc des
+déclenchements 38565/38565 (= origine) ; ruff propre ; échantillonnage inchangé (`models.py` non touché).
+
+**Correction faite** : `selfcheck.unsourced` calculait deux fois la liste complète des chiffres sans source (7,4 s de
+calcul pour un script de deck de 200 chiffres) ; elle s'arrête maintenant aux 6 cités : 0,11 s, même résultat sur 400
+cas tirés au hasard.
+
+**Live, 35B Fast, créneau partagé, 10 tours** (temps non comparables). Correctif production : J3 refus honnête (23,7 s) ;
+J4 **aucune présentation** (6,8 s, sources en panne, « je ne les invente pas ») ; J5 ×3 : 2 justes (catégories,
+`=SUM(C2:F2)`, solde), 1 faible (une seule colonne de dépenses, total `=C2`, réponse qui annonce « dépenses par
+catégorie ») ; J8 ✅ (pic en décembre, courbe dans l'ordre des mois, liste 2/2). Branche de travail : J1 ✅ (51,4 s),
+J2 ✅ honnête ; **J5 par `make_excel` ❌** : « tous calculés par des formules » alors que le solde est le texte
+`2500-SUM(Dépenses[Montant (€)])` (sans « = »), les revenus une valeur et la ligne `total=True` vide (`birdsheet`,
+colonne sans `formats`), résultat d'outil « 1 formulas » ignoré, relecture passée — à corriger par le lot tableur /
+documents natifs avant de livrer `make_excel` ; **J9 ⚠️** (web en partie joignable) : la population de l'« unité
+urbaine de Toulouse » (1 093 783, 81 communes) prise pour celle de la commune, d'où « Toulouse est la plus peuplée »
+face à Marseille (886 040) : chiffre présent dans les résultats, mal attribué, relecture passée.
+
+**Risques restants** : la consigne de l'auto-vérification (« jamais réexiger l'impossible ») s'applique à tous les
+systèmes et modèles (Guidé, 4B compris) mais n'a été mesurée qu'en système « Agent » sans web ; le cas nominal (web
+joignable) reste non mesuré sur J3, J4, J10.
+
 ---
 
 **EN summary.** 18 live turns on Bird 35B Fast (10 fixed journeys; 35B vLLM not configured; no web access and a broken
@@ -224,3 +255,11 @@ missing-deliverable send-back), exact teaching errors (circular formula with eac
 inside a slide, `edit_file` cascade « 0 occurrences … No edit made. »), head + tail truncation of program output,
 `todo_write` that never ticks a failure. Not done: sampling arms (already measured without gain), harness notes as
 user messages (needs an A/B), the code loop (other lot), the runner (out of scope).
+
+**EN summary, review (§ 9).** The patch independent of unfinished lots (birddeck, docturn and the `edit_file` cascade
+left out) applies to production `8edad2c`: full suite 12045 passed, 29 failed, all 29 failing identically on
+unpatched production; trigger bench 38565/38565; sampling untouched. Fixed: the unsourced-figure audit computed its
+list twice (7.4 s on a 200-figure deck script, now 0.11 s, same output). Live, 10 turns: on the production patch J3
+honest, J4 no deck at all (sources down), J5 2/3 right and 1 weak, J8 right. On the working branch, J5 through
+`make_excel` claims « all computed by formulas » over a text solde and an empty total (spreadsheet lot to fix), and
+J9 takes the Toulouse urban unit's population for the city's.
