@@ -434,3 +434,13 @@ de suite, en parallèle de ce qui reste à construire, et chaque revue fournit u
 - multi-tours : boucle d'édition + carte + documents (revue anticipée « review:docs-loop »), le code multi-tours suit ;
 - Studio : workflows (revue anticipée « studio:review-workflows »), cadrage/POC suivent.
 Déjà proches : tableur (correction → revue), connecteurs (vérification → revue), Saint-Cloud (revue en cours).
+
+## 12/12 · 03:20 — priorité Atelier + moteur
+
+Propriétaire : « l'Atelier et le moteur Qwen Code sont prioritaires ».
+- Moteur (wf_12fa98ef-da5) : la partie serveur (relais, pilote, image) se construit EN MÊME TEMPS que la version
+  durcie, sur une doublure de même interface ; puis intégration de la version durcie + essai réel sur une machine,
+  en parallèle de l'affichage dans le chat ; mesures ; revue.
+- Mis en pause pour libérer le serveur du modèle : documents en code natif (wf_582009b8-f03, reprise plus tard) ;
+  code multi-tours retiré du lot multi-tours (le moteur prend les tours de code), la partie documents passe en revue.
+- Atelier (wf_00b07c5b-04d), boîte à outils, moteur partout (wf_1a92147b-9b2) : continuent en tête.
