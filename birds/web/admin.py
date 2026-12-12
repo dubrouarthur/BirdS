@@ -51,7 +51,10 @@ PAGE = 50
 RPC_TIMEOUT_S = 6.0
 EXPORT_MAX = 50_000
 ASSETS_DIR = Path(__file__).with_name("admin")
-ASSETS = {"admin.js": "text/javascript", "admin-i18n.js": "text/javascript", "admin.css": "text/css"}
+ASSETS = {
+    "admin.js": "text/javascript", "admin-i18n.js": "text/javascript", "admin.css": "text/css",
+    "programs.js": "text/javascript", "programs.css": "text/css",
+}
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 PAGE_HEADERS = {
     "Cache-Control": "no-store",

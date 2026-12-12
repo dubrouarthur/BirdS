@@ -84,7 +84,7 @@ def test_page_is_noindex_no_store_and_strictly_same_origin():
     assert "default-src 'none'" in r.headers["content-security-policy"] and "frame-ancestors 'none'" in r.headers[
         "content-security-policy"]
     assert '<meta name="robots" content="noindex' in r.text
-    for name in ("admin.js", "admin-i18n.js", "admin.css"):
+    for name in ("admin.js", "admin-i18n.js", "admin.css", "programs.js", "programs.css"):
         a = c.get(f"/admin/assets/{name}")
         assert a.status_code == 200 and a.headers["cache-control"] == "no-store"
     assert c.get("/admin/assets/../admin.py").status_code == 404

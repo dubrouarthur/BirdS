@@ -33,6 +33,15 @@ FR / EN (bouton en haut), 360 px (une carte par personne) à 1440 px, tableaux a
 (flèches, Début, Fin), messages d'état vides et d'erreur, toasts annoncés aux lecteurs d'écran. `noindex` (balise et
 en-tête `X-Robots-Tag`).
 
+## Créer un parcours pour une entreprise
+
+1. Dans [Administration → Academy](/admin#academy), choisissez **Créer un parcours**. Saisissez le nom du partenaire et l’intitulé de la formation. Importez un logo autorisé en PNG, JPG ou WebP de 1 Mo maximum.
+2. Cochez entre un et huit cours. Les flèches permettent de modifier l’ordre proposé. Vérifiez le logo, le texte et la sélection avant validation. Pour les changer ensuite, créez un nouveau parcours afin de préserver les attestations existantes.
+3. Sélectionnez **Créer et obtenir le code**, puis **Copier l’invitation**. Transmettez-la aux participants par un canal privé. Le code est partagé entre les participants et visible une seule fois dans la console. Chacun se connecte avec son compte du chat sur [l’Academy](/academie#programme) et entre le code. Une personne peut rejoindre un seul parcours partenaire à la fois.
+4. Le compteur indique le nombre d’inscrits. L’attestation nominative est disponible après validation des quiz avec le compte de l’apprenant. Le nom est déclaré par celui-ci. Le certificat du cursus général reste indépendant.
+
+**Nouveau code** invalide le précédent. **Révoquer le code** ferme les inscriptions. Ces deux opérations préservent les accès existants. **Suspendre** bloque aussi la délivrance de nouvelles attestations. Les attestations déjà émises restent vérifiables. La migration `0028_academy_programs.sql` et les conditions de signature sont documentées dans [ACADEMY.md](ACADEMY.md).
+
 ## Qui entre, et pourquoi ce choix
 
 Deux portes, chacune ouvre une **session d'administration courte** :

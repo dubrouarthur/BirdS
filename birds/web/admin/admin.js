@@ -224,7 +224,7 @@ const state = {
   session: null,
   overview: null,
   tab: "users",
-  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, q: "" } },
+  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" }, messages: { page: 1, q: "" }, academy: { page: 1 } },
   serviceDays: 7,
   purged: null, // the last purge's sentence, shown above the table (role=status)
   adEdit: null, // « Annonces »: "new", or the id of the campaign whose form is open
@@ -465,7 +465,7 @@ function statsView() {
 
 const SHORT_TABS = new Set(["keys", "services", "vault"]);
 // « Contact »: the « Nous écrire » messages, a tab of their own next to « Demandes »
-export const ALL_TABS = ["users", "requests", "contact", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
+export const ALL_TABS = ["users", "requests", "contact", "academy", "keys", "webinar", "models", "services", "caches", "vault", "ads"];
 
 /** The number on a tab: what waits for the owner there (requests to accept, messages not read yet). */
 export function tabBadge(id, counts = {}) {
@@ -520,6 +520,8 @@ function tabsView() {
 }
 
 function selectTab(id, focus = false) {
+  if (id === "academy" || location.hash === "#academy")
+    history.replaceState(null, "", location.pathname + location.search + (id === "academy" ? "#academy" : ""));
   state.tab = id;
   render();
   const tab = document.getElementById(`tab-${id}`);
@@ -1578,17 +1580,31 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!m.ok) return panelError(panel, m);
     parts = [messagesSection(m.data)];
+  } else if (tab === "academy") {
+    const url = "/api/admin/academy/programs";
+    const [module, response] = await Promise.all([
+      import("./programs.js").catch(() => null),
+      call(url + "?page=" + state.lists.academy.page),
+    ]);
+    if (seq !== loadSeq) return;
+    if (!response.ok || !module) return panelError(panel, response.ok ? { status: 0 } : response);
+    const data = response.data;
+    const refresh = (first) => {
+      if (seq !== loadSeq || !panel.isConnected) return;
+      if (first) state.lists.academy.page = 1;
+      loadPanel();
+    };
+    const pages = data.total > data.size ? pager("academy", data, data.total) : null;
+    parts = [module.programs(data, { h, call, url, askConfirm, toast, failed, refresh, pages, lang: state.lang })];
   } else if (tab === "caches") {
     const r = await call(`/api/admin/caches?lang=${state.lang}`);
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
     parts = cachesView(r.data);
   } else if (tab === "models") {
-    const r = await call("/api/admin/models");
+    const [r, g] = await Promise.all([call("/api/admin/models"), call("/api/admin/agent-systems")]);
     if (seq !== loadSeq) return;
     if (!r.ok) return panelError(panel, r);
-    const g = await call("/api/admin/agent-systems");
-    if (seq !== loadSeq) return;
     parts = modelsView(r.data);
     if (g.ok) parts.push(agentSystemsSection(g.data));
   } else if (tab === "vault") {
@@ -1655,6 +1671,8 @@ function render() {
     tabsView(),
     h("div", { id: "panel", class: "panel", role: "tabpanel", "aria-labelledby": `tab-${state.tab}`, tabindex: "0" }),
   );
+  if (state.tab === "academy")
+    document.getElementById("tab-academy")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   loadPanel();
 }
 
@@ -1677,6 +1695,7 @@ async function boot() {
 }
 
 if (typeof document !== "undefined" && document.getElementById("main")) {
+  if (location.hash === "#academy") state.tab = "academy";
   setLang(document.documentElement.lang === "en" ? "en" : "fr");
   document.getElementById("btn-lang").addEventListener("click", () => {
     setLang(state.lang === "fr" ? "en" : "fr");
