@@ -26,8 +26,7 @@
     "en": "More than double the 415 TWh of 2024, just under 3 % of the world's electricity."
    },
    "id": "consomme-q01",
-   "lesson": "electricite",
-   "exam": true
+   "lesson": "electricite"
   },
   {
    "q": {
@@ -54,8 +53,7 @@
     "en": "PUE = total energy ÷ IT energy: 1.2 means a 20 % overhead."
    },
    "id": "consomme-q02",
-   "lesson": "electricite",
-   "exam": false
+   "lesson": "electricite"
   },
   {
    "q": {
@@ -82,8 +80,7 @@
     "en": "Large optimised centres cool with little energy; the least efficient spend nearly a third on it."
    },
    "id": "consomme-q03",
-   "lesson": "electricite",
-   "exam": true
+   "lesson": "electricite"
   },
   {
    "q": {
@@ -110,8 +107,7 @@
     "en": "A large but one-off effort, which the usage of a popular service overtakes in a few days."
    },
    "id": "consomme-q04",
-   "lesson": "entrainer-utiliser",
-   "exam": true
+   "lesson": "entrainer-utiliser"
   },
   {
    "q": {
@@ -138,8 +134,7 @@
     "en": "0.24 × 10 × 100,000,000 = 240,000,000 Wh, i.e. 240 MWh a day."
    },
    "id": "consomme-q05",
-   "lesson": "entrainer-utiliser",
-   "exam": false
+   "lesson": "entrainer-utiliser"
   },
   {
    "q": {
@@ -166,8 +161,7 @@
     "en": "Chips alone, whole machine or complete building: the same computation can give very different figures."
    },
    "id": "consomme-q06",
-   "lesson": "une-reponse",
-   "exam": true
+   "lesson": "une-reponse"
   },
   {
    "q": {
@@ -194,8 +188,7 @@
     "en": "19 ÷ 0.24 ≈ 79: a little under 80 short answers."
    },
    "id": "consomme-q07",
-   "lesson": "une-reponse",
-   "exam": false
+   "lesson": "une-reponse"
   },
   {
    "q": {
@@ -222,8 +215,7 @@
     "en": "Each figure carries its label: counted, measured, estimated or unavailable."
    },
    "id": "consomme-q08",
-   "lesson": "une-reponse",
-   "exam": true
+   "lesson": "une-reponse"
   },
   {
    "q": {
@@ -250,8 +242,7 @@
     "en": "About five drops for cooling; at the scale of billions of prompts, the stakes become real."
    },
    "id": "consomme-q09",
-   "lesson": "eau-chaleur",
-   "exam": true
+   "lesson": "eau-chaleur"
   },
   {
    "q": {
@@ -278,8 +269,7 @@
     "en": "Evaporation carries the heat away, but evaporated water does not return to the local environment."
    },
    "id": "consomme-q10",
-   "lesson": "eau-chaleur",
-   "exam": false
+   "lesson": "eau-chaleur"
   },
   {
    "q": {
@@ -306,8 +296,7 @@
     "en": "0.24 ÷ 1,000 × 473 ≈ 0.11 g, against about 0.007 g on the French grid."
    },
    "id": "consomme-q11",
-   "lesson": "carbone",
-   "exam": true
+   "lesson": "carbone"
   },
   {
    "q": {
@@ -334,8 +323,7 @@
     "en": "Over 95 % of generation was low-carbon in 2025."
    },
    "id": "consomme-q12",
-   "lesson": "carbone",
-   "exam": false
+   "lesson": "carbone"
   },
   {
    "q": {
@@ -362,8 +350,7 @@
     "en": "Methane, nitrous oxide and other gases are converted into the amount of CO₂ with the same effect."
    },
    "id": "consomme-q13",
-   "lesson": "carbone",
-   "exam": true
+   "lesson": "carbone"
   },
   {
    "q": {
@@ -390,8 +377,7 @@
     "en": "The levers multiply one another; emissions fall even further."
    },
    "id": "consomme-q14",
-   "lesson": "sobriete",
-   "exam": true
+   "lesson": "sobriete"
   },
   {
    "q": {
@@ -418,8 +404,7 @@
     "en": "Long document, many steps, high stakes: otherwise, the small model is almost always enough."
    },
    "id": "consomme-q15",
-   "lesson": "sobriete",
-   "exam": false
+   "lesson": "sobriete"
   },
   {
    "q": {
@@ -446,8 +431,7 @@
     "en": "From 540 billion parameters in 2022 to 3.8 billion in 2024: small models are progressing fast."
    },
    "id": "consomme-q16",
-   "lesson": "geants-oiseau",
-   "exam": true
+   "lesson": "geants-oiseau"
   },
   {
    "q": {
@@ -474,8 +458,7 @@
     "en": "About two operations per parameter: 2 × 400 billion."
    },
    "id": "consomme-q17",
-   "lesson": "geants-oiseau",
-   "exam": false
+   "lesson": "geants-oiseau"
   },
   {
    "q": {
@@ -502,8 +485,7 @@
     "en": "Check how much memory the weights and document processing require before choosing the machine."
    },
    "id": "consomme-q18",
-   "lesson": "energie-disponible",
-   "exam": true
+   "lesson": "energie-disponible"
   },
   {
    "q": {
@@ -530,8 +512,7 @@
     "en": "Uranium is a finite resource. Wind and sunlight are renewable."
    },
    "id": "consomme-q19",
-   "lesson": "energie-disponible",
-   "exam": false
+   "lesson": "energie-disponible"
   }
  ]
 }

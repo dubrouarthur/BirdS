@@ -1,11 +1,11 @@
-"""Bird Academy: validate the course files and write the two files the browser reads (docs/ACADEMY.md § 10).
+"""Bird Academy: validate the course files and build the public indexes (docs/ACADEMY.md § 10).
 
-    .venv/bin/python -I scripts/academy_build.py          # validate, then write catalog.json and prompts.json
-    .venv/bin/python -I scripts/academy_build.py --check  # validate and check both files are up to date (CI, tests)
+    .venv/bin/python -I scripts/academy_build.py          # validate, then write the public indexes
+    .venv/bin/python -I scripts/academy_build.py --check  # validate and check all indexes are current (CI, tests)
 
 catalog.json: the plan with, for each written course, its lessons (id, title, minutes, illustration) and whether its
-quiz and the final exam are open. prompts.json: the « Essayer dans Bird » prompt of every lesson, read by the chat
-(/?academie=<course>.<lesson>). Neither file carries an answer: the quiz banks stay on the server (birds/web/academy_bank).
+quiz and the final certificate are open. prompts.json contains each lesson's optional chat prompt.
+glossary-{fr,en}.json hold the terms in one language. The quiz answers stay on the server (birds/web/academy_bank).
 """
 
 from __future__ import annotations
@@ -25,7 +25,11 @@ def render(data: dict) -> str:
 
 
 def outputs(c: Content) -> dict[Path, str]:
-    return {ACADEMY_DIR / "catalog.json": render(c.catalog()), ACADEMY_DIR / "prompts.json": render(c.prompts())}
+    return {
+        ACADEMY_DIR / "catalog.json": render(c.catalog()),
+        ACADEMY_DIR / "prompts.json": render(c.prompts()),
+        **{ACADEMY_DIR / f"glossary-{lang}.json": render(c.glossary(lang)) for lang in ("fr", "en")},
+    }
 
 
 def main(argv: list[str]) -> int:
@@ -45,7 +49,7 @@ def main(argv: list[str]) -> int:
         p.write_text(text, encoding="utf-8")
     written = [cid for cid in c.plan_ids if cid in c.courses]
     print(
-        f"✓ {len(written)}/{len(c.plan_ids)} courses written ({', '.join(written)}); catalog.json and prompts.json up to date."
+        f"✓ {len(written)}/{len(c.plan_ids)} courses written ({', '.join(written)}). Public indexes up to date."
     )
     return 0
 

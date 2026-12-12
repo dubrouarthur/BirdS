@@ -2,9 +2,9 @@
 
 docs/ACADEMY.md § 7. Content is data: ``static/academy/courses/<id>.json`` (one file per course, French and English
 side by side), ``static/academy/sources.json`` (one table of sources), ``static/academy/plan.json`` (the eight courses
-in order, written or not yet) and, never served, ``birds/web/academy_bank/<id>.json`` (the course quiz and exam
+in order, written or not yet) and, never served, ``birds/web/academy_bank/<id>.json`` (the course quiz
 questions with their answers). ``validate_course`` / ``validate_bank`` return every problem as a readable line;
-``scripts/academy_build.py`` runs them and writes the generated ``catalog.json`` and ``prompts.json``.
+``scripts/academy_build.py`` generates the catalogue, practice prompts and localised glossary indexes.
 """
 
 from __future__ import annotations
@@ -39,8 +39,9 @@ HTML = re.compile(r"<\s*/?\s*[a-zA-Z!]")
 URL = re.compile(r"https?://|www\.", re.I)
 WORDS = re.compile(r"[\wÀ-ÿ’'-]+", re.U)
 LIMITS = {"lessons": (5, 8), "sections": (4, 8), "takeaways": (3, 5), "glossary": (4, 8), "check": (3, 5),
-          "choices": (2, 5), "words": (700, 1200), "bank": (15, 20), "bank_exam": 4, "try": 400}  # fmt: skip
+          "choices": (2, 5), "words": (700, 1200), "bank": (15, 20), "try": 400}  # fmt: skip
 QUIZ_SIZE, QUIZ_PASS = 10, 0.7
+# Historical receipts in synchronised progress can still carry the retired standalone exam.
 EXAM_SIZE, EXAM_PASS = 30, 0.8
 
 
@@ -262,13 +263,11 @@ def validate_bank(bank: dict, course: dict) -> list[str]:
         out += [f"{w}: {p}" for p in question_problems(q)]
         if q.get("lesson") not in lessons:
             out.append(f"{w}: lesson {q.get('lesson')!r} is not a lesson of the course")
-        if not isinstance(q.get("exam"), bool):
-            out.append(f"{w}: exam is true or false")
         for text in strings(q):
             if FORBIDDEN.search(text) or HTML.search(text):
                 out.append(f"{w}: forbidden wording or HTML")
-    if sum(1 for q in qs or [] if q.get("exam") is True) < LIMITS["bank_exam"]:
-        out.append(f"bank {cid}: at least {LIMITS['bank_exam']} questions marked for the exam")
+    for lid in sorted(lessons - {q.get("lesson") for q in qs or []}):
+        out.append(f"bank {cid}: no quiz question for lesson {lid}")
     return out
 
 
@@ -322,9 +321,9 @@ class Content:
         return cid in self.courses and len(self.banks.get(cid, [])) >= QUIZ_SIZE
 
     @property
-    def exam_open(self) -> bool:
-        """The final exam (and so the certificate) opens once every planned course is written with its bank."""
-        return all(self.quiz_open(c) for c in self.plan_ids)
+    def certificate_open(self) -> bool:
+        """The full certificate needs a quiz for every planned course."""
+        return bool(self.plan_ids) and all(self.quiz_open(c) for c in self.plan_ids)
 
     def catalog(self) -> dict:
         out = []
@@ -336,8 +335,18 @@ class Content:
                 row["lessons"] = [{"id": les["id"], "title": les["title"], "minutes": les["minutes"],
                                    "art": les["art"]} for les in c["lessons"]]  # fmt: skip
             out.append(row)
-        return {"v": 1, "courses": out, "exam": {"open": self.exam_open, "size": EXAM_SIZE, "pass": EXAM_PASS},
+        return {"v": 2, "courses": out, "certificate": {"open": self.certificate_open},
                 "quiz": {"size": QUIZ_SIZE, "pass": QUIZ_PASS}}  # fmt: skip
+
+    def glossary(self, lang: str) -> dict:
+        """Only term/definition pairs. Titles and deep links are already in the public catalogue."""
+        return {
+            cid: {
+                lesson["id"]: [[g["term"][lang], g["def"][lang]] for g in lesson["glossary"]]
+                for lesson in self.courses[cid]["lessons"]
+            }
+            for cid in self.plan_ids if cid in self.courses
+        }
 
     def prompts(self) -> dict:
         return {f"{cid}.{les['id']}": les["tryIt"] for cid, c in self.courses.items() for les in c["lessons"]}

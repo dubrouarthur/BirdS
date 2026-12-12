@@ -30,8 +30,7 @@
     "en": "In English, a token averages about four characters: 400 ÷ 4 ≈ 100."
    },
    "id": "langage-q01",
-   "lesson": "jetons",
-   "exam": true
+   "lesson": "jetons"
   },
   {
    "q": {
@@ -58,8 +57,7 @@
     "en": "The token vocabulary reflects the languages most present in the data: the others are cut more finely."
    },
    "id": "langage-q02",
-   "lesson": "jetons",
-   "exam": false
+   "lesson": "jetons"
   },
   {
    "q": {
@@ -86,8 +84,7 @@
     "en": "The model assigns a probability to each token, then one is drawn to continue the text."
    },
    "id": "langage-q03",
-   "lesson": "mot-suivant",
-   "exam": true
+   "lesson": "mot-suivant"
   },
   {
    "q": {
@@ -114,8 +111,7 @@
     "en": "Predicting the most likely word does not guarantee accuracy: hence the value of sources and tools."
    },
    "id": "langage-q04",
-   "lesson": "mot-suivant",
-   "exam": false
+   "lesson": "mot-suivant"
   },
   {
    "q": {
@@ -142,8 +138,7 @@
     "en": "The model only reads what fits in its window: beyond it, older items drop out of view."
    },
    "id": "langage-q05",
-   "lesson": "contexte",
-   "exam": true
+   "lesson": "contexte"
   },
   {
    "q": {
@@ -170,8 +165,7 @@
     "en": "Models make better use of the start and end of the context than of its middle."
    },
    "id": "langage-q06",
-   "lesson": "contexte",
-   "exam": false
+   "lesson": "contexte"
   },
   {
    "q": {
@@ -198,8 +192,7 @@
     "en": "Pre-training is self-supervised: the text itself provides the right answer, the next word."
    },
    "id": "langage-q07",
-   "lesson": "pre-entrainement",
-   "exam": true
+   "lesson": "pre-entrainement"
   },
   {
    "q": {
@@ -226,8 +219,7 @@
     "en": "What happened after the data was collected is unknown to it, unless a tool brings it in."
    },
    "id": "langage-q08",
-   "lesson": "pre-entrainement",
-   "exam": false
+   "lesson": "pre-entrainement"
   },
   {
    "q": {
@@ -254,8 +246,7 @@
     "en": "A 70-billion-parameter model fed 1,400 billion tokens beat a 280-billion model."
    },
    "id": "langage-q09",
-   "lesson": "pre-entrainement",
-   "exam": true
+   "lesson": "pre-entrainement"
   },
   {
    "q": {
@@ -282,8 +273,7 @@
     "en": "People compare answers; the model learns to produce the ones they prefer."
    },
    "id": "langage-q10",
-   "lesson": "affinage",
-   "exam": true
+   "lesson": "affinage"
   },
   {
    "q": {
@@ -310,8 +300,7 @@
     "en": "The model is frozen and only small added matrices are trained: far less computation and memory."
    },
    "id": "langage-q11",
-   "lesson": "affinage",
-   "exam": false
+   "lesson": "affinage"
   },
   {
    "q": {
@@ -338,8 +327,7 @@
     "en": "The student reproduces the teacher's probabilities and inherits a good share of its skill."
    },
    "id": "langage-q12",
-   "lesson": "taille",
-   "exam": true
+   "lesson": "taille"
   },
   {
    "q": {
@@ -366,8 +354,7 @@
     "en": "A router sends each token to a few experts: computation per word drops."
    },
    "id": "langage-q13",
-   "lesson": "taille",
-   "exam": false
+   "lesson": "taille"
   },
   {
    "q": {
@@ -394,8 +381,7 @@
     "en": "B stands for billion, a thousand million."
    },
    "id": "langage-q14",
-   "lesson": "taille",
-   "exam": true
+   "lesson": "taille"
   },
   {
    "q": {
@@ -422,8 +408,7 @@
     "en": "Writing the steps gives the model a scratchpad and more computation for hard problems."
    },
    "id": "langage-q15",
-   "lesson": "raisonner",
-   "exam": true
+   "lesson": "raisonner"
   },
   {
    "q": {
@@ -450,8 +435,7 @@
     "en": "Sharing out reflection effort well can be worth more than a much larger model."
    },
    "id": "langage-q16",
-   "lesson": "raisonner",
-   "exam": false
+   "lesson": "raisonner"
   },
   {
    "q": {
@@ -478,8 +462,7 @@
     "en": "Comparing the source cells can reveal a missing or swapped column."
    },
    "id": "langage-q17",
-   "lesson": "outils-agents",
-   "exam": true
+   "lesson": "outils-agents"
   },
   {
    "q": {
@@ -506,8 +489,7 @@
     "en": "Think, act, observe, repeat: the loop continues until the task is done."
    },
    "id": "langage-q18",
-   "lesson": "outils-agents",
-   "exam": false
+   "lesson": "outils-agents"
   }
  ]
 }

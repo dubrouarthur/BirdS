@@ -4,7 +4,6 @@
   {
    "id": "ethique-q01",
    "lesson": "cadre",
-   "exam": true,
    "q": {
     "fr": "Une mairie veut s’inspirer de la Recommandation de l’UNESCO. Quel usage correspond à sa portée ?",
     "en": "A council wants to use UNESCO’s Recommendation. Which use fits its scope?"
@@ -32,7 +31,6 @@
   {
    "id": "ethique-q02",
    "lesson": "cadre",
-   "exam": false,
    "q": {
     "fr": "Un service juge un usager « peu fiable » après une absence. Quelle correction protège sa dignité ?",
     "en": "A service labels a user “unreliable” after one absence. What change protects their dignity?"
@@ -60,7 +58,6 @@
   {
    "id": "ethique-q03",
    "lesson": "principes",
-   "exam": true,
    "q": {
     "fr": "Un assistant donne un itinéraire erroné. Quelle mesure permet à l’exploitant de rendre des comptes ?",
     "en": "An assistant gives the wrong route. How can the operator demonstrate accountability?"
@@ -88,7 +85,6 @@
   {
    "id": "ethique-q04",
    "lesson": "principes",
-   "exam": false,
    "q": {
     "fr": "Pour corriger uniquement le nom d’un arrêt, quel essai répond au principe de proportionnalité ?",
     "en": "For a change to a stop name alone, which test reflects proportionality?"
@@ -116,7 +112,6 @@
   {
    "id": "ethique-q05",
    "lesson": "domaines",
-   "exam": true,
    "q": {
     "fr": "Le guichet gagne du temps mais les animateurs reprennent plus de dossiers. Quel indicateur étudier ?",
     "en": "The front desk saves time but instructors have more cases to correct. What should be measured?"
@@ -144,7 +139,6 @@
   {
    "id": "ethique-q06",
    "lesson": "domaines",
-   "exam": false,
    "q": {
     "fr": "Un parcours historique proposé par l’IA oublie les lieux de rencontre locaux. Comment améliorer sa représentativité ?",
     "en": "An AI-generated history walk overlooks local meeting places. How could it become more representative?"
@@ -172,7 +166,6 @@
   {
    "id": "ethique-q07",
    "lesson": "ai-act",
-   "exam": true,
    "q": {
     "fr": "Une école utilise le même logiciel pour filtrer les indésirables et décider des admissions. Que faut-il examiner ?",
     "en": "A school uses the same software to filter spam and decide admissions. What should it assess?"
@@ -200,7 +193,6 @@
   {
    "id": "ethique-q08",
    "lesson": "ai-act",
-   "exam": false,
    "q": {
     "fr": "Deux guides donnent des dates différentes pour les exigences du haut risque. Quelle vérification faire ?",
     "en": "Two guides give different dates for high-risk requirements. What should you check?"
@@ -228,7 +220,6 @@
   {
    "id": "ethique-q09",
    "lesson": "rgpd",
-   "exam": true,
    "q": {
     "fr": "Un service a enregistré une année de naissance incorrecte. Quelle démarche correspond directement au besoin ?",
     "en": "A service recorded the wrong year of birth. Which request directly addresses the problem?"
@@ -256,7 +247,6 @@
   {
    "id": "ethique-q10",
    "lesson": "rgpd",
-   "exam": false,
    "q": {
     "fr": "Un organisme justifie une prolongation de deux mois par la complexité d’une demande d’accès. Quand doit-il annoncer ce report et ses motifs ?",
     "en": "An organisation needs two extra months because an access request is complex. When must it announce and explain the extension?"
@@ -284,7 +274,6 @@
   {
    "id": "ethique-q11",
    "lesson": "creation",
-   "exam": true,
    "q": {
     "fr": "Une licence autorise un dépliant imprimé. Le groupe souhaite en faire une vidéo publique. Que vérifier ?",
     "en": "A licence permits a printed leaflet. The group wants to turn it into a public video. What should it check?"
@@ -312,7 +301,6 @@
   {
    "id": "ethique-q12",
    "lesson": "creation",
-   "exam": false,
    "q": {
     "fr": "Une équipe invoque l’article 4 de la directive 2019/790 pour une fouille. Quelle vérification est pertinente en plus de l’accès licite ?",
     "en": "A team refers to Article 4 of Directive 2019/790 for mining. Which check is relevant alongside lawful access?"
@@ -340,7 +328,6 @@
   {
    "id": "ethique-q13",
    "lesson": "emploi",
-   "exam": true,
    "q": {
     "fr": "Un assistant traduit un engagement contractuel que personne dans l’équipe ne peut relire. Que prévoir ?",
     "en": "An assistant translates a contractual commitment that no team member can review. What should be arranged?"
@@ -368,7 +355,6 @@
   {
    "id": "ethique-q14",
    "lesson": "emploi",
-   "exam": false,
    "q": {
     "fr": "Le temps moyen de réponse baisse mais une équipe reçoit toutes les réclamations complexes. Quelle mesure ajouter ?",
     "en": "Average response time falls but one team receives all the complex complaints. Which measure should be added?"
@@ -396,7 +382,6 @@
   {
    "id": "ethique-q15",
    "lesson": "emploi",
-   "exam": false,
    "q": {
     "fr": "Lors d’un essai, le personnel s’inquiète des relevés de durée. Quelle réponse favorise le dialogue ?",
     "en": "During a trial, staff are concerned about time tracking. Which response promotes dialogue?"

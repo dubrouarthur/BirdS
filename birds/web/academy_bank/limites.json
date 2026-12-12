@@ -30,8 +30,7 @@
     "en": "NIST prefers \"confabulation\": like a memory filling its gaps, the model completes without knowing it."
    },
    "id": "limites-q01",
-   "lesson": "hallucinations",
-   "exam": true
+   "lesson": "hallucinations"
   },
   {
    "q": {
@@ -58,8 +57,7 @@
     "en": "A plausible title is not a real title: the model completes a pattern without checking it exists."
    },
    "id": "limites-q02",
-   "lesson": "hallucinations",
-   "exam": false
+   "lesson": "hallucinations"
   },
   {
    "q": {
@@ -86,8 +84,7 @@
     "en": "Grounding the answer in a provided text, with a quote, lets you check it at a glance."
    },
    "id": "limites-q03",
-   "lesson": "hallucinations",
-   "exam": true
+   "lesson": "hallucinations"
   },
   {
    "q": {
@@ -114,8 +111,7 @@
     "en": "That is what happened to Amazon's experimental tool: it had inferred the rule from the past."
    },
    "id": "limites-q04",
-   "lesson": "biais",
-   "exam": true
+   "lesson": "biais"
   },
   {
    "q": {
@@ -142,8 +138,7 @@
     "en": "Postcode or school attended can reflect origin: removing the sensitive column is not enough."
    },
    "id": "limites-q05",
-   "lesson": "biais",
-   "exam": false
+   "lesson": "biais"
   },
   {
    "q": {
@@ -170,8 +165,7 @@
     "en": "The study found clear stereotypes: home and family for women, career and salary for men."
    },
    "id": "limites-q06",
-   "lesson": "biais",
-   "exam": false
+   "lesson": "biais"
   },
   {
    "q": {
@@ -202,8 +196,7 @@
     "en": "The gap is always 0.5, whose square is 0.25: that is the bar to beat."
    },
    "id": "limites-q07",
-   "lesson": "calibration",
-   "exam": true
+   "lesson": "calibration"
   },
   {
    "q": {
@@ -230,8 +223,7 @@
     "en": "More accurate than their predecessors, they still showed probabilities that were too high; a simple adjustment corrects much of the excess."
    },
    "id": "limites-q08",
-   "lesson": "calibration",
-   "exam": false
+   "lesson": "calibration"
   },
   {
    "q": {
@@ -258,8 +250,7 @@
     "en": "An admission of uncertainty is better than a bluff: it tells you where to look elsewhere."
    },
    "id": "limites-q09",
-   "lesson": "calibration",
-   "exam": false
+   "lesson": "calibration"
   },
   {
    "q": {
@@ -286,8 +277,7 @@
     "en": "The difference lies in intent: good faith on one side, the will to deceive on the other."
    },
    "id": "limites-q10",
-   "lesson": "desinformation",
-   "exam": true
+   "lesson": "desinformation"
   },
   {
    "q": {
@@ -314,8 +304,7 @@
     "en": "Multiplying apparent sources is a disinformation method: ten echoes of one origin do not make a confirmation."
    },
    "id": "limites-q11",
-   "lesson": "desinformation",
-   "exam": false
+   "lesson": "desinformation"
   },
   {
    "q": {
@@ -342,8 +331,7 @@
     "en": "It finds where and when the image has already been published, and unmasks recycled old photos."
    },
    "id": "limites-q12",
-   "lesson": "desinformation",
-   "exam": true
+   "lesson": "desinformation"
   },
   {
    "q": {
@@ -370,8 +358,7 @@
     "en": "That is the scenario of the 2024 Arup fraud: urgency and secrecy call for checking outside the call."
    },
    "id": "limites-q13",
-   "lesson": "hypertrucages",
-   "exam": true
+   "lesson": "hypertrucages"
   },
   {
    "q": {
@@ -398,8 +385,7 @@
     "en": "These are transparency obligations: marking generated content and disclosing deepfakes."
    },
    "id": "limites-q14",
-   "lesson": "hypertrucages",
-   "exam": false
+   "lesson": "hypertrucages"
   },
   {
    "q": {
@@ -426,8 +412,7 @@
     "en": "Hands remain hard for generators; but the absence of clues never proves authenticity."
    },
    "id": "limites-q15",
-   "lesson": "hypertrucages",
-   "exam": false
+   "lesson": "hypertrucages"
   },
   {
    "q": {
@@ -454,8 +439,7 @@
     "en": "It hides in a page, email or document the assistant reads for you."
    },
    "id": "limites-q16",
-   "lesson": "consignes-cachees",
-   "exam": true
+   "lesson": "consignes-cachees"
   },
   {
    "q": {
@@ -482,8 +466,7 @@
     "en": "The less the assistant can act alone, the less grip an injected instruction has."
    },
    "id": "limites-q17",
-   "lesson": "consignes-cachees",
-   "exam": false
+   "lesson": "consignes-cachees"
   },
   {
    "q": {
@@ -510,8 +493,7 @@
     "en": "Reading a page does not require permission to transfer private files."
    },
    "id": "limites-q18",
-   "lesson": "consignes-cachees",
-   "exam": true
+   "lesson": "consignes-cachees"
   }
  ]
 }

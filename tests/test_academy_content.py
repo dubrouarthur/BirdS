@@ -91,7 +91,29 @@ def test_course_one_is_the_reference(c):
     ]
     assert len(unesco) >= len(course["lessons"]) // 2  # the UNESCO thread runs through the course
     bank = c.banks["decouvrir"]
-    assert 15 <= len(bank) <= 20 and sum(q["exam"] for q in bank) >= 4
+    assert 15 <= len(bank) <= 20 and {q["lesson"] for q in bank} == {les["id"] for les in course["lessons"]}
+
+
+def test_each_lesson_is_assessed(c):
+    course = c.courses["decouvrir"]
+    bank = copy.deepcopy(c.banks["decouvrir"])
+    removed = course["lessons"][0]["id"]
+    for q in bank:
+        if q["lesson"] == removed:
+            q["lesson"] = course["lessons"][1]["id"]
+    assert any("no quiz question for lesson " + removed in issue
+               for issue in validate_bank({"questions": bank}, course))
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_compact_glossary_matches_the_public_lessons(c, lang):
+    index = json.loads((ACADEMY_DIR / f"glossary-{lang}.json").read_text())
+    assert set(index) == set(c.courses)
+    for cid, course in c.courses.items():
+        for lesson in course["lessons"]:
+            assert index[cid][lesson["id"]] == [
+                [g["term"][lang], g["def"][lang]] for g in lesson["glossary"]
+            ]
 
 
 def test_known_widgets_and_illustrations():

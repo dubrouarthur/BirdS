@@ -30,8 +30,7 @@
     "en": "Without context, purpose or tone, the model fills the gaps with the most generic answer."
    },
    "id": "usage-q01",
-   "lesson": "consigne",
-   "exam": true
+   "lesson": "consigne"
   },
   {
    "q": {
@@ -58,8 +57,7 @@
     "en": "A well-chosen example shows the expected form better than a long description."
    },
    "id": "usage-q02",
-   "lesson": "consigne",
-   "exam": false
+   "lesson": "consigne"
   },
   {
    "q": {
@@ -86,8 +84,7 @@
     "en": "A broken-down task gives the model a clear path and lets you correct at each step."
    },
    "id": "usage-q03",
-   "lesson": "consigne",
-   "exam": false
+   "lesson": "consigne"
   },
   {
    "q": {
@@ -114,8 +111,7 @@
     "en": "Targeted feedback says what to keep, where to step in and what is expected."
    },
    "id": "usage-q04",
-   "lesson": "iterer",
-   "exam": true
+   "lesson": "iterer"
   },
   {
    "q": {
@@ -142,8 +138,7 @@
     "en": "Asking for variants and a critique gives you choice, and the decision stays yours."
    },
    "id": "usage-q05",
-   "lesson": "iterer",
-   "exam": false
+   "lesson": "iterer"
   },
   {
    "q": {
@@ -170,8 +165,7 @@
     "en": "A model has a limited context window: a summary and a new conversation help you start afresh."
    },
    "id": "usage-q06",
-   "lesson": "iterer",
-   "exam": false
+   "lesson": "iterer"
   },
   {
    "q": {
@@ -198,8 +192,7 @@
     "en": "A precise figure and a dated study are exactly what should be checked first."
    },
    "id": "usage-q07",
-   "lesson": "verifier",
-   "exam": true
+   "lesson": "verifier"
   },
   {
    "q": {
@@ -226,8 +219,7 @@
     "en": "Testing on a known case shows how the tool behaves before trusting it with the unknown."
    },
    "id": "usage-q08",
-   "lesson": "verifier",
-   "exam": false
+   "lesson": "verifier"
   },
   {
    "q": {
@@ -254,8 +246,7 @@
     "en": "\"Never\" and \"always\" signal a claim to check, all the more so on health."
    },
    "id": "usage-q09",
-   "lesson": "verifier",
-   "exam": true
+   "lesson": "verifier"
   },
   {
    "q": {
@@ -286,8 +277,7 @@
     "en": "For law, the primary source is the official text; commentaries come afterwards."
    },
    "id": "usage-q10",
-   "lesson": "sources",
-   "exam": true
+   "lesson": "sources"
   },
   {
    "q": {
@@ -314,8 +304,7 @@
     "en": "The primary source keeps the caveats and limits that retellings often drop."
    },
    "id": "usage-q11",
-   "lesson": "sources",
-   "exam": false
+   "lesson": "sources"
   },
   {
    "q": {
@@ -346,8 +335,7 @@
     "en": "Asking why a source publishes, to inform, sell or persuade, reveals its interests."
    },
    "id": "usage-q12",
-   "lesson": "sources",
-   "exam": false
+   "lesson": "sources"
   },
   {
    "q": {
@@ -374,8 +362,7 @@
     "en": "Extraction organises precise information; the supporting sentence lets you check each one."
    },
    "id": "usage-q13",
-   "lesson": "documents",
-   "exam": true
+   "lesson": "documents"
   },
   {
    "q": {
@@ -402,8 +389,7 @@
     "en": "Models make less use of the middle of long texts: splitting and targeting improve reliability."
    },
    "id": "usage-q14",
-   "lesson": "documents",
-   "exam": false
+   "lesson": "documents"
   },
   {
    "q": {
@@ -430,8 +416,7 @@
     "en": "A third party's health data is sensitive: you truly anonymise it, or you refrain."
    },
    "id": "usage-q15",
-   "lesson": "donnees-perso",
-   "exam": true
+   "lesson": "donnees-perso"
   },
   {
    "q": {
@@ -458,8 +443,7 @@
     "en": "The right of access is exercised with the data controller; CNIL steps in if there is a problem."
    },
    "id": "usage-q16",
-   "lesson": "donnees-perso",
-   "exam": false
+   "lesson": "donnees-perso"
   },
   {
    "q": {
@@ -486,8 +470,7 @@
     "en": "An example made from invented data avoids transferring the list."
    },
    "id": "usage-q17",
-   "lesson": "trois-modes",
-   "exam": true
+   "lesson": "trois-modes"
   },
   {
    "q": {
@@ -514,8 +497,7 @@
     "en": "Online searches or synced copies can transmit data elsewhere."
    },
    "id": "usage-q18",
-   "lesson": "trois-modes",
-   "exam": true
+   "lesson": "trois-modes"
   }
  ]
 }

@@ -4,7 +4,6 @@
   {
    "id": "societe-q01",
    "lesson": "education",
-   "exam": true,
    "q": {
     "fr": "Un assistant cite un discours dans un devoir d’histoire. Quelle vérification soutient une attribution précise ?",
     "en": "An assistant quotes a speech for a history assignment. Which check supports accurate attribution?"
@@ -32,7 +31,6 @@
   {
    "id": "societe-q02",
    "lesson": "education",
-   "exam": false,
    "q": {
     "fr": "La classe conçoit un assistant de révision. Quel essai mesure son intérêt pédagogique ?",
     "en": "A class designs a study assistant. Which trial measures its educational value?"
@@ -60,7 +58,6 @@
   {
    "id": "societe-q03",
    "lesson": "education",
-   "exam": false,
    "q": {
     "fr": "Un devoir autorise les indices et demande de préciser l’aide utilisée. Que joindre à sa solution ?",
     "en": "An assignment allows hints and asks students to disclose assistance. What should accompany a solution?"
@@ -88,7 +85,6 @@
   {
    "id": "societe-q04",
    "lesson": "sante",
-   "exam": true,
    "q": {
     "fr": "Quel élément montre que les professionnels gardent une réelle maîtrise de la décision ?",
     "en": "What shows that professionals retain meaningful control of a decision?"
@@ -116,7 +112,6 @@
   {
    "id": "societe-q05",
    "lesson": "sante",
-   "exam": false,
    "q": {
     "fr": "Une évaluation donne un score global élevé. Un appareil utilisé localement était absent de l’étude. Que demander ?",
     "en": "An evaluation reports a high overall score. A device used locally was absent from the study. What should the team request?"
@@ -144,7 +139,6 @@
   {
    "id": "societe-q06",
    "lesson": "sante",
-   "exam": false,
    "q": {
     "fr": "Quel support convient pour expliquer la notion de seuil lors d’un atelier ouvert au public ?",
     "en": "Which material is appropriate for explaining thresholds at a public workshop?"
@@ -172,7 +166,6 @@
   {
    "id": "societe-q07",
    "lesson": "culture",
-   "exam": true,
    "q": {
     "fr": "Une archive présente une photographie restaurée avec une IA. Quelle pratique permet d’examiner l’intervention ?",
     "en": "An archive displays a photograph restored with AI. Which practice lets viewers examine the intervention?"
@@ -200,7 +193,6 @@
   {
    "id": "societe-q08",
    "lesson": "culture",
-   "exam": false,
    "q": {
     "fr": "Une artiste accepte l’exposition d’une esquisse. Avant de l’utiliser dans un service de génération, que vérifier ?",
     "en": "An artist agrees to exhibit a sketch. Before using it in a generation service, what should be checked?"
@@ -228,7 +220,6 @@
   {
    "id": "societe-q09",
    "lesson": "culture",
-   "exam": false,
    "q": {
     "fr": "Une signature de provenance est valide. Que peut-on en conclure sur une légende historique ?",
     "en": "A provenance signature is valid. What does this tell us about a historical caption?"
@@ -256,7 +247,6 @@
   {
    "id": "societe-q10",
    "lesson": "environnement",
-   "exam": true,
    "q": {
     "fr": "Deux programmes assurent le même service. Quel renseignement manque pour évaluer l’effet d’une hausse de l’autoconsommation solaire ?",
     "en": "Two schedules provide the same service. What else do you need to assess the effect of using more solar power on site?"
@@ -284,7 +274,6 @@
   {
    "id": "societe-q11",
    "lesson": "environnement",
-   "exam": false,
    "q": {
     "fr": "Quelle observation aiderait à choisir la fréquence de calcul des prévisions ?",
     "en": "Which observation would help choose how often to recalculate a forecast?"
@@ -312,7 +301,6 @@
   {
    "id": "societe-q12",
    "lesson": "inclusion",
-   "exam": true,
    "q": {
     "fr": "Un formulaire signale les erreurs uniquement par une bordure rouge. Quelle amélioration aide à terminer la démarche ?",
     "en": "A form flags errors only with a red border. Which change helps people finish the task?"
@@ -340,7 +328,6 @@
   {
    "id": "societe-q13",
    "lesson": "inclusion",
-   "exam": false,
    "q": {
     "fr": "Deux groupes ont le même taux d’admission après sélection des exemples. Que faut-il encore vérifier ?",
     "en": "Two groups have the same acceptance rate after examples are selected. What still needs checking?"
@@ -368,7 +355,6 @@
   {
    "id": "societe-q14",
    "lesson": "gouvernance",
-   "exam": true,
    "q": {
     "fr": "Deux villes souhaitent étudier ensemble une erreur de traduction sans transmettre les dossiers des habitants. Que peuvent-elles partager ?",
     "en": "Two towns want to study a translation error together without sending residents’ files. What can they share?"
@@ -396,7 +382,6 @@
   {
    "id": "societe-q15",
    "lesson": "gouvernance",
-   "exam": false,
    "q": {
     "fr": "Un assistant qui explique des formulaires va désormais classer les candidatures. Que faut-il faire avant ce changement ?",
     "en": "An assistant that explains forms will now rank applications. What should happen before this change?"

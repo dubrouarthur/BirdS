@@ -30,8 +30,7 @@
     "en": "They all describe a system that infers, from what it receives, predictions, content, recommendations or decisions."
    },
    "id": "decouvrir-q01",
-   "lesson": "une-idee",
-   "exam": true
+   "lesson": "une-idee"
   },
   {
    "q": {
@@ -62,8 +61,7 @@
     "en": "The thermostat applies a fixed rule; the others rely on learned models."
    },
    "id": "decouvrir-q02",
-   "lesson": "une-idee",
-   "exam": false
+   "lesson": "une-idee"
   },
   {
    "q": {
@@ -90,8 +88,7 @@
     "en": "A language model produces plausible sequences; for exact calculation, a tool is safer."
    },
    "id": "decouvrir-q03",
-   "lesson": "une-idee",
-   "exam": false
+   "lesson": "une-idee"
   },
   {
    "q": {
@@ -122,8 +119,7 @@
     "en": "The proposal dates from 1955; the workshop took place in summer 1956."
    },
    "id": "decouvrir-q04",
-   "lesson": "histoire",
-   "exam": true
+   "lesson": "histoire"
   },
   {
    "q": {
@@ -150,8 +146,7 @@
     "en": "Frank Rosenblatt describes it as a unit that learns to classify shapes."
    },
    "id": "decouvrir-q05",
-   "lesson": "histoire",
-   "exam": false
+   "lesson": "histoire"
   },
   {
    "q": {
@@ -178,8 +173,7 @@
     "en": "This result marks the take-off of deep learning."
    },
    "id": "decouvrir-q06",
-   "lesson": "histoire",
-   "exam": true
+   "lesson": "histoire"
   },
   {
    "q": {
@@ -206,8 +200,7 @@
     "en": "AI moved in waves, with periods of disillusion."
    },
    "id": "decouvrir-q07",
-   "lesson": "histoire",
-   "exam": false
+   "lesson": "histoire"
   },
   {
    "q": {
@@ -238,8 +231,7 @@
     "en": "A rate and a multiplication: the rule is exact, predictable and frugal."
    },
    "id": "decouvrir-q08",
-   "lesson": "regles-ou-exemples",
-   "exam": true
+   "lesson": "regles-ou-exemples"
   },
   {
    "q": {
@@ -266,8 +258,7 @@
     "en": "Labels (right answers) define supervised learning."
    },
    "id": "decouvrir-q09",
-   "lesson": "regles-ou-exemples",
-   "exam": true
+   "lesson": "regles-ou-exemples"
   },
   {
    "q": {
@@ -294,8 +285,7 @@
     "en": "Trials, rewards and penalties: that is reinforcement."
    },
    "id": "decouvrir-q10",
-   "lesson": "regles-ou-exemples",
-   "exam": false
+   "lesson": "regles-ou-exemples"
   },
   {
    "q": {
@@ -322,8 +312,7 @@
     "en": "Like a student reciting answer keys: perfect on the known, weak on the new."
    },
    "id": "decouvrir-q11",
-   "lesson": "apprendre",
-   "exam": true
+   "lesson": "apprendre"
   },
   {
    "q": {
@@ -350,8 +339,7 @@
     "en": "It stays hidden during training to measure generalisation honestly."
    },
    "id": "decouvrir-q12",
-   "lesson": "apprendre",
-   "exam": false
+   "lesson": "apprendre"
   },
   {
    "q": {
@@ -378,8 +366,7 @@
     "en": "A group that is rare in the examples is learned less well: the errors gather on it."
    },
    "id": "decouvrir-q13",
-   "lesson": "apprendre",
-   "exam": false
+   "lesson": "apprendre"
   },
   {
    "q": {
@@ -406,8 +393,7 @@
     "en": "It is a small formula: weighted sum then activation function."
    },
    "id": "decouvrir-q14",
-   "lesson": "neurones",
-   "exam": true
+   "lesson": "neurones"
   },
   {
    "q": {
@@ -434,8 +420,7 @@
     "en": "Computation per word follows size: a model ten times bigger computes about ten times more."
    },
    "id": "decouvrir-q15",
-   "lesson": "neurones",
-   "exam": true
+   "lesson": "neurones"
   },
   {
    "q": {
@@ -462,8 +447,7 @@
     "en": "At each step, every weight moves a little in the direction that lowers the error, until it stops going down."
    },
    "id": "decouvrir-q16",
-   "lesson": "neurones",
-   "exam": false
+   "lesson": "neurones"
   },
   {
    "q": {
@@ -490,8 +474,7 @@
     "en": "General AI remains a hypothesis, with no shared definition."
    },
    "id": "decouvrir-q17",
-   "lesson": "ia-faible-forte",
-   "exam": true
+   "lesson": "ia-faible-forte"
   },
   {
    "q": {
@@ -518,8 +501,7 @@
     "en": "It has neither emotions nor intentions; it produces learned phrasings."
    },
    "id": "decouvrir-q18",
-   "lesson": "ia-faible-forte",
-   "exam": false
+   "lesson": "ia-faible-forte"
   }
  ]
 }

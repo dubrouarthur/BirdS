@@ -4,7 +4,6 @@
   {
    "id": "travail-q01",
    "lesson": "documents",
-   "exam": true,
    "q": {
     "fr": "Une piste de financement a été évoquée. Quelle mention communiquer ?",
     "en": "A funding option was discussed. What should the brief say?"
@@ -32,7 +31,6 @@
   {
    "id": "travail-q02",
    "lesson": "documents",
-   "exam": false,
    "q": {
     "fr": "La date change dans la note et le diaporama a déjà été exporté. Que vérifier ?",
     "en": "The date changes in the brief after slides were exported. What should you check?"
@@ -60,7 +58,6 @@
   {
    "id": "travail-q03",
    "lesson": "documents",
-   "exam": false,
    "q": {
     "fr": "Quelle demande protège le mieux une partie déjà validée ?",
     "en": "Which request best protects approved content?"
@@ -88,7 +85,6 @@
   {
    "id": "travail-q04",
    "lesson": "tableaux",
-   "exam": true,
    "q": {
     "fr": "Une quantité augmente, le montant de ligne change, le total reste fixe. Quelle cellule examiner en priorité ?",
     "en": "Quantity rises, the line amount changes and the total stays fixed. What should you inspect first?"
@@ -116,7 +112,6 @@
   {
    "id": "travail-q05",
    "lesson": "tableaux",
-   "exam": false,
    "q": {
     "fr": "Un devis de 80 € comprend deux postes de 30 € et 50 €. Que retenir pour le suivi des achats ?",
     "en": "An €80 quote lists two items for €30 and €50. What belongs in the purchase rows?"
@@ -144,7 +139,6 @@
   {
    "id": "travail-q06",
    "lesson": "atelier",
-   "exam": true,
    "q": {
     "fr": "Une règle doit s’appliquer à plusieurs tailles de salle. Quel test complète le mieux le premier cas ?",
     "en": "A rule must apply to rooms of different sizes. Which test best complements the first case?"
@@ -172,7 +166,6 @@
   {
    "id": "travail-q07",
    "lesson": "atelier",
-   "exam": false,
    "q": {
     "fr": "La conversation annonce une correction, mais le fichier retrouvé la contredit. Que faire ?",
     "en": "The chat reports a fix but the recovered file contradicts it. What should you do?"
@@ -200,7 +193,6 @@
   {
    "id": "travail-q08",
    "lesson": "agents",
-   "exam": true,
    "q": {
     "fr": "Une pièce jointe est remplacée après validation. Quelle étape reprendre avant la diffusion ?",
     "en": "An attachment is replaced after approval. Which step should be repeated before distribution?"
@@ -228,7 +220,6 @@
   {
    "id": "travail-q09",
    "lesson": "agents",
-   "exam": false,
    "q": {
     "fr": "Quel essai montre le mieux qu’un agent sait demander de l’aide ?",
     "en": "Which test best shows that an agent knows when to ask for help?"
@@ -256,7 +247,6 @@
   {
    "id": "travail-q10",
    "lesson": "studio",
-   "exam": true,
    "q": {
     "fr": "Une collègue ouvre l’agent sur un autre appareil. La rubrique Sources indique que la fiche manque. Quelle action convient ?",
     "en": "A colleague opens the agent on another device. Sources says the sheet is missing. What should they do?"
@@ -284,7 +274,6 @@
   {
    "id": "travail-q11",
    "lesson": "studio",
-   "exam": false,
    "q": {
     "fr": "Après une modification des consignes, comment repérer une régression ?",
     "en": "How can you detect a regression after changing the instructions?"
@@ -312,7 +301,6 @@
   {
    "id": "travail-q12",
    "lesson": "cadrage",
-   "exam": true,
    "q": {
     "fr": "Pourquoi rédiger le résultat attendu avant de lire la proposition d’un assistant ?",
     "en": "Why write down the expected result before reading an assistant’s suggestion?"
@@ -340,7 +328,6 @@
   {
    "id": "travail-q13",
    "lesson": "cadrage",
-   "exam": false,
    "q": {
     "fr": "Une équipe a compté ses requêtes et la longueur des textes. Que peut-elle en déduire ?",
     "en": "A team has counted requests and recorded text length. What can it infer?"
@@ -368,7 +355,6 @@
   {
    "id": "travail-q14",
    "lesson": "bilan",
-   "exam": true,
    "q": {
     "fr": "Un service ne traite les dossiers que pendant la saison touristique. Comment projeter son gain annuel ?",
     "en": "A team handles cases only during the tourist season. How should it project annual savings?"
@@ -396,7 +382,6 @@
   {
    "id": "travail-q15",
    "lesson": "bilan",
-   "exam": false,
    "q": {
     "fr": "L’équipe économise du temps et l’utilise pour mieux accueillir les visiteurs. Que peut-elle conclure ?",
     "en": "The team saves time and uses it to give visitors a better welcome. What can it conclude?"
