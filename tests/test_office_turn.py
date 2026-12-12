@@ -1,0 +1,155 @@
+"""Office pilot policy and the point after which no fallback can be safe."""
+import threading
+from types import SimpleNamespace as Obj
+
+import pytest
+
+from birds.harness.agent import Run
+from birds.harness.config import Config
+from birds.harness.llm import Cancelled
+from birds.web import atelier_turn, office_turn
+from birds.web.backends import ChatRequest
+from birds.web.studio import identity
+from birds.workshop import engine
+from birds.workshop.workspace import WorkspaceError
+from tests.test_atelier_turn import OWNER, scenario  # noqa: F401
+
+PROMPT = "Crée une présentation sur la tour Eiffel."
+
+
+@pytest.mark.parametrize(("brief", "writer"), [
+    (PROMPT, "make_deck"), ("Prépare une prez sur Paris.", "make_deck"),
+    ("Prépare un PowerPoint avec des photos libres de droits.", "make_deck"),
+    ("Fais-moi 7 slides sur la musique", "make_deck"),
+    ("Rédige un document Word qui explique comment fonctionnent les marées", "make_word"),
+    ("Fais un document sur la CSRD", "make_word"), ("Create a Word report about water", "make_word"),
+    ("Comment créer une présentation PowerPoint ?", None),
+    ("Ne fais pas de présentation sur la tour Eiffel", None),
+    ("Crée un Word et un PowerPoint sur Oslo", office_turn.PAIR),
+    ("Prépare une présentation PowerPoint et une note Word sur le T3. "
+     "Mets les indicateurs dans un tableau pour la note.", office_turn.PAIR),
+    ("Prépare une présentation PowerPoint et une note Word sur le T3. "
+     "Insère une synthèse chiffrée dans la note.", office_turn.PAIR),
+    ("Crée un Word ou un PowerPoint sur Oslo", None),
+    ("Fais un site web sur PowerPoint", None), ("Prépare un PDF et un document Word", None),
+    ("Fais une présentation puis envoie le rapport", None), ("Prépare un tableau Excel", None),
+])
+def test_standalone_brief(brief, writer):
+    assert office_turn.subject_for(brief, "fr") == writer
+
+
+def test_server_binds_the_same_user_and_switches(monkeypatch):
+    monkeypatch.setenv("BIRD_ATELIER", "owner")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
+    user = Obj(user_id=OWNER[5:], email="test@example.org")
+    monkeypatch.setattr(identity, "current", lambda _: user)
+    settings = Obj(admin_emails=set())
+    req = Obj(app=Obj(state=object()))
+    assert atelier_turn.bind(req, settings) is None
+    settings.admin_emails.add(user.email)
+    assert not hasattr(atelier_turn.bind(req, settings), "office")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner,work-docs:owner")
+    monkeypatch.setattr(office_turn, "drive", lambda **kw: kw)
+    run = atelier_turn.bind(req, settings).office()
+    assert run == {"owner": OWNER, "state": req.app.state, "settings": settings}
+    settings.admin_emails.clear()
+    monkeypatch.setenv("BIRD_ATELIER", "1")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs:owner")
+    assert not hasattr(atelier_turn.bind(req, settings), "office")
+    user.user_id = None
+    assert atelier_turn.bind(req, settings) is None
+
+
+def _request(**opts):
+    return ChatRequest(messages=[{"role": "user", "content": PROMPT}],
+                       atelier_turn=Obj(office=lambda **kw: pytest.fail("unexpected launch")), **opts)
+
+
+def _agent(tmp_path):
+    config = Config(workspace=tmp_path, agent_first=True, runner_url="https://runner.invalid", runner_token="test")
+    return Obj(cfg=config, _allowed=lambda: {"make_slides", "calculator", "lookup_entity", "web_search", "read_page"})
+
+
+@pytest.mark.parametrize("opts", [
+    {"runner_ask": True}, {"agent": "off"}, {"agent_flow": "plan"}, {"made": [{"name": "prior.pptx"}]},
+    {"canvas": {"title": "current"}}, {"notes": {"scope": "conversation", "items": {"data": "private"}}},
+    {"notes": {"scope": "project", "items": {}}}, {"connectors": {"items": [1]}}, {"knowledge": object()},
+    {"personal": {"project": "private"}}, {"attachments": [{"name": "data.xls"}]}, {"studio": {"id": 1}},
+])
+def test_no_loss_of_context_or_consent(tmp_path, opts):
+    ctx = Obj(cancel=threading.Event())
+    assert office_turn.attempt(_agent(tmp_path), _request(**opts), ctx, PROMPT, "fr") is None
+
+
+def test_stop_during_preparation_cannot_launch_a_second_writer(tmp_path, monkeypatch):
+    monkeypatch.setenv("BIRD_AGENT_FIRST", "1")
+    monkeypatch.setenv("BIRD_DECK_NATIVE", "1")
+    req = _request(runner_ask=False)
+    ctx = Obj(cancel=threading.Event())
+    req.atelier_turn.office = lambda **kw: ctx.cancel.set()
+    with pytest.raises(Cancelled):
+        office_turn.attempt(_agent(tmp_path), req, ctx, PROMPT, "fr")
+
+
+def test_public_tools_are_not_offered_for_closed_requests(tmp_path):
+    def tools(prompt, search=None):
+        return office_turn._tools(_agent(tmp_path), "make_deck", prompt, _request(search=search))[0]
+
+    limited = {"make_slides", "calculator"}
+    assert tools(PROMPT) == limited | {"web_search", "read_page", "lookup_entity"}
+    assert tools(PROMPT + " Sans internet.") == limited
+    assert tools(PROMPT, {"sources": "academic", "depth": "fast"}) == limited
+
+
+@pytest.mark.parametrize("phase", ["unverified", "upload", "launch", "broken_stream"])
+def test_only_prelaunch_failure_can_return_none(scenario, tmp_path, monkeypatch, phase):  # noqa: F811
+    args, spec, db, ws = scenario
+    args = {k: v for k, v in args.items() if k not in ("projects", "token", "history")}
+    args.update(request=_request(), agent=_agent(tmp_path), prompt=PROMPT, subject="make_deck")
+    monkeypatch.setattr(office_turn, "OfficeWorkspace", lambda *a, **kw: ws)
+    calls = []
+
+    def fail(*a, **kw):
+        calls.append(phase)
+        raise WorkspaceError("down")
+
+    if phase == "unverified":
+        monkeypatch.setattr(engine, "available", lambda _: {"verified": False})
+    elif phase == "upload":
+        monkeypatch.setattr(office_turn.runner, "put_file", fail)
+    elif phase == "launch":
+        ws.start = fail
+    else:
+        ws.read = fail
+    run = office_turn.drive(**args)
+    if phase in ("unverified", "upload"):
+        assert not spec and run is None
+    else:
+        assert spec and run.report["engine_failure"] and run.report["engine_mode"] == "work-docs"
+        assert not run.files and calls == [phase]
+
+
+@pytest.mark.parametrize("question", ["Le budget est disponible ?", "Avez-vous un fichier à télécharger ?"])
+def test_clarifications_stay_intact(question):
+    run = Run(answer=question)
+    office_turn._no_delivery(run, "fr")
+    assert run.answer == question and not run.report.get("atelier_incomplete")
+    assert run.report["awaiting_input"]
+
+
+def test_no_machine_charge_while_model_is_known_down(scenario, monkeypatch):  # noqa: F811
+    args, spec, *_ = scenario
+    status = Obj(value="down", clock=lambda: 60, at=50, ttl=30)
+    args["state"].hosted = Obj(status={"bird-35b-fast": status})
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: pytest.fail("unnecessary VM"))
+    assert atelier_turn.drive(**args) is None and not spec
+    status.at = 10
+    assert not atelier_turn.services(args["state"])[2]
+
+
+def test_relay_usage_reaches_chat_meter():
+    run = Run()
+    atelier_turn.record_usage(run, {"prompt": 200, "completion": 8, "cached": 40})
+    assert run.report["cached_tokens"] == 40
+    assert run.report["prompt_tokens"] == 200 and run.report["completion_tokens"] == 8

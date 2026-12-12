@@ -329,12 +329,26 @@ class Mapper:
             return []
         try:
             ev = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             self.st["bad_lines"] += 1  # a line that is not the stream (a warning): never shown, counted
+            if line.startswith("{"):  # broken event: it might have been a failed command
+                self.st["incomplete"] = True
             return []
-        if not isinstance(ev, dict):
+        if not isinstance(ev, dict) or ev.get("parent_tool_use_id"):
             return []
         kind = ev.get("type")
+        # A launcher emits one terminal result followed by bird_exit. A second verdict
+        # cannot supersede the first one, even across a resumed read of the same stream.
+        if kind in ("assistant", "user", "result", "bird_exit"):
+            if "exit" in self.st or (self.st["result"] is not None and kind != "bird_exit"):
+                self.st["incomplete"] = True
+                return []
+        if kind in ("assistant", "user"):
+            self.st["texts"] = []  # never reuse an earlier promise after another action
+            msg = ev.get("message")
+            if not isinstance(msg, dict) or not isinstance(msg.get("content"), list):
+                self.st["incomplete"] = True
+                return []
         if kind == "system":
             return self._system(ev)
         if kind == "assistant":
@@ -346,28 +360,29 @@ class Mapper:
         if kind == "result":
             return self._result(ev)
         if kind == "bird_exit":
+            if type(ev.get("code")) is not int or ev.get("error"):
+                self.st["incomplete"] = True
             self.st["exit"] = {"code": ev.get("code"), "error": str(ev.get("error") or "")[:60]}
         return []
 
     # --- kinds
     def _system(self, ev: dict) -> list[dict]:
         if ev.get("subtype") == "init":
+            self.st["init"] = True
             self.st["session"] = str(ev.get("session_id") or "")[:64]
-            self.st["tools"] = len(ev.get("tools") or [])
+            self.st["tools"] = len(ev["tools"]) if isinstance(ev.get("tools"), list) else 0
             return [{"type": "engine", "state": "started"}]
         if ev.get("subtype") in ("compact_boundary", "compaction"):
             return [{"type": "engine", "state": "compacted"}]
         return []
 
     def _assistant(self, ev: dict) -> list[dict]:
-        if ev.get("parent_tool_use_id"):
-            return []  # a sub-agent's inner steps: its call is the step the person sees
         msg = ev.get("message") or {}
         blocks = [b for b in msg.get("content") or [] if isinstance(b, dict)]
         has_tool = any(b.get("type") == "tool_use" for b in blocks)
         out: list[dict] = []
         for b in blocks:
-            if b.get("type") == "text" and str(b.get("text") or "").strip():
+            if b.get("type") == "text" and isinstance(b.get("text"), str) and b["text"].strip():
                 if has_tool:  # thinking aloud before acting: a thought, never the answer
                     out.append({"type": "thought", "at": self.st["steps"] + self.offset,
                                 "content": str(b["text"]).strip()[:4000], "seconds": 0, "tokens": len(b["text"]) // 4})  # fmt: skip
@@ -396,8 +411,6 @@ class Mapper:
         return [_step(index, name, shown, "running", info=info)]
 
     def _user(self, ev: dict) -> list[dict]:
-        if ev.get("parent_tool_use_id"):
-            return []
         out: list[dict] = []
         msg = ev.get("message") or {}
         for b in msg.get("content") or []:
@@ -498,7 +511,7 @@ class Mapper:
 
     def _partial(self, ev: dict) -> list[dict]:
         e = ev.get("event") or {}
-        if ev.get("parent_tool_use_id"):
+        if not isinstance(e, dict):
             return []
         if e.get("type") == "content_block_delta" and (e.get("delta") or {}).get("type") == "text_delta":
             piece = str(e["delta"].get("text") or "")
@@ -512,15 +525,25 @@ class Mapper:
         return []
 
     def _result(self, ev: dict) -> list[dict]:
-        ok = ev.get("subtype") == "success" and not ev.get("is_error")
-        text = str(ev.get("result") or "").strip() if ok else ""
-        if not text and self.st["texts"]:
-            text = self.st["texts"][-1].strip()
+        if self.st["session"] and ev.get("session_id") != self.st["session"]:
+            self.st["incomplete"] = True
+        ok = ev.get("subtype") == "success" and ev.get("is_error", False) is False and not ev.get("error")
+        text = ""
+        if ok:
+            # Qwen's result is authoritative. Only the final complete assistant message
+            # can fill an empty result, never deltas or pre-tool text.
+            raw = ev.get("result", "")
+            if isinstance(raw, str):
+                text = raw.strip() or "\n".join(self.st["texts"]).strip()
+            if not text or not isinstance(ev.get("permission_denials", []), list):
+                self.st["incomplete"] = True
         err = ev.get("error") if isinstance(ev.get("error"), dict) else {}
+        denials = ev.get("permission_denials")
         self.st["result"] = {"ok": ok, "subtype": str(ev.get("subtype") or "")[:40], "turns": ev.get("num_turns"),
                              "ms": ev.get("duration_ms"), "api_ms": ev.get("duration_api_ms"), "text": text,
                              "error": str(err.get("message") or "")[:400],
-                             "denied": len(ev.get("permission_denials") or []), "usage": _usage(ev.get("usage"))}  # fmt: skip
+                             "denied": len(denials) if isinstance(denials, list) else 0,
+                             "usage": _usage(ev.get("usage"))}  # fmt: skip
         return []
 
 
@@ -568,11 +591,14 @@ def failure(code: str, lang: str = "fr") -> str:
 
 def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopped: bool = False) -> str:
     """The calm reason of a turn that did not end well ('' when it did): stopped | budget | quota | busy | auth |
-    relay_down | context | crash. Read from the engine's own exit and words, never shown raw."""
+    relay_down | context | incomplete | crash. Read from the engine's own exit and words, never shown raw."""
     if stopped:
         return "stopped"
-    if result and result.get("ok") and exit_code in (0, None):
-        return ""
+    if result and result.get("ok"):
+        if type(exit_code) is not int:
+            return "incomplete"
+        if exit_code == 0:
+            return ""
     text = f"{(result or {}).get('error') or ''}\n{stderr or ''}".lower()
     if exit_code in EXIT_BUDGET or (result or {}).get("subtype") == "error_max_turns":
         return "budget"
@@ -587,7 +613,7 @@ def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopp
     if re.search(r"econnrefused|enotfound|econnreset|etimedout|fetch failed|socket hang up|\b50[234]\b|"
                  r"upstream_(?:unreachable|incomplete|error|auth)|connection error", text):  # fmt: skip
         return "relay_down"
-    return "crash"
+    return "incomplete" if not result and exit_code == 0 else "crash"
 
 
 # ------------------------------------------------------------------ one turn
@@ -736,11 +762,16 @@ class EngineTurn:
                 self.run["oversize"] = True
             else:
                 events.extend(self.mapper.feed(ln))
-        if got.get("status") != "running" and nxt >= int(got.get("size") or 0):
+        status = got.get("status")
+        if status != "running" and nxt >= int(got.get("size") or 0):
             if self.run["buf"]:
                 events.extend(self.mapper.feed(self.run["buf"]))
                 self.run["buf"] = ""
             self.run.update(ended=True, exit=got.get("exit_code"))
+            if status in ("timed_out", "stopped"):
+                self.run.update(stopped=True, timed_out=status == "timed_out")
+            elif status != "done":
+                self.run["incomplete"] = True
         return events
 
     def cancel(self, *, timed_out=False) -> None:
@@ -776,10 +807,17 @@ class EngineTurn:
         """After ``done``: take the files the engine wrote (one commit), read the turn's usage at the relay, revoke
         the token, say what happened. A lost session (« No saved session found ») is reported as ``reason`` =
         ``no_session`` so the caller can start again fresh."""
-        res = self.mapper.st.get("result") or {}
+        stream = self.mapper.st
+        res = stream.get("result") or {}
         exit_code = self.run.get("exit")
-        if exit_code is None and (self.mapper.st.get("exit") or {}).get("code") is not None:
-            exit_code = self.mapper.st["exit"]["code"]
+        cli_code = (stream.get("exit") or {}).get("code")
+        # A nonzero process or CLI exit is decisive. Neither can prove success for
+        # the other. Legacy reads without the launcher's init still need a clean
+        # Runner exit; a full stream must also have the launcher's terminal line.
+        if type(exit_code) is not int:
+            exit_code = None
+        if type(cli_code) is int and cli_code and exit_code in (None, 0):
+            exit_code = cli_code
         stopped = bool(self.run.get("stopped"))
         # _stderr also talks to the machine. A failed diagnostic can discard the workspace's sync mark,
         # so always secure the project first and never reconnect for diagnostics after a failed harvest.
@@ -801,7 +839,8 @@ class EngineTurn:
         stderr = "" if reason or (res.get("ok") and exit_code in (0, None)) or stopped else self._stderr()
         if not reason:
             reason = "timeout" if self.run.get("timed_out") else classify(exit_code, res, stderr, stopped)
-        if not reason and (self.run.get("dropped") or self.run.get("oversize")):
+        if not reason and (self.run.get("dropped") or self.run.get("oversize") or self.run.get("incomplete")
+                           or stream.get("incomplete") or (stream.get("init") and "exit" not in stream)):
             reason = "incomplete"
         if not res and NO_SESSION.lower() in stderr.lower():
             reason = "no_session"
@@ -815,10 +854,9 @@ class EngineTurn:
                 usage = {}
         if not any(usage.values()) and res.get("usage"):  # the relay's count is the truth; else the engine's own
             usage = {**res["usage"], "source": "engine"}
-        answer = "" if reason == "incomplete" else res.get("text") or ""
-        if reason and reason != "no_session":
-            answer = failure(reason, self.lang) if not answer or reason in ("save", "timeout", "stopped", "auth", "relay_down", "crash") \
-                else answer + "\n\n" + failure(reason, self.lang)  # fmt: skip
+        answer = res.get("text") or ""
+        if reason:
+            answer = "" if reason == "no_session" else failure(reason, self.lang)
         return TurnResult(ok=not reason, answer=answer, reason=reason, saved=saved, usage=usage,
                           steps=int(self.mapper.st.get("steps") or 0), turns=res.get("turns"), ms=res.get("ms"),
                           session=self.st.get("session", ""), exit_code=exit_code, denied=res.get("denied", 0))  # fmt: skip

@@ -66,10 +66,10 @@ function setList(conv, list) {
 
 /** What the end of a turn does with the queue: "send" the next message (the answer ended well), "pause" (Stop, an
  *  error, a question Bird asks back: the person decides), "wait" (a long task's next slice follows), or "none". */
-export function afterTurn(conv, status) {
+export function afterTurn(conv, status, unfinished = false) {
   if (!queueOf(conv).length) return "none";
   if (status === "slice") return "wait"; // a long task goes on with its next slice: the queue waits for its end
-  if (conv.queuePaused) return "pause";
+  if (conv.queuePaused || unfinished) return "pause";
   return status === "done" ? "send" : "pause";
 }
 

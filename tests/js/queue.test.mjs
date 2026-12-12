@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as Q from "../../birds/web/static/queue-data.js";
+import { interrupted, unfinished } from "../../birds/web/static/errors.js";
 import { CHATUX_STRINGS } from "../../birds/web/static/chatux-i18n.js";
 import { slimForSync } from "../../birds/web/static/sync-data.js";
 
@@ -58,6 +59,31 @@ test("queue: the next message goes only after an answer that ended well; Stop an
   assert.equal(Q.afterTurn(conv, "done"), "pause", "a paused queue waits for « Reprendre »");
   Q.clear(conv);
   assert.equal(conv.queuePaused, undefined);
+});
+
+test("a completed stream does not release the queue while an Atelier save or answer remains unfinished", () => {
+  const c = {};
+  Q.enqueue(c, "Publie les modifications");
+  const next = turn => Q.afterTurn(c, turn.status, unfinished(turn));
+  const turn = { status: "done", answer: { stop_reason: "answer" }, resume: { id: "p", project: true },
+    steps: [{ tool: "write_file", status: "done", info: { engine: true } }], files: [{ name: "rapport.docx" }] };
+  assert.equal(next(turn), "pause");
+  assert.equal(next({ ...turn, resume: { project: true } }), "pause", "no live id");
+  assert.equal(next({ ...turn, status: "slice" }), "wait");
+  turn.resume = null;
+  assert.equal(next(turn), "send");
+  for (const stop_reason of ["timeout", "length", "interrupted", "stopped", "repetition"])
+    assert.equal(next({ ...turn, answer: { stop_reason } }), "pause", stop_reason);
+});
+
+test("Qwen's question pauses the queue but goes into history as a complete answer", () => {
+  const c = {};
+  Q.enqueue(c, "Mets le site en ligne");
+  for (const awaiting_input of [true, false, "true", undefined]) {
+    const turn = { status: "done", answer: { content: "Quelle page ?", stop_reason: "answer", awaiting_input } };
+    assert.equal(interrupted(turn), false);
+    assert.equal(Q.afterTurn(c, turn.status, unfinished(turn)), awaiting_input === true ? "pause" : "send");
+  }
 });
 
 test("queue: kept with its conversation on this device, never sent to the synced workspace", () => {

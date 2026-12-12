@@ -32,6 +32,7 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from birds.harness import guard
 
@@ -211,6 +212,24 @@ class Turn:
         self.run.steps = [Step(generation=0, tool=n, arguments={}) for n in st.get("extra_done") or []
                           if n in self.agent.extras]  # fmt: skip
         own = catalog.build(self.agent, ctx, session)
+        self.photo = None
+        if session.get("mode") == "work-docs":
+            from birds.harness import person
+            from birds.harness.tools import scope
+
+            context = session.get("context") or {}
+            ctx.search_scope = scope.parse(context.get("search_scope"))
+            writer = context.get("office_subject")
+            offered = {t.bird for t in own}
+            ctx.web_ok = (session.get("web") == "bird" and "web_search" in offered
+                          and agentfirst.public_research_allowed(ctx.request) and not person.private_ask(ctx.request))
+            if not ctx.web_ok:
+                own = [t for t in own if t.bird not in (*catalog.CENTRAL_WEB, "lookup_entity", "get_statistics")]
+            elif (ctx.search_scope or {}).get("sources") == "academic":
+                own = [t for t in own if t.bird != "lookup_entity"]
+            elif (writer in ("make_deck", "make_word") and {writer, "lookup_entity"} <= offered
+                  and catalog.PARENT[writer] in self.agent._allowed() and not self.run.flagged):
+                ctx.office_subject = writer
         names = {t.name for t in own}
         self.tools = own + [t for t in _extra_tools(self.agent, session) if t.name not in names]
 
@@ -245,6 +264,80 @@ def _fkey(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:40]
 
 
+def _file_bytes(state: dict) -> int:
+    entries = [*state["files"].values(), *state.get("office_photos", [])]
+    return sum(int(f.get("size") or 0) for f in entries if isinstance(f, dict))
+
+
+def _photo_page(name: str) -> str:
+    """Only a Commons file name crosses calls. No URL from a tool or the model is replayed."""
+    if not isinstance(name, str) or not re.fullmatch(r"[^/\\?#:\x00-\x1f]{1,250}", name) or name in (".", ".."):
+        return ""
+    return "https://commons.wikimedia.org/wiki/File:" + quote(name.replace(" ", "_"))
+
+
+def _restore_photos(store: EngineStore, turn: Turn, tool: str) -> None:
+    """Restore stable img1, img2 slots from this turn's sealed blobs, never via another web request."""
+    ctx, session = turn.ctx, turn.session
+    writer = getattr(ctx, "office_subject", "")
+    if writer == "make_deck" and tool == "make_word" and session.get("context", {}).get("office_pair") is True:
+        writer = "make_word"
+    if not writer or tool not in ("lookup_entity", writer):
+        return
+    from birds.harness import office_media
+
+    photos = []
+    for item in session["state"].get("office_photos", [])[:2]:
+        source = _photo_page(item["name"])
+        if not source or not 0 < item["size"] <= office_media.MAX_IMAGE_BYTES:
+            raise StoreError("unreadable")
+        raw = b""  # A second lookup only needs the slot count and duplicate check.
+        if tool == writer:
+            raw = store.get_file(session["owner"], session["tid"], item["fkey"])
+            if len(raw) != item["size"] or _fkey(raw) != item["fkey"]:
+                raise StoreError("unreadable")
+        photos.append(office_media.Media(f"entity{len(photos) + 1}", "web", raw, fmt=item["fmt"],
+                                         title=item["title"], alt=item["title"], w=item["w"], h=item["h"],
+                                         credit=item["credit"], licence=item["licence"], source=source))
+    ctx.office_photos = photos
+
+
+def _save_photo(store: EngineStore, turn: Turn, step) -> dict | None:
+    """Retain only a picture that entity._office_photo selected, licensed and prepared in this call."""
+    from birds.harness import office_media
+
+    ctx, session = turn.ctx, turn.session
+    state = session["state"]
+    photos = getattr(ctx, "office_photos", None) or []
+    if (step.error or step.flags or turn.run.flagged or not getattr(ctx, "office_subject", "")
+            or not 0 < len(photos) <= 2 or len(photos) != len(state.get("office_photos", [])) + 1):
+        return None
+    widget = (step.info or {}).get("widget") or {}
+    image = widget.get("image") or {}
+    src, rights = getattr(ctx, "office_rights", ("", None))
+    if not rights or not src or src != image.get("src"):
+        return None
+    name = office_media.commons_file(src)
+    media = photos[-1]
+    source = _photo_page(name)
+    if (not source or media.source != source or image.get("page") != source
+            or media.kind != "web" or media.fmt not in ("jpeg", "png")
+            or not media.licence or media.licence != rights.get("licence")
+            or media.credit != f"{rights['author']} — {media.licence} — Wikimedia Commons"
+            or media.title != widget.get("title") or not 0 < len(media.data) <= office_media.MAX_IMAGE_BYTES):
+        return None
+    limit = int(session["limits"]["file_bytes"])
+    if _file_bytes(state) + len(media.data) > limit:
+        return None
+    fkey = _fkey(media.data)
+    try:
+        store.put_file(session["owner"], session["tid"], fkey, media.data, limit)
+    except StoreError:
+        return None  # optional illustration: retain the facts without promising an unavailable image
+    return {"name": name, "fkey": fkey, "size": len(media.data), "fmt": media.fmt, "w": media.w, "h": media.h,
+            "title": media.title, "credit": media.credit, "licence": media.licence}
+
+
 def restore(store: EngineStore, session: dict, workspace: Path) -> None:
     """The turn's files (the person's attachments, the files earlier calls made) put back in a fresh folder."""
     for rel, f in (session.get("state", {}).get("files") or {}).items():
@@ -261,13 +354,15 @@ def attach(store: EngineStore, session: dict, rel: str, data: bytes) -> dict:
     if not _rel_ok(rel):
         raise ValueError("bad file name")
     limit = int((session.get("limits") or {}).get("file_bytes") or 0)
+    if session.get("mode") == "work-docs" and limit <= 0:
+        raise StoreError("limit_bytes")  # the raw store treats 0 as its global ceiling
     fkey = _fkey(data)
     store.put_file(session["owner"], session["tid"], fkey, data, limit)
 
     def add(rec: dict) -> dict:
         st = rec["state"]
         st["files"][rel] = {"fkey": fkey, "size": len(data), "own": True}
-        st["file_bytes"] = sum(int(f.get("size") or 0) for f in st["files"].values() if isinstance(f, dict))
+        st["file_bytes"] = _file_bytes(st)
         return rec
 
     return store.update_session(session["tid"], add)
@@ -285,6 +380,8 @@ def _harvest(store: EngineStore, session: dict, turn: Turn, before: int) -> list
         p = root / rel
         if not p.is_file():
             continue
+        if session.get("mode") == "work-docs" and limit <= 0:
+            raise StoreError("limit_bytes")
         data = p.read_bytes()
         fkey = _fkey(data)
         store.put_file(session["owner"], session["tid"], fkey, data, limit)
@@ -406,7 +503,9 @@ def _merge(turn: Turn, n0: dict, base: dict, bird: str, step, files: list[dict],
         st["carry"] = {**(st.get("carry") or {}), **carry}
         for f in files:
             st["files"][f["name"]] = {"fkey": f["fkey"], "size": f["size"], "call": call_id}
-        st["file_bytes"] = sum(int(f.get("size") or 0) for f in st["files"].values() if isinstance(f, dict))
+        if turn.photo:
+            st.setdefault("office_photos", []).append(turn.photo)
+        st["file_bytes"] = _file_bytes(st)
         if extra and acted:
             st["extra_done"] = [*(st.get("extra_done") or []), bird][-100:]
         return rec
@@ -452,12 +551,16 @@ class Executor:
                 return Outcome(call_id, BUSY[lang], True, "error")
             if int(session["state"].get("calls") or 0) >= int(limits.get("calls") or 60):
                 return Outcome(call_id, BUDGET[lang], True, "error")
-            if tool.read_only:
+            # A work-docs lookup can allocate a photo slot. Serialize it with the writers so
+            # two concurrent reads cannot both advertise img1 for two different photographs.
+            if tool.read_only and not (tool.bird == "lookup_entity" and getattr(turn.ctx, "office_subject", "")):
                 return self._run(session, turn, tool, args, call_id, ws, None)
             with self.store.effect_lock(tid, call_id):
                 fresh, _v, revoked = self.store.load_session(tid)  # the effects made while this call waited
                 if revoked:
                     raise StoreError("revoked")
+                if int(fresh["state"].get("calls") or 0) >= int(limits.get("calls") or 60):
+                    return Outcome(call_id, BUDGET[lang], True, "error")
                 turn = self._turn(fresh, ws)
                 return self._run(fresh, turn, tool, args, call_id, ws, None)
 
@@ -476,6 +579,7 @@ class Executor:
              *, replace: bool = False) -> Outcome:  # fmt: skip
         lang, st = turn.lang, session["state"]
         restore(self.store, session, ws)
+        _restore_photos(self.store, turn, tool.bird)
         n0 = _counts(turn.ctx)
         base = {k: getattr(turn.ctx, k) for k in ("empty_searches", "geo_calls", "place_calls", "bytes_fetched",
                                                    "own_reads")}  # fmt: skip
@@ -513,6 +617,10 @@ class Executor:
 
             self.store.update_session(session["tid"], hold)
             return Outcome(call_id, text, False, "pending")
+        if tool.bird == "lookup_entity" and getattr(turn.ctx, "office_subject", ""):
+            turn.photo = _save_photo(self.store, turn, step)
+            if not turn.photo:
+                result = re.sub(r"(?m)^Verified photo of this entry available in [^\n]*\n", "", str(result))
         images = _images(result)
         text = guard.truncate(_renamed(str(result), turn), int(turn.cfg.max_result_chars or 6000))
         step.chars, step.result = len(text), text[:200]

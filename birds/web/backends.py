@@ -4544,7 +4544,16 @@ class HarnessBackend:
                             if cplan is not None and cplan.mode == "create" and not joined else ""  # fmt: skip
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined or back == "file", single=bool(back))  # fmt: skip
-                        if cplan is not None and (
+                        office_run = None
+                        if (af and self.model_key == "bird-35b-fast" and cplan is None and not edit_image
+                                and not joined and not old_names and not kept and request.atelier_turn):
+                            from . import office_turn
+
+                            agent._search_scope = request.search
+                            office_run = office_turn.attempt(agent, request, ctx, words, rl)
+                        if office_run is not None:
+                            run = office_run  # no second writer, even after a timeout or partial file
+                        elif cplan is not None and (
                             cplan.mode != "create"
                             or (bool(back) and request.agent != "on")
                             or (canvas_web.progressive_for(cplan, joined) and request.agent != "on")
@@ -4665,7 +4674,7 @@ class HarnessBackend:
                           "max": int(pol.get("max_steps") or 0)})  # fmt: skip
                 return
             out = run.lang if run.lang in ("fr", "en") else out
-            if run.stop_reason != "confirm":
+            if run.stop_reason != "confirm" and (run.report or {}).get("engine_mode") != "work-docs":
                 if ctx.at_hand:  # a figure a run of this turn drew: the document made with it shows it in the canvas too
                     ctx.pictures = made_mod.with_run_pictures(ctx.pictures, workspace, run.files)
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
@@ -4908,7 +4917,9 @@ class HarnessBackend:
                         **({"version": int(draft["version"])} if int(draft.get("version") or 1) > 1 else {}),
                         **({"signature_missing": True} if draft.get("signature_missing") else {}),
                     },
-                    "stop_reason": stop_reason,
+                    "stop_reason": "interrupted" if (report.get("engine_failure") or report.get("atelier_incomplete")
+                                                     or report.get("atelier_recovery_pending")) else stop_reason,
+                    **({"awaiting_input": True} if report.get("awaiting_input") else {}),
                     "memo": turn_memo,
                     "code_checks": code_checks(content),
                     **({"figures": figure_report} if figure_report else {}),
@@ -4991,7 +5002,7 @@ class HarnessBackend:
             # only fill up to three), so it is not made. An image edit already has the image card's actions.
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
                 and bool(content.strip()) and not api and not edit_image and len(first) < 3 and self._suggest_on(ctx) \
-                and not getattr(run, "ask", None)  # a question's card holds its answers: no next-steps row under it
+                and not getattr(run, "ask", None) and not report.get("engine_mode")
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
                 # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
                 # steps are written here, without the model (birds/harness/giveup.py)

@@ -122,6 +122,16 @@ def _without_verdict(text, *, unsaved):
     return "\n".join(kept).strip()
 
 
+def record_usage(run, usage):
+    """Keep both the turn history and the chat meter in sync with the relay."""
+    if not usage:
+        return
+    counts = {"prompt_tokens": usage.get("prompt", 0), "completion_tokens": usage.get("completion", 0),
+              "cached_tokens": min(usage.get("cached", 0), usage.get("prompt", 0))}
+    run.usage = [counts]
+    run.report.update(counts)
+
+
 def manager_for(settings):
     manager = workshop.build(settings)
     if manager is not None:
@@ -153,6 +163,12 @@ def services(state):
     db = (getattr(state, "engine", None) or {}).get("store")
     if not gateway or not gateway.health().get("upstream"):
         return gateway, db, "no_relay"
+    # A configured relay does not prove that inference is available. Reuse
+    # the selector's fresh evidence without waking a GPU on a panel read.
+    hosted = getattr(state, "hosted", None)
+    status = getattr(hosted, "status", {}).get("bird-35b-fast")
+    if status and status.value == "down" and status.clock() - status.at < status.ttl:
+        return gateway, db, "no_relay"
     return gateway, db, "no_store" if db is None else ""
 
 
@@ -181,6 +197,16 @@ def bind(request, settings):
 
     def execute(**kw):
         return drive(settings=settings, owner=owner, state=state, **kw)
+
+    # This capability cannot be supplied by a chat client. Respect a narrower
+    # Office rollout as well as both existing server-side Atelier gates.
+    if modes.on("work-docs", owner=admin):
+        def documents(**kw):
+            from . import office_turn
+
+            return office_turn.drive(settings=settings, owner=owner, state=state, **kw)
+
+        execute.office = documents
 
     return execute
 
@@ -214,6 +240,9 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
         extra["atelier_fallback"] = "unavailable"
         return None
     run, commits = result
+    run.report["engine_mode"] = "atelier"
+    if extra.get("new") and not extra.get("base") and not commits:
+        run.report["atelier_incomplete"] = True
     notice = run.report.get("atelier_notice")
     if receipt is not None:
         receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
@@ -260,6 +289,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     active = None
     started = False
     run = Run(lang=lang, stop_reason="answer")
+    run.report["engine_mode"] = "atelier"
     checks = _Checks()
     plan = None
     since = time.monotonic()
@@ -338,6 +368,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         system = voice.compose("atelier", lang, tools=engine.MACHINE_TOOLS, web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
+                   "You decide when to end the turn. Saving a file or passing a check is not a stop signal. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
                    "your plan. Test the changed behavior. Never weaken a test to pass. After a failure, fix its "
                    "cause and rerun the same check. Report unresolved failures. Do not claim a save or a commit. "
@@ -462,9 +493,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             run.answer = (notice + "\n\n" + run.answer).strip()
         if save_note:
             run.answer = (run.answer + "\n" + save_note).strip()
-        if result.usage:
-            run.usage = [{"prompt_tokens": result.usage.get("prompt", 0),
-                          "completion_tokens": result.usage.get("completion", 0)}]
+        record_usage(run, result.usage)
         stage = "finished"
     except Exception as exc:  # noqa: BLE001 - never expose machine or model diagnostics
         reason = "unexpected"

@@ -757,16 +757,10 @@ class Relay:
                     yield b": keep-alive\n\n"
                     continue
                 if not ln:
-                    # Some compatible endpoints close after finish_reason. Earlier EOF, e.g.
-                    # in a tool call, must never be reported as a successful answer to Qwen.
-                    if not finish:
-                        raise Refused(502, "upstream_incomplete")
                     break
                 s = ln.strip()
                 if s.startswith(b"data:"):
                     if s[5:].strip() == b"[DONE]":
-                        if not finish and first is None:
-                            raise Refused(502, "upstream_incomplete")
                         break
                     try:
                         j = json.loads(s[5:])
@@ -798,6 +792,10 @@ class Relay:
                             finish = ch["finish_reason"]
                 if s:
                     yield ln + b"\n\n"
+            # EOF and [DONE] both end the transport. Only finish_reason confirms
+            # the model finished, even after text or partial tool arguments.
+            if not finish:
+                raise Refused(502, "upstream_incomplete")
             rec.update(status=200, finish=finish, n_tool_calls=len(tools),
                        ttft_ms=int((first - t0) * 1000) if first is not None else None)  # fmt: skip
             yield b"data: [DONE]\n\n"

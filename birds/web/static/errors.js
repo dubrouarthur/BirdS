@@ -40,6 +40,9 @@ export function errorText(code, t, mode = "") {
 
 // an answer that stopped before its end: sent back as « interrupted » history, so the model knows it was cut
 export const CUT_REASONS = new Set(["stopped", "length", "repetition", "timeout", "interrupted"]);
+export const interrupted = (turn) => turn?.resume?.project === true || CUT_REASONS.has(turn?.answer?.stop_reason);
+// A question is intact in history, but the next action needs a reply from the user.
+export const unfinished = (turn) => turn?.answer?.awaiting_input === true || interrupted(turn);
 // cut by the time budget, max_tokens or a lost connection: « Continuer » picks it up where it stopped
 const CONTINUABLE = new Set(["length", "timeout", "interrupted"]);
 

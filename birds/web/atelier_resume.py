@@ -275,7 +275,9 @@ class Receipt:
         plan = atelier_plan.Progress.restore(row)
         if plan and plan.open:
             text += " " + plan.notice(lang)
-        events.extend([{"type": "answer", "content": text, "stop_reason": "answer"}, {"type": "final"}])
+        partial = any(row.get(k) for k in ("collecting", "interrupted", "failed", "incomplete")) or (plan and plan.open)
+        events.extend([{"type": "answer", "content": text,
+                        "stop_reason": "interrupted" if partial else "answer"}, {"type": "final"}])
         if plan and plan.open:
             events.append({"type": "suggestions", "items": [atelier_plan.resume_chip(lang)], "source": "harness"})
         return [*events, {"type": "done"}]

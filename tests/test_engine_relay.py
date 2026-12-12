@@ -542,6 +542,10 @@ def test_relay_uses_chat_inference_credentials_and_keeps_them_on_provider():
 
 @pytest.mark.parametrize(("lines", "code"), [
     (STREAM[:2], "upstream_incomplete"),  # interrupted after a tool call
+    ([*STREAM[:2], sse({"choices": [{"delta": {"tool_calls": [
+        {"index": 1, "function": {"name": "write_file", "arguments": '{"path":'}}]}}]}), STREAM[-1]], "upstream_incomplete"),
+    ([sse({"choices": [{"delta": {"content": "La modification est"}}]}), *STREAM[-2:]], "upstream_incomplete"),
+    ([sse({"choices": [{"delta": {"reasoning_content": "..."}}]}), STREAM[-1]], "upstream_incomplete"),
     ([STREAM[0], b"data: [DONE]"], "upstream_incomplete"),  # no answer
     ([STREAM[0], b'data: {"choices":['], "upstream_incomplete"),
     ([sse({"error": "private provider failure"}), b"data: [DONE]"], "upstream_error"),
@@ -572,6 +576,18 @@ def test_finish_without_done_is_completed_once():
     out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
     assert out.count(b"[DONE]") == 1 and out.endswith(b"data: [DONE]\n\n")
     assert json.loads(logs[-1])["finish"] == "tool_calls"
+
+
+@pytest.mark.parametrize("reason", ["stop", "length"])
+def test_stream_preserves_text_finish_reason_before_usage_and_done(reason):
+    logs = []
+    lines = [STREAM[0], sse({"choices": [{"delta": {"content": "OK"}, "finish_reason": reason}]}), *STREAM[-2:]]
+    r, clock = make(FakeUpstream(lines=lines), logs=logs)
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    assert lines[1] in out and out.count(b"[DONE]") == 1
+    assert json.loads(logs[-1])["finish"] == reason
+    assert r.counters.usage("turn-0001")["completion"] == 75
 
 
 @pytest.mark.parametrize("stream", [True, False])

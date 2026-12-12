@@ -1,0 +1,230 @@
+"""Return the native Office outputs of one still-open work-docs MCP session to its chat."""
+
+from __future__ import annotations
+
+import base64
+import os
+import time
+from contextlib import ExitStack
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+
+from birds.engine import catalog, execute, store
+from birds.envs import public_web
+from birds.harness import guard
+from birds.harness.agent import Step
+from birds.harness.tools.files import read_sources
+
+_NATIVE = {"make_deck": ("pptx", "deck"), "make_word": ("docx", "document"), "make_excel": ("xlsx", "workbook")}
+_EDITS = ("edit_office_file", "run_office_script")
+_OUTPUT = PurePosixPath("bird_out")
+
+
+def _preview(info, meta, manifest, ext, data):
+    """Rebuild from the rendering of this call only. Never replay a model argument or rerun a script."""
+    from birds.harness import deckrender, docrender
+
+    if not meta.get("rendered"):
+        if ext == "xlsx":
+            try:
+                grid = docrender.grid_preview(data, manifest.get("lang", "fr"))
+                return grid if grid["pages"] else None
+            except Exception:
+                pass  # An optional excerpt may be unavailable even for a verified workbook.
+        return None
+    try:
+        prev = info["preview"]
+        if prev.get("rendered") is not True:
+            return None
+        slides = ext == "pptx"
+        total = len(manifest["slides"]) if slides else manifest["pages"]
+        if prev["total"] != total or total <= 0 or prev["kind"] != ("slides" if slides else "document"):
+            return None
+        pages = [s["shapes"][0] for s in prev["slides"]] if slides else prev["pages"]
+        keys = [p["img"] for p in pages]
+        if len(keys) != min(total, 30 if slides else docrender.MAX_PAGES):
+            return None
+        if slides and manifest.get("preview_keys", keys) != keys:
+            return None
+        images = [base64.b64decode(prev["media"][k], validate=True) for k in keys]
+        if any(not img.startswith(b"\xff\xd8\xff") for img in images):
+            return None
+        if slides:
+            result = deckrender.preview(manifest, images)
+            result["total"] = total
+            rebuilt = [s["shapes"][0] for s in result["slides"]]
+        else:
+            texts = [p.get("alt", "") for p in pages]
+            result = docrender.preview(manifest, docrender.Rendered(images, texts=texts, pages=total), ext)
+            rebuilt = result["pages"]
+        if [p["img"] for p in rebuilt] == keys:
+            return result
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError):
+        pass
+    return None
+
+
+def _office_info(tool, info, path, data):
+    from birds.canvas import officecode, officemap
+    from birds.harness import deckcode, doccode
+
+    ext = path.suffix[1:].lower()
+    expected, slot = _NATIVE.get(tool, (ext, "office"))
+    meta = info[slot]
+    if ext != expected or meta["file"] != path.name:
+        raise ValueError
+    officemap.check_zip(data)
+    if officecode.validate(data, ext):
+        raise ValueError
+    problems = deckcode.package_problems(data) if ext == "pptx" else doccode.package_problems(data, ext)
+    if problems:
+        raise ValueError
+    # Keep only public rendering metadata. A sealed call may contain the original request, code and file contents.
+    safe = {"file": path.name}
+    for key in ("version", "pages", "slides", "layouts", "defects", "checked", "pdf"):
+        if type(meta.get(key)) in (int, bool):
+            safe[key] = meta[key]
+    out = {"engine": True, slot: safe}
+    if tool in _NATIVE:
+        writer = deckcode if ext == "pptx" else doccode
+        embedded = writer.embedded(data)
+        if not embedded or embedded[1].get("fp") != writer.fingerprint(data):
+            raise ValueError
+        preview = _preview(info, meta, embedded[1], ext, data)
+        safe["rendered"] = bool(preview and preview.get("rendered"))
+        if preview:
+            out["preview"] = preview
+    return out
+
+
+def _read(db, row):
+    files = row["state"]["files"]
+    inputs = {f["fkey"] for f in files.values() if f.get("own")}
+    calls, outputs, steps, companions = {}, {}, {}, {}
+    remaining = min(store.MAX_FILE, row["limits"]["file_bytes"])
+    for rel, item in files.items():
+        path = PurePosixPath(rel)
+        ext = path.suffix.lower()
+        if item.get("own") or ext not in (".docx", ".pptx", ".xlsx", ".pdf"):
+            continue
+        cid, key, size = item["call"], item["fkey"], item["size"]
+        if not store.CALL_ID.fullmatch(cid) or not store.FKEY.fullmatch(key):
+            raise ValueError
+        if cid not in calls:
+            calls[cid] = db.get_call(row["owner"], row["tid"], cid)
+        rec = calls[cid]
+        if rec["call_id"] != cid:
+            raise ValueError
+        tool, step = rec["bird"], rec["step"]
+        if tool not in _NATIVE and tool not in _EDITS:
+            continue
+        if rec["status"] != "done" or step.get("error") or step["decision"] not in ("allow", "confirmed"):
+            continue
+        if rec["tool"] != tool or step["tool"] != tool or catalog.PARENT[tool] not in row["tools"]:
+            raise ValueError
+        context = row.get("context", {})
+        if context.get("office_pair") is True:
+            if tool not in ("make_word", "make_deck"):
+                raise ValueError
+        elif context.get("office_subject", tool) != tool:
+            raise ValueError
+        parent = _OUTPUT / "runner" if ext == ".pdf" else _OUTPUT
+        if path.parent != parent or path.name.startswith(".") or str(path) != rel or not execute._rel_ok(rel):
+            raise ValueError
+        if key in inputs or {"name": rel, "fkey": key, "size": size} not in rec["files"]:
+            raise ValueError
+        if type(size) is not int or not 0 < size <= remaining:
+            raise ValueError
+        remaining -= size
+        data = db.get_file(row["owner"], row["tid"], key)
+        if len(data) != size or execute._fkey(data) != key:
+            raise ValueError
+        if ext == ".pdf":
+            if cid in companions or not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF"):
+                raise ValueError
+            companions[cid] = path.name
+        else:
+            if cid in steps:
+                raise ValueError
+            info = _office_info(tool, step["info"], path, data)
+            steps[cid] = (step["generation"], tool, info)
+        outputs[rel] = (step["generation"], ext == ".pdf", data)
+    for cid, name in companions.items():
+        _, tool, info = steps[cid]
+        if tool not in ("make_word", "make_excel"):
+            raise ValueError
+        meta = info[_NATIVE[tool][1]]
+        if meta.get("pdf") is not True or PurePosixPath(meta["file"]).with_suffix(".pdf").name != name:
+            raise ValueError
+    # JSON object order is not reliable in a store. Deliver revisions in tool order, each PDF after its source.
+    ordered = {rel: outputs[rel][2] for rel in sorted(outputs, key=lambda key: outputs[key][:2])}
+    return ordered, sorted(steps.values(), key=lambda s: s[0])
+
+
+def _write(root, outputs):
+    """Never follow a symlink or replace a file. Roll back this collection only on failure."""
+    with ExitStack() as stack, ExitStack() as rollback:
+        def directory(name, parent=None):
+            if parent is not None:
+                try:
+                    os.mkdir(name, mode=0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+            fd = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, fd)
+            return fd
+
+        out = directory("bird_out", directory(root))
+        for rel, data in outputs.items():
+            path = PurePosixPath(rel)
+            parent = out if path.parent == _OUTPUT else directory("runner", out)
+            fd = os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+            rollback.callback(os.unlink, path.name, dir_fd=parent)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+        rollback.pop_all()
+
+
+def collect(db, tid, owner_key, workspace, run) -> int:
+    """Collect before revocation. Keep the CLI's answer, status and diagnostics unchanged."""
+    try:
+        if not store.TID.fullmatch(tid) or not store.OWNER.fullmatch(owner_key):
+            raise ValueError
+        row, _, revoked = db.load_session(tid)
+        if revoked or row["owner"] != owner_key or row["tid"] != tid or row["mode"] != "work-docs":
+            raise ValueError
+        if row["exp"] <= time.time():
+            raise ValueError
+        outputs, steps = _read(db, row)
+        names = {str(f).casefold() for f in run.files}
+        for rel in outputs:
+            if rel.casefold() in names:
+                raise ValueError
+            names.add(rel.casefold())
+        sources = []
+        for url in row["state"]["sources"]:
+            if not public_web.publishable_source(url):
+                break  # preserve numbering even when an unsafe source has to be dropped
+            sources.append(url)
+        titles = read_sources(SimpleNamespace(sources=sources, fetched=row["state"].get("fetched")))
+        if outputs:
+            _write(Path(workspace), outputs)
+    except Exception:
+        raise ValueError("office_delivery") from None
+
+    run.files.extend(outputs)
+    run.sources.extend(url for url in sources if url not in run.sources)
+    for entry in titles:
+        run.source_titles.setdefault(entry["url"], guard.redact(entry["title"])[:160])
+    for _, tool, info in steps:
+        if not info.get("preview"):
+            run.report["office_preview_missing"] = True
+        match = next((s for s in run.steps if not s.error and s.tool.removeprefix("mcp__bird__") == tool
+                      and not any(k in s.info for k in ("deck", "document", "workbook", "office"))), None)
+        if match is None:
+            run.steps.append(Step(len(run.steps), tool, {}, info=info))
+        else:
+            match.tool = tool
+            # The original info is also held by an already emitted public CLI event.
+            match.info = {**match.info, **info}
+    return len(outputs)

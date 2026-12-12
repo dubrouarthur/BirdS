@@ -1,0 +1,318 @@
+"""A signed-in Atelier can delegate a fresh Office brief to the actual Qwen CLI.
+
+The VM sees the request and a short-lived MCP capability, no repository. Only the
+Office tools create deliverables. They can succeed several times before the model
+finishes. Never start a second writer after an ambiguous launch or a partial turn.
+"""
+from __future__ import annotations
+
+import contextlib
+import re
+import secrets
+import time
+
+from birds.engine import modes, session, skills, voice
+from birds.envs import route
+from birds.harness import agentfirst, deckcode, doccode, guard, person, personal, runner
+from birds.harness.agent import Run, Step
+from birds.harness.tools import scope
+from birds.workshop import engine, relay, store
+from birds.workshop.workspace import TASK_ID, Workspace, WorkspaceError, manager_connect
+
+from . import atelier_plan, atelier_turn
+
+MODE = "work-docs"
+PARENTS = {"make_deck": "make_slides", "make_word": "make_document"}
+PAIR = ("make_deck", "make_word")
+
+
+def writers(subject):
+    return PAIR if subject == PAIR else (subject,)
+
+
+class OfficeWorkspace(Workspace):
+    """Only the fixed launcher runs here. MCP stores the outputs outside this jail."""
+
+    def __init__(self, connect, *, session):
+        super().__init__(connect, session=session, store=None, token=session, state={})
+
+    def _repo(self):
+        raise WorkspaceError("unavailable")
+
+    def start(self, command, *, directory="", timeout_s=900):
+        if directory or command != f"exec {engine.LAUNCHER} {engine.TURN_FILE}":
+            raise WorkspaceError("unavailable")
+        with self._calling():
+            got = runner.background(self.target(), self.session, "start", client=self._client,
+                                    code=command, timeout=float(timeout_s))
+        tid = str(got.get("id") or "")
+        if not TASK_ID.fullmatch(tid):
+            raise WorkspaceError("runner")
+        self.st["tasks"][tid] = {"status": "running", "read": 0, "tail": ""}
+        return {"id": tid}
+
+    def harvest(self, label=""):
+        return None
+
+
+def subject_for(prompt, lang):
+    """The first turn of a standalone brief, not questions or mixed requests."""
+    from birds.canvas import intents
+    from birds.harness import plan
+
+    if not re.search(r"\b(?:cr[ée]e[rz]?|fais|faite[s]?|pr[ée]pare[rz]?|g[ée]n[èe]re[rz]?|r[ée]dige[rz]?|"
+                     r"compose[rz]?|make|create|build|prepare|generate|draft|write|produce)\b", prompt[:120], re.I):
+        return None
+    if re.match(r"\s*(?:comment|peut-on|how (?:to|can i))\b", prompt, re.I):
+        return None
+    if re.search(r"\b(?:ne (?:fais|crée|génère) pas|do not|don.t|"
+                 r"pdf|xlsx?|excel|csv|html|e-?mail|envoie|send|publie|publish)\b", prompt, re.I):
+        return None
+    targets = {i.kind for i in plan.extract(prompt, lang, False, False)}
+    # A table, chart or summary inside a native Office file is content.
+    # It does not need another writer. Explicit additional formats stay outside.
+    if targets - {"document", "slides", "table", "chart", "summary"}:
+        return None
+    kind = intents.ask(prompt)
+    if kind in {"code", "diagram"}:
+        return None
+    word = bool(re.search(r"\b(?:word|docx)\b", prompt, re.I))
+    deck = kind == "deck" or "slides" in targets or bool(re.search(r"\b(?:pptx|powerpoint|pr[ée]z)\b", prompt, re.I))
+    if (word or "document" in targets) and deck:
+        if (word and re.search(r"\b(?:et|puis|ainsi que|and|then|also)\b", prompt, re.I)
+                and re.search(r"\b(?:powerpoint|pptx|pr[ée]sentation|slides?|diapositives?)\b", prompt, re.I)
+                and not re.search(r"\b(?:ou|or|plutôt|instead|convert\w*|transform\w*)\b", prompt, re.I)):
+            return PAIR
+        return None
+    if deck:
+        return "make_deck"
+    if word or kind == "doc" and "document" in targets:
+        return "make_word"
+    return None
+
+
+def attempt(agent, request, ctx, prompt, lang):
+    from . import canvas_work
+
+    execute = getattr(getattr(request, "atelier_turn", None), "office", None)
+    if not execute or len(request.messages) != 1 or request.agent == "off" or request.agent_flow == "plan":
+        return None
+    if any(getattr(request, k, None) for k in (
+            "agent_plan", "agent_slice", "agent_notes", "work_steer", "canvas", "repo", "studio",
+            "made", "knowledge", "connectors", "resume", "images", "attachments", "redo")):
+        return None
+    # The web app always sends the notepad, including on an empty conversation.
+    notes = getattr(request, "notes", None) or {}
+    prefs = getattr(request, "personal", None) or {}
+    if notes.get("items") or notes.get("scope") == "project" or prefs.get("project") or prefs.get("notes"):
+        return None
+    if getattr(request, "recall", None) and re.search(
+            r"\b(?:souviens|souvenir|historique|mémoire|[ée]changes?|chats?|conversations?|remember|history)\b",
+            prompt, re.I):
+        return None
+    if (canvas_work.asks_runs(request, agent.cfg) or not agentfirst.enabled(agent.cfg)
+            or ctx.cancel.is_set() or not 1 <= len(prompt) <= 4000 or agentfirst.illustration_route(prompt)):
+        return None
+    subject = subject_for(prompt, lang)
+    if not subject or not {PARENTS[w] for w in writers(subject)} <= agent._allowed():
+        return None
+    if any(not (deckcode if w == "make_deck" else doccode).offered(agent.cfg) for w in writers(subject)):
+        return None
+    result = execute(agent=agent, request=request, ctx=ctx, prompt=prompt, lang=lang, subject=subject)
+    if result is None and ctx.cancel.is_set():
+        from birds.harness.llm import Cancelled
+
+        raise Cancelled
+    return result
+
+
+def _tools(agent, subject, prompt, request):
+    allowed = agent._allowed()
+    tools = {PARENTS[w] for w in writers(subject)} | (allowed & {"calculator"})
+    # Only public research by Bird's guarded tools. No network from a document or the CLI.
+    search = scope.parse(getattr(request, "search", None))
+    if ({"web_search", "read_page"} <= allowed and agentfirst.public_research_allowed(prompt)
+            and not person.private_ask(prompt) and (search or {}).get("sources", "web") == "web"):
+        tools.update(allowed & {"web_search", "read_page", "lookup_entity"})
+    return tools, search
+
+
+def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, preferences):
+    offered = ["todo_write", "skill"] + ["mcp__bird__" + name for name in (
+        *writers(subject), "calculate", "lookup_entity", "read_page", "web_search")
+        if name in writers(subject) or name == "calculate" or name in tools]
+    names = voice.resolve(offered, MODE, False)
+    if "read_page" in names:
+        names["web_fetch"] = names["read_page"]
+    system = voice.compose(MODE, lang, tools=offered, machine=False,
+                           web="on" if "web_search" in tools else "off-person")
+    system += ("\nYou own this request until your final answer. A tool result is an observation, not the end of "
+               "the task. Check the file against the request, inspect any reported defects, correct the same "
+               "file when necessary and finish the other requested work. If blocked or waiting for the user, "
+               "explain what is missing. Do not claim that a file exists without a successful tool result.")
+    if "lookup_entity" in tools:
+        system += (" For a named public topic, consider lookup_entity with article=true before composing the "
+                   "file. Use only evidence actually returned, including the verified image when relevant.")
+    guides = {n: skills.render(n, lang, names) for n in skills.for_turn(MODE, offered, False)}
+    for guide in ("bird-deck", "bird-word"):
+        if guide in guides:
+            system += "\n" + skills.body(guide, lang, names)
+    if subject == PAIR:
+        system += "\nDeliver both a native slide deck and a separate Word file. Check each before concluding."
+    if preferences:
+        system += "\n" + guard.defang(personal.block(preferences, lang))
+    config = voice.settings()
+    config["tools"] = {"todoWrite": {"enabled": True}, "eager": ["todo_write"]}
+    active.start(guard.defang(prompt), system_prompt=system, voice_settings=config, skills=guides)
+    base = getattr(ctx, "next_step", 0)
+    plan = None
+    while not active.done:
+        if ctx.cancel.is_set() or time.monotonic() >= deadline:
+            active.cancel(timed_out=not ctx.cancel.is_set())
+            break
+        for event in active.poll(wait_s=2):
+            if event["type"] != "step":
+                continue  # Intermediate narration, including a proposed conclusion, stays private.
+            tool = event["tool"].removeprefix("mcp__bird__")
+            progress = atelier_plan.Progress.from_step(event)
+            label = ""
+            if progress is not None:
+                plan = progress
+                label = progress.summary(lang)
+            info = {"engine": True}
+            ctx.emit({**event, "index": base + event["index"], "tool": tool, "arguments": {}, "summary": label,
+                      "preview": "", "info": info})
+            if event["status"] != "running":
+                run.steps.append(Step(len(run.steps), tool, {}, result=label, seconds=event["seconds"],
+                                      error=event.get("code"), info=info))
+    result = active.finish()
+    atelier_turn.record_usage(run, result.usage)
+    answer = result.answer
+    for token in tokens:
+        answer = answer.replace(token, "***")
+    run.answer = voice.scrub(guard.redact(answer), lang, prompt)[0]
+    if not result.ok:
+        run.report["engine_failure"] = result.reason or "incomplete"
+    elif ctx.cancel.is_set() or time.monotonic() >= deadline:
+        reason = "stopped" if ctx.cancel.is_set() else "timeout"
+        run.report["engine_failure"] = reason
+        run.answer = engine.failure(reason, lang)
+    if plan and plan.open:
+        run.report["atelier_plan_open"] = True
+        run.report["atelier_incomplete"] = True
+        run.answer = (atelier_turn._without_verdict(run.answer, unsaved=False) + "\n\n" + plan.notice(lang)).strip()
+    if result.denied or active.mapper.st.get("calls"):
+        checks = atelier_turn._Checks()
+        checks.pending = active.mapper.st.get("calls", {})
+        run.answer = (checks.notice(lang, result.denied) + "\n\n" +
+                      atelier_turn._without_verdict(run.answer, unsaved=False)).strip()
+        run.report["atelier_incomplete"] = True
+
+
+def _no_delivery(run, lang):
+    """Keep the CLI's actual question. Only the server knows whether a download exists."""
+    answer = atelier_turn._without_verdict(run.answer, unsaved=True)
+    claim = re.compile(
+        r"\b(?:voici|ci-joint|télécharg\w*|here (?:is|are|you)|attached|download\w*|"
+        r"(?:est|sont|is|are) (?:prêt\w*|ready|disponible\w*|available))\b", re.I)
+    details = " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", answer)
+                       if s.rstrip().endswith("?") or not claim.search(s)).strip()
+    if details.endswith("?") and not run.report.get("atelier_incomplete"):
+        run.answer = details
+        run.report["awaiting_input"] = True
+        return
+    run.report["atelier_incomplete"] = True
+    note = "Aucun fichier n’a été produit." if lang == "fr" else "No file was produced."
+    run.answer = (details + "\n\n" + note).strip()
+
+
+def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject):
+    """None means no CLI could have acted. Every other outcome belongs to that invocation."""
+    from . import office_delivery
+
+    secret, turn = settings.signing_secret, secrets.token_hex(16)
+    run = Run(lang=lang, stop_reason="answer")
+    run.harness_answer = True
+    run.report["engine_mode"] = MODE
+    started = False
+    active = ws = tid = None
+    since = time.monotonic()
+    stage = "office_init"
+    try:
+        account = store.account_id(owner)
+        if not account or ctx.cancel.is_set() or ctx.seconds_left() < 100:
+            return None
+        gateway, db, reason = atelier_turn.services(state)
+        if reason:
+            return None
+        manager = atelier_turn.manager_for(settings)
+        if manager is None:
+            return None
+        stage = "office_machine"
+        project = atelier_turn.project_key(secret, "office-" + account)
+        wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
+        ws = OfficeWorkspace(manager_connect(manager, owner, project, wait_s=wait_s),
+                             session=route.session_for(secret, owner, project + turn))
+        target = ws.target()
+        if atelier_turn.runner_issue(runner.health(target)) or not (engine.available(ws) or {}).get("verified"):
+            return None
+        budget = modes.budget(MODE)
+        seconds = min(int(ctx.seconds_left()) - 35, budget.seconds)
+        if seconds < 60 or ctx.cancel.is_set():
+            return None
+        stage = "office_session"
+        tools, search = _tools(agent, subject, prompt, request)
+        owner_key = session.owner_key(secret, account)
+        mcp_token, record = session.open_session(
+            db, secret, owner=owner_key, cid=project, turn=turn, mode=MODE, machine=relay.machine_key(target.machine),
+            lang=lang, request=prompt, tools=sorted(tools), model="bird-35b-fast", runner_ask=False,
+            web="bird" if "web_search" in tools else "off",
+            context={"office_subject": writers(subject)[0], "office_pair": subject == PAIR, "search_scope": search},
+            budget=modes.Budget(budget.generations, budget.calls, seconds, budget.file_bytes, budget.per_minute))
+        tid = record["tid"]
+        token = engine.turn_token(gateway, secret=secret, account=owner, machine_address=target.machine,
+                                  turn=turn, mode=MODE, budget_s=seconds)
+        active = engine.EngineTurn(ws, relay_url=engine.relay_base(atelier_turn.ORIGIN), token=token,
+                                   turn_id=turn, state={}, lang=lang, mode=MODE, budget_s=seconds,
+                                   max_turns=budget.generations, max_tools=budget.calls, profile="chat", web=False,
+                                   mcp={"url": atelier_turn.ORIGIN + "/api/engine/mcp", "token": mcp_token},
+                                   counters=gateway.counters)
+        with manager.heartbeat(owner, project):
+            if ctx.cancel.is_set() or ctx.seconds_left() < 65:
+                return None
+            stage, started = "office_cli", True
+            _run_cli(active, ctx, run, prompt, lang, tools, subject,
+                     min(ctx.deadline - 25, time.monotonic() + seconds), (token, mcp_token),
+                     getattr(request, "personal", None))
+        stage = "office_collect"
+        count = office_delivery.collect(db, tid, owner_key, agent.cfg.workspace, run)
+        if not count and "engine_failure" not in run.report:
+            _no_delivery(run, lang)
+        elif count and subject == PAIR:
+            for ext, label in ((".pptx", "PowerPoint"), (".docx", "Word")):
+                if not any(path.lower().endswith(ext) for path in run.files):
+                    run.report["atelier_incomplete"] = True
+                    missing = (f"Le fichier {label} manque." if lang == "fr" else f"The {label} file is missing.")
+                    run.answer = missing + "\n\n" + atelier_turn._without_verdict(run.answer, unsaved=True)
+        if run.report.get("office_preview_missing"):
+            run.answer += "\n\n" + ("Aperçu indisponible." if lang == "fr" else "Preview unavailable.")
+    except Exception:  # noqa: BLE001 - No provider credentials or user content in diagnostics.
+        if not started or active and active.run.get("upload_failed"):
+            started = False
+            return None
+        run.report["engine_failure"] = "unavailable"
+        run.answer = engine.failure("unavailable", lang)
+    finally:
+        if active:
+            if not active.done:
+                with contextlib.suppress(WorkspaceError):
+                    active.cancel()
+            active._revoke()
+        if tid:
+            with contextlib.suppress(Exception):
+                session.revoke(db, tid)
+        outcome = ("fallback" if not started else "failed" if run.report.get("engine_failure") else
+                   "partial" if run.report.get("atelier_incomplete") else "completed")
+        atelier_turn._trace(stage, outcome, run.report.get("engine_failure", ""),
+                            ms=int((time.monotonic() - since) * 1000), steps=len(run.steps))
+    return run

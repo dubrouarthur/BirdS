@@ -36,7 +36,7 @@ import {
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import * as am from "./answer-menu.js"; // « Mes demandes », quotes, branches (docs/UX.md § Menu des réponses)
 import { agentSeed, branchAttachments, branchTitle, branchTurns, firstZone, slashRequests, redoBody, redoOf, touched as touchedRequest, withQuotes, wordCount } from "./answer-menu-data.js";
-import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
+import { droppedTurn, errorText, interrupted, keepPartial, retryAfter, unfinished } from "./errors.js";
 import {
   clearQuotaStop,
   quotaEvent,
@@ -393,7 +393,7 @@ function endSteers(conv, turn) {
 /** The end of a turn in `conv`: the next queued message goes when the answer ended well, else the queue pauses. */
 function afterTurnQueue(conv, turn) {
   if (!CU) return;
-  const what = CU.Q.afterTurn(conv, turn.status);
+  const what = CU.Q.afterTurn(conv, turn.status, unfinished(turn));
   if (what === "none" || what === "wait") return;
   if (what === "send" && state.conv === conv && !state.busy && !CU.editingQueued()) return sendQueued();
   // a queued message being edited: the queue waits for « Enregistrer » (then goes); Stop, an error, a question asked
@@ -3269,7 +3269,7 @@ function apiMessages(resend = false) {
       if (dg)
         m.diagram = { code: dg.code, title: dg.title || "", kind: dg.kind || "", version: dg.version || 1,
           history: Array.isArray(dg.history) ? dg.history.slice(-11) : [] };
-      if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
+      if (interrupted(turn)) m.interrupted = true;
       if (thought.has(i)) m.reasoning = turn.reasoning.trim().slice(-24000); // its end holds the plan of the page
       messages.push(m);
     }
@@ -3644,6 +3644,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         sources: event.sources || [],
         draft_email: event.draft_email || null,
         stop_reason: event.stop_reason || "answer",
+        ...(event.awaiting_input === true ? { awaiting_input: true } : {}),
         memo: String(event.memo || ""),
         images: event.images || [],
         charts: Array.isArray(event.charts) ? event.charts : [],
@@ -4206,7 +4207,8 @@ async function runTurn(turn, extra = {}, partial = null) {
       } else if (event.type === "final") {
         // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
         finished = true;
-        if (turn.resume) turn.resume.project = event.atelier_pending === true;
+        if (event.atelier_pending === true) (turn.resume ||= {}).project = true;
+        else if (turn.resume) turn.resume.project = false;
         if (typeof event.title_ticket === "string") turn.titleTicket = event.title_ticket;
         late = Array.isArray(event.pending) && event.pending.length > 0;
         if (late && event.pending.includes("suggestions") && turn.answer)
@@ -4341,7 +4343,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     const shown = state.conv === conv;
     if (shown)
       renderConversation(); // the last-turn actions (regenerate, edit) depend on the busy state
-    else if (turn.status === "done")
+    else if (turn.status === "done" && !unfinished(turn))
       toast(
         t("cx.live.done", { title: conv.title || t("side.untitled") }),
         "ok",
@@ -4368,7 +4370,7 @@ async function runTurn(turn, extra = {}, partial = null) {
     if (shown) scrolledDuring ? scrollToEnd(false) : followEnd(turn.id);
     if (turn.status === "slice")
       window.setTimeout(() => (turn.workNext ? continueWork(turn, conv) : continueSlice(turn, conv)), 0);
-    else if (turn.crew?.done?.ok) notifyDone(turn);
+    else if (turn.status === "done" && turn.crew?.done?.ok && !unfinished(turn)) notifyDone(turn);
     const sheet = document.querySelector("[data-confirm-deny]");
     if (turn.status === "confirm" && sheet) sheet.focus();
     release();

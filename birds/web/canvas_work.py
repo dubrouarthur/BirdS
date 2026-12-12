@@ -1371,7 +1371,11 @@ def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
     project_pictures.save(extra["token"], head, branch, before, updated, pics.found,
                           "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
     if editing or (requested and not pics.found):
-        run.answer = project_pictures.receipt(updated, pics, lang)
+        receipt = project_pictures.receipt(updated, pics, lang)
+        if run.report.get("engine_mode") == "atelier":
+            run.answer = ((run.answer or "") + "\n\n" + receipt).strip()
+        else:
+            run.answer = receipt
     elif said := canvas_web.code_pictures_said(updated, pics, lang):
         run.answer = (run.answer or "") + "\n\n" + said
     if getattr(run, "research", None) or (run.grounding or {}).get("status") in ("none", "unavailable"):
@@ -1524,6 +1528,7 @@ def _finish(run, loop, ctx, lang: str):
     files = _tree_text(repo) if extra.get("new") else None
     page = bool(extra.get("page")) or (bool(entry_of(files)) if files is not None else _has_page(repo))
     if (page and head and base != head and not save_error and run.stop_reason == "answer"
+            and run.report.get("engine_mode") != "atelier"
             and (project.get("last_page") or {}).get("head") != head and not run.report.get("engine_failure")):
         sources = files if files is not None else _tree_text(repo, page_only=True)
         doc = _organize(repo, project, extra, page_doc(sources, lang=lang), lang)

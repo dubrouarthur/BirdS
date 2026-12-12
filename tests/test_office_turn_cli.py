@@ -1,0 +1,276 @@
+"""Opt-in work-docs from the web driver to the chat attachment, through Qwen Code 0.29.9.
+
+Use the local CLI from test_atelier_qwen_cli. A scripted SSE model, fake VM and in-memory
+store exercise the real launcher, relay, MCP server, Office Runner and output serializer.
+"""
+
+import base64
+import io
+import json
+import threading
+import time
+from dataclasses import replace
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from docx import Document
+from pptx import Presentation
+from starlette.requests import Request
+
+from birds.harness import deckcode, doccode
+from birds.harness.agent import Agent
+from birds.web import accounts, atelier_turn, backends, delivery_previews
+from birds.web.studio import identity
+from tests import test_atelier_qwen_cli as cli
+from tests.test_atelier_plan import _tasks
+from tests.test_atelier_qwen_cli import local_machine  # noqa: F401
+from tests.test_deckcode import SCRIPT, cfg  # noqa: F401
+from tests.test_qwen_office_cli import NOTE
+
+pytestmark = pytest.mark.skipif(not cli.CLI, reason="set BIRD_TEST_QWEN_CLI to the pinned Qwen Code entry")
+
+INTERIM = "Je prépare le fichier et je vérifierai la marge."
+FINAL = "Voici le fichier. La marge de 18 % correspond à 432 000 €."
+
+
+def _narrated(stream, final):
+    """Include a pre-tool promise in the upstream model response, then a different final answer."""
+
+    def reply(request, number, action):
+        for line in stream(request, number, action):
+            if line.startswith(b"data: {"):
+                event = json.loads(line[5:])
+                for choice in event["choices"]:
+                    delta = choice["delta"]
+                    if delta.get("role") == "assistant":
+                        delta["content"] = INTERIM if action else final
+                line = b"data: " + json.dumps(event).encode()
+            yield line
+
+    return reply
+
+
+@pytest.fixture
+def office_driver(tmp_path, local_machine, cfg, monkeypatch):  # noqa: F811
+    from birds.web import office_turn
+
+    machine = local_machine
+    _, _, settings, _, _, _ = cli._isolated_project(machine, monkeypatch)
+    monkeypatch.setenv("BIRD_DECK_NATIVE", "1")
+    monkeypatch.setenv("BIRD_DOCS_NATIVE", "1")
+    machine.backend.config.update(runner_url=cfg.runner_url, runner_token=cfg.runner_token)
+    machine.home = tmp_path / "machine"
+    machine.home.mkdir()
+    workspace = tmp_path / "chat"
+    workspace.mkdir()
+    config = replace(
+        cfg,
+        workspace=workspace,
+        agent_first=True,
+        runner_ask=False,
+        allowed_tools=("calculator", "make_slides", "make_document"),
+    )
+    # Simulate the account already resolved by middleware. Keep identity lookup, access gates
+    # and binding of the Office capability to the signed-in account on their actual web path.
+    member = accounts.Member(id=cli.ALICE, email="member@example.org", tier="free")
+    settings.admin_emails = {"admin@example.org"}
+    state = SimpleNamespace(
+        account_of=lambda _: member, engine_relay=lambda: machine.gateway, engine={"store": machine.db}
+    )
+    web_request = Request({"type": "http", "method": "POST", "path": "/api/chat", "app": SimpleNamespace(state=state)})
+    user = identity.current(web_request)
+    assert user.signed_in and user.user_id == cli.ALICE and user.tier == "free"
+    assert user.email == member.email and user.email.lower() not in settings.admin_emails
+    monkeypatch.setenv("BIRD_ATELIER", "1")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs:owner")
+    restricted = atelier_turn.bind(web_request, settings)
+    assert callable(restricted) and not hasattr(restricted, "office")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs")
+    original = office_turn.OfficeWorkspace
+    with httpx.Client(transport=httpx.MockTransport(lambda req: cli.local_request(machine, req))) as client:
+
+        def local_workspace(*args, **kwargs):
+            ws = original(*args, **kwargs)
+            ws._client = client
+            return ws
+
+        monkeypatch.setattr(office_turn, "OfficeWorkspace", local_workspace)
+        llm = SimpleNamespace(generate=lambda *a, **kw: pytest.fail("unexpected classic generation"))
+        agent = Agent(llm, None, config, http=client, search=False)
+
+        def invoke(prompt, actions, final=FINAL):
+            machine.actions = [*actions, None]
+            monkeypatch.setattr(cli, "stream_reply", _narrated(cli.stream_reply, final))
+            request = backends.ChatRequest(messages=[{"role": "user", "content": prompt}], runner_ask=False)
+            request.atelier_turn = atelier_turn.bind(web_request, settings)
+            assert callable(request.atelier_turn.office)
+            events = []
+            ctx = SimpleNamespace(
+                seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=events.append
+            )
+            run = office_turn.attempt(agent, request, ctx, prompt, "fr")
+            assert run is not None and not run.report.get("engine_failure")
+            assert not machine.actions and len(machine.requests) == len(actions) + 1
+            assert run.report["engine_mode"] == "work-docs" and run.usage
+            assert run.stop_reason == "answer"
+            assert not getattr(run, "canvas", None)
+            assert not any(e["type"] == "canvas" for e in events)
+            return run, events, machine, workspace
+
+        yield invoke
+
+
+@pytest.mark.parametrize(
+    "subject,format_name,script,ext",
+    [
+        ("make_deck", "une présentation PowerPoint", SCRIPT, "pptx"),
+        ("make_word", "une note Word", NOTE, "docx"),
+    ],
+)
+def test_office_cli_delivers_the_native_file_and_only_the_final_answer(
+    office_driver, subject, format_name, script, ext
+):
+    prompt = (
+        f"Prépare {format_name} sur le T3 2026 à partir de ces chiffres. "
+        "CA de 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients. "
+        "Après avoir créé le fichier, calcule aussi la marge en euros dans ta réponse."
+    )
+    writer = "mcp__bird__" + subject
+    actions = [
+        _tasks("in_progress", "pending"),
+        (writer, {"code": script}),
+        ("mcp__bird__calculate", {"question": "Combien font 18 % de 2 400 000 € ?"}),
+        _tasks("completed", "completed"),
+    ]
+    run, events, machine, workspace = office_driver(prompt, actions)
+    for body in machine.requests:
+        names = {t["function"]["name"] for t in body["tools"]}
+        assert {writer, "mcp__bird__calculate", "todo_write"} <= names
+        assert names <= {writer, "mcp__bird__calculate", "todo_write", "task_stop", "skill"}
+
+    # Each new generation must have seen the actual output of the previous operation.
+    def last_tool(request):
+        # Qwen may append plan reminders after an observation.
+        return next(m for m in reversed(request["messages"]) if m["role"] == "tool")
+
+    assert f".{ext}" in str(last_tool(machine.requests[2]))
+    computed = json.dumps(last_tool(machine.requests[3]), ensure_ascii=False)
+    assert "432000" in "".join(computed.split())
+    suffix = "\n\nAperçu indisponible." if run.report.get("office_preview_missing") else ""
+    assert run.answer == FINAL + suffix
+    assert not run.report.get("atelier_plan_open")
+    assert [s["summary"] for s in events if s.get("tool") == "todo_write" and s["status"] == "done"] == [
+        "Plan · 0 / 2",
+        "Plan · 2 / 2",
+    ]
+    assert "private-task-" not in str([events, run.steps, run.answer, run.report])
+    assert INTERIM not in str(events) and script.splitlines()[0] not in str(events)
+    assert INTERIM in machine.result["text"]  # Verify that a non-final message really reached the driver.
+    assert [s.tool for s in run.steps] == ["todo_write", subject, "calculate", "todo_write"]
+    assert all(not s.error and not s.arguments for s in run.steps)
+
+    # Bind the same path and bytes that the web layer serializes for download.
+    (rel,) = run.files
+    path = backends.output_file(workspace, rel)
+    assert path is not None and path.suffix == "." + ext
+    previews, _ = delivery_previews.delivered_previews(run)
+    entry = backends.inline_file(path, previews.get(rel), 8 * 1024 * 1024)
+    assert ("Aperçu indisponible." in run.answer) == (entry["preview"] is None)
+    if entry["preview"]:
+        preview = entry["preview"]
+        assert preview["rendered"] and preview["kind"] == ("slides" if ext == "pptx" else "document")
+        assert preview["total"] == len(preview["slides" if ext == "pptx" else "pages"])
+    data = base64.b64decode(entry["data"], validate=True)
+    if ext == "pptx":
+        slides = Presentation(io.BytesIO(data)).slides
+        assert len(slides) == 7 and any(shape.has_chart for shape in slides[3].shapes)
+        source, meta = deckcode.embedded(data)
+        assert "d.chart(" in source and meta["fp"] == deckcode.fingerprint(data)
+    else:
+        tables = Document(io.BytesIO(data)).tables
+        assert any(c.text == "18 %" for table in tables for row in table.rows for c in row.cells)
+        assert "d.table(" in doccode.embedded(data)[0]
+
+
+def test_office_cli_repairs_powerpoint_then_delivers_word_in_the_same_turn(office_driver):
+    prompt = (
+        "Prépare une présentation PowerPoint et une note Word sur le T3 2026. "
+        "CA de 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients. "
+        "Garde la première version puis crée une deuxième version avec un titre plus précis "
+        "pour la deuxième diapositive. Mets les indicateurs dans un tableau pour la note."
+    )
+    final = "Les deux versions de la présentation et la note sont prêtes."
+    deck, word = "mcp__bird__make_deck", "mcp__bird__make_word"
+    stem = "resultats-du-trimestre"
+    first, revised, memo = f"{stem}.pptx", f"{stem}-v2.pptx", f"{stem}.docx"
+    actions = [
+        (deck, {"code": SCRIPT}),
+        (
+            deck,
+            {
+                "path": first,
+                "replace": [
+                    {"old": "Un trimestre record", "new": "Progression du CA"},
+                    {"old": "d.cover(", "new": "d.cover(image='missing.jpg', "},
+                ],
+            },
+        ),
+        # A partial correction without a path must reuse the failed revision of the same original.
+        (deck, {"replace": [{"old": "image='missing.jpg', ", "new": ""}]}),
+        (word, {"code": NOTE}),
+    ]
+    run, events, machine, workspace = office_driver(prompt, actions, final)
+    for body in machine.requests:
+        names = {t["function"]["name"] for t in body["tools"]}
+        assert {deck, word} <= names <= {deck, word, "mcp__bird__calculate", "todo_write", "task_stop", "skill"}
+    for request, expected in zip(
+        machine.requests[1:], [first, "image 'missing.jpg' is unknown", revised, memo], strict=True
+    ):
+        response = next(m for m in reversed(request["messages"]) if m["role"] == "tool")
+        assert expected in str(response)
+    assert run.answer == final + ("\n\nAperçu indisponible." if run.report.get("office_preview_missing") else "")
+    assert not run.report.get("atelier_incomplete")
+    assert INTERIM not in str(events) and "missing.jpg" not in str(events)
+    assert [s.tool for s in run.steps] == ["make_deck", "make_deck", "make_deck", "make_word"]
+    assert [bool(s.error) for s in run.steps] == [False, True, False, False]
+    assert "deck" not in run.steps[1].info and "preview" not in run.steps[1].info
+    assert run.files == [f"bird_out/{name}" for name in (first, revised, memo)]
+    assert {path.name for path in (workspace / "bird_out").iterdir()} == {first, revised, memo}
+    previews, _ = delivery_previews.delivered_previews(run)
+    assert (len(previews) < 3) == bool(run.report.get("office_preview_missing"))
+    for rel, title in zip(run.files, ["Un trimestre record", "Progression du CA", None], strict=True):
+        entry = backends.inline_file(backends.output_file(workspace, rel), previews.get(rel), 8 * 1024 * 1024)
+        data = base64.b64decode(entry["data"], validate=True)
+        if title:
+            slides = Presentation(io.BytesIO(data)).slides
+            assert slides[1].shapes.title.text == title
+            assert len(slides) == 7 and any(shape.has_chart for shape in slides[3].shapes)
+            source, meta = deckcode.embedded(data)
+            assert title in source and "missing.jpg" not in source and meta["fp"] == deckcode.fingerprint(data)
+            if entry["preview"]:
+                assert entry["preview"]["slides"][1]["title"] == title
+        else:
+            assert "d.table(" in doccode.embedded(data)[0]
+            assert any(
+                c.text == "18 %" for table in Document(io.BytesIO(data)).tables for row in table.rows for c in row.cells
+            )
+            if entry["preview"]:
+                assert entry["preview"]["kind"] == "document"
+
+
+def test_office_cli_rejects_an_unsupported_delivery_claim(office_driver):
+    claim = "Voici le fichier."
+    run, events, machine, _ = office_driver("Prépare une présentation PowerPoint pour le comité.", [], claim)
+    assert claim in machine.result["text"]  # The upstream model really claimed success.
+    assert not run.files and run.report.get("atelier_incomplete")
+    assert claim not in run.answer and claim not in str(events)
+    assert "Aucun fichier" in run.answer
+
+
+def test_office_cli_keeps_a_clarifying_question_without_a_file(office_driver):
+    question = "Quel indicateur faut-il présenter au comité ?"
+    run, _, _, _ = office_driver("Prépare une présentation PowerPoint pour le comité.", [], question)
+    assert not run.files and run.answer == question
+    assert not run.report.get("atelier_incomplete")

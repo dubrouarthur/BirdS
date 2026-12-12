@@ -427,8 +427,21 @@ def test_real_cli_recovers_completed_files_after_runner_read_outage(tmp_path, lo
 
 def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp_path, local_machine, monkeypatch):
     """Check the actual system message after the launcher, CLI and relay, not only the turn file."""
+    from starlette.requests import Request
+
+    from birds.web import accounts
+
     machine = local_machine
-    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    req, agent, settings, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    monkeypatch.setenv("BIRD_ATELIER", "1")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", turn.ENVIRONMENT)
+    settings.admin_emails = {"admin@example.org"}
+    member = accounts.Member(id=ALICE, email="member@example.org", tier="free")
+    state = Obj(account_of=lambda _: member, engine_relay=lambda: machine.gateway, engine={"store": machine.db})
+    web = Request({"type": "http", "method": "POST", "path": "/api/chat", "app": Obj(state=state)})
+    req.atelier_turn = turn.bind(web, settings)
+    assert callable(req.atelier_turn) and callable(req.atelier_turn.office)
     site = ('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             '<title>Herbier</title><main><h1>Herbier</h1><p>Feuilles</p></main></html>')
     revised = "<details><summary>Feuilles</summary><p>Observez les nervures.</p></details>"
