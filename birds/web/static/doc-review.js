@@ -4,10 +4,18 @@ import { reviewFor, reviewName, selectForReview } from "./made-data.js";
 import { mediaUrl } from "./previews.js";
 
 const drafts = new WeakMap();
+const ordered = notes => [...notes].filter(([,v]) => v.trim()).sort(([a],[b]) => a-b);
+
+// Replace only a request we prepared for this exact file, leaving any surrounding
+// chat text intact. Never overwrite a hand-edited block or another file's request.
+export function withReview(text, request, prepared) {
+  if (prepared && text.includes(prepared)) return text.replace(prepared, () => request);
+  return [text, request].filter(Boolean).join("\n\n");
+}
 export function reviewText(name, notes, slides, en) {
   const unit = slides ? (en ? "Slide" : "Diapositive") : "Page";
   // 0 is a document-wide instruction. Never infer a first page from a missing preview.
-  const lines = [...notes].filter(([,v]) => v.trim()).sort(([a],[b]) => a-b)
+  const lines = ordered(notes)
     .map(([n,v]) => (n ? unit+" "+n+" — " : "")+v.trim());
   if (!lines.length) return "";
   return [(en ? "Edit" : "Modifie")+' « '+name+' ».', ...lines, en ?
@@ -27,14 +35,20 @@ export function reviewPages(p, slides) {
 }
 
 export function openReview(file, save, conv) {
-  if (conv !== state.conv) return;
+  if (conv !== state.conv || document.querySelector("dialog.dr[open]")) return;
+  const href = new URL("./doc-review.css", import.meta.url).href;
+  if (!document.querySelector('link[href="' + href + '"]'))
+    document.head.append(h("link", { rel:"stylesheet", href }));
   const p = file.preview || {}, en = state.prefs.lang === "en";
   const slides = /\.pptx$/i.test(file.name) || (p.kind === "slides" && !/\.docx$/i.test(file.name));
   const L = (fr, eng) => en ? eng : fr;
   const pages = reviewPages(p, slides);
   const total = Math.max(Number(p.total) || 0, pages.at(-1)?.n || 0);
   const native = /\.(docx|pptx)$/i.test(file.name);
-  const draft = drafts.get(file) || {at:0, notes:new Map()};
+  const pending = () => reviewFor(conv, document.getElementById("composer-input")?.value)?.file === file;
+  const saved = drafts.get(file);
+  if (saved?.prepared && !saved.dirty && !pending()) drafts.delete(file);
+  const draft = drafts.get(file) || {notes:new Map(), positions:new Map()};
   const {notes} = draft;
   drafts.set(file, draft);
   const title = p.title || file.name;
@@ -53,19 +67,23 @@ export function openReview(file, save, conv) {
       ? L("Téléchargez l’original pour le consulter. Indiquez à Bird le passage à modifier.",
           "Download the original to view it. Tell Bird which part to change.")
       : L("Ce fichier n’est plus disponible.","This file is no longer available.")}));
-  const count = h("strong",{"aria-live":"polite"});
+  const whole = slides ? L("Toute la présentation","Entire presentation") : L("Tout le document","Entire document");
+  const label = n => n ? unit+" "+n : whole;
+  const count = pages.length ? h("select",{class:"dr-page", "aria-label":L("Aller à","Go to")+" · "+unit},
+    pages.map(({n},i)=>h("option",{value:i,text:label(n)+" / "+total}))) : h("strong",{text:whole});
+  count.onchange = ()=>go(count.selectedIndex);
   const note = h("textarea",{rows:5,maxlength:1200,placeholder:L(
     "Ex. Remplace « 2024 » par « 2025 » dans le titre. Garde sa mise en page.",
     "E.g. Replace “2024” with “2025” in the title. Keep its layout.")});
-  const warning = h("small",{role:"status"});
-  const apply = btn(L("Préparer la demande","Prepare request"),()=>{
+  const warning = h("small",{role:"status",class:"dr-warning"});
+  const apply = btn(draft.prepared && pending() ? L("Actualiser le chat","Update in chat") : L("Ajouter au chat","Add to chat"),()=>{
     const input = document.getElementById("composer-input");
     if (!input || input.disabled || state.conv !== conv) {
       warning.textContent = L("La conversation est indisponible.","Conversation unavailable.");
       return;
     }
     const request = reviewText(native ? reviewName(conv, file) : file.name, notes, slides, en);
-    const value = [input.value, request].filter(Boolean).join("\n\n");
+    const value = withReview(input.value, request, pending() && draft.prepared);
     if (native && reviewFor(conv, value)?.multiple) {
       warning.textContent = L("Envoyez ou retirez d’abord la demande déjà dans le chat.",
         "Send or clear the review already in the chat first.");
@@ -76,14 +94,18 @@ export function openReview(file, save, conv) {
       return;
     }
     if (native) selectForReview(conv, file, request);
-    box.close();
+    // Keep an editable copy until the user actually sends the request in chat.
+    if (native && reviewFor(conv, value)?.file === file) {
+      draft.prepared = request;
+      draft.dirty = false;
+    } else drafts.delete(file);
+    close();
     input.value = value;
     input.dispatchEvent(new Event("input",{bubbles:true}));
     input.focus();
     input.setSelectionRange(value.length,value.length);
-    drafts.delete(file);
   },"btn-primary");
-  let at = 0;
+  let at = -1;
   const tabs = pages.map(({n,url})=>h("button",{type:"button","aria-label":unit+" "+n},
     h("img",{src:url,alt:"",loading:"lazy",onerror:e=>e.currentTarget.remove()}), h("span",{text:n})));
   const rail = h("nav",{"aria-label":L("Aperçus","Previews")},tabs);
@@ -91,38 +113,81 @@ export function openReview(file, save, conv) {
   const prev = nav(L(unit+" précédente","Previous "+unit.toLowerCase()),-1);
   const next = nav(L(unit+" suivante","Next "+unit.toLowerCase()),1);
   const zoom = btn("150 %",()=>{
-    const active = stage.classList.toggle("dr-zoom");
-    zoom.textContent = active ? "100 %" : "150 %";
-    zoom.setAttribute("aria-pressed",String(active));
+    draft.zoom = !draft.zoom;
+    setZoom();
   });
   zoom.title = "Zoom";
-  zoom.setAttribute("aria-pressed","false");
+  function setZoom() {
+    stage.classList.toggle("dr-zoom", !!draft.zoom);
+    zoom.textContent = draft.zoom ? "100 %" : "150 %";
+    zoom.setAttribute("aria-pressed",String(!!draft.zoom));
+  }
+  setZoom();
+  const list = h("section",{class:"dr-index",id:"dr-index",hidden:true,"aria-label":L("Consignes","Instructions")});
+  const browse = button("btn-quiet btn-small dr-browse","chevron","",()=>showList(list.hidden),
+    {"aria-controls":list.id,"aria-expanded":"false"});
+  function showList(open, focus = true){
+    box.classList.toggle("dr-browsing",open);
+    list.hidden = !open;
+    browse.setAttribute("aria-expanded",String(open));
+    if (!open) {
+      if (focus) browse.focus();
+      return;
+    }
+    list.replaceChildren(...ordered(notes).map(([n,text])=>{
+      const current = n === draft.page;
+      return h("button",{type:"button","aria-current":String(current),onclick:()=>{
+        showList(false,false);
+        go(pages.findIndex(pg=>pg.n===n));
+        note.focus({preventScroll:true});
+      }}, h("strong",{text:label(n)}),h("span",{text:text.trim()}));
+    }));
+    (list.querySelector('[aria-current="true"]') || list.firstChild)?.focus();
+  }
   function refresh(){
     apply.disabled = !notes.size || !file.data;
-    warning.textContent = !file.data ? L("Fichier indisponible","File unavailable") :
-      notes.size ? L("Consignes en brouillon","Draft instructions")+" · "+notes.size :
-      L("À valider dans le chat","Review in the chat before sending");
+    warning.textContent = !file.data ? L("Fichier indisponible","File unavailable") : "";
+    browse.disabled = !notes.size;
+    browse.querySelector("span").textContent = notes.size
+      ? notes.size+" "+(notes.size===1 ? L("consigne","note") : L("consignes","notes"))
+      : L("À relire avant envoi","Review before sending");
     tabs.forEach((b,i)=>{
       const n = pages[i].n;
-      b.lastChild.textContent = n + (notes.has(n) ? " •" : "");
-      b.setAttribute("aria-label",unit+" "+n+(notes.has(n)?L(", annotée",", annotated"):""));
+      if (b.classList.contains("dr-mark") === notes.has(n)) return;
+      b.classList.toggle("dr-mark",notes.has(n));
+      b.setAttribute("aria-label",label(n)+(notes.has(n)?L(", annotée",", annotated"):""));
     });
   }
+  function remember(){
+    if (at < 0) return;
+    draft.positions.set(draft.page, {x:stage.scrollLeft,y:stage.scrollTop,top:note.scrollTop,
+      start:note.selectionStart,end:note.selectionEnd});
+  }
+  function close(){
+    remember(); // a closed dialog no longer has a scrollable viewport
+    box.close();
+  }
   function go(i){
+    remember();
+    if (!list.hidden) showList(false,false);
     at = Math.max(0,Math.min(pages.length-1,i));
-    draft.at = at;
     const pg = pages[at];
-    count.textContent = pg ? unit+" "+pg.n+" / "+total :
-      (slides ? L("Toute la présentation","Entire presentation") : L("Tout le document","Entire document"));
+    draft.page = pg?.n || 0;
+    if (pg) count.selectedIndex = at;
+    const pos = draft.positions.get(draft.page);
     zoom.disabled = !pg;
-    stage.replaceChildren(pg ? h("img",{src:pg.url,alt:pg.text || count.textContent,onerror:e=>{
+    stage.replaceChildren(pg ? h("img",{src:pg.url,alt:pg.text || label(pg.n),onload:e=>{
+      if (pos && stage.contains(e.currentTarget)) stage.scrollTo(pos.x,pos.y);
+    },onerror:e=>{
       if (stage.contains(e.currentTarget)) {
         stage.replaceChildren(empty);
         zoom.disabled = true;
       }
     }}) : empty);
-    note.value = notes.get(pg?.n || 0) || "";
-    note.setAttribute("aria-label",count.textContent);
+    note.value = notes.get(draft.page) || "";
+    note.setAttribute("aria-label",L("Consignes","Instructions")+" · "+label(draft.page));
+    note.setSelectionRange(pos?.start ?? note.value.length, pos?.end ?? note.value.length);
+    note.scrollTop = pos?.top || 0;
     prev.disabled = at === 0;
     next.disabled = at === pages.length-1;
     tabs.forEach((b,j)=>b.setAttribute("aria-current",String(at===j)));
@@ -132,15 +197,17 @@ export function openReview(file, save, conv) {
   }
   tabs.forEach((b,i)=>b.onclick=()=>go(i));
   note.oninput = ()=>{
+    draft.dirty = true;
     const n = pages[at]?.n || 0;
+    const size = notes.size;
     if (note.value.trim()) notes.set(n,note.value); else notes.delete(n);
-    refresh();
+    if (notes.size !== size || warning.textContent) refresh();
   };
   const presets = [[L("Alléger","Shorten"),L("Raccourcis le texte sans perdre les chiffres.","Shorten the text and retain the figures.")],
     [L("Mise en page","Layout"),L("Clarifie la hiérarchie et corrige les alignements.","Improve hierarchy and alignment.")],
     [L("Relire","Proofread"),L("Corrige les fautes en gardant mon ton.","Proofread while keeping my tone.")]];
   const controls = file.data ? [
-      h("div",{},presets.map(([label,txt])=>btn(label,()=>{
+      h("div",{class:"dr-presets"},presets.map(([label,txt])=>btn(label,()=>{
         const value = [note.value,txt].filter(Boolean).join(" ");
         if (value.length > note.maxLength) {
           warning.textContent = L("Raccourcissez les consignes.","Shorten the instructions.");
@@ -148,22 +215,23 @@ export function openReview(file, save, conv) {
         }
         note.value = value;
         note.oninput(); note.focus();
-      },"btn-outline"))),note,warning,apply] : [warning];
+      },"btn-outline"))),note,list,warning,h("div",{class:"dr-actions"},browse,apply)] : [warning];
   box.append(h("header",{},h("div",{class:"dr-title"},
       h("strong",{text:title,title}), subtitle && h("small",{text:subtitle,title:subtitle})),
     save && btn(L("Télécharger","Download"),save),
-    btn(L("Fermer","Close"),()=>box.close(),"btn-outline")));
+    btn(L("Fermer","Close"),close,"btn-outline")));
   if (pages.length) box.append(rail);
   box.append(stage,h("aside",{},
     h("div",{},pages.length ? [prev,count,next,zoom] : count),
     pages.length > 0 && total > pages.length && h("small",{class:"dr-part",text:L("Aperçu partiel","Partial preview")}),
     controls));
   box.onkeydown = e=>{
-    if (!pages.length || e.target === note || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!pages.length || e.target === note || e.target === count || e.altKey || e.ctrlKey || e.metaKey) return;
     if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); go(at+(e.key==="ArrowLeft"?-1:1)); }
   };
+  box.oncancel = e=>{ if (!list.hidden) { e.preventDefault(); showList(false); } else remember(); };
   box.onclose = ()=>box.remove();
   document.body.append(box);
   box.showModal();
-  go(draft.at);
+  go(pages.findIndex(pg=>pg.n===draft.page));
 }

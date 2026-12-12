@@ -761,8 +761,8 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in studio_ui) < 303_000
     # These are deferred until the first message / a review. Bound them individually,
     # and keep the remaining app below its earlier budget minus their previous weight.
-    revisions = {STATIC_DIR / name for name in ("made-data.js", "doc-review.js")}
-    assert sum(p.stat().st_size for p in revisions) < 20_500
+    revisions = {STATIC_DIR / name for name in ("made-data.js", "doc-review.js", "doc-review.css")}
+    assert sum(p.stat().st_size for p in revisions) < 26_200
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,

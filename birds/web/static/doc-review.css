@@ -1,0 +1,50 @@
+/* Only loaded with the native review dialog. Keep the notes and the source side by side. */
+.dr .dr-page {
+  font: inherit; font-size: .9rem; font-weight: 600; color: inherit; text-align: center;
+  background: var(--surface); padding: 6px 2px; min-height: 40px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 9px; cursor: pointer;
+}
+.dr nav button.dr-mark span {
+  display: inline-block; margin-top: 3px; border-radius: 12px; padding: 0 9px;
+  background: var(--accent); color: var(--accent-ink);
+}
+.dr .dr-warning:empty { display: none; }
+.dr .dr-warning { color: var(--ink); }
+.dr aside .dr-actions { justify-content: space-between; gap: 4px; flex-wrap: nowrap; }
+.dr .dr-actions .btn { padding-inline: 9px; min-width: 0; min-height: 40px; }
+.dr .dr-actions .btn-label { white-space: normal; line-height: 1.25; }
+.dr .dr-actions .dr-browse { color: var(--accent); }
+.dr .dr-actions .dr-browse:disabled { color: var(--muted); opacity: 1; cursor: default; }
+.dr .dr-browse:disabled svg { display: none; }
+.dr .dr-browse svg { transform: rotate(-90deg); }
+.dr .dr-browse[aria-expanded=true] svg { transform: rotate(90deg); }
+.dr-browsing aside .dr-presets, .dr-browsing textarea { display: none; }
+.dr .dr-index {
+  min-width: 0; min-height: 100px; max-height: 48dvh; overflow-y: auto;
+  overscroll-behavior: contain; padding: 3px; grid-column: 1 / -1;
+}
+.dr .dr-index button {
+  display: block; width: 100%; text-align: left; font: inherit; font-size: .88rem;
+  color: inherit; background: none; padding: 9px 10px; cursor: pointer;
+  border: 1px solid transparent; border-radius: 10px;
+}
+.dr .dr-index button[aria-current=true] { border-color: var(--accent); background: var(--accent-soft); }
+.dr .dr-index button:hover { background: var(--accent-soft); }
+.dr .dr-index span {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  overflow-wrap: anywhere; color: var(--ink-2); line-height: 1.45; margin-top: 3px;
+}
+@media (min-width:851px) {
+  .dr[open] { grid-template-columns: 112px minmax(0,1fr) 348px; }
+  .dr aside { padding: 16px; }
+  .dr textarea { min-height: 154px; }
+}
+@media (max-width:850px) {
+  .dr aside { grid-template-columns: minmax(0,1fr); max-height: 49dvh; }
+  .dr .dr-index { max-height: 28dvh; }
+  .dr aside .dr-actions { position: sticky; bottom: 0; background: var(--surface); }
+  .dr .dr-page { font-size: 1rem; }
+  .dr .dr-warning { grid-column: 1 / -1; }
+  .dr textarea { font-size: 1rem; }
+  .dr .dr-presets button { padding-inline: 9px; }
+}

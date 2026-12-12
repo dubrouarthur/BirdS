@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {install} from "../fixtures/fakedom.mjs";
 install();
-const {reviewText,reviewPages} = await import("../../birds/web/static/doc-review.js");
+const {reviewText,reviewPages,withReview} = await import("../../birds/web/static/doc-review.js");
+test("updating the same prepared review preserves surrounding text, literal dollar signs and manual edits",()=>{
+  const first = reviewText("Plan-v2.docx",new Map([[1,"Intro"]]),false,true);
+  const next = reviewText("Plan-v2.docx",new Map([[4,"Cost $& $1"],[1,"Intro"]]),false,true);
+  assert.equal(withReview("Before\n"+first+"\nAfter",next,first), "Before\n"+next+"\nAfter");
+  assert.equal(withReview("Before",first), "Before\n\n"+first);
+  const edited = first.replace("Intro", "New introduction");
+  assert.equal(withReview(edited,next,first), edited+"\n\n"+next); // duplicate guard prevents replacing edits
+});
 test("review keeps the exact version, combines notes in page order and skips empty pages",()=>{
   const text = reviewText("Plan-v2.docx", new Map([[3,"Fin"],[1,"Début"],[2," "]]),false,false);
   assert.match(text,/Plan-v2.docx.*Page 1 — Début.*Page 3 — Fin/s);
