@@ -72,10 +72,10 @@ def offered(cfg) -> bool:
 
 GUIDE = """Create a native, editable PowerPoint presentation. Write a short Python script with birddeck. Bird runs \
 it, renders and checks the slides, then offers the .pptx. Use the audience and the decision or question to shape \
-the story. Each interior title should say what the evidence means (« Le centre perd 10 % »), unless the user gave \
+the story, one idea per slide. Each title should say what the evidence means (« Le centre perd 10 % »), unless the user gave \
 exact titles. A cover needs a specific title and, only if useful, a distinct promise or context. Omit filler \
 (« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
-place. Verify facts first using the supplied material or tools. Never invent business figures, quotations or sources. \
+place. Use the supplied material and tools, never an invented figure about the person's own business. No fabricated quotes or sources. \
 For a requested topic without evidence, pose concrete questions for the audience to decide.
 Choose a visual for each idea. Use an editable chart to show a trend, rank or breakdown, a comparison for choices, \
 a timeline for dates and steps for a process. One standout figure uses big_number, several comparable metrics use \
@@ -84,8 +84,8 @@ lists (at most a third of slides). A message adds an implication, never a repeti
 example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
 illustrates. Without one, choose an editable cover motif to fit the topic. Preserve branding on edits.
 Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
-to keep credits and links in notes without an extra slide. Otherwise aim for 5–10 substantive slides between cover \
-and optional closing. No padding or repeated summary. Each slide call adds one slide.
+to keep credits and links in notes without an extra slide. Aim for 7 to 12 slides unless the person specifies a length. \
+No padding or repeated summary. Each slide call adds one slide.
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate formal | modern product | warm \
 editorial | forest nature | night contrast. Optional accent="RRGGBB"

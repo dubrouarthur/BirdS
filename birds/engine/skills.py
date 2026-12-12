@@ -158,24 +158,26 @@ table.
          "en": f"Bird's presentation (slides, pitch, training, results) with {FACTS['deck']}: a story, one idea per "
                "slide, real facts, rendered and checked by Bird."},
         {"fr": f"""# Présentation avec Bird
-1. Rassemble les faits avec tes outils d'abord ; aucun chiffre inventé sur l'activité de la personne.
-2. Un appel {{{FACTS['deck']}}} (script birddeck, décrit par l'outil) : une histoire (où l'on en est, ce qui compte, \
-quoi faire), une idée par diapo, chaque titre une phrase qui dit le point, une mise en page choisie pour le contenu, \
-{D[0]} à {D[1]} diapos sauf nombre demandé. Chaque chiffre de la demande est sur une diapo.
-3. Bird rend les diapos, les vérifie et les montre avec le .pptx : lis le retour de l'outil et corrige le script si \
-une diapo est refusée.
-4. Pour la changer : le même outil avec path et replace ; la version suivante du même fichier.
-5. Ta réponse : deux ou trois phrases sur ce que montre la présentation.
+1. Identifie le public et la décision à prendre. Vérifie les faits avec tes outils. N’invente aucun chiffre.
+2. Écris un script birddeck avec {{{FACTS['deck']}}}. Chaque diapo porte une idée et son titre en donne le sens. \
+Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul \
+indicateur, une frise pour des dates. Garde les explications pour les notes.
+3. Vise {D[0]} à {D[1]} diapos sauf indication contraire. Respecte le total demandé, couverture comprise. \
+Utilise d.save(sources_slide=False) pour garder les références dans les notes sans ajouter de diapo.
+4. Lis les contrôles du rendu et corrige les défauts. Pour réviser le fichier, réutilise le même outil avec path \
+et replace. Préserve l’ordre, la charte et les autres diapositives.
+5. Résume en deux phrases ce que montre la présentation.
 """,
          "en": f"""# Presentation with Bird
-1. Gather the facts with your tools first; no invented figure about the person's own business.
-2. One {{{FACTS['deck']}}} call (birddeck script, described by the tool): a story (where we are, what matters, what \
-to do), one idea per slide, each title a sentence that says the point, a layout chosen for the content, {D[0]} to \
-{D[1]} slides unless a number is asked. Every figure of the request is on a slide.
-3. Bird renders the slides, checks them and shows them with the .pptx: read the tool's answer and fix the script when \
-a slide is refused.
-4. To change it: the same tool with path and replace; the next version of the same file.
-5. Your answer: two or three sentences on what the presentation shows.
+1. Identify the audience and the decision. Verify facts with your tools. Never invent figures.
+2. Write a birddeck script with {{{FACTS['deck']}}}. Use one idea per slide and make its title state the point. \
+Show the requested figures. Use an editable chart for a trend, a big number for a single metric and a timeline \
+for dates. Put explanations in the speaker notes.
+3. Aim for {D[0]} to {D[1]} slides unless specified. Respect the requested total including the cover. \
+Use d.save(sources_slide=False) to keep references in the notes without adding a slide.
+4. Read the rendering checks and fix defects. On edits use the same tool with path and replace. Preserve order, \
+branding and other slides.
+5. Sum up what the presentation shows in two sentences.
 """},
     ),
     Skill(
