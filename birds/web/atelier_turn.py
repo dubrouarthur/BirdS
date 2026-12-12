@@ -9,7 +9,7 @@ import time
 from types import SimpleNamespace
 
 from birds import workshop
-from birds.engine import extras, modes, session, voice
+from birds.engine import extras, modes, session, skills, voice
 from birds.envs import route
 from birds.harness import guard, runner
 from birds.harness.agent import Run, Step
@@ -41,7 +41,7 @@ def bind(request, settings):
 
 
 def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
-    from . import canvas_work, codegit_web
+    from . import canvas_web, canvas_work, codegit_web
 
     execute = getattr(request, "atelier_turn", None)
     if not execute or tainted or canvas_work.asks_runs(request, agent.cfg) or getattr(request, "studio", None):
@@ -51,6 +51,14 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     if result is None:
         return None
     run, commits = result
+    if extra.get("new") and not extra.get("base") and not commits:
+        # Keep the actual reason (save failure, timeout, etc). A Qwen invocation
+        # never ran the classic loop's second attempt.
+        if run.report.get("engine_failure") is None:
+            run.answer = ("No file was saved in the project." if lang == "en" else
+                          "Aucun fichier n’a été enregistré dans le projet.")
+        run.chips = [canvas_web.retry_chip(extra["words"], lang)]
+        return run
     # Never replay an already started task through the conventional loop.
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
                            project={"base": extra["base"], "made": commits})
@@ -108,9 +116,14 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
                    "your plan. Test the changed behavior. Never weaken a test to pass. Report unfinished work.")
+        offered = (*engine.MACHINE_TOOLS, *sorted(allowed))
+        names = voice.resolve(offered, "atelier", True)
+        guides = {name: skills.render(name, lang, names) for name in skills.for_turn("atelier", offered)}
+        if "bird-code-project" in guides:
+            system += "\n" + guides["bird-code-project"].split("---\n")[-1]
         with manager.heartbeat(owner, project):
             started = True
-            active.start(prompt, history=history, system_prompt=system, voice_settings=voice.settings())
+            active.start(prompt, history=history, system_prompt=system, voice_settings=voice.settings(), skills=guides)
             end = min(ctx.deadline - 25, time.monotonic() + seconds)
             while not active.done:
                 if ctx.cancel.is_set() or time.monotonic() >= end:
@@ -126,6 +139,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                         run.steps.append(Step(len(run.steps), event["tool"], {}, result=label,
                                               seconds=event["seconds"], error=event.get("code")))
             result = active.finish(label="Bird Atelier")
+        if not result.ok:
+            run.report["engine_failure"] = result.reason
         answer = guard.redact(result.answer.replace(auth, "***").replace(mcp_token, "***"))
         run.answer = voice.scrub(answer, lang, prompt)[0]
         if result.saved and (result.saved.skipped or result.saved.conflicts):
@@ -136,6 +151,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     except Exception:  # noqa: BLE001 - never expose machine or model diagnostics
         if not started:
             return None
+        run.report["engine_failure"] = "unavailable"
         run.answer = engine.failure("unavailable", lang)
     finally:
         if active is not None:

@@ -8,7 +8,7 @@ import { b64ToBytes, button, h, smooth, t } from "./core.js";
 // thumbnails come as base64 JPEG in the preview (p.media); the CSP has no data: in img-src, so each becomes a
 // blob: URL once (cached by key: the same picture in the stage and the filmstrip is decoded once)
 const blobs = new Map();
-function mediaUrl(media, key) {
+export function mediaUrl(media, key) {
   if (!media || typeof media[key] !== "string") return null;
   if (!blobs.has(key)) {
     try {
@@ -146,9 +146,38 @@ export function chartSvg(ch, w, h) {
   if (unit && (ticks || ch.t === "line"))
     svg.append(s("text", { x: 0, y: 16, "font-size": fs - 2, fill: "#586078", class: "sh-unit" }, unit));
   svg.append(s("line", { x1: left, x2: W, y1: base, y2: base, stroke: "#d9dee8", "stroke-width": 1.5 }));
+  // the value axis does not start at zero: two slanted strokes cut its foot (the chat card's chart.js breakMark)
+  if (lk.break === true && ticks) {
+    const by = y(lo);
+    const bx = left + 12; // on the lowest grid line, clear of its tick label
+    svg.append(s("rect", { x: bx - 9, y: by - 12, width: 18, height: 14, fill: "#ffffff", class: "sh-break" }));
+    svg.append(s("path", { d: `M${bx - 9},${by + 1}L${bx - 1},${by - 11}M${bx + 1},${by + 1}L${bx + 9},${by - 11}`,
+                           fill: "none", stroke: "#586078", "stroke-width": 2, class: "sh-break" }));
+  }
+  // census years (1968, 1975 … 2006, 2007 …) stand at their distance in time on a line, never one slot each
+  const yrs = ch.t === "line" && cats.length >= 3 && cats.every((c) => /^\d{4}$/.test(c)) ? cats.map(Number) : null;
+  const uneven = !!yrs && yrs.slice(1).every((v, i) => v > yrs[i]) &&
+    yrs.slice(1).some((v, i) => v - yrs[i] !== yrs[1] - yrs[0]);
+  const px = (i) => (uneven ? left + slot / 2 + ((yrs[i] - yrs[0]) / (yrs[yrs.length - 1] - yrs[0])) * (W - left - slot)
+    : left + slot * (i + 0.5));
+  if (uneven) {
+    // labels kept left to right while they do not touch; the last year always shown
+    const wid = (i) => cats[i].length * fs * 0.6;
+    const kept = [];
+    cats.forEach((_, i) => {
+      const prev = kept[kept.length - 1];
+      if (prev === undefined || px(i) - wid(i) / 2 >= px(prev) + wid(prev) / 2 + fs * 0.6) kept.push(i);
+    });
+    const last = cats.length - 1;
+    while (kept.length && kept[kept.length - 1] !== last && px(last) - wid(last) / 2 < px(kept[kept.length - 1]) + wid(kept[kept.length - 1]) / 2 + fs * 0.6) kept.pop();
+    if (kept[kept.length - 1] !== last) kept.push(last);
+    for (const i of kept)
+      svg.append(s("text", { x: Math.min(px(i), W - wid(i) / 2), y: plotH - 6, "text-anchor": "middle", "font-size": fs,
+                             fill: "#121a2e" }, cats[i]));
+  }
   const every = Math.max(1, Math.ceil((cats.length * 7 * fs * 0.5) / Math.max(1, W - left)));
   cats.forEach((c, i) => {
-    if (i % every) return; // labels that would overlap: one in N, never cut mid-word on top of each other
+    if (uneven || i % every) return; // labels that would overlap: one in N, never cut mid-word on top of each other
     svg.append(s("text", { x: left + slot * (i + 0.5), y: plotH - 6, "text-anchor": "middle", "font-size": fs,
                            fill: "#121a2e" }, c.slice(0, Math.max(4, Math.floor((slot * every) / (fs * 0.55))))));
   });
@@ -156,7 +185,7 @@ export function chartSvg(ch, w, h) {
     ser.forEach((x, j) => {
       const runs = [[]];
       x.v.forEach((v, i) => {
-        if (has(v)) runs[runs.length - 1].push([left + slot * (i + 0.5), y(v), i]);
+        if (has(v)) runs[runs.length - 1].push([px(i), y(v), i]);
         else if (runs[runs.length - 1].length) runs.push([]);
       });
       runs.forEach((run) => {
@@ -556,10 +585,37 @@ const runsOf = (el, runs) => {
   return el;
 };
 
+/** A document or workbook rendered by Bird (docrender.py, make_word / make_excel): its true pages, as pictures. */
+function renderedPages(p, pages) {
+  const box = h("div", { class: "a4-pages" });
+  const total = Math.max(num(p.total), pages.length);
+  pages.forEach((pg, i) => {
+    const n = t("files.doc.page", { n: i + 1, total });
+    const label = pg.label ? `${pg.label} · ${n}` : n;
+    box.append(
+      h(
+        "figure",
+        { class: "a4-page" },
+        h("img", {
+          src: mediaUrl(p.media, pg.img),
+          alt: `${label}. ${String(pg.alt || "")}`.trim(),
+          decoding: "async",
+          loading: i > 1 ? "lazy" : null,
+        }),
+        h("figcaption", { class: "a4-page-n num", text: label }),
+      ),
+    );
+  });
+  return box;
+}
+
 export function docPreview(p, { onDownload, onEdit } = {}) {
-  const page = h("div", { class: "a4", "data-office": ["modern", "warm"].includes(p.theme) ? p.theme : null });
+  const shots = (Array.isArray(p.pages) ? p.pages : []).filter((x) => x && mediaUrl(p.media, x.img));
+  const page = shots.length
+    ? renderedPages(p, shots)
+    : h("div", { class: "a4", "data-office": ["modern", "warm"].includes(p.theme) ? p.theme : null });
   let list = null;
-  for (const b of Array.isArray(p.blocks) ? p.blocks : []) {
+  for (const b of shots.length ? [] : Array.isArray(p.blocks) ? p.blocks : []) {
     if (!b || typeof b !== "object") continue;
     if (b.k !== "li") list = null;
     if (b.k === "title")
@@ -618,7 +674,9 @@ export function docPreview(p, { onDownload, onEdit } = {}) {
     else if (b.k === "p") page.append(runsOf(h("p", { class: "a4-p" }), b.r));
   }
   if (num(p.more) > 0)
-    page.append(h("p", { class: "a4-cut", text: t("files.doc.more", { n: num(p.more) }) }));
+    page.append(
+      h("p", { class: "a4-cut", text: t(shots.length ? "files.doc.morepages" : "files.doc.more", { n: num(p.more) }) }),
+    );
   const wrap = h(
     "div",
     { class: "a4-wrap is-clipped" },

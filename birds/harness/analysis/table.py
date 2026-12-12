@@ -320,6 +320,14 @@ def _shape(grid: list[list], name: str, meta: dict) -> Table:
     grid = [r for r in grid if any(not is_gap(c) for c in r)]  # blank lines
     if not grid:
         raise TableError("this table is empty")
+    # A matrix pasted from chat may have no labels. Keep the original row numbers
+    # for existing workbook patches, including repetitions of the first data row.
+    matrix = (meta.get("source") == "csv" and len(grid) >= 2 and len(grid[0]) > 0
+              and all(len(row) == len(grid[0]) and all(isinstance(v, str) and
+                      re.fullmatch(r"-?(?:0|[1-9]\d{0,13})(?:[.,]\d+)?", v) for v in row) for row in grid)
+              and not all(re.fullmatch(r"(?:19|20)\d\d", v) for v in grid[0]))
+    if matrix:
+        meta = {**meta, "numeric_first": grid[0]}
     start, n = _header_rows(grid)
     skipped = start
     head = grid[start : start + n]
@@ -350,7 +358,8 @@ def _shape(grid: list[list], name: str, meta: dict) -> Table:
     rows = [r for r in rows if not all(is_gap(c) for c in r)]
     # rows repeating the header (a CSV made by pasting several exports together) are dropped
     head_key = [plain(c) for c in columns]
-    rows = [r for r in rows if [plain(c) if c is not None else "" for c in r] != head_key]
+    if not matrix:
+        rows = [r for r in rows if [plain(c) if c is not None else "" for c in r] != head_key]
     truncated = len(rows) > MAX_ROWS
     rows = rows[:MAX_ROWS]
     total_row = None

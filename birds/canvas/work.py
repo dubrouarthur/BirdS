@@ -1823,7 +1823,7 @@ class Loop:
                 return "rerun", str(last.get("command") or "")
         if last and last.get("ok") and last.get("head") != head and "project_run" in self.tools:
             return "rerun", str(last.get("command") or "")
-        if self.extra.get("page") and "check_page" in self.tools:
+        if self.extra.get("page") and "check_page" in self.tools and (head or not self.extra.get("new")):
             # a web project Bird builds (canvas_work): its page is checked in the browser on the version that ends
             page = self.project.get("last_page") or {}
             if not page or page.get("head") != head:

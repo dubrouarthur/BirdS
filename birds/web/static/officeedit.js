@@ -159,9 +159,9 @@ export function officeEditView(w) {
 function ask(text) {
   const ev = new CustomEvent("bird:send", { cancelable: true, detail: { text } });
   if (window.dispatchEvent(ev)) {
-    const input = document.getElementById("input");
+    const input = document.getElementById("composer-input");
     if (input) {
-      input.value = text;
+      input.value = [input.value, text].filter(Boolean).join("\n\n");
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.focus();
     }

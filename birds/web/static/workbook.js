@@ -79,12 +79,17 @@ function glyph(name) {
 const langOf = (card) => (card?.lang === "en" ? "en" : state.prefs?.lang === "en" ? "en" : "fr");
 // a version Bird delivered by editing the person's file (« ventes-v3.xlsx », officeedit.js): shown in the grid, read
 // only (its edits would be kept nowhere: the next turn starts from the delivered file, never from the grid's log)
-const deliveredRecs = new Map();
-const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || deliveredRecs.get(name) || null;
+const deliveredByConversation = new WeakMap();
+function records() {
+  const key = state.conv || state;
+  if (!deliveredByConversation.has(key)) deliveredByConversation.set(key, new Map());
+  return deliveredByConversation.get(key);
+}
+const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || records().get(name) || null;
 /** The record of a delivered version: the answer's file as the grid reads it. */
 function deliveredRecord(got, family) {
   const rec = { name: got.name, content: got.data, encoding: "base64", wb: { patches: [] }, delivered: { version: got.version, family } };
-  deliveredRecs.set(got.name, rec);
+  records().set(got.name, rec);
   return rec;
 }
 const usable = (att) => att && att.content && !att.lost;
@@ -172,16 +177,29 @@ function downloadMenu(att, lang, sheet) {
 function header(card, lang, att) {
   const w = L(lang);
   const can = usable(att);
+  const made = card.made?.file ? card.made : null; // a workbook Bird made (make_excel, make_sheet): the Classeur's
   return h("div", { class: "wb-head" },
     h("span", { class: "wb-badge", "aria-hidden": "true" }, icon("make_sheet")),
     h("div", { class: "wb-title" },
-      h("p", { class: "card-name wb-name", text: card.name }),
-      h("p", { class: "card-meta wb-meta", text: K.statsLine(card.stats, lang) })),
+      h("p", { class: "card-name wb-name", text: made?.title || card.name, title: card.name }),
+      h("p", { class: "card-meta wb-meta", text: made ? `${w.xlsx} · ${K.statsLine(card.stats, lang)}` : K.statsLine(card.stats, lang) }),
+      // « Valeurs d'exemple »: the harness found no source for the figures (workbook/made.py sample), never the model
+      card.sample ? h("p", { class: "wb-sample" }, icon("info"), h("span", { text: w.sample })) : null),
     card.version > 1 ? chip(fill(w.version, { n: card.version }), "wb-ver") : null,
     h("div", { class: "wb-actions" },
-      can ? h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => openViewer(card.name, { lang }) },
-        icon("expand"), h("span", { text: w.open })) : null,
+      can ? h("button", { type: "button", class: `btn ${made ? "btn-outline" : "btn-quiet"} wb-btn wb-open`,
+        onclick: () => (made ? openDelivered(card.name, { lang }) : openViewer(card.name, { lang })) },
+        icon("expand"), h("span", { text: made ? w.openIn : w.open })) : null,
       can ? downloadMenu(att, lang, card.sheets?.[0]?.name) : null)); // prettier-ignore
+}
+
+/** The record of a workbook Bird made this turn (its card's `made`): the answer's own file, read only in the grid
+ * (a change is asked to Bird and comes back as the next version of the same file). Null when the file's data is gone. */
+function madeRecord(card, turn) {
+  const f = (Array.isArray(turn?.files) ? turn.files : []).find((x) => x?.name === card.made.file && typeof x.data === "string" && x.data);
+  if (!f) return records().get(card.made.file) || null;
+  const fam = K.officeFamily(f.name);
+  return deliveredRecord({ name: f.name, data: f.data, version: card.made.version || fam.n }, fam.n > 1 ? `${fam.stem}${fam.ext}` : f.name);
 }
 
 function formulaText(f) {
@@ -413,7 +431,7 @@ export function renderWorkbookCard(card, turn) {
   ensureCss();
   const lang = langOf(card);
   const w = L(lang);
-  const att = record(card.name);
+  const att = card.made?.file ? madeRecord(card, turn) : record(card.name);
   if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version)) {
     save(); // the version this turn made joins the file's log (the next turn, the grid and the download see it)
     // the grid beside the chat shows it at once, Bird's steps replayed on it (« voir Bird agir », bird-cursor.js)
@@ -423,6 +441,11 @@ export function renderWorkbookCard(card, turn) {
   const root = h("article", { class: "card widget wb-card", "data-card": card.id, lang });
   const parts = [header(card, lang, att)];
   if (card.error) parts.push(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: fill(w.refused, { why: card.error }) })));
+  // what Bird's check still found in a workbook it made (a column left empty, all at 0, a formula in error): said
+  // on the card, from the harness's facts, never hidden behind « prêt »
+  if (card.missing?.length) parts.push(h("div", { class: "wb-missing", role: "note" },
+    h("p", { class: "wb-missing-h" }, icon("alert"), h("span", { text: w.missing })),
+    h("ul", null, card.missing.slice(0, 6).map((x) => h("li", { text: x }))))); // prettier-ignore
   if (card.unchanged) parts.push(h("p", { class: "wb-muted wb-same" }, icon("check"), h("span", { text: fill(w.unchanged, { where: card.unchanged }) })));
   if (card.nofix) parts.push(h("p", { class: "wb-muted wb-same" }, icon("check"), h("span", { text: fill(w.nofix, { where: card.nofix }) })));
   if (card.patch) parts.push(editSection(card, lang, att, live, root));
@@ -431,10 +454,10 @@ export function renderWorkbookCard(card, turn) {
   if (card.query) parts.push(querySection(card, lang, att, live));
   if (card.calc) parts.push(calcSection(card, lang));
   if (card.intent !== "audit" && card.audit?.line && !card.patch?.confirm) parts.push(auditSection(card, lang, false));
-  const keep = K.preservationLines(card.preservation, lang);
+  const keep = card.made ? [] : K.preservationLines(card.preservation, lang); // what is kept of the person's own file
   if (keep.length) parts.push(h("div", { class: "wb-keep" }, keep.map((x) => h("p", null, icon("info"), h("span", { text: x })))));
   parts.push(nextChips(card, lang));
-  parts.push(h("p", { class: "wb-foot" }, icon("shield"), h("span", { text: w.privacy })));
+  if (!card.made) parts.push(h("p", { class: "wb-foot" }, icon("shield"), h("span", { text: w.privacy })));
   parts.push(live);
   root.append(...parts.filter(Boolean));
   void turn;
@@ -534,6 +557,32 @@ if (typeof document !== "undefined")
     }).catch(() => {});
   });
 
+// one spreadsheet (owner 12/12/2026): the workbook Bird made in the turn that just ended opens in the Classeur beside
+// the chat at once on a laptop or a desktop (never on a phone: its card has « Ouvrir dans le Classeur »), once a turn;
+// a newer version of the workbook already open is the listener above's (the grid moves to it)
+const madeShown = new Set();
+function showMade(turn, turns) {
+  if (!turn || turn.status !== "done" || !Array.isArray(turns) || turns[turns.length - 1] !== turn) return;
+  const card = K.madeCard(turn);
+  const key = card && `${turn.id}|${card.made.file}`;
+  if (!card || madeShown.has(key) || !splitFits()) return;
+  madeShown.add(key);
+  const v = viewer;
+  const fam = K.officeFamily(card.made.file);
+  if (v?.root?.isConnected && K.officeFamily(v.att.name).stem === fam.stem && K.officeFamily(v.att.name).ext === fam.ext) return;
+  openDelivered(card.made.file, { lang: card.lang === "en" ? "en" : "fr" }).catch(() => {});
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("bird:turn", (e) => showMade(e.detail?.turn, e.detail?.conv?.turns));
+  // this module loads with the first card that needs it, which may come after its turn's last « bird:turn »: the
+  // turn that just ended (sent in the last minutes, never a conversation reopened later) is read once here
+  queueMicrotask(() => {
+    const turns = state.conv?.turns;
+    const last = Array.isArray(turns) ? turns[turns.length - 1] : null;
+    if (last && Date.now() - (last.started || 0) < 10 * 60e3) showMade(last, turns);
+  });
+}
+
 /** Open a version Bird delivered (the « Ouvrir dans le tableur » of its card, officeedit.js). */
 export async function openDelivered(file, { lang = langOf({}) } = {}) {
   const fam = K.officeFamily(file);
@@ -543,7 +592,7 @@ export async function openDelivered(file, { lang = langOf({}) } = {}) {
   if (!exact && !got) return toast(L(lang).fileGone, "info");
   const att = (state.conv?.attachments || []).find((a) => { const x = K.officeFamily(a.name); return x.stem === fam.stem && x.ext === fam.ext; });
   deliveredRecord(exact ? { name: file, data: exact.data, version: fam.n } : got, att?.name || `${fam.stem}${fam.ext}`);
-  return openViewer(exact ? file : got.name, { lang });
+  return openViewer(exact ? file : got.name, { lang, exactFile: !!exact });
 }
 
 const FULL_KEY = "bird.wb.full";
@@ -574,16 +623,16 @@ async function canvasHost() {
 }
 
 /** Open the user's workbook, beside the chat on a large screen (full screen on a phone). `at`: {sheet, ref}. */
-export async function openViewer(name, { lang = langOf({}), at = null, changed = null } = {}) {
+export async function openViewer(name, { lang = langOf({}), at = null, changed = null, exactFile = false } = {}) {
   await ensureCss();
   const w = L(lang);
   // the person's file that Bird has since edited: the grid opens the newest delivered version, never the old one
   const newer = K.newestDelivered(state.conv?.turns, name);
-  if (newer && newer.name !== name && K.officeFamily(newer.name).n > K.officeFamily(name).n) {
+  if (!exactFile && newer && newer.name !== name && K.officeFamily(newer.name).n > K.officeFamily(name).n) {
     deliveredRecord(newer, K.officeFamily(name).n === 1 ? name : record(name)?.delivered?.family || name);
     name = newer.name;
   }
-  const att = record(name);
+  const att = exactFile ? records().get(name) : record(name);
   if (!usable(att)) return toast(w.fileGone, "info");
   const opener = document.activeElement;
   const my = ++openSeq;

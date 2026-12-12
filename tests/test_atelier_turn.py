@@ -50,6 +50,7 @@ def test_private_turn(scenario):
     args, record, db, _ = scenario
     run, _ = turn.drive(**args)
     assert run.answer == "Terminé."
+    assert "bird-code-project" in record["skills"]
     assert "Mon projet" in record["prompt"] and record["max_wall"] == "200s"
     assert record["relay"] == "https://www.askbird.io/api/atelier/relay/v1"
     key = record["settings"]["mcpServers"]["bird"]["headers"]["Authorization"].split()[-1]

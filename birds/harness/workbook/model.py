@@ -371,7 +371,13 @@ def book_from_csv(path: Path, name: str) -> Book:
     s.max_row = len(rows) + 1
     s.max_col = len(t.columns)
     s.freeze = "A2"
-    return Book(name, "csv", [s], meta={"csv": {"separator": t.meta.get("separator"), "skipped": t.meta.get("skipped"),
+    numeric = t.meta.get("numeric_first")
+    if numeric:
+        for j, raw in enumerate(numeric, 1):
+            s.cells[(1, j)] = float(raw.replace(",", "."))
+        s.bold.clear()
+        s.freeze = None
+    return Book(name, "csv", [s], meta={"csv": {"numeric_first": bool(numeric), "separator": t.meta.get("separator"), "skipped": t.meta.get("skipped"),
                                                  "encoding": t.meta.get("encoding")}})  # fmt: skip
 
 
@@ -545,10 +551,11 @@ def regions(book: Book, sheet: str) -> list[Region]:
         if r in used:
             continue
         cols = rows[r]
-        if len(cols) < 2 or _title_row(s, r, cols, width):
+        matrix = r == 1 and book.kind == "csv" and (book.meta.get("csv") or {}).get("numeric_first")
+        if not matrix and (len(cols) < 2 or _title_row(s, r, cols, width)):
             continue
         vals = [s.cells.get((r, c)) for c in cols]
-        if sum(_is_text(v) for v in vals) < 0.6 * len(vals):
+        if not matrix and sum(_is_text(v) for v in vals) < 0.6 * len(vals):
             continue
         nxt = r + 1
         if nxt not in rows or len([c for c in rows[nxt] if cols[0] <= c <= cols[-1] + 1]) < 1:
@@ -574,13 +581,16 @@ def regions(book: Book, sheet: str) -> list[Region]:
             break
         if last == r:
             continue
-        reg = Region(s.name, r, r + 1, last, c0, c1)
+        reg = Region(s.name, r, r if matrix else r + 1, last, c0, c1)
         title_cell = next((s.cells.get((r - d, c)) for d in (1, 2) for c in (rows.get(r - d) or [])[:1]
                            if isinstance(s.cells.get((r - d, c)), str)), None)  # fmt: skip
         reg.title = title_cell
         # the total row: « Total » in its first cells, or SUMs of the column above
         tail = [s.cells.get((last, c)) for c in range(c0, c1 + 1)]
-        if last > r + 1 and (any(isinstance(v, str) and _TOTAL.match(v) for v in tail[:2]) or (
+        full_sums = all(isinstance(v, str) and re.fullmatch(
+            rf"=SUM\({col_letter(c)}{reg.r0}:{col_letter(c)}{last-1}\)", v, re.I)
+            for c, v in enumerate(tail, c0))
+        if last > reg.r0 and (full_sums or any(isinstance(v, str) and _TOTAL.match(v) for v in tail[:2]) or (
                 sum(isinstance(v, str) and re.match(r"=\s*(SUM|SUBTOTAL|SOMME)\(", v, re.I) is not None
                     for v in tail) >= 1 and sum(v is not None for v in tail) <= max(2, len(tail) // 2 + 1))):  # fmt: skip
             reg.total_row = last
@@ -601,7 +611,7 @@ def _columns(book: Book, reg: Region) -> None:
     s = book.sheet(reg.sheet)
     reg.columns = []
     for c in range(reg.c0, reg.c1 + 1):
-        head = s.cells.get((reg.header, c))
+        head = None if reg.r0 == reg.header else s.cells.get((reg.header, c))
         header = " ".join(str(head).split()) if head is not None else f"Colonne {col_letter(c)}"
         vals, fmts, pats = [], Counter(), Counter()
         firsts: dict[str, tuple[str, int]] = {}

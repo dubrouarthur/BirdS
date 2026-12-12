@@ -1,0 +1,537 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "q": {
+    "fr": "Selon l'AIE, quelle consommation est projetée pour les centres de données du monde en 2030 ?",
+    "en": "According to the IEA, what consumption is projected for the world's data centres in 2030?"
+   },
+   "choices": [
+    {
+     "fr": "Environ 945 TWh",
+     "en": "About 945 TWh"
+    },
+    {
+     "fr": "Environ 94 TWh",
+     "en": "About 94 TWh"
+    },
+    {
+     "fr": "Environ 9 450 TWh",
+     "en": "About 9,450 TWh"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Plus du double des 415 TWh de 2024, soit un peu moins de 3 % de l'électricité mondiale.",
+    "en": "More than double the 415 TWh of 2024, just under 3 % of the world's electricity."
+   },
+   "id": "consomme-q01",
+   "lesson": "electricite",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Un centre de données affiche un PUE de 1,2. Qu'est-ce que cela signifie ?",
+    "en": "A data centre shows a PUE of 1.2. What does that mean?"
+   },
+   "choices": [
+    {
+     "fr": "Pour 1 kWh de calcul, 0,2 kWh de plus pour le reste du bâtiment",
+     "en": "For 1 kWh of computation, 0.2 kWh more for the rest of the building"
+    },
+    {
+     "fr": "Il consomme 1,2 fois moins que la moyenne",
+     "en": "It uses 1.2 times less than average"
+    },
+    {
+     "fr": "Il utilise 1,2 litre d'eau par kWh",
+     "en": "It uses 1.2 litres of water per kWh"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "PUE = énergie totale ÷ énergie informatique : 1,2 signifie 20 % de surcoût.",
+    "en": "PUE = total energy ÷ IT energy: 1.2 means a 20 % overhead."
+   },
+   "id": "consomme-q02",
+   "lesson": "electricite",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Quel poids le refroidissement représente-t-il dans la consommation d'un centre de données ?",
+    "en": "How much does cooling weigh in a data centre's consumption?"
+   },
+   "choices": [
+    {
+     "fr": "De 7 % dans les plus efficaces à plus de 30 % dans les moins efficaces",
+     "en": "From 7 % in the most efficient to over 30 % in the least efficient"
+    },
+    {
+     "fr": "Toujours 90 %",
+     "en": "Always 90 %"
+    },
+    {
+     "fr": "Rien du tout",
+     "en": "Nothing at all"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Les grands centres optimisés refroidissent avec peu d'énergie ; les moins efficaces y consacrent près d'un tiers.",
+    "en": "Large optimised centres cool with little energy; the least efficient spend nearly a third on it."
+   },
+   "id": "consomme-q03",
+   "lesson": "electricite",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quelle énergie l'entraînement de GPT-3 a-t-il demandée selon l'estimation publiée en 2021 ?",
+    "en": "How much energy did training GPT-3 take according to the estimate published in 2021?"
+   },
+   "choices": [
+    {
+     "fr": "Environ 1 287 MWh",
+     "en": "About 1,287 MWh"
+    },
+    {
+     "fr": "Environ 1,3 Wh",
+     "en": "About 1.3 Wh"
+    },
+    {
+     "fr": "Environ 1 287 TWh",
+     "en": "About 1,287 TWh"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un effort important mais ponctuel, que l'usage d'un service populaire dépasse en quelques jours.",
+    "en": "A large but one-off effort, which the usage of a popular service overtakes in a few days."
+   },
+   "id": "consomme-q04",
+   "lesson": "entrainer-utiliser",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Cent millions de personnes posent dix questions par jour, à 0,24 Wh la réponse : quelle énergie chaque jour ?",
+    "en": "A hundred million people ask ten questions a day, at 0.24 Wh per answer: how much energy each day?"
+   },
+   "choices": [
+    {
+     "fr": "240 MWh",
+     "en": "240 MWh"
+    },
+    {
+     "fr": "240 Wh",
+     "en": "240 Wh"
+    },
+    {
+     "fr": "24 TWh",
+     "en": "24 TWh"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "0,24 × 10 × 100 000 000 = 240 000 000 Wh, soit 240 MWh par jour.",
+    "en": "0.24 × 10 × 100,000,000 = 240,000,000 Wh, i.e. 240 MWh a day."
+   },
+   "id": "consomme-q05",
+   "lesson": "entrainer-utiliser",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Avant de comparer deux chiffres d'énergie par réponse, que faut-il connaître ?",
+    "en": "Before comparing two energy-per-answer figures, what do you need to know?"
+   },
+   "choices": [
+    {
+     "fr": "Leur périmètre, leur méthode et la réponse type mesurée",
+     "en": "Their boundary, their method and the typical answer measured"
+    },
+    {
+     "fr": "Seulement le nom du fournisseur",
+     "en": "Only the provider's name"
+    },
+    {
+     "fr": "L'heure à laquelle ils ont été publiés",
+     "en": "The time they were published"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Puces seules, machine entière ou bâtiment complet : le même calcul peut donner des chiffres très différents.",
+    "en": "Chips alone, whole machine or complete building: the same computation can give very different figures."
+   },
+   "id": "consomme-q06",
+   "lesson": "une-reponse",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Combien de réponses médianes à 0,24 Wh faut-il pour l'énergie d'une recharge complète de smartphone (≈ 19 Wh) ?",
+    "en": "How many median answers at 0.24 Wh does it take to match a full smartphone charge (≈ 19 Wh)?"
+   },
+   "choices": [
+    {
+     "fr": "Environ 80",
+     "en": "About 80"
+    },
+    {
+     "fr": "Environ 8",
+     "en": "About 8"
+    },
+    {
+     "fr": "Environ 8 000",
+     "en": "About 8,000"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "19 ÷ 0,24 ≈ 79 : un peu moins de 80 réponses courtes.",
+    "en": "19 ÷ 0.24 ≈ 79: a little under 80 short answers."
+   },
+   "id": "consomme-q07",
+   "lesson": "une-reponse",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Quand le serveur ne connaît pas l'énergie d'une réponse, que montre Bird ?",
+    "en": "When the server does not know an answer's energy, what does Bird show?"
+   },
+   "choices": [
+    {
+     "fr": "La mention indisponible, jamais un zéro",
+     "en": "The word unavailable, never a zero"
+    },
+    {
+     "fr": "Un zéro",
+     "en": "A zero"
+    },
+    {
+     "fr": "Une valeur au hasard",
+     "en": "A random value"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Chaque chiffre porte son étiquette : compté, mesuré, estimé ou indisponible.",
+    "en": "Each figure carries its label: counted, measured, estimated or unavailable."
+   },
+   "id": "consomme-q08",
+   "lesson": "une-reponse",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quelle quantité d'eau Google a-t-il publiée pour sa requête textuelle médiane ?",
+    "en": "How much water did Google publish for its median text prompt?"
+   },
+   "choices": [
+    {
+     "fr": "0,26 mL, environ cinq gouttes",
+     "en": "0.26 mL, about five drops"
+    },
+    {
+     "fr": "26 litres",
+     "en": "26 litres"
+    },
+    {
+     "fr": "Un verre plein",
+     "en": "A full glass"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Cinq gouttes environ pour le refroidissement ; à l'échelle de milliards de requêtes, l'enjeu devient réel.",
+    "en": "About five drops for cooling; at the scale of billions of prompts, the stakes become real."
+   },
+   "id": "consomme-q09",
+   "lesson": "eau-chaleur",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi une tour de refroidissement consomme-t-elle de l'eau ?",
+    "en": "Why does a cooling tower consume water?"
+   },
+   "choices": [
+    {
+     "fr": "Elle évapore de l'eau pour évacuer la chaleur",
+     "en": "It evaporates water to remove heat"
+    },
+    {
+     "fr": "Elle stocke de l'eau potable pour le personnel",
+     "en": "It stores drinking water for staff"
+    },
+    {
+     "fr": "Elle fabrique de la glace pour les serveurs",
+     "en": "It makes ice for the servers"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "L'évaporation emporte la chaleur, mais l'eau évaporée ne revient pas au milieu local.",
+    "en": "Evaporation carries the heat away, but evaporated water does not return to the local environment."
+   },
+   "id": "consomme-q10",
+   "lesson": "eau-chaleur",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Une réponse de 0,24 Wh sur le réseau mondial moyen (473 g de CO₂ par kWh) émet environ…",
+    "en": "A 0.24 Wh answer on the average world grid (473 g of CO₂ per kWh) emits about…"
+   },
+   "choices": [
+    {
+     "fr": "0,11 g de CO₂e",
+     "en": "0.11 g of CO₂e"
+    },
+    {
+     "fr": "11 g de CO₂e",
+     "en": "11 g of CO₂e"
+    },
+    {
+     "fr": "0,0011 g de CO₂e",
+     "en": "0.0011 g of CO₂e"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "0,24 ÷ 1 000 × 473 ≈ 0,11 g, contre environ 0,007 g sur le réseau français.",
+    "en": "0.24 ÷ 1,000 × 473 ≈ 0.11 g, against about 0.007 g on the French grid."
+   },
+   "id": "consomme-q11",
+   "lesson": "carbone",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Qu'est-ce qui rend l'électricité française si peu carbonée ?",
+    "en": "What makes French electricity so low-carbon?"
+   },
+   "choices": [
+    {
+     "fr": "Le nucléaire, l'hydraulique et les renouvelables dominent la production",
+     "en": "Nuclear, hydro and renewables dominate generation"
+    },
+    {
+     "fr": "La France consomme très peu d'électricité",
+     "en": "France uses very little electricity"
+    },
+    {
+     "fr": "Les fumées du charbon y sont filtrées",
+     "en": "Coal fumes are filtered there"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Plus de 95 % de la production était bas carbone en 2025.",
+    "en": "Over 95 % of generation was low-carbon in 2025."
+   },
+   "id": "consomme-q12",
+   "lesson": "carbone",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Que signifie le « e » de CO₂e ?",
+    "en": "What does the \"e\" in CO₂e stand for?"
+   },
+   "choices": [
+    {
+     "fr": "Équivalent : tous les gaz à effet de serre ramenés au CO₂",
+     "en": "Equivalent: all greenhouse gases expressed as CO₂"
+    },
+    {
+     "fr": "Européen",
+     "en": "European"
+    },
+    {
+     "fr": "Électrique",
+     "en": "Electric"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Méthane, protoxyde d'azote et autres gaz sont convertis en quantité de CO₂ au même effet.",
+    "en": "Methane, nitrous oxide and other gases are converted into the amount of CO₂ with the same effect."
+   },
+   "id": "consomme-q13",
+   "lesson": "carbone",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quel gain des ingénieurs de Google jugent-ils possible en combinant modèle efficace, matériel adapté, centre optimisé et bon emplacement ?",
+    "en": "What gain do Google engineers consider possible by combining an efficient model, suitable hardware, an optimised centre and a good location?"
+   },
+   "choices": [
+    {
+     "fr": "Jusqu'à 100 fois moins d'énergie",
+     "en": "Up to 100 times less energy"
+    },
+    {
+     "fr": "Aucun gain",
+     "en": "No gain"
+    },
+    {
+     "fr": "2 % au mieux",
+     "en": "2 % at best"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Les leviers se multiplient entre eux ; les émissions baissent encore davantage.",
+    "en": "The levers multiply one another; emissions fall even further."
+   },
+   "id": "consomme-q14",
+   "lesson": "sobriete",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quel indice signale qu'une tâche mérite un grand modèle ?",
+    "en": "Which clue signals that a task deserves a large model?"
+   },
+   "choices": [
+    {
+     "fr": "Un raisonnement en nombreuses étapes sur un long document",
+     "en": "Many-step reasoning over a long document"
+    },
+    {
+     "fr": "Une faute d'orthographe à corriger",
+     "en": "A spelling mistake to fix"
+    },
+    {
+     "fr": "Une conversion d'unités",
+     "en": "A unit conversion"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Long document, nombreuses étapes, enjeu élevé : sinon, le petit modèle suffit presque toujours.",
+    "en": "Long document, many steps, high stakes: otherwise, the small model is almost always enough."
+   },
+   "id": "consomme-q15",
+   "lesson": "sobriete",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Selon l'AI Index 2025, combien de fois moins de paramètres fallait-il en 2024 qu'en 2022 pour atteindre un même score de référence ?",
+    "en": "According to the AI Index 2025, how many times fewer parameters did it take in 2024 than in 2022 to reach the same reference score?"
+   },
+   "choices": [
+    {
+     "fr": "142 fois",
+     "en": "142 times"
+    },
+    {
+     "fr": "2 fois",
+     "en": "2 times"
+    },
+    {
+     "fr": "Aucune différence",
+     "en": "No difference"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "De 540 milliards de paramètres en 2022 à 3,8 milliards en 2024 : les petits modèles progressent vite.",
+    "en": "From 540 billion parameters in 2022 to 3.8 billion in 2024: small models are progressing fast."
+   },
+   "id": "consomme-q16",
+   "lesson": "geants-oiseau",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Un modèle dense de 400 milliards de paramètres effectue environ combien d'opérations par mot ?",
+    "en": "A dense 400-billion-parameter model carries out roughly how many operations per word?"
+   },
+   "choices": [
+    {
+     "fr": "800 milliards",
+     "en": "800 billion"
+    },
+    {
+     "fr": "400 millions",
+     "en": "400 million"
+    },
+    {
+     "fr": "Deux",
+     "en": "Two"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Environ deux opérations par paramètre : 2 × 400 milliards.",
+    "en": "About two operations per parameter: 2 × 400 billion."
+   },
+   "id": "consomme-q17",
+   "lesson": "geants-oiseau",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Qu'est-ce qui permet à Bird d'aller là où l'énergie est disponible ?",
+    "en": "What allows Bird to go where energy is available?"
+   },
+   "choices": [
+    {
+     "fr": "La légèreté de son modèle",
+     "en": "Its model's lightness"
+    },
+    {
+     "fr": "Un câble plus long",
+     "en": "A longer cable"
+    },
+    {
+     "fr": "Des batteries géantes",
+     "en": "Giant batteries"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un modèle léger tient dans un centre modeste, près d'une source d'énergie, ou sur votre ordinateur.",
+    "en": "A light model fits in a modest centre, near an energy source, or on your computer."
+   },
+   "id": "consomme-q18",
+   "lesson": "energie-disponible",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quel objectif Bird s'est-il fixé pour 2030 ?",
+    "en": "What goal has Bird set itself for 2030?"
+   },
+   "choices": [
+    {
+     "fr": "Une électricité 100 % renouvelable pour chaque réponse",
+     "en": "100 % renewable electricity for every answer"
+    },
+    {
+     "fr": "Doubler sa consommation",
+     "en": "Doubling its consumption"
+    },
+    {
+     "fr": "Construire le plus grand centre de données d'Europe",
+     "en": "Building Europe's largest data centre"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Petit par nature, renouvelable demain : au-delà du bas carbone.",
+    "en": "Small by nature, renewable tomorrow: beyond low-carbon."
+   },
+   "id": "consomme-q19",
+   "lesson": "energie-disponible",
+   "exam": false
+  }
+ ]
+}

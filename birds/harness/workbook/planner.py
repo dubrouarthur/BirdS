@@ -1061,6 +1061,17 @@ def decide(llm, tok, state, words: str, findings: list[dict], *, lang: str = "fr
             base_checked["nofix"] = base["nofix"]  # « rien à corriger dans la sélection »: kept past the schema
     meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": bool(base),
                   **({"scoped": True} if scope is not None else {})}  # fmt: skip
+    # An unambiguous single request has an exact formula. Keep compound
+    # instructions, scoped edits and ambiguous multi-table files with the planner.
+    simple_total = re.fullmatch(
+        r"(?:ajoute[rz]?(?: au tableau)? (?:une |la )?ligne (?:de |des )?tota(?:l|ux)(?: au tableau)?"
+        r"|add (?:a )?totals? row(?: to the table)?)[.! ]*", _words(words))
+    if (simple_total and scope is None and base_checked and base_checked.get("intent") == "edit"
+            and len(state.map.all_regions()) == 1 and len(state.book.sheets) == 1):
+        region = state.map.main_region()
+        if (region.r1 == state.book.sheets[0].max_row and len(region.columns) <= 12
+                and all(o["op"] in ("set_formula", "set_values") for o in base_checked["patch"]["ops"])):
+            return Planned(base_checked, "rules", meta)
     if mode == "rules" or llm is None:
         return Planned(base_checked, "rules", meta)
     from birds.harness.router import parse_raw, structured_extra

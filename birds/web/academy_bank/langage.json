@@ -1,0 +1,513 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "q": {
+    "fr": "Un texte anglais de 400 caractères représente environ combien de jetons ?",
+    "en": "An English text of 400 characters is roughly how many tokens?"
+   },
+   "choices": [
+    {
+     "fr": "Environ 100",
+     "en": "About 100"
+    },
+    {
+     "fr": "Environ 400",
+     "en": "About 400"
+    },
+    {
+     "fr": "Environ 4",
+     "en": "About 4"
+    },
+    {
+     "fr": "Environ 1 000",
+     "en": "About 1,000"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "En anglais, un jeton fait en moyenne environ quatre caractères : 400 ÷ 4 ≈ 100.",
+    "en": "In English, a token averages about four characters: 400 ÷ 4 ≈ 100."
+   },
+   "id": "langage-q01",
+   "lesson": "jetons",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi la même phrase peut-elle demander plus de jetons dans une langue que dans une autre ?",
+    "en": "Why can the same sentence need more tokens in one language than in another?"
+   },
+   "choices": [
+    {
+     "fr": "Le découpage a surtout été appris sur certaines langues",
+     "en": "The splitting was learned mostly on some languages"
+    },
+    {
+     "fr": "Certaines langues ont plus de lettres dans leur alphabet",
+     "en": "Some languages have more letters in their alphabet"
+    },
+    {
+     "fr": "Le modèle traduit tout en anglais avant de lire",
+     "en": "The model translates everything into English before reading"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le vocabulaire de jetons reflète les langues les plus présentes dans les données : les autres sont découpées plus finement.",
+    "en": "The token vocabulary reflects the languages most present in the data: the others are cut more finely."
+   },
+   "id": "langage-q02",
+   "lesson": "jetons",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Que calcule un modèle de langage à chaque pas d'écriture ?",
+    "en": "What does a language model compute at each writing step?"
+   },
+   "choices": [
+    {
+     "fr": "Une probabilité pour chaque jeton possible de son vocabulaire",
+     "en": "A probability for each possible token in its vocabulary"
+    },
+    {
+     "fr": "Une phrase complète d'un seul coup",
+     "en": "A complete sentence in one go"
+    },
+    {
+     "fr": "Une recherche dans une encyclopédie",
+     "en": "A search in an encyclopaedia"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le modèle attribue une probabilité à chaque jeton, puis on en tire un pour continuer le texte.",
+    "en": "The model assigns a probability to each token, then one is drawn to continue the text."
+   },
+   "id": "langage-q03",
+   "lesson": "mot-suivant",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi un modèle peut-il énoncer avec assurance une information fausse ?",
+    "en": "Why can a model confidently state false information?"
+   },
+   "choices": [
+    {
+     "fr": "Il produit une suite plausible, pas forcément vraie",
+     "en": "It produces a plausible sequence, not necessarily a true one"
+    },
+    {
+     "fr": "Il cherche volontairement à tromper",
+     "en": "It deliberately tries to deceive"
+    },
+    {
+     "fr": "Il recopie toujours une source erronée",
+     "en": "It always copies a wrong source"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Prédire le mot le plus vraisemblable ne garantit pas l'exactitude : d'où l'intérêt des sources et des outils.",
+    "en": "Predicting the most likely word does not guarantee accuracy: hence the value of sources and tools."
+   },
+   "id": "langage-q04",
+   "lesson": "mot-suivant",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Que devient le début d'une conversation qui dépasse la fenêtre de contexte ?",
+    "en": "What happens to the start of a conversation that exceeds the context window?"
+   },
+   "choices": [
+    {
+     "fr": "Il n'est plus lu par le modèle",
+     "en": "It is no longer read by the model"
+    },
+    {
+     "fr": "Le modèle l'apprend définitivement",
+     "en": "The model learns it for good"
+    },
+    {
+     "fr": "Rien, la fenêtre est sans limite",
+     "en": "Nothing, the window has no limit"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le modèle ne lit que ce qui tient dans sa fenêtre : au-delà, les éléments anciens sortent du champ.",
+    "en": "The model only reads what fits in its window: beyond it, older items drop out of view."
+   },
+   "id": "langage-q05",
+   "lesson": "contexte",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Dans un très long document, où une information a-t-elle le plus de risques d'être négligée ?",
+    "en": "In a very long document, where is a piece of information most at risk of being overlooked?"
+   },
+   "choices": [
+    {
+     "fr": "Au milieu",
+     "en": "In the middle"
+    },
+    {
+     "fr": "Tout au début",
+     "en": "At the very start"
+    },
+    {
+     "fr": "Tout à la fin",
+     "en": "At the very end"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Les modèles exploitent mieux le début et la fin du contexte que son milieu.",
+    "en": "Models make better use of the start and end of the context than of its middle."
+   },
+   "id": "langage-q06",
+   "lesson": "contexte",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Quelle tâche le modèle répète-t-il des milliards de fois pendant le pré-entraînement ?",
+    "en": "Which task does the model repeat billions of times during pre-training?"
+   },
+   "choices": [
+    {
+     "fr": "Prédire le jeton suivant dans d'immenses corpus de textes",
+     "en": "Predicting the next token in huge text corpora"
+    },
+    {
+     "fr": "Répondre à des questions rédigées une à une par des humains",
+     "en": "Answering questions written one by one by humans"
+    },
+    {
+     "fr": "Appliquer des règles de grammaire programmées à la main",
+     "en": "Applying hand-coded grammar rules"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le pré-entraînement est auto-supervisé : le texte lui-même fournit la bonne réponse, le mot qui suit.",
+    "en": "Pre-training is self-supervised: the text itself provides the right answer, the next word."
+   },
+   "id": "langage-q07",
+   "lesson": "pre-entrainement",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi un modèle ne connaît-il pas l'actualité de la semaine ?",
+    "en": "Why does a model not know this week's news?"
+   },
+   "choices": [
+    {
+     "fr": "Ses connaissances s'arrêtent à la date de fin de son corpus",
+     "en": "Its knowledge stops at the end date of its corpus"
+    },
+    {
+     "fr": "Il refuse de parler d'actualité",
+     "en": "It refuses to talk about current events"
+    },
+    {
+     "fr": "Il oublie tout chaque soir",
+     "en": "It forgets everything every evening"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Ce qui s'est passé après la collecte des données lui est inconnu, sauf si un outil le lui apporte.",
+    "en": "What happened after the data was collected is unknown to it, unless a tool brings it in."
+   },
+   "id": "langage-q08",
+   "lesson": "pre-entrainement",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Quelle leçon a-t-on tirée de l'étude Chinchilla en 2022 ?",
+    "en": "What lesson was drawn from the Chinchilla study in 2022?"
+   },
+   "choices": [
+    {
+     "fr": "À calcul égal, un modèle plus petit entraîné sur plus de données fait mieux",
+     "en": "For the same compute, a smaller model trained on more data does better"
+    },
+    {
+     "fr": "Le plus gros modèle gagne toujours",
+     "en": "The biggest model always wins"
+    },
+    {
+     "fr": "La quantité de données ne compte pas",
+     "en": "The amount of data does not matter"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un modèle de 70 milliards de paramètres nourri de 1 400 milliards de jetons a dépassé un modèle de 280 milliards.",
+    "en": "A 70-billion-parameter model fed 1,400 billion tokens beat a 280-billion model."
+   },
+   "id": "langage-q09",
+   "lesson": "pre-entrainement",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "À quoi sert l'apprentissage par retours humains ?",
+    "en": "What is learning from human feedback for?"
+   },
+   "choices": [
+    {
+     "fr": "Rendre les réponses plus utiles et plus conformes aux attentes",
+     "en": "Making answers more helpful and closer to expectations"
+    },
+    {
+     "fr": "Agrandir le vocabulaire de jetons",
+     "en": "Enlarging the token vocabulary"
+    },
+    {
+     "fr": "Faire tourner les puces plus vite",
+     "en": "Making the chips run faster"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Des personnes comparent des réponses ; le modèle apprend à produire celles qu'elles préfèrent.",
+    "en": "People compare answers; the model learns to produce the ones they prefer."
+   },
+   "id": "langage-q10",
+   "lesson": "affinage",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quel est l'atout d'une méthode d'affinage légère comme LoRA ?",
+    "en": "What is the strength of a light fine-tuning method such as LoRA?"
+   },
+   "choices": [
+    {
+     "fr": "Adapter un modèle en n'entraînant qu'une infime part de paramètres en plus",
+     "en": "Adapting a model by training only a tiny share of extra parameters"
+    },
+    {
+     "fr": "Supprimer la moitié du modèle",
+     "en": "Removing half of the model"
+    },
+    {
+     "fr": "Se passer complètement d'exemples",
+     "en": "Doing entirely without examples"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "On fige le modèle et l'on n'entraîne que de petites matrices ajoutées : beaucoup moins de calcul et de mémoire.",
+    "en": "The model is frozen and only small added matrices are trained: far less computation and memory."
+   },
+   "id": "langage-q11",
+   "lesson": "affinage",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "En quoi consiste la distillation ?",
+    "en": "What does distillation consist of?"
+   },
+   "choices": [
+    {
+     "fr": "Un petit modèle apprend à imiter les réponses d'un plus grand",
+     "en": "A small model learns to imitate the answers of a larger one"
+    },
+    {
+     "fr": "On compresse le texte avant de le lire",
+     "en": "The text is compressed before being read"
+    },
+    {
+     "fr": "On fusionne deux modèles au hasard",
+     "en": "Two models are merged at random"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "L'élève reproduit les probabilités du maître et hérite d'une bonne part de son savoir-faire.",
+    "en": "The student reproduces the teacher's probabilities and inherits a good share of its skill."
+   },
+   "id": "langage-q12",
+   "lesson": "taille",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Qu'a de particulier un modèle à mélange d'experts ?",
+    "en": "What is special about a mixture-of-experts model?"
+   },
+   "choices": [
+    {
+     "fr": "Il n'active qu'une partie de ses paramètres pour chaque jeton",
+     "en": "It activates only part of its parameters for each token"
+    },
+    {
+     "fr": "Un comité humain relit chaque réponse",
+     "en": "A human committee rereads every answer"
+    },
+    {
+     "fr": "Il a été entraîné uniquement par des spécialistes",
+     "en": "It was trained only by specialists"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un aiguilleur envoie chaque jeton vers quelques experts : le calcul par mot baisse.",
+    "en": "A router sends each token to a few experts: computation per word drops."
+   },
+   "id": "langage-q13",
+   "lesson": "taille",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Combien de paramètres compte Bird S 4B ?",
+    "en": "How many parameters does Bird S 4B have?"
+   },
+   "choices": [
+    {
+     "fr": "4 milliards",
+     "en": "4 billion"
+    },
+    {
+     "fr": "4 millions",
+     "en": "4 million"
+    },
+    {
+     "fr": "400 milliards",
+     "en": "400 billion"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le « 4B » du nom signifie quatre milliards de paramètres.",
+    "en": "The \"4B\" in the name means four billion parameters."
+   },
+   "id": "langage-q14",
+   "lesson": "taille",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Qu'appelle-t-on une chaîne de pensée ?",
+    "en": "What is a chain of thought?"
+   },
+   "choices": [
+    {
+     "fr": "Des étapes intermédiaires écrites avant la conclusion",
+     "en": "Intermediate steps written before the conclusion"
+    },
+    {
+     "fr": "Une série de modèles branchés les uns aux autres",
+     "en": "A series of models plugged into one another"
+    },
+    {
+     "fr": "L'historique de toutes vos conversations",
+     "en": "The history of all your conversations"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Écrire les étapes donne au modèle un brouillon et plus de calcul pour les problèmes difficiles.",
+    "en": "Writing the steps gives the model a scratchpad and more computation for hard problems."
+   },
+   "id": "langage-q15",
+   "lesson": "raisonner",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Sur des problèmes à sa portée, que peut obtenir un modèle compact qui réfléchit davantage au moment de répondre ?",
+    "en": "On problems within its reach, what can a compact model achieve by reflecting more at answer time?"
+   },
+   "choices": [
+    {
+     "fr": "Dépasser un modèle environ quatorze fois plus grand, à calcul égal",
+     "en": "Beat a model about fourteen times larger, for the same compute"
+    },
+    {
+     "fr": "Rien de plus qu'avant",
+     "en": "Nothing more than before"
+    },
+    {
+     "fr": "Seulement répondre plus lentement",
+     "en": "Only answer more slowly"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Bien répartir l'effort de réflexion peut valoir mieux qu'un modèle beaucoup plus grand.",
+    "en": "Sharing out reflection effort well can be worth more than a much larger model."
+   },
+   "id": "langage-q16",
+   "lesson": "raisonner",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Chez Bird, d'où viennent les cartes, graphiques et tableaux affichés ?",
+    "en": "At Bird, where do the maps, charts and tables shown come from?"
+   },
+   "choices": [
+    {
+     "fr": "Des résultats des outils ou de vos propres données",
+     "en": "From tool results or your own data"
+    },
+    {
+     "fr": "Du texte rédigé par le modèle",
+     "en": "From text written by the model"
+    },
+    {
+     "fr": "D'illustrations inventées",
+     "en": "From invented illustrations"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le harnais exécute et vérifie : les modules viennent des outils ou de vos données, jamais du texte du modèle.",
+    "en": "The harness runs and checks: modules come from tools or your data, never from the model's text."
+   },
+   "id": "langage-q17",
+   "lesson": "outils-agents",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Comment procède un agent de type ReAct ?",
+    "en": "How does a ReAct-style agent proceed?"
+   },
+   "choices": [
+    {
+     "fr": "Il alterne réflexion, action avec un outil et observation du résultat",
+     "en": "It alternates reflection, action with a tool and observation of the result"
+    },
+    {
+     "fr": "Il répond sans jamais utiliser d'outil",
+     "en": "It answers without ever using a tool"
+    },
+    {
+     "fr": "Il envoie vos courriels sans vous consulter",
+     "en": "It sends your emails without asking you"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Penser, agir, observer, recommencer : la boucle continue jusqu'à la fin de la tâche.",
+    "en": "Think, act, observe, repeat: the loop continues until the task is done."
+   },
+   "id": "langage-q18",
+   "lesson": "outils-agents",
+   "exam": false
+  }
+ ]
+}

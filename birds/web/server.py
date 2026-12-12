@@ -2707,6 +2707,9 @@ def create_app(
     from . import engine_relay_web
 
     engine_relay_web.register(app, s, relay=getattr(app.state, "engine_relay_obj", None))
+    from . import academy
+
+    academy.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(30))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

@@ -160,7 +160,7 @@
 .wb-fmt-toggle {display:none;inline-size:34px;min-block-size:34px}
 .wb-formula.is-fmtopen .wb-fmt-toggle {background:var(--accent-soft);color:var(--accent-strong)}
 /* a narrow pane (a phone, a slim pane beside the chat): the bar folds behind « Mise en forme », a popover in rows */
-@container wbpane (max-width:540px) {
+@container wbpane (max-width: 540px) {
   .wb-fmt {display:none}
   .wb-fmt-toggle {display:inline-flex}
   .wb-formula.is-fmtopen .wb-fmt {position:absolute;inset-block-start:calc(100% + 4px);inset-inline-end:8px;z-index:30;display:flex;flex-wrap:wrap;gap:6px 10px;inline-size:min(300px, calc(100cqi - 16px));padding:8px;border:1px solid var(--line);border-radius:var(--radius-s);box-shadow:var(--shadow-lg)}
@@ -179,7 +179,7 @@
 
 .wb-grid {position:relative;overflow:auto;overscroll-behavior:contain;background:var(--surface);font-size:0.85rem;font-variant-numeric:tabular-nums;outline:none;contain:strict}
 .wb-grid:focus-visible {box-shadow:inset 0 0 0 2px var(--accent)}
-.wb-colhead {position:sticky;inset-block-start:0;z-index:4;block-size:var(--wb-rowh, 28px);background:var(--surface-2);border-block-end:1px solid var(--line-strong)}
+.wb-colhead {position:sticky;inset-block-start:0;z-index:4;block-size: var(--wb-rowh, 28px);background:var(--surface-2);border-block-end:1px solid var(--line-strong)}
 .wb-corner {position:sticky;inset-inline-start:0;z-index:2;inline-size:var(--wb-rhw, 46px);block-size:100%;background:var(--surface-2);border-inline-end:1px solid var(--line-strong)}
 .wb-ch {position:absolute;inset-block:0;display:flex;align-items:center;gap:6px;padding:0 4px 0 8px;border-inline-end:1px solid var(--line);color:var(--muted);font-size:0.75rem;overflow:hidden}
 .wb-letter {font-weight:600}
@@ -194,7 +194,7 @@
 .wb-cmenu:focus-visible {background:var(--line);color:var(--ink)}
 .wb-cmenu .icon {inline-size:14px;block-size:14px}
 .wb-canvas {position:relative}
-.wb-r {position:absolute;inset-inline-start:0;inset-block-start:0;block-size:var(--wb-rowh, 28px);inline-size:100%}
+.wb-r {position:absolute;inset-inline-start:0;inset-block-start:0;block-size: var(--wb-rowh, 28px);inline-size:100%}
 /* the row number and the frozen columns (the file's freeze panes): one block that stays at the left */
 .wb-fix {position:sticky;inset-inline-start:0;z-index:2;inline-size:var(--wb-fixw, var(--wb-rhw, 46px));block-size:100%}
 .wb-fix > .wb-corner,
@@ -306,19 +306,19 @@
 .wb-viewer.is-docked .wb-vsel {max-inline-size:200px}
 /* full screen with the Bird panel: the bar keeps one line, its tools in icons (their names in their tooltips) */
 .wb-viewer.is-full.has-assist .wb-vtools {flex-wrap:nowrap;min-inline-size:0}
-@container wbpane (max-width:1100px) {
+@container wbpane (max-width: 1100px) {
   .wb-viewer.is-full.has-assist .wb-vtools .wb-btn span {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 }
-@container wbpane (max-width:900px) {
+@container wbpane (max-width: 900px) {
   .wb-viewer:is(.is-docked, .is-full.has-assist) .wb-ask span,
   .wb-viewer:is(.is-docked, .is-full.has-assist) .wb-vtools .wb-btn span {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
   .wb-viewer:is(.is-docked, .is-full.has-assist) .wb-vsel {max-inline-size:170px}
 }
-@container wbpane (max-width:640px) {
+@container wbpane (max-width: 640px) {
   .wb-viewer.is-docked .wb-en-long {display:none}
   .wb-viewer.is-docked .wb-en-short {display:inline}
 }
-@container wbpane (max-width:560px) {
+@container wbpane (max-width: 560px) {
   .wb-viewer.is-docked .wb-vtitle {flex:1}
   .wb-viewer.is-docked .wb-more {display:inline-flex}
   .wb-viewer.is-docked .wb-vtools {display:none}
@@ -328,7 +328,7 @@
   .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-vsel {inline-size:100%;max-inline-size:none;margin-block-end:4px}
   .wb-viewer.is-docked .wb-vtop.is-wbmore .wb-dl-menu {inset-inline-end:auto;inset-inline-start:0}
 }
-@container wbpane (max-width:480px) {
+@container wbpane (max-width: 480px) {
   .wb-viewer.is-docked .wb-tabs {display:none}
   .wb-viewer.is-docked .wb-tabsel {display:block}
   .wb-viewer.is-docked .wb-vtop .wb-ver {display:none;/* the bar's own (the panel's cards keep theirs) */}
@@ -529,3 +529,46 @@
 /* a version Bird delivered (edit_office_file), shown read only above the grid */
 .wb-delivered {display:flex;align-items:flex-start;gap:8px;margin:0;padding:8px 12px;border-block-end:1px solid var(--line);background:var(--accent-soft);color:var(--ink-2);font-size:0.85rem;line-height:1.4}
 .wb-delivered .icon {flex:none;inline-size:16px;block-size:16px;margin-block-start:2px;color:var(--accent)}
+
+.wb-sample {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--warn-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.wb-sample .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+.wb-missing {
+  display: grid;
+  gap: 4px;
+  padding-block: 12px;
+  border-block-end: 1px solid var(--line);
+  color: var(--warn-ink);
+  font-size: 0.85rem;
+}
+.wb-missing-h {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-weight: 600;
+}
+.wb-missing-h .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+}
+.wb-missing ul {
+  margin: 0;
+  padding-inline-start: 24px;
+}
+.wb-open {
+  white-space: nowrap;
+}

@@ -1068,8 +1068,12 @@ function filePreview(preview, onDownload, onEdit = null) {
 
 function renderFiles(turn) {
   const inCanvas = turn.answer?.canvas?.files || []; // a Word document is one card: the canvas card
+  // one spreadsheet (workbook/made.py): a workbook Bird made is one card too, the Classeur's (workbook.js)
+  const inClasseur = [...(turn.answer?.widgets || []), ...(turn.widgets || []).flatMap((w) => w?.widgets || [w])]
+    .filter((w) => w?.type === "workbook" && typeof w.made?.file === "string")
+    .map((w) => w.made.file);
   const files = (turn.files || []).filter(
-    (f) => f && typeof f.name === "string" && !inCanvas.includes(f.name),
+    (f) => f && typeof f.name === "string" && !inCanvas.includes(f.name) && !inClasseur.includes(f.name),
   );
   if (!files.length) return null;
   turn.ui.fileOpen = turn.ui.fileOpen || {};
@@ -1084,7 +1088,9 @@ function renderFiles(turn) {
         "",
       ])[1].toUpperCase();
       const p = file.preview || {};
+      const en = state.prefs.lang === "en";
       const meta =
+        p.pages?.length ? (p.total || p.pages.length) + ((p.total || p.pages.length) === 1 ? " page" : " pages") :
         p.kind === "slides"
           ? t("files.slides", { n: p.v === 2 ? p.total || 0 : (p.slides || []).length })
           : p.kind === "document"
@@ -1116,6 +1122,14 @@ function renderFiles(turn) {
       // a deck or document Bird made carries its plan: it can be edited and rebuilt here (editor.js)
       const edit = p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
       const preview = filePreview(p, save, edit);
+      const review = p.rendered && (p.pages?.length || p.slides?.length);
+      const word = ext === "DOCX" && file.data;
+      const conv = state.conv;
+      const actions = (review || word) && h("div", { class: "file-actions" },
+        review ? button("btn-outline btn-small", "expand", en ? "Review by page" : "Réviser par page",
+          () => import("./doc-review.js").then(m => m.openReview(file, save, conv))) : null,
+        word ? button("btn-outline btn-small", "edit", en ? "Edit in Bird" : "Modifier dans Bird",
+          () => lazy.load().then(m => m.canvas.openDocx(conv, {name: file.name, size: file.size, encoding: "base64", content: file.data}))) : null);
       return h(
         "section",
         { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name },
@@ -1140,6 +1154,7 @@ function renderFiles(turn) {
               })
             : null,
         ),
+        actions || null,
         !file.data &&
           h(
             "p",

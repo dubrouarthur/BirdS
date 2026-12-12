@@ -1,0 +1,525 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "q": {
+    "fr": "Qu'ont en commun les définitions de l'IA de l'UNESCO, de l'OCDE et de l'AI Act ?",
+    "en": "What do the UNESCO, OECD and AI Act definitions of AI have in common?"
+   },
+   "choices": [
+    {
+     "fr": "Un système qui déduit un résultat à partir de ses entrées",
+     "en": "A system that infers an output from its inputs"
+    },
+    {
+     "fr": "Une machine dotée d'émotions",
+     "en": "A machine with emotions"
+    },
+    {
+     "fr": "Un robot humanoïde",
+     "en": "A humanoid robot"
+    },
+    {
+     "fr": "Un programme qui ne se trompe jamais",
+     "en": "A program that is never wrong"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Toutes décrivent un système qui infère, à partir de ce qu'il reçoit, des prédictions, contenus, recommandations ou décisions.",
+    "en": "They all describe a system that infers, from what it receives, predictions, content, recommendations or decisions."
+   },
+   "id": "decouvrir-q01",
+   "lesson": "une-idee",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Lequel de ces exemples n'est pas de l'IA ?",
+    "en": "Which of these is not AI?"
+   },
+   "choices": [
+    {
+     "fr": "La traduction automatique",
+     "en": "Machine translation"
+    },
+    {
+     "fr": "Un thermostat réglé sur 20 °C",
+     "en": "A thermostat set to 20 °C"
+    },
+    {
+     "fr": "La reconnaissance vocale",
+     "en": "Speech recognition"
+    },
+    {
+     "fr": "Les recommandations de films",
+     "en": "Film recommendations"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Le thermostat applique une règle fixe ; les autres reposent sur des modèles appris.",
+    "en": "The thermostat applies a fixed rule; the others rely on learned models."
+   },
+   "id": "decouvrir-q02",
+   "lesson": "une-idee",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Pourquoi un assistant IA peut-il exceller en rédaction et se tromper sur une addition ?",
+    "en": "Why can an AI assistant excel at writing yet get an addition wrong?"
+   },
+   "choices": [
+    {
+     "fr": "Parce qu'il prédit du texte plutôt que de calculer",
+     "en": "Because it predicts text rather than calculating"
+    },
+    {
+     "fr": "Parce qu'il est fatigué",
+     "en": "Because it is tired"
+    },
+    {
+     "fr": "Parce que les additions sont interdites",
+     "en": "Because additions are forbidden"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un modèle de langage produit des suites plausibles ; pour un calcul exact, un outil est plus sûr.",
+    "en": "A language model produces plausible sequences; for exact calculation, a tool is safer."
+   },
+   "id": "decouvrir-q03",
+   "lesson": "une-idee",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "En quelle année le terme « intelligence artificielle » apparaît-il dans la proposition de l'atelier de Dartmouth ?",
+    "en": "In which year does the term \"artificial intelligence\" appear in the Dartmouth workshop proposal?"
+   },
+   "choices": [
+    {
+     "fr": "1936",
+     "en": "1936"
+    },
+    {
+     "fr": "1955",
+     "en": "1955"
+    },
+    {
+     "fr": "1984",
+     "en": "1984"
+    },
+    {
+     "fr": "2012",
+     "en": "2012"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "La proposition date de 1955 ; l'atelier se tient à l'été 1956.",
+    "en": "The proposal dates from 1955; the workshop took place in summer 1956."
+   },
+   "id": "decouvrir-q04",
+   "lesson": "histoire",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Qu'est-ce que le perceptron de 1958 ?",
+    "en": "What is the 1958 perceptron?"
+   },
+   "choices": [
+    {
+     "fr": "Un neurone artificiel qui apprend en ajustant ses poids",
+     "en": "An artificial neuron that learns by adjusting its weights"
+    },
+    {
+     "fr": "Le premier ordinateur personnel",
+     "en": "The first personal computer"
+    },
+    {
+     "fr": "Un langage de programmation",
+     "en": "A programming language"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Frank Rosenblatt le décrit comme une unité qui apprend à classer des formes.",
+    "en": "Frank Rosenblatt describes it as a unit that learns to classify shapes."
+   },
+   "id": "decouvrir-q05",
+   "lesson": "histoire",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Que s'est-il passé en 2012 au concours ImageNet ?",
+    "en": "What happened at the ImageNet challenge in 2012?"
+   },
+   "choices": [
+    {
+     "fr": "Un réseau de neurones profond a largement dominé",
+     "en": "A deep neural network won by a wide margin"
+    },
+    {
+     "fr": "Le concours a été annulé",
+     "en": "The challenge was cancelled"
+    },
+    {
+     "fr": "Un système expert a gagné",
+     "en": "An expert system won"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Ce résultat marque le décollage de l'apprentissage profond.",
+    "en": "This result marks the take-off of deep learning."
+   },
+   "id": "decouvrir-q06",
+   "lesson": "histoire",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi parle-t-on des « hivers de l'IA » ?",
+    "en": "Why do people talk about \"AI winters\"?"
+   },
+   "choices": [
+    {
+     "fr": "Les promesses déçues ont fait chuter l'intérêt et les financements",
+     "en": "Broken promises made interest and funding drop"
+    },
+    {
+     "fr": "Les ordinateurs gelaient",
+     "en": "Computers froze"
+    },
+    {
+     "fr": "Les chercheurs ne travaillaient qu'en été",
+     "en": "Researchers only worked in summer"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "L'IA a avancé par vagues, avec des périodes de désillusion.",
+    "en": "AI moved in waves, with periods of disillusion."
+   },
+   "id": "decouvrir-q07",
+   "lesson": "histoire",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Quelle tâche se prête le mieux à une règle écrite ?",
+    "en": "Which task is best suited to a written rule?"
+   },
+   "choices": [
+    {
+     "fr": "Reconnaître un visage",
+     "en": "Recognising a face"
+    },
+    {
+     "fr": "Calculer une TVA",
+     "en": "Calculating VAT"
+    },
+    {
+     "fr": "Traduire un poème",
+     "en": "Translating a poem"
+    },
+    {
+     "fr": "Transcrire une voix",
+     "en": "Transcribing a voice"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Un taux et une multiplication : la règle est exacte, prévisible et sobre.",
+    "en": "A rate and a multiplication: the rule is exact, predictable and frugal."
+   },
+   "id": "decouvrir-q08",
+   "lesson": "regles-ou-exemples",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Un modèle apprend à partir d'exemples qui portent chacun la bonne réponse. C'est…",
+    "en": "A model learns from examples that each carry the right answer. That is…"
+   },
+   "choices": [
+    {
+     "fr": "De l'apprentissage supervisé",
+     "en": "Supervised learning"
+    },
+    {
+     "fr": "De l'apprentissage non supervisé",
+     "en": "Unsupervised learning"
+    },
+    {
+     "fr": "De l'apprentissage par renforcement",
+     "en": "Reinforcement learning"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Les étiquettes (bonnes réponses) définissent l'apprentissage supervisé.",
+    "en": "Labels (right answers) define supervised learning."
+   },
+   "id": "decouvrir-q09",
+   "lesson": "regles-ou-exemples",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Un robot apprend à marcher en tombant, puis en étant récompensé quand il avance. C'est…",
+    "en": "A robot learns to walk by falling, then being rewarded when it moves forward. That is…"
+   },
+   "choices": [
+    {
+     "fr": "Une règle écrite",
+     "en": "A written rule"
+    },
+    {
+     "fr": "De l'apprentissage par renforcement",
+     "en": "Reinforcement learning"
+    },
+    {
+     "fr": "De l'apprentissage non supervisé",
+     "en": "Unsupervised learning"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Essais, récompenses et pénalités : c'est le renforcement.",
+    "en": "Trials, rewards and penalties: that is reinforcement."
+   },
+   "id": "decouvrir-q10",
+   "lesson": "regles-ou-exemples",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Qu'est-ce que le surapprentissage ?",
+    "en": "What is overfitting?"
+   },
+   "choices": [
+    {
+     "fr": "Le modèle colle à ses exemples et généralise mal",
+     "en": "The model sticks to its examples and generalises poorly"
+    },
+    {
+     "fr": "Le modèle apprend trop vite",
+     "en": "The model learns too fast"
+    },
+    {
+     "fr": "Le modèle a trop de données de test",
+     "en": "The model has too much test data"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Comme un élève qui récite les corrigés : parfait sur le connu, faible sur l'inédit.",
+    "en": "Like a student reciting answer keys: perfect on the known, weak on the new."
+   },
+   "id": "decouvrir-q11",
+   "lesson": "apprendre",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "À quoi sert le jeu de test ?",
+    "en": "What is the test set for?"
+   },
+   "choices": [
+    {
+     "fr": "À mesurer la qualité sur des exemples jamais vus",
+     "en": "Measuring quality on never-seen examples"
+    },
+    {
+     "fr": "À entraîner le modèle plus vite",
+     "en": "Training the model faster"
+    },
+    {
+     "fr": "À stocker les poids",
+     "en": "Storing the weights"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Il reste caché pendant l'entraînement pour mesurer honnêtement la généralisation.",
+    "en": "It stays hidden during training to measure generalisation honestly."
+   },
+   "id": "decouvrir-q12",
+   "lesson": "apprendre",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Des données d'entraînement déséquilibrées entre groupes risquent de produire…",
+    "en": "Training data unbalanced between groups risk producing…"
+   },
+   "choices": [
+    {
+     "fr": "Un modèle biaisé",
+     "en": "A biased model"
+    },
+    {
+     "fr": "Un modèle plus juste",
+     "en": "A fairer model"
+    },
+    {
+     "fr": "Aucun effet",
+     "en": "No effect"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un groupe rare dans les exemples est moins bien appris : les erreurs se concentrent sur lui.",
+    "en": "A group that is rare in the examples is learned less well: the errors gather on it."
+   },
+   "id": "decouvrir-q13",
+   "lesson": "apprendre",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Que fait un neurone artificiel ?",
+    "en": "What does an artificial neuron do?"
+   },
+   "choices": [
+    {
+     "fr": "Il pondère ses entrées, les additionne et applique une activation",
+     "en": "It weights its inputs, adds them and applies an activation"
+    },
+    {
+     "fr": "Il stocke une image entière",
+     "en": "It stores a whole image"
+    },
+    {
+     "fr": "Il écrit des règles",
+     "en": "It writes rules"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "C'est une petite formule : somme pondérée puis fonction d'activation.",
+    "en": "It is a small formula: weighted sum then activation function."
+   },
+   "id": "decouvrir-q14",
+   "lesson": "neurones",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Pourquoi la taille d'un modèle compte-t-elle pour l'énergie ?",
+    "en": "Why does a model's size matter for energy?"
+   },
+   "choices": [
+    {
+     "fr": "Chaque mot demande environ deux opérations par paramètre actif",
+     "en": "Each word takes about two operations per active parameter"
+    },
+    {
+     "fr": "Les gros modèles s'éteignent plus souvent",
+     "en": "Big models switch off more often"
+    },
+    {
+     "fr": "La taille n'a aucun effet",
+     "en": "Size has no effect"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le calcul par mot suit la taille : un modèle dix fois plus gros calcule environ dix fois plus.",
+    "en": "Computation per word follows size: a model ten times bigger computes about ten times more."
+   },
+   "id": "decouvrir-q15",
+   "lesson": "neurones",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Que fait la descente de gradient ?",
+    "en": "What does gradient descent do?"
+   },
+   "choices": [
+    {
+     "fr": "Elle ajuste les poids à petits pas pour réduire l'erreur",
+     "en": "It adjusts weights in small steps to reduce the error"
+    },
+    {
+     "fr": "Elle supprime des couches",
+     "en": "It removes layers"
+    },
+    {
+     "fr": "Elle choisit les données",
+     "en": "It chooses the data"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "À chaque pas, chaque poids bouge un peu dans le sens qui fait baisser l'erreur, jusqu'à ce qu'elle ne baisse plus.",
+    "en": "At each step, every weight moves a little in the direction that lowers the error, until it stops going down."
+   },
+   "id": "decouvrir-q16",
+   "lesson": "neurones",
+   "exam": false
+  },
+  {
+   "q": {
+    "fr": "Toutes les IA qui existent aujourd'hui sont…",
+    "en": "Every AI that exists today is…"
+   },
+   "choices": [
+    {
+     "fr": "Spécialisées",
+     "en": "Specialised"
+    },
+    {
+     "fr": "Générales",
+     "en": "General"
+    },
+    {
+     "fr": "Conscientes",
+     "en": "Conscious"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "L'IA générale reste une hypothèse, sans définition partagée.",
+    "en": "General AI remains a hypothesis, with no shared definition."
+   },
+   "id": "decouvrir-q17",
+   "lesson": "ia-faible-forte",
+   "exam": true
+  },
+  {
+   "q": {
+    "fr": "Quand un assistant écrit « je suis désolé », il…",
+    "en": "When an assistant writes \"I am sorry\", it…"
+   },
+   "choices": [
+    {
+     "fr": "Reproduit une tournure apprise",
+     "en": "Reproduces a learned phrasing"
+    },
+    {
+     "fr": "Ressent de la tristesse",
+     "en": "Feels sadness"
+    },
+    {
+     "fr": "Cache une intention",
+     "en": "Hides an intention"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Il n'a ni émotions ni intentions ; il produit des formulations apprises.",
+    "en": "It has neither emotions nor intentions; it produces learned phrasings."
+   },
+   "id": "decouvrir-q18",
+   "lesson": "ia-faible-forte",
+   "exam": false
+  }
+ ]
+}

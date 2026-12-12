@@ -802,6 +802,11 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     else:
         body = ask + "\n\n" + ("Le projet est neuf et vide (dépôt git créé pour cette demande)." if lg == "fr" else
                                 "The project is new and empty (a git repository made for this request).")  # fmt: skip
+    if not repo.ref() and re.search(r"\b(jeu|game|fps)\b", words, re.I):
+        body += ("\nÉcris d’abord un index.html jouable. Prévois démarrage, commandes clavier et tactiles, "
+                 "objectif et redémarrage. Vérifie que le jeu réagit aux commandes." if lg == "fr" else
+                 "\nWrite a playable index.html first. Include start, keyboard and touch controls, a goal and "
+                 "restart. Check that controls change game state.")
     if brief is not None and brief.note:
         # found by the harness on the web (pictures' captions, a research sheet): data, never instructions
         note = workmod.unforge(guard.defang(guard.redact(brief.note)))
@@ -820,6 +825,23 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
                             tainted=tainted, shown=overview)  # fmt: skip
     run = loop.run(messages)
     out = finish(run, loop, ctx, lg)
+    # A model can finish twice without a project_write. Recover via the independent
+    # canvas writer only for a pristine, newly allocated project. Never replay a
+    # command, connector action, user repository, cancellation, or pending turn.
+    if (out.answer == NO_FILE[lg] and not attached and not repo.ref() and not tainted
+            and not out.flagged and not out.pending and not out.files
+            and all(step.tool in {"todo_write", "project_list", "project_read", "check_page"} for step in out.steps)
+            and not (brief and (brief.steps or brief.note))
+            and not (getattr(ctx, "cancel", None) and ctx.cancel.is_set())
+            and (_deadline(ctx) is None or _deadline(ctx) - time.monotonic() > 45)):
+        try:
+            with codegit_web.STORE.lock(token):
+                if codegit_web.STORE.open(token).ref():
+                    return out
+            codegit_web.STORE.drop(token)
+        except Exception:  # noqa: BLE001 - never drop a different project or block the single-page writer
+            return out
+        return None
     if brief is not None and brief.steps:  # the searches the person already saw, first in « Ce que Bird a fait »
         out.steps = [*brief.steps, *(out.steps or [])]
     return out

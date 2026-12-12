@@ -1819,6 +1819,11 @@ export function renderAbout() {
       state.health?.site_url &&
         h("a", { class: "btn btn-quiet", href: sitePage(state.health.site_url, state.prefs.lang) || state.health.site_url, target: "_blank", rel: "noopener", text: t("about.site") }),
     ),
+    h("a", {class:"about-learn", href: state.prefs.lang === "en" ? "/en/academy" : "/academie"},
+      h("div", {}, h("strong",{text:"Bird Academy"}),
+        h("p",{text:state.prefs.lang === "en" ? "Learn to verify answers, protect your data and understand AI’s energy use." :
+          "Apprenez à vérifier les réponses, protéger vos données et comprendre la consommation de l’IA."})),
+      h("span",{"aria-hidden":"true",text:"→"})),
     block(t("about.what"), h("p", { text: t("about.what.p") })),
     block(t("about.deal"), h("p", { text: t("about.deal.p") })),
     block(t("about.where"), h("p", { text: t("about.where.p") })),

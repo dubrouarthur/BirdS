@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "courses": [
+    {"id": "decouvrir", "order": 1, "level": 1, "hero": "hero-decouvrir", "lessonsPlanned": 6, "tint": "blue",
+     "title": {"fr": "Découvrir l'IA", "en": "Discover AI"},
+     "lead": {"fr": "Ce qu'est vraiment l'intelligence artificielle, d'où elle vient et comment une machine apprend à partir d'exemples.", "en": "What artificial intelligence really is, where it comes from and how a machine learns from examples."}},
+    {"id": "langage", "order": 2, "level": 1, "hero": "oiseau-bulle", "lessonsPlanned": 8, "tint": "cream",
+     "title": {"fr": "Comment un modèle de langage écrit", "en": "How a language model writes"},
+     "lead": {"fr": "Jetons, mot suivant, contexte, taille, raisonnement et outils : la mécanique d'un assistant comme Bird.", "en": "Tokens, the next word, context, size, reasoning and tools: the mechanics of an assistant like Bird."}},
+    {"id": "consomme", "order": 3, "level": 1, "hero": "ile-energie", "lessonsPlanned": 8, "tint": "eco",
+     "title": {"fr": "Pourquoi l'IA consomme", "en": "Why AI uses energy"},
+     "lead": {"fr": "Électricité, eau, carbone : ce que coûte une réponse, et comment un modèle léger rapproche les besoins de l'énergie disponible.", "en": "Electricity, water, carbon: what an answer costs, and how a light model brings needs closer to available energy."}},
+    {"id": "usage", "order": 4, "level": 1, "hero": "hero-usage", "lessonsPlanned": 7, "tint": "blue",
+     "title": {"fr": "Bien utiliser l'IA", "en": "Using AI well"},
+     "lead": {"fr": "Écrire une bonne consigne, itérer, vérifier, protéger ses données et choisir la bonne façon d'utiliser Bird.", "en": "Writing a good prompt, iterating, checking, protecting your data and choosing the right way to use Bird."}},
+    {"id": "limites", "order": 5, "level": 2, "hero": "hero-limites", "lessonsPlanned": 6, "tint": "cream",
+     "title": {"fr": "Limites et erreurs", "en": "Limits and errors"},
+     "lead": {"fr": "Hallucinations, biais, désinformation, hypertrucages et consignes cachées : reconnaître les pièges et s'en protéger.", "en": "Hallucinations, bias, disinformation, deepfakes and hidden instructions: spotting the traps and staying safe."}},
+    {"id": "ethique", "order": 6, "level": 2, "hero": "hero-ethique", "lessonsPlanned": 7, "tint": "blue",
+     "title": {"fr": "Éthique et droits", "en": "Ethics and rights"},
+     "lead": {"fr": "La Recommandation de l'UNESCO, l'AI Act, le RGPD, le droit d'auteur et le travail : le cadre qui protège chacun.", "en": "UNESCO's Recommendation, the AI Act, the GDPR, copyright and work: the framework that protects everyone."}},
+    {"id": "travail", "order": 7, "level": 2, "hero": "hero-travail", "lessonsPlanned": 7, "tint": "cream",
+     "title": {"fr": "L'IA au travail", "en": "AI at work"},
+     "lead": {"fr": "Documents, données, code, agents et projets : travailler mieux avec l'IA, en gardant la main.", "en": "Documents, data, code, agents and projects: working better with AI while staying in control."}},
+    {"id": "societe", "order": 8, "level": 2, "hero": "hero-societe", "lessonsPlanned": 6, "tint": "blue",
+     "title": {"fr": "L'IA et la société, demain", "en": "AI and society, tomorrow"},
+     "lead": {"fr": "Éducation, santé, culture, environnement, inclusion et gouvernance : l'IA que nous choisissons ensemble.", "en": "Education, health, culture, environment, inclusion and governance: the AI we choose together."}}
+  ]
+}
