@@ -27,3 +27,24 @@
 4. Réduire le temps d’ouverture des très grands classeurs. Sur la machine de test, la première lecture de 50 000 lignes a pris environ 15 à 17 secondes. Le défilement a parfois dépassé 50 ms pour une tâche du navigateur sous charge. Le serveur relit le fichier à chaque plage demandée.
 
 Les résultats des séries ciblées se recoupent. Ils ne doivent pas être additionnés pour annoncer un total de tests distincts. Les contrôles d’isolation Linux nécessitant des espaces de noms séparés restent à exécuter sur un noyau compatible.
+
+## Complément du 12 décembre · Photos, projets et accès aux outils
+
+### Châteaux de la Loire
+
+Pour reproduire le défaut, ouvrir un projet contenant un titre par château et des balises d’image dont les adresses distantes ne sont pas vérifiées. Demander « Ajoute des images libres de droits à la page. » La révision d’un projet Git pouvait passer directement à la génération de code et sauter la recherche. Le cadre isolé bloquait les adresses distantes alors que la réponse affirmait que les images étaient visibles.
+
+- Bird peut traiter une demande simple de photos sans démarrer de machine. Les modifications combinées conservent la boucle de code. Les légendes et crédits proviennent de la recherche d’images. Un résultat manquant ne donne lieu à aucune annonce de réussite. En cas de conflit, la sauvegarde préserve la version concurrente.
+- Cinq recherches réelles sur Wikimedia Commons ont fourni des vues de Blois, Chenonceau, Amboise, Chambord et Azay-le-Rideau. Les auteurs et les licences CC BY-SA 3.0 ou 4.0 sont indiqués dans l’exercice de la [leçon Atelier](https://www.askbird.io/academie/travail/atelier#ac-offline). Le guide proposé est un exemple écrit pour cette leçon.
+- Avec le serveur de test et les résultats enregistrés, Chromium a vérifié la révision de quatre fiches, la fermeture, le retour au chat et le rechargement. Les octets de chaque JPEG sont identiques dans les données reçues, le canevas et les deux archives téléchargées. Le modèle de cet essai est simulé. Le passage par un compte administrateur de production reste à rejouer.
+- Les tests de régression de la sauvegarde, du résultat partiel et du conflit sont dans `tests/test_project_pictures.py`. Les parcours `canvas_code`, `canvas_code_git` et `canvas_frame_images` couvrent l’aperçu au format standard HTML, l’édition, les erreurs, le retour arrière, les exports et le refus des ressources externes. Le test GitHub s’arrête à une publication simulée.
+
+### Connecteurs et navigation
+
+[Accès direct au catalogue](https://www.askbird.io/?connecteurs=1). Le lien ouvre le sélecteur. Il ne demande aucune autorisation chez les fournisseurs. Les 36 services ont été vérifiés en production avec Chromium, en français sur ordinateur et en anglais sur téléphone simulé. Les 35 logos sont servis par Bird. Le badge FR désigne data.gouv.fr. Les profils avec comptes, les autorisations et les reconnexions ont été testés avec des doubles. Les parcours sont dans `connector_marks`, `connectors_chat` et `chat_ux`.
+
+### Atelier et documents
+
+- Les journaux de production ont signalé deux fins de tâche Atelier, avec une version Git enregistrée pour chacune. Ils ne mesurent pas la qualité du rendu. Le test local de reprise utilise Qwen Code 0.29.9, une base PostgreSQL temporaire et un modèle simulé. Une réouverture dans les quinze minutes peut récupérer le résultat si la machine initiale reste disponible. Sur les 596 tests de ce groupe, 583 passent et 13 nécessitent des espaces de noms Linux indisponibles ici.
+- Sur un même classeur synthétique de 50 000 lignes de données, la première fenêtre de la grille a pris 9,86 s puis 2,71 s en production. La dernière fenêtre a pris 3,87 s puis 1,98 s. Les empreintes des deux fenêtres sont identiques avant et après. Il s’agit d’un passage par version. L’analyse complète continue après la première réponse. Les classeurs complexes et les exports conservent le traitement complet.
+- Dans LibreOffice, une révision Word conserve trois pages, les champs, les en-têtes et les images. Pour PowerPoint, les quatre valeurs d’un graphique en anneau sont lisibles et la révision de 340 à 381 k€ met à jour le graphique et son tableau. Le rendu dans Office pour Windows reste à vérifier.
