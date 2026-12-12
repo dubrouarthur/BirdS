@@ -452,3 +452,78 @@ def test_relay_uses_chat_inference_credentials_and_keeps_them_on_provider():
         env["BIRD_MODEL_35B_FAST_BASE_URL"] = url
         send()
     assert seen == ["Bearer shared", "Bearer dedicated", None, None, None, None]
+
+
+@pytest.mark.parametrize(("lines", "code"), [
+    (STREAM[:2], "upstream_incomplete"),  # interrupted after a tool call
+    ([STREAM[0], b"data: [DONE]"], "upstream_incomplete"),  # no answer
+    ([STREAM[0], b'data: {"choices":['], "upstream_incomplete"),
+    ([sse({"error": "private provider failure"}), b"data: [DONE]"], "upstream_error"),
+    ([sse({"choices": [{"delta": {"tool_calls": 42}}]})], "upstream_incomplete"),
+])
+def test_broken_stream_is_not_acknowledged_and_never_replayed(lines, code):
+    from birds.workshop.engine import classify
+
+    logs = []
+    up = FakeUpstream(lines=lines)
+    r, clock = make(up, logs=logs)
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    t = tok(now=clock())
+    out = b"".join(r.complete("Bearer " + t, body).stream)
+    err = json.loads(out.rsplit(b"data: ", 1)[1])["error"]
+    assert err["code"] == code and classify(1, None, err["message"]) == "relay_down"
+    assert b"[DONE]" not in out and "private provider" not in str((out, logs))
+    rec = json.loads(logs[-1])
+    assert rec["status"] == 502 and rec["refused"] == code and len(up.sent) == 1
+    assert r.counters.usage("turn-0001")["requests"] == 1
+    assert r._try_hold(R.verify(KEY, t, now=clock())) is not None
+
+
+def test_finish_without_done_is_completed_once():
+    logs = []
+    r, clock = make(FakeUpstream(lines=STREAM[:-1]), logs=logs)
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    assert out.count(b"[DONE]") == 1 and out.endswith(b"data: [DONE]\n\n")
+    assert json.loads(logs[-1])["finish"] == "tool_calls"
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("failure", ["private provider token", {"message": "private provider token"}])
+def test_model_credentials_are_not_mistaken_for_a_machine_token(stream, failure):
+    logs = []
+    r, clock = make(FakeUpstream(status=401, body={"error": failure}), logs=logs)
+    body = json.dumps({**json.loads(BODY), "stream": stream}).encode()
+    rep = r.complete("Bearer " + tok(now=clock()), body)
+    ans = json.loads(b"".join(rep.stream).split(b"data: ", 1)[1]) if stream else rep.body
+    assert ans["error"]["code"] == "upstream_auth"
+    assert "private provider" not in str((logs, ans))
+    rec = json.loads(logs[-1])
+    assert rec["status"] == 502 and rec["upstream_status"] == 401
+
+
+@pytest.mark.parametrize("body", [b"{}", b'{"choices":[null]}', b'{"choices":['])
+def test_whole_incomplete_answer_is_rejected(body):
+    r, clock = make(lambda _: R.Upstream(200, body=body))
+    rep = r.complete("Bearer " + tok(now=clock()), BODY)
+    assert rep.status == 502 and rep.body["error"]["code"] == "upstream_incomplete"
+
+
+def test_whole_read_failure_closes_the_connection():
+    import httpx
+
+    closed = []
+
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'{"choices":'
+            raise httpx.ReadError("broken")
+
+        def close(self):
+            closed.append(True)
+
+    ep = Endpoint("https://m.invalid/v1", "bird-35b-fast", "k")
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Broken()))) as client:
+        r, clock = make(R.http_upstream(ep, client=client))
+        rep = r.complete("Bearer " + tok(now=clock()), BODY)
+    assert closed and rep.status == 502 and rep.body["error"]["code"] == "upstream_unreachable"

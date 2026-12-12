@@ -180,6 +180,22 @@ class Workspace:
         except runner.RunnerError as e:
             raise WorkspaceError("runner", str(e)) from None
 
+    def _read_again(self, fetch, *args, **kwargs):
+        """One short retry for a lost reply on a read, on the very same machine and offset.
+
+        Keep this inside _calling: once a transport error leaves it, _lost discards the sync
+        mark and the job can no longer be harvested. The runner already retries a slow wake.
+        Never replay a command, task launch or write.
+        """
+        started = self.clock()
+        try:
+            return fetch(*args, **kwargs)
+        except runner.RunnerDown:
+            if self.clock() - started >= runner.CONNECT_S:
+                raise
+            self.sleep(0.25)
+            return fetch(*args, **kwargs)
+
     def _repo(self) -> gitrepo.Repo:
         return self.store.open(self.token)
 
@@ -264,12 +280,13 @@ class Workspace:
         sst = self.st["sync"]
         with self._calling():
             try:
-                meta = json.loads(runner.get_file(t, self.session, sync.HARVEST_JSON, client=self._client) or b"{}")
+                meta = json.loads(self._read_again(runner.get_file, t, self.session, sync.HARVEST_JSON,
+                                                   client=self._client) or b"{}")  # fmt: skip
             except ValueError:
                 raise WorkspaceError("sync", "invalid project snapshot") from None
             if not isinstance(meta, dict) or meta.get("mark") != sst.get("mark"):
                 raise WorkspaceError("sync", "project snapshot does not match the working copy")
-            data = runner.get_file(t, self.session, sync.HARVEST_ZIP, client=self._client)
+            data = self._read_again(runner.get_file, t, self.session, sync.HARVEST_ZIP, client=self._client)
         cmd = " ".join(str(command).split())
         room = 72 - len("Commande : ``")
         cmd = cmd if len(cmd) <= room else cmd[: room - 1] + "…"
@@ -359,8 +376,8 @@ class Workspace:
         end = self.clock() + max(0.0, min(60.0, float(wait_s or 0)))
         while True:
             with self._calling():
-                got = runner.background(t, self.session, "read", client=self._client, id=tid,
-                                        offset=task["read"] if offset is None else int(offset), limit=int(limit))  # fmt: skip
+                got = self._read_again(runner.background, t, self.session, "read", client=self._client, id=tid,
+                                       offset=task["read"] if offset is None else int(offset), limit=int(limit))  # fmt: skip
             if got.get("text") or got.get("status") != "running" or self.clock() >= end:
                 break
             self.sleep(min(1.0, max(0.1, end - self.clock())))

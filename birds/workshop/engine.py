@@ -369,6 +369,8 @@ class Mapper:
 
     def _tool_use(self, b: dict) -> list[dict]:
         name = str(b.get("name") or "tool")[:64]
+        if name in ("mcp__bird__web_search", "mcp__bird__read_page"):
+            name = name.removeprefix("mcp__bird__")
         args = b.get("input") if isinstance(b.get("input"), dict) else {}
         shown = {k: (_rel(v) if k in ("file_path", "path", "absolute_path", "directory", "dir_path") else v)
                  for k, v in args.items()}  # fmt: skip
@@ -440,7 +442,7 @@ class Mapper:
             summary = self.t("files")
         elif name == "web_search":
             summary = self.t("web")
-        elif name == "web_fetch":
+        elif name in ("web_fetch", "read_page"):
             summary = self.t("fetch")
         elif name == "todo_write":
             summary = self.t("todo")
@@ -561,7 +563,7 @@ def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopp
     if re.search(r"context (size|length)|exceeds the available context|context_length", text):
         return "context"
     if re.search(r"econnrefused|enotfound|econnreset|etimedout|fetch failed|socket hang up|\b50[234]\b|"
-                 r"upstream_unreachable|connection error", text):  # fmt: skip
+                 r"upstream_(?:unreachable|incomplete|error|auth)|connection error", text):  # fmt: skip
         return "relay_down"
     return "crash"
 
@@ -739,13 +741,9 @@ class EngineTurn:
         if exit_code is None and (self.mapper.st.get("exit") or {}).get("code") is not None:
             exit_code = self.mapper.st["exit"]["code"]
         stopped = bool(self.run.get("stopped"))
-        stderr = "" if (res.get("ok") and exit_code in (0, None)) or stopped or self.run.get("lost") else self._stderr()
+        # _stderr also talks to the machine. A failed diagnostic can discard the workspace's sync mark,
+        # so always secure the project first and never reconnect for diagnostics after a failed harvest.
         reason = "" if self.run.get("lost") is None else "unavailable"
-        if not reason:
-            reason = "timeout" if self.run.get("timed_out") else classify(exit_code, res, stderr, stopped)
-        if not res and NO_SESSION.lower() in stderr.lower():
-            reason = "no_session"
-            self.st["session"], self.st["turns"] = "", 0
         if self.run.get("lost") is None and not self.run.get("harvested"):
             cmd = label or (("Bird : " if self.lang != "en" else "Bird: ") + " ".join(str(self.run.get("prompt") or "").split())[:50])
             try:
@@ -756,6 +754,12 @@ class EngineTurn:
             self.run["harvested"] = True
         else:
             saved = None
+        stderr = "" if reason or (res.get("ok") and exit_code in (0, None)) or stopped else self._stderr()
+        if not reason:
+            reason = "timeout" if self.run.get("timed_out") else classify(exit_code, res, stderr, stopped)
+        if not res and NO_SESSION.lower() in stderr.lower():
+            reason = "no_session"
+            self.st["session"], self.st["turns"] = "", 0
         self._revoke()
         usage = {}
         if self.counters is not None:

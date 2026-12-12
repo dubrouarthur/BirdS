@@ -216,7 +216,7 @@ def _port() -> int:
 
 @pytest.fixture(scope="module")
 def machine():
-    work = Path(tempfile.mkdtemp(prefix="bird-ws-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
+    work = Path(tempfile.mkdtemp(prefix="bird-ws-", dir="/var/tmp" if os.access("/var/tmp", os.W_OK) else None))
     os.chmod(work, 0o711)
     port = _port()
     env = {**RUNNER_ENV, "RUNNER_PACKAGES": "pypi,npm", "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work),
@@ -403,3 +403,66 @@ def test_a_stale_engine_harvest_never_changes_the_project(project):
     with pytest.raises(WorkspaceError, match="snapshot"):
         ws.harvest()
     assert "main.py" in project[2].files_at(None)
+
+
+def test_dropped_log_reply_retries_the_same_cursor_without_restarting(project):
+    replies = iter([httpx.RemoteProtocolError("dropped"), {"ok": True, "status": "done", "text": "OK", "next": 45}])
+    sleeps = []
+    ws, rec, state = ws_with(project, {"/v1/bg": lambda _: next(replies)}, sleep=sleeps.append)
+    task = state["tasks"]["batch"] = {"status": "running", "read": 43}
+    state["sync"]["mark"] = "previous"
+    assert ws.read("batch")["text"] == "OK"
+    assert sleeps == [0.25]
+    assert len(rec.seen) == 2 and rec.seen[0] == rec.seen[1]
+    assert rec.seen[0][1]["offset"] == 43 and rec.seen[0][1]["action"] == "read"
+    assert state["sync"]["mark"] == "previous"
+    assert task["read"] == 45 and task["tail"] == "OK" and task["status"] == "done"
+
+
+@pytest.mark.parametrize(("delay", "expected"), [(0, 2), (30, 1)])
+def test_repeated_log_failure_or_slow_timeout_stops_without_a_new_machine(project, delay, expected):
+    now = [0]
+
+    def dropped(_):
+        now[0] += delay
+        return httpx.ReadTimeout("timeout")
+
+    ws, rec, state = ws_with(project, {"/v1/bg": dropped}, sleep=lambda _: None, clock=lambda: now[0])
+    task = state["tasks"]["batch"] = {"status": "running", "read": 0}
+    with pytest.raises(WorkspaceError, match="down"):
+        ws.read("batch")
+    assert len(rec.seen) == expected
+    assert task["status"] == "lost" and ws._target is None
+
+
+def test_a_dropped_start_reply_is_never_retried(project):
+    ws, rec, _ = ws_with(project, {"/v1/files": {"ok": True}, "/v1/exec": {"ok": True, "exit_code": 0, "files": []},
+                                   "/v1/bg": httpx.ReadError("broken")})
+    with pytest.raises(WorkspaceError, match="down"):
+        ws.start("echo test")
+    assert [b["action"] for route, b in rec.seen if route == "/v1/bg"] == ["start"]
+
+
+def test_harvest_tolerates_dropped_reads_and_commits_the_project_once(project):
+    import io
+    import zipfile
+
+    repo = project[2]
+    blob = b"print('updated')\n"
+    meta = {"v": 1, "mark": "current",
+            "changed": [{"path": "main.py", "sha": gitrepo.object_sha("blob", blob)}]}
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("f/main.py", blob)
+    replies = iter([httpx.ReadError("dropped"), {"ok": True, "data": base64.b64encode(json.dumps(meta).encode()).decode()},
+                    httpx.ReadError("dropped"), {"ok": True, "data": base64.b64encode(archive.getvalue()).decode()}])
+    files = [{"name": sync.HARVEST_JSON}, {"name": sync.HARVEST_ZIP}]
+    ws, rec, state = ws_with(project, {"/v1/exec": {"ok": True, "exit_code": 0, "stdout": "", "files": files},
+                                       "/v1/file": lambda _: next(replies)}, sleep=lambda _: None)
+    state["sync"].update(machine="m1", mark="current", commit=repo.ref())
+    ws.target()
+    saved = ws.harvest()
+    assert saved.sha == repo.ref() and repo.files_at(None)["main.py"] == blob
+    assert len(repo.log()) == 2 and ws.stats["commits"] == 1
+    assert [route for route, _ in rec.seen] == ["/v1/exec"] + ["/v1/file"] * 4
+    assert rec.seen[1] == rec.seen[2] and rec.seen[3] == rec.seen[4]

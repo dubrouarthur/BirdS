@@ -199,7 +199,7 @@ def _start(work: Path):
 
 @pytest.fixture(scope="module")
 def volume():
-    work = Path(tempfile.mkdtemp(prefix="bird-atelier-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None))
+    work = Path(tempfile.mkdtemp(prefix="bird-atelier-", dir="/var/tmp" if os.access("/var/tmp", os.W_OK) else None))
     os.chmod(work, 0o711)
     yield work
     shutil.rmtree(work, ignore_errors=True)
@@ -207,12 +207,18 @@ def volume():
         f.unlink(missing_ok=True)
 
 
-@pytest.fixture(scope="module")
-def machine(volume):
+def _first_start(volume):
     url, p, log = _start(volume)
     if not httpx.get(url + "/healthz", timeout=5).json().get("loopback"):
         p.kill()
+        p.wait()
         pytest.skip("no separate namespaces on this kernel: the machine needs them")
+    return url, p, log
+
+
+@pytest.fixture(scope="module")
+def machine(volume):
+    url, p, log = _first_start(volume)
     yield url, log
     p.kill()
     p.wait()
@@ -256,7 +262,7 @@ def test_a_run_reaches_the_registries_gate_and_nothing_else(machine):
 
 def test_the_work_folder_outlives_the_machine(volume):
     """The volume: what a session wrote is there when the service starts again (a restart, a wake after sleep)."""
-    url, p, _ = _start(volume)
+    url, p, _ = _first_start(volume)
     try:
         assert _sh(url, "mkdir -p site && echo bonjour > site/index.html && echo fait", session="garde")[1]["stdout"] == "fait\n"
     finally:

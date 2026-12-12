@@ -111,6 +111,21 @@ def _plain(obj):
     return json.loads(json.dumps(obj, ensure_ascii=False, default=str))
 
 
+def _public_terms(request: str, args) -> dict | None:
+    """Search with the person's words only. No project-only terms, extra queries or arbitrary punctuation."""
+    if not isinstance(args, dict) or not isinstance(args.get("query"), str):
+        return None
+    words = set(re.findall(r"\w+", request.casefold()))
+    terms = re.findall(r"\w+", args["query"].casefold())
+    if not terms or not set(terms) <= words:
+        return None
+    query = " ".join(terms)
+    # Keep personal identifiers intact for the regular web guard, or refuse to send them.
+    if "@" in args["query"] or re.search(r"\d{8,}", query):
+        return None
+    return {"query": query}
+
+
 class Turn:
     """Bird's agent and context for one call of an engine turn: the chat's configuration of the turn's model, the
     turn's state restored, no model call. ``backend``: the HarnessBackend of the turn's model (its ``llm`` composes
@@ -158,6 +173,15 @@ class Turn:
         # Bird's agent-first context (agentfirst.py), as the chat's loop sets it
         ctx.agent_first, ctx.deferred, ctx.todos = True, set(), []
         ctx.home, ctx.search_scope, ctx.recall, ctx.knowledge, ctx.connectors = None, None, None, None, []
+        self.project_web = session.get("mode") == "atelier" and session.get("web") == "bird"
+        if self.project_web:
+            from birds.harness.tools import scope
+
+            # Qwen can read untrusted files on its VM before its very first MCP call. Apply the same
+            # egress restrictions as a chat that has already read a file, even for concurrent calls.
+            if not tainted(ctx):
+                ctx.fetched.append(["file", "(untrusted project workspace)"])
+            ctx.search_scope = scope.parse((session.get("context") or {}).get("search_scope"))
         ctx.draft_edit, ctx.draft_said_by = False, "model"
         ctx.user_name = str((session.get("context") or {}).get("user_name") or "")[:60]
         ctx.web_ok = session.get("web") != "off"
@@ -437,8 +461,17 @@ class Executor:
                                                    "own_reads")}  # fmt: skip
         files_before = len(turn.ctx.files)
         extra = tool.bird in turn.agent.extras
-        step, result = turn.agent._call(tool.bird, args, int(st.get("calls") or 0),
-                                        turn.run, turn.ctx, int(st.get("side_effects") or 0), forced=forced)  # fmt: skip
+        if turn.project_web and tool.bird == "web_search":
+            args = _public_terms(turn.ctx.request, args)
+        if turn.project_web and tool.bird == "web_search" and args is None:
+            from birds.harness.agent import Step
+
+            step = Step(int(st.get("calls") or 0), tool.bird, {}, decision="denied", error="private_query")
+            result = ("Limitez la recherche aux termes publics du dernier message." if lang == "fr" else
+                      "Search only for public terms in the latest user message.")
+        else:
+            step, result = turn.agent._call(tool.bird, args, int(st.get("calls") or 0), turn.run,
+                                            turn.ctx, int(st.get("side_effects") or 0), forced=forced)
         if step.decision == "pause":
             pending = {"tool": tool.bird, "name": tool.name, "arguments": _plain(step.arguments), "at": int(time.time())}
             text = PENDING[lang]

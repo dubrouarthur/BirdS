@@ -89,7 +89,7 @@ def local_machine(tmp_path):
     db = EngineStore(MemoryCalls(), Keyring([("k1", SECRET)]))
     backend = Obj(config={}, llm=None, tok=None, http=None, search=None, model_key=None)
     mcp = mcp_server.Server(db, session.token_key(SECRET), execute.Executor(db, lambda _: backend))
-    machine = Obj(requests=[], db=db)
+    machine = Obj(requests=[], db=db, backend=backend)
 
     def upstream(request):
         machine.requests.append(request)
@@ -172,7 +172,25 @@ def local_request(machine, request):
 
 
 def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkeypatch):
+    from birds.harness import guard
+    from birds.harness.tools import search
+
     machine = local_machine
+    machine.backend.search = object()
+    lookups = []
+
+    def lookup(_, terms, *a, **kw):
+        lookups.extend(terms)
+        return [{"url": "https://docs.example/python", "title": "Python", "snippet": "Official documentation"}], {}
+
+    pages = []
+
+    def fetch(ctx, target, **kw):
+        pages.append(target)
+        return target, "text/plain", b"The print function writes strings to the standard output stream."
+
+    monkeypatch.setattr(search, "search_many", lookup)
+    monkeypatch.setattr(guard, "fetch", fetch)
     driver = lifecycle.FakeDriver(boot_polls=0)
     manager = lifecycle.Manager(store.MemoryStore(), driver, SECRET, health=driver.health, poll_s=0.01)
     monkeypatch.setattr(turn.workshop, "build", lambda _: manager)
@@ -182,18 +200,19 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
     monkeypatch.setattr(turn.runner, "health", lambda _: health)
     monkeypatch.setattr(engine, "served_context", lambda _: 32768)
     owner, remote = "user:" + ALICE, FakeSupabase()
-    agent = Obj(_allowed=lambda: {"calculator"}, cfg=Obj(runner_url="", runner_token=""))
+    agent = Obj(_allowed=lambda: {"calculator", "web_search", "read_page"}, cfg=Obj(runner_url="", runner_token=""))
     state = Obj(engine_relay=lambda: machine.gateway, engine={"store": machine.db})
     request = Obj(code_owner=lambda: owner, runner_ask=False, canvas=None,
                   atelier_turn=partial(turn.drive, settings=Obj(signing_secret=SECRET), owner=owner, state=state))
     plan = Plan(mode="create", kind="code", aid="a0123456789ab")
     history = []
     prompts = ["Crée et teste main.py, et calcule 19,99 € HT avec TVA 20 %.", "Traduis en anglais et teste.",
-               "Relis le fichier sans le modifier."]
+               "Cherche sur le web la documentation Python puis relis le fichier sans le modifier."]
     run_test = ("run_shell_command", {"command": "python3 main.py", "description": "Tester la sortie"})
     with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
         monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
         for i, prompt in enumerate(prompts):
+            request.messages = [*history, {"role": "user", "content": prompt}]
             machine.home = tmp_path / f"turn{i}"
             machine.home.mkdir()
             path = {"file_path": str(machine.home / "project/main.py")}
@@ -202,7 +221,8 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
                 [("mcp__bird__calculate", {"question": "19,99 € HT avec TVA 20 %"}),
                  ("write_file", {**path, "content": 'print("Bonjour")\n'}), run_test, None],
                 [read, ("edit", {**path, "old_string": "Bonjour", "new_string": "Hello"}), run_test, None],
-                [read, None],
+                [read, ("mcp__bird__web_search", {"query": "Python"}),
+                 ("mcp__bird__read_page", {"url": "https://docs.example/python"}), None],
             ][i]
             events = []
             ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=events.append)
@@ -243,6 +263,12 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
                 assert not recovered and not canvases and "Aucun fichier modifié." in run.answer
             history += [dict(role="user", content=prompt), dict(role="assistant", content=run.answer)]
     assert remote.gets == 4 and remote.calls.count("commit") == 2 and len(remote.rows) == 1
-    assert len(machine.requests) == 10
+    assert len(machine.requests) == 12
+    assert "python" in lookups and "docs.example/python" in json.dumps(machine.requests[-2]["messages"][-1])
+    assert pages == ["https://docs.example/python"] and "standard output" in json.dumps(machine.requests[-1]["messages"][-1])
+    for i, body in enumerate(machine.requests):
+        names = {tool["function"]["name"] for tool in body["tools"]}
+        assert not names & {"web_fetch", "web_search"}
+        assert ("mcp__bird__web_search" in names) == (i >= 8)
     assert "Bonjour" in json.dumps(machine.requests[3]["messages"][-1])
     assert "Hello" in json.dumps(machine.requests[7]["messages"][-1])

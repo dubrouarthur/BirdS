@@ -410,9 +410,12 @@ def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None):
                 http.close()
 
         if r.status_code != 200 or not body.get("stream"):
-            data = r.read()
-            close()
-            return Upstream(r.status_code, body=data)
+            try:
+                return Upstream(r.status_code, body=r.read())
+            except httpx.HTTPError as e:
+                raise Refused(502, "upstream_unreachable") from e
+            finally:
+                close()
 
         def lines():
             # SSE separates events with a blank line, and b"" is this iterator's END: a blank line is skipped here
@@ -440,6 +443,18 @@ class Reply:
     status: int
     body: dict | None = None
     stream: Iterator[bytes] | None = None
+
+
+def _upstream_error(status: int, ans: dict, rec: dict) -> Reply:
+    """Keep useful OpenAI errors (notably context overflow), never a provider's authentication details."""
+    rec["upstream_status"] = status
+    err = ans.get("error") if isinstance(ans, dict) else None
+    if status in (401, 403):
+        raise Refused(502, "upstream_auth")
+    if 400 <= status < 600 and isinstance(err, dict) and err.get("message"):
+        rec.update(status=status, refused="upstream_error")
+        return Reply(status, {"error": err})
+    raise Refused(status if 400 <= status < 600 else 502, "upstream_error")
 
 
 class Relay:
@@ -540,16 +555,16 @@ class Relay:
                 ans = json.loads(up.body or b"{}")
             except ValueError:
                 ans = {}
-            if up.status != 200 or not isinstance(ans, dict):
-                err = (ans.get("error") if isinstance(ans, dict) else None) or {}
-                rec.update(status=up.status, upstream_error=str((err or {}).get("type") or "")[:40])
-                return Reply(up.status if 400 <= up.status < 600 else 502,
-                             ans if isinstance(ans, dict) and ans.get("error") else Refused(502, "upstream_error").body())  # fmt: skip
+            if up.status != 200 or not isinstance(ans, dict) or ans.get("error"):
+                return _upstream_error(up.status, ans, rec)
+            choices = ans.get("choices")
+            ch = choices[0] if isinstance(choices, list) and choices else None
+            if not isinstance(ch, dict) or not isinstance(ch.get("message"), dict):
+                raise Refused(502, "upstream_incomplete")
+            msg = ch["message"]
             usage = usage_of(ans)
             ans.pop("timings", None)
             ans["model"] = self.cfg.alias
-            ch = (ans.get("choices") or [{}])[0] if isinstance(ans.get("choices"), list) else {}
-            msg = ch.get("message") or {}
             rec.update(finish=ch.get("finish_reason"), n_tool_calls=len(msg.get("tool_calls") or []))
             return Reply(200, ans)
         except Refused as e:
@@ -576,6 +591,7 @@ class Relay:
         usage: dict = {}
         up = None
         keepalives = 0
+        stopped = threading.Event()
         try:
             deadline = self.monotonic() + self.cfg.slot_wait_s
             held = self._try_hold(c)
@@ -593,32 +609,34 @@ class Relay:
                 rec["refused"] = "busy"
                 yield _sse_error(Refused(429, "busy"))
                 return
-            try:
-                up = self.upstream(out)
-            except Refused as e:
-                rec.update(status=e.status, refused=e.code)
-                yield _sse_error(e)
-                return
+            up = self.upstream(out)
             if up.status != 200 or up.lines is None:
                 try:
-                    err = (json.loads(up.body or b"{}").get("error") or {}) if up.body else {}
-                except (ValueError, AttributeError):
-                    err = {}
-                rec.update(status=up.status, upstream_error=str(err.get("type") or "")[:40] if isinstance(err, dict) else "")
-                yield b"data: " + json.dumps({"error": err if isinstance(err, dict) and err else
-                                              Refused(502, "upstream_error").body()["error"]}).encode() + b"\n\n"  # fmt: skip
+                    ans = json.loads(up.body or b"{}")
+                except ValueError:
+                    ans = {}
+                error = _upstream_error(up.status, ans, rec)
+                yield b"data: " + json.dumps(error.body).encode() + b"\n\n"
                 return
             q: queue.Queue = queue.Queue(maxsize=8192)
+
+            def enqueue(ln):
+                while not stopped.is_set():
+                    try:
+                        q.put(ln, timeout=0.25)
+                        return True
+                    except queue.Full:
+                        continue
+                return False
 
             def pump(lines=up.lines):
                 try:
                     for ln in lines:
-                        q.put(ln)
-                        if not ln:
+                        if not enqueue(ln) or not ln:
                             return
-                except Exception:  # noqa: BLE001 - the stream ends; the client sees it end
+                except Exception:  # noqa: BLE001 - a premature end becomes upstream_incomplete below
                     pass
-                q.put(b"")
+                enqueue(b"")
 
             threading.Thread(target=pump, daemon=True).start()
             first = None
@@ -633,33 +651,58 @@ class Relay:
                     yield b": keep-alive\n\n"
                     continue
                 if not ln:
+                    # Some compatible endpoints close after finish_reason. Earlier EOF, e.g.
+                    # in a tool call, must never be reported as a successful answer to Qwen.
+                    if not finish:
+                        raise Refused(502, "upstream_incomplete")
                     break
                 s = ln.strip()
-                if s.startswith(b"data:") and s[5:].strip() != b"[DONE]":
+                if s.startswith(b"data:"):
+                    if s[5:].strip() == b"[DONE]":
+                        if not finish and first is None:
+                            raise Refused(502, "upstream_incomplete")
+                        break
                     try:
                         j = json.loads(s[5:])
                     except ValueError:
-                        j = None
-                    if isinstance(j, dict):
-                        if j.get("usage") or j.get("timings"):
-                            usage.update(usage_of(j))
-                        if "model" in j:
-                            j["model"] = self.cfg.alias
-                            j.pop("timings", None)
-                            ln = b"data: " + json.dumps(j, separators=(",", ":")).encode()
-                        for ch in j.get("choices") or []:
-                            d = ch.get("delta") or {}
-                            if first is None and (d.get("content") or d.get("reasoning_content") or d.get("tool_calls")):
-                                first = self.monotonic()
-                            for tc in d.get("tool_calls") or []:
-                                tools.add(tc.get("index", 0))
-                            if ch.get("finish_reason"):
-                                finish = ch["finish_reason"]
+                        raise Refused(502, "upstream_incomplete") from None
+                    if not isinstance(j, dict) or j.get("error"):
+                        raise Refused(502, "upstream_error")
+                    if j.get("usage") or j.get("timings"):
+                        usage.update(usage_of(j))
+                    if "model" in j or "timings" in j:
+                        j["model"] = self.cfg.alias
+                        j.pop("timings", None)
+                        ln = b"data: " + json.dumps(j, separators=(",", ":")).encode()
+                    if not isinstance(j.get("choices") or [], list):
+                        raise Refused(502, "upstream_incomplete")
+                    for ch in j.get("choices") or []:
+                        if not isinstance(ch, dict) or not isinstance(ch.get("delta") or {}, dict):
+                            raise Refused(502, "upstream_incomplete")
+                        d = ch.get("delta") or {}
+                        if first is None and (d.get("content") or d.get("reasoning_content") or d.get("tool_calls")):
+                            first = self.monotonic()
+                        if not isinstance(d.get("tool_calls") or [], list):
+                            raise Refused(502, "upstream_incomplete")
+                        for tc in d.get("tool_calls") or []:
+                            if not isinstance(tc, dict) or not isinstance(tc.get("index", 0), int):
+                                raise Refused(502, "upstream_incomplete")
+                            tools.add(tc.get("index", 0))
+                        if ch.get("finish_reason"):
+                            finish = ch["finish_reason"]
                 if s:
                     yield ln + b"\n\n"
             rec.update(status=200, finish=finish, n_tool_calls=len(tools),
-                       ttft_ms=int((first - t0) * 1000) if first else None)  # fmt: skip
+                       ttft_ms=int((first - t0) * 1000) if first is not None else None)  # fmt: skip
+            yield b"data: [DONE]\n\n"
+        except Refused as e:
+            rec.update(status=e.status, refused=e.code)
+            yield _sse_error(e)
+        except GeneratorExit:
+            rec.setdefault("status", 499)
+            raise
         finally:
+            stopped.set()
             if up is not None:
                 try:
                     up.close()
