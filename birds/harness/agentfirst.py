@@ -871,6 +871,69 @@ def _edit_error(msg: str, name: str) -> str:
     return f"{name}: " + msg.removeprefix("edit 1: ") + " No edit made."
 
 
+def review_focus(ctx) -> str:
+    """Only the editor's complete review envelope, with a matching file already available."""
+    if (not ctx.office or ctx.office.get("workbook") or ctx.attached or ctx.knowledge
+            or ctx.connectors or ctx.active_draft):
+        return ""
+    text = (ctx.request or "").strip()
+    if not text.startswith(("Modifie « ", "Edit « ")) or not text.endswith((
+        "\nConserve le reste et fournis une nouvelle version modifiable.",
+        "\nPreserve the rest and return a new editable version.",
+    )):
+        return ""
+    from birds.harness import officetools
+
+    return officetools.review_target(ctx)
+
+
+_REVIEW_STEPS = {"read_file", "edit_office_file", "run_office_script", "list_environment",
+                 "todo_write", "web_search", "read_page", "calculate"}
+
+
+_LITERAL = r'(?:«[^«»\n]{1,80}»|"[^"\n]{1,80}"|“[^“”\n]{1,80}”|[\w%€$-]{1,40})'
+_ONE_REPLACEMENT = re.compile(
+    rf"(?:Page|Slide|Diapositive) [1-9]\d{{0,3}} — "
+    rf"(?:Remplace(?:r)? {_LITERAL} par {_LITERAL}|Replace {_LITERAL} with {_LITERAL}|"
+    rf"Change {_LITERAL} to {_LITERAL})[.]?", re.I,
+)
+
+
+def simple_review(request: str) -> bool:
+    """Only for an already resolved review. Saves the Auto selector, never the file read or validation."""
+    lines = request.strip().splitlines()
+    return len(lines) == 3 and bool(_ONE_REPLACEMENT.fullmatch(lines[1]))
+
+
+def review_tools(offered: list[dict], target: str, steps: list, ctx) -> list[dict]:
+    """Keep a stable prefix across the read, edit and report. Never change tool permissions.
+
+    A failed or unexpected step (including search_tools) restores the usual catalogue.
+    Names alone are enough to discover the rest. Leave each visible tool's schema intact.
+    """
+    native = "make_word" if target.lower().endswith(".docx") else "make_deck"
+    keep = _REVIEW_STEPS | {native}
+    if any(s.error or s.decision != "allow" or s.tool not in keep for s in steps):
+        return offered
+    names = {t["function"]["name"] for t in offered}
+    if not {"read_file", "edit_office_file", "search_tools"} <= names:
+        return offered
+    hidden = names - keep - {"search_tools"}
+    if not hidden:
+        return offered
+    ctx.review_hidden = hidden
+    index = ", ".join(sorted(hidden | set(ctx.deferred)))
+    result = []
+    for tool in offered:
+        fn = tool["function"]
+        if fn["name"] in keep:
+            result.append(tool)
+        elif fn["name"] == "search_tools":
+            desc = "Restore the full catalogue and load tools by keyword or name. Available: " + index
+            result.append({**tool, "function": {**fn, "description": desc}})
+    return result
+
+
 def _search(agent, args: dict, run, ctx) -> str:
     dset = getattr(ctx, "deferred", None) or set()
     pool = [t for t in agent.tools if t["function"]["name"] in dset]
@@ -899,6 +962,11 @@ def _search(agent, args: dict, run, ctx) -> str:
         deck_note = (deck_note + " " + DOCS_SEARCH).strip()  # the same for documents and workbooks (doccode.py)
         if not exact:
             hits = [t for t in hits if t["function"]["name"] not in DOCS_TOOL]
+    if getattr(ctx, "review_hidden", None):
+        # These tools were already loaded before the presentation filter, including
+        # agent-local tools outside the product index. A search always reveals them.
+        deck_note = (deck_note + " Available again: " + ", ".join(sorted(ctx.review_hidden))).strip()
+        ctx.review_hidden = None
     if not hits:
         if deck_note:
             return deck_note

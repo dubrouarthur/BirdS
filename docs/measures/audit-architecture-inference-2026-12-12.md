@@ -1,10 +1,10 @@
 # Bird 35B Fast · Audit d’inférence et du parcours utilisateur
 
-**12 décembre 2026** · Mesures antérieures aux optimisations de ce lot. Les durées de production et les essais locaux sont séparés. Les résultats postérieurs au déploiement restent à mesurer sur un trafic comparable.
+**12 décembre 2026** · Les durées de production et les essais locaux sont séparés. Les gains de latence restent à mesurer sur un trafic comparable.
 
-## Décision proposée
+## Décision
 
-Conserver pour le moment les 262 144 jetons déclarés par Bird. Tester sur une réplique la capacité par séquence, la concurrence et le coût des tours longs. Les premiers gains applicables sans toucher au GPU proviennent des messages courts, du démarrage du chat et des réservations de l’Atelier.
+Bird 35B Fast annonce désormais **160 000 jetons** sur le site. L’Atelier respecte la plus petite limite connue. Garder cette valeur et tester sur une réplique la concurrence et le coût des tours longs avant de réduire encore la fenêtre. La valeur de configuration du site ne mesure pas la capacité physique de chaque emplacement sur le serveur.
 
 1. **Comprendre les attentes de près d’une minute.** Huit exécutions démarrent leur première génération utile après 47 à 67 s. Même une entrée courte peut attendre. Il faut relever la file du serveur, ses redémarrages et les temps de calcul sur les mêmes appels.
 2. **Comparer le débit réel à charge fixe.** Les mesures historiques du 10 décembre donnent 185,8 jetons/s, contre 111,0 sur l’échantillon Atelier récent. Les entrées, la charge et la méthode de comptage diffèrent. On ne peut pas attribuer cet écart à la fenêtre de contexte.
@@ -37,6 +37,12 @@ Période du 11 décembre 2026 à 09 h UTC au 12 décembre à 09 h UTC. Compteurs
 - Le premier jeton dépasse 10 s dans 14 cas. Huit valeurs se situent entre 47,014 et 67,138 s. Ces huit exécutions représentent 21,4 % du temps total. Le cas à 67,138 s cumule 424 jetons d’entrée hors cache sur trois générations. Un autre attend 63,237 s pour une génération de 11 jetons avec 6 700 jetons d’entrée hors cache. Une limite plus basse n’explique pas, à elle seule, comment éviter ces attentes.
 - Des exécutions se chevauchent parfois. Les horodatages à la seconde et l’absence de visibilité sur les autres clients du serveur interdisent de reconstruire sa file de façon fiable.
 
+### Où passent les secondes avant le premier jeton ?
+
+Huit exécutions distinctes ont ensuite fourni les nouveaux compteurs du moteur. Deux premières générations ont mis 56,1 et 57,4 s avant le premier jeton. Le moteur attribue respectivement 54,0 et 54,8 s au traitement de l’entrée. Pour la seconde, la génération des 127 jetons de sortie prend 1,15 s sur un tour de 61,38 s. Aucune reprise réseau ni tentative de réveil enregistrée par Bird sur ces huit exécutions.
+
+Une entrée comparable hors cache (10 808 jetons) a pris 3,18 s de traitement. Une autre avec 10 754 jetons en cache sur 11 100 a livré son premier jeton en 0,43 s. Cet échantillon ne distingue pas la file interne du serveur, la charge des autres clients ou un démarrage à froid. Il justifie de mesurer la variabilité du traitement de l’entrée et la réutilisation des préfixes à taille égale.
+
 ### Atelier et modèle
 
 Qwen Code orchestre les outils. Le relais authentifié de Bird envoie les générations au modèle configuré. Le terminal isolé et l’accès à des domaines Web par l’intermédiaire de Bird ont des règles distinctes. Ouvrir le réseau du terminal ne résout pas la latence du modèle.
@@ -50,10 +56,11 @@ Rejeu des conversations françaises et anglaises de [context_fit_eval.py](../../
 | Capacité par requête | Budget d’historique | Maximum par message | Entrée maximale normale / longue | Tours qui tiennent avec 8 192 jetons de sortie réservés |
 |---:|---:|---:|---:|---:|
 | 262 144 | 48 000 | 16 000 | 17 286 / 47 728 | 72 sur 72 |
+| 160 000 (après mise à jour des consignes) | 48 000 | 16 000 | 17 279 / 47 721 | 72 sur 72 |
 | 65 536 | 44 748 | 16 000 | 17 286 / 40 345 | 72 sur 72 |
 | 32 768 | 11 980 | 5 990 | 17 286 / 19 941 | 72 sur 72 |
 
-Les 24 tours standards envoient la même entrée maximale aux trois capacités. Réduire la capacité ne raccourcit donc pas automatiquement ces requêtes. Les 48 tours longs tiennent à 32 768 grâce à une réduction importante de l’historique, avec risque de perdre une contrainte, une source ou une version précédente. **Si seul le moteur passe à 32 768**, l’essai de désynchronisation échoue sur 32 des 48 tours longs.
+Pour les 24 tours standards, la taille maximale varie de sept jetons suivant la version des consignes. Réduire la capacité ne raccourcit donc pas automatiquement ces requêtes. Les 48 tours longs tiennent à 32 768 grâce à une réduction importante de l’historique, avec risque de perdre une contrainte, une source ou une version précédente. **Si seul le moteur passe à 32 768**, l’essai de désynchronisation échoue sur 32 des 48 tours longs.
 
 La taille maximale de la fenêtre intervient dans la réservation du cache d’attention et parfois la concurrence possible. Le coût de traitement de l’entrée dépend surtout du nombre de jetons réellement lus, des préfixes réutilisés et du moteur. Le contexte déclaré via l’application ne prouve ni le réglage de la machine ni la taille disponible pour chaque requête.
 
@@ -79,6 +86,20 @@ Le relais regroupe les réservations machine et globales. Sur une horloge simula
 
 Les journaux distinguent maintenant `admit_ms` et `slot_retries` du délai total `waited_ms`. Le chat relève les en-têtes, le premier événement, le premier morceau interprété, les tentatives de réveil et les réessais. Le calcul du débit serveur ne retient que les appels où les durées et les jetons correspondants sont renseignés. Les nouveaux champs n’enregistrent ni texte, ni identifiant de compte, ni URL d’endpoint.
 
+### Révisions de fichiers et reprise après un dépassement
+
+Essais hors ligne avec le tokenizer Fast, les outils publics, le mode Auto et le modèle simulé. Le comptage inclut les messages et le catalogue tels que rendus avant la première génération principale. Les pièces réelles sont les fichiers de test de [test_office_edit_tools.py](../../tests/test_office_edit_tools.py). Les deux premières consignes reprennent le format de l’éditeur.
+
+| Demande | Outils visibles avant / après | Jetons d’entrée avant / après |
+|---|---:|---:|
+| Word, page 1, remplacer Acme par Orion | 24 / 10 | 12 030 / 5 908 |
+| PowerPoint, slide 3, change Plants to Operations | 24 / 10 | 11 847 / 5 779 |
+| Résumer le document et faire une présentation illustrée | 24 / 24 | 12 012 / 12 012 |
+
+Une substitution littérale unique sur une page ou une diapositive économise aussi l’appel de choix du niveau Auto. Les consignes multiples et les réglages manuels gardent leur fonctionnement. Le catalogue complet revient en cas d’erreur, de recherche d’outil ou de nouvelle instruction. [Tests de régression](../../tests/test_agent_review_focus.py).
+
+Sur quatre lectures simulées, une limite volontaire de 14 000 jetons et une entrée de 16 021, le moteur conserve désormais les trois lectures les plus récentes en entier. La reprise atteint 13 085 jetons d’entrée en un refus contre 8 773 en deux refus. Les demandes de la personne et le dernier lot de résultats restent intacts quand le serveur fournit le décompte. [Tests de reprise](../../tests/test_context_gap.py).
+
 ## Expérience suivante sur Hugging Face
 
 1. **Établir le témoin.** Lire la capacité réellement servie par séquence, la version de llama.cpp, la charge, la mémoire GPU, le taux de cache, les redémarrages et le nombre de requêtes en file. Le relevé du 10 décembre indiquait `--parallel 1`. Sa valeur actuelle reste à vérifier.
@@ -91,7 +112,7 @@ Le [banc d’essai](../../scripts/bench_inference.py) affiche son plan sans conn
 
 ```sh
 .venv/bin/python scripts/bench_inference.py --words 128 2048 --rounds 2
-.venv/bin/python scripts/bench_inference.py --live --expect-context 262144 --rounds 2 --out temoin.json
+.venv/bin/python scripts/bench_inference.py --live --expect-context 160000 --rounds 2 --out temoin.json
 # Après réglage séparé de la réplique et vérification de sa stabilité
 .venv/bin/python scripts/bench_inference.py --live --expect-context 131072 --rounds 2 --out essai.json
 ```

@@ -2705,6 +2705,7 @@ class Agent:
         af_hinted: list[str] = []
         brief_opening = False
         edit_focus = False
+        review_focus = ""
         af_rounds, af_empty = 0, False
         self._meta = []
         if resume is not None:
@@ -2865,6 +2866,8 @@ class Agent:
             ctx.todos = []
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
+            if not editing and not self.extras:
+                review_focus = agentfirst.review_focus(ctx)
             edit_focus = (editing and not ctx.active_draft and not ctx.knowledge
                           and not ctx.connectors and not ctx.office and not self.extras)
             if editing and not who.references:
@@ -2910,6 +2913,9 @@ class Agent:
                 if not attached and turnchecks.small_talk(req, history):
                     choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)),
                                            "hint", 0.0, None, "small_talk")  # fmt: skip
+                elif review_focus and agentfirst.simple_review(req):
+                    level = reflex.auto_within(reflex.AUTO_FLOOR, getattr(cfg, "reflexion_levels", None))
+                    choice = reflex.Choice(level, "local", 0.0, None, "office_review")
                 else:
                     early, self._reflex_early = getattr(self, "_reflex_early", None), None
                     if early is not None and early[0] == (req, run.lang):
@@ -3539,6 +3545,7 @@ class Agent:
                     # (Kimi CLI's steer); the work goes on with them
                     for said in agentfirst.steered(steer_box, getattr(self, "_steer_emit", None)):
                         edit_focus = False
+                        review_focus = ""
                         messages.append({"role": "user", "content": said})
                 if gen >= cfg.max_steps + spare:
                     run.stop_reason = "max_steps"
@@ -3560,6 +3567,9 @@ class Agent:
                                 offered = agentfirst.adapt(
                                     [t for t in offered if t["function"]["name"] not in later], ctx
                                 ) + list(self._meta)
+                                ctx.review_hidden = None
+                                if review_focus and not af_rounds and (run.steps or not gen):
+                                    offered = agentfirst.review_tools(offered, review_focus, run.steps, ctx)
                                 # Keep the same short prefix for the result. A search, a failed edit,
                                 # a second instruction or another tool restores the full catalogue.
                                 if edit_focus and (
