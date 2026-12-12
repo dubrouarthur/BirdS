@@ -69,6 +69,40 @@ def test_apply_returns_the_stored_patch_and_replay_gives_the_same_state(client):
     assert rows[9][6][3] == "=D9*E8"
 
 
+def test_a_repeated_value_is_a_new_edit_and_survives_export(client):
+    log = []
+    for value in ("77", "42", "77"):
+        patch = {"ops": [{"op": "set_values", "range": "Ventes!J4", "values": [[value]]}]}
+        result = client.post("/api/workbook/apply", json=body(patches=log, patch=patch)).json()
+        assert result["ok"] and result["version"] == len(log) + 2
+        log.append(result["patch"])
+    assert len({p["id"] for p in log}) == 3  # the browser appends each distinct id only once
+    r = client.post("/api/workbook/export", json=body(patches=log))
+    assert openpyxl.load_workbook(io.BytesIO(r.content))["Ventes"]["J4"].value == 77
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_incomplete_history_can_only_be_recovered_explicitly(client, lang):
+    valid = {"ops": [{"op": "set_values", "range": "Ventes!J4", "values": [["77"]]}]}
+    broken = {"ops": [{"op": "obsoleted"}]}
+    data = body(lang=lang, patches=[valid, broken, valid], sheet="Ventes", patch=valid)
+    opened = client.post("/api/workbook/open", json=data).json()
+    assert opened["replay_error"] and opened["version"] == 2
+    for path in ("rows", "apply", "export"):
+        r = client.post(f"/api/workbook/{path}", json=data)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "workbook_history"
+        assert ("historique" if lang == "fr" else "history") in r.json()["detail"]["message"]
+        assert "Content-Disposition" not in r.headers
+    r = client.post("/api/workbook/export", json=body(patches=data["patches"][:1]))
+    assert openpyxl.load_workbook(io.BytesIO(r.content))["Ventes"]["J4"].value == 77
+
+
+def test_last_reopenable_workbook_version_is_not_exceeded(client):
+    patch = {"ops": [{"op": "set_values", "range": "Ventes!J4", "values": [["77"]]}]}
+    r = client.post("/api/workbook/apply", json=body(patches=[patch] * 200, patch=patch))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "workbook_history_full"
+
+
 def test_apply_asks_a_confirmation_before_deleting(client):
     p = {"ops": [{"op": "dedupe", "region": "Ventes!A3:H15"}]}
     d = client.post("/api/workbook/apply", json=body(patch=p)).json()

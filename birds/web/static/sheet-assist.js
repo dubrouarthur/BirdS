@@ -547,7 +547,8 @@ export class SheetAssist {
     this.adopted.add(key);
     if (K.appendPatch(this.v.att, { ...p.ops, id: p.id }, card.version)) this.v.saveLog();
     const chart = (p.ops.ops || []).some((o) => o.op === "add_chart");
-    const steps = Array.isArray(p.steps) && p.steps.length ? p.steps : null;
+    // The panel already shows the chart and its undo action. Keep the plot clear of the replay overlay.
+    const steps = Array.isArray(p.steps) && p.steps.length && (!chart || K.diffCount(p.diff)) ? p.steps : null;
     const act = steps ? { steps, onUndo: () => this.undoTurn(card) } : null;
     await this.v.reload({ changed: p.diff?.changed, at: chart ? null : p.diff?.cells?.[0], chartSheet: chart ? opSheet(p.ops) : null, act });
     const box = this.drawn.get(turn.id)?.querySelector(`[data-patch="${p.id}"]`);

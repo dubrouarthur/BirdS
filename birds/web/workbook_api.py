@@ -71,7 +71,7 @@ def _workspace(body: WbBody, api_error) -> tuple[Path, Path]:
     return tmp, path
 
 
-def _state(body: WbBody, api_error):
+def _state(body: WbBody, api_error, *, recovery=False):
     from birds.harness.workbook import hooks as H
     from birds.harness.workbook.model import WorkbookError
 
@@ -84,7 +84,10 @@ def _state(body: WbBody, api_error):
     except Exception as e:  # noqa: BLE001 - a damaged file (zip check, parser)
         shutil.rmtree(tmp, ignore_errors=True)
         raise api_error(422, "workbook_unreadable", f"this workbook cannot be read ({type(e).__name__})") from None
-    return tmp, st, err
+    if err and not recovery:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise api_error(409, "workbook_history", H.HISTORY_ERROR[body.lang])
+    return tmp, st, H.HISTORY_ERROR[body.lang] if err else ""
 
 
 def _flags(book, sheet: str, r: int, c: int, v, raw) -> str:
@@ -327,7 +330,7 @@ def register(app, guard_request, check_access, api_error) -> None:
     def workbook_open(body: WbBody, request: Request) -> dict:
         guard_request(request)
         check_access(request)
-        tmp, st, err = _state(body, api_error)
+        tmp, st, err = _state(body, api_error, recovery=True)
         try:
             return _open_payload(st, body, err)
         finally:
@@ -358,7 +361,9 @@ def register(app, guard_request, check_access, api_error) -> None:
 
         if not isinstance(body.patch, dict):
             raise api_error(422, "workbook_patch", "a patch is needed")
-        tmp, st, err = _state(body, api_error)
+        if len(body.patches) >= H.MAX_PATCHES:
+            raise api_error(409, "workbook_history_full", H.HISTORY_FULL[body.lang])
+        tmp, st, _err = _state(body, api_error)
         try:
             try:
                 patch = validate({**body.patch, "origin": body.patch.get("origin") or "user"}, st)
@@ -399,12 +404,12 @@ def register(app, guard_request, check_access, api_error) -> None:
 
         from birds.harness.workbook import export as E
 
-        tmp, st, err = _state(body, api_error)
+        tmp, st, _err = _state(body, api_error)
         try:
             data, mime, name, report = E.save(st, body.fmt, body.sheet, body.lang)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        rep = base64.b64encode(json.dumps({**report, **({"replay_error": err} if err else {})}).encode()).decode()
+        rep = base64.b64encode(json.dumps(report).encode()).decode()
         return Response(data, media_type=mime, headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
             "X-Bird-Report": rep, "X-Bird-Name": quote(name), "Cache-Control": "no-store"})  # fmt: skip

@@ -62,6 +62,39 @@ const assert = require("node:assert/strict");
       await retry.click();
       await page.waitForFunction(() => window.viewer.cell(512, 2));
       assert.deepEqual(await view(), ["77", "10", 2, 1]);
+      await page.evaluate(async () => {
+        const v = window.viewer;
+        // A -> B -> A is three edits, even if the first and last operations have identical text.
+        for (const value of ["42", "77"])
+          await v.commit({ op: "set_values", range: v.sheet.name + "!B511", values: [[value]] });
+        await v.reload();
+      });
+      await page.waitForFunction(() => window.viewer.cell(512, 2));
+      assert.deepEqual(await view(), ["77", "10", 4, 3]);
+      await page.evaluate(async () => {
+        const v = window.viewer;
+        await v.commit({ op: "add_chart", data: v.sheet.name + "!A1:B12", type: "bar" });
+        v.revealChart();
+      });
+      const chart = page.locator(".wb-chartbox.is-new");
+      await chart.locator(".c2-title-row button").click({ timeout: 5000 });
+      const plot = page.locator(".wb-plot[open]");
+      await plot.locator("svg").first().waitFor();
+      assert.ok(await plot.evaluate(d => d.scrollWidth <= d.clientWidth + 1));
+      await page.keyboard.press("Escape");
+      assert.equal(await plot.count(), 0);
+      assert.equal(await page.locator("dialog.wb-viewer[open]").count(), 1);
+      await page.evaluate(() => window.viewer.undo());
+      await page.evaluate(async () => {
+        const v = window.viewer;
+        v.att.wb.patches.push({ ops: [{ op: "obsoleted" }] });
+        await v.reload();
+      });
+      const recover = page.getByRole("button", { name: lang === "en" ? "Download v4" : "Télécharger v4" });
+      assert.equal(await page.locator(".wb-viewer .wb-grid").count(), 0);
+      const [download] = await Promise.all([page.waitForEvent("download"), recover.click()]);
+      assert.match(download.suggestedFilename(), /v4\.xlsx$/);
+      assert.equal(await page.evaluate(() => window.viewer.att.wb.patches.length), 4);
       assert.deepEqual(errors, []);
       await page.close();
     }
