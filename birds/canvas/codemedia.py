@@ -993,7 +993,10 @@ def with_credits(files: list[dict], doc: dict, lang: str) -> list[dict]:
     if not files:
         return files
     have = assets(doc)
-    pics = used(files, doc)
+    # An imported local image has no verified licence. Avoid fabricating attribution or erasing an
+    # existing credit footer when a ZIP is opened on a different device without its chat metadata.
+    shown = used(files, doc)
+    pics = [m for m in shown if m.get("kind") != "user" or m.get("credit") or m.get("licence")]
     i = codefiles.entry_index(files)
     out = [dict(f) for f in files]
     for f in out:
@@ -1001,6 +1004,8 @@ def with_credits(files: list[dict], doc: dict, lang: str) -> list[dict]:
             f["text"] = _alt_fix(f["text"], have)
     e = out[i]
     if e.get("lang") != "html":
+        return out
+    if shown and not pics:
         return out
     text = _CREDITS.sub("", e["text"])
     block = credits_html(pics, lang)
@@ -1299,7 +1304,7 @@ def audit_page(files: list[dict], ev, lang: str) -> tuple[list[dict], int]:
 
 def credits_md(doc: dict, lang: str = "fr") -> str:
     """CREDITS.md of the .zip (also built in the browser: canvas-code.js ``creditsFile``)."""
-    pics = list(assets(doc).values())
+    pics = [m for m in assets(doc).values() if m.get("kind") != "user" or m.get("credit") or m.get("licence")]
     if not pics:
         return ""
     fr = lang != "en"

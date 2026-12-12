@@ -1103,7 +1103,7 @@ def code_pictures_said(doc: dict, pics: CodePictures, lang: str) -> str:
     from birds.canvas import code as codefiles
     from birds.canvas import codemedia
 
-    shown = codemedia.used(codefiles.files_of(doc), doc)
+    shown = [m for m in codemedia.used(codefiles.files_of(doc), doc) if m.get("kind") != "user"]
     lines = []
     if shown and pics.found:
         n = len(shown)

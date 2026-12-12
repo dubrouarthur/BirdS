@@ -319,6 +319,7 @@ class NewBody(BaseModel):
 class FileBody(Ref):
     paths: list[str] = Field(max_length=MAX_OPEN)
     rev: str | None = Field(default=None, max_length=100)
+    media: bool = False
 
 
 class CommitBody(Ref):
@@ -527,13 +528,14 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     @app.post("/api/code/project/files")
     def project_files(body: FileBody, request: Request) -> dict:
-        """Files to open in the canvas (text only; a binary file is said, not sent)."""
+        """Text files to open, plus a bounded set of local pictures when the canvas asks for them."""
         gate(request)
         lang = lang_of(body.lang)
         repo = opened(body.project, lang, request)
         try:
             paths = [gitrepo.clean_path(p) for p in body.paths]
-            got = repo.files_at(body.rev, paths=paths)
+            rev = repo.resolve(body.rev)
+            got = repo.files_at(rev, paths=paths)
         except GitError as e:
             raise refuse(e, lang) from None
         out = []
@@ -544,7 +546,15 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
                         "size": len(data) if data is not None else None,
                         "why": None if text is not None and len(text) <= MAX_TEXT_FILE else
                         "missing" if data is None else "binary" if text is None else "large"})  # fmt: skip
-        return {"files": out, "head": repo.ref()}
+        result = {"files": out, "head": repo.ref()}
+        if body.media:
+            from . import project_media
+
+            try:
+                result.update(project_media.collect(repo, rev, out))
+            except GitError as e:
+                raise refuse(e, lang) from None
+        return result
 
     @app.post("/api/code/project/commit")
     async def project_commit(body: CommitBody, request: Request) -> dict:
