@@ -486,3 +486,72 @@ def test_stop_during_preparation_cannot_restart_a_classic_run():
     request = Obj(atelier_turn=lambda **kw: ctx.cancel.set(), runner_ask=False)
     with pytest.raises(Cancelled):
         turn.attempt(Obj(cfg=Obj()), request, ctx, {"token": "p"}, "x", [], "fr", False)
+
+
+def test_gap_in_the_log_cannot_confirm_success_or_join_unrelated_lines(scenario, capsys):
+    args, _, _, ws = scenario
+    events, saves = [], []
+    args["ctx"].emit = events.append
+    # Splicing the two fragments would fabricate a complete command event before the success message.
+    opening = '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"run_shell_command"'
+    closing = ',"input":{"command":"private"}}]}}\n'
+    end = json.dumps({"type": "result", "subtype": "success", "result": "Terminé. Tout fonctionne."})
+    start = len(opening) + 99
+    size = start + len(closing + end)
+    pages = iter([dict(text=opening, status="running", next=len(opening), size=len(opening), dropped=0),
+                  dict(text=closing + end, status="done", next=size, size=size, dropped=start, exit_code=0)])
+    ws.read = lambda *a, **kw: next(pages)
+    ws.harvest = saves.append
+    run, _ = turn.drive(**args)
+    assert run.report["engine_failure"] == "incomplete"
+    assert not run.steps and not events and saves == ["Bird Atelier"]
+    assert "journal" in run.answer and "Tout fonctionne" not in run.answer
+    event = _last_event(capsys)
+    assert event["outcome"] == "failed" and event["reason"] == "incomplete"
+    assert "private" not in str([event, run.answer])
+
+
+def test_eviction_of_already_read_bytes_has_no_effect(scenario):
+    args, _, _, ws = scenario
+    first = '{"type":"result","subtype":"success",'
+    last = '"result":"OK"}'
+    size = len(first + last)
+    pages = iter([dict(text=first, status="running", next=len(first), size=len(first)),
+                  dict(text=last, status="done", next=size, size=size, dropped=len(first), exit_code=0)])
+    ws.read = lambda *a, **kw: next(pages)
+    run, _ = turn.drive(**args)
+    assert run.answer == "OK" and not run.report.get("engine_failure")
+
+
+@pytest.mark.parametrize("single_page", [True, False])
+def test_oversized_stream_event_cannot_hide_a_failure(scenario, monkeypatch, single_page):
+    args, _, _, ws = scenario
+    monkeypatch.setattr(engine, "STREAM_LINE_MAX", 128)
+    oversized = json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "is_error": True, "content": "private log " * 50}]}})
+    end = json.dumps({"type": "result", "subtype": "success", "result": "Everything passed"})
+    log = oversized + "\n" + end
+
+    def read(*a, offset, **kwargs):
+        stop = len(log) if single_page else min(offset + 49, len(log))
+        return dict(text=log[offset:stop], status="done", next=stop, size=len(log), exit_code=0)
+
+    ws.read = read
+    run, _ = turn.drive(**{**args, "lang": "en"})
+    assert run.report["engine_failure"] == "incomplete"
+    assert "log is incomplete" in run.answer and "private" not in run.answer and "Everything passed" not in run.answer
+
+
+@pytest.mark.parametrize("broken_save", [False, True])
+def test_final_success_after_lost_steps_is_not_a_verdict(scenario, broken_save):
+    args, _, _, ws = scenario
+    text = json.dumps({"type": "result", "subtype": "success", "result": "Terminé."})
+    ws.read = lambda *a, **kw: dict(text=text, status="done", next=99 + len(text), size=99 + len(text),
+                                  dropped=99, exit_code=0)
+    if broken_save:
+        def fail(*_):
+            raise WorkspaceError("sync")
+        ws.harvest = fail
+    run, _ = turn.drive(**args)
+    assert run.report["engine_failure"] == ("save" if broken_save else "incomplete")
+    assert "Terminé." not in run.answer

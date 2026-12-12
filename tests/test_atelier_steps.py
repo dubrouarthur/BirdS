@@ -72,3 +72,29 @@ def test_summary_uses_private_shell_statuses_without_claiming_browser_or_test_co
     run.steps.pop(0)
     summary = canvas_work.summary(repo, {"base": "head"}, run, lang, page=False, checker=False)
     assert ("La commande a échoué" if lang == "fr" else "The command failed") in summary
+
+
+@pytest.mark.parametrize(("cmd", "label"), [
+    ("grep 'red|blue' colors.txt", "No matches"), ("git grep stale", "No matches"),
+    ("diff -q old new", "Files differ"), ("test -d output", "Condition is false"),
+])
+def test_native_negative_checks_keep_their_meaning_without_hiding_errors(cmd, label):
+    args = {"command": cmd}
+    result = step("run_shell_command", args, "Command exited with code: 1", lang="en")
+    assert result["status"] == "done" and result["code"] is None
+    assert result["summary"] == label + " (exit 1)" and result["info"]["work"]["exit"] == 1
+    for status in (1, 2):
+        bad = step("run_shell_command", args, f"Command exited with code: {status}", failed=True)
+        assert bad["status"] == "error" and bad["info"]["work"]["exit"] == status
+
+
+@pytest.mark.parametrize("cmd", ["echo 'Command exited with code: 1'", "grep x file | cat", "test -e x && make test"])
+def test_console_echoes_never_override_other_commands(cmd):
+    event = step("run_shell_command", {"command": cmd}, "Command exited with code: 1")
+    assert event["status"] == "done" and event["info"]["work"]["exit"] == 0
+
+
+def test_comparison_without_a_reported_exit_never_invents_zero():
+    event = step("run_shell_command", {"command": "diff x y"}, "1c1\n< old\n---\n> new")
+    assert event["status"] == "done" and event["info"]["work"]["exit"] is None
+    assert event["summary"] == "Comparaison effectuée"

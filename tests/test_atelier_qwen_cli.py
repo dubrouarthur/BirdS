@@ -602,3 +602,36 @@ def test_real_cli_uses_only_project_web_sources_until_disabled(tmp_path, local_m
                 assert (host in system) == bool(hosts)
                 assert "https://other.org" not in str(body)
     assert any("site:" + host in q for q in lookups) and pages == [url]
+
+
+def test_real_cli_negative_search_and_diff_are_results(tmp_path, local_machine, monkeypatch):
+    """No TODO and two different versions are both useful answers. Neither means the edit failed."""
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    prompt = "Crée deux versions, cherche les TODO puis compare les fichiers."
+    req.messages = [{"role": "user", "content": prompt}]
+    machine.home = tmp_path / "compare"
+    machine.home.mkdir()
+    machine.actions = [
+        ("write_file", {"file_path": str(machine.home / "project/v1.py"), "content": "print(1)\n"}),
+        ("write_file", {"file_path": str(machine.home / "project/v2.py"), "content": "print(2)\n"}),
+        ("run_shell_command", {"command": "grep -n TODO v1.py v2.py"}),
+        ("run_shell_command", {"command": "diff -u v1.py v2.py"}),
+        None,
+    ]
+    events = []
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
+              cancel=threading.Event(), emit=events.append)
+    ctx.atelier_receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, "7" * 22)
+    projects = instance(remote, tmp_path, "writing")
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="fr", system=None)
+    assert not machine.actions and len(machine.requests) == 5
+    assert remote.calls.count("commit") == 1
+    shell = [e for e in events if e.get("tool") == "run_shell_command" and e["status"] != "running"]
+    assert [s["status"] for s in shell] == ["done", "done"], [s["summary"] for s in shell]
+    assert shell[0]["summary"] == "Aucune correspondance (code 1)" and shell[1]["summary"] == "Comparaison effectuée"
+    assert not run.report.get("atelier_incomplete") and not ctx.atelier_receipt.read()["incomplete"]
+    assert "échoué" not in run.answer and "TODO" not in str(shell)

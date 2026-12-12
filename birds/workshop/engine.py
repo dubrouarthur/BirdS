@@ -57,6 +57,7 @@ NO_SESSION = "No saved session found"
 PROMPT_MAX = 100_000  # characters of one turn's prompt (an argument: the kernel takes 128 KiB)
 HISTORY_MAX = 12_000
 ARG_MAX = 20_000  # characters of a tool argument kept in an event (a whole file's content is not a step's label)
+STREAM_LINE_MAX = 512_000  # characters per JSON event, including when it spans many runner pages
 PREVIEW = 200
 MACHINE_TOOLS = ("run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search", "list_directory",
                  "read_many_files", "todo_write", "task_stop")  # fmt: skip
@@ -270,6 +271,8 @@ def _step(index: int, tool: str, arguments: dict, status: str, summary: str = ""
 
 SUMMARY = {
     "fr": {"run": "Commande exécutée (code {code})", "run_fail": "La commande a échoué (code {code})",
+           "no match": "Aucune correspondance (code 1)", "the files differ": "Les fichiers diffèrent (code 1)",
+           "the condition is false": "Condition fausse (code 1)", "compared": "Comparaison effectuée",
            "cancelled": "Commande annulée", "run_error": "La commande a échoué",
            "timeout": "Délai de la commande dépassé", "write": "{path} écrit ({lines} lignes)",
            "write_one": "{path} écrit (1 ligne)",
@@ -277,6 +280,8 @@ SUMMARY = {
            "files": "Fichiers du projet listés", "error": "Étape en échec", "web": "Recherche sur le web",
            "fetch": "Page lue", "done": "Étape terminée", "todo": "Plan mis à jour"},
     "en": {"run": "Command ran (exit {code})", "run_fail": "The command failed (exit {code})",
+           "no match": "No matches (exit 1)", "the files differ": "Files differ (exit 1)",
+           "the condition is false": "Condition is false (exit 1)", "compared": "Comparison complete",
            "cancelled": "Command cancelled", "run_error": "The command failed",
            "timeout": "Command timed out", "write": "{path} written ({lines} lines)",
            "write_one": "{path} written (1 line)",
@@ -416,9 +421,15 @@ class Mapper:
         info: dict = {"engine": True}
         events: list[dict] = []
         if name == "run_shell_command":
+            from birds.canvas.work import exit_one_answer
             from birds.harness.tools.actions import terminal_card
 
             got = shell_outcome(text, failed)
+            # Qwen 0.29.9 already classifies a negative lookup as a result. With no stdout it emits
+            # just this status line. A diff with stdout has no status line, so don't claim exit 0.
+            expected = exit_one_answer(args.get("command")) if not failed else None
+            if expected and text.strip() == "Command exited with code: 1":
+                got["exit_code"] = 1
             exit_code = got["exit_code"]
             card = terminal_card(str(args.get("command") or "")[:4000],
                                  {**got, "exit_code": exit_code if exit_code is not None else 1,
@@ -430,6 +441,11 @@ class Mapper:
                 summary = self.t(code)
             elif failed and not exit_code:
                 summary = self.t("run_error")
+            elif expected and exit_code == 1:
+                summary = self.t(expected)
+            elif expected == "the files differ":
+                card["exit_code"] = info["work"]["exit"] = None
+                summary = self.t("compared")
             else:
                 summary = self.t("run_fail" if failed else "run", code=exit_code)
             events.append(_step(index, name, shown, "error" if failed else "done", summary, secs, preview, info, code))
@@ -536,6 +552,8 @@ FAILURES = {
     "stopped": ("Arrêté à votre demande.", "Stopped at your request."),
     "save": ("Je n’ai pas pu confirmer la sauvegarde. Vérifiez la dernière version du projet.",
              "I could not confirm the save. Check the latest project version."),
+    "incomplete": ("Le journal de l’Atelier est incomplet. Je ne peux pas confirmer le résultat de toutes les commandes.",
+                   "The workspace log is incomplete. I could not confirm the outcome of every command."),
     "unavailable": ("L’Atelier est indisponible pour le moment. Réessayez dans un instant.",
                     "The workspace is unavailable. Try again in a moment."),
     "timeout": ("Le travail a dépassé le temps prévu pour ce tour. Dites « continue » pour reprendre.",
@@ -700,14 +718,24 @@ class EngineTurn:
         text = str(got.get("text") or "")
         nxt = int(got.get("next") or 0)
         if int(got.get("dropped") or 0) > int(self.run.get("offset") or 0):
-            self.run["dropped"] = int(got["dropped"])  # the runner kept only the end: earlier lines were not seen
+            # The runner retained only the end. Never splice unrelated JSON fragments or certify
+            # success based on a final answer when an earlier failed command could be missing.
+            self.run.update(dropped=int(got["dropped"]), buf="")
         self.run["offset"] = max(int(self.run.get("offset") or 0), nxt)
         events: list[dict] = []
         buf = self.run.get("buf", "") + text
         *lines, rest = buf.split("\n")
-        self.run["buf"] = rest[-400_000:]
+        if self.run.get("skip_line") and lines:
+            lines.pop(0)
+            self.run.pop("skip_line")
+        if len(rest) > STREAM_LINE_MAX:
+            self.run.update(oversize=True, skip_line=True)
+        self.run["buf"] = "" if self.run.get("skip_line") else rest
         for ln in lines:
-            events.extend(self.mapper.feed(ln))
+            if len(ln) > STREAM_LINE_MAX:
+                self.run["oversize"] = True
+            else:
+                events.extend(self.mapper.feed(ln))
         if got.get("status") != "running" and nxt >= int(got.get("size") or 0):
             if self.run["buf"]:
                 events.extend(self.mapper.feed(self.run["buf"]))
@@ -773,6 +801,8 @@ class EngineTurn:
         stderr = "" if reason or (res.get("ok") and exit_code in (0, None)) or stopped else self._stderr()
         if not reason:
             reason = "timeout" if self.run.get("timed_out") else classify(exit_code, res, stderr, stopped)
+        if not reason and (self.run.get("dropped") or self.run.get("oversize")):
+            reason = "incomplete"
         if not res and NO_SESSION.lower() in stderr.lower():
             reason = "no_session"
             self.st["session"], self.st["turns"] = "", 0
@@ -785,7 +815,7 @@ class EngineTurn:
                 usage = {}
         if not any(usage.values()) and res.get("usage"):  # the relay's count is the truth; else the engine's own
             usage = {**res["usage"], "source": "engine"}
-        answer = res.get("text") or ""
+        answer = "" if reason == "incomplete" else res.get("text") or ""
         if reason and reason != "no_session":
             answer = failure(reason, self.lang) if not answer or reason in ("save", "timeout", "stopped", "auth", "relay_down", "crash") \
                 else answer + "\n\n" + failure(reason, self.lang)  # fmt: skip
