@@ -57,6 +57,12 @@ test("the .zip carries the picture files and CREDITS.md", () => {
   assert.ok(z.length > bytes.length);
 });
 
+test("the canvas ZIP never claims free-licence credits for files from an imported repository", () => {
+  const imported = { ab0001: { kind: "user", file: "images/private.jpg" } };
+  assert.equal(cc.creditsFile({ media: imported }), null);
+  assert.deepEqual(cc.creditsFile({ media: { ...page.media, ...imported } }), cc.creditsFile(page));
+});
+
 test("a page without pictures is offered « Ajouter des images », a page with pictures never is", () => {
   const hints = { web: true, lang: "html", dark: true, mobile: true, js: true, a11y: true, motion: true };
   const without = suggestions({ canvas: { kind: "code", aid: "a1", hints: { ...hints, images: false } } });

@@ -449,6 +449,7 @@ export function creditsFile(doc, en = false) {
   const rows = [];
   for (const [name, id] of assetNames(doc)) {
     const m = doc.media[id] || {};
+    if (m.kind === "user") continue; // Imported files have no implied rights. Keep any credits in the site's own files.
     const lic = m.licence && !String(m.credit || "").includes(m.licence) ? ` (${m.licence})` : "";
     const url = licenceDeed(m.licence || m.credit, en);
     rows.push(`- \`${name}\` — ${m.alt || ""} — ${m.credit || ""}${lic}${m.source ? ` — ${m.source}` : ""}${url ? ` — ${url}` : ""}`);

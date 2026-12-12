@@ -125,10 +125,44 @@ export const sums = (changes) =>
     minus: 0,
   });
 
+/** Match by file AND bytes. A new picture at the same path must not alter an older version's
+ * preview. Git uploads have no implied licence. Keep the existing attribution for unchanged files. */
+export function projectMedia(old = {}, entries, read, repair = false) {
+  const media = {}, add = [];
+  const names = new Map();
+  for (const [id, m] of Object.entries(old)) {
+    if (m.file) names.set(m.file, id);
+    if (!m.file || repair || m.kind !== "user") media[id] = m;
+  }
+  for (const { id, data, ...meta } of entries) {
+    if (!/^[a-z]{2}\d{4}$/.test(id) || !data || !meta.file) continue;
+    const prior = names.get(meta.file);
+    if (!media[prior] && Object.keys(media).length >= 24) continue; // includes any canvas-only assets
+    const source = prior && read(prior);
+    if (prior && (data === source?.data || (repair && old[prior].kind === "user" && (!source?.data || source.lite)))) {
+      media[prior] = old[prior];
+      if (data !== source?.data) add.push({ ...meta, ...old[prior], id: prior, data });
+      continue;
+    }
+    if (prior) delete media[prior];
+    for (let n = 0; n < 10000; n++) {
+      const key = id.slice(0, 2) + String((Number(id.slice(2)) + n) % 10000).padStart(4, "0");
+      const taken = read(key);
+      if (taken ? taken.data !== data || taken.file !== meta.file : media[key] || old[key]) continue;
+      if (!taken) add.push({ ...meta, id: key, data });
+      media[key] = meta;
+      break;
+    }
+  }
+  return { media, add, changed: Object.keys(media).length !== Object.keys(old).length ||
+    Object.keys(media).some(id => media[id].file !== old[id]?.file) };
+}
+
 export const GIT_STRINGS = {
   fr: {
     "git.tab": "Projet",
     "git.imp.label": "Projet importé",
+    "git.images.omitted": "Certaines images sont trop lourdes ou illisibles pour l’aperçu. Le ZIP du projet conserve les originaux.",
     "git.files": "Fichiers",
     "git.history": "Historique",
     "git.empty.title": "Versionner ce code avec git",
@@ -261,6 +295,7 @@ export const GIT_STRINGS = {
   en: {
     "git.tab": "Project",
     "git.imp.label": "Imported project",
+    "git.images.omitted": "Some images are too large or unreadable in the preview. The project ZIP keeps the originals.",
     "git.files": "Files",
     "git.history": "History",
     "git.empty.title": "Version this code with git",

@@ -140,16 +140,36 @@ export async function refresh(ctx) {
   }
 }
 
+// A checkout always uses the same revision for the source and its raster assets.
+async function readFiles(ctx, st, paths) {
+  const media = paths.some(p => /\.(?:html?|css|js|mjs)$/i.test(p));
+  const got = await api(ctx, "/api/code/project/files", { project: st.project, paths, rev: st.head, media });
+  if (got.mediaWarnings?.length) toast(t("git.images.omitted"));
+  return got;
+}
+
+const sources = got => got.files.filter(f => typeof f.text === "string").map(f => ({ name: f.path, text: f.text }));
+
+export async function recoverMedia(ctx, rev) {
+  const doc = ctx.doc();
+  const project = ctx.a.project.id;
+  const got = await readFiles(ctx, { project, head: rev }, ctx.files().map(f => f.name));
+  if (ctx.doc() === doc && ctx.a.project?.id === project && got.media?.length)
+    ctx.setFiles([], "", { media: got.media, repair: true });
+}
+
 async function reloadOpen(ctx, st, label) {
+  const doc = ctx.doc();
   const open = ctx.files().map((f) => f.name);
   const known = new Set(st.files.map((f) => f.path));
   const paths = open.filter((p) => known.has(p));
   if (!paths.length) return;
-  const got = await api(ctx, "/api/code/project/files", { project: st.project, paths });
-  const files = got.files.filter((f) => typeof f.text === "string").map((f) => ({ name: f.path, text: f.text }));
+  const got = await readFiles(ctx, st, paths);
+  if (ctx.doc() !== doc || ctx.a.project?.head !== st.head) return;
+  const files = sources(got);
   const same = files.every((f) => ctx.files().find((x) => x.name === f.name)?.text === f.text);
-  if (files.length && !same)
-    ctx.setFiles(files, t(label, { subject: st.log?.[0]?.subject || "" }).slice(0, 80), { commit: false });
+  if (files.length && (!same || got.media))
+    ctx.setFiles(files, t(label, { subject: st.log?.[0]?.subject || "" }).slice(0, 80), { media: got.media, same });
 }
 
 // ------------------------------------------------------------------ the tab
@@ -446,10 +466,12 @@ async function openFile(ctx, st, path) {
   if (open.some((f) => f.name === path)) return ctx.showFile(path);
   if (open.length >= 8) return toast(t("git.open.full"));
   try {
-    const got = await api(ctx, "/api/code/project/files", { project: st.project, paths: [path] });
+    const doc = ctx.doc();
+    const got = await readFiles(ctx, st, [path]);
+    if (ctx.doc() !== doc || ctx.a.project?.head !== st.head) return;
     const f = got.files[0];
     if (typeof f?.text !== "string") return toast(t(f?.why === "large" ? "git.open.large" : "git.open.binary", { path }));
-    ctx.setFiles([...open.map((x) => ({ name: x.name, text: x.text })), { name: path, text: f.text }], t("git.opened", { path }).slice(0, 80), { show: path, commit: false });
+    ctx.setFiles([{ name: path, text: f.text }], t("git.opened", { path }).slice(0, 80), { show: path, media: got.media });
     announce(t("git.opened", { path }));
   } catch (e) {
     toast(t("git.error", { why: e.message }), "error");
@@ -643,8 +665,8 @@ export function openImport(ctx) {
             body = { kind: f.name.toLowerCase().endsWith(".bundle") ? "bundle" : "zip", name: f.name.replace(/\.(zip|bundle)$/i, ""), content: btoa(bin) };
           } else body = { kind: "url", url: u, branch: branch.value.trim() || null };
           const st = await api(ctx, "/api/code/project/import", body);
-          dialog.close();
           await opened(ctx, st);
+          dialog.close();
         } catch (err) {
           errorLine(form, err.message);
           go.disabled = false;
@@ -664,14 +686,11 @@ export function openImport(ctx) {
 
 async function opened(ctx, st) {
   const paths = gd.firstFiles(st.files);
-  let files = [];
-  if (paths.length) {
-    const got = await api(ctx, "/api/code/project/files", { project: st.project, paths });
-    files = got.files.filter((f) => typeof f.text === "string").map((f) => ({ name: f.path, text: f.text }));
-  }
+  const got = paths.length ? await readFiles(ctx, st, paths) : { files: [] };
+  let files = sources(got);
   if (!files.length) files = [{ name: "README.md", text: `# ${st.name}\n` }];
   ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
-  ctx.newProject(st, files);
+  ctx.newProject(st, files, got.media);
   const bits = [t("git.imp.done", { name: st.name, n: st.files.length })];
   if (st.skipped?.length) bits.push(t("git.imp.skipped", { n: st.skipped.length }));
   if (st.submodules?.length) bits.push(t("git.imp.submodules", { list: st.submodules.slice(0, 3).join(", ") }));

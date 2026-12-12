@@ -20,7 +20,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
-import { GIT_STRINGS } from "./canvas-git-data.js"; // the « Projet » tab (canvas-git.js, loaded on first use)
+import { GIT_STRINGS, projectMedia } from "./canvas-git-data.js";
 import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
@@ -481,6 +481,15 @@ function gitFlush(a) {
  *  ``files``: the files to commit, fixed when the commit was decided (else the page's files when it is sent). */
 function gitCtx(a, c = conv, files = null) {
   const shown = () => !!panel && !panel.hidden && c === conv && view.aid === a.aid;
+  const pictures = (aid, doc, entries, repair) => {
+    if (!entries) return false;
+    const { media, add, changed } = projectMedia(doc.media, entries, id => cm.entryOf(c, aid, id), repair);
+    if (Object.keys(media).length === 24 && entries.some(m => !Object.values(media).some(p => p.file === m.file)))
+      toast(t("git.images.omitted"));
+    if (add.length) keepMedia(c, aid, add);
+    doc.media = media;
+    return changed;
+  };
   return {
     a,
     doc: () => current(a),
@@ -494,12 +503,18 @@ function gitCtx(a, c = conv, files = null) {
       render();
     },
     /** A new version with these files (the others kept); from the repository, so not committed again. */
-    setFiles: (files, label, { show = null } = {}) => {
+    setFiles: (files, label, { show = null, media, same, repair } = {}) => {
+      if (repair) {
+        pictures(a.aid, current(a), media, true);
+        handlers.save(c);
+        return;
+      }
       const doc = clone(current(a));
+      if (!pictures(a.aid, doc, media) && same) return;
       for (const f of files) cc.setFile(doc, f.name, f.text);
       gitQuiet = true;
       try {
-        pushVersion(a, doc, label);
+        pushVersion(a, doc, label).v.sha = a.project.head;
       } finally {
         gitQuiet = false;
       }
@@ -510,7 +525,7 @@ function gitCtx(a, c = conv, files = null) {
       handlers.changed?.(a.aid);
     },
     /** An imported project: a new code artifact bound to its repository, its first files open. */
-    newProject: (st, files) => {
+    newProject: (st, files, media) => {
       const aid = `l${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`;
       const list = files.map((f) => ({ name: f.name, lang: cc.nameLang(f.name), text: f.text }));
       const e = list[cc.entryIndex(list)];
@@ -524,11 +539,12 @@ function gitCtx(a, c = conv, files = null) {
       };
       const s = store(c);
       const made = { aid, kind: "code", versions: [], cur: 0, draft: null };
+      pictures(aid, doc, media);
       made.project = { id: st.project, head: st.head, branch: st.branch, name: st.name };
       s.list[aid] = made;
       gitQuiet = true;
       try {
-        pushVersion(made, doc, t("git.imp.label"));
+        pushVersion(made, doc, t("git.imp.label")).v.sha = st.head;
       } finally {
         gitQuiet = false;
       }
@@ -1561,7 +1577,28 @@ function ensurePanel() {
   return panel;
 }
 
+const recovering = new WeakMap(); // an immediate ZIP download must await the same pictures as the preview
+function recoverPictures(a, c) {
+  const doc = current(a);
+  const rev = a.versions[a.cur]?.sha || (!viewingOld(a) && a.project.head);
+  if (!rev || a.draft || !doc || recovering.has(doc)) return;
+  const photos = cc.assetNames(doc);
+  const missing = path => {
+    const entry = cm.entryOf(c, a.aid, photos.get(path), doc.media);
+    return !entry?.data || entry.lite;
+  };
+  if (!cc.filesOf(doc).some(f => f.text.match(/images\/[a-z0-9][a-z0-9-]{0,47}\.(?:jpg|png)/g)?.some(missing))) return;
+  const ctx = gitCtx(a, c);
+  recovering.set(doc, loadGit().then(g => current(a) === doc && g.recoverMedia(ctx, rev))
+    .catch(() => {}).finally(() => {
+      recovering.delete(doc);
+      if (current(a) === doc) ctx.render();
+    }));
+}
+
 export function open(aid, { focus = true, quiet = false } = {}) {
+  // On a cold start the deliveries dialog can open before renderChat binds the conversation.
+  if (!conv && state.conv?.canvas?.list?.[aid]) setConversation(state.conv);
   const a = art(aid);
   if (!a) return;
   ensurePanel();
@@ -1581,6 +1618,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
       toFirst: true,
     };
   const first = panel.hidden;
+  if ((first || was !== aid) && a.kind === "code" && a.project?.id) recoverPictures(a, conv);
   // what opened it: also a card's « Ouvrir » pressed while the panel was already open (a streamed deck opens it)
   if (first || (focus && !panel.contains(document.activeElement))) {
     returnFocus = document.activeElement;
@@ -2265,6 +2303,7 @@ function versionMenu(a) {
     closePops();
     a.cur = i;
     a.draft = null;
+    if (a.kind === "code" && a.project?.id) recoverPictures(a, conv);
     handlers.save(conv);
     render();
     handlers.changed?.(a.aid); // its cards in the chat: « Affiché » moves to the version shown
@@ -2670,6 +2709,7 @@ async function exportAs(doc, fmt) {
     const f = files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
     return download(f.name, `${cc.MIME[f.lang] || "text/plain"};charset=utf-8`, f.text);
   }
+  if (fmt === "zip" && recovering.has(doc)) await recovering.get(doc);
   if (fmt === "zip")
     return download(
       `${slug(doc.title)}.zip`,
@@ -6527,6 +6567,11 @@ function previewPane(a, doc, lang, files, open) {
     role: "tabpanel",
     "aria-labelledby": "cv-tab-preview",
   });
+  if (recovering.has(doc)) {
+    // Starting the frame too early logs a spurious missing-file warning for every photo.
+    pane.append(h("p", { class: "cv-muted", role: "status", text: t("git.loading") }));
+    return pane;
+  }
   const entry = files[cc.entryIndex(files)];
   const code = entry?.text || "";
   if (lang === "mermaid") {

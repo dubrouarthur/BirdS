@@ -8,6 +8,43 @@ import * as gd from "../../birds/web/static/canvas-git-data.js";
 
 const STATIC = new URL("../../birds/web/static/", import.meta.url);
 
+test("project checkout shares unchanged photos but never overwrites the bytes of an older version", () => {
+  const meta = { file: "images/photo.jpg", kind: "user", fmt: "jpeg" };
+  const entry = { ...meta, id: "ab9999", data: "one" };
+  const saved = new Map(), read = id => saved.get(id);
+  const first = gd.projectMedia({}, [entry], read);
+  assert.deepEqual(first, { media: { ab9999: meta }, add: [entry], changed: true });
+  saved.set(entry.id, entry);
+  assert.deepEqual(gd.projectMedia(first.media, [entry], read), { media: first.media, add: [], changed: false });
+  const next = gd.projectMedia(first.media, [{ ...entry, data: "two" }], read);
+  assert.deepEqual(next, { media: { ab0000: meta }, add: [{ ...entry, id: "ab0000", data: "two" }], changed: true });
+  saved.set("ab0000", next.add[0]);
+  assert.deepEqual(gd.projectMedia(next.media, [entry], read), { media: first.media, add: [], changed: true });
+  assert.deepEqual(gd.projectMedia(next.media, [], read), { media: {}, add: [], changed: true });
+  // Reload after IndexedDB eviction: restore under the displaced ID, shared with the same version's metadata.
+  const restored = gd.projectMedia(next.media, [{ ...entry, data: "two" }], () => null, true);
+  assert.deepEqual(restored, { ...next, changed: false });
+});
+
+test("project checkout retains a sourced credit only for the same photo", () => {
+  const web = { file: "images/photo.jpg", kind: "web", credit: "Photographer" };
+  const entry = { file: web.file, id: "ak0001", kind: "user", data: "one" };
+  const read = id => id === "w1" ? { ...web, data: "one" } : null;
+  assert.deepEqual(gd.projectMedia({ w1: web }, [entry], read).media, { w1: web });
+  const edited = gd.projectMedia({ w1: web }, [{ ...entry, data: "two" }], read);
+  assert.deepEqual(edited.media, { ak0001: { file: web.file, kind: "user" } });
+});
+
+test("the 24 canvas slots include sourced assets already held only by the canvas", () => {
+  const web = { w1: { kind: "web", file: "images/web.jpg", credit: "Photographer" } };
+  const files = Array.from({ length: 24 }, (_, i) =>
+    ({ file: `images/${i}.png`, id: "ab" + String(i).padStart(4, "0"), kind: "user", data: "png" }));
+  const { media, add } = gd.projectMedia(web, files, () => null);
+  assert.equal(add.length, 23);
+  assert.equal(Object.keys(media).length, 24);
+  assert.deepEqual(media.w1, web.w1);
+});
+
 test("buildTree puts folders first, sorted, and counts their files", () => {
   const tree = gd.buildTree([
     { path: "src/b.js", size: 3, kind: "file" },
