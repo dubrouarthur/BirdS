@@ -399,8 +399,8 @@ def metrics(results: list[dict]) -> dict:
     by_crit: dict = {}
     agree = total = 0
     for r in done:
-        for cid, g in (r.get("criteria") or {}).items():
-            row = by_crit.setdefault(cid, {"pass": 0, "fail": 0, "unverified": 0})
+        for cid, g in (r.get("criteria") or {}).items():  # « c1.k2 »: a criterion belongs to its case
+            row = by_crit.setdefault(f"{r['id']}.{cid}", {"pass": 0, "fail": 0, "unverified": 0})
             row[g.get("status") if g.get("status") in row else "unverified"] += 1
             if g.get("by") == "human" and g.get("auto") in ("pass", "fail"):
                 total += 1
@@ -644,7 +644,6 @@ async def run_eval(turn, eval_set: dict, payload: dict, *, lang: str, run: str, 
             await queue.put({"type": "eval_case", "id": case["id"], "status": "done", "result": res, "output": view})
 
     tasks = [asyncio.create_task(one(c)) for c in cases]
-    pending = len(tasks)
 
     async def closer():
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -661,7 +660,6 @@ async def run_eval(turn, eval_set: dict, payload: dict, *, lang: str, run: str, 
         if not closing.done():
             for t in tasks:
                 t.cancel()
-    del pending
     order = {c["id"]: i for i, c in enumerate(cases)}
     results.sort(key=lambda r: order.get(r["id"], 999))
     yield {"type": "eval_done", "run": run, "metrics": metrics(results), "results": results}

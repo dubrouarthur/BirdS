@@ -305,3 +305,69 @@ def test_on_a_document_turn_the_entry_brings_its_article_unless_the_model_says_n
     chat.request = "qui est le maire de Saint-Cloud ?"
     docturn.take("lookup_entity", {"name": "Saint-Cloud"}, chat)
     assert not getattr(chat, "entity_article", False)
+
+
+# ------------------------------------------------------------------ no regression on other documents (review 12/12/2026)
+
+
+def _plain_turn(args, msgs, steps=(), sources=(), charts=()):
+    make = SimpleNamespace(tool="make_document", error=None, arguments=args, info={})
+    return SimpleNamespace(steps=[*steps, make], charts=list(charts), sources=list(sources), source_titles={},
+                           messages=msgs, answer="", files=[], chips=[], canvas=None)  # fmt: skip
+
+
+def test_a_document_written_without_research_keeps_its_figures():
+    """make_document's own result is a tool message too: a recipe written from the request lost « 250 g de farine »
+    and its whole « Préparation ». Nothing looked up, nothing checked (as before fromtools)."""
+    args = {"title": "Crêpes", "sections": [
+        {"heading": "Ingrédients", "content": "- 250 g de farine\n- 4 œufs\n- 50 cl de lait\n- 30 g de beurre"},
+        {"heading": "Préparation", "content": "Laissez reposer la pâte 60 minutes. Faites cuire à 180 °C."}]}
+    msgs = [{"role": "user", "content": "Crée une fiche recette de crêpes"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
+            {"role": "tool", "content": "File created: crepes.docx (2 sections)."}]  # fmt: skip
+    run = _plain_turn(args, msgs)
+    doc = convert.from_tool("make_document", args, "fr")
+    repairs: list[str] = []
+    fromtools.complete(doc, run, "fr", repairs, "Crée une fiche recette de crêpes")
+    text = json.dumps(doc["blocks"], ensure_ascii=False)
+    assert "250 g de farine" in text and "180 °C" in text and not any("removed" in r for r in repairs)
+
+
+def test_earlier_answers_and_the_open_document_keep_their_figures():
+    """« Ajoute la superficie » looked up this turn: the population an earlier answer gave (its tool result is not in
+    the history) and the open document's figures stay; a figure of nowhere still goes."""
+    wp = "https://fr.wikipedia.org/wiki/Lyon"
+    args = {"title": "Lyon", "sections": [
+        {"heading": "Population", "content": "Lyon compte 522 250 habitants [1]. Le budget atteint 1 234 millions."},
+        {"heading": "Territoire", "content": "La commune s'étend sur 47,87 km² [1]. Elle compte 9 arrondissements."},
+        {"heading": "Métropole", "content": "La métropole réunit 59 communes."}]}
+    msgs = [{"role": "system", "content": "x"},
+            {"role": "user", "content": "Quelle est la population de Lyon ?"},
+            {"role": "assistant", "content": "Lyon compte 522 250 habitants (Insee) [1]."},
+            {"role": "user", "content": "ajoute la superficie au document"},
+            {"role": "assistant", "content": "Lyon a 1 234 millions de budget", "tool_calls": [{"id": "1"}]},
+            {"role": "tool", "content": "Fiche « Lyon ». Superficie : 47,87 km². Source à citer : [1]."},
+            {"role": "tool", "content": "File created"}]  # fmt: skip
+    steps = [SimpleNamespace(tool="lookup_entity", error=None, arguments={}, info={})]
+    run = _plain_turn(args, msgs, steps, sources=[wp])
+    doc = convert.from_tool("make_document", args, "fr")
+    open_doc = {"aid": "a1", "version": 1, "doc": {"kind": "doc", "blocks": [
+        {"id": "b1", "title": "Métropole", "parts": [{"t": "text", "text": "La métropole réunit 59 communes."}]}]}}
+    fromtools.complete(doc, run, "fr", [], "ajoute la superficie au document", open_doc)
+    text = json.dumps(doc["blocks"], ensure_ascii=False)
+    assert "522 250" in text and "47,87" in text and "59 communes" in text
+    assert "1 234" not in text  # a draft of this turn is no evidence
+
+
+def test_a_letter_gets_no_sources_section_nor_chart(stat_ctx):
+    from birds.web import canvas_web
+
+    args = {"title": "Demande de rendez-vous", "sections": [
+        {"heading": "Objet", "content": "Madame, Monsieur, je souhaite rencontrer le service de l'urbanisme."},
+        {"heading": "Formule", "content": "Je vous prie d'agréer mes salutations distinguées."}]}
+    run = _turn(stat_ctx, args["sections"])
+    run.steps[-1].arguments = {**args}
+    canvas_web._adopt(run, None, "fr", "écris une lettre à la mairie de Saint-Cloud pour un rendez-vous")
+    doc = run.canvas["doc"]
+    assert doc["template"] == "lettre" and [b["title"] for b in doc["blocks"]] == ["Objet", "Formule"]
+    assert not any(p["t"] == "chart" for b in doc["blocks"] for p in b["parts"])

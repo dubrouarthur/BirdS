@@ -285,11 +285,22 @@ def unsourced(draft: str, steps, words: str = "") -> tuple[list[str], bool]:
     allowed = cc.allowed_figures(words, corpus) | cc.derived_figures(words)
     made = "\n".join(t for s in steps if s.tool in PRODUCERS and not getattr(s, "error", None)
                      for t in _strings(getattr(s, "arguments", None)))  # fmt: skip
+    # each figure is checked once and the scan stops once UNSOURCED_MAX are named (and the deliverable's part is
+    # known): ``cc.supported`` tries every pair of allowed figures, so a deck script of 200 unsourced figures took
+    # 7 s when the whole list was computed twice (review 12/12/2026)
     out: list[str] = []
-    for raw in cc.unsupported(draft or "", allowed) + cc.unsupported(made, allowed):
-        if raw.strip() not in out:
-            out.append(raw.strip())
-    return out[:UNSOURCED_MAX], bool(made) and bool(cc.unsupported(made, allowed))
+    in_made = False
+    for text, is_made in ((draft or "", False), (made, True)):
+        for raw, v in cc.figures(text):
+            full = len(out) >= UNSOURCED_MAX
+            if full and (in_made or not is_made):
+                break
+            if cc.supported(v, allowed):
+                continue
+            in_made = in_made or is_made
+            if not full and raw.strip() not in out:
+                out.append(raw.strip())
+    return out, in_made
 
 
 def unsourced_note(draft: str, steps, words: str = "", lang: str = "fr") -> str:

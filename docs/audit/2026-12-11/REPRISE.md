@@ -327,3 +327,13 @@ relais) → contre-vérification adverse. L'intégration utilise ce build, jamai
   garder leur cache) : fork libre dans le dépôt de Bird (engine/ + MODIFICATIONS.md si la série de correctifs grossit),
   LICENSE + NOTICE + commit amont gardés. À faire quand la veille `b23i9co8n` signale les 3 audits : TaskStop
   `wzmbx7xpt` puis reprise `Workflow({scriptPath: …/bird-qwencode-engine-adopt.js, resumeFromRunId: "wf_12fa98ef-da5"})`.
+
+## 01:00 UTC (12/12) — « Qwen Code partout, pour tous les modes agentiques »
+
+Lot `wf_1a92147b-9b2` (tâche `w015bkahx`, script `bird-agent-mode-engine-wf_ad36efb9-d88.js`, élargi) : le moteur
+adapté devient l'agent de chaque mode agentique — (a) mode Agent du chat, (b) tours de travail en plusieurs étapes
+(code, documents/diapos/classeurs), (c) Studio (agents, Testeur, workflows, cadrage/POC), (d) Atelier (lot
+`wf_12fa98ef-da5`). Réponses rapides non agentiques : boucle rapide de Bird (le modèle décide). Un interrupteur par
+mode `BIRD_ENGINE_MODES` (vide en production jusqu'à la mesure et la revue du mode), repli sur la boucle actuelle.
+Design → MCP des outils de Bird + identité → branchement chat → branchement Studio → mesure par mode → revue par mode.
+Licence : LICENSE/NOTICE en fichier seulement, rien de visible (décision expliquée au propriétaire).

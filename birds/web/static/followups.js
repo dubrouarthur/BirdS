@@ -611,10 +611,22 @@ export function chipItems(answer, played = "", earlier = []) {
     .filter((x) => !breaksTimeline(x, answer))
     .filter((x) => !doneBefore(x, before))
     .map((x) => ({ ...x, kind: x.kind === "fill" ? "fill" : "next" }));
+  // ---- doc-turn (owner's report 11/12/2026, review 12/12/2026): a document or a deck made or changed this turn
+  // leads with its own next steps (the model's for this document, then those read in its structure); a card's asks
+  // (« Météo à Saint-Cloud demain » under « crée un document sur Saint-Cloud ») never push them out
+  const lead = [];
+  if (answer.canvas && answer.canvas.kind !== "code")
+    for (const c of Array.isArray(answer.canvas.next) ? answer.canvas.next : []) {
+      if (lead.length >= 3 || !c || typeof c.label !== "string" || typeof c.prompt !== "string") continue;
+      if ((done && fold(c.prompt) === done) || doneBefore(c, before)) continue;
+      if (lead.some((x) => fold(x.prompt) === fold(c.prompt))) continue;
+      lead.push({ label: c.label, prompt: c.prompt, kind: c.kind === "fill" ? "fill" : "canvas" });
+    }
+  // ---- end doc-turn
   // the card's own asks come first (2 when Bird wrote next steps too, so its voice keeps a place), then Bird's
-  const items = cardItems(answer)
+  const items = [...lead, ...cardItems(answer)
     .filter((x) => x.repeat || !done || fold(x.prompt) !== done)
-    .filter((x) => x.repeat || !doneBefore(x, before))
+    .filter((x) => x.repeat || !doneBefore(x, before))]
     .slice(0, own.length ? 2 : 3);
   // a web page in the canvas: its own next steps lead (pictures, gallery, section, palette: built from its files),
   // Bird's words fill up (live 04/12/2026: two mail chips stood before « Ajouter des images » under a minisite)
