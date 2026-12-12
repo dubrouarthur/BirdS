@@ -18,6 +18,17 @@ La colonne de miniatures devient un bandeau lorsque le panneau est étroit. Sur 
 
 Les nouveaux scripts peuvent illustrer des dimensions ou [comparer des montants](documents-2026-12-12/comparaison.png) à la même échelle. Les barres de cet exemple sont des formes. Modifier seulement le texte d’un montant ne redimensionne pas sa barre. Pour des chiffres qui évoluent, privilégier un graphique lié aux données. Les avertissements sur les répétitions ou l’absence de source aident l’agent à reprendre son travail. Il garde le choix de la composition.
 
+### Pagination et impression
+
+| Fichier de test | Avant | Après |
+|---|---|---|
+| Budget de rénovation de 30 lignes | [Total isolé sous l’en-tête](documents-2026-12-12/word-pagination-before.png) | [Deux lignes conservées avec le total et sa source](documents-2026-12-12/word-pagination-after.png) |
+| Dépenses de formation | [Texte rogné et mots accolés](documents-2026-12-12/excel-texte-before.png) | [En-têtes et notes multilignes](documents-2026-12-12/excel-texte-after.png) |
+
+LibreOffice a rendu sept rapports Word de 28 à 42 lignes. Chaque paire conserve ses valeurs, ses paragraphes et son nombre de pages. Un rapport au format v2 peut désormais repaginer les dernières lignes d’un tableau lors d’une révision. La v1 reste inchangée. Un catalogue de 40 sections courtes retrouve son sommaire cliquable. Une demande explicite de le supprimer reste prioritaire.
+
+Le fichier Excel conserve la formule et le total de 802 301 €. Sur un autre scénario, la version de développement locale de LibreOffice a échoué après renommage de deux onglets. Avec LibreOffice 25.2.3 de Debian 13, le test du Runner a confirmé les liens, le graphique et les trois valeurs recalculées de 3 000 €, 2 290 € et 710 €. Le lanceur de test indique le chemin du binaire local. Les plafonds de mémoire du Runner sont restés inchangés.
+
 ### Dans le panneau du chat
 
 | Éditeur | Ce que couvre le test |

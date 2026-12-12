@@ -143,12 +143,7 @@ function reviewFiles(turns, target, budget, max) {
   return out;
 }
 
-/**
- * The files of earlier answers to send back: the newest first, one per name (its newest copy), within `budget`
- * base64 characters in all (a file that does not fit is left out, a smaller older one may still go). `stale(turn,
- * file)`: true for a file the canvas has moved on from (its deliverable was edited since): the canvas's current
- * version stands for it.
- */
+// Newest copy per name, within the base64 budget. Skip stale canvas exports.
 export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_MAX, sent = () => [], target = null } = {}) {
   const list = Array.isArray(turns) ? turns : [];
   const out = target ? reviewFiles(list, target, budget, max) : [];
@@ -158,9 +153,7 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
   for (let i = list.length - 1; i >= 0 && out.length < max; i -= 1) {
     const turn = list[i];
     if (turn && turn.role === "user" && !turn.hidden && !turn.shared) {
-      // the pictures the person sent with an earlier message, still held by this page (`sent`, in memory only):
-      // « convertis l'image en PNG » one message later works on it, without a new upload (live 09/12/2026: Bird
-      // answered it had no access to the file)
+      // Prior uploads are available only in memory.
       for (const img of sent(turn) || []) {
         if (out.length >= max) break;
         const m = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(img?.url || ""));
@@ -200,22 +193,25 @@ const editPhoto = [
   /^(?:floute|change|remplace|supprime|enleve|remove|blur|replace|add|ajoute)\b.{0,36}\b(?:fond|arriere.plan|background|lunettes|glasses|chapeau|hat)\b/,
 ];
 
-function editIntent(words) {
+// Short directions only refer to the last generated result, never to an unrelated upload.
+const art=/^(?:(?:(?:dans (?:un|le) |en )?style|a la maniere|in the style)(?: *: *| +)[a-z0-9'-]+(?: [a-z0-9'-]+){0,5}|in an?(?: [a-z0-9'-]+){1,5} style|plus realiste|more realistic|au coucher du soleil|at sunset|en (?:aquarelle|noir et blanc)|in (?:watercolou?r|black and white))[.! ]*$/;
+function editIntent(words, generated=false) {
   const prompt = words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/’/g, "'")
     .replace(/\s+/g, " ").trim().replace(/^(?:et |and )?(?:maintenant |now )?(?:stp |please )?/, "");
   return !notPhotoEdit.test(prompt) && !/^make (?:a|an|another|new) /.test(prompt) &&
     !/\b(?:nouvelle|nouveau|autre|new|another) (?:photo|image|portrait|picture)\b/.test(prompt) &&
-    editPhoto.some(re => re.test(prompt));
+    (editPhoto.some(re => re.test(prompt)) || generated && art.test(prompt) &&
+      !/\b(?:redaction|ecriture|writing|css|email|version|article|letter|lettre|resume|conseil)\b/.test(prompt));
 }
 
 export function photoFollowUp(conv, words, sent, lang) {
-  if (conv.repo || conv.project || conv.studio || conv.canvas?.active || !editIntent(words)) return null;
+  if (conv.repo || conv.project || conv.studio || conv.canvas?.active) return null;
   const [user, answer] = conv.turns.slice(-2);
   if (user?.role !== "user" || answer?.role !== "assistant" || user.hidden || answer.hidden ||
       user.shared || answer.shared || answer.answer?.canvas) return null;
   const files = Array.isArray(answer.files) ? answer.files : [];
   const generated = files.some(f => generatedPhoto.test(f?.name));
-  if (files.length && !generated) return null;
+  if (files.length && !generated || !editIntent(words,generated)) return null;
   const owner = generated ? answer : user;
   const sources = generated ? files : user.images || [];
   if (!owner.id || !sources.length) return null;
@@ -264,11 +260,7 @@ export function madePayload(conv, turn, { target, docs, images, health, canvas, 
   return made.length ? { ...payload, made } : payload;
 }
 
-/**
- * The message names a file format (« exporte en PDF », « un zip », « en JPG »): the pictures of the deliverable open
- * in the canvas travel with it, so the file built from it on the server holds them. This decides what accompanies
- * the message, never what Bird does with it.
- */
+// Include current canvas pictures for file exports.
 export const namesFormat = (text) => /\b(?:pdf|zip|jpe?g|png)\b/i.test(String(text || ""));
 
 /** {media id: base64} of the pictures a document uses, within `budget` characters (the smallest first). */

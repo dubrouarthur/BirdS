@@ -244,6 +244,24 @@ def _header_row(row) -> None:
     trPr.append(e)
 
 
+def _table_flow(table, count: int, total: bool, has_note: bool) -> None:
+    """Keep the first and last pairs of data rows together, with their caption or total.
+
+    Apply keepNext to every cell of the preceding row. Leave the middle of a long table
+    free to wrap naturally as Word's page size, fonts or the cell contents change.
+    """
+    linked = {0}  # caption already keeps with the repeating header
+    if count > 1:
+        linked.update((1, count - 1))
+    if total:
+        linked.add(count)
+    if has_note:
+        linked.add(count + int(total))
+    for i in linked:
+        for cell in table.rows[i].cells:
+            cell.paragraphs[0].paragraph_format.keep_with_next = True
+
+
 def _widths(table, cms: list[float]) -> None:
     """Column widths in cm, in the grid (LibreOffice reads it) and on every cell (Word reads it)."""
     grid = table._tbl.tblGrid
@@ -1094,6 +1112,8 @@ class Doc:
             p.paragraph_format.space_after = Pt(0)
             p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
             self._runs(p, h, SIZE["small"] + 0.5, "FFFFFF", bold=True)
+        if self.editorial:
+            _no_split(t.rows[0])
         _header_row(t.rows[0])
         for i, r in enumerate(rows, 1):
             _no_split(t.rows[i])
@@ -1109,6 +1129,8 @@ class Doc:
                 self._runs(p, self._show(v), SIZE["small"] + 0.5, bold=(j == 0 and len(header) > 2))
         if total:
             i = n_rows - 1
+            if self.editorial:
+                _no_split(t.rows[i])
             for j in range(len(header)):
                 c = t.cell(i, j)
                 _shade(c, self.c["soft"])
@@ -1117,8 +1139,12 @@ class Doc:
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
                 self._runs(p, totals[j], SIZE["small"] + 0.5, self.c["head"], bold=True)
         cite = self._cite(where, source)
+        if self.editorial and rows:
+            _table_flow(t, len(rows), bool(total), bool(note or cite))
         if note or cite:
             np_ = self._p()
+            if self.editorial:
+                np_.paragraph_format.keep_together = True
             np_.paragraph_format.space_before, np_.paragraph_format.space_after = Pt(3), Pt(10)
             r = np_.add_run(" ".join(x for x in [note, f"{self.w['source']} : {cite}" if cite else ""] if x))
             r.font.size, r.italic = Pt(SIZE["meta"]), True

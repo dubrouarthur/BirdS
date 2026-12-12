@@ -307,7 +307,10 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
     # A bibliography can be the fifth heading of a one-page brief. Keep explicit choices, but give
     # short text the page immediately. Illustrations and tables can make a short text span many pages.
     body = [s for s in secs if not SOURCES_TITLE.match(s["heading"])]
-    short = sum(len(s["content"].split()) for s in body) < 900
+    # A catalogue of short entries can span many pages despite a low word count.
+    # Two pages at roughly 40 single-line paragraphs per page, excluding headings.
+    paragraphs = sum(len(re.split(r"\n[ \t]*\n+", s["content"].strip())) for s in body if s["content"].strip())
+    short = paragraphs < 80 and sum(len(s["content"].split()) for s in body) < 900
     figures = any(s.get("figures") or "|" in s["content"] for s in body)
     toc = meta["toc"] and ("toc" in options or not short or figures)
     full = cover is not None or (toc and not short)

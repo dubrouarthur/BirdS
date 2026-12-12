@@ -154,3 +154,84 @@ def test_version_number_never_selects_another_series_or_the_wrong_latest_image()
 ])
 def test_a_different_request_does_not_authorize_reupload(text):
     assert for_turn(WHO, ChatRequest([], made=[PREV]), text) is WHO
+
+
+@pytest.mark.parametrize("text", [
+    "dans un style wes anderson", "et maintenant dans le style d’Hokusai", "style : Art déco",
+    "à la manière de Van Gogh", "en style pop art", "in the style of Monet", "in a minimalist style",
+    "Et maintenant dans le style de Monet, stp !", "Now in an impressionist style, please.",
+    "In the style of Wes Anderson", "Pixel art style", "en aquarelle", "in watercolor",
+])
+def test_art_direction_uses_only_a_generated_picture_and_keeps_the_allowance(text):
+    user = [{"role": "user", "content": text}]
+    request = ChatRequest(user, made=[PREV])
+    actor = for_turn(WHO, request, text)
+    assert actor.edit_requested and actor.edit_source == (1, PREV["name"])
+    assert not actor.references and not actor.edit_fork
+    quota = ig.Quota()
+    assert quota.take(WHO)[0]  # the previous image took the one daily slot
+    assert quota.take(actor) == (False, "person", 0)
+    for options in ({"images": [PHOTO]}, {"made": [PREV], "images": [PHOTO]}, {},
+                    {"made": [PREV, {"turn": 1, "name": "budget.xlsx"}]},
+                    {"made": [PREV], "canvas": {"doc": {"kind": "deck"}}},
+                    {"made": [PREV], "attachments": [{"name": "a.pdf", "fresh": False}]}):
+        assert for_turn(WHO, ChatRequest(user, **options), text) is WHO
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+@pytest.mark.parametrize("text", ["dans un style wes anderson", "Plus réaliste", "en aquarelle", "in watercolor"])
+def test_art_direction_does_not_reopen_a_picture_after_a_topic_change(text, lang):
+    from birds.harness.history import memo
+
+    def reply(files):
+        return {"role": "assistant", "content": PREV["name"],
+                "memo": memo(lang, [{"tool": "generate_image", "arguments": {"title": PREV["name"]}}], [],
+                             files, None)}
+
+    user = {"role": "user", "content": text}
+    old = {"role": "user", "content": "Photo"}
+    answer = reply([PREV["name"]])
+    req = ChatRequest([old, answer, user], made=[PREV])
+    assert for_turn(WHO, req, text).edit_source == (1, PREV["name"])
+    for other in (reply([]), reply(["bird-image-ff0044cc-v1.jpg"]), reply([PREV["name"], "report.pdf"]),
+                  {**answer, "interrupted": True}, {"role": "assistant", "content": PREV["name"]}):
+        req = ChatRequest([old, answer, {"role": "user", "content": "Autre sujet"}, other, user], made=[PREV])
+        assert for_turn(WHO, req, text) is WHO
+
+
+@pytest.mark.parametrize("text", [
+    "dans un style wes anderson ?", "dans un style de rédaction", "dans un style plus professionnel pour le mail",
+    "style d’écriture", "style css", "Dans le style de la première version", "in the style of my email",
+    "style de la présentation", "dans le style de Monet pour Word", "et sinon comment dessiner dans un style manga",
+    "pas dans ce style", "Dans un style que je préfère", "Dans le style de v2", "in a formal style",
+    "Style de vie", "How do I draw in the style of Monet?", "In the style of", "Style: no edits",
+])
+def test_discussion_writing_questions_and_version_choices_are_not_implicit_edits(text):
+    assert for_turn(WHO, ChatRequest([], made=[PREV]), text) is WHO
+
+
+def test_style_from_the_chat_sends_the_selected_jpeg_only_on_that_request():
+    from uuid import uuid4
+
+    seen = []
+
+    class Backend:
+        images = True
+        kind = model = "test"
+
+        def run(self, request, ctx):
+            seen.append((ig.caller().edit_source, [item["name"] for item in request.made]))
+            ctx.emit({"type": "answer", "content": "OK"})
+
+    data = io.BytesIO()
+    Image.new("RGB", (850, 500)).save(data, "JPEG")
+    file = {**PREV, "content": base64.b64encode(data.getvalue()).decode()}
+    msg = {"role": "user", "content": "dans un style wes anderson"}
+    body = {"messages": [msg], "agent": "auto", "attachments": [], "conversation_id": str(uuid4())}
+    app = create_app(Settings(demo_delay=0.0, anon_daily_images=1), server_backend=Backend())
+    with TestClient(app) as client:
+        for payload in ({**body, "made": [file]}, {**body, "conversation_id": str(uuid4())}, body):
+            response = client.post("/api/chat", json=payload)
+            assert response.status_code == 200 and file["content"] not in response.text
+    assert seen == [((1, PREV["name"]), [PREV["name"]]), (None, []), (None, [])]
+    assert ig.caller() is None

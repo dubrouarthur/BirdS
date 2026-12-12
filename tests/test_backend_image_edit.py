@@ -117,7 +117,8 @@ def test_transcription_is_kept_for_ocr_only(monkeypatch):
 
 
 @pytest.mark.parametrize("model", [models.BIRD_35B, models.BIRD_35B_FAST])
-def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_models(monkeypatch, capsys, model):
+@pytest.mark.parametrize("followup", ["Plus réaliste", "dans un style wes anderson"])
+def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_models(monkeypatch, capsys, model, followup):
     from birds.harness import guard
     from birds.harness.tools import image
     from birds.web.images_web import for_turn
@@ -166,7 +167,7 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
         backend = HarnessBackend(client, tok, model=model.key, http=http,
                                  config={"agent_first": True, "router": "regex", "pin_dns": False})
         for i, (text, channel) in enumerate([
-            ("ameliore le met le dans un avion", 0), ("Plus réaliste", 2),
+            ("ameliore le met le dans un avion", 0), (followup, 2),
             ("Retouche cette image. Ajoute un bonnet.", 1), ("Reprends la version 1, ajoute des lunettes", 2),
         ]):
             calls.clear()

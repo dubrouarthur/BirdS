@@ -2077,6 +2077,25 @@ _PCT_HEAD = re.compile(r"%|part|taux|marge|remise|share|rate|ratio", re.I)
 _REF = re.compile(r"(?<![A-Za-z_\d])\$?([A-Z]{1,3})\$?(\d{1,7})(?![\d(])")
 
 
+def _xlsx_text_width(text: str) -> int:
+    return max(map(len, text.splitlines()), default=0) if "\n" in text or "\r" in text else len(text)
+
+
+def _xlsx_lines(text: str, width: int, bold: bool = False) -> int:
+    """Reserve room for hard breaks and word wrapping. Excel caps a row at 409 points (~29 lines)."""
+    capacity = max(1, int((width - 3) * (1.15 if bold else 1.25)))  # Calibri 10, with padding
+    if len(text) <= capacity and "\n" not in text and "\r" not in text:
+        return 1
+    from textwrap import wrap
+
+    lines = 0
+    for line in text.splitlines():
+        lines += 1 if len(line) <= capacity else max(1, len(wrap(line, capacity, max_lines=30)))
+        if lines >= 30:
+            break
+    return max(1, lines)
+
+
 def _shown(value, fmt: str | None) -> int:
     """Approximate number of characters a cell shows once formatted (for column widths)."""
     if value is None:
@@ -2089,7 +2108,7 @@ def _shown(value, fmt: str | None) -> int:
             return len(f"{value * 100:.1f}") + 2
         text = f"{value:,.2f}" if ".00" in fmt else f"{value:,.0f}"
         return len(text) + (2 if '"' in fmt else 0)
-    return len(str(value))
+    return _xlsx_text_width(str(value))
 
 
 def _formula_format(formula: str, header: str, col: int, typed: list[list], fmts: dict) -> str:
@@ -2170,14 +2189,13 @@ def build_xlsx(path, title: str, columns: list, rows: list[list], preview: dict 
         "date": Alignment(horizontal="center", vertical="center"),
         "text": Alignment(horizontal="left", vertical="center", indent=1),
         "text2": Alignment(horizontal="left", vertical="center", indent=2),
-        "wrap": Alignment(horizontal="left", vertical="center", indent=1, wrap_text=True),
     }
-    head_align = {
+    wrapped_align = {
         k: Alignment(horizontal=a.horizontal, vertical="center", indent=a.indent, wrap_text=True)
         for k, a in align.items()
     }
 
-    widths = [len(c) for c in columns] + [0] * (width - len(columns))
+    widths = [_xlsx_text_width(c) for c in columns] + [0] * (width - len(columns))
     for r, row in enumerate(typed, start=2):
         for c, (value, fmt) in enumerate(row):
             shown = _shown(value, fmt)
@@ -2194,10 +2212,11 @@ def build_xlsx(path, title: str, columns: list, rows: list[list], preview: dict 
     for c in range(len(columns)):
         cell = ws.cell(row=1, column=c + 1)
         after_num = kinds[c] == "text" and c and kinds[c - 1] == "num"
-        cell.font, cell.fill, cell.alignment = head_font, head_fill, head_align["text2" if after_num else kinds[c]]
+        cell.font, cell.fill, cell.alignment = head_font, head_fill, wrapped_align["text2" if after_num else kinds[c]]
         if kinds[c] == "num":
             cell.number_format = "@" + _NUM_PAD  # the header ends where the figures under it end
-    ws.row_dimensions[1].height = 28
+    head_lines = max((_xlsx_lines(label, widths[i], bold=True) for i, label in enumerate(columns)), default=1)
+    ws.row_dimensions[1].height = min(409, max(28, 14 * head_lines + 6))
     formulas = blocked = 0
     grand = totals[-1] if totals else None
     for i, row in enumerate(typed):
@@ -2227,13 +2246,11 @@ def build_xlsx(path, title: str, columns: list, rows: list[list], preview: dict 
                 kind = "num" if kind != "date" else kind
             elif isinstance(value, str) and kind == "num":
                 kind = "text"
-            per_line = max(1, int((widths[c - 1] - 2) * 1.25))  # Calibri 10 fits ~1.25 characters per unit
-            if kind == "text" and isinstance(value, str) and len(value) > per_line:
-                kind = "wrap"
-                lines = max(lines, -(-len(value) // per_line))
             if kind == "text" and c > 1 and kinds[c - 2] == "num":
                 kind = "text2"  # air between right-aligned figures and the text that follows
-            cell.alignment = align[kind]
+            wrapped = _xlsx_lines(value, widths[c - 1], is_total) if cell.data_type == "s" else 1
+            lines = max(lines, wrapped)
+            cell.alignment = wrapped_align[kind] if wrapped > 1 else align[kind]
             if kind == "num" and fmt and fmt != "@":
                 cell.number_format = fmt + _NUM_PAD
             if i == grand:
@@ -2245,7 +2262,7 @@ def build_xlsx(path, title: str, columns: list, rows: list[list], preview: dict 
                 cell.font, cell.border = font, row_border
                 if i % 2 == 1:
                     cell.fill = zebra
-        ws.row_dimensions[r].height = 22 if i == grand else max(20, 14 * lines + 6)
+        ws.row_dimensions[r].height = min(409, max(22 if i == grand else 20, 14 * lines + 6))
 
     for c, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(c)].width = w

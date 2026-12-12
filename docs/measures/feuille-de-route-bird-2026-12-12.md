@@ -14,7 +14,7 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 | Excel | Somme, moyenne et erreurs de sélection dans la grille. Menu de téléchargement utilisable quand les boutons reviennent à la ligne. Déplacement des graphiques au clavier, à la souris ou au doigt. | Refaire l’essai sur 50 000 lignes en isolant le coût du défilement. Tester un filtre, une modification, un recalcul et le déplacement du graphique sous zoom. |
 | PDF et sources | La révision désigne une page. Les possibilités de modification dépendent de la présence du fichier source. | Identifier le texte, les images ou le scan. Préserver les annotations et contrôler la page reconstruite par rapport à l’original. |
 | Code et images du document | L’agent peut réviser une version enregistrée. Un contrôle signale les livraisons vides ou incomplètes pendant son travail. | Modifier une illustration dans le chat puis remplacer uniquement son emplacement dans les trois formats, avec source et texte de remplacement. |
-| Microsoft 365 | Installateurs de test pour Windows et Mac. Conversation, sélection explicite et historique dans le volet. Aperçu et confirmation des écritures. Hôtes Office simulés. | Essai sur un tenant Microsoft 365, d’abord Excel, puis Word et PowerPoint. Vérifier la connexion, les restrictions d’organisation, les erreurs partielles et les modifications simultanées. |
+| Microsoft 365 | Commandes Windows et Mac vérifiées par empreintes SHA-256, archives et diagnostic. Conversation, sélection explicite, historique, aperçu et confirmation des écritures. Hôtes Office simulés. | Essai sur un tenant Microsoft 365, d’abord Excel, puis Word et PowerPoint. Vérifier la connexion, les restrictions d’organisation, les erreurs partielles et les modifications simultanées. |
 | Agent | Le volet appelle Qwen Code 0.29.9. La [mesure du Full](endpoint-full-latence-2026-12-12.md) décrit le correctif de contexte et les tests avec le modèle réel. | Après reprise du Full, établir les taux de réussite par application sur des consignes inédites. Publier le temps jusqu’à la première proposition valide et jusqu’à sa relecture. |
 
 ### Nouveaux scénarios à intégrer aux contrôles de publication
@@ -33,7 +33,7 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 | Priorité | Contrôle | Critère |
 |---|---|---|
 | P0 | Budget de sortie Office | Détecter un plafond de réponse réduit à un jeton et enregistrer uniquement le plafond et le motif d’arrêt. |
-| P0 | Somme sur les montants affichés | Rejouer le cas de 42,50 € et 124 € dans Excel avec le calculateur et le Full. Obtenir 166,50 € sans écriture implicite. |
+| P0 | Somme sur les montants affichés | Résultat de 166,50 € sans écriture obtenu sur le Full et l’API locale. Rejouer la sélection dans Excel avec des lignes masquées et des cellules vides. |
 | P1 | Correction du budget | Modifier un montant dans Excel, joindre les valeurs à nouveau, puis demander un ajustement. Préserver la saisie manuelle et la formule. |
 | P1 | Navigation PowerPoint | Mesurer le temps de navigation sur 50 diapositives avec des photos et graphiques. Comparer les miniatures après modification avec les pages exportées. |
 | P1 | Installation en entreprise | Signer et valider les programmes Windows et Mac, puis tester le déploiement par un administrateur de tenant. |

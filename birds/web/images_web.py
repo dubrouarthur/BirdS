@@ -97,8 +97,36 @@ _FOLLOWUP = re.compile(
     r"au coucher du soleil|at sunset|en noir et blanc|in black and white|"
     r"une (?:autre )?variante|(?:another|a) (?:version|variation))"
     r"(?:,? (?:stp|s'il te plait|please))?[.! ]*")
+# A short art direction is meaningful only in reply to a picture. Match the entire
+# message and keep questions, writing instructions and version choices out of it.
+_STYLE = re.compile(
+    r"(?:et |and )?(?:maintenant |now )?(?:stp |please )?(?:"
+    r"(?:(?:dans (?:un|le) |en )?style|a la maniere|in the style)(?: *: *| )"
+    r"(?!(?:de|of|stp|please)[.! ]*$)[a-z0-9][a-z0-9'-]{0,27}(?: [a-z0-9'-]{1,28}){0,5}|"
+    r"in an?(?: [a-z0-9][a-z0-9'-]{0,27}){1,5} style|"
+    r"(?:watercolou?r|cinematic|cartoon|anime|manga|pixel art) style|"
+    r"en aquarelle|in watercolou?r)(?:,? (?:stp|s'il te plait|please))?[.! ]*")
+_NOT_ART = re.compile(
+    r"\b(?:redaction|ecriture|writing|css|mails?|texte?|style de vie|communication|litteraire|"
+    r"poem\w*|prose|formal|formel\w*|soutenu\w*|versions?|v\d+|premiere?|first|previous|original\w*|"
+    r"autre|nouveau|nouvelle|precedente?|new|another|qui|quoi|pourquoi|quel\w*|peux|how|what|why|which|can|"
+    r"pas|non|sans|not|no|never|without|je|tu|nous|vous|you|like|aime|prefere)\b")
 _GROUP = re.compile(r"\b(?:ces|les|both|these|all|the|mes|my|two|three|deux|trois) "
                     r"(?:(?:deux|trois|two|three) )?(?:photos|images|pictures|posters|affiches|portraits)\b")
+
+
+def _last_picture(messages, name: str) -> bool:
+    """A scoped edit sends just one user turn. In full chat history the last reply must own the JPEG."""
+    if len(messages) <= 1:
+        return True
+    from birds.harness.history import MEMO_LABELS
+
+    answer = messages[-2]
+    if answer.get("role") != "assistant" or answer.get("interrupted"):
+        return False
+    # Check the files field, never an older memo, filename quoted in prose or a tool argument.
+    parts = str(answer.get("memo") or "").rstrip("]").partition(" — ")[2].split(" | ")
+    return any(f"{lab['files']} : {name}" in parts for lab in MEMO_LABELS.values())
 
 
 def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
@@ -115,7 +143,10 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
         return who
     photos = tuple(i["url"] for i in request.images)
     explicit = _EDIT.search(text) or _SCENE.search(text) or _ENHANCE.search(text) or _QUICK_EDIT.fullmatch(text)
-    if not explicit and (photos or not _FOLLOWUP.fullmatch(text)):
+    style = _STYLE.fullmatch(text)
+    if style and (photos or _NOT_ART.search(text)):
+        return who
+    if not explicit and (photos or not (style or _FOLLOWUP.fullmatch(text))):
         return who
     selected = None
     fork = False
@@ -129,7 +160,10 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
                 or not IG.FILE_NAME.fullmatch(request.made[0]["name"])):
             return who
         selected = (request.made[0].get("turn", 0), request.made[0]["name"])
-        if any(m.get("turn", 0) == selected[0] and IG.FILE_NAME.fullmatch(m["name"]) for m in request.made[1:]):
+        if (style or not explicit) and not _last_picture(request.messages, selected[1]):
+            return who
+        if any(m.get("turn", 0) == selected[0] and (style or IG.FILE_NAME.fullmatch(m["name"]))
+               for m in request.made[1:]):
             return who  # more than one candidate: the edit dialog can send the exact selection
         versions = set(_VERSION.findall(text))
         if versions:

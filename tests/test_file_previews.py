@@ -111,6 +111,25 @@ def test_document_preview_says_how_much_is_cut(tmp_path):
     assert "more" not in small
 
 
+def test_catalogue_gets_navigation_without_forcing_a_cover_on_short_notes(tmp_path):
+    from docx import Document
+
+    def render(label, per_section, options=None):
+        sections = [{"heading": f"Site {i}", "content": "\n\n".join(f"Zone {j}" for j in range(per_section))}
+                    for i in range(10)]
+        path, preview = tmp_path / (label + ".docx"), {}
+        build_docx(path, "Dossier", sections, "", preview, options=options)
+        document = Document(path)
+        toc = any(block["k"] == "toc" for block in preview["blocks"])
+        assert toc == ("TOC " in document.element.xml)
+        assert len([p for p in document.paragraphs if p.style.name == "Heading 1"]) == 10
+        return toc
+
+    assert render("catalogue", 10)
+    assert not render("sans-sommaire", 10, {"toc": False})
+    assert not render("note", 1)
+
+
 def test_sheet_preview_shows_formats_and_computed_totals(tmp_path):
     preview: dict = {}
     build_xlsx(

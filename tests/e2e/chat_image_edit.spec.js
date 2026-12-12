@@ -20,7 +20,7 @@ function answer(version, jpeg) {
   };
 }
 
-async function scenario(browser, lang) {
+async function scenario(browser, lang, typed = false) {
   const phone = lang === "fr";
   const p = await browser.newPage({ viewport: phone ? { width: 360, height: 780 } : { width: 1280, height: 840 },
     isMobile: phone, hasTouch: phone, colorScheme: phone ? "light" : "dark" });
@@ -39,6 +39,9 @@ async function scenario(browser, lang) {
     const res = await route.fetch();
     const data = await res.json();
     data.tools = [...data.tools, "generate_image"];
+    if(typed) Object.assign(data,{modes:{server:true},default_mode:"server",images_modes:{server:true},
+      model_label:"Bird 35B",model_state:"ready",model_choice:false,
+      models:[{id:"bird-35b",label:"Bird 35B",default:true,available:true,caps:{images:"native"}}]});
     await route.fulfill({ response: res, json: data });
   });
   const health = p.waitForResponse(r => r.url().includes("/api/health"));
@@ -75,6 +78,28 @@ async function scenario(browser, lang) {
   assert.match(await cards.first().innerText(), phone ? /image du jour/ : /image for today/);
   assert.match(await cards.first().innerText(), /Word.*PowerPoint.*\d\d:\d\d/);
   assert.equal(await p.locator("#image-edit-css").count(), 0);
+  if(typed){
+    const edit = async (version,words,bytes)=>{
+      await p.fill("#composer-input",words);
+      await p.click("#btn-send");
+      await p.waitForFunction(n=>document.querySelectorAll(".turn-user").length===n && !document.querySelector("#conversation.is-busy"),version+1);
+      const body=sent[version];
+      assert.deepEqual(body?.messages,[{role:"user",content:words}]);
+      assert.deepEqual(body.made,[{name:name(version),content:bytes,turn:2*version-1}]);
+      assert.equal(body.images,undefined);
+      assert.deepEqual(body.attachments,[]);
+    };
+    await edit(1,phone?"dans un style wes anderson":"in the style of Wes Anderson",first);
+    await cards.nth(1).waitFor();
+    await p.reload();
+    await cards.nth(1).locator(".image-picture").waitFor();
+    await edit(2,phone?"en aquarelle":"in watercolor",jpeg);
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(external,[]);
+    console.log(lang,"typed style → latest JPEG, reload → version 2, no upload or notes");
+    await p.close();
+    return;
+  }
   await p.fill("#composer-input", "Mon brouillon");
   await cards.first().locator('[data-act="image-edit"]').click();
   await dialog.waitFor();
@@ -129,6 +154,9 @@ async function scenario(browser, lang) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const lang of ["fr", "en"]) await scenario(browser, lang);
+    for (const lang of ["fr", "en"]) {
+      await scenario(browser, lang);
+      await scenario(browser, lang, true);
+    }
   } finally { await browser.close(); }
 })().catch(err => { console.error(err.message.slice(0, 500), err.stack?.slice(-500)); process.exitCode = 1; });

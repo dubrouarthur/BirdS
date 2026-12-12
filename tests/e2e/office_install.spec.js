@@ -17,6 +17,12 @@ async function exercise(browser, mobile) {
     hasTouch: mobile, isMobile: mobile, serviceWorkers: "block", acceptDownloads: true });
   page.setDefaultTimeout(7500);
   const errors = [], downloads = [], links = [];
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+      if(window.copyBlocked) throw Error("Clipboard disabled");
+      window.copied=text;
+    }}});
+  });
   let missing = false;
   const activate = loc => mobile ? loc.tap() : loc.press("Enter");
   const modal = page.locator("#office-install[open]");
@@ -73,17 +79,37 @@ async function exercise(browser, mobile) {
     await activate(tab(key));
     const name=key==="windows"?"Bird-Windows.zip":"Bird-Mac.zip";
     await shot(key);
+    const command=modal.locator("footer textarea");
+    const line=await command.inputValue();
+    assert.ok(line.includes("https://www.askbird.io/microsoft365/"+key+".zip"));
+    assert.ok(!/[\r\n]/.test(line));
+    assert.equal(await command.isVisible(),false);
+    const action=modal.getByRole("button",{name:mobile?"Copy command":"Copier la commande"});
+    await activate(action);
+    await modal.locator('[role=status]').filter({hasText:mobile?"Command copied":"Commande copiée"}).waitFor();
+    assert.equal(await page.evaluate(()=>window.copied),line);
+    assert.deepEqual(downloads,key==="windows"?[]:["Bird-Windows.zip"]);
+    await page.evaluate(()=>window.copyBlocked=true);
+    await activate(action);
+    await command.waitFor();
+    assert.equal(await command.evaluate(el=>el.readOnly && el.selectionEnd-el.selectionStart===el.value.length),true);
+    await shot(key+"-manual");
+    await page.evaluate(()=>window.copyBlocked=false);
+    await activate(modal.locator("footer summary").first());
+    await activate(modal.locator("footer summary").last());
     const [archive,response]=await Promise.all([
       page.waitForEvent("download"),page.waitForResponse(root.origin+"/microsoft365/"+key+".zip"),
-      activate(modal.locator("footer .btn-primary")),
+      activate(modal.locator("footer .btn-outline")),
     ]);
     assert.equal(response.status(),200);
     assert.equal(archive.suggestedFilename(),name);
     const raw=fs.readFileSync(await archive.path());
+    assert.ok(line.includes(require("node:crypto").createHash("sha256").update(raw).digest("hex")));
     assert.deepEqual(raw,await response.body());
     assert.ok(raw.includes(Buffer.from(key==="windows"?"Bird-Windows.ps1":"Bird-Mac.command")));
   }
   await activate(tab("web"));
+  assert.equal(await modal.locator("textarea").count(),0);
   await shot("start");
   const download = modal.getByRole("button", { name: mobile ? "Download XML" : "Télécharger le XML" });
   assert.equal(await download.innerText(), mobile ? "Download XML" : "Télécharger le XML");

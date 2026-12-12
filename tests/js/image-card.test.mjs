@@ -289,6 +289,34 @@ test("chat edits reuse only the immediately preceding photo, never a later uploa
     ask, sent, "fr").error, /Retoucher/);
 });
 
+test("short art direction uses the last generated picture and no private attachment", async () => {
+  const {photoFollowUp}=await import("../../birds/web/static/made-data.js");
+  const {editPayload}=await import("../../birds/web/static/image-edit.js");
+  const request={id:"u",role:"user",images:[{name:"original.jpg"}]};
+  const answer={...turnOf(W.file),id:"a",role:"assistant"};
+  const sent=new WeakMap([[request,[{name:"original.jpg",url:"data:image/jpeg;base64,QUJD"}]]]);
+  const conv={turns:[request,answer]};
+  for(const text of ["dans un style wes anderson","et maintenant dans le style d’Hokusai","style : Art déco",
+    "à la manière de Van Gogh","en style pop art","in the style of Monet","in a minimalist style",
+    "Plus réaliste","En aquarelle","Au coucher du soleil","en noir et blanc"]){
+    const reuse=photoFollowUp(conv,text,sent,"fr");
+    assert.equal(reuse?.scope?.source,"a",text);
+    const result=editPayload(conv,{scope:reuse.scope,content:text},sent);
+    assert.deepEqual(result.made,[{name:W.file,content:B64,turn:1}]);
+    assert.equal(result.images,undefined);
+    assert.deepEqual(result.attachments,[]);
+    assert.deepEqual(result.messages,[{role:"user",content:text}]);
+  }
+  for(const text of ["dans un style wes anderson ?","dans un style de rédaction","dans un style plus professionnel pour le mail",
+    "style d’écriture","style css","Dans le style de la première version","in the style of my email","style de la présentation",
+    "dans le style de Monet pour Word","et sinon comment dessiner dans un style manga","pas dans ce style"]){
+    assert.equal(photoFollowUp(conv,text,sent),null,text);
+  }
+  for(const after of [{...answer,files:[]},{...answer,hidden:true},{...answer,shared:true}]){
+    assert.equal(photoFollowUp({turns:[request,after]},"dans un style wes anderson",sent),null);
+  }
+});
+
 test("photo reuse never turns ordinary conversation, analysis or document requests into a photo edit", async () => {
   const { photoFollowUp, madeFiles } = await import("../../birds/web/static/made-data.js");
   const request = { id: "one", role: "user", images: [{ name: "portrait.jpg" }] };

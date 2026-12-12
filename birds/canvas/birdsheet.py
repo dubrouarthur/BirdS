@@ -103,6 +103,23 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def _text_width(text: str) -> int:
+    return max(map(len, text.splitlines()), default=0) if "\n" in text or "\r" in text else len(text)
+
+
+def _table_lines(text: str, width: float, header: bool = False) -> int:
+    """Keep hard breaks and leave space for the table's filter button. Excel caps row height at 409 pt."""
+    chars = max(6, int(width) - (3 if header else 2))
+    if len(text) <= chars and "\n" not in text and "\r" not in text:
+        return 1
+    lines = 0
+    for line in text.splitlines():
+        lines += 1 if len(line) <= chars else max(1, len(textwrap.wrap(line, chars, max_lines=30)))
+        if lines >= 30:
+            break
+    return max(1, lines)
+
+
 class _Sheet:
     """One worksheet: a title, a note, then blocks stacked from row 4 (tables, key figures, charts, text)."""
 
@@ -192,7 +209,7 @@ class _Sheet:
         of values or formulas (« =[Quantité]*[Prix] »), ``formats`` {column: eur | eur2 | keur | pct | int | num |
         date | month | text…}, ``total`` True (sums of the numeric columns) or {column: sum | avg | min | max |
         "=formula"}, ``highlight`` {column: negative | positive | databar | scale | top}, ``source`` one line
-        under the table."""
+        under the table. Requested widths by column name never narrow a column used by another table."""
         b, c = self.book, self.book.c
         where = f"{self.name} (table {name})"
         if not TABLE_NAME.match(str(name or "")) or str(name).lower() in b.tables_lc:
@@ -226,16 +243,17 @@ class _Sheet:
         ws = self.ws
         thin = Side(style="thin", color=c["hair"])
         head_side = Side(style="medium", color=c["head"])
+        requested = {k: v for k, v in widths.items() if _num(v) and v > 0} if isinstance(widths, dict) else {}
         for j, h in enumerate(cols):
             cell = ws.cell(top, left + j, h)
             cell.font = Font(name=FONT, size=10, bold=True, color="FFFFFF")
             cell.fill = _fill(c["head"])
             numeric = formats.get(h) in NUMERIC_FORMATS
             cell.alignment = Alignment(horizontal="right" if numeric else "left", vertical="center", wrap_text=True)
-            self._width(left + j, len(h) + 3)
-        ws.row_dimensions[top].height = 30 if any(len(h) > 14 for h in cols) else 22
+            self._width(left + j, requested.get(h, _text_width(h) + 3))
         for i, r in enumerate(rows):
             rr = top + 1 + i
+            row_lines = 1
             if len(r) != len(cols):
                 b.problems.append(f"{self.name}!{get_column_letter(left)}{rr}: row {i + 1} of {name} has {len(r)} "
                                   f"values for {len(cols)} columns")  # fmt: skip
@@ -254,13 +272,25 @@ class _Sheet:
                 b._formula(self, cell, v, t, i)
                 cell.font = Font(name=FONT, size=10, color=c["ink"], bold=(j == 0 and len(cols) > 2))
                 cell.number_format = b._fmt(where, fmt) if fmt else "General"
+                # Size a formula by its result, never by its source. A requested text width can wrap a label
+                # but must not squeeze an amount into a row of hashes.
+                shown = 1234567.0 if cell.data_type == "f" else v
+                if _num(shown):
+                    self._width(left + j, len(f"{shown:,.0f}") + 4)
+                else:
+                    self._width(left + j, requested.get(h, _text_width(str(shown or "")) + 2))
+                lines = _table_lines(v, self.widths[left + j]) if cell.data_type == "s" and isinstance(v, str) else 1
+                row_lines = max(row_lines, lines)
                 cell.alignment = Alignment(horizontal="right" if fmt in NUMERIC_FORMATS or _num(v) else "left",
-                                           vertical="center")  # fmt: skip
+                                           vertical="center", wrap_text=True if lines > 1 else None)  # fmt: skip
                 cell.border = Border(bottom=thin)
                 if i % 2 == 1:
                     cell.fill = _fill(c["tint"])
-                shown = v if not (isinstance(v, str) and v.startswith("=")) else 1234567.0
-                self._width(left + j, (len(f"{shown:,.0f}") + 4) if _num(shown) else len(str(shown or "")) + 2)
+            if row_lines > 1:
+                ws.row_dimensions[rr].height = min(408, 14 * row_lines + 6)
+        head_lines = max((_table_lines(h, self.widths[left + j], header=True) for j, h in enumerate(cols)), default=1)
+        base = 30 if any(len(h) > 14 for h in cols) else 22
+        ws.row_dimensions[top].height = min(408, max(base, 14 * head_lines + 8))
         last = top + len(rows)
         ref = f"{get_column_letter(left)}{top}:{get_column_letter(left + len(cols) - 1)}{max(last, top + 1)}"
         if rows and cols and str(name) and TABLE_NAME.match(str(name)):

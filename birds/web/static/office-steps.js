@@ -1,4 +1,5 @@
 import {button,h} from "./core.js";
+import {terminal} from "./office-terminal.js";
 
 export function installers({L,modal,status,restore,download,link}) {
   const platform=navigator.userAgentData?.platform || navigator.platform;
@@ -25,15 +26,8 @@ export function installers({L,modal,status,restore,download,link}) {
     }
     const win=key==="windows",os=win?"Windows":"Mac",name="Bird-"+os;
     const script=name+(win?".cmd":".command");
-    steps.replaceChildren(
-      step(L("Quittez les applications Office","Quit the Office apps"),
-        L("Enregistrez vos documents, puis fermez Word, Excel et PowerPoint.","Save your documents, then quit Word, Excel and PowerPoint.")),
-      step(L("Décompressez le ZIP","Extract the ZIP"),
-        L("Ouvrez "+script+" puis choisissez 1 pour installer Bird sur votre compte local. L’option 2 vérifie l’installation et la 3 la retire.",
-          "Open "+script+" and choose 1 to install Bird for your local account. Choose 2 to check the installation or 3 to remove it.")),
-      step(L("Relancez Office","Restart Office"),home));
-    const label=L("Télécharger pour ","Download for ")+os;
-    const zip=button("btn-primary","download",label,async()=>{
+    const label=L("Télécharger le ZIP pour ","Download ZIP for ")+os;
+    const zip=button("btn-outline btn-small","download",label,async()=>{
       zip.disabled=true;
       try{
         const r=await fetch("/microsoft365/"+key+".zip",{redirect:"error",cache:"no-store"});
@@ -49,8 +43,7 @@ export function installers({L,modal,status,restore,download,link}) {
         "Could not download. Try again or choose Web.")}
       finally{if(zip.isConnected)restore(zip)}
     });
-    footer.replaceChildren(zip,h("small",{text:L("Pilote local non signé. Si les scripts sont bloqués, choisissez Web ou contactez votre administrateur.",
-      "Unsigned local pilot. If scripts are blocked, use Web or contact your administrator.")}));
+    terminal({key,L,status,steps,footer,step,home,zip,script});
   }
   for(const [key,name] of [["windows","Windows"],["mac","Mac"],["web","Web"]])
     choices.append(button("btn-quiet btn-small",null,name,()=>choose(key),{"data-os":key}));

@@ -9,7 +9,7 @@ Essayer d’abord sur une copie. Le complément demande à Office l’autorisati
 ### Windows et Mac
 
 1. Enregistrer ses documents et quitter Word, Excel et PowerPoint. Sur Mac, ouvrir chaque application installée au moins une fois pour initialiser son profil, puis la quitter avec **⌘Q**.
-2. Télécharger et extraire l’archive correspondant au poste, puis ouvrir le lanceur avec le compte utilisateur habituel.
+2. Ouvrir [Installer dans Microsoft 365](https://www.askbird.io/?office=1), sélectionner Windows ou Mac et consulter **Voir la commande**. Choisir **Copier la commande**, la coller dans Windows PowerShell ou Terminal sur Mac et appuyer sur Entrée. La commande télécharge l’archive du pilote depuis www.askbird.io, vérifie les empreintes SHA-256 puis ouvre un menu. Si la vérification échoue, fermer le terminal et rouvrir le guide à jour. Pour l’installation manuelle, télécharger et extraire l’archive correspondant au poste, puis ouvrir le lanceur avec le compte utilisateur habituel.
 
    | Système | Archive | Lanceur |
    | --- | --- | --- |
