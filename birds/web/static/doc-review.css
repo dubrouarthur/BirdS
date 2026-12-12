@@ -187,3 +187,11 @@
 .dr-side:modal .dr-stage {container-type:size}
 .dr-side:modal .ne-slide {max-width:calc(100cqh * var(--dr-aspect,1.7778))}
 @media (max-width:1000px) {.dr-side .dr-size {display:none}}
+.ne-actions {display:flex; align-items:center; gap:5px; flex-wrap:wrap; padding:8px; margin-top:7px;
+  border:1px solid var(--line); background:var(--accent-soft); border-radius:12px}
+.ne-actions label {display:flex; font:500 .84rem var(--sans); align-items:center; gap:5px}
+.ne-actions small {flex-basis:100%}
+.ne-actions input {color:inherit; font:inherit; width:54px; height:36px; border:1px solid var(--line);
+  padding:4px; background:var(--surface); border-radius:8px}
+.ne-actions button.btn {padding:6px 9px}
+.ne-tools .ne-structure {order:2}

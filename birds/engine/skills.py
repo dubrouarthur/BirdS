@@ -96,7 +96,9 @@ le point haut avec leurs années, l'écart entre la première et la dernière va
 3. Écris tout le document en un appel {{{FACTS['word']}}} (script {FACTS['word_lib']}, décrit par l'outil) : complet, \
 prêt à servir, sans question d'abord. Un fait que seule la personne connaît devient un champ {{{{Nom}}}}, jamais \
 inventé. Choisis selon le contenu une chronologie modifiable pour des événements, une photo pertinente \
-disponible, un tableau comparatif ou un graphique natif avec les valeurs vérifiées. Explique ce qu’on y apprend.
+disponible, un tableau comparatif ou un graphique natif avec les valeurs vérifiées. Explique ce qu’on y apprend. \
+Hiérarchise avec les styles de titre et les espaces. Garde chaque légende près de son illustration. \
+Réserve la couleur au repère le plus utile et supprime les encadrés qui répètent le texte.
 4. Lis le retour de l'outil : une erreur se corrige dans le script, puis l'outil se rappelle. Le document est fait \
 seulement quand l'outil l'a rendu.
 5. Pour le changer ensuite : le même outil avec path (son nom de fichier) et replace ; la version suivante du même \
@@ -116,7 +118,9 @@ highest point with their years, the change between the first and the last value.
 3. Write the whole document in one {{{FACTS['word']}}} call ({FACTS['word_lib']} script, described by the tool): \
 complete, ready to use, no question first. A fact only the person knows becomes a field {{{{Name}}}}, never invented. \
 Choose an editable timeline for events, a relevant available photo, a comparison table or a native chart with \
-verified figures as the content warrants. Explain what it shows.
+verified figures as the content warrants. Explain what it shows. \
+Use heading styles and spacing for hierarchy. Keep captions beside their figures. \
+Use colour for the most useful cue and remove callouts that repeat the text.
 4. Read the tool's answer: an error is fixed in the script, then the tool is called again. The document is done only \
 once the tool has delivered it.
 5. To change it later: the same tool with path (its file name) and replace; the next version of the same file.
@@ -136,7 +140,8 @@ Quand : la personne demande un tableau de calcul à garder, remplir ou partager.
 d'exemple réalistes, chacune notée « exemple à remplacer », jamais présentées comme des faits.
 2. Un appel {{{FACTS['excel']}}} (script {FACTS['excel_lib']}, décrit par l'outil) : une feuille d'hypothèses que les \
 formules lisent, des tableaux en vraies formules (jamais un total tapé à la main), un format sur chaque colonne de \
-nombres, une ligne de total, un graphique dont le titre dit le point, une synthèse avec les chiffres clés d'abord.
+nombres, une ligne de total, un graphique dont le titre dit le point, une synthèse avec les chiffres clés d'abord. \
+Distingue les saisies des calculs par des libellés, précise les unités et garde le graphique hors des cellules utiles.
 3. Bird recalcule chaque formule et vérifie les résultats : lis le retour de l'outil, corrige le script si une \
 cellule est en erreur, puis rappelle l'outil.
 4. Pour le changer (« ajoute un onglet », « ajoute une colonne marge ») : le même outil avec path et replace.
@@ -149,7 +154,8 @@ When: the person asks for a calculation table to keep, fill in or share.
 noted « exemple à remplacer », never presented as facts.
 2. One {{{FACTS['excel']}}} call ({FACTS['excel_lib']} script, described by the tool): an assumptions sheet the \
 formulas read, tables in real formulas (never a total typed by hand), a format on every number column, a total row, \
-a chart whose title says the point, a summary with the key figures first.
+a chart whose title says the point, a summary with the key figures first. \
+Label editable inputs separately from calculations, show units and keep the chart clear of populated cells.
 3. Bird recalculates every formula and checks the results: read the tool's answer, fix the script when a cell is in \
 error, then call the tool again.
 4. To change it (« add a sheet », « add a margin column »): the same tool with path and replace.
@@ -169,7 +175,10 @@ table.
 Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul \
 indicateur, une frise pour des dates. Si le sujet s’explique par un schéma, compose-le sur mesure avec \
 d.custom, d.draw et d.label. Les formes et les légendes doivent rester modifiables dans PowerPoint. \
-Vérifie que chaque titre décrit bien ce que montre la diapo. Garde les explications pour les notes.
+Vérifie que chaque titre décrit bien ce que montre la diapo. Garde les explications pour les notes. \
+Choisis un thème adapté au sujet et garde les mêmes marges et couleurs. Donne à chaque diapo un point focal. \
+Évite les séries de cartes identiques et les couvertures décoratives génériques. \
+Vérifie à petite taille le contraste et la lisibilité des légendes.
 3. Pour un exposé détaillé, vise {D[0]} à {D[1]} diapos. Un sujet simple peut tenir en quatre diapos et une couverture. \
 Utilise la photo vérifiée du sujet si elle est disponible. Relie les faits à leurs sources avec source=. \
 Respecte le total demandé, couverture comprise. \
@@ -184,7 +193,9 @@ et replace. Préserve l’ordre, la charte et les autres diapositives.
 Show the requested figures. Use an editable chart for a trend, a big number for a single metric and a timeline \
 for dates. When a diagram explains the subject, compose it with d.custom, d.draw and d.label. Keep shapes \
 and captions editable in PowerPoint. Check each headline against the evidence shown. Put explanations in the \
-speaker notes.
+speaker notes. Pick a theme suited to the subject and keep margins and colours consistent. \
+Give each slide one focal point. Avoid repeated grids of identical cards and generic decorative covers. \
+Check contrast and caption readability at a small size.
 3. Aim for {D[0]} to {D[1]} slides for a detailed talk. A short introduction may need four slides and a cover. \
 Use the verified photo of the subject when available. Credit facts with source=. Respect the requested total including the cover. \
 Use d.save(sources_slide=False) to keep references in the notes without adding a slide.

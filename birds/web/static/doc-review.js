@@ -299,8 +299,8 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     if (!ready()) return;
     if (slides) stage.style.setProperty("--dr-aspect",String(source.aspect || 16/9));
     editor = m.mount({ box, stage, file, conv, turn, source, slides, L, status, draft, pages, ready,
-      activePage:()=>pages[at], go, onSave:(next, result)=>{
-        drafts.set(next,{ notes:new Map(notes), positions:new Map(), page:draft.page, slide:draft.slide });
+      activePage:()=>pages[at], go, onSave:(next, result,nextDraft)=>{
+        drafts.set(next,nextDraft);
         drafts.delete(file);
         slot.close(false);
         hooks.onChange(turn);

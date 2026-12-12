@@ -1,0 +1,32 @@
+/* Keep related actions on one line and in DOM order for keyboard traversal. */
+.ne-tools .ne-insert-group {margin-inline-start:auto; display:flex; align-items:center; gap:4px}
+.ne-tools .ne-insert-group .btn {padding:4px 8px; min-height:34px; min-width:34px; height:34px;
+  display:flex; border:1px solid var(--line); background:var(--surface); color:var(--ink); gap:5px}
+.ne-tools .ne-insert-group .btn:hover:enabled,.ne-tools .ne-structure[aria-expanded=true] {
+  border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+.ne-tools .ne-insert-group .icon {width:17px; height:17px}
+.ne-tools > button,.ne-tools .ne-align {height:34px}
+.ne-tools .ne-insert-group .ne-add {order:0}
+.ne-mode {min-height:36px}
+.ne-mode .btn-small {min-height:34px; height:auto}
+.ne-mode .ne-save {padding-inline:15px}
+.ne-tools input[type=color] {border:none; background:none}
+.ne-tools input[type=color]::-webkit-color-swatch {border-radius:4px; border:1px solid var(--line)}
+.ne-tools .ne-alignments {margin-inline:2px}
+.ne-tools .ne-alignments button {border-color:transparent; border-radius:6px; background:transparent}
+.ne-tools .ne-alignments button[aria-pressed=true] {color:var(--accent); background:var(--accent-soft)}
+.ne-tools .ne-alignments button:hover:enabled {background:var(--accent-soft)}
+.ne-actions {padding:10px 12px; column-gap:7px; row-gap:7px}
+.ne-actions small {color:var(--ink-2)}
+.ne-actions .btn-icon {margin-inline-start:auto; min-width:32px}
+@container office (max-width:780px) {
+  .ne-insert-group .btn-label {position:absolute; clip-path:inset(50%); width:1px}
+  .ne-tools .ne-insert-group .btn {padding:3px}
+  .ne-tools {gap:3px}
+}
+@container office (max-width:550px) {
+  .ne-tools .ne-insert-group {order:-1}
+  .ne-tools > :is(button,input) {order:-2}
+  .ne-tools .ne-alignments {margin-inline:0}
+  .ne-tools select {max-width:99px}
+}

@@ -52,6 +52,7 @@ _BREAKS = {_W + "tab": "\t", _W + "br": "\n", _W + "cr": "\n"}
 _SKIP = {_W + n for n in ("sdt", "ins", "del", "moveFrom", "moveTo", "txbxContent", "fldSimple")}
 _MAX_TEXT = 20_000
 _MAX_RANGES = 500
+_MAX_BLOCKS = 5_000
 
 
 def _xml(data):
@@ -486,7 +487,7 @@ def _blocks(body, raw, styles):
             empty_cell = p.getparent().tag == _W + "tc" and all(c.tag == _W + "pPr" for c in p)
             if protected or (not nodes and not pictures[part] and not empty_cell):
                 continue
-            if len(blocks) >= 5000:
+            if len(blocks) >= _MAX_BLOCKS:
                 raise ValueError("too many Word paragraphs")
             text = "".join(map(_content, nodes))
             key = f"w{index}-{part}-{stamp}"
@@ -573,6 +574,15 @@ def _validate(edit):
     if not isinstance(edit, dict) or not isinstance(edit.get("id"), str):
         raise ValueError("invalid Word edit")
     new = edit["id"].startswith("new:")
+    if new and not re.fullmatch(r"new:[\w.-]{1,100}", edit["id"]):
+        raise ValueError("invalid Word insertion ID")
+    if edit.get("kind") == "table":
+        rows, cols = edit.get("rows"), edit.get("cols")
+        if (not new or set(edit) - {"id", "kind", "rows", "cols", "after"}
+                or type(rows) is not int or not 1 <= rows <= 12
+                or type(cols) is not int or not 1 <= cols <= 8):
+            raise ValueError("invalid Word table")
+        return
     if len(edit) == 1:
         raise ValueError("empty Word edit")
     if set(edit) - _STYLE.keys() - {"id", "text", "inline", "align", "paragraphStyle", "after" if new else "rank"}:
@@ -585,7 +595,7 @@ def _validate(edit):
     text = edit.get("text", "")
     if not isinstance(text, str) or len(text) > _MAX_TEXT or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", text):
         raise ValueError("invalid Word text")
-    if new and (not re.fullmatch(r"new:[\w.-]{1,100}", edit["id"]) or not text.strip()):
+    if new and not text.strip():
         raise ValueError("invalid new paragraph")
     _validate_style(edit)
     inline = edit.get("inline", [])
@@ -801,27 +811,116 @@ def _paragraph(p, updates, styles):
         jc.set(_VAL, _ALIGN[align])
 
 
+def _column_width(section):
+    """Preferred grid width in twips. The actual table is 100% of the text column."""
+    def measure(node, key, default):
+        raw = node.get(_W + key, "") if node is not None else ""
+        return int(raw) if re.fullmatch(r"[0-9]{1,5}", raw) else default
+
+    if section is None:
+        return 8640
+    page = measure(section.find(_W + "pgSz"), "w", 12240)
+    margin = section.find(_W + "pgMar")
+    width = page - measure(margin, "left", 1800) - measure(margin, "right", 1800) - measure(margin, "gutter", 0)
+    columns = section.find(_W + "cols")
+    count = max(1, measure(columns, "num", 1))
+    available = (width - (count - 1) * measure(columns, "space", 720)) // count
+    if columns is not None:
+        for col in columns.iterchildren(_W + "col"):
+            available = min(available, measure(col, "w", available))
+    return available if 8 <= available <= 31680 else 8640
+
+
+def _fill_table(table, section, rows, cols):
+    width, remainder = divmod(_column_width(section), cols)
+    widths = [str(width + (i < remainder)) for i in range(cols)]
+    props = ET.SubElement(table, _W + "tblPr")
+    ET.SubElement(props, _W + "tblW", {_W + "type": "pct", _W + "w": "5000"})
+    borders = ET.SubElement(props, _W + "tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        ET.SubElement(borders, _W + edge, {_VAL: "single", _W + "sz": "4", _W + "color": "CCD7E3"})
+    ET.SubElement(props, _W + "tblLayout", {_W + "type": "fixed"})
+    margins = ET.SubElement(props, _W + "tblCellMar")
+    for edge in ("top", "left", "bottom", "right"):
+        inset = 70 if edge in ("top", "bottom") else min(110, width // 8)
+        ET.SubElement(margins, _W + edge, {_W + "type": "dxa", _W + "w": str(inset)})
+    grid = ET.SubElement(table, _W + "tblGrid")
+    for w in widths:
+        ET.SubElement(grid, _W + "gridCol", {_W + "w": w})
+    for i in range(rows):
+        row = ET.SubElement(table, _W + "tr")
+        if i == 0:
+            ET.SubElement(ET.SubElement(row, _W + "trPr"), _W + "tblHeader")
+        for w in widths:
+            cell = ET.SubElement(row, _W + "tc")
+            props = ET.SubElement(cell, _W + "tcPr")
+            ET.SubElement(props, _W + "tcW", {_W + "type": "dxa", _W + "w": w})
+            if i == 0:
+                ET.SubElement(props, _W + "shd", {_VAL: "clear", _W + "fill": "EDF3F9"})
+            _property(props, "vAlign", "center")
+            # One empty paragraph per cell, never a placeholder to be deleted by the user.
+            props = ET.SubElement(ET.SubElement(cell, _W + "p"), _W + "pPr")
+            ET.SubElement(props, _W + "spacing", {_W + "before": "0", _W + "after": "0"})
+    return table.find(f"{_W}tr/{_W}tc/{_W}p")
+
+
+def _finish_tables(body, tables):
+    """A section ends at its sectPr. Resolve each insertion against its own section."""
+    first_cells = {}
+    section = None
+    for node in reversed(body):
+        if node.tag == _W + "sectPr":
+            section = node
+        elif node.tag == _W + "p" and (end := node.find(f"{_W}pPr/{_W}sectPr")) is not None:
+            section = end
+        elif node in tables:
+            edit = tables[node]
+            first = _fill_table(node, section, edit["rows"], edit["cols"])
+            first_cells[first] = edit["id"]
+    # Word can merge adjacent tables. Separate them only after all the other
+    # insertions have landed, without changing either neighbouring table.
+    for table in tables:
+        for adjacent, insert in ((table.getprevious(), table.addprevious), (table.getnext(), table.addnext)):
+            if adjacent is not None and adjacent.tag == _W + "tbl":
+                spacer = ET.Element(_W + "p")
+                ET.SubElement(ET.SubElement(spacer, _W + "pPr"), _W + "spacing",
+                              {_W + "before": "0", _W + "after": "0", _W + "line": "60", _W + "lineRule": "exact"})
+                insert(spacer)
+    return first_cells
+
+
 def _apply(body, blocks, edits, styles):
     _reorder(blocks, edits)
-    tails, paragraphs = {}, {}
+    added = sum(e["rows"] * e["cols"] if e.get("kind") == "table" else 1
+                for e in edits if e["id"].startswith("new:"))
+    if len(blocks) + added > _MAX_BLOCKS:
+        raise ValueError("too many Word paragraphs")
+    tails, paragraphs, tables = {}, {}, {}
     budget = 4_000_000  # additional copied run properties across all edits
     for edit in edits:
         key = edit["id"]
         if set(edit) == {"id", "rank"}:
             continue
         if key.startswith("new:"):
-            p = ET.Element(_W + "p")
+            table = edit.get("kind") == "table"
+            node = ET.Element(_W + ("tbl" if table else "p"))
             if "after" in edit:
                 after = edit["after"]
                 if not isinstance(after, str) or after not in blocks:
                     raise ValueError("stale Word anchor")
-                tails.get(after, blocks[after].paragraph).addnext(p)
-                tails[after] = p
+                anchor = blocks[after].paragraph
+                if table and anchor.getparent() is not body:
+                    raise ValueError("cannot nest a Word table")
+                tails.get(anchor, anchor).addnext(node)
+                tails[anchor] = node
             elif (section := body.find(_W + "sectPr")) is not None:
-                section.addprevious(p)
+                section.addprevious(node)
             else:
-                body.append(p)
-            block = _Block(p, [], {"text": ""})
+                body.append(node)
+            if table:
+                tables[node] = edit
+                continue
+            block = _Block(node, [], {"text": ""})
         elif key in blocks:
             block = blocks[key]
             if block.info["kind"] != "text":
@@ -857,6 +956,7 @@ def _apply(body, blocks, edits, styles):
             updates["align"] = requested["align"]
         if updates:
             _paragraph(p, updates, styles)
+    return _finish_tables(body, tables) if tables else {}
 
 
 def _write(z, main, changes):
@@ -902,11 +1002,18 @@ def process(data: bytes, edits: list[dict]) -> tuple[bytes, list[dict]]:
             blocks = _blocks(body, raw, styles)
             if edits:
                 before = _bytes(root)
-                _apply(body, blocks, edits, styles)
+                first_cells = _apply(body, blocks, edits, styles)
                 updated = _bytes(root)
                 if updated != before or styles.dirty:
                     data = _write(z, updated, styles.updates(z))
                     blocks = _blocks(body, updated, styles)
+                    if first_cells:
+                        # A one-response focus target, not metadata embedded into the DOCX.
+                        for block in blocks.values():
+                            if inserted := first_cells.pop(block.paragraph, None):
+                                block.info["insertedBy"] = inserted
+                        if first_cells:
+                            raise ValueError("cannot insert a table inside a protected Word field")
             _thumbnails(z, blocks)
             return data, [b.info for b in blocks.values()]
     except (zipfile.BadZipFile, ET.XMLSyntaxError, KeyError, TypeError, OverflowError) as exc:

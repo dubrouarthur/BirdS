@@ -2,10 +2,12 @@
 
 import base64
 import io
+import posixpath
 import random
 import zipfile
 
 import pytest
+from lxml import etree as ET
 from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import ChartData
@@ -566,3 +568,195 @@ def test_fill_and_alignment_reject_invalid_values_and_non_targets(deck, table_de
     for value in (False, None, "white", "#xyz123", "FF0000", "#12345678"):
         with pytest.raises(ValueError):
             process(data, [dict(id=block["id"], fill=value)])
+
+
+def _package(parts):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for key, raw in parts.items():
+            z.writestr(key, raw)
+    return out.getvalue()
+
+
+def _verify_structure(data, blocks):
+    from birds.web.native_office import _check_package
+
+    _check_package(data, "pptx")
+    assert process(data, []) == (data, blocks)
+    parts = _parts(data)
+    for path, raw in parts.items():
+        if not path.endswith(".rels"):
+            continue
+        rels = ET.fromstring(raw)
+        assert len({rel.get("Id") for rel in rels}) == len(rels)
+        for rel in rels:
+            if rel.get("TargetMode") != "External":
+                base = posixpath.dirname(posixpath.dirname(path))
+                assert posixpath.normpath(posixpath.join(base, rel.get("Target"))).lstrip("/") in parts
+    overrides = [
+        entry.get("PartName") for entry in ET.fromstring(parts["[Content_Types].xml"]) if entry.get("PartName")
+    ]
+    assert len(set(overrides)) == len(overrides)
+    for name in parts:
+        if name.startswith(("ppt/slides/", "ppt/notesSlides/", "ppt/slideLayouts/")) and name.endswith(".xml"):
+            assert "/" + name in overrides
+    doc = Presentation(io.BytesIO(data))
+    assert len({s.slide_id for s in doc.slides}) == len(doc.slides)
+    return doc
+
+
+def test_move_preserves_graphs_notes_order_and_prior_edit_ids(deck):
+    title = next(b for b in process(deck, [])[1] if b["text"] == "Titre")
+    out, blocks = process(
+        deck,
+        [
+            {"id": "deck", "action": "move", "page": 2, "to": 1},
+            {"id": title["id"], "page": 2, "text": "Nouveau titre"},
+            dict(NEW, page=1, text="Note de synthèse"),
+        ],
+    )
+    assert deckcode.embedded(out) is None
+    doc = _verify_structure(out, blocks)
+    assert (doc.slide_width, doc.slide_height) == (Inches(10), Inches(7.5))
+    assert [s.slide_id for s in doc.slides] == [257, 256]
+    assert doc.slides[0].shapes.title.text == "Nouveau titre"
+    assert blocks[0]["text"] == "Nouveau titre" and blocks[0]["id"].startswith("s1:")
+    assert blocks[-1]["text"] == "Note de synthèse" and blocks[-1]["page"] == 2
+    second = doc.slides[1]
+    assert second.notes_slide.notes_text_frame.text == "À conserver"
+    assert second.shapes[2].chart.series[0].values == (2, 3)
+    assert second.shapes[0].text_frame.paragraphs[0].runs[1].hyperlink.address == "https://example.org"
+    parts = _parts(out)
+    for key, value in _parts(deck).items():
+        if key.startswith(("ppt/media/", "ppt/notesSlides/", "ppt/charts/", "ppt/embeddings/", "ppt/slides/_rels/")):
+            assert parts[key] == value
+    restored, blocks = process(out, [dict(id="deck", action="move", page=1, to=2)])
+    assert [s.slide_id for s in _verify_structure(restored, blocks).slides] == [256, 257]
+    assert process(restored, [dict(id="deck", action="move", page=2, to=2)])[0] == restored
+
+
+def test_insert_real_blank_and_edit_it_on_next_save(deck):
+    out, blocks = process(deck, [dict(id="deck", action="insert", page=1)])
+    assert deckcode.embedded(out) is None
+    doc = _verify_structure(out, blocks)
+    assert [s.slide_id for s in doc.slides] == [256, 258, 257]
+    assert doc.slides[1].slide_layout._element.get("type") == "blank"
+    assert len(doc.slides[1].shapes) == 0 and not doc.slides[1].has_notes_slide
+    assert {b["page"] for b in blocks} == {1, 3}
+    for name, old in _parts(deck).items():
+        if name.startswith(("ppt/slides/", "ppt/notesSlides/", "ppt/charts/", "ppt/embeddings/", "ppt/media/")):
+            assert _parts(out)[name] == old
+    updated, result = process(out, [dict(NEW, page=2, text="Interlude")])
+    assert _verify_structure(updated, result).slides[1].shapes[0].text == "Interlude"
+    assert next(b for b in result if b["text"] == "Interlude")["page"] == 2
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_blank_layout_is_reused_or_created_on_matching_master(deck, missing):
+    parts = _parts(deck)
+    if missing:
+        key = "ppt/slideLayouts/slideLayout7.xml"
+        parts[key] = parts[key].replace(b'type="blank"', b'type="obj"')
+    out, blocks = process(_package(parts), [dict(id="deck", action="insert", page=2)])
+    doc = _verify_structure(out, blocks)
+    assert len(doc.slides) == 3 and not doc.slides[2].shapes
+    layout = doc.slides[2].slide_layout
+    assert layout._element.get("type") == "blank"
+    assert layout.slide_master is doc.slides[1].slide_layout.slide_master
+    assert layout in list(doc.slide_layouts) and len(doc.slide_layouts) == 11 + int(missing)
+    assert "deck" not in {b["id"] for b in blocks}
+
+
+def test_duplicate_is_independent_preserves_notes_and_internal_and_external_links():
+    p = Presentation()
+    p.slide_width = Inches(13)
+    first = p.slides.add_slide(p.slide_layouts[6])
+    final = p.slides.add_slide(p.slide_layouts[0])
+    final.shapes.title.text = "Fin"
+    title = first.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1))
+    title.text = "Début"
+    title.text_frame.paragraphs[0].runs[0].hyperlink.address = "https://example.org/cours"
+    first.notes_slide.notes_text_frame.text = "Notes privées"
+    image = io.BytesIO()
+    Image.new("RGB", (10, 10), "blue").save(image, format="PNG")
+    first.shapes.add_picture(image, Inches(1), Inches(3), Inches(1), Inches(1)).click_action.target_slide = final
+    first.shapes.add_table(1, 1, Inches(1), Inches(5), Inches(3), Inches(1)).table.cell(0, 0).text = "Total"
+    data = _bytes(p)
+    heading = process(data, [])[1][0]
+    out, blocks = process(data, [dict(id="deck", action="duplicate", page=1), dict(id=heading["id"], text="Ouverture")])
+    doc = _verify_structure(out, blocks)
+    assert doc.slide_width == Inches(13)
+    assert [s.slide_id for s in doc.slides] == [256, 258, 257]
+    a, b, c = doc.slides
+    assert c.shapes.title.text == "Fin"
+    for slide in (a, b):
+        assert slide.shapes[0].text == "Ouverture"
+        assert slide.shapes[0].text_frame.paragraphs[0].runs[0].hyperlink.address == "https://example.org/cours"
+        assert slide.shapes[1].click_action.target_slide is c
+        assert slide.notes_slide.notes_text_frame.text == "Notes privées"
+        assert slide.notes_slide.part.related_part("rId2").slide is slide
+    assert a.notes_slide is not b.notes_slide
+    assert len([name for name in _parts(out) if name.startswith("ppt/media/")]) == 1
+    cell = next(x for x in blocks if x.get("table") and x["page"] == 2)
+    changed, fresh = process(out, [dict(id=cell["id"], text="Nouveau")])
+    first, clone, _ = _verify_structure(changed, fresh).slides
+    assert first.shapes[2].table.cell(0, 0).text == "Total"
+    assert clone.shapes[2].table.cell(0, 0).text == "Nouveau"
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        dict(action="delete", page=1),
+        dict(action="move", page=1),
+        dict(action="move", page=1, to=0),
+        dict(action="move", page=1, to=3),
+        dict(action="move", page=1, to=True),
+        dict(action="insert", page=True),
+        dict(action="insert", page=1, to=2),
+        dict(action="insert", page=0),
+        dict(action="insert", page=3),
+        dict(action="duplicate"),
+        dict(action="duplicate", page=1),
+        dict(action="move", page=1, to=2, text="oops"),
+    ],
+)
+def test_reject_invalid_actions_and_unsafe_chart_duplication(deck, operation):
+    with pytest.raises(ValueError):
+        process(deck, [dict(id="deck", **operation)])
+
+
+def test_one_deck_operation_only_and_slide_cap(deck, monkeypatch):
+    add = dict(id="deck", action="insert", page=1)
+    with pytest.raises(ValueError):
+        process(deck, [add, dict(id="deck", action="move", page=1, to=2)])
+    monkeypatch.setattr("birds.web.native_slides.MAX_SLIDES", 2)
+    with pytest.raises(ValueError, match="too many slides"):
+        process(deck, [add])
+
+
+def test_sections_track_insertion_and_cross_section_movement(deck):
+    p14 = "{http://schemas.microsoft.com/office/powerpoint/2010/main}"
+    p = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+    parts = _parts(deck)
+    pres = ET.fromstring(parts["ppt/presentation.xml"])
+    ext = ET.SubElement(ET.SubElement(pres, p + "extLst"), p + "ext", uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}")
+    sections = ET.SubElement(ext, p14 + "sectionLst")
+    for i, sid in enumerate(("256", "257")):
+        item = ET.SubElement(
+            sections, p14 + "section", name=f"Section {i}", id="{00000000-0000-0000-0000-00000000000" + str(i) + "}"
+        )
+        ET.SubElement(ET.SubElement(item, p14 + "sldIdLst"), p14 + "sldId", id=sid)
+    parts["ppt/presentation.xml"] = ET.tostring(pres)
+    data = _package(parts)
+    for action, expected in [
+        (dict(id="deck", action="insert", page=2), [["256"], ["257", "258"]]),
+        (dict(id="deck", action="move", page=3, to=1), [["258", "256"], ["257"]]),
+        (dict(id="deck", action="move", page=1, to=3), [["256"], ["257", "258"]]),
+    ]:
+        data, blocks = process(data, [action])
+        doc = _verify_structure(data, blocks)
+        pres = ET.fromstring(_parts(data)["ppt/presentation.xml"])
+        actual = [[node.get("id") for node in section.iter(p14 + "sldId")] for section in pres.iter(p14 + "section")]
+        assert actual == expected
+        assert [str(slide.slide_id) for slide in doc.slides] == [sid for group in actual for sid in group]

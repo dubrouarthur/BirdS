@@ -7,6 +7,7 @@ import { keepGenerated } from "./keep.js";
 import { wordOrder, reordered, attachGrip } from "./native-order.js";
 import { selection, highlight, paintText, rebase, slices, cellParent } from "./native-text.js";
 import { layoutTools, paragraph, textLook, navigatorFor } from "./native-layout.js";
+import { structure, afterStructure } from "./native-structure.js";
 
 export async function inspect({name,data}, edits = [], sha256) {
   const {lang,access} = state.prefs, mode = activeMode();
@@ -41,7 +42,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const btn = (label,fn,cls="",icon) => button("btn-small btn-quiet "+cls,icon,label,fn);
   const edit = btn(L("Modifier","Edit"),()=>mode(true),"ne-edit","edit");
   const review = btn(L("Demander à Bird","Ask Bird"),()=>mode(false),"ne-review");
-  const save = button("btn-primary btn-small ne-save",null,L("Enregistrer","Save"),persist);
+  const save = button("btn-primary btn-small ne-save",null,L("Enregistrer","Save"),()=>persist());
   const add = btn(slides ? L("Zone de texte","Text box") : L("Paragraphe","Paragraph"),insert,"ne-add","plus");
   add.title=add.textContent;
   const format = (key,short,label) => h("button",{type:"button",class:"ne-"+key,title:label,"aria-label":label,
@@ -73,6 +74,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   }},Array.from({length:slides ? total : 0},(_,i)=>h("option",{value:i+1,text:L("Diapo ","Slide ")+(i+1)+" / "+total})));
   const modeBar = h("div",{class:"ne-mode"},slides && selectPage,edit,review,save);
   const top = h("div",{class:"ne-top"},modeBar,controls);
+  const structureState=structure({L,slides,controls,top,total,selected:()=>selected && current(selected),
+    currentPage:()=>page,save:persist});
   const info = h("div",{class:"ne-info",role:"status"});
   box.querySelector("header").after(top);
   box.append(info);
@@ -181,6 +184,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       (slides ? L("Présentation","Presentation") : L("Document","Document"));
     const b = selected && selectedStyle();
     layout(b);
+    structureState(b);
     for (const f of [bold,italic,size,color]) {
       f.disabled = b?.kind !== "text";
     }
@@ -372,7 +376,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     selectPage.hidden = !on;
     if (on) {
       stage.classList.remove("dr-zoom");
-      page = activePage()?.n || page;
+      if (!draft.editing) page = activePage()?.n || page;
+      draft.editing=false;
       draw();
     } else {
       stage.classList.toggle("dr-zoom",!!draft.zoom);
@@ -382,10 +387,10 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       if (!pages.length) aside.querySelector("textarea")?.focus({preventScroll:true});
     }
   }
-  async function persist(){
-    if (saving || !edits.size || !ready()) return;
+  async function persist(op){
+    if (saving || (!edits.size && !op) || !ready()) return;
     const name = nextOfficeName(conv,file);
-    if (!name || edits.size > 200) {
+    if (!name || edits.size + Number(!!op) > 200) {
       info.textContent = L("Limite atteinte · 200 objets par version, 99 versions.","Limit reached · 200 objects per version, 99 versions.");
       return;
     }
@@ -396,7 +401,9 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     close.disabled = stage.inert = top.inert = true;
     info.textContent = L("Enregistrement…","Saving…");
     try {
-      const result = await inspect(file,Array.from(edits,([id,patch])=>({id,...patch})),sha256);
+      const batch=Array.from(edits,([id,patch])=>({id,...patch}));
+      if (op) batch.push(op);
+      const result = await inspect(file,batch,sha256);
       if (!valid() || !result.data) throw new Error("changed");
       const next = {name,mime:file.mime,nativeEdit:true,data:result.data,size:Math.floor(result.data.length*3/4)-((result.data.match(/=+$/)||[""])[0].length),
         ...(file.originalUpload ? {originalUpload:file.originalUpload} : {}),
@@ -405,11 +412,12 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       if (!valid()) throw new Error("changed");
       (turn.files ||= []).unshift(next);
       edits.clear();
-      onSave(next,result);
+      onSave(next,result,afterStructure(draft.notes,op,page));
       toast(!kept && !conv.temp ? L("Téléchargez cette version avant de quitter la page.","Download this version before leaving.") :
-        L("Version créée · ","Version created · ")+name);
+        L("Version créée · ","Version created · ")+name,"info",{key:"office-save"});
     } catch (e) {
-      if (ready()) info.textContent = e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :
+      if (ready()) info.textContent = e.status===422 && op ? L("Cette opération est indisponible sur ce contenu. Vos modifications restent ici.","This action is unavailable on this content. Your edits are still here.") :
+        e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :
         L("Enregistrement impossible. Vos modifications restent ici.","Could not save. Your edits are still here.");
     } finally { saving = close.disabled = stage.inert = top.inert = false; }
   }
@@ -425,7 +433,12 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (hit) nodes.get(hit.id)?.querySelector(".ne-text,button,[tabindex]")?.focus({preventScroll:true});
   });
   box.classList.add("ne-ready");
-  mode(!pages.length || edits.size>0);
+  mode(draft.editing || !pages.length || edits.size>0);
+  if (draft.inserted) {
+    const cell=blocks.find(b=>b.insertedBy===draft.inserted);
+    nodes.get(cell?.id)?.querySelector(".ne-text")?.focus();
+    draft.inserted=null;
+  }
   return {
     key(e){
       if (!editing) return false;

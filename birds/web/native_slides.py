@@ -15,6 +15,7 @@ import zipfile
 from bisect import bisect_left, bisect_right
 from copy import copy, deepcopy
 from itertools import accumulate, pairwise
+from uuid import NAMESPACE_URL, uuid5
 
 from lxml import etree as ET
 from PIL import Image
@@ -23,6 +24,12 @@ P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 RELS = "ppt/_rels/presentation.xml.rels"
+REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+CT = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+P14 = "{http://schemas.microsoft.com/office/powerpoint/2010/main}"
+PRESENTATION = "ppt/presentation.xml"
+TYPES = "[Content_Types].xml"
+MAX_SLIDES = 200
 SOURCE = "customXml/birdDeck.xml"
 GEOMETRY = {"x", "y", "w", "h"}
 STYLE = {"size", "bold", "italic", "color"}
@@ -35,8 +42,9 @@ TABLE = f"{GRAPHIC}/{A}tbl"
 THUMB_BUDGET = 150_000
 
 
-def _xml(z, name):
-    node = ET.fromstring(z.read(name), ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False))
+def _xml(z, name, changes=None):
+    data = changes[name] if changes and name in changes else z.read(name)
+    node = ET.fromstring(data, ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False))
     if node.getroottree().docinfo.doctype:
         raise ValueError("DTD in slide package")
     return node
@@ -51,7 +59,7 @@ def _path(base, target):
 
 
 def _slides(z):
-    pres = _xml(z, "ppt/presentation.xml")
+    pres = _xml(z, PRESENTATION)
     size = pres.find(P + "sldSz")
     if size is None:
         raise ValueError("no page size")
@@ -64,7 +72,7 @@ def _slides(z):
         if r.get("Type") == R[1:-1] + "/slide" and r.get("TargetMode", "Internal") == "Internal"
     }
     ordered = [names[s.get(R + "id")] for s in pres.findall(P + "sldIdLst/" + P + "sldId")]
-    if not 1 <= len(ordered) <= 200 or len(set(ordered)) != len(ordered):
+    if not 1 <= len(ordered) <= MAX_SLIDES or len(set(ordered)) != len(ordered):
         raise ValueError("invalid slide list")
     if not all(re.fullmatch(r"ppt/slides/[^/]+\.xml", n) for n in ordered):
         raise ValueError("invalid slide part")
@@ -661,12 +669,217 @@ def _objects(tree, layouts, dims, page):
             yield from _cells(shape.find(TABLE), block)
 
 
+def _relationships(name):
+    folder, leaf = posixpath.split(name)
+    return f"{folder}/_rels/{leaf}.rels"
+
+
+def _target(z, name, rel):
+    if rel.get("TargetMode", "Internal") != "Internal":
+        raise ValueError("expected an internal part")
+    target = _path(posixpath.dirname(name), rel.get("Target", ""))
+    if target not in z.NameToInfo:
+        raise ValueError("missing linked part")
+    return target
+
+
+def _linked(z, name, kind):
+    links = [rel for rel in _xml(z, _relationships(name)) if rel.get("Type") == R[1:-1] + "/" + kind]
+    if len(links) != 1:
+        raise ValueError("missing or ambiguous slide link")
+    target = _target(z, name, links[0])
+    if not re.fullmatch(rf"ppt/{kind}s/[^/]+\.xml", target):
+        raise ValueError("unexpected slide part location")
+    return target
+
+
+def _link(rels, owner, kind, target):
+    used = {rel.get("Id") for rel in rels}
+    rid = next(f"rId{i}" for i in range(1, len(used) + 2) if f"rId{i}" not in used)
+    ET.SubElement(
+        rels,
+        REL + "Relationship",
+        Id=rid,
+        Type=R[1:-1] + "/" + kind,
+        Target=posixpath.relpath(target, posixpath.dirname(owner)),
+    )
+    return rid
+
+
+def _allocate(z, types, kind):
+    # Never renumber existing parts. Notes, actions and hyperlinks may reference them by name.
+    used = {name.casefold() for name in z.NameToInfo}
+    used.update(node.get("PartName", "").lstrip("/").casefold() for node in types)
+    for i in range(1, len(used) + 2):
+        name = f"ppt/{kind}s/{kind}{i}.xml"
+        if name.casefold() not in used and _relationships(name).casefold() not in used:
+            ET.SubElement(
+                types,
+                CT + "Override",
+                PartName="/" + name,
+                ContentType=f"application/vnd.openxmlformats-officedocument.presentationml.{kind}+xml",
+            )
+            return name
+    raise ValueError("no available part name")
+
+
+def _blank(kind):
+    root = ET.Element(P + kind, nsmap={"a": A[1:-1], "p": P[1:-1], "r": R[1:-1]})
+    if kind == "sldLayout":
+        root.attrib.update({"type": "blank", "preserve": "1"})
+    tree = ET.SubElement(ET.SubElement(root, P + "cSld"), P + "spTree")
+    group = ET.SubElement(tree, P + "nvGrpSpPr")
+    ET.SubElement(group, P + "cNvPr", id="1", name="")
+    ET.SubElement(group, P + "cNvGrpSpPr")
+    ET.SubElement(group, P + "nvPr")
+    ET.SubElement(tree, P + "grpSpPr")
+    ET.SubElement(ET.SubElement(root, P + "clrMapOvr"), A + "masterClrMapping")
+    return _bytes(root)
+
+
+def _blank_layout(z, source, types, changes):
+    """Use a blank layout on the same master. Some exported decks ship only a title/content layout."""
+    origin = _linked(z, source, "slideLayout")
+    if _xml(z, origin).get("type") == "blank":
+        return origin
+    master = _linked(z, origin, "slideMaster")
+    rels = _xml(z, _relationships(master))
+    checked = set()
+    for rel in rels:
+        if rel.get("Type") != R[1:-1] + "/slideLayout":
+            continue
+        layout = _target(z, master, rel)
+        if not re.fullmatch(r"ppt/slideLayouts/[^/]+\.xml", layout):
+            raise ValueError("unexpected layout location")
+        if layout not in checked and _xml(z, layout).get("type") == "blank":
+            return layout
+        checked.add(layout)
+    layout = _allocate(z, types, "slideLayout")
+    changes[layout] = _blank("sldLayout")
+    back = ET.Element(REL + "Relationships", nsmap={None: REL[1:-1]})
+    _link(back, layout, "slideMaster", master)
+    changes[_relationships(layout)] = _bytes(back)
+    definition = _xml(z, master)
+    layouts = definition.find(P + "sldLayoutIdLst")
+    if layouts is None:
+        raise ValueError("invalid slide master")
+    # Master/layout IDs share the upper half of the 32-bit identifier space.
+    used = {n.get("id") for n in _xml(z, PRESENTATION).iter(P + "sldMasterId")}
+    for part in z.NameToInfo:
+        if re.fullmatch(r"ppt/slideMasters/[^/]+\.xml", part):
+            used.update(n.get("id") for n in _xml(z, part).iter(P + "sldLayoutId"))
+    lid = next(str(i) for i in range(2**31, 2**31 + len(used) + 1) if str(i) not in used)
+    ET.SubElement(layouts, P + "sldLayoutId", id=lid).set(R + "id", _link(rels, master, "slideLayout", layout))
+    changes[master] = _bytes(definition)
+    changes[_relationships(master)] = _bytes(rels)
+    return layout
+
+
+def _duplicate(z, source, target, types, changes):
+    """Share only immutable media, layout and link targets. Notes require a separate part and back-link."""
+    slide = _xml(z, source, changes)
+    rels = _xml(z, _relationships(source))
+    _linked(z, source, "slideLayout")
+    notes = False
+    for rel in rels:
+        kind = rel.get("Type", "").removeprefix(R[1:-1] + "/")
+        if kind == "hyperlink" and rel.get("TargetMode") == "External":
+            continue
+        if kind in {"slideLayout", "image", "slide"}:
+            _target(z, source, rel)
+            continue
+        if kind != "notesSlide" or notes:
+            # A chart or comments part shared between two slides would silently link later edits.
+            raise ValueError("cannot duplicate complex slide")
+        notes = True
+        old = _target(z, source, rel)
+        if not re.fullmatch(r"ppt/notesSlides/[^/]+\.xml", old):
+            raise ValueError("invalid notes location")
+        new = _allocate(z, types, "notesSlide")
+        back = _xml(z, _relationships(old))
+        if _linked(z, old, "slide") != source:
+            raise ValueError("incorrect notes link")
+        for link in back:
+            tag = link.get("Type", "").removeprefix(R[1:-1] + "/")
+            if tag == "slide":
+                link.set("Target", posixpath.relpath(target, posixpath.dirname(new)))
+            elif tag not in {"notesMaster", "image", "hyperlink"}:
+                raise ValueError("cannot duplicate complex notes")
+        changes[new] = z.read(old)
+        changes[_relationships(new)] = _bytes(back)
+        rel.set("Target", posixpath.relpath(new, posixpath.dirname(target)))
+    # PowerPoint's optional creation identifiers distinguish two otherwise identical slides.
+    for creation in slide.iter(P14 + "creationId"):
+        creation.set("val", str(uuid5(NAMESPACE_URL, target).int % 2**32))
+    for i, creation in enumerate(slide.iter("{http://schemas.microsoft.com/office/drawing/2014/main}creationId")):
+        creation.set("id", "{" + str(uuid5(NAMESPACE_URL, f"{target}#{i}")).upper() + "}")
+    changes[target] = _bytes(slide)
+    changes[_relationships(target)] = _bytes(rels)
+
+
+def _structure(z, names, changes, edit):
+    action, page = edit.get("action"), edit.get("page")
+    required = {"id", "action", "page"} | ({"to"} if action == "move" else set())
+    if set(edit) != required or action not in ("move", "insert", "duplicate"):
+        raise ValueError("invalid deck operation")
+    pres = _xml(z, PRESENTATION)
+    listing = pres.find(P + "sldIdLst")
+    slides = listing.findall(P + "sldId")
+    ids = {int(slide.get("id")) for slide in slides}
+    if len(ids) != len(names) or not all(256 <= n < 2**31 for n in ids):
+        raise ValueError("invalid slide id")
+    if action == "move":
+        to = edit["to"]
+        if type(to) is not int or not 1 <= to <= len(names):
+            raise ValueError("invalid target page")
+        if page == to:
+            return
+        node = slides[page - 1]
+        anchor = slides[to - 1]
+        listing.remove(node)
+        listing.insert(listing.index(anchor) + int(page < to), node)
+    else:
+        if len(names) >= MAX_SLIDES:
+            raise ValueError("too many slides")
+        source = names[page - 1]
+        types = _xml(z, TYPES)
+        rels = _xml(z, RELS)
+        target = _allocate(z, types, "slide")
+        if action == "insert":
+            layout = _blank_layout(z, source, types, changes)
+            links = ET.Element(REL + "Relationships", nsmap={None: REL[1:-1]})
+            _link(links, target, "slideLayout", layout)
+            changes[target] = _blank("sld")
+            changes[_relationships(target)] = _bytes(links)
+        else:
+            _duplicate(z, source, target, types, changes)
+        new_id = next(n for n in range(256, 257 + len(ids)) if n not in ids)
+        node = ET.Element(P + "sldId", id=str(new_id))
+        node.set(R + "id", _link(rels, PRESENTATION, "slide", target))
+        anchor = slides[page - 1]
+        listing.insert(listing.index(anchor) + 1, node)
+        changes[TYPES], changes[RELS] = _bytes(types), _bytes(rels)
+    # If the presentation uses PowerPoint sections, keep its parallel slide list in sync.
+    for sections in pres.iter(P14 + "sectionLst"):
+        members = {n.get("id"): n for n in sections.iter(P14 + "sldId")}
+        destination = members.get(anchor.get("id"))
+        if destination is None:
+            raise ValueError("incomplete sections")
+        entry = ET.Element(P14 + "sldId", id=node.get("id"))
+        if action == "move":
+            entry = members[node.get("id")]
+            entry.getparent().remove(entry)
+        parent = destination.getparent()
+        parent.insert(parent.index(destination) + int(action != "move" or page < edit["to"]), entry)
+    changes[PRESENTATION] = _bytes(pres)
+
+
 def _save(z, changes):
     # The old executable source would regenerate the unedited deck. Drop it
     # and its references, preserving unrelated custom XML and relationships.
     if SOURCE in z.NameToInfo:
-        for name, base, attr in [(RELS, "ppt", "Target"), ("[Content_Types].xml", "", "PartName")]:
-            root = _xml(z, name)
+        for name, base, attr in [(RELS, "ppt", "Target"), (TYPES, "", "PartName")]:
+            root = _xml(z, name, changes)
             for rel in list(root):
                 if _path(base, rel.get(attr, "")) == SOURCE:
                     root.remove(rel)
@@ -676,6 +889,8 @@ def _save(z, changes):
         for item in z.infolist():
             if item.filename != SOURCE:
                 dst.writestr(copy(item), changes[item.filename] if item.filename in changes else z.read(item))
+        for name in sorted(changes.keys() - z.NameToInfo.keys()):
+            dst.writestr(zipfile.ZipInfo(name), changes[name], compress_type=zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
 
@@ -697,11 +912,15 @@ def _process(z, data, edits):
             additions.setdefault(e["page"], []).append(e)
         else:
             pending[key] = e
+    operation = pending.pop("deck", None)
     changes = {}
     blocks = []
     layouts = {}
     thumbs = _Thumbnails(z)
     for page, name in enumerate(names, 1):
+        # Structural saves re-read the final order. Only inspect the affected original pages twice.
+        if operation and page not in additions and not any(key.startswith(f"s{page}:") for key in pending):
+            continue
         slide = _xml(z, name)
         tree = slide.find(f"{P}cSld/{P}spTree")
         if tree is None:
@@ -721,6 +940,9 @@ def _process(z, data, edits):
             dirty = True
         if dirty:
             changes[name] = _bytes(slide)
+        if operation:
+            continue  # after reordering, inspect again for final IDs, page numbers and thumbnail budget
+        if dirty:
             objects = list(_objects(tree, layout, dims, page))
         thumbs.attach(name, objects)
         blocks.extend(b for _, _, b in objects)
@@ -728,6 +950,9 @@ def _process(z, data, edits):
             raise ValueError("too many objects")
     if pending:
         raise ValueError("unknown object")
+    if operation:
+        _structure(z, names, changes, operation)
+        return process(_save(z, changes) if changes else data, [])
     return (_save(z, changes) if changes else data), blocks
 
 

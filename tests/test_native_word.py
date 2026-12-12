@@ -10,7 +10,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt, RGBColor
+from docx.shared import Pt, RGBColor, Twips
 from lxml import etree as ET
 from PIL import Image
 
@@ -585,3 +585,137 @@ def test_conflicting_or_unsafe_paragraph_changes_fail_closed():
     out, changed = process(raw, [{"id": two["id"], "align": "center"}])
     assert [b["align"] for b in changed] == ["center", "center", "left"]
     assert b"w:pPrChange" in parts(out)["word/document.xml"]
+
+
+def test_native_table_is_editable_after_saving_and_has_one_transient_focus_target(docx):
+    from birds.web import native_office
+    from birds.web.office_edit import NativeBody
+    from birds.web.settings import Settings
+
+    settings = Settings(rate_limit=0, demo_delay=0)
+
+    def apply(raw, edits=None, sha=None):
+        body = NativeBody(name="Bilan.docx", data=base64.b64encode(raw).decode(), runner_ask=True,
+                          edits=edits or [], sha256=sha)
+        return native_office.apply(body, settings)
+
+    source = apply(docx)
+    title = source["blocks"][0]["id"]
+    key = "new:708d521e-3cda-428c-8386-d6b21970fe86"
+    first = apply(docx, [
+        {"id": key, "kind": "table", "rows": 3, "cols": 2, "after": title},
+        {"id": "new:caption", "after": title, "text": "Sources", "italic": True},
+        {"id": title, "text": "Bilan", "align": "center"},
+        {"id": source["blocks"][2]["id"], "text": "Paris"},
+    ], source["sha256"])
+    fresh = first["blocks"]
+    assert fresh[0]["text"] == "Bilan" and fresh[0]["align"] == "center"
+    assert [b["id"] for b in fresh if b.get("insertedBy") == key] == [fresh[1]["id"]]
+    cells = fresh[1:7]
+    assert all(b["kind"] == "text" and not b["text"] and b["page"] == 1 for b in cells)
+    assert [b["cell"] for b in cells] == [
+        {"table": 0, "row": r, "col": c, "span": 1} for r in range(3) for c in range(2)]
+    assert fresh[7]["text"] == "Sources" and fresh[7]["italic"]
+    raw = base64.b64decode(first["data"])
+    assert key.encode() not in parts(raw)["word/document.xml"]
+    reopened = apply(raw)
+    assert reopened["blocks"] == [{k: v for k, v in b.items() if k != "insertedBy"} for b in fresh]
+    values = ["Ville", "Revenus", "Lyon", "40 €", "Paris", "80 €"]
+    edits = [{"id": b["id"], "text": value, "bold": b["cell"]["row"] == 0}
+             for b, value in zip(cells, values, strict=True)]
+    second = apply(raw, edits, first["sha256"])
+    out = base64.b64decode(second["data"])
+    assert process(out, [])[1] == second["blocks"]
+    doc = Document(io.BytesIO(out))
+    assert len(doc.tables) == 2 and len(doc.inline_shapes) == 1
+    assert [c.text for r in doc.tables[0].rows for c in r.cells] == values
+    assert doc.tables[0].cell(0, 0).paragraphs[0].runs[0].bold
+    assert doc.tables[1].cell(0, 0).text == "Paris"
+    before, after = parts(docx), parts(out)
+    assert before.keys() == after.keys()
+    assert [k for k in before if before[k] != after[k]] == ["word/document.xml"]
+
+
+def test_table_borders_header_and_width_follow_the_section_and_column():
+    doc = Document()
+    doc.add_paragraph("Gauche")
+    doc.add_section()
+    doc.add_paragraph("Droite")
+    for section, width in zip(doc.sections, (12001, 9900), strict=True):
+        section.page_width = Twips(width)
+        section.left_margin = section.right_margin = Twips(1000)
+        section.gutter = Twips(100)
+    columns = doc.sections[1]._sectPr.find(qn("w:cols"))
+    columns.set(qn("w:num"), "2")
+    columns.set(qn("w:space"), "600")
+    raw = saved(doc)
+    _, blocks = process(raw, [])
+    out, _ = process(raw, [
+        {"id": "new:a", "kind": "table", "rows": 2, "cols": 3, "after": blocks[0]["id"]},
+        {"id": "new:b", "kind": "table", "rows": 2, "cols": 3},
+    ])
+    opened = Document(io.BytesIO(out))
+    assert len(opened.sections) == 2
+    for table, expected in zip(opened.tables, (9901, 3600), strict=True):
+        props = table._tbl.tblPr
+        preferred = props.find(qn("w:tblW"))
+        assert preferred.get(qn("w:type")) == "pct" and preferred.get(qn("w:w")) == "5000"
+        assert not table.autofit and len(props.find(qn("w:tblBorders"))) == 6
+        widths = [c.width.twips for c in table.columns]
+        assert sum(widths) == expected and max(widths) - min(widths) <= 1
+        assert all([c.width.twips for c in row.cells] == widths for row in table.rows)
+        header, body = table.rows
+        assert header._tr.find(".//" + qn("w:tblHeader")) is not None
+        assert all(c._tc.tcPr.find(qn("w:shd")) is not None for c in header.cells)
+        assert all(c._tc.tcPr.find(qn("w:shd")) is None for c in body.cells)
+
+
+def test_adjacent_insertions_preserve_existing_tables_and_their_media():
+    doc = Document()
+    doc.add_paragraph("Début")
+    table = doc.add_table(rows=1, cols=2)
+    cell = table.cell(0, 0).merge(table.cell(0, 1))
+    cell.text = "Indépendant"
+    cell.paragraphs[0].add_run().add_picture(picture())
+    raw = saved(doc)
+    _, (anchor, original) = process(raw, [])
+    insert = {"kind": "table", "rows": 1, "cols": 1}
+    out, fresh = process(raw, [
+        {**insert, "id": "new:one", "after": anchor["id"]},
+        {**insert, "id": "new:two", "after": anchor["id"]},
+        {**insert, "id": "new:last"},
+    ])
+    assert [(b["cell"]["table"], b.get("insertedBy")) for b in fresh if "cell" in b] == [
+        (0, "new:one"), (1, "new:two"), (2, None), (3, "new:last")]
+    assert fresh[3]["thumbnail"] == original["thumbnail"] and fresh[3]["cell"]["span"] == 2
+    opened = Document(io.BytesIO(out))
+    assert len(opened.tables) == 4 and len(opened.inline_shapes) == 1
+    assert ET.tostring(opened.tables[2]._tbl) == ET.tostring(table._tbl)
+    assert opened._element.body[-1].tag == qn("w:sectPr")
+    assert not any(t._tbl.getnext().tag == qn("w:tbl") for t in opened.tables)
+
+
+def test_maximum_native_table_can_be_added_to_a_blank_document():
+    raw = saved(Document())
+    out, blocks = process(raw, [{"id": "new:blank", "kind": "table", "rows": 12, "cols": 8}])
+    assert len(blocks) == 96 and len({b["id"] for b in blocks}) == 96
+    assert blocks[0]["insertedBy"] == "new:blank"
+    assert blocks[-1]["cell"] == {"table": 0, "row": 11, "col": 7, "span": 1}
+    out, _ = process(out, [{"id": blocks[-1]["id"], "text": "Dernière cellule"}])
+    assert Document(io.BytesIO(out)).tables[0].cell(11, 7).text == "Dernière cellule"
+
+
+def test_new_table_validation_forbids_nesting_stale_anchors_and_unbounded_insertions(docx):
+    _, blocks = process(docx, [])
+    table = {"id": "new:test", "kind": "table", "rows": 2, "cols": 3}
+    for bad in ({"rows": True}, {"cols": False}, {"rows": 3.0}, {"cols": "2"},
+                {"rows": 0}, {"cols": -1}, {"rows": 13}, {"cols": 9}, {"rows": None}, {"cols": None},
+                {"after": None}, {"after": "unknown"}, {"after": blocks[2]["id"]},
+                {"text": "not allowed"}, {"id": blocks[0]["id"]}, {"id": "new:"}, {"id": "new:a b"},
+                {"rank": 0}, {"bold": True}, {"inline": []}, {"kind": "object"}):
+        with pytest.raises(ValueError):
+            process(docx, [{**table, **bad}])
+    with pytest.raises(ValueError):
+        process(docx, [table, table])
+    with pytest.raises(ValueError, match="too many Word paragraphs"):
+        process(docx, [{**table, "rows": 12, "cols": 8, "id": f"new:{i}"} for i in range(53)])

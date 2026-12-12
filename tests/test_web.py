@@ -769,6 +769,9 @@ def test_static_payload_budget():
     layout = {STATIC_DIR / name for name in ("native-text.js", "native-layout.js", "native-layout.css")}
     assert sum(p.stat().st_size for p in layout) < 12_000
     revisions |= layout
+    structure = {STATIC_DIR / name for name in ("native-structure.js","native-structure.css")}
+    assert sum(p.stat().st_size for p in structure) < 7_500
+    revisions |= structure
     revisions |= direct
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"
