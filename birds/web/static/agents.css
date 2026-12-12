@@ -1029,7 +1029,7 @@
   color: var(--link);
   font-size: 1.05rem;
 }
-.deliverables .modal-body {
+.deliverables > div {
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: clamp(14px, 3vw, 22px);
@@ -1110,7 +1110,7 @@
   background: var(--warn-bg);
   color: var(--warn-ink);
 }
-.deliv-ic:is(.is-document, .is-code, .is-page) {
+.deliv-ic:is(.is-document, .is-code) {
   background: var(--accent-soft);
   color: var(--link);
 }
@@ -1135,7 +1135,7 @@
   font-size: var(--fs-xs);
   color: var(--muted);
 }
-#deliverables-body .hint:empty {
+#deliverables-body [role=status]:empty {
   display: none;
 }
 .deliv-more {

@@ -48,7 +48,7 @@ export const CONVERSATION_STRINGS = {
     // deliverables (R16)
     "cx.deliv.versions": "{n} versions",
     "cx.deliv.open": "Ouvrir",
-    "cx.deliv.search": "Rechercher par nom ou format",
+    "cx.deliv.search": "Nom ou format",
     "cx.deliv.answer": "Réponse {n}",
     "cx.deliv.download": "Téléchargement uniquement",
     "cx.deliv.none": "Aucun livrable ne correspond à la recherche.",
@@ -103,7 +103,7 @@ export const CONVERSATION_STRINGS = {
     "cx.search.in": "In the conversation",
     "cx.deliv.versions": "{n} versions",
     "cx.deliv.open": "Open",
-    "cx.deliv.search": "Search by name or format",
+    "cx.deliv.search": "Name or format",
     "cx.deliv.answer": "Answer {n}",
     "cx.deliv.download": "Download only",
     "cx.deliv.none": "No deliverables match your search.",
