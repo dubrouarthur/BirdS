@@ -335,19 +335,26 @@ def _frame_look(tf) -> str:
     return ", ".join(out)
 
 
-def _pptx_items(data: bytes) -> list[dict]:
+def _pptx_items(data: bytes, slide: int | None = None) -> list[dict]:
     from pptx import Presentation
 
     prs = Presentation(io.BytesIO(data))
-    part = _pptx_theme_part(prs)
-    theme = _theme_of(part.blob if part is not None else None)
-    slides = list(prs.slides)
-    items: list[dict] = [{
-        "id": "deck", "type": "deck", "text": "", "slides": len(slides),
-        "size": f"{prs.slide_width / 914400:.2f} × {prs.slide_height / 914400:.2f} in",
-        "layouts": [lay.name for lay in prs.slide_layouts], "masters": len(prs.slide_masters), "theme": theme,
-        "background": _master_bg(prs), "look": bird_look(prs)}]
-    for k, s in enumerate(slides, 1):
+    items: list[dict] = []
+    if slide is not None:
+        if type(slide) is not int or not 1 <= slide <= len(prs.slides):
+            raise ValueError(f"slide must be a whole number from 1 to {len(prs.slides)}")
+        # Do not scan unrelated slides for a palette, or renumber the requested slide to 1.
+        selected = [(slide, prs.slides[slide - 1])]
+    else:
+        part = _pptx_theme_part(prs)
+        theme = _theme_of(part.blob if part is not None else None)
+        items.append({
+            "id": "deck", "type": "deck", "text": "", "slides": len(prs.slides),
+            "size": f"{prs.slide_width / 914400:.2f} × {prs.slide_height / 914400:.2f} in",
+            "layouts": [lay.name for lay in prs.slide_layouts], "masters": len(prs.slide_masters), "theme": theme,
+            "background": _master_bg(prs), "look": bird_look(prs)})
+        selected = enumerate(prs.slides, 1)
+    for k, s in selected:
         items.append({"id": f"s{k}", "type": "slide", "layout": s.slide_layout.name, "text": ""})
         for sh, depth in _walk(s.shapes):
             base = {"id": f"s{k}.{sh.shape_id}", "name": sh.name, "depth": depth}
@@ -620,14 +627,16 @@ def _line(it: dict) -> str | None:
     return f"{pad}[{i}] {t}{f' ({extra})' if extra else ''}: {_short(text, 600) or '(empty)'}"
 
 
-def items_of(data: bytes, name: str) -> tuple[str, list[dict]]:
+def items_of(data: bytes, name: str, *, slide: int | None = None) -> tuple[str, list[dict]]:
     """(kind, every item of the file). Raises ValueError on a file that is not one of the three or does not open."""
     kind = kind_of(name)
     if kind is None:
         raise ValueError("not a .docx, .pptx or .xlsx file")
+    if slide is not None and kind != "pptx":
+        raise ValueError("slide requires a .pptx file")
     try:
         check_zip(data)
-        items = {"docx": _docx_items, "pptx": _pptx_items, "xlsx": _xlsx_items}[kind](data)
+        items = _pptx_items(data, slide) if kind == "pptx" else {"docx": _docx_items, "xlsx": _xlsx_items}[kind](data)
     except ValueError as exc:
         raise ValueError(f"unreadable {kind} file: {exc}") from exc
     except Exception as exc:  # noqa: BLE001 - a broken file is said so, never half read
@@ -636,10 +645,10 @@ def items_of(data: bytes, name: str) -> tuple[str, list[dict]]:
 
 
 def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES, *,
-            max_chars: int = MAX_PAGE_CHARS) -> dict:
+            max_chars: int = MAX_PAGE_CHARS, slide: int | None = None) -> dict:
     """The file as the model reads it: one line per item, its id first; ``start`` (a line offset) and ``limit`` page
     a big file, and the last line then says how to read on. Raises ValueError on an unreadable file."""
-    kind, items = items_of(data, name)
+    kind, items = items_of(data, name, slide=slide)
     lines = [ln for ln in (_line(it) for it in items) if ln is not None]
     start = max(0, min(int(start or 0), len(lines)))
     page, size = [], 0
@@ -655,7 +664,8 @@ def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES, *,
         size += len(ln) + 1
     nxt = start + len(page)
     if nxt < len(lines) or start:
-        more = f"; next page: start={nxt}" if nxt < len(lines) else "; end of the file"
+        end = "; end of the slide" if slide is not None else "; end of the file"
+        more = f"; next page: start={nxt}" if nxt < len(lines) else end
         page.append(f"… (lines {start + 1}-{nxt} of {len(lines)}{more})")
     return {"kind": kind, "text": "\n".join(page), "items": items, "lines": len(lines),
             "next": nxt if nxt < len(lines) else None}  # fmt: skip

@@ -1092,12 +1092,15 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
                 params["required"] = [*(params.get("required") or []), "revise"]
                 f["parameters"] = params
             t = {**t, "function": f}
-        elif n == "read_file" and getattr(ctx, "office", None) and ctx.office.get("files", True):
+        elif n == "read_file" and (getattr(ctx, "office_readable", False)
+                                    or getattr(ctx, "office", None) and ctx.office.get("files", True)):
             # an office file is read as its map with ids, by pages (officetools.read_map): ``start`` reads on
             f = dict(t["function"])
             f["description"] = str(f.get("description") or "") + READ_OFFICE
+            if getattr(ctx, "office", None) and ctx.office.get("files", True):
+                f["description"] += " Reuse base_revision with edit_office_file."
             params = dict(f.get("parameters") or {})
-            params["properties"] = {**(params.get("properties") or {}), "start": READ_START}
+            params["properties"] = {**(params.get("properties") or {}), "start": READ_START, **READ_FOCUS}
             f["parameters"] = params
             t = {**t, "function": f}
         elif n == "make_slides":
@@ -1133,11 +1136,17 @@ SHEET_FORMULAS = (" A cell written as a formula (a string starting with =, e.g. 
                   "written; when it counts none, the sheet holds values only.")
 
 
-READ_OFFICE = (" A Word, PowerPoint or Excel file is returned as its map: every paragraph, slide, shape, table "
-               "cell, note and cell row with an id in brackets (formulas as written), for edit_office_file. A long "
-               "file comes by pages: the last line says which `start` reads on.")
+READ_OFFICE = (" Office files return a map with ids. For a known target, pass slide "
+               "(PPTX) or sheet and range together (XLSX). Otherwise omit them for the whole map. "
+               "To continue, keep the target and pass the next start. Do not mix with pages.")
 READ_START = {"type": "integer", "minimum": 0, "maximum": 100000,
               "description": "Line of the map to start from (the previous page's last line gives it)."}
+READ_FOCUS = {
+    "slide": {"type": "integer", "minimum": 1, "description": "Slide number including cover, with notes."},
+    "sheet": {"type": "string", "minLength": 1, "maxLength": 31, "description": "Exact worksheet name."},
+    "range": {"type": "string", "minLength": 2, "maxLength": 32,
+              "description": "A1 address, e.g. B2:F12, up to 500 cells. Includes formulas and available values."},
+}
 SLIDES_NEW = (" For a NEW deck only: an existing .pptx is changed with edit_office_file. A deck is a real "
               "presentation: first gather the facts with your tools (several sources, not one card), plan the "
               "outline (the title slide is made from `title` and `subtitle`, one written phrase that says what the "
@@ -1170,12 +1179,15 @@ def take_extra(name: str, raw_args, ctx):
         from birds.harness import docturn
 
         raw_args = docturn.take(name, raw_args, ctx)
-    if name == "read_file" and "start" in raw_args:
+    if name == "read_file":
+        # A previous call may have been rejected before reaching the reader.
+        ctx.read_start, ctx.read_focus = 0, {}
         args = dict(raw_args)
-        v = args.pop("start")
+        ctx.read_focus = {k: args.pop(k) for k in READ_FOCUS if k in args}
+        v = args.pop("start", 0)
         try:
             ctx.read_start = max(0, int(v))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             ctx.read_start = 0
         return args
     if name == "make_slides" and any(k in raw_args for k in DECK_OPTIONS):

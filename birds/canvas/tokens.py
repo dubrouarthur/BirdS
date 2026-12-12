@@ -173,6 +173,28 @@ PRESETS: dict[str, dict] = {
         "image": ((9, 43, 97), (21, 79, 192), (97, 230, 199), (215, 232, 254)),
         "pos": "166A4E", "neg": "B13429", "head_font": "Carlito",
     },
+    "citron": {
+        "deck": {"bg": "FBFCF6", "ink": "20251F", "head": "242F24", "accent": "4C6417", "muted": "525E4C",
+                 "soft": "E6F3C1", "tint": "F2F6E7", "hair": "D4DFBE", "dark": "191F1C", "on-dark": "D8E6CB",
+                 "accent2": "D4FA58"},
+        "office": {"NAVY": "242F24", "BLUE": "4C6417", "INK": "20251F", "MUTED": "525E4C", "SOFT": "E6F3C1",
+                   "TINT": "F2F6E7", "POS": "D4FA58", "POS_T": "F2F6E7", "ON_DARK": "D8E6CB", "ON_DARK2": "D4FA58",
+                   "HAIR": "D4DFBE", "SUB": "525E4C", "DARK_LINE": "4C6417", "BG": "FBFCF6", "ACCENT2": "D4FA58",
+                   "CHART": "4C6417,275B98,B74D29,723866,0E7573,8C621C"},
+        "image": ((25, 31, 28), (76, 100, 23), (212, 250, 88), (230, 243, 193)),
+        "pos": "166A4E", "neg": "B13429", "head_font": "Carlito",
+    },
+    "sienna": {
+        "deck": {"bg": "FFFBF7", "ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D",
+                 "soft": "DBEDF6", "tint": "F8F1EB", "hair": "E5D5CA", "dark": "492418", "on-dark": "FFE2D0",
+                 "accent2": "9CDAFF"},
+        "office": {"NAVY": "592F21", "BLUE": "A04124", "INK": "35251D", "MUTED": "67554D", "SOFT": "DBEDF6",
+                   "TINT": "F8F1EB", "POS": "9CDAFF", "POS_T": "F8F1EB", "ON_DARK": "FFE2D0", "ON_DARK2": "9CDAFF",
+                   "HAIR": "E5D5CA", "SUB": "67554D", "DARK_LINE": "A04124", "BG": "FFFBF7", "ACCENT2": "9CDAFF",
+                   "CHART": "A04124,1A6895,697732,693D79,167266,99601C"},
+        "image": ((73, 36, 24), (160, 65, 36), (156, 218, 255), (219, 237, 246)),
+        "pos": "166A4E", "neg": "B13429", "head_font": "Georgia",
+    },
 }  # fmt: skip
 
 # ------------------------------------------------------------------ colour maths (sRGB <-> OKLCH, WCAG contrast)

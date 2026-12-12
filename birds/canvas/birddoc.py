@@ -79,6 +79,12 @@ THEMES = {
     "tide": {"ink": "162C45", "head": "112F67", "accent": "154FC0", "muted": "516280", "soft": "D7E8FE",
              "tint": "EDF5FB", "hair": "C8DAEB", "dark": "092B61", "on-dark": "CFE3FF",
              "chart": "154FC0,008272,AD483A,6E4BA4,B47B1A,465669"},
+    "citron": {"ink": "20251F", "head": "242F24", "accent": "4C6417", "muted": "525E4C", "soft": "E6F3C1",
+               "tint": "F2F6E7", "hair": "D4DFBE", "dark": "191F1C", "on-dark": "D8E6CB",
+               "chart": "4C6417,275B98,B74D29,723866,0E7573,8C621C"},
+    "sienna": {"ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D", "soft": "DBEDF6",
+               "tint": "F8F1EB", "hair": "E5D5CA", "dark": "492418", "on-dark": "FFE2D0",
+               "chart": "A04124,1A6895,697732,693D79,167266,99601C"},
 }  # fmt: skip
 # a printed page is white whatever the deck theme: « night » keeps its dark cover and band, light pages
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the page breaks there are Word's
@@ -404,7 +410,8 @@ class Doc:
             theme = "corporate"
         self.theme = theme
         self.editorial = WORD_LAYOUT >= 2 and kind in ("report", "memo")
-        self.serif = self.editorial and (theme in ("warm", "forest", "rosewood", "print") if serif is None else serif is True)
+        self.serif = self.editorial and (theme in ("warm", "forest", "rosewood", "print", "sienna")
+                                        if serif is None else serif is True)
         self.c = dict(THEMES[theme])
         if accent:
             a = str(accent).lstrip("#")

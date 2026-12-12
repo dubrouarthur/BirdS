@@ -799,10 +799,10 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in office_ui) < 11_500
     revisions |= office_ui
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}
-    assert sum(p.stat().st_size for p in install) < 9_000  # on demand, including Office account linking
+    assert sum(p.stat().st_size for p in install) < 10_000  # on demand, including Office account linking
     revisions |= install
     terminal = {STATIC_DIR / n for n in ("office-terminal.js", "office-command.js")}
-    assert sum(p.stat().st_size for p in terminal) < 6_000  # only when opening the installation dialog
+    assert sum(p.stat().st_size for p in terminal) < 5_000  # only when opening the installation dialog
     revisions |= terminal
     slide_nav = {STATIC_DIR / name for name in ("native-filmstrip.js", "native-filmstrip.css")}
     assert sum(p.stat().st_size for p in slide_nav) < 8_500

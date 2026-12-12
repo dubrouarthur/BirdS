@@ -446,7 +446,9 @@ def canonical(tool: str, args) -> str:
         if isinstance(v, str):
             return v.strip() if exact else " ".join(v.lower().split())
         if isinstance(v, dict):
-            return {k: norm(x, exact or k in EXACT_KEYS) for k, x in v.items() if k != "max_results"}
+            # Worksheet names can differ by one space, even at the edges.
+            return {k: x if k == "sheet" and tool == "read_file" and isinstance(x, str)
+                    else norm(x, exact or k in EXACT_KEYS) for k, x in v.items() if k != "max_results"}
         if isinstance(v, list):
             return [norm(x, exact) for x in v]
         return v

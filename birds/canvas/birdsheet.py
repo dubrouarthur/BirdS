@@ -65,6 +65,10 @@ THEMES = {  # birddeck.THEMES' colours (tests/test_birdsheet.py checks they are 
                  "tint": "FBF0EF", "hair": "E8D2D7", "chart": "982753,176D6D,B06D36,4A5798,684A65,756257"},
     "tide": {"ink": "162C45", "head": "112F67", "accent": "154FC0", "muted": "516280", "soft": "D7E8FE",
              "tint": "EDF5FB", "hair": "C8DAEB", "chart": "154FC0,008272,AD483A,6E4BA4,B47B1A,465669"},
+    "citron": {"ink": "20251F", "head": "242F24", "accent": "4C6417", "muted": "525E4C", "soft": "E6F3C1",
+               "tint": "F2F6E7", "hair": "D4DFBE", "chart": "4C6417,275B98,B74D29,723866,0E7573,8C621C"},
+    "sienna": {"ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D", "soft": "DBEDF6",
+               "tint": "F8F1EB", "hair": "E5D5CA", "chart": "A04124,1A6895,697732,693D79,167266,99601C"},
 }  # fmt: skip
 FONT = "Arial"
 FORMATS = {  # number formats: the codes are Excel's, shown in the reader's own locale (« 1 234,50 € » in French)

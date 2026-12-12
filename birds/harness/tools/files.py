@@ -384,20 +384,27 @@ def _office_map(args: dict, ctx) -> str | None:
     """An office file read by the agent (Bird 35B, « l'agent a la main »): its structural map with ids, the newest
     version of the file, by pages (officetools.read_map). None: not an office file of the conversation, or a turn
     that keeps the plain readers (the 4B's trained path, the Documents API's page windows)."""
-    if not getattr(ctx, "agent_first", False) or args.get("pages"):
+    if not getattr(ctx, "agent_first", False):
+        return None
+    start, ctx.read_start = int(getattr(ctx, "read_start", 0) or 0), 0
+    focus, ctx.read_focus = getattr(ctx, "read_focus", None), {}
+    if args.get("pages"):
+        if focus:
+            raise ToolError("use either pages or an Office target, not both")
         return None
     from birds.harness import officetools
 
     got = officetools.resolve_for(ctx, str(args.get("path") or ""))
-    start, ctx.read_start = int(getattr(ctx, "read_start", 0) or 0), 0
     if got is None:
+        if focus:
+            raise ToolError("a targeted read needs an existing .pptx or .xlsx file; check its path")
         return None
     path, version, fam = got
     if path.stat().st_size > ctx.config.max_file_bytes:
         raise ToolError(f"file too large ({path.stat().st_size} bytes; limit {ctx.config.max_file_bytes})")
     # the person's file, or a version Bird made from it: theirs (see _own)
     ctx.read_own = any(_own(ctx, f) for f in fam.values())
-    return officetools.read_map(ctx, path, version, fam, start)
+    return officetools.read_map(ctx, path, version, fam, start, focus=focus)
 
 
 def read_file(args: dict, ctx) -> str:

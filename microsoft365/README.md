@@ -9,7 +9,9 @@ Essayer d’abord sur une copie. Le complément demande à Office l’autorisati
 ### Windows et Mac
 
 1. Enregistrer ses documents et quitter Word, Excel et PowerPoint. Sur Mac, ouvrir chaque application installée au moins une fois pour initialiser son profil, puis la quitter avec **⌘Q**.
-2. Ouvrir [Installer dans Microsoft 365](https://www.askbird.io/?office=1), sélectionner Windows ou Mac et consulter **Voir la commande**. Choisir **Copier la commande**, la coller dans Windows PowerShell ou Terminal sur Mac et appuyer sur Entrée. La commande télécharge l’archive du pilote depuis www.askbird.io, vérifie les empreintes SHA-256 puis ouvre un menu. Si la vérification échoue, fermer le terminal et rouvrir le guide à jour. Pour l’installation manuelle, télécharger et extraire l’archive correspondant au poste, puis ouvrir le lanceur avec le compte utilisateur habituel.
+2. Ouvrir [Installer dans Microsoft 365](https://www.askbird.io/?office=1), choisir Windows ou Mac, puis **Copier la commande**. Coller la ligne dans Windows PowerShell ou dans Terminal sur Mac et appuyer sur Entrée. La commande télécharge le script sur www.askbird.io, vérifie son empreinte SHA-256 et ouvre le menu. Si la vérification échoue, rouvrir le guide et copier la commande à jour.
+
+   Pour installer Bird manuellement, télécharger et extraire le ZIP adapté au poste, puis ouvrir le lanceur avec le compte utilisateur habituel.
 
    | Système | Archive | Lanceur |
    | --- | --- | --- |
@@ -28,6 +30,8 @@ Pour vérifier l’installation locale hors ligne, relancer le même programme e
 Télécharger le [manifeste public XML](https://www.askbird.io/microsoft365/manifest.xml). Dans un document de test, choisir **Compléments → Charger mon complément**, sélectionner le XML et vérifier les autorisations. Le chargement manuel dépend des règles de l’organisation. Consulter le [guide Microsoft pour le web](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-office-add-ins-for-testing).
 
 ### Ce que les scripts installent
+
+La commande récupère le même script que celui du ZIP depuis `/office/mac` ou `/office/windows.ps1`. Elle utilise un fichier temporaire unique, refuse les redirections et vérifie le script avant de l’exécuter. Elle supprime ce fichier à la fermeture du menu.
 
 Les scripts téléchargent le manifeste public si nécessaire et vérifient son empreinte SHA-256 avant de l’installer. Un fichier différent au même emplacement est laissé intact. Conserver l’archive d’origine pour désinstaller ce manifeste avant d’en installer une autre version.
 
@@ -110,11 +114,13 @@ Le mode manuel fonctionne sans clé. Pour tester les trois actions de suggestion
 Prévoir Node.js, Playwright et Chromium pour les tests navigateur. Les tests interceptent les requêtes. Aucun serveur local, clé ou compte Microsoft n’est requis. Pour activer aussi le test du véritable exécutable Qwen Code avec un modèle simulé, définir `BIRD_TEST_QWEN_CLI` avec le chemin absolu de `cli-entry.js` pour `@qwen-code/qwen-code@0.29.9`.
 
 ```sh
-.venv/bin/python -I -m pytest -q tests/test_ms365*.py tests/test_office_windows_install.py tests/test_office_mac_install.py
+.venv/bin/python -I -m pytest -q tests/test_ms365*.py tests/test_office_windows_install.py tests/test_office_mac_install.py tests/test_office_command.py
 node --test tests/js/ms365-*.test.mjs
 node tests/e2e/ms365.spec.js
 ```
 
-Certaines vérifications du script Windows nécessitent PowerShell. Tester chaque archive sur le système cible avec un compte standard. Vérifier l’installation, la présence du bouton dans les trois applications, le diagnostic hors ligne et la désinstallation. Sur des données fictives, contrôler les envois sans sélection puis avec sélection, le refus après déplacement de la sélection, son retrait après application et la disparition de l’historique à la réouverture.
+Après toute évolution des scripts, vérifier leur contenu puis actualiser les empreintes SHA-256 dans `birds/web/static/office-command.js` à partir des octets distribués, avec des fins de ligne LF sur Mac et CRLF sur Windows. Le test de commande compare ces octets à ceux des ZIP et vérifie le refus d’une redirection et d’un script modifié.
+
+Certaines vérifications du script Windows nécessitent PowerShell. Tester la commande et chaque archive sur le système cible avec un compte standard. Vérifier l’installation, la présence du bouton dans les trois applications, le diagnostic hors ligne et la désinstallation. Sur des données fictives, contrôler les envois sans sélection puis avec sélection, le refus après déplacement de la sélection, son retrait après application et la disparition de l’historique à la réouverture.
 
 Avant une diffusion collective, valider le [manifeste](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/add-in-manifests) et les versions d’API sur chaque hôte cible. Vérifier les styles après réouverture, les conflits de coédition, la connexion par code, l’annulation et les erreurs réseau sur des copies de test. Faire valider les règles de traitement des données et la diffusion par l’administrateur Microsoft 365.

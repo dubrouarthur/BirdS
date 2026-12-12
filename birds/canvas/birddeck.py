@@ -83,10 +83,19 @@ THEMES = {
     "tide": {"bg": "FAFCFF", "ink": "162C45", "head": "112F67", "accent": "154FC0", "muted": "516280",
              "soft": "D7E8FE", "tint": "EDF5FB", "hair": "C8DAEB", "dark": "092B61", "on-dark": "CFE3FF",
              "accent2": "61E6C7", "chart": "154FC0,008272,AD483A,6E4BA4,B47B1A,465669"},
+    "citron": {"bg": "FBFCF6", "ink": "20251F", "head": "242F24", "accent": "4C6417", "muted": "525E4C",
+               "soft": "E6F3C1", "tint": "F2F6E7", "hair": "D4DFBE", "dark": "191F1C", "on-dark": "D8E6CB",
+               "accent2": "D4FA58", "chart": "4C6417,275B98,B74D29,723866,0E7573,8C621C"},
+    "sienna": {"bg": "FFFBF7", "ink": "35251D", "head": "592F21", "accent": "A04124", "muted": "67554D",
+               "soft": "DBEDF6", "tint": "F8F1EB", "hair": "E5D5CA", "dark": "492418", "on-dark": "FFE2D0",
+               "accent2": "9CDAFF", "chart": "A04124,1A6895,697732,693D79,167266,99601C"},
 }  # fmt: skip
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the render there is the render in PowerPoint
 MOTIFS = {"corporate": "routes", "modern": "orbit", "forest": "waves", "night": "orbit", "warm": "arches",
-          "atlas": "waves", "iris": "orbit", "print": "none", "rosewood": "arches", "tide": "waves"}
+          "atlas": "waves", "iris": "orbit", "print": "none", "rosewood": "arches", "tide": "waves",
+          "citron": "track", "sienna": "arches"}
+# A literal illustration is opt-in. The colour of a deck says nothing about its subject.
+MOTIF_CHOICES = ("auto", *dict.fromkeys(MOTIFS.values()), "vessel")
 W, H = 13.333, 7.5  # inches, 16:9
 M = 0.6  # margin
 CONTENT_TOP, CONTENT_BOTTOM = 2.0, 6.75
@@ -427,8 +436,8 @@ class Deck:
             self.problems.append(f"Deck: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
             theme = "corporate"
         self.theme = theme
-        if motif not in ("auto", "none", *MOTIFS.values()):
-            self.problems.append(f"Deck: unknown motif {motif!r}; use auto, routes, waves, orbit, arches or none")
+        if motif not in MOTIF_CHOICES:
+            self.problems.append(f"Deck: unknown motif {motif!r}; use {', '.join(MOTIF_CHOICES)}")
         self.motif = MOTIFS[theme] if motif == "auto" else motif
         self.c = dict(THEMES[theme])
         if accent:
@@ -531,8 +540,8 @@ class Deck:
                 n = int(s)
                 if n not in self.sources:
                     known = ", ".join(str(k) for k in sorted(self.sources)) or "none"
-                    self.problems.append(f"{where}: source {n} is unknown (sources: {known}); add it with "
-                                         "d.source(n, title, url) or write the source as a short text")  # fmt: skip
+                    self.problems.append(f"{where}: source {n} is unknown (sources: {known}). Use the number of "
+                                         "a page you read that supports this fact, or drop the claim. Never invent a URL.")
                     continue
                 if n not in self.cited:
                     self.cited.append(n)
@@ -606,7 +615,27 @@ class Deck:
             shape = self._fill(group, x, y, w, h, color)
             _curve(shape, points, stroke * w / 5.5, color)
 
-        if self.motif == "routes":
+        if self.motif == "track":
+            # A bend in a running track, with one continuous lane picked out in lime.
+            for i in range(9):
+                r = 430 - 39 * i
+                v = round(r * w / h)
+                u, t = 500 - r, 500 + r
+                line([(u, 1000), (u, 850), (u, 640), (u, 460),
+                      (u, 460 - v * 0.552), (500 - r * 0.552, 460 - v), (500, 460 - v),
+                      (500 + r * 0.552, 460 - v), (t, 460 - v * 0.552), (t, 460),
+                      (t, 590), (t, 705), (t, 805 - i * 19)],
+                     10 if i == 3 else 3, b if i == 3 else _blend(a, light, i / 12))
+        elif self.motif == "vessel":
+            # Horizontal sections of a vase. Each ring is a single editable path.
+            radii = [210, 192, 175, 167, 162, 166, 190, 245, 308, 351, 379, 395,
+                     401, 397, 385, 365, 338, 306, 269, 231, 195, 176, 184]
+            for i, r in enumerate(radii):
+                cy = 177 + i * 29
+                line([(465 - r, cy), (465 - r, cy - 54), (465 + r, cy - 54), (465 + r, cy),
+                      (465 + r, cy + 54), (465 - r, cy + 54), (465 - r, cy)],
+                     5 if i == 0 else 2.3, _blend(b, a, i / len(radii)))
+        elif self.motif == "routes":
             # Continuous ribbons meet at a single interchange, like a schematic transit map.
             line([(690, 0), (690, 410), (170, 270), (170, 615), (170, 805), (555, 830), (555, 1000)], 64, a)
             line([(1000, 175), (830, 175), (660, 240), (660, 420), (660, 650), (280, 610), (280, 1000)], 15, light)
@@ -1322,7 +1351,9 @@ class Deck:
 
     def two_columns(self, title: str, left, right, message: str = "", kicker: str = "", source=None,
                     notes: str | None = None) -> None:  # fmt: skip
-        """Two sides of a topic: left / right = (heading, [items]) or {"title": …, "items": […]}."""
+        """Two distinct perspectives. Each side is (heading, [items]) or {"title": …, "items": […]}.
+        Headings print verbatim. Write them in the audience's language, preserving supplied names.
+        For options judged on shared criteria, use compare() instead of pasting earlier lists."""
         e = self._new("two_columns", title, notes, source, kicker)
         self._kicker(e, kicker)
         self._title(e, title)
@@ -1430,13 +1461,15 @@ class Deck:
 
     def compare(self, title: str, columns: list, rows: list, message: str = "", kicker: str = "", source=None,
                 notes: str | None = None) -> None:  # fmt: skip
-        """A side-by-side comparison as a native table: ``columns`` = the 2-3 options compared (« Solaire »,
-        « Éolien »), ``rows`` = [(criterion, value for each option)], at most 6 rows."""
+        """A native table. ``columns`` = 2-3 audience-facing labels in the deck language, printed verbatim
+        (« Solaire », « Éolien »). ``rows`` = [(criterion, value for each option)], 2-6 comparable criteria."""
         e = self._new("compare", title, notes, source, kicker)
         self._kicker(e, kicker)
         self._title(e, title)
         if not 2 <= len(columns or []) <= 3:
-            self.problems.append(f"{e['_where']}: compare takes 2 or 3 options, got {len(columns or [])}")
+            self.problems.append(f"{e['_where']}: compare takes 2 or 3 options, got {len(columns or [])}. "
+                                 "Use the option names as headers in the requested language. "
+                                 "Put the criterion first in each row, not in columns.")
         rows = list(rows or [])
         if not 2 <= len(rows) <= MAX_ITEMS["compare_rows"]:
             self.problems.append(f"{e['_where']}: {len(rows)} rows, 2 to {MAX_ITEMS['compare_rows']}")
@@ -1618,7 +1651,8 @@ class Deck:
                            self.c["ink"], align="c", role="event")
         self._footer(e)
 
-    def steps(self, title: str, steps: list, kicker: str = "", source=None, notes: str | None = None) -> None:
+    def steps(self, title: str, steps: list, kicker: str = "", source=None, notes: str | None = None,
+              *, message: str = "") -> None:
         """A process in order: steps = [(label, text)] or [label], 2-5; numbered circles linked by a line."""
         e = self._new("steps", title, notes, source, kicker)
         self._kicker(e, kicker)
@@ -1641,7 +1675,13 @@ class Deck:
                        shape=circle)  # fmt: skip
             self._text(e, x, 3.8, cw - 0.35, 0.95, label, (26, 24, 22, 20), self.c["head"], True, role="step-label")
             if text:
-                self._text(e, x, 4.8, cw - 0.35, 1.9, text, (20, 18, 16, 15), self.c["ink"], role="step-text")
+                self._text(e, x, 4.8, cw - 0.35, 1.04 if message else 1.9, text, (20, 18, 16, 15),
+                           self.c["ink"], role="step-text")
+        if message:
+            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._fill(e["_slide"], M, 5.95, 0.07, 0.75, self.c["accent"], e)
+            self._text(e, M + 0.25, 5.95, W - 2 * M - 0.25, 0.75, message, (22, 20, 18),
+                       self.c["head"], True, anchor="m", role="message")
         self._footer(e)
 
     def chart(self, title: str, kind: str, categories: list, series: dict, message: str = "", unit: str = "",

@@ -221,6 +221,83 @@ def test_defects_go_back_once_then_the_deck_is_delivered(cfg, tmp_path):
     assert "Still seen" in text and len(ctx.files) == 1
 
 
+TREES = "Fais une présentation sur les sapins de noels en plastique ou des vrais ? un choix difficile"
+TREE_DECK = '''from birddeck import Deck
+d = Deck("Sapin naturel ou artificiel ?", theme="forest")
+d.cover()
+d.bullets("Le naturel apporte une odeur de forêt", ["Choisir un arbre frais", "Arroser le pied"])
+d.bullets("Le plastique se range", ["Démonter le sapin", "Conserver le carton"])
+d.bullets("La collecte varie selon la commune", ["Vérifier la date", "Retirer les décorations"])
+d.compare("Le choix dépend de la place disponible", ["Naturel", "Artificiel"], [("Après Noël", "Collecte", "Stockage"), ("Entretien", "Eau", "Dépoussiérage")])
+d.save()
+'''
+TREE_FIX = {"replace": [
+    {"old": 'd.bullets("Le plastique se range", ["Démonter le sapin", "Conserver le carton"])',
+     "new": 'd.steps("Le plastique se range", [("Démonter", "Séparer les branches"), ("Ranger", "Conserver le carton")])'},
+    {"old": 'd.bullets("La collecte varie selon la commune", ["Vérifier la date", "Retirer les décorations"])',
+     "new": 'd.two_columns("Préparer la collecte", ("En mairie", ["Vérifier la date"]), ("À la maison", ["Retirer les décorations"]))'},
+]}
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
+def test_last_script_reaches_layout_then_a_changed_deck_can_finish(cfg, tmp_path):
+    from types import SimpleNamespace
+
+    from birds.harness import doccode
+
+    ctx = _ctx(cfg, tmp_path, TREES)
+    ctx.deck_native = True
+    for theme in ("pine", "spruce", "fir"):
+        with pytest.raises(guard.ToolError, match="unknown theme"):
+            deckcode.run(None, {"code": TREE_DECK.replace("forest", theme)}, _Run(), ctx)
+    with pytest.raises(guard.ToolError, match="three bullets slides"):
+        deckcode.run(None, {"code": TREE_DECK}, _Run(), ctx)
+    assert not ctx.files and ctx._deck_runs == deckcode.MAX_RUNS
+    assert doccode.unfinished([SimpleNamespace(tool="make_deck", error="layout")], ctx) == "make_deck"
+    for old in (TREE_DECK + "# no change", TREE_DECK.replace("forest", "pine")):
+        with pytest.raises(guard.ToolError, match="changed script"):
+            deckcode.run(None, {"code": old}, _Run(), ctx)
+    with pytest.raises(guard.ToolError, match="same deck"):
+        deckcode.run(None, {"path": "other.pptx", **TREE_FIX}, _Run(), ctx)
+    assert not ctx.files and ctx._deck_runs == deckcode.MAX_RUNS
+    deckcode.run(None, TREE_FIX, _Run(), ctx)
+    assert len(ctx.files) == 1 and not ctx._deck_repair
+    data = (tmp_path / ctx.files[0]).read_bytes()
+    assert len(Presentation(io.BytesIO(data)).slides) == 5
+    manifest = deckcode.embedded(data)[1]
+    assert manifest["slides"][2]["layout"] == "steps"
+    assert not manifest["defects"]
+
+
+@pytest.mark.parametrize("failure", ["same", "timeout", "last_repair"])
+def test_no_extra_script_for_a_stalled_deck_or_a_second_layout_retry(cfg, tmp_path, failure, monkeypatch):
+    from birds.harness import runner
+
+    ctx = _ctx(cfg, tmp_path, TREES)
+    bad = TREE_DECK.replace("forest", "pine")
+    execute = runner.execute
+
+    def script(cfg, code, **kwargs):
+        if failure == "timeout" and ctx._deck_runs == 2 and "from birddeck import Deck" in code:
+            return {"exit_code": 1, "timed_out": True}
+        return execute(cfg, code, **kwargs)
+
+    monkeypatch.setattr(runner, "execute", script)
+    monkeypatch.setattr(deckrender, "render", lambda *_: [b"unused"])  # layout from the native PPTX itself
+    for theme in ("pine", "spruce", "fir"):
+        with pytest.raises(guard.ToolError, match="unknown theme|timed out"):
+            deckcode.run(None, {"code": bad if failure == "same" else bad.replace("pine", theme)}, _Run(), ctx)
+    with pytest.raises(guard.ToolError, match="unknown theme|three bullets slides"):
+        deckcode.run(None, {"code": bad if failure == "same" else TREE_DECK}, _Run(), ctx)
+    if failure == "last_repair":
+        with pytest.raises(guard.ToolError, match="No attempts remain"):
+            deckcode.run(None, {"code": bad.replace("pine", "holly")}, _Run(), ctx)
+    assert ctx._deck_runs == (5 if failure == "last_repair" else 4) and not ctx.files
+    with pytest.raises(guard.ToolError, match="already ran"):
+        deckcode.run(None, TREE_FIX, _Run(), ctx)
+    assert not deckcode.can_run(ctx) and not ctx.files
+
+
 def test_a_library_error_goes_back_with_the_slide_and_the_fix(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path)
     bad = SCRIPT.replace('d.cover(kicker="T3 2026")', 'd.cover(image="photo.jpg")')

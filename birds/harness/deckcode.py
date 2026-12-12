@@ -48,7 +48,7 @@ BANNED = {"open", "getattr", "setattr", "delattr", "globals", "locals", "vars", 
 BANNED_ATTRS = {"os", "sys", "subprocess", "shutil", "socket", "builtins", "importlib", "environ", "add_ole_object",
                 "add_movie"}  # fmt: skip
 RUN_SECONDS = 60.0
-MAX_RUNS = 4  # script runs of make_deck in one turn (each a fix of the one before)
+MAX_RUNS = 4  # normal budget. One final layout fix may follow a first render on the last script.
 MAX_IMAGES = 6
 PART = "/customXml/birdDeck.xml"
 # harness code put before the model's script (on the same line, so the script's line numbers hold): birddeck.py,
@@ -71,12 +71,13 @@ def offered(cfg) -> bool:
 
 # ---------------------------------------------------------------- the tool as the model sees it
 
-def design_options(*, atlas: str, iris: str, print_: str, rosewood: str, tide: str) -> str:
+def design_options(*, atlas: str, iris: str, print_: str, rosewood: str, tide: str, citron: str, sienna: str) -> str:
     """Shared palette names across scripts. Each tool suggests its own reading order."""
     return ("\nOptional theme= ideas for new files. Mix freely or design your own. "
             f"atlas (teal/tangerine, {atlas}), iris (indigo/lilac, {iris}), "
             f"print (ivory/ink/vermilion, {print_}), rosewood (burgundy/blush, {rosewood}), "
-            f"tide (cobalt/mint, {tide}). Preserve branding on edits.")
+            f"tide (cobalt/mint, {tide}), citron (charcoal/lime, {citron}), "
+            f"sienna (clay/ice blue, {sienna}). Preserve branding on edits.")
 
 
 GUIDE = """Create a native, editable PowerPoint presentation. Write a short Python script with birddeck. Bird runs \
@@ -100,26 +101,28 @@ illustrates. A picture ID from a verified entry is available to the script. Pref
 motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
 d.custom, even when you have a cover photo. Use measured proportions only for verified data. Take colour cues \
 from the subject. Avoid grids of interchangeable cards.
-Respect the requested order and total INCLUDING cover and closing. Each call adds one slide. For exact counts use \
-d.save(sources_slide=False) to keep credits and links in notes. Aim for 7 to 12 slides for a detailed talk. \
-Avoid padding. A final chart or illustration can carry the conclusion.
+Respect the requested order and total including cover and closing. For exact counts use d.save(sources_slide=False) \
+to keep sources in notes. Unless brief or a count is requested, include at least 4 content slides excluding cover, \
+sections, closing and sources. Aim for 7 to 12 slides for a detailed talk. Avoid padding.
+Word limits: title 14, item 14, cell 12, message 22. Put details in notes=. Keep [1] out of visible text.
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
 or themes below. Optional accent="RRGGBB"
-# motif: auto by theme, arches, waves, routes, orbit or none. A strong subject image needs no decoration.
-d.cover(kicker="")  # optionally image="img1" only if available, replaces motif
+# motif: auto by theme, arches, waves, routes, orbit, track, vessel or none. Keep strong photos plain.
+d.cover(kicker="")  # set title and subtitle in Deck(). Add image="img1" only if available
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items, \
 omit message for 2-4 measures with units. Use literal=True when a plain list of figures is requested
 d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")  # 2-4 figures
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
+# Write all labels in the deck language. Keep proper names. Compare on matching criteria without copying earlier bullets.
 d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")  # 2-6 rows
 d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
 d.image_text(title, "img2", text="…", side="left")  # 1-3 short sentences OR items=[…] (2-4). Explain one \
 documented detail and why it matters. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
-d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")])  # 2-5 steps
+d.steps(title, [("Vérifier", "l'expéditeur"), ("Signaler", "…")], message="")  # 2-5 steps, label ≤6 words
 # Free drawing in PowerPoint. Compose one slide at a time with the following calls. Left, top, width, height \
 are percentages of the content area. Coordinates start at top left. Keep each box within 0..100. Draw first, \
 label last. Use tight, non-overlapping label boxes. Use ink on soft, white (FFFFFF) on dark or a contrasting \
@@ -139,10 +142,8 @@ comparison in the title or message, with its figures. Use d.table for exact amou
 d.quote("a real quotation", "Author", role="")
 d.closing("Trajet court et stationnement", ["Le vélo gagne 15 minutes", "Un abri est nécessaire"])  # optional call=
 d.save()
-Every slide method also takes source= (a number of sources.json, e.g. source=1, or a short text such as \
-source="Chiffres communiqués") and notes= (what the speaker says; written for you if omitted). sources.json holds \
-the pages your tools read in this turn, numbered [1], [2]… as you cite them (d.source(n, title, url) adds one); \
-images.json the pictures Bird's tools found (ids img1, img2…). For a requested AI illustration, use generate_image \
+Every slide accepts notes= and source=. Use source=1 only for facts from page [1] read by your tools. Use \
+source="Chiffres communiqués" for supplied figures. Never invent numbers or URLs. Pictures have IDs img1, img2… For a requested AI illustration, use generate_image \
 first, then d.cover(image="generated") or d.image_text(title, "generated", text="…") to embed it. To reuse an \
 earlier image, pass its exact conversation filename there. Use literal strings, never paths or URLs. A generated \
 illustration is not documentary evidence. The image and credit are embedded automatically. \
@@ -156,6 +157,7 @@ other slides and their order. Insert only the requested slides. Replace every in
 target slide, including message and notes. Keep unaffected content, charts and pictures intact.""" + design_options(
     atlas="big number then comparison", iris="question then labelled diagram", print_="timeline then turning point",
     rosewood="photo then sourced quote", tide="trend then decision",
+    citron="route with split times", sienna="cutaway and details",
 )
 
 
@@ -171,7 +173,8 @@ def schema() -> dict:
                 "type": "object", "additionalProperties": False, "required": ["old", "new"],
                 "properties": {"old": {"type": "string", "minLength": 1, "maxLength": 8000},
                                "new": {"type": "string", "maxLength": 12000}}},
-                "description": "With path: exact replacements in that deck's script (each `old` once)."}}}}}  # fmt: skip
+                "description": "Each `old` must match once. Omit path to fix the last failed script. "
+                               "Use path to edit a delivered file."}}}}}  # fmt: skip
 
 
 # ---------------------------------------------------------------- the script's checks
@@ -208,6 +211,8 @@ def error_of(stderr: str) -> str:
     m = re.search(r"DeckError: (.*)", text, re.S)
     if m:
         return m.group(1).strip()[:2500]
+    if re.search(r"TypeError: Deck\.cover\(\) got an unexpected keyword argument '(?:title|subtitle)'", text):
+        return 'Set title and subtitle in Deck(title, subtitle="…"). Then call d.cover() or d.cover(kicker="…").'
     lines = [x for x in text.strip().splitlines() if x.strip()]
     where = next((x.strip() for x in reversed(lines) if re.match(r'\s*File "<?(?:string|main|deck)', x)), "")
     return ((where + "\n") if where else "") + "\n".join(lines[-3:])[-1200:]
@@ -707,20 +712,35 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     return head + code
 
 
+def can_run(ctx) -> bool:
+    """Reserve one actual layout correction if earlier attempts only failed to build the same deck."""
+    runs = int(getattr(ctx, "_deck_runs", 0) or 0)
+    return runs < MAX_RUNS or (runs == MAX_RUNS and getattr(ctx, "_deck_fixed", False)
+                               and len(getattr(ctx, "_deck_repair", ())) == MAX_RUNS)
+
+
+def _script_key(code: str) -> str:
+    """Compare only failed scripts and the last repair, ignoring whitespace and comment-only rewrites."""
+    return _sha(ast.dump(ast.parse(code)).encode())
+
+
 def run(agent, args: dict, run_, ctx) -> str:
     from birds.harness import officetools, runner
 
     if not runner.configured(ctx.config):
         raise guard.ToolError("Bird's computer is not available here: use make_slides")
     runs = int(getattr(ctx, "_deck_runs", 0) or 0)
-    if runs >= MAX_RUNS:
-        raise guard.ToolError(f"make_deck already ran {MAX_RUNS} times. Explain what remains unverified. "
+    if not can_run(ctx):
+        raise guard.ToolError(f"make_deck already ran {runs} times. Explain what remains unverified. "
                               "Do not replace the file with a template.")
     path = str(args.get("path") or "").strip()
     code = str(args.get("code") or "")
     edits = list(args.get("replace") or [])
+    previous_path = getattr(ctx, "_deck_path", "")
     if not path and code and runs:
-        path = getattr(ctx, "_deck_path", "")
+        path = previous_path
+    if runs == MAX_RUNS and path and path != previous_path:
+        raise guard.ToolError("The final layout repair must target the same deck. Use `replace` without path.")
     if not path and (selected := officetools.review_request(ctx)):
         if not (edits and runs and getattr(ctx, "_deck_path", "")):
             raise officetools.review_error(selected)
@@ -749,6 +769,11 @@ def run(agent, args: dict, run_, ctx) -> str:
     problems = check(code)
     if problems:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
+    # Store only script fingerprints across tool calls. An infrastructure failure, a different file,
+    # or a failed integrity check breaks the chain.
+    history = getattr(ctx, "_deck_repair", []) if runs and path == previous_path else []
+    if runs == MAX_RUNS and _script_key(code) in history:
+        raise guard.ToolError("The final layout repair needs a changed script. Use `replace` to fix the defects.")
     t0 = time.monotonic()
     srcs = _sources(ctx) if base is None else _with_deck_sources(base[4], _sources(ctx))
     pics = _pictures(ctx, base, code)
@@ -762,6 +787,7 @@ def run(agent, args: dict, run_, ctx) -> str:
         return (f"{base[0].name} is already delivered and checked. The script and data are unchanged. "
                 "No extra version was created. Report the existing file and its main finding now.")
     ctx._deck_runs = runs + 1
+    ctx._deck_repair = []
     ctx._deck_code = original
     ctx._deck_path = path
     session = runner.session_of(ctx.config, ctx)
@@ -779,8 +805,12 @@ def run(agent, args: dict, run_, ctx) -> str:
                               "explain the issue if it persists. Do not claim a delivery.") from None
     if res.get("exit_code") != 0 or res.get("timed_out"):
         why = "the script timed out" if res.get("timed_out") else error_of(guard.redact(str(res.get("stderr") or "")))
+        if not res.get("timed_out") and len(history) == runs and runs < MAX_RUNS - 1:
+            ctx._deck_repair = [*history, _script_key(original)]
+        if not can_run(ctx):
+            raise guard.ToolError(f"The deck was not made. No attempts remain. Explain the issue:\n{why}")
         raise guard.ToolError("the deck was not made. Fix these and call make_deck again with the corrected "
-                              f"script (or `replace`):\n{why}")  # fmt: skip
+                              f"script (or `replace` without path):\n{why}")  # fmt: skip
     try:
         data = runner.get_file(ctx.config, session, "out.pptx")
         manifest = json.loads(runner.get_file(ctx.config, session, "deck.json").decode("utf-8"))
@@ -830,6 +860,11 @@ def run(agent, args: dict, run_, ctx) -> str:
         defects, checked = [], False
     if defects and not getattr(ctx, "_deck_fixed", False):
         ctx._deck_fixed = True  # one fix round, then the deck is delivered as it is
+        if runs == MAX_RUNS - 1 and len(history) == runs and jpegs:
+            ctx._deck_repair = [*history, _script_key(original)]
+        if not can_run(ctx):
+            raise guard.ToolError("The deck was not delivered. No attempts remain. Defects:\n- "
+                                  + "\n- ".join(defects[:12]))
         raise guard.ToolError("Bird found these defects in the deck (nothing was delivered yet). Fix "
                               "them in the script and call make_deck again now (whole `code`, or `replace` without "
                               "path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
@@ -876,7 +911,7 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
         ctx.step_info.pop("preview", None)
     ctx.deck_built = True
     ctx._last_deck = (path.name, manifest["fp"], inputs) if checked and not defects and rendered else None
-    ctx._deck_runs, ctx._deck_fixed = 0, False
+    ctx._deck_runs, ctx._deck_fixed, ctx._deck_repair = 0, False, []
     lines = [f"File created: {path.name}"
              + (f" (version {n} of the same deck; the earlier versions are kept)" if n > 1 else "")
              + ". Do not write its path.",

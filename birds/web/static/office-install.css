@@ -34,9 +34,14 @@
 #office-install .oi-switch .btn[aria-pressed=true] {background:var(--surface); color:var(--accent); font-weight:650; box-shadow:0 1px 5px #15233f19}
 #office-install footer {margin:14px 0 6px}
 #office-install footer small {color:var(--muted); line-height:1.45; font-size:.8rem}
-#office-install footer:has(small) {display:grid; grid-template-columns:minmax(0,1fr); gap:0}
+#office-install footer:has(.oi-command) {display:grid; grid-template-columns:minmax(0,1fr); gap:0; text-align:left}
+#office-install .oi-command~details {text-align:left}
 #office-install footer small {margin:8px 0 12px}
 #office-install footer button {width:100%; min-height:42px}
+.oi-command {border-radius:14px; padding:10px; background:var(--surface-2); border:1px solid var(--line)}
+.oi-command>div {display:flex; align-items:center; gap:8px; padding:2px 3px 11px; color:var(--ink-2)}
+.oi-command .icon {color:var(--accent); flex:none}
+.oi-command code {font:12px/1.35 monospace; overflow-wrap:anywhere; text-align:left}
 #office-install textarea {display:block; width:100%; margin:8px 0; font:12px/1.5 monospace; color:var(--ink); background:var(--surface-2); border:1px solid var(--line); padding:9px; border-radius:8px}
 #office-install details {border-top:1px solid var(--line)}
 #office-install .oi-status:not(:empty) {padding:8px; background:var(--accent-soft); border-radius:8px; margin-bottom:10px}

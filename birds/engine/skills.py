@@ -85,7 +85,7 @@ SKILLS = (
                f"the whole document with {FACTS['word']}, checked, versioned."},
         {"fr": f"""# Document Word avec Bird
 Quand : la personne demande un document à lire, envoyer, signer ou imprimer.
-Exemples facultatifs de theme= pour une création. atlas (constat puis tableau de choix), iris (étapes et point de vigilance), print (récit et photo légendée), rosewood (citation vérifiée puis portrait), tide (graphique et conséquences). Compose librement. Préserve la charte en révision.
+Exemples facultatifs de theme= pour une création. atlas (constat puis tableau de choix), iris (étapes et point de vigilance), print (récit et photo légendée), rosewood (citation vérifiée puis portrait), tide (graphique et conséquences), citron (carnet de terrain et liste de contrôle), sienna (planches légendées). Compose librement. Préserve la charte en révision.
 1. La matière d'abord : rassemble les faits avec tes outils ({{lookup_entity}} pour la fiche d'un sujet réel, \
 {{get_statistics}} pour une série officielle, {{web_search}} puis {{web_fetch}} pour les pages). Aucun fait, chiffre ou \
 date de mémoire.
@@ -109,7 +109,7 @@ la liste des sources : pas de section « Sources ».
 """,
          "en": f"""# Word document with Bird
 When: the person asks for a document to read, send, sign or print.
-Optional theme= ideas for new files. atlas (finding and options table), iris (steps and warning), print (essay and captioned photo), rosewood (verified quote then profile), tide (chart and implications). Adapt freely. Preserve branding on edits.
+Optional theme= ideas for new files. atlas (finding and options table), iris (steps and warning), print (essay and captioned photo), rosewood (verified quote then profile), tide (chart and implications), citron (field notes and checklist), sienna (captioned plates). Adapt freely. Preserve branding on edits.
 1. Material first: gather the facts with your tools ({{lookup_entity}} for a real subject's entry, {{get_statistics}} \
 for an official series, {{web_search}} then {{web_fetch}} for pages). No fact, figure or date from memory.
 2. Design for the reader. A short brief or memo opens directly on the finding. Reserve the cover and contents \
@@ -138,7 +138,7 @@ sources: no « Sources » section.
                f"{FACTS['excel']}: assumptions, real formulas, totals, chart, recalculated by Bird."},
         {"fr": f"""# Classeur Excel avec Bird
 Quand : la personne demande un tableau de calcul à garder, remplir ou partager.
-Exemples facultatifs de theme= pour une création. atlas (classement en barres et totaux), iris (hypothèses et scénarios liés), print (journal puis soldes), rosewood (budget et écarts signalés), tide (courbe sous le suivi mensuel). Compose librement. Préserve la charte en révision.
+Exemples facultatifs de theme= pour une création. atlas (classement en barres et totaux), iris (hypothèses et scénarios liés), print (journal puis soldes), rosewood (budget et écarts signalés), tide (courbe sous le suivi mensuel), citron (objectifs et écarts), sienna (stock par matière). Compose librement. Préserve la charte en révision.
 1. Ses chiffres quand elle les donne ; des données publiques se cherchent ({{get_statistics}}) ; sinon des valeurs \
 d'exemple réalistes, chacune notée « exemple à remplacer », jamais présentées comme des faits.
 2. Un appel {{{FACTS['excel']}}} (script {FACTS['excel_lib']}, décrit par l'outil) : une feuille d'hypothèses que les \
@@ -153,7 +153,7 @@ tableau.
 """,
          "en": f"""# Excel workbook with Bird
 When: the person asks for a calculation table to keep, fill in or share.
-Optional theme= ideas for new files. atlas (ranked bars and totals), iris (inputs driving scenarios), print (ledger and balances), rosewood (budget with gaps highlighted), tide (line below monthly figures). Adapt freely. Preserve branding on edits.
+Optional theme= ideas for new files. atlas (ranked bars and totals), iris (inputs driving scenarios), print (ledger and balances), rosewood (budget with gaps highlighted), tide (line below monthly figures), citron (targets and deltas), sienna (inventory by material). Adapt freely. Preserve branding on edits.
 1. Their figures when given; public data is looked up ({{get_statistics}}); otherwise realistic example values, each \
 noted « exemple à remplacer », never presented as facts.
 2. One {{{FACTS['excel']}}} call ({FACTS['excel_lib']} script, described by the tool): an assumptions sheet the \
@@ -174,9 +174,12 @@ table.
          "en": f"Bird's presentation (slides, pitch, training, results) with {FACTS['deck']}: a story, one idea per "
                "slide, real facts, rendered and checked by Bird."},
         {"fr": f"""# Présentation avec Bird
-Exemples facultatifs de theme= pour une création. atlas (grand chiffre puis comparaison), iris (question puis schéma légendé), print (frise et tournant), rosewood (photo et citation vérifiée), tide (courbe puis décision). Compose librement. Préserve la charte en révision.
+Exemples facultatifs de theme= pour une création. atlas (grand chiffre puis comparaison), iris (question puis schéma légendé), print (frise et tournant), rosewood (photo et citation vérifiée), tide (courbe puis décision), citron (parcours et temps de passage), sienna (coupe et détails). Compose librement. Préserve la charte en révision.
 1. Quel fait le public doit-il comprendre ou quelle décision doit-il prendre ? Vérifie les faits avant de composer. \
 N’invente aucun chiffre. Pour chaque comparaison, vérifie la période, l’unité, la base de calcul et la source.
+Rédige aussi les en-têtes et légendes dans la langue demandée. Conserve les noms propres. Pour comparer des \
+options, aligne-les dans d.compare avec un critère commun par ligne. Chaque diapo apporte un élément nouveau. \
+Une puce déjà lue peut devenir un exemple concret ou une conséquence, si les faits le permettent.
 2. Écris un script birddeck avec {{{FACTS['deck']}}}. Conçois la couverture autour du sujet. Utilise une photo \
 vérifiée et créditée si elle éclaire le propos. Sinon, soigne le titre et l’espace libre. Choisis une palette \
 liée au sujet et réserve l’accent au détail décisif. Aligne les éléments et varie leur échelle. \
@@ -193,9 +196,12 @@ si l’aperçu ou la vérification manque.
 5. Résume en deux phrases ce que montre la présentation.
 """,
          "en": f"""# Presentation with Bird
-Optional theme= ideas for new files. atlas (one metric then comparison), iris (question then diagram), print (timeline and turning point), rosewood (photo and verified quote), tide (trend then decision). Adapt freely. Preserve branding on edits.
+Optional theme= ideas for new files. atlas (one metric then comparison), iris (question then diagram), print (timeline and turning point), rosewood (photo and verified quote), tide (trend then decision), citron (route with split times), sienna (cutaway and details). Adapt freely. Preserve branding on edits.
 1. What must the audience understand or decide? Verify facts before designing. Never invent figures. \
 Check the period, unit, denominator and source for each comparison.
+Write headers and captions in the requested language too. Keep proper names intact. Compare options with \
+d.compare, one shared criterion per row. Give each slide a new point. Instead of copying earlier bullets, \
+show a concrete example or implication if the evidence supports it.
 2. Write a birddeck script with {{{FACTS['deck']}}}. Design the cover around the subject. Use a credited, \
 verified photo if it explains the point. Otherwise rely on a strong title and space. Pick a palette from the \
 subject and reserve the accent for the decisive detail. Align elements and vary scale. Each headline states \

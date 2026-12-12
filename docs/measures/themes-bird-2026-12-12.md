@@ -1,6 +1,6 @@
-# Cinq pistes pour composer un document dans Bird
+# Sept pistes pour composer un document dans Bird
 
-Chaque exemple part d’une question de lecteur. Les cinq palettes fonctionnent dans les trois formats. Elles restent facultatives, y compris pour un premier document. En révision, Bird doit respecter les couleurs et les choix de l’auteur.
+Chaque exemple part d’une question de lecteur. Les sept palettes fonctionnent dans les trois formats. Elles restent facultatives, y compris pour un premier document. En révision, Bird doit respecter les couleurs et les choix de l’auteur.
 
 Les images ci-dessous montrent des fichiers Office d’exemple, préparés en code avec les bibliothèques de Bird et rendus par LibreOffice. Les données sont fictives. Ces compositions servent de références visuelles. Elles ne mesurent pas la qualité d’une génération autonome du modèle.
 
@@ -34,6 +34,18 @@ Deux indicateurs précèdent les lignes de vente. Les barres de données rendent
 
 ![Feuille Excel avec quantités, prix unitaires, recettes et part de chaque article](documents-2026-12-12/tide.png)
 
+## Citron · Suivre une trajectoire
+
+Sur une piste d’athlétisme, un couloir clair indique le passage du témoin. Le motif reste modifiable dans PowerPoint. Pour un bilan d’activité, réserver la couleur vive à la série qui répond à la question du lecteur.
+
+![Le dernier virage, couverture anthracite avec une piste vert citron](documents-2026-12-12/citron.png)
+
+## Sienna · Expliquer un geste
+
+Des ellipses dessinent le profil du vase. Le titre au premier plan nomme la forme, puis une question introduit le geste que l’atelier va enseigner. Les anneaux sont des formes PowerPoint.
+
+![La courbe du grès, vase en anneaux bleu glacier sur fond terre cuite](documents-2026-12-12/sienna.png)
+
 ### Pour les auteurs
 
-Les guides [PowerPoint](../../birds/engine/skills/bird-deck.fr.md), [Word](../../birds/engine/skills/bird-word.fr.md) et [Excel](../../birds/engine/skills/bird-excel.fr.md) proposent quinze associations de contenu et de forme. L’agent peut les combiner ou composer autrement. Les [tests de cohérence](../../tests/test_office_design_guidance.py) vérifient la disponibilité des suggestions dans les deux langues.
+Les guides [PowerPoint](../../birds/engine/skills/bird-deck.fr.md), [Word](../../birds/engine/skills/bird-word.fr.md) et [Excel](../../birds/engine/skills/bird-excel.fr.md) proposent des associations de contenu et de forme. L’agent peut les combiner ou composer autrement. Les [tests de cohérence](../../tests/test_office_design_guidance.py) vérifient la disponibilité des suggestions dans les deux langues.

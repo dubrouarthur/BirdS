@@ -43,6 +43,22 @@ def _full(folder) -> Deck:
     return d
 
 
+def test_steps_accepts_editable_takeaway_without_overlapping_labels(tmp_path):
+    from birds.harness.deckrender import _overlap
+
+    d = Deck("Sapin naturel ou artificiel ?", folder=str(tmp_path))
+    d.cover()
+    line = "La durée d’utilisation change le choix."
+    d.steps("Comparer avant d’acheter", [("Mesurer", "La place disponible"), ("Vérifier", "La collecte locale"),
+                                          ("Estimer", "La durée de réutilisation")], message=line)
+    d.save(sources_slide=False)
+    slide = Presentation(tmp_path / "out.pptx").slides[1]
+    assert [s.text for s in slide.shapes if s.has_text_frame].count(line) == 1
+    boxes = json.loads((tmp_path / "deck.json").read_text())["slides"][1]["boxes"]
+    message = next(b for b in boxes if b["role"] == "message")
+    assert all(_overlap(message, b) < 0.001 for b in boxes if b is not message and b.get("pt"))
+
+
 def test_the_palettes_are_birds_design_tokens():
     for name, pal in birddeck.THEMES.items():
         deck = tokens.PRESETS[name]["deck"]

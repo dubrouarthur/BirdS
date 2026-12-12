@@ -1,5 +1,4 @@
-/* Mode Réflexion: the composer's bird picker and the answer's flight header (reflexion.js). Colours come from the
-   app.css tokens, plus one tint per bird defined here for light and dark. Motion only with no-preference. */
+/* Mode Réflexion (reflexion.js). One tint per bird and theme. */
 
 :root {
   --rf-colibri: #12764a;
@@ -28,7 +27,6 @@
   --rf-auto: #e9edf5;
 }
 
-/* the drawings: one silhouette, a stroked beak for the hummingbird, the eye in the page colour */
 .rf-bird {
   inline-size: 18px;
   block-size: 18px;
@@ -54,7 +52,7 @@
 [data-level="albatros"] { --rf-tint: var(--rf-albatros); }
 [data-level="auto"] { --rf-tint: var(--rf-auto); }
 
-/* The reasoning pill and the shared model popover. */
+/* Reasoning and model controls. */
 .rf-pill {
   display: inline-flex;
   align-items: center;
@@ -70,7 +68,7 @@
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s;
 }
-/* the last control before the counter and Send: Send stays at the end of the row (the Agent pill used to push it) */
+/* Keep Send at the end. */
 .composer-row .rf-pill {
   margin-inline-end: auto;
 }
@@ -97,7 +95,7 @@
   transform: rotate(-90deg);
 }
 #agent-pill {
-  margin-inline-end: auto; /* the free space of the row sits before the send button */
+  margin-inline-end: auto;
 }
 @media (max-width: 400px) {
   .rf-pill {
@@ -105,10 +103,10 @@
     padding-inline: 6px;
   }
   .rf-pill-caret {
-    display: none; /* a phone keeps the bird and its short name (« Auto »): the caret is the one to go */
+    display: none;
   }
   .composer-row:has(#composer-count:not([hidden])) .rf-pill .rf-pill-name {
-    /* a long message shows its count: the bird alone keeps the row inside the box (the name is in the label) */
+    /* The bird retains its aria-label. */
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
@@ -119,7 +117,7 @@
 }
 
 .rf-menu {
-  position: fixed; /* placed above the pill by reflexion.js */
+  position: fixed; /* Positioned by reflexion.js. */
   z-index: 60;
   inline-size: min(21rem, calc(100vw - 32px));
   padding: 6px;
@@ -134,13 +132,6 @@
 }
 .rf-menu:focus {
   outline: none;
-}
-.rf-menu-title {
-  margin: 0;
-  padding: 8px 10px 6px;
-  font: 500 0.75rem/1.3 var(--sans);
-  letter-spacing: 0.01em;
-  color: var(--muted);
 }
 .rf-list {
   display: grid;
@@ -166,8 +157,7 @@
   text-align: start;
   cursor: pointer;
 }
-/* a fill under the pointer only where there is a pointer that hovers: a touch screen kept it on the last row
-   tapped, which read as selected (N2) */
+/* Avoid sticky hover on touch (N2). */
 @media (hover: hover) {
   .rf-opt:hover {
     background: var(--surface-2);
@@ -177,7 +167,6 @@
   background: var(--surface-2);
   outline: none;
 }
-/* the chosen row is the only one filled (N2), with its check */
 .rf-opt.is-on {
   background: var(--selected);
 }
@@ -231,8 +220,7 @@
 .rf-opt.is-on .rf-opt-check {
   visibility: visible;
 }
-/* The track follows the six silhouettes of Bird. The native range owns pointer
-   and keyboard input. Its thumb and each stop have exactly the same width. */
+/* Match thumb and stop widths. */
 #rf-menu {
   border-radius:18px; padding:15px 16px 10px;
   inline-size:min(20rem, calc(100vw - 24px));
@@ -286,7 +274,7 @@
 }
 @media (max-width: 640px) {
   .rf-menu {
-    /* a bottom sheet in the thumb zone, as the photo menu: the dock scrolls and would clip a popover */
+    /* Avoid clipping by the dock. */
     position: fixed;
     inset-inline: max(12px, var(--safe-l, 0px));
     inset-block-end: calc(12px + var(--safe-b, 0px));
@@ -300,7 +288,7 @@
   }
 }
 
-/* ---- the answer: « Bird a pris son vol en Faucon » */
+/* Flight header. */
 .rf-flight > summary {
   display: inline-flex;
   align-items: center;
@@ -338,7 +326,6 @@
   column-gap: 8px;
   min-inline-size: 0;
 }
-/* « A réfléchi 6 s » in the summary's own weight and colour (C2: no bold, no ink); the bird after it, quieter */
 .rf-line {
   font-weight: 500;
 }
@@ -416,7 +403,7 @@
   }
 }
 
-/* ---- motion: the bird glides in when the answer lands, and flaps while Bird reasons */
+/* Flight animations. */
 @keyframes rf-rise {
   from {
     opacity: 0;
@@ -469,7 +456,7 @@
     transform: translateY(-2px);
   }
 }
-/* the model waking up (turns.js liveLine): a resting bird, slower wings than the one that reasons */
+/* Slower wings while waking. */
 .live-wake-bird {
   margin-block-start: 2px;
 }
@@ -486,7 +473,6 @@
   block-size: 18px;
   color: var(--accent);
 }
-/* touch screens: the pill is a 44 px target, as the other frequent controls of the composer */
 @media (pointer: coarse) {
   .rf-pill {
     min-block-size: 44px;
@@ -498,8 +484,7 @@
   }
 }
 
-/* ---- the model selector (model-picker.js, docs/MODELS.md): the same quiet pill and menu as Mode Réflexion, next to
-   Send; unavailable models are listed with their reason in the details panel */
+/* Model selector (docs/MODELS.md). */
 .md-pill[hidden] {
   display: none;
 }
@@ -547,8 +532,7 @@
   margin-inline-start: 8px;
   color: var(--muted);
 }
-/* a phone (up to 480 px: a 412 px phone lost Send behind « Bird 35B Fast » once the git button joined the row,
-   10/12/2026): the model's short name, no caret */
+/* Short name beside Send. */
 @media (max-width: 480px) {
   .md-pill {
     padding-inline: 6px;
@@ -563,7 +547,6 @@
     display: none;
   }
 }
-/* the chosen model's own effort for this bird (Bird 35B: « Effort élevé »): a quiet tag after the bird's name */
 .rf-opt-effort {
   margin-inline-start: auto;
   padding: 0 6px;
@@ -582,8 +565,6 @@
     padding-inline: 4px;
   }
 }
-/* a phone, once something is typed: the bird alone (its name is in the label), so the model's short name stays whole
-   beside Send */
 @media (max-width: 480px) {
   .composer:has(#composer-input:not(:placeholder-shown)) .rf-pill .rf-pill-name {
     position: absolute;
@@ -594,7 +575,7 @@
     white-space: nowrap;
   }
 }
-/* a phone: the pills give way before Send does (Send and Stop never shrink, app.css), a long name ends in « … » */
+/* Shrink names before Send. */
 @media (max-width: 640px) {
   .composer-row :is(.rf-pill, .md-pill) {
     flex: 0 1 auto;
@@ -606,5 +587,79 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* Split chat can leave only 363 px. Icons retain their aria-labels. */
+@media (min-width: 641px) {
+  .composer {
+    container: composer / inline-size;
+  }
+  .composer-row :is(#rp-button, #sd-slot, #rf-button, #md-button) {
+    flex: 0 1 auto;
+    min-inline-size: 36px;
+  }
+  .composer-row #sd-pick {
+    min-inline-size: 0;
+  }
+  .composer-row :is(.md-pill-name, .md-pill-short, .rf-pill-name) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .composer-row:has(> .composer-count:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  /* Wrap the counter, never Send. Measure pills at icon width first. */
+  .composer-row:has(> .composer-count:not([hidden])) :is(#rp-button, #sd-slot, #rf-button, #md-button) {
+    flex: 1 1 0;
+    max-inline-size: max-content;
+  }
+  .composer-row .composer-count {
+    order: -1;
+    flex: 0 0 100%;
+    padding-inline: 10px;
+  }
+  @container composer (max-width: 40rem) {
+    .composer-row {
+      gap: 3px;
+      padding-inline: 6px;
+    }
+    .composer-row :is(.rp-pill-name, .cm-pct) {
+      display: none;
+    }
+    .composer-row :is(.rf-pill, .sd-pick, .btn-tools) {
+      padding-inline: 6px;
+      gap: 4px;
+      justify-content: center;
+    }
+  }
+  @container composer (max-width: 32rem) {
+    .composer-row .sd-pick-name {
+      display: none;
+    }
+    .composer-row .sd-pick {
+      inline-size: 36px;
+      padding: 0;
+    }
+  }
+  @container composer (max-width: 28rem) {
+    .composer-row :is(.rf-pill-name, .rf-pill-caret) {
+      display: none;
+    }
+    .composer-row #rf-button {
+      inline-size: 36px;
+    }
+  }
+  @container composer (max-width: 25rem) {
+    .composer-row :is(.btn-tools-label, .md-pill-name) {
+      display: none;
+    }
+    .composer-row .md-pill-short {
+      display: inline;
+    }
+    .composer-row .btn-tools {
+      inline-size: 36px;
+    }
   }
 }

@@ -188,7 +188,7 @@ def resolve_for(ctx, asked: str, *, write: bool = False) -> tuple[Path, int, dic
     selected = review_request(ctx)
     if not selected:
         got = resolve(ctx.workspace, asked)
-        if got and got[0].suffix.lower() in (".docx", ".pptx"):
+        if got and got[0].suffix.lower() in OFFICE_EXT:
             # A kept workspace can still contain the original Bird delivery.
             # A browser edit reuses its name. Only an output from THIS turn wins.
             path, version, family_paths = got
@@ -288,7 +288,7 @@ def _read_for_edit(src: Path, version: int, args: dict) -> bytes:
     return data  # The exact bytes passed to officemap.apply or the runner.
 
 
-def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0) -> str:
+def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0, *, focus: dict | None = None) -> str:
     """What read_file gives for an office file: its map with ids (officemap.outline), one page of it."""
     head = f"{path.name} — version {version}" + (f" of {max(got)} (the newest is {got[max(got)].name})"
                                                  if version != max(got) else
@@ -303,7 +303,23 @@ def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0
         # *before* that cut, reserving room for the untrusted-data note and cursor.
         cap = int(ctx.config.max_result_chars or 6000)
         room = cap - len(guard.wrap_untrusted(prefix, ctx.lang)) - 128
-        o = officemap.outline(data, path.name, start=start, max_chars=room)
+        if not focus:
+            o = officemap.outline(data, path.name, start=start, max_chars=room)
+        elif focus.keys() == {"slide"} and path.suffix.lower() == ".pptx":
+            slide = focus["slide"]
+            if type(slide) is not int or slide < 1:
+                raise ValueError("use an integer slide number starting at 1")
+            o = officemap.outline(data, path.name, start=start, max_chars=room, slide=slide)
+        elif focus.keys() == {"sheet", "range"} and path.suffix.lower() == ".xlsx":
+            from birds.canvas import office_range
+
+            sheet, address = focus["sheet"], focus["range"]
+            if not (isinstance(sheet, str) and 1 <= len(sheet) <= 31
+                    and isinstance(address, str) and 2 <= len(address) <= 32):
+                raise ValueError("provide a worksheet name and an A1 range such as B2:F12")
+            o = office_range.outline(data, sheet, address, start=start, max_chars=room)
+        else:
+            raise ValueError("use slide for .pptx or sheet and range together for .xlsx")
     except ValueError as e:
         raise guard.ToolError(str(e)) from None
     return prefix + o["text"]

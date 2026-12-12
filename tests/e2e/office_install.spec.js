@@ -81,7 +81,13 @@ async function exercise(browser, mobile) {
     await shot(key);
     const command=modal.locator("footer textarea");
     const line=await command.inputValue();
-    assert.ok(line.includes("https://www.askbird.io/microsoft365/"+key+".zip"));
+    const scriptPath=key==="windows"?"/office/windows.ps1":"/office/mac";
+    assert.equal(await modal.locator(".oi-command code").textContent(),"www.askbird.io"+scriptPath);
+    assert.ok(await modal.locator(".oi-command").evaluate(el=>el.clientWidth>=el.parentElement.clientWidth-2));
+    assert.ok(line.includes("https://www.askbird.io"+scriptPath));
+    const script=await page.request.get(root.origin+scriptPath,{maxRedirects:0});
+    assert.equal(script.status(),200);
+    assert.ok(line.includes(require("node:crypto").createHash("sha256").update(await script.body()).digest("hex")));
     assert.ok(!/[\r\n]/.test(line));
     assert.equal(await command.isVisible(),false);
     const action=modal.getByRole("button",{name:mobile?"Copy command":"Copier la commande"});
@@ -104,7 +110,6 @@ async function exercise(browser, mobile) {
     assert.equal(response.status(),200);
     assert.equal(archive.suggestedFilename(),name);
     const raw=fs.readFileSync(await archive.path());
-    assert.ok(line.includes(require("node:crypto").createHash("sha256").update(raw).digest("hex")));
     assert.deepEqual(raw,await response.body());
     assert.ok(raw.includes(Buffer.from(key==="windows"?"Bird-Windows.ps1":"Bird-Mac.command")));
   }

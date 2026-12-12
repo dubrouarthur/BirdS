@@ -2816,17 +2816,6 @@ html.kb-open .main.is-home #home-below:not(:has(#examples [data-example^="doc."]
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.mp-label {
-  margin: 0;
-  padding: 6px 10px 2px;
-  font: 500 var(--fs-xs) / 1.3 var(--sans);
-  color: var(--muted);
-}
-.mp-chev {
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-}
 .mp-menu .mm-more {
   display: flex;
   min-block-size: 40px;
@@ -3338,11 +3327,11 @@ body.rp-open {
       padding-inline: 6px;
     }
   .rf-pill-caret {
-      display: none; /* a phone keeps the bird and its short name (« Auto »): the caret is the one to go */
+      display: none;
     }
 }
 .rf-menu {
-  position: fixed; /* placed above the pill by reflexion.js */
+  position: fixed; /* Positioned by reflexion.js. */
   z-index: 60;
   inline-size: min(21rem, calc(100vw - 32px));
   padding: 6px;
@@ -3357,13 +3346,6 @@ body.rp-open {
 }
 .rf-menu:focus {
   outline: none;
-}
-.rf-menu-title {
-  margin: 0;
-  padding: 8px 10px 6px;
-  font: 500 0.75rem/1.3 var(--sans);
-  letter-spacing: 0.01em;
-  color: var(--muted);
 }
 .rf-list {
   display: grid;
@@ -3447,6 +3429,11 @@ body.rp-open {
 .rf-opt.is-on .rf-opt-check {
   visibility: visible;
 }
+#rf-menu {
+  border-radius:18px; padding:15px 16px 10px;
+  inline-size:min(20rem, calc(100vw - 24px));
+  max-block-size:calc(100dvh - 28px); overflow:auto;
+}
 .rf-scrim {
   position: fixed;
   inset: 0;
@@ -3455,7 +3442,7 @@ body.rp-open {
 }
 @media (max-width: 640px) {
   .rf-menu {
-      /* a bottom sheet in the thumb zone, as the photo menu: the dock scrolls and would clip a popover */
+      /* Avoid clipping by the dock. */
       position: fixed;
       inset-inline: max(12px, var(--safe-l, 0px));
       inset-block-end: calc(12px + var(--safe-b, 0px));
@@ -3510,23 +3497,6 @@ body.rp-open {
   color: var(--muted);
   font-size: .82rem;
 }
-.md-details {
-  margin: 0 10px 6px;
-  color: var(--ink-2);
-  font-size: .78rem;
-  line-height: 1.5;
-}
-.md-details > div + div {
-  padding-block-start: 5px;
-}
-.md-details b {
-  font-weight: 500;
-  color: var(--ink);
-}
-.md-why {
-  margin-inline-start: 8px;
-  color: var(--muted);
-}
 @media (max-width: 480px) {
   .md-pill {
       padding-inline: 6px;
@@ -3567,6 +3537,55 @@ body.rp-open {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+}
+@media (min-width: 641px) {
+  .composer {
+      container: composer / inline-size;
+    }
+  .composer-row :is(#rp-button, #sd-slot, #rf-button, #md-button) {
+      flex: 0 1 auto;
+      min-inline-size: 36px;
+    }
+  .composer-row :is(.md-pill-name, .md-pill-short, .rf-pill-name) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  .composer-row .composer-count {
+      order: -1;
+      flex: 0 0 100%;
+      padding-inline: 10px;
+    }
+  @container composer (max-width: 40rem) {
+    .composer-row {
+          gap: 3px;
+          padding-inline: 6px;
+        }
+    .composer-row :is(.rf-pill, .sd-pick, .btn-tools) {
+          padding-inline: 6px;
+          gap: 4px;
+          justify-content: center;
+        }
+  }
+  @container composer (max-width: 28rem) {
+    .composer-row :is(.rf-pill-name, .rf-pill-caret) {
+          display: none;
+        }
+    .composer-row #rf-button {
+          inline-size: 36px;
+        }
+  }
+  @container composer (max-width: 25rem) {
+    .composer-row :is(.btn-tools-label, .md-pill-name) {
+          display: none;
+        }
+    .composer-row .md-pill-short {
+          display: inline;
+        }
+    .composer-row .btn-tools {
+          inline-size: 36px;
+        }
+  }
 }
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {
   content: " · ";

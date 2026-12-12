@@ -2,6 +2,32 @@
 
 [Galerie des thèmes natifs](themes-bird-2026-12-12.md) · [Avancées de l’agent et essais à mener](agent-cli-2026-12-12.md)
 
+[Contrôle des sandboxes](atelier-controle-2026-12-12.md) · [Documents et résultats chiffrés](lecture-ciblee-2026-12-12.md) · [Quatre essais Gemini CLI et Qwen Code 1](agent-prochains-essais-2026-12-12.md)
+
+## Décisions et prochaines actions
+
+La première mesure de qualité est la réussite de la demande vérifiée côté utilisateur. Un commit ou une réponse rapide ne suffisent pas. Les lignes ci-dessous distinguent ce qui a été observé des essais à réaliser.
+
+| Priorité | Chantier | État vérifié le 12 décembre | Prochaine preuve attendue |
+|---|---|---|---|
+| P0 | Ateliers | 3 tours avec commit dont 2 partiels, 1 repli lié au plafond du compte. Rapport agrégé disponible. | Rejouer l’écriture et la commande en erreur sur un projet de test. Vérifier la libération chez Railway et dans Bird après 15 minutes. |
+| P0 | Bird Image | Collage et import corrigés. Un essai synthétique de retouche chez le fournisseur a pris 79 s. | Recharger le chat, corriger la dernière image et reprendre l’original. Confirmer l’image de référence et une seule consommation par opération réussie. |
+| P0 | Documents et versions | L’agent peut lire une diapositive ou une plage et reprendre le fichier enregistré. Excel testé après export explicite. | Sur deux onglets puis après une coupure, préserver les deux modifications et empêcher l’écriture sur une version dépassée. Joindre les changements Excel locaux avec accord. |
+| P0 | Présentations | Le cas des sapins produit un PPTX. La lecture a révélé des répétitions et deux en-têtes en anglais. | Rejouer dix sujets avec les nouveaux contrôles. Évaluer le premier jet puis la version corrigée sur le fond, les sources, la langue et le rendu. |
+| P1 | Chat et éditeurs | Le champ de saisie reste dans le panneau. Sélection multiple PowerPoint et menu Excel vérifiés. | Refaire les scénarios sur appareils mobiles réels. Grouper puis répartir les objets, tester un rapport de 20 pages et un classeur de 50 000 lignes. |
+| P1 | Microsoft 365 | Commandes Windows et Mac contrôlées par empreinte. Complément testé avec hôtes simulés. | Installer sur deux postes réels, créer le budget familial, changer la sélection pendant l’attente et contrôler les formules dans Excel. |
+| P1 | Latence et 429 | Les lectures ciblées ont réduit de 86 % et 92 % le texte de deux réponses d’outil. | Mesurer le temps réel par phase, médiane et 95e centile. Suspendre les appels facultatifs uniquement pour la ressource saturée. |
+| P1 | Agent | Qwen Code 0.29.9 est conservé. Les quatre adaptations issues de Gemini CLI et Qwen Code 1 sont à expérimenter. | Réduire les anciennes sorties relisibles, préserver les décisions, poser une question sans interrompre une tâche et restaurer uniquement les fichiers choisis. |
+| P2 | Environnements et connecteurs | GitHub et la politique web sont accessibles dans le projet. | Tester un accès éphémère limité à un domaine, sa révocation et l’absence de secret dans les journaux. |
+| P2 | Academy, site et bureau | Parcours et certificats existent. Compagnon de bureau à l’étude après Microsoft 365. | Vérifier les QR imprimés et l’accès invité avec logo partenaire. Mesurer le chargement du site mobile et délimiter le contrôle d’une application. |
+
+## Boucle d’amélioration proposée
+
+1. **À chaque incident**, consigner le résultat attendu, le symptôme et la première étape défaillante. Produire un exemple synthétique et ajouter un test qui échoue avant correction.
+2. **Avant chaque publication**, rejouer les cas concernés et les parcours du chat. Rouvrir les fichiers produits. Traiter toute perte de saisie, mauvais destinataire, double écriture ou mauvaise version comme bloquante.
+3. **Après publication**, vérifier les domaines et les parcours accessibles. Comparer les résultats à périmètre et charge similaires. Séparer modèle, outils, stockage, rendu et attente. Afficher l’effectif et les échecs avec chaque mesure.
+4. **Lors de la revue suivante**, classer les problèmes par fréquence, gravité et coût de résolution. Donner priorité aux pertes de travail, puis aux tâches inachevées, puis au délai. Remplacer chaque incident corrigé par son contrôle de non-régression. Cette cadence reste une proposition, sans lancement automatique de GPU ou de machines.
+
 ## Dernière passe sur l’expérience utilisateur
 
 | Écran | Comportement vérifié | Contrôle à poursuivre |
@@ -23,7 +49,7 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 |---|---|---|
 | Chat et versions | Une carte ouvre le fichier Office dans un seul panneau. Le bandeau indique la version. Le chat reprend le fichier enregistré. | Comparer deux versions, retrouver précisément les zones modifiées par Bird et rétablir un seul changement. |
 | Word | Barre de sélection, six polices, quatre interlignes, styles, listes, tableaux et conservation de sauts de page explicites. Bird peut cibler l’occurrence sélectionnée dans la version enregistrée. Le texte peut se redistribuer. | Prendre en charge les commentaires et comparer le rendu à Word sur 20 pages avec images flottantes. |
-| PowerPoint | Miniatures actualisées pendant l’édition, texte, tableaux, repères d’alignement, déplacement, duplication, ordre et présentation dans le panneau. [Exemple sur mobile](documents-2026-12-12/eiffel-mobile.png). | Autoriser la sélection multiple. Vérifier les groupes, les ombres et les graphiques dans PowerPoint. |
+| PowerPoint | Miniatures actualisées pendant l’édition, texte, tableaux, repères d’alignement, déplacement, duplication, ordre et présentation dans le panneau. [Exemple sur mobile](documents-2026-12-12/eiffel-mobile.png). | La sélection multiple et six alignements sont disponibles. Vérifier les groupes, les ombres et les graphiques dans PowerPoint. |
 | Excel | Somme, moyenne et erreurs de sélection dans la grille. Menu de téléchargement utilisable quand les boutons reviennent à la ligne. Déplacement des graphiques au clavier, à la souris ou au doigt. | Refaire l’essai sur 50 000 lignes en isolant le coût du défilement. Tester un filtre, une modification, un recalcul et le déplacement du graphique sous zoom. |
 | PDF et sources | La révision désigne une page. Les possibilités de modification dépendent de la présence du fichier source. | Identifier le texte, les images ou le scan. Préserver les annotations et contrôler la page reconstruite par rapport à l’original. |
 | Code et images du document | L’agent peut réviser une version enregistrée. Un contrôle signale les livraisons vides ou incomplètes pendant son travail. | Modifier une illustration dans le chat puis remplacer uniquement son emplacement dans les trois formats, avec source et texte de remplacement. |
@@ -53,7 +79,7 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 
 ## Décision de production
 
-**Mise à jour à 16 h 46 UTC.** Une fois les essais terminés et la file d’attente vide, les deux endpoints ont été mis en pause. Le Full reste le modèle sélectionné pour la prochaine reprise. Aucune génération hébergée n’est disponible pendant la pause.
+**Mise à jour à 20 h 51 UTC.** Après le dernier essai de présentation, le Full a été remis en pause. Le GGUF est resté en pause. Les deux endpoints affichent zéro réplique prête. Le Full reste le modèle sélectionné pour la prochaine reprise. Aucune génération hébergée n’est disponible pendant la pause.
 
 Le 12 décembre, Bird 35B Full est devenu le seul modèle hébergé actif sur askbird.io. L’API de santé l’a confirmé avant la pause. Deux conversations temporaires sans choix explicite de modèle ont renvoyé `bird-35b` dans les données d’usage. Le GGUF Q8 est en pause, sans réplique active. Le [relevé d’inférence](inference-full-gguf-2026-12-12.md) détaille les essais et la configuration.
 
@@ -68,7 +94,7 @@ Le 12 décembre, Bird 35B Full est devenu le seul modèle hébergé actif sur as
 | P0 | Reprise après coupure | Simuler une coupure, la fermeture de l’onglet et une déconnexion au milieu d’une sauvegarde. Restaurer le brouillon uniquement pour le bon compte. Un fichier conservé sur cet appareil est soumis aux plafonds locaux et à l’expiration, jusqu’à 30 jours pour les gros fichiers. |
 | P0 | Réviser un document composé | L’insertion de tableau Word et la réorganisation de diapositives simples sont vérifiées. Étendre aux cellules fusionnées, images, références, animations et notes. Vérifier chaque révision dans Office. |
 | P1 | Word et révision | Déplacer des tableaux entiers, gérer les sauts, l’habillage, les en-têtes et les commentaires. Vérifier les changements suivis et les champs de sommaire sur un rapport long. |
-| P1 | PowerPoint et composition | Sélectionner plusieurs objets, les répartir et les grouper. Valider les masques, la superposition, le recadrage des images et le rendu sur projecteur. |
+| P1 | PowerPoint et composition | Répartir et grouper la sélection multiple. Valider les masques, la superposition, le recadrage des images et le rendu sur projecteur. |
 | P1 | Excel et restitution | Vérifier les références entre feuilles et l’ancrage des graphiques. Changer un prix, contrôler le total recalculé dans Excel, puis retrouver la bonne valeur dans le tableau Word et le graphique PowerPoint. |
 | P1 | Coût et délai utiles | Mesurer le temps jusqu’au premier résultat vérifié puis jusqu’au fichier ouvert et relu. Séparer temps de l’Atelier, appels du modèle, rendu, reprises et attente de l’utilisateur. |
 
@@ -145,7 +171,7 @@ Les points 2 à 6 sont proposés. Pour le premier point, les opérations simples
 
 ## Capacité et attente
 
-Le réglage Vercel visé est `BIRD_ATELIER_FLEET_CAP=30`, `BIRD_ATELIER_CAP=2`, `BIRD_ATELIER_POOL=0` et `BIRD_ATELIER_IDLE_MIN=15`. Le [plafond Railway Hobby](https://docs.railway.com/sandboxes#sandboxes-per-environment) est de 50 par environnement. La facturation dépend des ressources consommées. Une machine active ou en préparation occupe une place. Un même compte qui utilise deux projets peut en occuper deux. L’Atelier documentaire dispose de son propre projet.
+Le réglage vérifié dans Vercel est `BIRD_ATELIER_FLEET_CAP=30`, `BIRD_ATELIER_CAP=2`, `BIRD_ATELIER_POOL=0` et `BIRD_ATELIER_IDLE_MIN=15`. Le [plafond Railway Hobby](https://docs.railway.com/sandboxes#sandboxes-per-environment) est de 50 par environnement. La facturation dépend des ressources consommées. Une machine active ou en préparation occupe une place. Un même compte qui utilise deux projets peut en occuper deux. L’Atelier documentaire dispose de son propre projet.
 
 | Essai contrôlé | Résultat et limite |
 |---|---|

@@ -128,15 +128,19 @@ def _icon(size: int) -> bytes:
         return out.getvalue()
 
 
+def _installer_bytes(name: str, label: str) -> bytes:
+    """Keep terminal and manual downloads byte-identical across LF and CRLF checkouts."""
+    raw = (_ROOT / _INSTALLERS[name][1][label]).read_bytes().replace(b"\r\n", b"\n")
+    return raw.replace(b"\n", b"\r\n") if name == "windows.zip" else raw
+
+
 @lru_cache(maxsize=2)
 def _archive(name: str) -> bytes:
     _, files = _INSTALLERS[name]
     out = BytesIO()
     with ZipFile(out, "w") as archive:
-        for label, src in files.items():
-            raw = (_ROOT / src).read_bytes()
-            if name == "windows.zip":
-                raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        for label in files:
+            raw = _installer_bytes(name, label)
             item = ZipInfo(label, (2026, 12, 12, 0, 0, 0))
             item.create_system = 3
             item.external_attr = (0o100755 if label.endswith(".command") else 0o100644) << 16
@@ -146,6 +150,20 @@ def _archive(name: str) -> bytes:
 
 def register(app: FastAPI) -> None:
     headers = {"Cache-Control": "no-cache"}
+
+    def script(name, label):
+        return Response(_installer_bytes(name, label), media_type="application/octet-stream", headers={
+            "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{label}"',
+            "X-Content-Type-Options": "nosniff",
+        })
+
+    @app.get("/office/mac", include_in_schema=False)
+    def install_mac():
+        return script("mac.zip", "Bird-Mac.command")
+
+    @app.get("/office/windows.ps1", include_in_schema=False)
+    def install_windows():
+        return script("windows.zip", "Bird-Windows.ps1")
 
     @app.get(_BASE, include_in_schema=False)
     @app.get(_BASE + "index.html", include_in_schema=False)

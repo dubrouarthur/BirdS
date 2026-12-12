@@ -109,6 +109,20 @@ def test_new_report_does_not_invent_a_year_for_an_undated_workbook():
     assert not deckrender.unsupported_cover_year(ctx, manifest)
 
 
+def test_comparison_brief_helps_the_first_draft_without_padding_short_decks():
+    question = "Fais une présentation sur les sapins de noels en plastique ou des vrais ? un choix difficile"
+    assert "FOUR distinct content" in deckrender.draft_hint(question)
+    assert "FOUR distinct content" in deckrender.draft_hint("Prépare-moi un diaporama pour comparer ces solutions")
+    assert "2-6 meaningful criteria" in deckrender.draft_hint("Make a presentation comparing transport options")
+    assert not deckrender.draft_hint(question + ", très courte")
+    assert "exactly 3 slides" in deckrender.draft_hint(question + ", en 3 slides")
+    assert not deckrender.draft_hint("Modifie la présentation sur le choix du matériau")
+    line = "La décision dépend du nombre de saisons où le sapin sera réutilisé."
+    slides = [{"boxes": [{"role": "message", "text": msg}]} for msg in (line, line.upper())]
+    assert "slide 2: takeaway repeats slide 1" in deckrender.editorial_issues({"slides": slides})[0]
+    assert not deckrender.editorial_issues({"slides": slides}, "Répète le même slogan")
+
+
 def test_draft_budget_matches_count_guard_and_keeps_conclusion():
     hint = deckrender.draft_hint("Prépare cinq diapositives. Termine avec une action pour T2.")
     assert "exactly 5 slides" in hint and "only 4 more" in hint and "T2" in hint and "message=" in hint

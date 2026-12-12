@@ -182,10 +182,12 @@ STYLE = " Keep related files coherent and charts editable."
 GUIDE_WORD += deckcode.design_options(
     atlas="finding then options table", iris="numbered steps then warning", print_="essay with captioned photo",
     rosewood="verified quote then profile", tide="chart then implications",
+    citron="field notes and checklist", sienna="captioned plates",
 )
 GUIDE_EXCEL += deckcode.design_options(
     atlas="ranked bars beside totals", iris="inputs feeding scenarios", print_="ledger then totals",
     rosewood="budget vs actual, highlight gaps", tide="monthly trend below table",
+    citron="targets and deltas", sienna="inventory by material",
 )
 
 
@@ -873,7 +875,7 @@ def unfinished(steps, ctx) -> str:
         if getattr(s, "tool", "") in TOOLS or getattr(s, "tool", "") == "make_deck":
             last[s.tool] = not getattr(s, "error", None)
     if (last.pop("make_deck", None) is False and getattr(ctx, "deck_native", False)
-            and getattr(ctx, "_deck_runs", 0) < deckcode.MAX_RUNS and not getattr(ctx, "deck_built", False)):
+            and deckcode.can_run(ctx) and not getattr(ctx, "deck_built", False)):
         return "make_deck"
     states = getattr(ctx, "_doccode", None) or {}
     return next((t for t, ok in last.items() if not ok and (states.get(TOOLS[t]) or {}).get("runs", 0) < MAX_RUNS),

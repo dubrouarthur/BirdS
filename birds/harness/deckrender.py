@@ -118,14 +118,58 @@ def _overlap(a: dict, b: dict) -> float:
     return x * y
 
 
+def _copied_points(slides: list[dict]) -> str:
+    """At most one repair hint for substantial copied prose. Leave units, amounts and signs intact."""
+    earlier = {}
+    for i, slide in enumerate(slides, 1):
+        layout = slide.get("layout")
+        if layout not in ("bullets", "two_columns", "image_text"):
+            continue
+        if re.search(r"\b(?:r[ée]cap\w*|synth[èe]se|r[ée]sum[ée]|summary|recap|takeaways?)\b",
+                     str(slide.get("title") or ""), re.I):
+            continue
+        items = {" ".join(str(b.get("text") or "").casefold().replace("’", "'").split()).rstrip(".")
+                 for b in slide.get("boxes") or [] if b.get("role") == "item"}
+        prose = {s for s in items if len(s.split()) >= 6}
+        if len(prose) < 2:
+            continue
+        for prev, points in earlier.items():
+            copied = len(prose & points)
+            if copied >= 2 and copied * 3 >= len(items) * 2:
+                hint = ("Compare on shared criteria with d.compare. Use headers in the requested language, "
+                        "preserving names." if layout == "two_columns" else
+                        "Show a distinct supported example or consequence instead.")
+                return f"slide {i}: {copied} points repeat slide {prev}. Revise only the copied material. {hint}"
+        earlier[i] = prose
+    return ""
+
+
 def editorial_issues(manifest: dict, request: str = "") -> list[str]:
-    """Find empty comparisons and contact-only conclusions. Leave requested contact slides alone."""
+    """Catch repeated evidence, empty comparisons and contact-only conclusions on first drafts."""
     out = []
+    takeaways = {}
+    refrain = re.search(r"\b(?:r[eé]p[eè]te\w*|refrain|slogan|repeat\w*|motto|tagline)\b", request, re.I)
+    if not refrain and not re.search(r"\b(?:mot pour mot|à l.identique|verbatim|word for word)\b", request, re.I):
+        copied = _copied_points(manifest.get("slides", []))
+        if copied:
+            out.append(copied)
     contact = r"\b(?:contacts?|coordonn[ée]es|adresses?|addresses|sites?|liens?|links?|visit\w*|pratiqu\w*|infos?|ressources?|practical|useful|booking|r[ée]serv\w*|acc[èe]s)\b"
     for i, slide in enumerate(manifest.get("slides", []), 1):
         layout = slide.get("layout")
         title = str(slide.get("title") or "").casefold()
         boxes = slide.get("boxes") or []
+        if not refrain:
+            for b in boxes:
+                if b.get("role") != "message":
+                    continue
+                key = tuple(re.findall(r"\w+", str(b.get("text") or "").casefold()))
+                if len(key) < 9:
+                    continue
+                prev = takeaways.setdefault(key, i)
+                if prev != i:
+                    out.append(f"slide {i}: takeaway repeats slide {prev}. Give one new implication of this "
+                               "slide's evidence, or remove the repeated message.")
+                    break
         if layout == "two_columns":
             # A common failure is splitting the title into four pieces, two per column.
             words = re.findall(r"\w+", title)
@@ -377,6 +421,19 @@ def _exact_count(text: str, revision: bool = False) -> int | None:
 def draft_hint(request: str) -> str:
     """Budget the slides before the first tool call. Never carry excerpts of the input into this hint."""
     text = " ".join(request.lower().split())
+    if (re.search(r"\b(?:fais|prépare[rz]?|crée[rz]?|génère[rz]?|make|prepare|create|build)[ -]"
+                  r"(?:(?:moi|me) )?(?:(?:une?|an?) )?(?:présentation|presentation|diaporama|powerpoint|deck)\b", text)
+            and not asked_count(text)
+            and not re.search(r"\b(?:courte?|br[eè]ve|express|flash|succincte?|brief|short|concise|"
+                              r"modifie|refais|edit|revise|reprends|change)\b", text)
+            and re.search(r"\b(?:choi[xs]|choisir|compar\w*|versus|vs|choice|choose|decid\w*|between)\b", text)):
+        return ("\n(Decision deck: plan at least FOUR distinct content slides before writing code. "
+                "A cover, a closing and sources do not count. Consider the decision, a side-by-side comparison "
+                "with 2-6 meaningful criteria, an example and a decision rule. Use d.compare with one shared "
+                "criterion per row. Write headers in the requested language. Keep proper names intact. "
+                "Use each fact once, then explain its consequence instead of copying earlier bullets. "
+                "Give a concrete recommendation for each situation. No repeated takeaway or invented figures. "
+                "Choose a subject-specific visual, not a generic ornament.)")
     if not _SIZE.search(text) or not re.search(
         r"\b(?:crée[rz]?|fais|prépare[rz]?|génère[sz]?|produis|transforme[rz]?|convertis|"
         r"create|make|prepare|build|draft|generate|turn|convert)\b", text,

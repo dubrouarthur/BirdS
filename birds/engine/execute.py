@@ -46,7 +46,8 @@ MAX_LIST = 200  # pages found / read kept
 MAX_CHARTS = 20
 CARRY_CHARS = 200_000  # one carried attribute of the turn (a native document's script, an office edit report)
 # a native document's or deck's state that a later call of the same turn reads (doccode, deckcode, officetools)
-CARRY = ("_doccode", "_deck_code", "_deck_path", "_deck_runs", "_deck_fixed", "deck_built", "office_reports", "draft_revise")
+CARRY = ("_doccode", "_deck_code", "_deck_path", "_deck_runs", "_deck_fixed", "_deck_repair",
+         "deck_built", "office_reports", "draft_revise")
 _REL = re.compile(r"^[A-Za-z0-9 _.,()+\-/À-ſ]{1,200}$")
 
 PENDING = {
@@ -203,6 +204,8 @@ class Turn:
                 setattr(ctx, k, v)
         ctx.office = agentfirst.office_on(ctx, cfg)
         # tools/list and tools/call build the catalogue before restore() writes the sealed files.
+        # A read-only session can target its attached files without gaining Office write tools.
+        ctx.office_readable = any(_rel_ok(rel) and rel.lower().endswith((".docx", ".pptx", ".xlsx")) for rel in own)
         revision = (session.get("context") or {}).get("office_revision")
         if session.get("mode") == "work-docs" and revision in own and "read_file" in self.agent._allowed():
             from birds.harness import runner
