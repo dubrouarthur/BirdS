@@ -39,6 +39,7 @@ class WbBody(BaseModel):
     r1: int = Field(default=SNAPSHOT_ROWS, ge=1, le=1_048_576)
     patch: dict | None = None
     dry_run: bool = False
+    quick: bool = False
     confirmed: bool = False
     fmt: Literal["xlsx", "csv"] = "xlsx"
 
@@ -71,12 +72,18 @@ def _workspace(body: WbBody, api_error) -> tuple[Path, Path]:
     return tmp, path
 
 
-def _state(body: WbBody, api_error, *, recovery=False):
+def _state(body: WbBody, api_error, *, recovery=False, grid=False):
     from birds.harness.workbook import hooks as H
     from birds.harness.workbook.model import WorkbookError
 
     tmp, path = _workspace(body, api_error)
     try:
+        if grid and not body.patches:
+            from . import workbook_window
+
+            view = workbook_window.read(path, body.r0, min(body.r1, body.r0 + MAX_ROWS_WINDOW - 1))
+            if view is not None:
+                return tmp, view, ""
         st, err = H.load(path, path.name, body.patches, body.lang)
     except WorkbookError as e:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -289,7 +296,8 @@ def _sheets(st, lang: str = "fr") -> list[dict]:
                     "freeze": freeze, "hidden": s.hidden,
                     "widths": {k: round(float(v), 1) for k, v in s.widths.items() if v},
                     "merged": [[m.r0, m.c0, m.r1, m.c1] for m in s.merged[:200]],
-                    "headers": _headers(st, s.name), "region": _region(st, s.name),
+                    "headers": {} if st.book.meta.get("grid_only") else _headers(st, s.name),
+                    "region": None if st.book.meta.get("grid_only") else _region(st, s.name),
                     "charts": _charts(st, s.name, lang)})  # fmt: skip
     return out
 
@@ -330,8 +338,14 @@ def register(app, guard_request, check_access, api_error) -> None:
     def workbook_open(body: WbBody, request: Request) -> dict:
         guard_request(request)
         check_access(request)
-        tmp, st, err = _state(body, api_error, recovery=True)
+        tmp, st, err = _state(body, api_error, recovery=True, grid=body.quick)
         try:
+            if st.book.meta.get("grid_only"):
+                sheet = st.book.sheets[0].name
+                title = "Original file" if body.lang == "en" else "Fichier d’origine"
+                return {"ok": True, "quick": True, "name": st.name, "kind": st.kind, "version": 1,
+                        "versions": [{"n": 1, "title": title}], "sheets": _sheets(st, body.lang), "active": sheet,
+                        "window": window(st, sheet, body.r0, body.r1, body.lang)}
             return _open_payload(st, body, err)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -340,7 +354,7 @@ def register(app, guard_request, check_access, api_error) -> None:
     def workbook_rows(body: WbBody, request: Request) -> dict:
         guard_request(request)
         check_access(request)
-        tmp, st, _err = _state(body, api_error)
+        tmp, st, _err = _state(body, api_error, grid=True)
         try:
             if not body.sheet or not st.book.has_sheet(body.sheet):
                 raise api_error(422, "workbook_sheet", "unknown sheet")
