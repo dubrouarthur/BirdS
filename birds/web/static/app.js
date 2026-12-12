@@ -1847,8 +1847,7 @@ function showBanner(text) {
 // — empty state and suggestions
 
 /** An empty chat (C1): the title and the message box sit together in the middle of the page, the chips under the box;
- *  the first message brings the box down to its place. A first visit (no conversation kept in this browser) shows the
- *  starters' small drawings and the legal links under the box; afterwards, plain chips and one line of caution. */
+ *  the first message brings the box down to its place. A first visit also shows legal links below the chips. */
 function syncHome() {
   const home = state.view === "chat" && !(state.conv?.turns || []).length;
   document.querySelector(".main")?.classList.toggle("is-home", home);
@@ -5522,7 +5521,9 @@ function bind() {
       back?.isConnected && back !== document.body
         ? back
         : back?.id && $(back.id);
-    (target || el).focus();
+    // Keep the keyboard closed on first visit, just as on a returning touch screen.
+    if (target) target.focus({ preventScroll: true });
+    else if (!window.matchMedia("(pointer: coarse)").matches) el.focus({ preventScroll: true });
   });
 
   // Code blocks: wrap, download, expand; formula chips; folded lists (delegated once, see richcode.js).

@@ -188,6 +188,12 @@ async function withHealth(ctx, name) {
 }
 
 const press = (page, sel) => page.locator(sel).first().click({ timeout: 1500 }).catch(() => {});
+// The search field is disabled on first visit and hidden when the drawer closes.
+// Neither state can accept input. Avoid two 30-second timeouts per screen size.
+async function fillSearch(page, text) {
+  const search = page.locator("#conv-search");
+  if (await search.isVisible() && await search.isEnabled()) await search.fill(text);
+}
 const ACTIONS = [
   ["start", async () => {}],
   ["sidebar", async (page) => press(page, "#btn-menu")],
@@ -197,10 +203,10 @@ const ACTIONS = [
   }],
   ["search", async (page) => {
     await page.keyboard.press("Escape");
-    await page.fill("#conv-search", "a").catch(() => {});
+    await fillSearch(page, "a");
   }],
   ["tools", async (page) => {
-    await page.fill("#conv-search", "").catch(() => {});
+    await fillSearch(page, "");
     await page.keyboard.press("Escape");
     if (await page.locator("body.side-open").count() && (page.viewportSize()?.width || 0) < 900) await press(page, "#btn-side-close");
     await press(page, "#btn-tools");
@@ -319,6 +325,9 @@ async function collect(base) {
 
 // ------------------------------------------------------------------ the check: nothing moves when all.css arrives
 
+// Snapshot runs in the page twice. Async menus can insert siblings, and the set of
+// animated elements varies. Compare the same control and its descendants, never
+// the n-th visible node of the whole page (e.g. New chat's SVG against Send's).
 function snapshot() {
   const out = [];
   const all = document.querySelectorAll("body *");
@@ -330,15 +339,26 @@ function snapshot() {
     if (moving) continue;
     if (el.closest(".wk-secs, .wk-fill")) continue; // a clock that ticks: its text moves, not a rule
     const cs = getComputedStyle(el);
-    const id = el.id || el.className?.baseVal || el.className || el.tagName;
+    let node = el, key = "";
+    while (node && !node.id && node.parentElement) {
+      key = "/" + node.localName + "[" + Array.prototype.indexOf.call(node.parentElement.children, node) + "]" + key;
+      node = node.parentElement;
+    }
+    key = (node?.id ? "#" + node.id : "root") + key;
     const r = el.getBoundingClientRect();
     const vals = { box: [r.left, r.top, r.width, r.height].map((v) => Math.round(v)).join(",") }; // a parent mid-animation moves it by a fraction
+    // Lazy styles can change inside a hidden drawer. Keep its box so any
+    // transition between hidden and visible still fails the check.
+    if (!el.getClientRects().length) {
+      out.push([key, vals]);
+      continue;
+    }
     for (let i = 0; i < cs.length; i++) {
       const p = cs[i];
       if (/^(transition|animation)/.test(p)) continue;
       vals[p] = cs.getPropertyValue(p);
     }
-    out.push([`${el.tagName.toLowerCase()}#${String(id).slice(0, 40)}`, vals]);
+    out.push([key, vals]);
   }
   return out;
 }
@@ -381,10 +401,10 @@ async function check(base) {
         await page.waitForFunction(() => !document.querySelector("link[data-all]"), null, { timeout: 15000 }).catch(() => problems.push(`${width.name} ${scheme} ${name}: all.css never applied`));
         await page.waitForTimeout(300);
         const after = await page.evaluate(snapshot);
-        const map = new Map(after.map(([k, v], i) => [`${i}|${k}`, v]));
+        const map = new Map(after);
         let n = 0;
-        before.forEach(([k, v], i) => {
-          const w = map.get(`${i}|${k}`);
+        before.forEach(([k, v]) => {
+          const w = map.get(k);
           if (!w) return;
           for (const p of Object.keys(v))
             // a used auto margin is sometimes read from a stale layout: the box says whether it moved
@@ -405,6 +425,8 @@ async function check(base) {
         });
         await withHealth(ctx, health);
         const page = await ctx.newPage();
+        // Keep the live countdown and its progress bar at the same instant in both snapshots.
+        await page.clock.setFixedTime(new Date());
         let release;
         const held = new Promise((r) => (release = r));
         await page.route(/\/all\.css$/, async (route) => {
@@ -418,10 +440,10 @@ async function check(base) {
         await page.waitForFunction(() => !document.querySelector("link[data-all]"), null, { timeout: 15000 }).catch(() => problems.push(`${width.name} ${scheme} ${health}: all.css never applied`));
         await page.waitForTimeout(300);
         const after = await page.evaluate(snapshot);
-        const map = new Map(after.map(([k, v], i) => [`${i}|${k}`, v]));
+        const map = new Map(after);
         let n = 0;
-        before.forEach(([k, v], i) => {
-          const w = map.get(`${i}|${k}`);
+        before.forEach(([k, v]) => {
+          const w = map.get(k);
           if (!w) return;
           for (const p of Object.keys(v))
             if (v[p] !== w[p] && !(/^margin/.test(p) && near(v.box, w.box)) && !(p === "box" && near(v.box, w.box)) && n++ < 80) problems.push(`${width.name} ${scheme} ${health}: ${k} ${p}: ${v[p]} -> ${w[p]}`);

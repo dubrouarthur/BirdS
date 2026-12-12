@@ -2038,53 +2038,7 @@ export function openWelcome({ focusLang } = {}) {
 }
 
 // ------------------------------------------------------------------ first impression (fi-app): starter cards
-// The empty chat shows what Bird does best, from the one catalogue (quick-actions.js): « Site & mini-app » first,
-// as a wide card with a small preview drawn here (no third-party asset). A card never sends anything: it fills the
-// message box with a ready request and selects the part to make one's own (app.js pickSlash).
-
-// a browser window with a page and a phone beside it: a constant drawn here, never model output
-// the large cards' small drawings (no third-party asset): an A4 page, a 16:9 slide, a site on a laptop and a phone
-const DOC_THUMB =
-  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
-  '<rect class="st-win" x="30" y="1" width="54" height="70" rx="3"/>' +
-  '<rect class="st-hero" x="37" y="8" width="30" height="5" rx="2"/>' +
-  '<rect class="st-line" x="37" y="18" width="40" height="3" rx="1.5"/><rect class="st-line" x="37" y="24" width="36" height="3" rx="1.5"/>' +
-  '<rect class="st-line" x="37" y="30" width="38" height="3" rx="1.5"/>' +
-  '<rect class="st-btn" x="37" y="47" width="5" height="10" rx="1"/><rect class="st-btn" x="44" y="42" width="5" height="15" rx="1"/>' +
-  '<rect class="st-btn" x="51" y="38" width="5" height="19" rx="1"/><rect class="st-line" x="61" y="40" width="16" height="3" rx="1.5"/>' +
-  '<rect class="st-line" x="61" y="46" width="13" height="3" rx="1.5"/><rect class="st-line" x="37" y="62" width="28" height="3" rx="1.5"/></svg>';
-const DECK_THUMB =
-  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
-  '<rect class="st-win" x="8" y="6" width="104" height="60" rx="4"/>' +
-  '<rect class="st-hero" x="17" y="15" width="44" height="6" rx="2"/>' +
-  '<rect class="st-line" x="17" y="29" width="34" height="3" rx="1.5"/><rect class="st-line" x="17" y="36" width="30" height="3" rx="1.5"/>' +
-  '<rect class="st-line" x="17" y="43" width="32" height="3" rx="1.5"/>' +
-  '<path class="st-bar" d="M64 54 L76 42 L86 47 L101 28"/><rect class="st-btn" x="98" y="25" width="6" height="6" rx="3"/>' +
-  '<path class="st-bar" d="M64 56 H103"/></svg>';
-const SITE_THUMB =
-  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
-  '<rect class="st-win" x="1" y="1" width="92" height="64" rx="6"/><path class="st-bar" d="M1 13h92"/>' +
-  '<circle class="st-dot" cx="8" cy="7" r="1.8"/><circle class="st-dot" cx="14" cy="7" r="1.8"/>' +
-  '<circle class="st-dot" cx="20" cy="7" r="1.8"/><rect class="st-hero" x="9" y="20" width="76" height="20" rx="3"/>' +
-  '<rect class="st-line" x="9" y="46" width="44" height="4" rx="2"/><rect class="st-line" x="9" y="54" width="30" height="4" rx="2"/>' +
-  '<rect class="st-btn" x="61" y="48" width="24" height="9" rx="4.5"/>' +
-  '<rect class="st-phone" x="98" y="22" width="21" height="44" rx="4"/><rect class="st-hero" x="102" y="30" width="13" height="10" rx="2"/>' +
-  '<rect class="st-line" x="102" y="45" width="13" height="3" rx="1.5"/><rect class="st-line" x="102" y="51" width="9" height="3" rx="1.5"/></svg>';
-
-// the morning brief: a sun over a big temperature, the headlines as lines, a small chart of the markets
-const BRIEF_THUMB =
-  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
-  '<rect class="st-win" x="8" y="2" width="104" height="66" rx="6"/>' +
-  '<circle class="st-btn" cx="25" cy="19" r="5"/>' +
-  '<path class="st-bar" d="M25 9.500v2M25 26.500v2M15.500 19h2M32.500 19h2M18.300 12.300l1.400 1.400M30.300 24.300l1.400 1.400M18.300 25.700l1.400-1.400M30.300 13.700l1.400-1.400"/>' +
-  '<rect class="st-hero" x="41" y="12" width="22" height="13" rx="3"/>' +
-  '<rect class="st-line" x="68" y="13" width="34" height="3" rx="1.5"/><rect class="st-line" x="68" y="20" width="24" height="3" rx="1.5"/>' +
-  '<path class="st-bar" d="M16 35 H104"/>' +
-  '<rect class="st-line" x="16" y="41" width="58" height="3" rx="1.5"/><rect class="st-line" x="16" y="48" width="46" height="3" rx="1.5"/>' +
-  '<rect class="st-line" x="16" y="55" width="52" height="3" rx="1.5"/>' +
-  '<path class="st-bar" d="M80 58 L87 51 L93 54 L103 43"/></svg>';
-
-const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB, brief: BRIEF_THUMB };
+// A starter prepares a request in the composer. The person can edit it before sending.
 
 // the visit's number, kept in this browser only: the small cards change a little at each reload (startersFor)
 function visitNumber() {
@@ -2096,10 +2050,7 @@ function visitNumber() {
     return 0; // storage refused: the first set
   }
 }
-// C1/C15: one row of chips under the message box: the three featured actions (presentation, site & mini-app, morning
-// brief: the owner's order) and one of the rotation, then « Plus d'outils » (the whole catalogue, as « / »). A phone
-// shows the four actions as a 2 × 2 grid; the small drawings come with the featured chips on a first visit only
-// (#home-below[data-first], app.js syncHome), as a short tour of what Bird makes.
+// Three featured actions and a fourth suggestion that changes between visits.
 const HOME_STARTERS = startersFor(visitNumber()).slice(0, 4);
 
 function renderStarters() {
@@ -2121,7 +2072,6 @@ function renderStarters() {
             title: t(`qa.${a.key}.p`),
             onclick: () => hooks.onQuickAction?.(a.key),
           },
-          a.featured && THUMBS[a.key] && svgFrom(THUMBS[a.key]),
           h("span", { class: "starter-icon" }, icon(a.icon)),
           h(
             "span",

@@ -762,7 +762,9 @@ def test_static_payload_budget():
     # These are deferred until the first message / a review. Bound them individually,
     # and keep the remaining app below its earlier budget minus their previous weight.
     revisions = {STATIC_DIR / name for name in ("made-data.js", "doc-review.js", "doc-review.css")}
-    assert sum(p.stat().st_size for p in revisions) < 26_200
+    # Transfer 2,300 bytes from the chat budget below. The base styles of the
+    # review dialog now load only when the user opens a Word file or slide deck.
+    assert sum(p.stat().st_size for p in revisions) < 28_500
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"
     assert dev_form.stat().st_size < 2_500
@@ -1212,7 +1214,7 @@ def test_static_payload_budget():
     # 282,634 bytes of Studio assets moved above. Allow 5 kB for checkout media and sidebar navigation.
     # Session controls and bilingual project network policy (+11 kB, including validation and errors).
     # Image UI split out above, with 3 kB reserved for chat routing and local recovery.
-    assert total < 5_216_000, f"static payload is {total} bytes"
+    assert total < 5_213_700, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -466,11 +466,6 @@ a {
   color: var(--muted);
   opacity: 1;
 }
-.btn-outline {
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--ink);
-}
 .btn-outline:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-2);
@@ -749,6 +744,13 @@ html[data-restoring] #empty {
   /* the last line, its actions and its next steps always scroll clear of the message box and « Aller à la fin »:
      its height + 16 px, measured by app.js (a ResizeObserver on the dock, --thread-pad) */
   padding-block-end: max(56px, var(--thread-pad, 56px));
+}
+details > summary {
+  list-style: none;
+  cursor: pointer;
+}
+details > summary::-webkit-details-marker {
+  display: none;
 }
 @keyframes rise {
   from {
@@ -1953,38 +1955,6 @@ dialog::backdrop {
 .starter.is-featured .starter-title {
   font-size: var(--fs-m);
 }
-.starter-thumb {
-  grid-column: 1 / -1;
-  justify-self: end;
-  align-self: end;
-  inline-size: min(100%, 210px);
-  block-size: auto;
-  overflow: visible;
-}
-.starter-thumb .st-win, .starter-thumb .st-phone {
-  fill: var(--surface);
-  stroke: var(--line-strong);
-  stroke-width: 1.2;
-}
-.starter-thumb .st-bar {
-  stroke: var(--line);
-  stroke-width: 1.2;
-}
-.starter-thumb .st-dot {
-  fill: var(--line-strong);
-}
-.starter-thumb .st-hero, .starter-thumb .st-line {
-  fill: var(--surface-2);
-}
-.starter-thumb .st-btn {
-  fill: var(--ink-2);
-}
-.starter:hover .starter-thumb {
-  transform: translateY(-2px);
-}
-.starter-thumb {
-  transition: transform 0.25s;
-}
 .starters-more {
   margin-block-start: 10px;
   color: var(--ink-2);
@@ -1992,12 +1962,6 @@ dialog::backdrop {
 @media (prefers-reduced-motion: no-preference) {
   .empty-promise {
       animation: fi-rise var(--dur-3) var(--ease-out) 0.06s both;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-  .starter-thumb, .starter:hover .starter-thumb {
-      transition: none;
-      transform: none;
     }
 }
 @media (min-width: 521px) and (max-height: 920px) {
@@ -2019,15 +1983,11 @@ dialog::backdrop {
       min-block-size: 60px;
       padding-block: 9px;
     }
-  .starter-thumb {
-      inline-size: min(100%, 150px);
-    }
 }
 @media (max-width: 520px) {
   .empty {
       display: flex;
       flex-direction: column;
-      min-block-size: calc(var(--vvh, 100dvh) - 250px);
       padding-block-start: 4px;
     }
   .fi-mark {
@@ -2077,9 +2037,6 @@ dialog::backdrop {
   .starter-title, .starter.is-featured .starter-title {
       font-size: 0.88rem;
       line-height: 1.2;
-    }
-  .starter-thumb {
-      display: none;
     }
   .starters-more {
       display: none;
@@ -2362,9 +2319,6 @@ body:has(#dock:not([hidden])) .toasts {
     }
 }
 @media (min-width: 900px) and (max-height: 860px) {
-  .starter-thumb {
-      inline-size: min(100%, 124px);
-    }
   .local-strip {
       margin-block-start: 6px;
     }
@@ -2378,23 +2332,31 @@ html.acct-walled :is(#empty, #home-below) :is(.fi-try, .starters, .starters-more
 html.acct-walled #empty .empty-title {
   font-size: clamp(1.5rem, 3vw, 1.9rem);
 }
-@media (pointer: coarse) {
-  .dock-legal a {
-      position: relative;
-    }
-  .dock-legal a::after {
-      content: "";
-      position: absolute;
-      inset-block: -10px;
-      inset-inline: -4px;
-    }
-}
 @media (max-width: 640px) {
   body.side-open .toasts, body.side-open:has(#dock:not([hidden])) .toasts {
       inset-block: auto calc(20px + var(--safe-b));
     }
   body:not(.side-open):has(#dock:not([hidden])) .toasts {
       inset-block: calc(64px + var(--safe-t, 0px)) auto;
+    }
+}
+.slash li.slash-group {
+  display: block;
+  min-block-size: 0;
+  padding: 0;
+  cursor: default;
+}
+.slash li.slash-group:hover {
+  background: none;
+}
+.slash li.slash-group + li.slash-group {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+}
+@media (max-width: 520px) {
+  .slash li.slash-group {
+      display: block;
     }
 }
 .demo-note {
@@ -2459,10 +2421,10 @@ body:has(#model-status:not([hidden])) .local-strip {
   content: "";
   position: absolute;
   z-index: -1;
-  inset-block-start: -48px;
+  inset-block-start: -8px;
   inset-inline-start: 50%;
   inline-size: min(720px, 130vw);
-  block-size: 360px;
+  block-size: min(100%, 360px);
   margin-inline-start: calc(min(720px, 130vw) / -2);
   background:
     radial-gradient(closest-side at 40% 48%, color-mix(in srgb, var(--accent) 12%, transparent), transparent),
@@ -2575,19 +2537,28 @@ body:has(#model-status:not([hidden])) .local-strip {
 .main.is-home > .scroll {
   flex: 0 1 auto;
   margin-block-start: auto;
+  scrollbar-gutter: auto;
+}
+.main.is-home #view-chat {
+  overflow: clip;
+  padding-block: 0;
+}
+.main.is-home .conversation:empty {
+  padding-block-end: 0; /* --thread-pad clears the last reply, not the empty home */
+}
+.main.is-home .dock-inner {
+  overflow: visible;
+  scrollbar-gutter: auto;
 }
 .main.is-home > .dock {
   margin-block-end: auto;
-  padding-block-end: clamp(12px, 9vh, 112px);
+  padding-block-end: clamp(0px, calc(var(--vvh, 100dvh) * 0.16 - 92px), 88px);
 }
 .main.is-home > .dock::before {
   display: none; /* nothing slides under the box on an empty chat */
 }
 .main.is-home .empty {
   padding-block: 8px 22px;
-}
-.main.is-home .view {
-  padding-block-end: 0;
 }
 .empty .fi-mark {
   inline-size: 48px;
@@ -2668,7 +2639,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 #starters .starter-title, #starters .starter-title-short, #starters .starter.is-featured .starter-title {
   font: inherit;
 }
-#starters .starter-title-short, #starters .starter-desc, #starters .starter-thumb {
+#starters .starter-title-short, #starters .starter-desc {
   display: none;
 }
 #starters .starters-more {
@@ -2686,6 +2657,11 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
       justify-content: start;
       border-radius: var(--radius);
       padding-inline: 12px 10px;
+      white-space: normal;
+    }
+  #starters .starter-text {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
     }
   #starters .starter:has(.starter-title-short) .starter-title {
       display: none;
@@ -2694,6 +2670,46 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
       display: inline;
     }
   #starters > .starters-more-item {
+      display: none;
+    }
+}
+@media (max-width: 350px) {
+  #starters .starter {
+      gap: 5px;
+      padding-inline: 8px;
+    }
+}
+@media (max-height: 640px) {
+  .main.is-home .empty {
+      padding-block: 4px 16px;
+    }
+  .main.is-home .fi-mark {
+      inline-size: 40px;
+      block-size: 35px;
+    }
+  .main.is-home .empty-title {
+      margin-block-start: 8px;
+      font-size: 1.4rem;
+    }
+  .main.is-home .empty-promise {
+      margin-block-start: 6px;
+      font-size: 0.875rem;
+    }
+}
+html.kb-open .main.is-home #home-below:not(:has(#examples [data-example^="doc."])), html.kb-open .main.is-home .empty-promise, html.kb-open .main.is-home .fi-mark {
+  display: none;
+}
+@media (max-height: 510px) {
+  .main.is-home .empty::before, .main.is-home .empty-promise, .main.is-home .fi-mark, .main.is-home #starters > .starters-more-item {
+      display: none;
+    }
+  .main.is-home .empty-title {
+      margin-block-start: 0;
+      font-size: 1.125rem;
+    }
+}
+@media (max-height: 400px) and (max-width: 640px) {
+  .main.is-home #home-below:not(:has(#examples [data-example^="doc."])) {
       display: none;
     }
 }
@@ -2780,6 +2796,11 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
   .dock.is-typing .dock-note:not(.is-quota) {
       display: none;
     }
+  @media (min-height: 481px) {
+    html:not(.kb-open) .main.is-home .dock.is-typing .dock-note, html:not(.kb-open) .main.is-home .dock.is-typing.is-first .dock-legal {
+          display: block;
+        }
+  }
 }
 .btn-status {
   inline-size: 36px;
@@ -2901,6 +2922,16 @@ html[data-first] .side-search, html[data-first] #btn-new {
   font-size: var(--fs-s);
   line-height: 1.45;
   color: var(--muted);
+}
+.side-tools {
+  border-block-start: 1px solid var(--line);
+  padding-block: 6px;
+}
+@media (max-height: 510px) {
+  .side-tools { display: flex; }
+  .side-tools .btn { padding-inline: 5px; gap: 5px; }
+  .side { overflow-y: auto; }
+  .side .conv-list { min-block-size: 4rem; }
 }
 .side-foot {
   position: relative;
@@ -3151,6 +3182,20 @@ html[data-first] .side-search, html[data-first] #btn-new {
 }
 .modal.deliverables {
   inline-size: min(36rem, calc(100vw - 24px));
+}
+.btn-deliverables .icon {
+  color: var(--link);
+  font-size: 1.05rem;
+}
+.deliverables > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: clamp(14px, 3vw, 22px);
+}
+#deliverables-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
 @media (max-width: 640px) {
   .btn-deliverables {
@@ -3613,24 +3658,11 @@ body.rp-open {
   margin: 0;
   padding: var(--sp-1) 10px;
 }
-.prj-side-add {
-  flex: none;
-  color: var(--muted);
-}
-.prj-side-add:hover {
-  color: var(--ink);
-}
 .prj-title {
   display: flex;
   align-items: center;
   gap: 10px;
   overflow-wrap: anywhere;
-}
-@media (max-width: 640px) {
-  .prj-side-add {
-      min-inline-size: 44px;
-      min-block-size: 44px;
-    }
 }
 :root {
   --sd-cobalt: #1d4ed8;
