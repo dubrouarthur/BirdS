@@ -329,7 +329,7 @@ ol.cv-list > li::before {content: counter(cv);inline-size:2.8cqi;block-size: 2.8
 .cv-tab:focus-visible {outline: 2px solid var(--accent);outline-offset: -2px}
 .cv-lang {margin-inline-start: auto;font: 600 0.72rem var(--mono);color:var(--muted)}
 /* the page's project, discreetly (canvas-autogit.js): its branch and last commit; a click opens « Projet » */
-.cv-gitchip {display: inline-flex;align-items:center;gap:4px;flex:none;min-inline-size: 0;max-inline-size: 40%;margin-inline-start: auto;padding:3px 8px;border: 1px solid var(--line);border-radius:999px;background: none;color:var(--muted);font: 600 0.72rem var(--mono);cursor: pointer}
+.cv-gitchip {display: inline-flex;align-items:center;gap:4px;min-inline-size: 0;max-inline-size: 40%;margin-inline-start: auto;padding:3px 8px;border: 1px solid var(--line);border-radius:999px;background: none;color:var(--muted);font: 600 0.72rem var(--mono);cursor: pointer}
 .cv-gitchip .icon {flex: none;inline-size:14px;block-size: 14px}
 .cv-gitchip-text {overflow: hidden;text-overflow: ellipsis;white-space: nowrap}
 .cv-gitchip:hover {color: var(--ink);border-color: var(--line-strong)}
@@ -1607,16 +1607,21 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
 @media (prefers-reduced-motion: reduce) {.cv-doc .is-bird-now {transition: none;}
 }
 
-/* beside the chat, the canvas and its divider come before the Session panel's rail (session-panel.css, order 3) and
-   after its drawer (order 1), whichever was mounted first: the panel never covers the preview */
+/* The canvas sits between the Session drawer and rail. */
 .cv,
 .cv-resizer {order: 2}
 
-/* a phone (audit 11/12/2026, D14): the header clears the status bar and no longer starts 6 px under the top edge;the row of tabs keeps its language tag inside the window (« HTML » ended 3 px outside at 390 px: the project chip
-   gives way first) */
+/* A narrow preview keeps its actions together. Only the Git label can shrink. */
+@container cvpanel (max-width: 560px) {
+  .cv-tabs {gap: 2px;padding-inline: 8px;}
+  .cv-tab {padding-inline: 8px;}
+}
+@container cvpanel (max-width: 500px) {
+  .cv-tabs:has(.cv-devices) {flex-wrap: wrap;}
+  .cv-tabs .cv-devices {flex: 1 0 100%;margin-inline-start: 0;justify-content: space-between;border-block-start: 1px solid var(--line);padding-block: 2px;}
+}
 @media (max-width: 640px) {.cv-head {padding-block: calc(10px + var(--safe-t, 0px)) 8px;padding-inline-start: calc(6px + var(--safe-l, 0px));}
   .cv-tabs {gap: 2px;min-inline-size: 0;}
   .cv-tab {flex: none;padding-inline: 10px;}
-  .cv-tabs > .cv-gitchip {flex: 0 1 auto;}
   .cv-lang {flex: none;}
 }

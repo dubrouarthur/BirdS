@@ -197,6 +197,25 @@ async function open(browser, { width, height, theme, lang, conv, running = false
     await page.screenshot({ path: `${OUT}/${tag}-1024-drawer.png` });
     await page.keyboard.press("Escape");
     check(`${tag}: Escape closes it, the canvas stays`, (await page.$eval("#session-panel", (el) => el.hidden)) && !(await page.$eval("#canvas", (el) => el.hidden)));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await sleep(400);
+    await page.click("#btn-session");
+    await page.waitForSelector('#session-panel[data-mode="rail"]:not([hidden])');
+    for (const size of ["End", "Home"]) {
+      await page.locator(".cv-resizer").press(size);
+      await sleep(350);
+      const fit = await page.evaluate(() => {
+        const tabs = document.querySelector(".cv-tabs");
+        const { left, right } = tabs.getBoundingClientRect();
+        const actions = [...tabs.querySelectorAll(".cv-devices button")];
+        return [tabs, document.querySelector(".cv-codebody"), document.querySelector("header.top")].every((el) => el.scrollWidth <= el.clientWidth)
+          && actions.length >= 5 && actions.every((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= left && rect.right <= right;
+          });
+      });
+      check(`${tag}: 1280 px, ${size} split keeps the preview actions and chat header inside their panels`, fit);
+    }
     await ctx.close();
   }
   // a phone: the canvas is the whole screen (its own sheet); its header clears the top edge, its tabs stay inside

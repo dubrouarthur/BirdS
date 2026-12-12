@@ -1,6 +1,4 @@
-/* The Session panel (session-panel.js, env-DECISION.md § 5): one chip in the top bar and a quiet side sheet with
-   six blocks. A rail that pushes the chat on a wide screen (beside the canvas when it is open: they share the width),
-   a drawer on a medium one (against the canvas's left edge, never over it), a bottom sheet on a phone. Only the app's own tokens: no new colour, light and dark alike. */
+/* Session: rail on wide screens, drawer over the chat, bottom sheet on phones. */
 
 /* ---- the chip */
 .sp-chip {
@@ -37,13 +35,18 @@
 .sp-chip[aria-expanded="true"] {
   background: var(--hover);
 }
-/* three columns (chat, canvas, panel): the chat's bar is narrow, the chip is its dot and its name — the open panel
-   says the rest (measured at 1440 px: the « new chat » button left the bar by 26 px) */
+/* Narrow chat alongside the canvas, with or without a rail. */
+@container top (max-width: 520px) {
+  .sp-chip-fact {
+    display: none;
+  }
+  html.cv-open #top-title:has(~ #btn-session:not([hidden])) {
+    min-inline-size: 0;
+  }
+}
 .sp-rail-cv .sp-chip-fact {
   display: none;
 }
-/* … and the composer's row keeps its send button inside (measured live at 1440 px with « Bird 35B Fast »: it stood
-   37 px outside a 403 px composer): « + Outils » is its « + » (its name stays for a screen reader) */
 .sp-rail-cv #btn-tools > span {
   position: absolute;
   inline-size: 1px;

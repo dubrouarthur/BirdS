@@ -115,6 +115,21 @@ test("environment: the place, the project, the network actually applied, honest 
   assert.ok(!D.view(null, page).blocks.some((b) => b.id === "environment"));
 });
 
+test("Atelier: web tools via Bird are distinct from direct network access", () => {
+  const net = (over = {}, lang = "fr") => {
+    const environment = { ...SNAP.environment, id: "atelier", name: "Atelier", kind: "dedicated", ...over };
+    const page = D.pageOf(codeConv(), { health: HEALTH, now: NOW, lang });
+    return D.view({ environment }, page).blocks.find((b) => b.id === "environment").rows.find((r) => r.icon === "nonet" || r.icon === "net");
+  };
+  assert.deepEqual([net().icon, net().wrap], ["nonet", true]);
+  assert.match(net().value, /Pas d’accès direct.*Bird sur demande/);
+  assert.match(net({}, "en").value, /No direct access.*Bird on request/);
+  for (const over of [{ fallback: "atelier_off" }, { state: "unavailable" }, { mode: "local" }, { mode: "secure" }])
+    assert.equal(net(over).value, "Sans réseau");
+  assert.equal(net({ network: { level: "none", declared: "open" } }).value, "Réseau ouvert sur cet ordinateur");
+  assert.equal(net({ network: { level: "packages" } }).value, "Paquets npm et PyPI");
+});
+
 test("context: share of the window, estimated when the turn used tools, files read with their count", () => {
   const c = D.contextOf(fix(codeConv()), HEALTH);
   assert.deepEqual([c.used_pct, c.estimated, c.summarised], [38, false, false]);
@@ -132,11 +147,28 @@ test("context: share of the window, estimated when the turn used tools, files re
   assert.deepEqual([D.contextOf(tools, HEALTH).used_pct, D.contextOf(tools, HEALTH).estimated], [50, false]);
   // a window that is not known is said, never guessed
   const unknown = D.view(SNAP, D.pageOf(fix(codeConv()), { health: {}, now: NOW })).blocks.find((x) => x.id === "context");
-  assert.deepEqual([unknown.pct, unknown.summary, unknown.head], [null, "", "Part de la fenêtre non mesurée pour ce modèle"]);
+  assert.deepEqual([unknown.pct, unknown.summary, unknown.head], [null, "", "Utilisation du contexte non mesurée"]);
   assert.equal(D.contextOf({ turns: [{ role: "user" }] }, HEALTH), null);
   const over = fix(codeConv());
   over.turns[1].usage = usage({ prompt_tokens: 99999 });
   assert.equal(D.contextOf(over, HEALTH).used_pct, 100);
+});
+
+test("context: missing counters never imply zero or hide the files read", () => {
+  const conv = codeConv();
+  const context = (over, lang = "fr") => {
+    conv.turns[1].usage = usage({ tokens_kind: "unknown", ...over });
+    return D.view(SNAP, D.pageOf(conv, { health: HEALTH, now: NOW, lang })).blocks.find((b) => b.id === "context");
+  };
+  for (const prompt_tokens of [undefined, null, 0, -1, "invalid"]) {
+    const b = context({ prompt_tokens, tool_calls: 4 });
+    assert.deepEqual([b.pct, b.estimated, b.summary, b.bar], [null, false, "", ""]);
+    assert.match(b.head, /non mesurée/);
+    assert.deepEqual([b.reads.length, b.documents.length], [2, 2]);
+  }
+  assert.equal(context({ prompt_tokens: 0, context: { used: 0, window: 32768 } }).pct, null);
+  assert.equal(context({ prompt_tokens: 1, tool_calls: 5 }).summary, "< 1 %");
+  assert.equal(context({ context: { used: 10, window: 32768 } }, "en").summary, "< 1%");
 });
 
 test("outputs: newest first, five rows then « earlier », a canvas file listed once", () => {

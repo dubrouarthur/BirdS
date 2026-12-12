@@ -1,7 +1,4 @@
-// The Session panel's data (env-DECISION.md § 5): one pure function, ``view(snapshot, page)``, merges what the
-// server alone knows (the environment, the project's changes: POST /api/session/state) with what the page holds
-// (the conversation lives in the browser: context, outputs, background tasks, connectors). No DOM here; every
-// value comes from the harness's events, the git store or the runner — never from the model's text.
+// Session (env-DECISION.md § 5): merge /api/session/state with browser events, never with model text.
 
 import { bgOf } from "./terminal-data.js";
 import { tr } from "./session-panel-i18n.js";
@@ -88,9 +85,8 @@ export function windowOf(health, modelId) {
   return int(m?.capabilities?.context_tokens);
 }
 
-/** Block 2 from the last metered answer. The share is the prompt of one generation over the model's window: exact
- *  for an answer without tools; with tools the harness sums the prompts of every generation, so their mean is
- *  shown and marked estimated (the loop will send the exact figure: ``usage.context``). null before any answer. */
+/** Prefer usage.context. With tools the aggregate prompt count gives a mean per generation.
+ *  An unmetered answer still has documents and reads. */
 export function contextOf(conv, health) {
   const turns = Array.isArray(conv?.turns) ? conv.turns : [];
   const last = [...turns].reverse().find((x) => x?.role === "assistant" && x.usage && !x.copied && !x.shared);
@@ -99,8 +95,8 @@ export function contextOf(conv, health) {
   const exact = u.context && int(u.context.window) ? u.context : null;
   const window = exact ? int(exact.window) : windowOf(health, last.model || u.model_id);
   const calls = int(u.tool_calls) + 1;
-  const used = exact ? int(exact.used) : Math.round(int(u.prompt_tokens) / calls);
-  const pct = window ? Math.min(100, Math.round((used / window) * 100)) : null;
+  const used = exact ? int(exact.used) : int(u.prompt_tokens) / calls;
+  const pct = window && used ? Math.min(100, Math.round((used / window) * 100)) : null;
   const reads = new Map();
   for (const turn of turns)
     for (const s of turn?.steps || []) {
@@ -114,7 +110,7 @@ export function contextOf(conv, health) {
   }
   return {
     used_pct: pct,
-    estimated: !exact && (calls > 1 || u.tokens_kind !== "counted"),
+    estimated: pct !== null && !exact && (calls > 1 || u.tokens_kind !== "counted"),
     reads: [...reads].map(([path, count]) => ({ path, count })).sort((a, b) => b.count - a.count || a.path.localeCompare(b.path)),
     documents,
     summarised: int(u.history?.dropped_turns) > 0,
@@ -250,8 +246,9 @@ function environmentBlock(env, page) {
   const state = ["ready", "unavailable", "not_configured", "none"].includes(env.state) ? env.state : "unknown";
   const net = env.network || {};
   const level = ["none", "packages", "hosts"].includes(net.level) ? net.level : "none";
-  // the runner itself says its programs reach the network: never « sans réseau » over that
-  const network = level === "none" && net.declared === "open" ? tr(L, "env.net.open") : tr(L, `env.net.${level}`, { n: (net.hosts || []).length });
+  const access = level === "none" && net.declared === "open" ? "open" : level;
+  const viaBird = access === "none" && env.kind === "dedicated" && env.mode === "online" && state === "ready" && !env.fallback;
+  const network = tr(L, `env.net.${viaBird ? "atelier" : access}`, { n: (net.hosts || []).length });
   const p = env.project || (page.project ? { name: page.project.name, github: page.project.github || null, branch: page.project.branch, unpublished_versions: null } : null);
   const tools = (env.tools || []).map((k) => tr(L, `env.tool.${k}`)).filter((s) => !s.startsWith("env.tool."));
   const rows = [];
@@ -264,7 +261,7 @@ function environmentBlock(env, page) {
   if (p?.branch)
     rows.push({ kind: "pair", icon: "branch", label: tr(L, "env.branch"), value: str(p.branch, 100), mono: true,
       extra: int(p.unpublished_versions) ? tr(L, "env.unpublished", { n: int(p.unpublished_versions) }) : "" }); // prettier-ignore
-  rows.push({ kind: "pair", icon: level === "none" && net.declared !== "open" ? "nonet" : "net", label: tr(L, "env.network"), value: network,
+  rows.push({ kind: "pair", icon: access === "none" ? "nonet" : "net", label: tr(L, "env.network"), value: network, wrap: true,
     hosts: level === "hosts" ? (net.hosts || []).map((x) => str(x, 253)) : [] }); // prettier-ignore
   if (tools.length && state === "ready") rows.push({ kind: "pair", icon: "tools", label: tr(L, "env.tools"), value: tools.join(", "), wrap: true });
   if (env.kind === "dedicated" && int(env.limits?.idle_min)) rows.push({ kind: "note", text: tr(L, "env.idle", { n: int(env.limits.idle_min) }) });
@@ -278,9 +275,11 @@ function contextBlock(page) {
   const c = page.context;
   if (!c) return null; // hidden until the first answer
   const pct = c.used_pct;
-  const head = pct === null ? tr(L, "ctx.unknown") : tr(L, c.estimated ? "ctx.used.est" : "ctx.used", { n: pct });
-  return { id: "context", title: tr(L, "b.context"), summary: pct === null ? "" : `${c.estimated ? "≈ " : ""}${tr(L, "ctx.pct", { n: pct })}`,
-    pct, estimated: !!c.estimated, head, bar: pct === null ? "" : tr(L, "ctx.bar", { n: pct }),
+  const n = pct === 0 ? "< 1" : pct;
+  const approx = c.estimated && pct > 0;
+  const head = pct === null ? tr(L, "ctx.unknown") : tr(L, approx ? "ctx.used.est" : "ctx.used", { n });
+  return { id: "context", title: tr(L, "b.context"), summary: pct === null ? "" : `${approx ? "≈ " : ""}${tr(L, "ctx.pct", { n })}`,
+    pct, estimated: !!c.estimated, head, bar: pct === null ? "" : tr(L, "ctx.bar", { n }),
     documents: c.documents, reads: c.reads, summarised: c.summarised ? tr(L, "ctx.summarised") : "" }; // prettier-ignore
 }
 
