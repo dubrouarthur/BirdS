@@ -12,7 +12,7 @@ C’est l’un des exercices de Bird Academy. On y apprend à vérifier la formu
 
 On a conçu 8 cours et 55 leçons pour apprendre l’IA en pratiquant. Vous pouvez aussi retravailler un document, corriger du code ou apprendre à repérer une source douteuse.
 
-L’accès est gratuit. Commencez sans compte et, si vous le souhaitez, retrouvez votre progression sur un autre appareil avec le même compte Bird que dans le chat.
+L’accès est gratuit, même sans compte. Chaque quiz réussi donne droit à un certificat de parcours. Une fois les huit quiz réussis, vous pouvez demander le certificat final.
 
 À vous de jouer. Dans la synthèse du devis, il reste une deuxième erreur à repérer 👇
 

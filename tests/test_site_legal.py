@@ -43,6 +43,20 @@ def lang_of(page: Path) -> str:
     return "en" if page.parent.name == "en" else "fr"
 
 
+@pytest.mark.parametrize(
+    ("lang", "required"),
+    [
+        ("fr", ["certificat de parcours", "huit quiz réussis", "certificat final", "QR code", "score"]),
+        ("en", ["course certificate", "eight quizzes", "final certificate", "QR code", "score"]),
+    ],
+)
+def test_academy_privacy_explains_course_and_final_certificates(lang, required):
+    notice = text(LEGAL[lang]["privacy"]).split('id="d-academy">', 1)[1].split("<h3", 1)[0]
+    for term in required:
+        assert term in notice
+    assert not re.search(r"\bexam(?:en)?\b", notice, re.I)
+
+
 # ------------------------------------------------------------------ served, linked
 
 

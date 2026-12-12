@@ -4,7 +4,8 @@ _« Comprendre l'IA, bien l'utiliser, savoir ce qu'elle consomme. »_ — sous l
 besoins de l'énergie disponible »**, une académie **conçue en France**.
 
 **Programme complet au 12 décembre 2026.** Les huit parcours proposent 55 leçons en français et en anglais.
-Les huit banques permettent la notation des quiz et l’ouverture de l’examen final. La délivrance d’un certificat
+Chaque quiz réussi donne droit à un certificat de parcours. Les huit réussites donnent droit au certificat final,
+sans épreuve supplémentaire. La délivrance d’un certificat
 vérifiable exige aussi une clé de signature durable. Le § 13 résume l’état des livrables et des contrôles.
 
 ---
@@ -22,7 +23,7 @@ vérifiable exige aussi une clé de signature durable. Le § 13 résume l’éta
 | Énergie | Les composants énergie **importent `footprint-data.js`** (`GRIDS`, `WATER`, `REFERENCES`, `FLOPS`, `EQUIVALENTS`) | Une seule vérité des chiffres d'énergie dans Bird |
 | UNESCO | Idées **paraphrasées dans nos mots**, citations très courtes avec renvoi, lien vers le texte officiel | La Recommandation est sous **CC BY-NC-SA 3.0 IGO** (et non CC BY-SA) : clause non commerciale, on ne reproduit ni n'adapte le texte |
 | Quiz de leçon | Notés dans le navigateur (formatifs, réponses dans les données) | Retour immédiat, hors ligne |
-| Quiz de parcours + examen | **Notés côté serveur** ; la correction est communiquée après notation ; le serveur rend un **reçu signé** (HMAC) | Le score ne peut pas être forgé dans le navigateur ; anti-triche proportionné |
+| Quiz de parcours | Le serveur note chaque quiz sur 10, renvoie la correction et signe un reçu en cas de réussite. | Il faut au moins 7 réponses justes par parcours. |
 | Certificat | **Jeton signé sans état** (HMAC-SHA-256, clé dérivée de `BIRD_SIGNING_SECRET`). La page publique `/academie/certificat/<jeton>` vérifie la signature. | L'élève choisit de partager le lien avec un recruteur ou une école. |
 | Progression | En invité, `localStorage` (`bird.academy.v1`). Sur le compte du chat, synchronisation des leçons vues et terminées et des reçus de réussite. | Les réponses, engagements et certificats nominatifs restent sur l'appareil. |
 | « Ouvrir dans Bird » | Lien `/?academie=<parcours>.<leçon>` : le chat remplit la zone de saisie avec la consigne du catalogue **sans l'envoyer** ; seule une clé est lue, jamais du texte de l'URL | Même garde que `/?qa=<clé>` (`quickFromLink`, `app.js`) : aucune injection par URL |
@@ -33,7 +34,7 @@ Une personne peut commencer sans compte, choisir une leçon selon son besoin et 
 Les quatre entrées de l’accueil regroupent seize leçons sur le quotidien, le travail, la vérification et les bases
 de l’IA. Le choix reste en mémoire pendant la navigation. Les exercices utilisent des situations fictives, dont
 une sortie associative pour décider quelles données peuvent être partagées. Les vérifications de leçon se font
-dans le navigateur. Les quiz de parcours, l’examen et le certificat demandent une connexion au serveur.
+dans le navigateur. Les quiz de parcours et la délivrance des certificats demandent une connexion au serveur.
 
 ---
 
@@ -96,9 +97,10 @@ pour les élèves et pour les enseignants** (2024) figurent dans les sources de 
 ### 3.1 Service
 
 - `birds/web/academy.py` : `register(app, s, *, client_ip, api_error)` ajoute
-  - pages : `GET|HEAD /academie`, `/academie/{parcours}`, `/academie/{parcours}/{leçon}`, `/academie/examen`,
-    `/academie/certificat`, `/academie/certificat/{jeton}` et les équivalents `/en/academy/...` (`exam`,
-    `certificate`). Toutes rendent la coquille `static/academy/shell.html`, langue décidée par le préfixe d'URL (une URL
+  - Les pages acceptent `GET` et `HEAD` sous `/academie`, `/academie/{parcours}`, `/academie/{parcours}/{leçon}`,
+    `/academie/certificat`, `/academie/certificat/{jeton}` et leurs équivalents anglais sous `/en/academy`.
+    Les anciennes adresses `/academie/examen` et `/en/academy/exam` restent reconnues pour les liens partagés.
+    La coquille `static/academy/shell.html` reprend la langue du préfixe d'URL (une URL
     partagée reste dans sa langue), `lang` posé côté serveur, `Cache-Control: no-cache`. Identifiants validés par
     `^[a-z0-9-]{2,24}$` et présence au catalogue, sinon 404.
   - API (même origine, `same_origin` exigé, limitation par IP, corps ≤ 16 Kio) : voir § 6.
@@ -127,11 +129,11 @@ Fichiers nouveaux (propriété de l'Académie) :
 | --- | --- |
 | `birds/web/academy.py` | Routes pages + API (catalogue, notation, reçus, certificat, vérification) |
 | `birds/web/academy_cert.py` | Pur : signature / vérification des reçus et certificats (HMAC), encodage du jeton, ID court |
-| `birds/web/academy_bank/<parcours>.json` | **Banque serveur** : questions de fin de parcours et d'examen avec réponses et explications (jamais servie telle quelle) |
+| `birds/web/academy_bank/<parcours>.json` | **Banque serveur** : questions de fin de parcours avec réponses et explications (jamais servie telle quelle) |
 | `birds/web/academy_content.py` | Chargement et **validateur** du contenu (parcours, banque, sources, registre des composants, illustrations), catalogue et index `tryIt` |
 | `birds/web/static/academy/shell.html` | Coquille : lien d'évitement, `header#ac-head`, `main#ac` avec `noscript` lisible, `footer#ac-foot` ; jetons `__LANG__`, `__BASE__`… remplis côté serveur |
 | `birds/web/static/academy/academy.css` | Mise en page, jetons clair/sombre, cartes laine, composants, impression du certificat (`@page A4 landscape`), mouvement réduit |
-| `birds/web/static/academy/js/app.js` | Routeur (`pushState`, focus sur le `h1`), accueil / parcours / leçon / examen / certificat / vérification / glossaire, pied de page crédits et licences |
+| `birds/web/static/academy/js/app.js` | Routeur (`pushState`, focus sur le `h1`), accueil / parcours / leçon / certificats / vérification / glossaire, pied de page crédits et licences |
 | `birds/web/static/academy/js/{dom,i18n,progress,quiz,cert,guide,art}.js` | `h()`/`fill()` sûrs, chaînes FR/EN, progression `bird.academy.v1` (pure), moteur de quiz, rendu du certificat (QR, PNG), guide oiseau, illustrations |
 | `birds/web/static/academy/widgets/*.js` | Composants (§ 5), **regroupés en 8 modules** (`choice`, `order`, `spot`, `reveal`, `dilemma`, `ml`, `energy`, `work`) + `kit.js` ; registre `index.js` (chargement à la demande) ; parties pures exportées |
 | `birds/web/static/academy/courses/<id>.json` | **Contenu FR + EN** d'un parcours (leçons, sections, glossaire, points clés, vérification, `tryIt`) |
@@ -139,8 +141,9 @@ Fichiers nouveaux (propriété de l'Académie) :
 | `birds/web/static/academy/sources.json` | Table `SOURCES` unique |
 | `birds/web/static/academy/catalog.json` | Ordre des parcours, durées, illustrations (généré, vérifié par test) |
 | `birds/web/static/academy/prompts.json` | Index des `tryIt` (généré par `scripts/academy_build.py`) |
+| `birds/web/static/academy/glossary-{fr,en}.json` | Glossaires par langue générés à partir des leçons |
 | `birds/web/static/academy/img/*.webp` + `manifest.json` | Illustrations laine, 2 tailles (`-480`, `-1024`), noms sémantiques (§ 8) |
-| `scripts/academy_build.py` | Valide les JSON, génère `catalog.json` et `prompts.json`, vérifie la banque serveur |
+| `scripts/academy_build.py` | Valide les JSON, génère le catalogue, les consignes et les deux glossaires, vérifie la banque serveur |
 | `scripts/academy_demo.py` | Serveur de démonstration (signature configurée) ; `--token-file` écrit un certificat signé d'exemple |
 | `scripts/academy_shots.js` | Captures Playwright 360 / 1280 px × clair / sombre × FR / EN, parcours quiz → certificat → vérification → altération refusée → PDF |
 | `scripts/academy_gallery.js` | Monte les 41 composants sur une vraie page et capture chacun (`THEME`, `WIDTH`) |
@@ -164,7 +167,7 @@ Câblage minimal (relire chaque fichier juste avant de l'éditer ; rien dans `st
 
 ## 4. Programme
 
-**8 parcours, 55 leçons**, du débutant à l'utilisateur éclairé ; 604 minutes indicatives de leçons, hors quiz de parcours et examen.
+**8 parcours, 55 leçons**, du débutant à l'utilisateur éclairé ; 604 minutes indicatives de leçons, hors quiz de parcours.
 
 ### 4.1 Gabarit d'une leçon
 
@@ -292,17 +295,21 @@ l’on mesure, les limites du calcul et la source utilisée.
 | 8.5 | Égalité et inclusion | Genre, langues, accessibilité, fracture numérique | `bias-sort` variante | `trois-oiseaux` |
 | 8.6 | Gouvernance et demain | Qui décide, normes, coopération ; ce que chacun peut faire ; conclusion de l'Académie | `pledge` (choisir 3 engagements, affichés sur le certificat en option) | `obj-drapeau` |
 
-### 4.3 Examen final et certificat
+### 4.3 Du quiz au certificat
 
-- **Examen final de 30 questions.** Le serveur tire trois questions dans chacune des huit banques parmi les
-  questions marquées `exam`, puis complète le tirage avec six questions distinctes. Il faut 24 réponses justes
-  sur 30 (80 %) pour réussir. Les explications apparaissent après la notation.
-- **Reprise.** L’onglet conserve les réponses en cours dans `sessionStorage` si le navigateur le permet. Après un
-  rechargement, on peut reprendre la tentative avec son ticket d’origine jusqu’à son expiration au bout de deux
-  heures. Une tentative terminée peut être suivie d’un nouveau tirage.
-- **Certificat.** Les huit reçus de quiz réussis et le reçu d’examen réussi sont nécessaires. La réussite de
-  l’examen seule ne suffit pas. Si une banque manque ou contient moins de dix questions, les autres quiz restent
-  accessibles, tandis que l’examen et la délivrance du certificat renvoient `409 exam_closed`.
+- **Quiz de parcours.** Le serveur tire dix questions du parcours. Sept bonnes réponses suffisent.
+  La correction apparaît après la notation. Le quiz peut être repris dans le même onglet tant que son ticket
+  reste valide, pendant deux heures. Après la correction, l’apprenant peut effectuer un nouveau tirage.
+- **Certificat de parcours.** Une réussite permet de demander un certificat nominatif pour ce parcours.
+  Un résultat de 8/10 donne un certificat affichant 8/10. Les sept autres quiz restent indépendants.
+- **Certificat final.** Une fois les huit quiz réussis, demandez le certificat final directement.
+  Le serveur additionne les huit notes sur 10 pour obtenir un score sur 80. Un bon score dans un parcours ne
+  compense pas une note inférieure à 7 dans un autre. Demander les huit certificats individuels reste facultatif.
+- **Reçus antérieurs.** Les reçus signés encore valides, y compris ceux obtenus en invité, comptent pour les
+  certificats publics. Chaque reçu est utilisable pendant 366 jours après la réussite. Si un reçu a expiré,
+  seul le quiz concerné est à repasser. Les règles des attestations partenaires figurent au § 6.5.
+- **Anciens certificats.** Les certificats délivrés avant la transition restent vérifiables avec leur note
+  d’origine sur 30. Aucune conversion de cette note en total sur 80 n’est effectuée.
 
 ---
 
@@ -371,10 +378,15 @@ Le **guide oiseau** (`guide.js`) accompagne : astuce (oiseau neutre), bonne rép
 | --- | --- | --- |
 | `GET` | `/api/academy/quiz/{parcours}` | Tire 10 questions de la banque, **sans réponses** ; rend `{questions, ticket, expires, pass}`. Le ticket signé associe les questions à leur ordre de réponses pour 2 h |
 | `POST` | `/api/academy/quiz/{parcours}` | `{ticket, answers}` → vérifie le ticket, note côté serveur, rend `{score, total, passed, explanations, receipt}` ; `receipt` = jeton signé `{k:"course", c, s, n, iat}` si réussi |
-| `GET` | `/api/academy/exam` | 30 questions tirées dans les 8 banques, sans réponses, avec ticket signé et expiration `expires` en secondes Unix |
-| `POST` | `/api/academy/exam` | Notation ; reçu `{k:"exam", s, n, iat}` si ≥ 24/30 |
-| `POST` | `/api/academy/certificate` | `{name, lang, receipts[8], exam, pledges?}` → vérifie les 9 reçus (signature, types, 8 parcours distincts, âge ≤ 1 an), rend `{token, id, url}` |
-| `GET` | `/api/academy/certificate/{jeton}` | `{valid, name, date, score, courses, id}` ou `{valid:false, reason}` |
+| `POST` | `/api/academy/certificate` | Avec `{name, lang, course, receipts: [jeton], pledges?}`, vérifie le reçu du parcours demandé. Avec `{name, lang, receipts, pledges?}`, vérifie les huit reçus de parcours distincts. Retourne `{token, id, url, scope, course}`. |
+| `GET` | `/api/academy/certificate/{jeton}` | Vérifie la signature et la révocation. Renvoie notamment `valid`, `scope`, `course`, `legacy_exam`, le nom déclaré, la date, le score, les parcours et l’identifiant, ou `{valid:false, reason}`. |
+
+`scope` vaut `course` pour un certificat individuel et `final` pour l’ensemble du cursus. Dans le premier cas,
+`course` contient l’identifiant du parcours. Dans le second, il vaut `null`. La vérification signale les anciens
+certificats sur 30 par `legacy_exam: true`. La création d’un certificat demande uniquement des reçus de quiz.
+L’absence de `course` dans le corps de la requête sélectionne le certificat final. Une valeur explicite
+`null` est refusée. Si une banque est indisponible, les autres parcours conservent leurs certificats individuels.
+Le serveur signale l’indisponibilité du certificat final par `409 certificate_closed`.
 
 Limites : `same_origin`, 30 requêtes/min/IP, corps ≤ 16 Kio, nom 2-60 caractères (normalisé NFC, caractères de
 contrôle et bidi refusés, espaces repliés), aucun journal du nom. Erreurs via `ApiError`.
@@ -391,20 +403,21 @@ contrôle et bidi refusés, espaces repliés), aucun journal du nom. Erreurs via
 - **Certificat nominatif**. Le nom figure uniquement dans le jeton que l'apprenant détient et choisit de partager.
   La liste d'identifiants `BIRD_ACADEMY_REVOKED` permet une révocation exceptionnelle.
 
-Anti-triche proportionné : réponses communiquées après notation pour les quiz de parcours et l'examen ; tickets liant
-questions servies et réponses ; reçus non forgeables sans la clé ; limitation de débit. On n'empêche pas de chercher
-une réponse dans le cours : c'est un certificat de compréhension, pas un examen surveillé (mention sur le certificat :
-« certificat de suivi et de réussite, non diplômant »).
+Les tickets signés lient les questions présentées à l’ordre des réponses. Le serveur communique la correction
+après notation et vérifie chaque reçu avant de signer un certificat. Le nom est déclaré par l’apprenant.
+Le certificat de suivi et de réussite est non diplômant.
 
-### 6.3 Le certificat
+### 6.3 Les certificats
 
-- Page `/academie/certificat` (après réussite) : champ nom, case « afficher mes engagements », bouton « Obtenir mon
-  certificat ». Puis page du certificat, la même que la page publique `/academie/certificat/<jeton>`.
+L’apprenant peut demander le certificat d’un parcours réussi ou, après les huit réussites, celui du cursus.
+Le lien public `/academie/certificat/<jeton>` et son équivalent anglais permettent au destinataire de vérifier
+le certificat. Partager ce lien ou le QR code révèle le nom déclaré, le résultat, les parcours indiqués et les engagements que l’apprenant a choisi d’inclure.
+
 - Composition (A4 paysage, `@page { size: A4 landscape; margin: 0 }`, marges intérieures 18 mm) :
   - en-tête : logo Bird (`brand/logo-horizontal.svg` / `-dark`) ;
-  - titre **« Certificat Bird Academy »**, sous-titre **« Comprendre et utiliser l'intelligence artificielle »** ;
+  - intitulé du certificat et parcours concerné ou mention de la réussite du cursus complet,
   - « décerné à » + **nom** en très grand (Plus Jakarta Sans) ;
-  - date (format long localisé), score de l'examen (ex. « 27/30 — 90 % »), les 8 parcours avec une coche laine ;
+  - date localisée, note du parcours sur 10 ou somme des notes sur 80 et liste des parcours validés,
   - illustration : l'oiseau qui célèbre avec son diplôme (`oiseau-diplome`) et le parchemin scellé (`obj-parchemin`)
     en sceau ;
   - ligne de signature « Pour Bird — l'équipe Bird Academy » (signature graphique maison en SVG), mention « conçu en
@@ -416,7 +429,7 @@ une réponse dans le cours : c'est un certificat de compréhension, pas un exame
   images locales) ; **Copier le lien de vérification**.
 - Page publique : bandeau « Certificat authentique — signé par Bird » (vert, icône + texte) ou « Ce certificat n'est
   pas valide » (raison : signature, révoqué, format) ; `noindex` ; aucune donnée tierce.
-- EN : « Bird Academy Certificate — Understanding and using artificial intelligence ».
+- En anglais, « Course certificate » ou « Final Bird Academy certificate » selon la portée.
 
 ### 6.4 Reprise sur le compte du chat
 
@@ -427,8 +440,11 @@ refuse les corps de plus de 16 Kio et accepte 120 requêtes par minute par compt
 | Méthode | Effet |
 | --- | --- |
 | `GET` | En invité, renvoie `signed_in: false` et les modes de connexion disponibles. Pour un compte, renvoie `signed_in: true`, `account`, `rev`, `epoch` et `progress`. La lecture ne crée aucune ligne. |
-| `PUT` | Enregistre `{account, rev, epoch, progress}` si la version correspond encore. Le serveur limite `progress` aux champs `v: 1`, `seen` (dernière ouverture par leçon, en millisecondes), `done` (leçons terminées), `receipts` et `exam`. Il vérifie la signature et la validité des réussites à chaque écriture et lecture. |
+| `PUT` | Enregistre `{account, rev, epoch, progress}` si la version correspond encore. Le serveur limite `progress` aux champs `v: 1`, `seen` (dernière ouverture par leçon, en millisecondes), `done` (leçons terminées) et `receipts` (justificatifs de réussite aux quiz). Il vérifie la signature et la validité des réussites à chaque écriture et lecture. |
 | `DELETE` | Reçoit `{account, rev, epoch}`, efface la progression et avance les compteurs `rev` et `epoch`. La suppression du compte supprime aussi les compteurs. |
+
+Par compatibilité, le serveur accepte encore le champ `exam` d’un ancien client. Ce reçu historique,
+même signé et valide, ne remplace aucun des huit reçus de parcours.
 
 En cas de conflit, la réponse **409** contient la version courante. Si `epoch` est inchangé, fusionner les
 marques locales en attente avec cette version avant de réessayer. Si `epoch` a changé, un effacement est intervenu.
@@ -439,8 +455,8 @@ Une indisponibilité du stockage (**503**) laisse intacte la copie locale.
 
 Un organisme peut proposer une sélection ordonnée de parcours parmi ceux dont le quiz est ouvert.
 L'apprenant rejoint le programme depuis son compte Bird. Il peut aussi continuer à suivre tous les cours publics.
-L'attestation partenaire constate la réussite des seuls quiz de la sélection. Le certificat public conserve ses
-propres conditions, dont l'examen final.
+L'attestation partenaire constate la réussite des seuls quiz de la sélection. Les certificats publics de parcours
+et le certificat final restent accessibles selon les conditions du § 4.3, indépendamment de cette attestation.
 
 **Administration.** La console existante utilise `GET` et `POST /api/admin/academy/programs`. Elle liste
 20 programmes par page et donne uniquement le nombre d'inscrits pour chacun. Toute écriture exige une session
@@ -504,7 +520,7 @@ identifiant à `BIRD_ACADEMY_REVOKED`.
   "lead": { "fr": "…", "en": "…" },
   "lessons": [
     {
-      "id": "calculateur",
+      "id": "une-reponse",
       "minutes": 10,
       "art": "obj-eclair",
       "checked": "2026-12",
@@ -534,27 +550,26 @@ identifiant à `BIRD_ACADEMY_REVOKED`.
 ```
 
 Banque serveur `birds/web/academy_bank/<id>.json` : `{ "questions": [ { "id": "consomme-q07", "q": L, "choices":
-[L], "answer": 2, "why": L, "lesson": "calculateur", "exam": true } ] }` (15-20 par parcours, dont ≥ 4 marquées
-`exam`).
+[L], "answer": 2, "why": L, "lesson": "une-reponse" } ] }` (15 à 20 questions par parcours).
 
 Règles vérifiées par test : identifiants uniques conformes ; chaque `L` a `fr` et `en` non vides ; 5-8 leçons par
 parcours, 4-8 sections par leçon, 3-5 questions de vérification, 4-8 termes de glossaire ; **nombre de mots FR par
 leçon entre 700 et 1 200** et écart EN/FR ≤ 25 % ; chaque `figure.source` et `sources[*]` existe dans `sources.json`
 (URL `https://`) ; `tryIt` ≤ 400 caractères, sans URL ; `widget.key` au registre ; `art` présent dans
 `static/academy/wool/` ; aucun HTML dans les textes (rendu par `h()` / `textContent`) ; **mots interdits** absents
-(noms de modèles de base, nombres de cartes graphiques, lieux d'hébergement, énergie d'entraînement de Bird). Le test de neutralité couvre les consignes, les quiz et l’examen. Aucune réponse de la banque serveur ne doit figurer dans `static/`.
+(noms de modèles de base, nombres de cartes graphiques, lieux d'hébergement, énergie d'entraînement de Bird). Le test de neutralité couvre les consignes et les quiz. Aucune réponse de la banque serveur ne doit figurer dans `static/`.
 
 Progression `bird.academy.v1` :
 
 ```json
-{ "v": 1, "seen": { "consomme.calculateur": 1765400000000 }, "done": ["consomme.calculateur"],
-  "check": { "consomme.calculateur": [1, 1, 0] },
-  "receipts": { "consomme": "<jeton>" }, "exam": "<jeton>", "cert": "<jeton>",
+{ "v": 1, "seen": { "consomme.une-reponse": 1765400000000 }, "done": ["consomme.une-reponse"],
+  "check": { "consomme.une-reponse": [1, 1, 0] },
+  "receipts": { "consomme": "<reçu>" }, "certificates": { "consomme": "<certificat>" }, "cert": "<certificat final>",
   "award": "<jeton d'attestation facultatif>", "pledges": [] }
 ```
 
 Lecture tolérante (valeur corrompue → état vide), taille bornée (≤ 64 Kio), export JSON et effacement en un bouton.
-La synchronisation du compte exclut les champs locaux `check`, `cert`, `award` et `pledges`.
+La synchronisation du compte exclut les champs locaux `check`, `cert`, `certificates`, `award` et `pledges`.
 
 ---
 
@@ -595,7 +610,7 @@ robot géant `f285710a-e056-4d3a-9f75-49565fcca6f3`, scène oiseau + robot `c927
 | `oiseau-academie` | Accueil, guide « neutre », favicon de l'Académie | `0a9fa4d6` (oiseau au mortier) | T |
 | `chemin-drapeaux` | Héros de l'accueil (parcours en jalons) | `8d9102fc` | T |
 | `oiseau-pensif` | Guide « pensif » ; leçon 2.7 | `cf73ebf6` | T |
-| `oiseau-sage` | Examen final ; leçon 8.1 | `7f81ec6f` | T |
+| `oiseau-sage` | Certificats et leçon 8.1 | `7f81ec6f` | T |
 | `grand-frere` | Illustration pour comparer des modèles (parcours 2.6) | `ca8ce2bd` | T |
 | `robot-geant` | Leçon 1.6 ; histoire « gros modèles » | `f285710a` | T |
 | `robot-enveloppe` | Leçon 3.7 (le géant peine sur une petite tâche, l'oiseau sourit) | `c927377d` | T |
@@ -660,7 +675,7 @@ robot géant `f285710a-e056-4d3a-9f75-49565fcca6f3`, scène oiseau + robot `c927
 | `obj-drapeau` | 8.6 | `54cf762b` | T |
 | `obj-parchemin` | Certificat (sceau) | `38f553ae` | T |
 | `obj-badge` | Quiz de parcours réussi | `c78a00b6` | T |
-| `obj-mortier` | Page examen | `fcdd6d44` | D |
+| `obj-mortier` | Page des certificats | `fcdd6d44` | D |
 
 **Nouvelles générations (13 sur un budget de 16)** — modèle `seedream_5_5`, fond transparent, mêmes tournures que les
 prompts du propriétaire.
@@ -709,7 +724,7 @@ Héros par parcours : 1 `hero-decouvrir` (NEW), 2 `oiseau-bulle`, 3 `ile-energie
 - Couleur jamais seule porteuse de sens (icône + texte « Correct » / « À revoir ») ; contraste AA en clair et sombre,
   y compris texte posé sur les cartes laine.
 - Mouvement réduit : animations coupées, état final affiché. Zoom 200 % : `rem`, aucune hauteur fixe.
-- Cibles tactiles ≥ 44 × 44 px à 360 px. Aucun minuteur bloquant (examen compris).
+- Cibles tactiles ≥ 44 × 44 px à 360 px. Aucun minuteur bloquant.
 - Certificat : version imprimable à contraste élevé ; la page de vérification se lit sans image.
 
 ---
@@ -718,15 +733,15 @@ Héros par parcours : 1 `hero-decouvrir` (NEW), 2 `oiseau-bulle`, 3 `ile-energie
 
 | Niveau | Contenu |
 | --- | --- |
-| `tests/test_academy_routes.py` | 200 sur `/academie`, `/en/academy`, une leçon FR/EN, examen, certificat ; 404 sur identifiant inconnu ; CSP identique à `/` ; `lang` ; coquille sans `http(s)://` dans `src`/`href` de ressources ; HEAD |
-| `tests/test_academy_cert.py` | Huit cours réels, examen ouvert et refus si une banque manque ; quiz servi sans réponses ; notation exacte ; ticket expiré ou altéré refusé ; reçu forgé, rejoué sur un autre parcours, ou d'une autre clé refusé ; certificat refusé s'il manque un parcours ou si examen < 24/30 ; nom normalisé, bidi/contrôle refusés ; vérification d'un jeton valide / altéré d'un octet / révoqué ; 503 en signature éphémère ; limitation de débit ; aucun nom dans les journaux |
+| `tests/test_academy_routes.py` | 200 sur `/academie`, `/en/academy`, une leçon FR/EN, certificats et anciennes adresses partagées ; 404 sur identifiant inconnu ; CSP identique à `/` ; `lang` ; coquille sans `http(s)://` dans `src`/`href` de ressources ; HEAD |
+| `tests/test_academy_cert.py` | Quiz sur 10, seuil de 7, vérification des reçus, émission individuelle et finale, refus des signatures invalides ou expirées, compatibilité des anciens certificats, révocation et configuration de signature |
 | `tests/js/academy-data.test.mjs` | Schéma § 7, parité FR/EN, nombres de mots, sources, `tryIt`, registre, illustrations présentes, mots interdits, message de marque, « conçu en France », aucune réponse de banque dans `static/` |
 | `tests/js/academy-widgets.test.mjs` | `tokenize` déterministe (FR/EN, ponctuation, emoji, vide, borne 10 000), `softmax` (somme 1, T→0 argmax), `fit`, `forward`, `yearly` = calcul manuel avec `footprint-data.js`, `waterFor`, `brier`, `check(order)`, `advise`, `train/predict` |
-| `tests/e2e/academy_exam.spec.js` | Démonstration locale avec clé éphémère de test configurée, huit quiz, reprise, examen, certificat et vérification en FR ou EN |
+| `tests/e2e/academy_exam.spec.js` | Démonstration locale avec clé éphémère de test configurée, huit quiz, reprise, certificats et vérification en FR ou EN |
 | `tests/js/academy-progress.test.mjs` | Valeurs corrompues, migration, bornes, export / effacement |
 | `app.js` | `academyFromLink` n'accepte qu'une clé du catalogue, ne lit aucun texte libre, n'envoie rien |
 | `scripts/academy_build.py` | Échoue sur toute incohérence ; vérifie l'alpha des WebP (`wool/`) |
-| Captures | `scripts/academy_shots.js` : accueil, parcours 3, leçons 2.1, 2.2, 3.3, 3.8, 6.2, examen, certificat (écran + aperçu d'impression), page de vérification ; 360 × 780 et 1280 × 800 ; clair et sombre ; **regardées** avant livraison |
+| Captures | `scripts/academy_shots.js` : accueil, parcours 3, leçons 2.1, 2.2, 3.3, 3.8, 6.2, certificats (écran + aperçu d'impression), page de vérification ; 360 × 780 et 1280 × 800 ; clair et sombre ; **regardées** avant livraison |
 | Audit | Lighthouse accessibilité ≥ 95 ; parcours clavier complet d'une leçon par parcours |
 | Contenu | Relecture UNESCO sur le texte officiel (`checked`) ; dates de l'AI Act revérifiées à la publication |
 | Non-régression | `pytest -q`, `node --test tests/js/*.mjs`, `ruff check birds tests scripts`, `scripts/trigger_bench.py` inchangé |
@@ -771,7 +786,7 @@ Les probabilités du « mot suivant », les données du jeu de biais, les fiches
    `size-slider`, `energy-calc`, `water-explorer`, `energy-map`, `giant-vs-bird`), illustrations existantes
    détourées et copiées, guide oiseau, progression, captures ; câblage menu + `academyFromLink`.
 2. Parcours 1, 4, 5 et composants génériques ; génération des 13 illustrations nouvelles.
-3. Parcours 6, 7, 8 (après relecture UNESCO / AI Act) ; quiz de parcours notés serveur ; examen ; certificat et page
+3. Parcours 6, 7, 8 (après relecture UNESCO / AI Act) ; quiz de parcours notés sur le serveur, certificats et page
    de vérification ; liens du site corporate.
 4. Synchronisation de la progression sur le compte du chat (§ 6.4). Les mesures agrégées de complétion restent
    soumises à accord.
@@ -782,25 +797,24 @@ Les probabilités du « mot suivant », les données du jeu de biais, les fiches
 
 **Livré.**
 
-- Pages `/academie` et `/en/academy` (accueil, parcours, leçon, examen, certificat, vérification
+- Pages `/academie` et `/en/academy` (accueil, parcours, leçon, certificats, vérification
   `/academie/certificat/<jeton>`, glossaire), `HEAD`, 404 propres, `noindex` sur les pages de jeton, `hreflang`. CSP
   du chat, **aucune exception** : aucun style en ligne, aucun tiers, aucun script hors `'self'`.
-- API `GET|POST /api/academy/quiz/{parcours}`, `GET|POST /api/academy/exam`, `POST /api/academy/certificate`,
+- API `GET|POST /api/academy/quiz/{parcours}`, `POST /api/academy/certificate`,
   `GET /api/academy/certificate/{jeton}` : même origine exigée, 30 requêtes/min/IP, corps ≤ 16 Kio, `no-store`.
   Questions servies **sans réponses** avec un ticket signé (2 h, à usage unique) ; notation serveur ; reçus HMAC
   (366 jours) ; certificat = jeton signé sans état, ID court `BA-XXXX-XXXX-XXXX-XXXX`, révocation par
   `BIRD_ACADEMY_REVOKED` ; **503** si la clé de signature est éphémère (pas de certificat invérifiable).
-- Coquille, progression locale (export, effacement), moteur de quiz avec explications, examen 30 questions (≥ 24),
-  certificat (QR de vérification, impression A4 paysage, PDF par le navigateur, PNG, copie du lien), page publique de
+- Coquille, progression locale (export, effacement), moteur de quiz avec explications, certificats individuels et final (QR de vérification, impression A4 paysage, PDF par le navigateur, PNG, copie du lien), page publique de
   vérification (valide / altéré / révoqué).
 - **41 composants** interactifs (registre `widgets/index.js`), tous montés et capturés en clair/sombre, 360 px et
   bureau (`scripts/academy_gallery.js`).
-- Illustrations en laine placées (accueil, cartes, héros, guide, examen, certificat) ; crédits et licence UNESCO
+- Illustrations en laine placées (accueil, cartes, héros, guide, certificats) ; crédits et licence UNESCO
   (CC BY-NC-SA 3.0 IGO) au pied de chaque page.
 - Liens : menu latéral du chat (« Bird Academy », FR/EN), « Ouvrir dans Bird » (`/?academie=<parcours>.<leçon>`,
   remplit la zone de saisie seulement si elle est vide, **n'envoie rien**), pied de page des 22 pages du site.
 - **Huit parcours complets.** Les 55 leçons comprennent 200 questions de vérification locale. Les huit banques
-  contiennent 136 questions distinctes, dont 68 utilisables pour l’examen final. Toutes les leçons ont une
+  contiennent 136 questions distinctes. Toutes les leçons ont une
   consigne facultative à copier.
 - **Navigation.** L’accueil propose seize raccourcis répartis selon quatre besoins. Les parcours indiquent les vérifications effectuées. Dans une leçon, les repères numérotés
   permettent de changer de leçon et le plan interactif suit la lecture sur ordinateur. Le plan se déplie sur
@@ -809,7 +823,7 @@ Les probabilités du « mot suivant », les données du jeu de biais, les fiches
 
 **Format du contenu.** § 7, avec les blocs `p | list | figure | tip | unesco | quote | widget | art`. Chaque parcours
 est validé par `birds/web/academy_content.py` (`Content().problems()`), puis `scripts/academy_build.py` régénère
-`catalog.json` et `prompts.json` (`--check` échoue si l'un est périmé). Le validateur refuse aussi toute adresse web
+`catalog.json`, `prompts.json`, `glossary-fr.json` et `glossary-en.json` (`--check` échoue si un fichier est périmé). Le validateur refuse aussi toute adresse web
 dans les textes (on cite un identifiant de `sources.json`).
 
 **Écarts assumés par rapport à la conception.** Fichiers sous `static/academy/` (et non à la racine de `static/`) ;
@@ -845,8 +859,9 @@ no library, no network: tokenizer, next-word dice with temperature, context buck
 calculator and water explorer importing Bird's sourced `footprint-data.js`, giant-vs-bird balance, energy map, prompt
 builder, spot-the-hallucination, bias sorting, deepfake clues, UNESCO dilemma cards, AI Act risk sorter, workflow and
 project-framing canvases), key takeaways, glossary, a 3-5 question check, a reusable sample prompt and sources. Opening the prompt in Bird is optional. Content is data: one JSON file per course, FR and EN
-side by side. Each course ends with a 10-question quiz and the academy with a **30-question final exam (≥ 80 %)**,
-both **graded server-side** (answers revealed after grading) and returning HMAC-signed receipts. The **certificate**
+side by side. Each course ends with a server-graded 10-question quiz. Seven correct answers earn a signed receipt
+for a course certificate. Passing all eight quizzes unlocks the final certificate, which shows the combined score
+out of 80. Learners can request it directly without first issuing individual certificates. The **certificate**
 ("Bird Academy Certificate — Understanding and using artificial intelligence": name, date, courses, score, short ID,
 wool bird, signature line; A4 landscape print CSS, PNG download) is a **stateless signed token** (key derived from
 `BIRD_SIGNING_SECRET`, no personal data stored, no new table) verified by the public page
@@ -861,7 +876,7 @@ forbidden words, pure widget logic and progress; screenshots at 360 px and deskt
 before delivery.
 
 **Status on 12 December 2026.** All eight bilingual courses and their banks are available. The 55 lessons contain
-200 local check questions. The server draws quizzes from 136 questions, including 68 eligible for the final exam.
-Users can resume an unfinished quiz or exam in the same tab while the signed ticket remains valid. Certificate
-issuance requires eight passed course quizzes, a passed final exam and a configured signing key. If a course bank
-is missing, that quiz, the exam and certificate issuance are unavailable. Other course quizzes still work.
+200 local check questions. The server draws course quizzes from 136 questions. Learners can resume a quiz in the
+same tab while the signed ticket remains valid. Issuing a certificate requires a configured signing key.
+Signed quiz receipts, including earlier guest passes, remain eligible for 366 days. Previously issued certificates
+keep their original score out of 30 and remain verifiable through the original links.
