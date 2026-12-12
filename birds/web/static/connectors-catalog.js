@@ -3,7 +3,7 @@ import { button, copyText, h, icon, t } from "./core.js";
 import { dialogShell } from "./conversation.js";
 import { candidates, authKey } from "./connectors-data.js";
 
-const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[-’']/g, " ").trim();
 const keyOf = (url) => {
   try {
     return new URL(url).href;
@@ -35,7 +35,7 @@ function services(catalog, saved) {
   return items.sort((a, b) => Number(!!a.reason) - Number(!!b.reason));
 }
 
-export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }) {
+export function openCatalog(trigger, { url, load, savedList, candidateEl, removeAsk }) {
   const active = document.querySelector(".cn-catalog[open]");
   if (active) return active;
   const href = new URL("./connectors-catalog.css", import.meta.url).href;
@@ -71,11 +71,24 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
     render();
   }
 
+  function access(item) {
+    const rec = saved.get(item.key);
+    const { c } = item;
+    const auth = rec?.auth.kind || c.auth;
+    const ro = rec ? rec.tools?.length && rec.tools.every((t) => t.read_only === true) : c.tools && c.readOnly === c.tools;
+    return { auth, read: ro ? t("cn.read") : "" };
+  }
+
   function render() {
     const terms = fold(search.value).split(/\s+/);
-    const shown = items.filter((item) =>
-      (!onlyMine || saved.has(item.key)) && (!item.custom || saved.has(item.key)) &&
-      (!category.value || item.id === category.value) && terms.every((term) => item.search.includes(term)));
+    const shown = items.filter((item) => {
+      if ((onlyMine || item.custom) && !saved.has(item.key)) return false;
+      const { auth, read } = access(item);
+      const f = category.value;
+      if (f && f !== item.id && f !== "@" + auth && !(f === "@read" && read)) return false;
+      const index = item.search + " " + fold([auth, t(authKey({ auth })), read].join(" "));
+      return terms.every((term) => index.includes(term));
+    });
     all.setAttribute("aria-pressed", String(!onlyMine));
     mine.setAttribute("aria-pressed", String(onlyMine));
     mine.lastChild.textContent = `${t("cn.catalog.mine")} (${saved.size})`;
@@ -96,7 +109,7 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
     for (const item of shown) {
       const { c, key, reason } = item;
       const record = saved.get(key);
-      const access = record ? "cn.catalog.added" : reason ? "cn.catalog.disabled" : authKey(c);
+      const badge = record ? "cn.catalog.added" : reason ? "cn.catalog.disabled" : authKey(c);
       const symbol = { oauth: "shield", none: "read_page", bearer: "keyboard", header: "keyboard" }[c.auth];
       const tile = h("button", {
         type: "button", class: "cn-tile", "data-host": c.host, "data-access": record ? "saved" : reason ? "disabled" : c.auth,
@@ -106,7 +119,7 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
       h("span", { class: "cn-id" }, h("strong", { text: c.name }), h("span", { class: "cn-category muted", text: item.category || c.host })),
       icon("chevron"),
       c.description && h("span", { class: "cn-summary", text: c.description }),
-      h("span", { class: "cn-access" }, icon(record ? "check" : reason ? "info" : symbol || "connect_mcp"), t(access)));
+      h("span", { class: "cn-access" }, icon(record ? "check" : reason ? "info" : symbol || "connect_mcp"), [t(badge), !reason && access(item).read].filter(Boolean).join(" · ")));
       if (item === previous) tile.dataset.previous = "1";
       grid.append(h("li", null, tile));
     }
@@ -137,8 +150,10 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
       }, { "data-act": "cn-remove", "aria-label": t("cn.remove.aria", { name: rec.label }) });
       actions.replaceChildren(rm);
     };
-    const card = candidateEl(record ? { ...c, state: "linked" } : c, { saved: record, onConnected: (rec) => {
+    const linked = record && (c.state !== "ready" || record.auth.kind === "none");
+    const card = candidateEl(linked ? { ...c, state: "linked" } : c, { saved: record, refresh: start, onConnected: (rec) => {
       saved.set(key, rec);
+      if (results.isConnected) return render(); // Returned to the list during the handshake.
       remove(rec);
       status.focus();
     } });
@@ -146,7 +161,7 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
     status.tabIndex = -1;
     const connect = card.querySelector(".cn-connect");
     if (record) remove(record);
-    else if (connect) actions.append(connect);
+    if (connect) actions.append(connect);
     const pane = h("div", { class: "cn-detail" }, h("ul", { class: "cn-list" }, card));
     if (example) {
       const copy = button("btn-icon btn-quiet", "copy", t("cn.catalog.copy"), () => copyText(example, null, { button: copy }));
@@ -162,20 +177,29 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
     name.focus({ preventScroll: true });
   }
 
-  async function start() {
+  async function start(target = url) {
+    heading.hidden = false;
+    back.hidden = true;
     main.replaceChildren(h("p", { class: "cn-blank", role: "status", text: t("cn.set.loading") }));
     try {
       const [catalog, mine] = await Promise.all([load(), savedList()]);
       if (!dialog.open) return;
       saved = new Map(mine.list.map((rec) => [keyOf(rec.url), rec]));
       items = services(catalog, saved);
+      const selected = category.value;
       category.replaceChildren(h("option", { value: "", text: t("cn.catalog.categories") }),
         ...catalog.categories.filter((cat) => items.some((it) => it.id === cat.id))
-          .map((cat) => h("option", { value: cat.id, text: cat.label })));
-      browse();
+          .map((cat) => h("option", { value: cat.id, text: cat.label })),
+        h("optgroup", { label: t("cn.access") },
+          [...new Set(items.map((item) => access(item).auth)), "read"].map((kind) =>
+            h("option", { value: "@" + kind, text: t(kind === "read" ? "cn.read" : authKey({ auth: kind })) }))));
+      category.value = selected;
+      previous = items.find((it) => it.c.url === target);
+      if (previous) detail(previous);
+      else browse();
     } catch {
       main.replaceChildren(h("div", { class: "cn-blank" }, h("p", { role: "alert", text: t("cn.catalog.down") }),
-        button("btn-outline", "retry", t("cn.retry"), start)));
+        button("btn-outline", "retry", t("cn.retry"), () => start(target))));
     }
   }
   search.addEventListener("input", render);

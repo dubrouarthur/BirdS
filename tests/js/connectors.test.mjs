@@ -118,6 +118,9 @@ test("the card: candidates checked again, their state, access and tools lines", 
   assert.equal(D.authKey(a), "cn.auth.optional");
   assert.deepEqual(D.toolsKey(a), ["cn.tools.ro", { n: 2 }]);
   assert.deepEqual(D.toolsKey({ tools: 3, readOnly: 2 }, true), ["cn.tools.mixed", { n: 3, ro: 2 }]);
+  assert.deepEqual(D.toolsKey({ tools: 3, readOnly: 2 }), ["cn.tools.mixed", { n: 3, ro: 2 }]);
+  assert.deepEqual(D.toolsKey({ tools: 1, readOnly: 1 }), ["cn.tools.single", { n: 1 }]);
+  assert.deepEqual(D.toolsKey({ tools: 1, readOnly: 2 }), ["cn.tools.one", { n: 1 }]);
   assert.deepEqual(D.toolsKey({ tools: 0, readOnly: 0 }, true), ["cn.tools.n", { n: 0 }]);
   assert.deepEqual(D.sourceKey(a), ["cn.source.bird", { date: "2026-12-09" }]);
   assert.equal(b.state, "linked");

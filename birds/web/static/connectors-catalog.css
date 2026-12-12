@@ -215,6 +215,7 @@
 }
 .cn-actions {
   display: flex;
+  gap: 8px;
   justify-content: flex-end;
   border-block-start: 1px solid var(--line);
   padding: 14px var(--cn-pad);
@@ -268,6 +269,7 @@
     row-gap: 9px;
   }
   .cn-actions .btn {
-    inline-size: 100%;
+    flex: auto;
+    padding-inline: 8px;
   }
 }

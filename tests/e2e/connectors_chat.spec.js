@@ -110,7 +110,15 @@ async function run(browser, cfg) {
   const page = await context.newPage();
   const errors = [];
   const third = [];
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  let expectedStatus;
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    if (expectedStatus && m.location().url === URL + "api/connectors/connect" && m.text().includes("status of " + expectedStatus)) {
+      expectedStatus = null;
+      return;
+    }
+    errors.push(m.text());
+  });
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("request", (r) => {
     if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url())) third.push(r.url());
@@ -172,6 +180,13 @@ async function run(browser, cfg) {
   await invalid.fill("a");
   check(await page.locator(".cn-sheet [role=alert]").isHidden(), "correcting the token clears its error");
   await shot(page, cfg, "3-token-sheet");
+  expectedStatus = 422;
+  await page.click('[data-act="cn-token-go"]');
+  const alert = page.locator(".cn-sheet [role=alert]");
+  await alert.waitFor();
+  expectedStatus = null;
+  check(/droits|permissions/.test(await alert.textContent()) && await invalid.inputValue() === "",
+    "a rejected credential gives a usable remedy, clears the secret and keeps the sheet open");
   await page.fill(".cn-sheet input[type=password]", TOKEN);
   await page.click('[data-act="cn-token-go"]');
   await lastCard(page).locator(".cn-done").waitFor();
@@ -273,6 +288,11 @@ async function run(browser, cfg) {
   check(await tileCount() === 5 && await catalog.locator('[data-access=saved]').count() === 2, "catalogue includes all five services and both saved connections");
   await shot(page, cfg, "9-catalogue");
   const query = catalog.getByRole("searchbox");
+  await query.fill(lang === "fr" ? "sans compte" : "no account");
+  check(await tileCount() === 1 && await catalog.locator(".cn-tile strong").innerText() === "Carnet",
+    "search matches the access method on a saved service");
+  await query.fill(lang === "fr" ? "lecture seule" : "read only");
+  check(await tileCount() === 0, "the real tools supersede a stale read-only claim in search");
   await query.fill("reunions RECAPITULER");
   check(await tileCount() === 1, "search matches words in a task in any order, ignoring case and accents");
   await catalog.locator(".cn-tile").click();
@@ -285,9 +305,29 @@ async function run(browser, cfg) {
   await catalog.locator(".cn-blank button").click();
   await catalog.getByRole("combobox").selectOption("notes");
   check(await tileCount() === 2, "category filters on its own");
+  await catalog.getByRole("combobox").selectOption("@bearer");
+  check(await tileCount() === 1 && await catalog.locator(".cn-tile strong").innerText() === "Coffre",
+    "access filters distinguish token services from authorization and open services");
   await catalog.getByRole("combobox").selectOption("");
   await catalog.locator(".cn-filters button").nth(1).click();
   check(await tileCount() === 2, "saved filter shows only the existing records");
+  await catalog.locator('[data-host="coffre.example.com"].cn-tile').click();
+  const reconnect = catalog.locator('[data-act="cn-connect"]');
+  check(/Reconnect/.test(await reconnect.innerText()), "a protected service allows renewal without deleting its record");
+  await shot(page, cfg, "9-reconnect");
+  await reconnect.click();
+  await page.waitForSelector(".cn-sheet input[type=password]");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches('[data-act="cn-connect"]'));
+  check(JSON.parse(await page.evaluate(() => localStorage.getItem("bird.connectors"))).length === 2,
+    "cancelling renewal leaves the existing access in place");
+  await reconnect.click();
+  await page.fill(".cn-sheet input[type=password]", TOKEN);
+  await page.click('[data-act="cn-token-go"]');
+  await catalog.locator(".cn-done").waitFor();
+  check(JSON.parse(await page.evaluate(() => localStorage.getItem("bird.connectors"))).length === 2,
+    "renewal updates the same record without a duplicate");
+  await catalogBack.click();
   const carnet = catalog.locator('[data-host="carnet.example.com"].cn-tile');
   await carnet.click();
   await catalog.locator('[data-act="cn-remove"]').click();
@@ -298,6 +338,21 @@ async function run(browser, cfg) {
   await carnet.click();
   check(await catalog.locator(".cn-facts").isVisible() && await panel.locator(".cn-row").count() === 1, "opening a service shows access and data sharing before connecting");
   await shot(page, cfg, "10-details");
+  expectedStatus = 400;
+  await page.route("**/api/connectors/connect", (route) => route.fulfill({
+    status: 400, json: { detail: { code: "card_expired", message: "old signature" } },
+  }), { times: 1 });
+  await catalog.locator('[data-act="cn-connect"]').click();
+  const fresh = catalog.locator('[data-act="cn-refresh"]');
+  await fresh.waitFor();
+  expectedStatus = null;
+  check(!await catalog.locator(".cn-connect").count() && /expir/.test(await catalog.locator(".cn-error").innerText()),
+    "a stale signed action is replaced with a localized refresh");
+  await shot(page, cfg, "10-expired");
+  await fresh.click();
+  await catalog.locator(".cn-connect").waitFor();
+  check(fetches === 3 && await catalog.locator(".cn-name").innerText() === "Carnet" && await panel.locator(".cn-row").count() === 1,
+    "refresh retrieves a signed card for the same service and still requires consent");
   await page.route("**/api/connectors/connect", (route) => route.fulfill({ json: {} }), { times: 1 });
   await catalog.locator('[data-act="cn-connect"]').click();
   await catalog.locator(".cn-error").waitFor();
@@ -310,7 +365,7 @@ async function run(browser, cfg) {
   await catalog.locator(".cn-done").waitFor();
   check(await panel.locator(".cn-row").count() === 2, "a signed catalogue card connects through the same endpoint and updates settings");
   await catalogBack.click();
-  check(await carnet.getAttribute("data-access") === "saved" && fetches === 2, "connection updates the list without fetching the catalogue for every filter");
+  check(await carnet.getAttribute("data-access") === "saved" && fetches === 3, "connection updates the list without fetching the catalogue for every filter");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.activeElement?.matches('#reglages-connecteurs [data-act="cn-catalog"]'));
   await backToChat(page);
@@ -337,6 +392,23 @@ async function run(browser, cfg) {
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.activeElement?.id === "composer-input");
   check(await page.inputValue("#composer-input") === draft, "the draft is unchanged and the message box has focus again");
+  // An old chat card can get a fresh signature without sending the question again.
+  await ask(page, tx.add("Agenda"));
+  const oldCard = lastCard(page);
+  expectedStatus = 400;
+  await page.route("**/api/connectors/connect", (route) => route.fulfill({
+    status: 400, json: { detail: { code: "card_expired", message: "old signature" } },
+  }), { times: 1 });
+  await oldCard.locator('[data-act="cn-connect"]').click();
+  const refresh = oldCard.locator('[data-act="cn-refresh"]');
+  await refresh.waitFor();
+  expectedStatus = null;
+  await refresh.click();
+  await catalog.locator(".cn-connect").waitFor();
+  check(await catalog.locator(".cn-name").innerText() === "Agenda" && !(await page.locator(".cn-sheet[open]").count()),
+    "a stale chat card opens the right catalogue entry without starting authorization");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches('[data-act="cn-refresh"]'));
   check(errors.length === 0, `no CSP or script error${errors.length ? `: ${errors[0]}` : ""}`);
   check(third.length === 0, `the page contacts no third party${third.length ? `: ${third[0]}` : ""}`);
   await context.close();

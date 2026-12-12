@@ -184,8 +184,8 @@ export function authKey(c) {
 export function toolsKey(c, connected = false) {
   if (connected && c.tools === 0) return ["cn.tools.n", { n: 0 }];
   if (c.tools === null || c.tools <= 0) return ["cn.tools.later", {}];
-  if (c.readOnly !== null && c.readOnly === c.tools) return ["cn.tools.ro", { n: c.tools }];
-  if (connected && c.readOnly > 0) return ["cn.tools.mixed", { n: c.tools, ro: c.readOnly }];
+  if (c.readOnly === c.tools) return [c.tools === 1 ? "cn.tools.single" : "cn.tools.ro", { n: c.tools }];
+  if (c.readOnly > 0 && c.readOnly < c.tools) return ["cn.tools.mixed", { n: c.tools, ro: c.readOnly }];
   return [c.tools === 1 ? "cn.tools.one" : "cn.tools.n", { n: c.tools }];
 }
 

@@ -1,11 +1,4 @@
-// The chat's MCP connectors (docs/MCP.md): the « Connecteur » card under an answer (the connect_mcp tool's result,
-// birds/harness/tools/connectors.py), the sheet that asks for a token (a sealed field: the value goes to Bird's server
-// once, is sealed there and never comes back) or sends the person to the service's own authorization page (OAuth),
-// and « Connecteurs » in Réglages. Nothing is connected without a click on « Connecter », whose address the server
-// signed (the card shows exactly what will be connected). Built with h() and text nodes only: the names and
-// descriptions are a registry's or a server's words, data here. Logic in connectors-data.js, strings in
-// connectors-i18n.js, styles in connectors.css (loaded with this file).
-
+// Chat, Settings and authorization sheets. Only a signed card can initiate a connection.
 import { announce, button, h, icon, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CONNECTORS_STRINGS } from "./connectors-i18n.js";
@@ -58,10 +51,10 @@ async function api(path, { method = "GET", body } = {}) {
 // — keeping what was connected
 
 /** After a connection: this browser keeps the record and its sealed value (signed out), or counts the account's. */
-function keep(got) {
+function keep(got, renew) {
   const st = storage();
   const owner = hooks.owner();
-  if (got.storage === "account" && owner) D.setAccountCount(st, owner, D.accountCount(st, owner) + 1);
+  if (got.storage === "account" && owner) D.setAccountCount(st, owner, D.accountCount(st, owner) + (renew ? 0 : 1));
   else {
     const record = D.cleanRecord(got.record);
     if (!record) throw new Error(t("cn.error"));
@@ -117,7 +110,7 @@ function facts(c, connected = null) {
     c.sends && row("cn.sends", c.sends, "cn-fact-wide"));
 }
 
-function connectedLine(name, tools) {
+function connectedLine(tools) {
   const names = (tools || []).map((x) => String(x.title || x.name || "")).filter(Boolean).slice(0, 6);
   const n = (tools || []).length;
   return h("p", { class: "cn-done", role: "status" },
@@ -126,7 +119,8 @@ function connectedLine(name, tools) {
     names.length > 0 && h("span", { class: "cn-done-tools muted", text: names.join(" · ") + (n > names.length ? " …" : "") }));
 }
 
-function candidateEl(c, { saved, onConnected } = {}) {
+function candidateEl(c, { saved, onConnected, refresh } = {}) {
+  const label = t(saved ? "cn.reconnect" : "cn.connect");
   const status = h("div", { class: "cn-status", "aria-live": "polite" });
   const details = facts(c, saved);
   let act = null;
@@ -136,11 +130,19 @@ function candidateEl(c, { saved, onConnected } = {}) {
     if (!card?.querySelector(".cn-connect")) card?.querySelector(".cn-lead")?.remove();
     // The live listing may differ from the last catalogue check, especially its read-only count.
     details.replaceWith(facts(c, got.connected));
-    status.replaceChildren(connectedLine(got.connected?.label || c.name, got.tools || got.connected?.tools));
+    status.replaceChildren(connectedLine(got.tools || got.connected.tools));
     announce(t("cn.connected.toast", { name: got.connected?.label || c.name }));
     onConnected?.(got.connected);
   };
   const fail = (err) => {
+    if (err.code === "card_expired" && c.source !== "bird") act.remove();
+    else if (err.code === "card_expired") {
+      const reload = button("btn-primary", "retry", t("cn.refresh"), () =>
+        refresh ? refresh(c.url) : openConnectorCatalog(reload, c.url), { "data-act": "cn-refresh" });
+      act.replaceWith(reload);
+      reload.focus();
+      err.message = t("cn.expired");
+    }
     status.replaceChildren(h("p", { class: "cn-error", role: "alert" }, icon("alert"), h("span", { text: err.message || t("cn.error") })));
     if (onConnected) status.focus(); // the catalogue action stays visible even when the error is below the fold
   };
@@ -152,11 +154,11 @@ function candidateEl(c, { saved, onConnected } = {}) {
     try {
       const got = await api("/api/connectors/connect", { method: "POST", body: { token: c.token, lang: lang() } });
       if (got.connected) {
-        keep(got);
+        keep(got, saved);
         showConnected(got);
         toast(t("cn.connected.toast", { name: got.connected.label }), "ok");
       } else if (!act.isConnected) return; // the person already left the catalogue detail
-      else if (got.needs === "token") openTokenSheet(c, got, act, showConnected);
+      else if (got.needs === "token") openTokenSheet(c, got, act, showConnected, fail, saved);
       else if (got.needs === "oauth") openOAuthSheet(c, got, act, showConnected);
       else throw new Error(t("cn.error"));
     } catch (err) {
@@ -164,13 +166,16 @@ function candidateEl(c, { saved, onConnected } = {}) {
     } finally {
       act.removeAttribute("aria-busy");
       act.disabled = false;
-      act.lastChild.textContent = t("cn.connect");
+      act.lastChild.textContent = label;
       if (act.isConnected && document.activeElement === document.body) act.focus({ preventScroll: true });
     }
   };
-  if (c.state === "ready") act = button("btn-primary btn-small cn-connect", "connect_mcp", t("cn.connect"), start, { "aria-label": t("cn.connect.aria", { name: c.name }), "data-act": "cn-connect" });
+  if (c.state === "ready") act = button("btn-primary btn-small cn-connect", saved ? null : "connect_mcp", label, start,
+    { "aria-label": saved ? label : t("cn.connect.aria", { name: c.name }), "data-act": "cn-connect" });
   const by = [c.publisher, c.host].filter((x, i, a) => x && a.indexOf(x) === i).join(" · ");
   const [sk, sv] = D.sourceKey(c);
+  if (Number.isFinite(Date.parse(sv.date)))
+    sv.date = new Date(sv.date).toLocaleDateString(lang(), { dateStyle: "medium", timeZone: "UTC" }).replaceAll(" ", "\u00a0");
   if (c.state === "refused")
     return h("li", { class: "cn-item cn-refused", "data-state": "refused" },
       h("p", { class: "cn-error", role: "alert" }, icon("ban"), h("span", { text: `${t("cn.refused")} · ${c.host}` })),
@@ -222,7 +227,7 @@ export function renderConnector(w) {
     const empty = h("p", { class: "widget-note", text: mode === "remove" ? t("cn.remove.none", { q: String(w.query || "").slice(0, 60) }) : `${t("cn.mine.none")} ${t("cn.mine.try")}` });
     if (!list.length) el.append(empty);
     const rows = list.length ? list : D.mineOf(w);
-    if (!rows.length) el.append(catalogButton());
+    if (mode === "list" || !rows.length) el.append(catalogButton());
     if (rows.length) el.append(mineEl(rows, { onGone: () => el.querySelector(".cn-mine li") || el.querySelector(".cn-mine").replaceWith(h("p", { class: "widget-note", text: t("cn.mine.none") })) }));
     return el;
   }
@@ -253,7 +258,7 @@ function sheetShell(title, trigger, onClose) {
 }
 
 /** A token, typed in a password field: sent once to Bird's server, which seals it; the field is emptied at once. */
-function openTokenSheet(c, got, act, onDone) {
+function openTokenSheet(c, got, act, onDone, fail, renew) {
   const header = got.auth === "header" ? c.header : "";
   const fid = `cn-secret-${Math.random().toString(36).slice(2, 8)}`;
   const input = h("input", { id: fid, type: "password", autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-describedby": `${fid}-lead`, "data-sealed": "1" });
@@ -290,12 +295,15 @@ function openTokenSheet(c, got, act, onDone) {
     try {
       const res = await api("/api/connectors/connect", { method: "POST", body: { token: c.token, secret, lang: lang() } });
       if (!res.connected) throw new Error(t("cn.error"));
-      keep(res);
+      keep(res, renew);
       dialog.close();
       onDone(res);
       toast(t("cn.connected.toast", { name: res.connected.label }), "ok");
     } catch (ex) {
-      showError(ex.message || t("cn.error"));
+      if (ex.code === "card_expired") {
+        dialog.close();
+        fail(ex);
+      } else showError(["bad_header", "unauthorized"].includes(ex.code) ? t("cn.invalid") : ex.message);
     } finally {
       go.disabled = false;
       go.textContent = t("cn.sheet.token.go");
@@ -369,11 +377,11 @@ async function savedList() {
 }
 
 // Shared by Settings and the chat's tools menu. Browsing never contacts a third-party service.
-export async function openConnectorCatalog(trigger = document.activeElement) {
+export async function openConnectorCatalog(trigger = document.activeElement, url) {
   sheet();
   try {
     const { openCatalog } = await import("./connectors-catalog.js");
-    return openCatalog(trigger, { load: () => api(`/api/connectors/catalog?lang=${lang()}`), savedList, candidateEl, removeAsk });
+    return openCatalog(trigger, { url, load: () => api(`/api/connectors/catalog?lang=${lang()}`), savedList, candidateEl, removeAsk });
   } catch {
     toast(t("cn.set.down"), "error");
   }
