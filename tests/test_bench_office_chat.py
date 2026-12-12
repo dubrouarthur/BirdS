@@ -56,8 +56,8 @@ def events(case, defect=""):
         {"type": "step", "index": 0, "status": "done", "seconds": 0.4},
         {"type": "delta", "content": "synthetic-private-marker"},
         {"type": "answer", "content": "Success", "files": [delivered(case, defect)]},
-        {"type": "usage", "first_token_seconds": 0.23, "seconds": 2.5},
-        {"type": "usage", "first_token_seconds": 0.23, "seconds": 2.5},
+        {"type": "usage", "model_id": "bird-35b-fast", "first_token_seconds": 0.23, "seconds": 2.5},
+        {"type": "usage", "model_id": "bird-35b-fast", "first_token_seconds": 0.23, "seconds": 2.5},
         {"type": "done"},
     ]
 
@@ -70,11 +70,22 @@ def response(rows):
     )
 
 
+@pytest.mark.parametrize("model, reason", [(None, "model_unverified"), ("other-private-model", "model_mismatch")])
+def test_model_is_checked_from_the_response(model, reason):
+    rows = events("word")
+    for row in rows:
+        if row["type"] == "usage":
+            row["model_id"] = model
+    result = bench.run("word", live=True, transport=httpx.MockTransport(lambda req: response(rows)))
+    assert result["error"] == reason and "other-private-model" not in json.dumps(result)
+
+
 def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_path, capsys):
     requests = []
 
     def send(req):
         assert str(req.url) == bench.BASE + "/api/chat" and req.method == "POST"
+        assert req.headers["x-bird-mode"] == "server"
         assert not {"authorization", "cookie", "x-api-key"}.intersection(req.headers)
         data = json.loads(req.content)
         assert data["temporary"] is True and data["model"] == "bird-35b-fast"
@@ -86,7 +97,7 @@ def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_pat
     real_client = httpx.Client
 
     def client(**kw):
-        assert kw["trust_env"] is False and kw["follow_redirects"] is False
+        assert kw["trust_env"] is True and kw["follow_redirects"] is False
         return real_client(**{**kw, "transport": httpx.MockTransport(send)})
 
     monkeypatch.setattr(bench.httpx, "Client", client)

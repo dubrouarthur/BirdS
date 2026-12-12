@@ -1,11 +1,14 @@
 """Bird inference A/B on an HF endpoint. Default prints a plan with zero network access.
 
     .venv/bin/python scripts/bench_inference.py --words 128 2048 --tokens 128
+    python3 scripts/bench_inference.py --bird-fast --live --tokens 64
     .venv/bin/python scripts/bench_inference.py --live --expect-context 16384 --out A.json
     # Change ONE server setting separately, wait for the replica to be ready, keep the same hardware and load.
     .venv/bin/python scripts/bench_inference.py --live --expect-context 32768 --out B.json
 
 Uses the profile's usual environment (default BIRD_MODEL_35B_FAST_BASE_URL and BIRD_MODEL_35B_FAST_API_KEY).
+--bird-fast selects the endpoint pinned in the Bird code evaluation and requires only
+BIRD_MODEL_35B_FAST_API_KEY in this process. No other API key or URL is used in that mode.
 Only --live sends requests. At most two metadata reads and 36 bounded generations, no retries.
 --words sizes the synthetic payload, never the server context. --expect-context checks the served
 window (/props per slot or /v1/models), even if the configured client limit differs.
@@ -148,7 +151,16 @@ def _aggregate(batches):
 
 def _run(args, report, transport):
     spec = models.REGISTRY[args.profile]
-    endpoint = models.endpoint(spec, os.environ)
+    if args.bird_fast:
+        # Pin the destination, route and model, even in a checkout with a different default provider.
+        from scripts.code_arms_eval import ENDPOINT
+
+        key = os.environ.get(spec.env_key, "").strip()
+        if not key:
+            return "missing_bird_fast_secret"
+        endpoint = models.endpoint(spec, {spec.env_base: ENDPOINT, spec.env_key: key})
+    else:
+        endpoint = models.endpoint(spec, os.environ)
     if not endpoint or not models._inference_endpoint(endpoint.base_url):
         return "missing_or_invalid_hf_endpoint"
     base = llm.normalize_base_url(endpoint.base_url)
@@ -198,6 +210,7 @@ def _run(args, report, transport):
 def main(argv=None, *, transport=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--bird-fast", action="store_true", help="Use Bird's pinned 35B Fast inference endpoint")
     parser.add_argument("--profile", choices=models.REGISTRY, default="bird-35b-fast")
     parser.add_argument("--words", nargs="+", type=int, default=[128, 2048])
     parser.add_argument("--tokens", type=int, default=128, help="maximum output tokens per generation")
@@ -206,6 +219,8 @@ def main(argv=None, *, transport=None):
     parser.add_argument("--expect-context", type=int)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
+    if args.bird_fast and args.profile != models.BIRD_35B_FAST.key:
+        parser.error("--bird-fast requires the bird-35b-fast profile")
     count = 6 * args.rounds * len(args.words)
     if len(set(args.words)) != len(args.words) or not all(1 <= w <= 8192 for w in args.words):
         parser.error("use distinct lengths of 1 to 8192 words")

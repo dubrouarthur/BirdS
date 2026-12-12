@@ -33,6 +33,7 @@ from pptx import Presentation
 from pptx.util import Inches
 
 BASE = "https://www.askbird.io"
+MODEL = "bird-35b-fast"
 CASES = ("word", "slides")
 EXPECTED = {"word": "rapport-v3.docx", "slides": "budget-v2.pptx"}
 LIMIT = 16 * 1024 * 1024
@@ -92,7 +93,7 @@ def payload(case):
     return {
         "messages": [{"role": "user", "content": prompt}],
         "made": made,
-        "model": "bird-35b-fast",
+        "model": MODEL,
         "lang": "fr" if case == "word" else "en",
         "temporary": True,
         "reflexion": "auto",
@@ -204,6 +205,12 @@ def measure(case, lines, result, start=None):
         if kind == "delta" and event.get("content") and result["first_delta_s"] is None:
             result["first_delta_s"] = elapsed()
         if kind == "usage":
+            # A requested model can be replaced during maintenance. Never attribute
+            # that run to the Fast endpoint or report an untrusted label verbatim.
+            if event.get("model_id"):
+                if event["model_id"] != MODEL:
+                    return "model_mismatch"
+                result["model"] = MODEL
             for key, field in (("first_token_seconds", "first_token_s"), ("seconds", "server_s")):
                 if (value := _seconds(event.get(key))) is not None:
                     result[field] = value
@@ -216,6 +223,8 @@ def measure(case, lines, result, start=None):
             result["done_s"] = elapsed()
             if answer is None:
                 return "missing_answer"
+            if not result.get("model"):
+                return "model_unverified"
             result["checks"] = checks(case, answer)
             return None if all(result["checks"].values()) else "verification"
     return "incomplete"
@@ -282,9 +291,12 @@ def run(case, *, live=False, replay=None, transport=None):
                 result["error"] = measure(case, lines, result)
         elif live:
             data = payload(case)
-            with httpx.Client(timeout=260, follow_redirects=False, trust_env=False, transport=transport) as client:
+            # Use the same HTTPS proxy and system trust store as the public chat.
+            # Each case starts with a fresh, anonymous client. Never follow redirects.
+            with httpx.Client(timeout=260, follow_redirects=False, trust_env=True, transport=transport) as client:
                 start = time.monotonic()
-                with client.stream("POST", BASE + "/api/chat", json=data, headers={"Origin": BASE}) as response:
+                headers = {"Origin": BASE, "X-Bird-Mode": "server"}
+                with client.stream("POST", BASE + "/api/chat", json=data, headers=headers) as response:
                     result["headers_s"] = _seconds(time.monotonic() - start)
                     result["http_status"] = response.status_code
                     result["error"] = (

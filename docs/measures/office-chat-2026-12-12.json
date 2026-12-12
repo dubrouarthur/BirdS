@@ -1,0 +1,51 @@
+{
+  "mode": "live",
+  "results": {
+    "word": {
+      "headers_s": 0.911,
+      "first_token_s": 2.04,
+      "first_delta_s": 6.327,
+      "answer_s": 12.014,
+      "done_s": 14.19,
+      "server_s": 11.04,
+      "steps": 2,
+      "failed_steps": 0,
+      "steps_s": 0.37,
+      "checks": {
+        "version": true,
+        "opened": true,
+        "target": true,
+        "edit": true,
+        "table": true,
+        "header": true,
+        "preview": true
+      },
+      "error": null,
+      "http_status": 200,
+      "model": "bird-35b-fast"
+    },
+    "slides": {
+      "headers_s": 0.517,
+      "first_token_s": 0.24,
+      "first_delta_s": 4.097,
+      "answer_s": 7.886,
+      "done_s": 8.853,
+      "server_s": 7.32,
+      "steps": 2,
+      "failed_steps": 0,
+      "steps_s": 0.35,
+      "checks": {
+        "version": true,
+        "opened": true,
+        "target": true,
+        "edit": true,
+        "table": true,
+        "notes": true,
+        "preview": true
+      },
+      "error": null,
+      "http_status": 200,
+      "model": "bird-35b-fast"
+    }
+  }
+}

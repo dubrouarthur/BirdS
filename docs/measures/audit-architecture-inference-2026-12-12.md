@@ -120,6 +120,19 @@ La mini-application a été créée par l’agent Web public. La CLI de l’Atel
 
 Au premier tour de code, les trois étapes de vérification ont duré 39,65 s, 20,76 s et 20,25 s. Les deux premières ont testé les mêmes gestes sans aucune modification. Le résultat initial réapparaissait après la remise à zéro, ce qui pouvait invalider le test. Le correctif reconnaît ce retour uniquement si un autre contrôle a démontré le changement intermédiaire avec exactement la même saisie. Dans Chromium local, avec le script du Runner et le code livré, trois contrôles sur trois passent. Désactiver le bouton fait échouer le contrôle correspondant. Le gain de temps sur le service déployé reste à mesurer.
 
+### Deuxième passage sur la même API publique
+
+Le 12 décembre à 11 h 52 UTC, le [banc Office](../../scripts/bench_office_chat.py) a demandé et contrôlé le modèle `bird-35b-fast` sur la version `3519578`. Les [compteurs anonymisés](office-chat-2026-12-12.json) regroupent les durées, les statuts HTTP et les résultats des sept contrôles par document. Les deux fichiers passent les quatorze contrôles. Un changement de modèle, un flux incomplet ou la perte d’une cellule doivent faire échouer le banc.
+
+| Fichier | Premier jeton moteur | Premier fragment de texte reçu | Fichier reçu | Fin du flux |
+|---|---:|---:|---:|---:|
+| Word | 2,04 s | 6,33 s | 12,01 s | 14,19 s |
+| PowerPoint | 0,24 s | 4,10 s | 7,89 s | 8,85 s |
+
+Les deux premières requêtes Word comptaient exactement 5 841 jetons d’entrée, dont zéro en cache. Les temps de traitement de l’entrée mesurés par le serveur ont été de 61,880 s puis 1,828 s. Le débit de sortie agrégé de ces deux tours est proche de 107 puis 111 jetons/s. Diminuer le nombre de jetons d’entrée ne suffit pas à expliquer cet écart. La présentation bénéficiait de 5 700 jetons en cache sur 5 704 au second passage.
+
+Pour reproduire, exécuter `.venv/bin/python scripts/bench_office_chat.py` pour la vérification locale ou ajouter `--live --out compteurs.json` pour deux demandes temporaires sur le service public. Les demandes utilisent le quota du service. Le contrôle de version dans le test Word repose sur deux originaux volontairement différents.
+
 ## Expérience suivante sur Hugging Face
 
 1. **Établir le témoin.** Lire la capacité réellement servie par séquence, la version de llama.cpp, la charge, la mémoire GPU, le taux de cache, les redémarrages et le nombre de requêtes en file. Le relevé du 10 décembre indiquait `--parallel 1`. Sa valeur actuelle reste à vérifier.
@@ -131,6 +144,9 @@ Au premier tour de code, les trois étapes de vérification ont duré 39,65 s, 2
 Le [banc d’essai](../../scripts/bench_inference.py) affiche son plan sans connexion réseau par défaut. L’option `--live` envoie des requêtes synthétiques sur l’endpoint configuré. `--expect-context` contrôle la fenêtre annoncée et ne la modifie pas. Les éventuels temps hors calcul comprennent aussi le réseau. Sans métrique explicite, la durée de file reste inconnue.
 
 ```sh
+# Sur un environnement Codex disposant de BIRD_MODEL_35B_FAST_API_KEY
+python3 scripts/bench_inference.py --bird-fast --live --tokens 64
+# Autres profils ou répliques configurés séparément
 .venv/bin/python scripts/bench_inference.py --words 128 2048 --rounds 2
 .venv/bin/python scripts/bench_inference.py --live --expect-context 160000 --rounds 2 --out temoin.json
 # Après réglage séparé de la réplique et vérification de sa stabilité

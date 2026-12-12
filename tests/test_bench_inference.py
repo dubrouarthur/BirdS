@@ -212,3 +212,33 @@ def test_failure_never_retries_or_leaks_details(capsys, response):
     assert bench.main(ARGS, transport=httpx.MockTransport(serve)) == 1
     result = capsys.readouterr().out
     assert len(calls) == 1 and "error" in json.loads(result) and "private" not in result
+
+
+def test_pinned_fast_requires_its_own_secret_and_never_uses_an_alternate(monkeypatch, capsys):
+    monkeypatch.delenv("BIRD_MODEL_35B_FAST_API_KEY")
+    monkeypatch.setenv("BIRD_API_KEY", "different-service-secret")
+    monkeypatch.setattr(bench.httpx, "Client", lambda *a, **k: pytest.fail("request without bound secret"))
+    assert bench.main([*ARGS, "--bird-fast"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "missing_bird_fast_secret"
+
+
+def test_pinned_fast_checks_only_the_fixed_origin_without_exposing_credentials(monkeypatch, capsys):
+    from scripts.code_arms_eval import ENDPOINT
+
+    monkeypatch.setenv("BIRD_MODEL_35B_FAST_BASE_URL", "https://other.invalid")
+    calls = []
+
+    def serve(req):
+        assert str(req.url).startswith(ENDPOINT + "/")
+        assert req.headers["authorization"] == "Bearer fake-secret"
+        calls.append(req.url.path)
+        if req.method == "GET":
+            return httpx.Response(200, json={"total_slots": 2})
+        assert req.url.path == "/v1/chat/completions"
+        assert json.loads(req.content)["model"] == "bird-35b-fast"
+        return stream({"choices": [{"delta": {"content": "response-marker"}}]})
+
+    assert bench.main([*ARGS, "--bird-fast"], transport=httpx.MockTransport(serve)) == 0
+    report = capsys.readouterr().out
+    assert all(value not in report for value in (ENDPOINT, "response-marker", "fake-secret"))
+    assert calls.count("/v1/chat/completions") == 6 and len(calls) == 8
