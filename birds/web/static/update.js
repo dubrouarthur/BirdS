@@ -1,13 +1,5 @@
-// A page older than the deployment: Bird's static files are versioned (birds/web/assets.py), but an open page never
-// learnt that a newer version was deployed, so a new tool's step read « Outil » and its card was dropped. The server
-// says its version (/api/health « version », X-Bird-Version on every chat response); app.js loads this module the
-// first time it differs from the page's own. Then:
-//   - at a safe moment (the tab seen again, or a message about to go) and with nothing to lose, the page reloads
-//     itself, once per version (sessionStorage guard, update-data.js): the open conversation and the saved draft come
-//     back, a message about to go is sent right after the reload;
-//   - otherwise one discreet line above the message box, « Nouvelle version de Bird disponible · Recharger » (no modal,
-//     never during a streaming answer, dismissible for this version).
-// Bird local's answers never count (another server, another version); a page not served under /static/v/ never checks.
+// /api/health and X-Bird-Version announce a deployment. Reload once when safe (update-data.js),
+// otherwise offer a manual reload above the composer. Only the page's own server counts.
 import { $, h, state } from "./core.js";
 import * as U from "./update-data.js";
 
@@ -52,11 +44,14 @@ function reload() {
   }
 }
 
-/** A safe moment (the tab seen again, the page idle): reload now if nothing is lost and not done yet for it. */
+// An automatic reload would close the canvas and send a reference instead of the edit target.
+const canReload = (snap) => $("canvas")?.hidden !== false && U.safeToReload(snap);
+
+/** A safe moment (the tab seen again, the page idle): reload once. */
 export function moment() {
   const ver = state.stale;
   const store = session();
-  if (!ver || !store || !U.safeToReload(hooks.snapshot())) return false;
+  if (!ver || !store || !canReload(hooks.snapshot())) return false;
   if (!U.mayReload(store, ver) || !U.markReload(store, ver, BAKED)) return false;
   reload();
   return true;
@@ -68,7 +63,7 @@ export function beforeSend(text, convId) {
   const store = session();
   if (!ver || !store) return false;
   const snap = { ...(hooks.snapshot() || {}), text: "" }; // the message itself goes through the reload
-  if (!U.safeToReload(snap) || !U.mayReload(store, ver)) return false;
+  if (!canReload(snap) || !U.mayReload(store, ver)) return false;
   try {
     store.setItem(RESEND, JSON.stringify({ text: String(text).slice(0, 24000), conv: convId || "", at: Date.now() }));
   } catch {

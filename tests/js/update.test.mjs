@@ -96,6 +96,33 @@ test("a reload happens only when nothing is lost", () => {
   assert.equal(safeToReload(null), false);
 });
 
+test("an open canvas survives tab focus and sending during a rollout, manual reload still works", async (t) => {
+  const update = await import("../../birds/web/static/update.js");
+  const storage = memory();
+  const canvas = { hidden: false };
+  let reloads = 0;
+  const previous = state.stale;
+  t.after(() => {
+    state.stale = previous;
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  globalThis.document = { getElementById: (id) => id === "canvas" ? canvas : null };
+  globalThis.window = { sessionStorage: storage, location: { reload: () => reloads++ } };
+  update.setUpdateHooks({ snapshot: () => ({ view: "chat" }) });
+  state.stale = B;
+  assert.equal(update.moment(), false);
+  assert.equal(update.beforeSend("Ajoute des images libres de droits à la page.", "conversation"), false);
+  assert.equal(storage.m.has("bird.resend"), false);
+  assert.equal(reloads, 0);
+  update.reloadNow();
+  assert.equal(reloads, 1);
+  canvas.hidden = true;
+  state.stale = A;
+  assert.equal(update.moment(), true);
+  assert.equal(reloads, 2);
+});
+
 test("the cards a page cannot draw are named once each", () => {
   const known = new Set(["weather", "places"]);
   assert.deepEqual(unknownTypes([{ type: "weather" }, { type: "draw" }, { type: "draw" }, null, { x: 1 }], known), [
