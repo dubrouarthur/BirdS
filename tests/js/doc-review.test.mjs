@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {install} from "../fixtures/fakedom.mjs";
 install();
-const {reviewText} = await import("../../birds/web/static/doc-review.js");
+const {reviewText,reviewPages} = await import("../../birds/web/static/doc-review.js");
 test("review keeps the exact version, combines notes in page order and skips empty pages",()=>{
   const text = reviewText("Plan-v2.docx", new Map([[3,"Fin"],[1,"Début"],[2," "]]),false,false);
   assert.match(text,/Plan-v2.docx.*Page 1 — Début.*Page 3 — Fin/s);
@@ -13,6 +13,28 @@ test("slides have slide numbers in the selected language",()=>{
   const notes = new Map([[2,"Title"]]);
   assert.match(reviewText("Plan.pptx",notes,true,true),/Slide 2 — Title/);
   assert.match(reviewText("Plan.pptx",notes,true,false),/Diapositive 2 — Title/);
+});
+
+test("missing renders take whole-file instructions without inventing a page or slide",()=>{
+  assert.deepEqual(reviewPages(undefined, false), []);
+  const media = {logo: btoa("logo")};
+  const p = {kind:"slides", slides:[{shapes:[{img:"logo"}]}], media};
+  assert.deepEqual(reviewPages(p, true), []); // old plan-based deck, not a rendered slide
+  assert.deepEqual(reviewPages({...p, rendered:true, slides:[null, {shapes:[{img:"logo"},{}]}]}, true), []);
+  assert.deepEqual(reviewPages({pages:[{img:"logo"}], media, rendered:false}, false), []);
+  const text = reviewText("Plan.pptx",new Map([[0,"Replace “20” with “30” throughout."]]),true,true);
+  assert.match(text,/Edit « Plan\.pptx »\.\nReplace “20” with “30” throughout\.\nPreserve/);
+  assert.doesNotMatch(text,/Slide|Page/);
+});
+
+test("a missing or corrupt preview never shifts later notes to another page",()=>{
+  for (const slides of [true,false]) {
+    const media = {bad:"%%%",ok:btoa("native")};
+    const shots = ["missing","bad","ok"].map(img=>slides ? {shapes:[{img}]} : {img});
+    const pages = reviewPages({rendered:true, media, [slides ? "slides" : "pages"]:shots}, slides);
+    assert.deepEqual(pages.map(page=>page.n),[3]);
+    URL.revokeObjectURL(pages[0].url);
+  }
 });
 
 test("two files may reuse a preview key without displaying the previous file", async () => {

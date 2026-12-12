@@ -14010,30 +14010,35 @@ html[data-first] #btn-new {
 .file-actions {margin-block:10px}
 .dr {width:min(1360px,96vw);height:92dvh;max-width:none;max-height:none;margin:auto;padding:0;border:none;border-radius:16px;background:var(--surface);color:var(--ink)}
 .dr::backdrop {background:rgb(8 15 32 / .65)}
-.dr[open] {display:grid;grid-template-columns:112px minmax(0,1fr) 292px;grid-template-rows:auto minmax(0,1fr)}
+.dr[open] {display:grid;grid-template-columns:112px minmax(0,1fr) 312px;grid-template-rows:auto minmax(0,1fr)}
 .dr header {grid-column:1/-1;padding:12px;border-bottom:1px solid var(--line)}
-.dr header strong {flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dr-title {flex:1;min-width:0}
+.dr-title > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dr-no-pages .dr-stage {grid-column:1/3}
+.dr-empty {max-width:38ch;text-align:center;margin:auto}
+.dr-empty p {margin:8px 0 0;color:var(--ink-2)}
 .dr nav,.dr-stage,.dr aside {overflow:auto;overscroll-behavior:contain;padding:12px}
 .dr nav button {display:block;width:100%;margin-bottom:10px;border:2px solid transparent;border-radius:8px;padding:4px;background:transparent;color:inherit;cursor:pointer}
 .dr nav button[aria-current=true] {border-color:currentColor}
 .dr img {display:block;width:100%;height:auto;background:white;box-shadow:0 2px 12px #1424411f}
 .dr-stage {display:flex;background:rgb(125 142 165 / .16);padding:20px}
-.dr-stage img {flex:none;margin:auto;max-width:980px}
-.dr-zoom img {width:150%;max-width:none}
+.dr-stage img {flex:none;margin:auto;width:auto;max-width:100%;max-height:100%}
+.dr-zoom img {width:150%;max-width:none;max-height:none}
 .dr aside {display:flex;flex-direction:column;gap:12px}
 .dr aside > div:first-child {justify-content:space-between;gap:4px}
 .dr aside > div:first-child button:first-child svg {transform:rotate(180deg)}
 .dr aside > div:first-child strong {font-size:.9rem}
-.dr textarea {font:inherit;color:inherit;background:var(--surface);padding:10px;border:1px solid var(--line);border-radius:10px;min-height:84px;resize:vertical}
+.dr textarea {font:inherit;color:inherit;background:var(--surface);padding:10px;border:1px solid var(--line);border-radius:10px;min-height:84px;min-width:0;resize:vertical}
 .dr small {color:var(--muted)}
 @media(max-width:850px){
 .dr {width:100vw;height:100dvh;border-radius:0}
 .dr[open] {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+.dr-no-pages .dr-stage {grid-column:auto}
 .dr nav {display:none}
-.dr aside {display:grid;grid-template-columns:1fr auto;gap:6px;max-height:43dvh}
+.dr aside {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;max-height:46dvh}
 .dr aside > div,.dr textarea,.dr-part {grid-column:1/-1}
 .dr aside small {align-self:center}
-.dr textarea {min-height:56px;height:68px}
+.dr textarea {min-height:56px;height:86px}
 }
 #view-about-body .about-brand,.about-learn {border:1px solid var(--line);border-radius:20px;padding:clamp(16px,4vw,36px)}
 #view-about-body .about-brand {background:radial-gradient(ellipse at 10% 12%,var(--accent-soft),transparent 72%),var(--surface)}

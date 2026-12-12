@@ -1070,21 +1070,22 @@ function filePreview(preview, onDownload, onEdit = null) {
 // A card and its shortcut in Livrables must open the same version, including a workbook
 // whose name is reused. Keep download-only files available without promising an editor.
 function fileActions(file, conv) {
-  const name = file.name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 120) || "fichier";
-  const ext = name.match(/\.([A-Za-z0-9]{1,5})$/)?.[1]?.toUpperCase() || "";
+  const suffix = file.name.match(/\.([A-Za-z0-9]{1,5})$/)?.[0] || "";
+  const safe = file.name.replace(/[^A-Za-z0-9._-]/g, "-");
+  const name = safe.length > 120 ? safe.slice(0, 120 - suffix.length) + suffix : safe || "fichier";
+  const ext = suffix.slice(1).toUpperCase();
   const p = file.preview || {};
   const type = file.mime || "application/octet-stream";
   const save = file.data ? () => download(name, type, new Blob([b64ToBytes(file.data)], { type })) : null;
-  const review = p.rendered && (p.pages?.length || p.slides?.length)
+  // A generated Office file has a native source, even in older chats without a page
+  // render. Importing it as a new canvas or rebuilding its plan loses the design.
+  const office = ext === "DOCX" || ext === "PPTX";
+  const review = (office && file.data) || (p.rendered && (p.pages?.length || p.slides?.length))
     ? () => import("./doc-review.js").then(m => state.conv === conv && m.openReview(file, save, conv)) : null;
-  const word = ext === "DOCX" && file.data
-    ? () => lazy.load().then(m => state.conv === conv && m.canvas.openDocx(conv, {
-        name: file.name, size: file.size, encoding: "base64", content: file.data,
-      })) : null;
   const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
     (activeMode() !== "server" || file.data.length <= 2800000)
     ? () => import("./workbook.js").then(m => state.conv === conv && m.openDelivered(file.name, { source: file })) : null;
-  return { name, ext, save, review, word, sheet };
+  return { name, ext, save, review, office, sheet };
 }
 
 const OUTPUT_ICON = {
@@ -1128,7 +1129,7 @@ export function openDeliverables(conv, tools) {
       card?.querySelector("button")?.focus({ preventScroll: true });
     };
     const open = d.aid ? () => lazy.load().then(m => state.conv === conv && m.canvas.open(d.aid))
-      : f?.sheet || f?.review || f?.word;
+      : f?.sheet || f?.review;
     const action = t(open ? "cx.deliv.open" : "deliv.show");
     const row = h("li", { class: "deliv-item" },
       h("button", {
@@ -1189,7 +1190,7 @@ function renderFiles(turn) {
     "div",
     { class: "cards" },
     files.map((file, i) => {
-      const { name, ext, save, review, word, sheet } = fileActions(file, state.conv);
+      const { name, ext, save, review, office, sheet } = fileActions(file, state.conv);
       const p = file.preview || {};
       const en = state.prefs.lang === "en";
       const meta =
@@ -1214,18 +1215,17 @@ function renderFiles(turn) {
           document: "make_document",
           sheet: "make_sheet",
         }[p.kind] || "file";
-      // a deck or document Bird made carries its plan: it can be edited and rebuilt here (editor.js)
-      const edit = p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
+      const edit = !office && p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
       const preview = filePreview(p, save, edit);
-      const actions = (review || word || sheet) && h("div", { class: "file-actions" },
+      const actions = (review || sheet) && h("div", { class: "file-actions" },
         sheet ? button("btn-outline btn-small", "make_sheet", t("att.sheet.open"),
           sheet,
           { "data-act": "open-workbook", "aria-label": t("att.sheet.label", { name: file.name }) }) : null,
+        review && office ? button("btn-outline btn-small", save ? "edit" : "expand", t(save ? "att.docx.open" : "files.preview"),
+          review, { "data-act": "open-office" }) :
         review ? button("btn-outline btn-small", "expand", p.kind === "slides"
           ? (en ? "Review by slide" : "Réviser par diapositive") : (en ? "Review by page" : "Réviser par page"),
-          review) : null,
-        word ? button("btn-outline btn-small", "edit", en ? "Edit in Bird" : "Modifier dans Bird",
-          word) : null);
+          review) : null);
       return h(
         "section",
         { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name },
