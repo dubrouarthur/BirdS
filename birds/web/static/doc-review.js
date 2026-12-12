@@ -2,8 +2,10 @@
 import { h, state, button, icon, t } from "./core.js";
 import { reviewFor, reviewName, selectForReview } from "./made-data.js";
 import { mediaUrl } from "./previews.js";
+import { heading } from "./native-ribbon.js";
 
 const drafts = new WeakMap();
+let current;
 const ordered = notes => [...notes].filter(([,v]) => v.trim()).sort(([a],[b]) => a-b);
 
 // Replace only a request we prepared for this exact file, leaving any surrounding
@@ -35,8 +37,13 @@ export function reviewPages(p, slides) {
 }
 
 export async function openReview(file, save, conv, hooks = {}, inspected = null) {
-  if (conv !== state.conv || document.querySelector("dialog.dr[open]")) return;
+  if (conv !== state.conv) return;
   const opener = document.activeElement;
+  const active = document.querySelector("dialog.dr[open]");
+  if (active) {
+    if (current===file) return active.querySelector(".dr-stage").focus();
+    active.querySelector(".ne-close").click();
+  }
   const {canvas} = await (await import("./lazy.js")).load();
   if (conv !== state.conv || document.querySelector("dialog.dr[open]")) return;
   const href = new URL("./doc-review.css", import.meta.url).href;
@@ -253,8 +260,7 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     if (active?.isContentEditable) active.scrollIntoView({block:"nearest"});
   }
   const fit = () => { if (narrow.matches) resize(false); };
-  box.append(h("header",{},h("div",{class:"dr-title"},
-      h("strong",{text:title,title}), subtitle && h("small",{text:subtitle,title:subtitle})),
+  box.append(h("header",{class:"wb-vtop"},...heading(file,title,subtitle,slides,L),
     save && button("btn-quiet btn-icon dr-download","download",L("Télécharger","Download"),save),
     native && !!file.data && size,
     button("btn-quiet btn-icon ne-close","cross",L("Fermer","Close"),close)));
@@ -278,9 +284,11 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
   // The same resizable panel as the grid. Desktop chat remains usable while editing.
   box.open = true;
   slot = canvas.host({ node:box, label:title, opener,
-    onClose:()=>{ narrow.removeEventListener("change",fit); editor?.dispose(); box.open = false; },
+    onClose:()=>{ current=null; hooks.markOffice?.(null); narrow.removeEventListener("change",fit); editor?.dispose(); box.open = false; },
     onConversation:()=>{ if (state.conv !== conv) slot.close(false); },
   });
+  current=file;
+  hooks.markOffice?.(file);
   go(pages.findIndex(pg=>pg.n===draft.page));
   box.querySelector(".ne-close").focus({preventScroll:true});
   narrow.addEventListener("change",fit);

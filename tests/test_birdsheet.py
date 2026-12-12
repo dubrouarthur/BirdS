@@ -36,6 +36,28 @@ def _book(folder) -> Book:
     return b
 
 
+@pytest.mark.parametrize(("theme", "accent"), [
+    ("modern", "006A76"), ("corporate", "713B80"), ("warm", "953D29"), ("forest", "FFE007")])
+def test_optional_brand_keeps_native_chart_and_protects_contrast(tmp_path, theme, accent):
+    from birds.canvas import birddoc
+
+    before = birdsheet.THEMES[theme].copy()
+    b = Book("Bilan", theme=theme, accent="#" + accent.lower(), folder=str(tmp_path))
+    sheet = b.sheet("Ventes")
+    sheet.kpis([("Ventes", 3, "int")])
+    sheet.table("Flux", ["Mois", "Qté"], [["Mai", 1], ["Juin", 2]], formats={"Qté": "int"})
+    sheet.chart("column", "Flux", x="Mois", y=["Qté"], title="Quantité par mois")
+    ws = openpyxl.load_workbook(b.save())["Ventes"]
+    assert ws["B4"].border.top.color.rgb.endswith(accent)
+    series = ws._charts[0].series[0]
+    assert series.graphicalProperties.solidFill.srgbClr == b.accent_ink
+    assert birddeck._contrast(b.accent_ink, "FFFFFF") >= 4.5
+    if accent != "FFE007":
+        assert b.accent_ink == birddoc.Doc("Bilan", theme=theme, accent=accent).c["accent"]
+        assert b.accent_ink == birddeck.Deck("Bilan", theme=theme, accent=accent).c["accent"]
+    assert before == birdsheet.THEMES[theme] == Book("Autre", theme=theme).c
+
+
 def test_formulas_are_written_with_names_tables_and_totals(tmp_path):
     out = _book(tmp_path).save()
     wb = openpyxl.load_workbook(out)
@@ -51,6 +73,40 @@ def test_formulas_are_written_with_names_tables_and_totals(tmp_path):
     kpi = [c.value for row in wb["Synthèse"].iter_rows() for c in row if isinstance(c.value, str)
            and c.value.startswith("=")]  # fmt: skip
     assert kpi and all("'Ventes'!" in f or "Ventes!" in f for f in kpi)  # Table[Col]: an absolute range
+
+
+@pytest.mark.parametrize("theme", birdsheet.THEMES)
+def test_kpis_fit_long_labels_without_narrowing_the_table_above(tmp_path, theme):
+    b = Book("Suivi", theme=theme, folder=str(tmp_path))
+    s = b.sheet("Suivi")
+    s.table("Flux", ["Région", "Mois", "Chiffre d’affaires"], [["Paris", "Mai", 1142000], ["Lyon", "Mai", 987500]],
+            formats={"Chiffre d’affaires": "eur"}, total=True)
+    label = "Chiffre d’affaires consolidé de la période après déduction des remises"
+    s.kpis([(label, "=SUM(Flux[Chiffre d’affaires])", "eur"), ("Évolution", 0.185, "pct")])
+    ws = openpyxl.load_workbook(b.save())["Suivi"]
+    assert ws.column_dimensions["D"].width >= len("Chiffre d’affaires") + 3
+    assert ws["D5"].value == 1142000 and ws["D7"].value == "=SUM(D5:D6)"
+    assert ws["B11"].value == "=SUM($D$5:$D$6)" and ws["B11"].number_format == birdsheet.FORMATS["eur"]
+    assert ws["E11"].value == 0.185 and ws["E11"].number_format == birdsheet.FORMATS["pct"]
+    assert ws["B10"].value == label and ws["B10"].alignment.wrap_text and ws.row_dimensions[10].height > 30
+    assert ws["B11"].alignment.shrink_to_fit and ws["B11"].font.sz > ws["B10"].font.sz
+    colors = birdsheet.THEMES[theme]
+    assert ws["B10"].border.top.color.rgb.endswith(colors["accent"])
+    assert ws["B10"].fill.fgColor.rgb.endswith(colors["soft"])
+    assert ws["B11"].fill.fgColor.rgb.endswith(colors["tint"])
+
+
+def test_kpi_gap_is_narrow_only_when_not_used_by_a_later_table(tmp_path):
+    b = Book("Suivi", folder=str(tmp_path))
+    s = b.sheet("Synthèse")
+    s.kpis([("Marge\naprès\ncharges", 10, "eur"), ("Taux", 0.5, "pct")])
+    t = b.sheet("Détail")
+    t.kpis([("Marge", 10, "eur"), ("Taux", 0.5, "pct")])
+    t.table("Flux", ["Nom", "Code", "Qté"], [["A", "B", 1]])
+    wb = openpyxl.load_workbook(b.save())
+    assert wb["Synthèse"].row_dimensions[4].height > 40 and wb["Détail"].row_dimensions[4].height == 24
+    assert wb["Synthèse"].column_dimensions["D"].width == 2.5
+    assert wb["Détail"].column_dimensions["D"].width >= 10
 
 
 def test_every_problem_comes_back_at_once_with_its_cell(tmp_path):

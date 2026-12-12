@@ -1,0 +1,64 @@
+/* Keep the complete filename available on hover. */
+.file-card .card-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.file-card .card-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .file-card .card-head {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .file-card .card-dl {
+    flex: none;
+    inline-size: 40px;
+    padding: 0;
+  }
+  .file-card .card-dl .btn-label {
+    display: none;
+  }
+}
+.card-preview {
+  border-block-start: 1px solid var(--line);
+}
+.card-preview > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--muted);
+}
+.card-preview > :not(summary) {
+  margin: 0 14px 14px;
+}
+.file-card {container:delivery / inline-size}
+.file-card .card-head {flex-wrap:wrap; gap:9px}
+.file-card .card-icon {border-radius:10px; background:var(--accent-soft); color:var(--accent)}
+.file-card.file-sheet .card-icon {background:var(--eco-soft); color:var(--eco)}
+.file-card.file-slides .card-icon {background:#fff0e3; color:#aa431c}
+.file-card .card-dl.btn-icon {inline-size:40px; block-size:40px; flex:none}
+.file-actions {display:flex; align-items:center; min-inline-size:0}
+.file-actions .btn {padding-inline:13px; border-radius:11px}
+.file-status,.file-current .file-actions button,.file-current .card-preview {display:none}
+.file-current .file-status {display:inline-flex; align-items:center; gap:7px; color:var(--accent); font-size:.85rem; font-weight:550}
+.file-status::before {content:""; width:7px; height:7px; border-radius:50%; background:currentColor}
+.file-current {border-color:var(--accent)}
+@container delivery (max-width:475px) {
+  .file-actions {order:1; flex:1 0 100%}
+  .file-actions .btn {flex:1}
+  .file-current .file-actions {margin-inline-start:44px; flex-basis:80%}
+}
+.file-card .card-title {min-inline-size:0}
+.file-card .card-name {overflow-wrap:anywhere}
+.file-actions button {min-block-size:40px}
+@media(max-width:520px){.file-actions .btn {flex:1 1 auto}}

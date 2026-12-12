@@ -1,0 +1,31 @@
+#office-install {
+  width:min(464px,calc(100vw - 24px)); max-height:calc(100dvh - 26px); padding:22px;
+  margin:auto; overflow:auto; overscroll-behavior:contain; background:var(--surface);
+  color:var(--ink); border:1px solid var(--line); border-radius:21px; box-shadow:var(--shadow-lg);
+  font:400 .9rem/1.5 var(--sans); overflow-wrap:anywhere
+}
+#office-install::backdrop {background:#0b152d70}
+#office-install :is(header,footer,.oi-apps,.oi-apps span,.oi-mark) {display:flex; align-items:center; gap:8px}
+#office-install header {color:var(--ink-2); font-weight:550; font-size:.84rem}
+.oi-mark {background:var(--accent-soft); color:var(--accent); padding:7px; border-radius:9px}
+#office-install header button {margin-left:auto}
+#office-install h2 {font:650 1.48rem/1.2 var(--display); letter-spacing:-.03em; margin:15px 0 7px}
+#office-install p {color:var(--ink-2)}
+#office-install .oi-apps {flex-wrap:wrap; gap:16px; margin:16px 0; font-size:.84rem; font-weight:550}
+.oi-apps .icon {color:var(--accent)}
+.oi-apps span:nth-child(2) .icon {color:var(--eco)}
+.oi-apps span:nth-child(3) .icon {color:#dc6435}
+#office-install ol {display:grid; gap:12px; padding:16px 16px 16px 34px; background:var(--surface-2); border-radius:14px; list-style:decimal}
+#office-install li::marker {color:var(--accent); font-weight:650}
+#office-install summary {font-weight:550; cursor:pointer; padding-block:12px}
+#office-install summary:after {content:"+"; float:right; color:var(--ink-2)}
+#office-install details[open] summary:after {content:"−"}
+#office-install details .btn {margin-block:8px}
+#office-install .oi-privacy {color:var(--muted); font-size:.79rem}
+#office-install :is(.oi-status:not(:empty),.oi-off) {margin-top:8px; color:var(--ink); font-size:.86rem}
+#office-install footer {flex-wrap:wrap; justify-content:space-between; margin-top:17px}
+#office-install a {color:var(--accent); text-decoration:underline; text-underline-offset:3px}
+@media (max-width:480px) {
+  #office-install {padding:16px}
+  #office-install footer>* {flex:1 0 100%; text-align:center}
+}

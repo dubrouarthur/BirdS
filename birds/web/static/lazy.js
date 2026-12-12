@@ -15,7 +15,7 @@ export function onFail(fn) {
   failed = fn;
 }
 
-function sheet(name) {
+export function sheet(name) {
   const href = new URL(`./${name}`, import.meta.url).href; // versioned like this file (birds/web/assets.py)
   if (
     typeof document === "undefined" ||

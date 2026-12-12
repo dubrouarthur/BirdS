@@ -21,8 +21,10 @@ _EDITS = ("edit_office_file", "run_office_script")
 _OUTPUT = PurePosixPath("bird_out")
 
 
-def _content_issue(data, ext, manifest, meta):
+def _content_issue(data, ext, manifest, meta, lang="en") -> tuple[str, str] | None:
     """Opening an Office package does not prove its body is populated. Ignore headers, notes and previews."""
+    fr = lang == "fr"
+
     def populated(root):
         for node in root.iter():
             if not isinstance(node.tag, str):
@@ -38,21 +40,61 @@ def _content_issue(data, ext, manifest, meta):
         from docx import Document
 
         if not populated(Document(BytesIO(data)).element.body):
-            return "empty"
+            return "empty", "Le corps du document est vide." if fr else "The document body is empty."
     elif ext == "pptx":
         from pptx import Presentation
 
         slides = Presentation(BytesIO(data)).slides
         body = [populated(slide.element) for slide in slides]
         if not any(body):
-            return "empty"
+            return "empty", "Toutes les diapositives sont vides." if fr else "All slides are empty."
         planned = manifest.get("slides") or []
-        if len(slides) != len(planned) or len(slides) != meta.get("slides"):
-            return "incomplete"
+        n = len(slides)
+        if n != len(planned):
+            plural = "s" if n > 1 else ""
+            return "incomplete", (f"Le fichier contient {n} diapositive{plural} au lieu de {len(planned)}."
+                                  if fr else f"The file contains {n} slide{plural} instead of {len(planned)}.")
+        if n != meta.get("slides"):
+            return "incomplete", ("Le nombre de diapositives diffère du nombre annoncé."
+                                  if fr else "The slide count differs from the reported count.")
         # A deliberately blank separator is fine. A missing slide with a declared title is not.
-        if any(not present and slide.get("title") for present, slide in zip(body, planned, strict=True)):
-            return "incomplete"
-    return ""
+        for i, (present, slide) in enumerate(zip(body, planned, strict=True), 1):
+            if not present and slide.get("title"):
+                return "incomplete", (f"La diapositive {i} est vide malgré son titre annoncé."
+                                      if fr else f"Slide {i} is empty despite its planned title.")
+    return None
+
+
+def draft_issue(tool, info, files, workspace, lang) -> tuple[str, str] | None:
+    """Check only the writer's new output, before replying to the CLI. Never run its script or build a preview."""
+    from birds.canvas import officemap
+    from birds.harness import deckcode
+
+    ext, slot = _NATIVE[tool]
+    try:
+        meta = info[slot]
+        path = _OUTPUT / meta["file"]
+        if (path.parent != _OUTPUT or path.suffix.lower() != "." + ext or path.name != meta["file"]
+                or not any(f["name"] == str(path) for f in files)):
+            raise ValueError
+        data = (workspace / path).read_bytes()
+        officemap.check_zip(data)
+        manifest = {}
+        if ext == "pptx":
+            embedded = deckcode.embedded(data)
+            if not embedded:
+                raise ValueError
+            manifest = embedded[1]
+        problem = _content_issue(data, ext, manifest, meta, lang)
+    except Exception:  # No parser diagnostics or file text in a tool response.
+        return "office_unreadable", ("Fichier non livré. Impossible de vérifier son contenu." if lang == "fr"
+                                     else "File not delivered. Its contents could not be verified.")
+    if problem:
+        issue, reason = problem
+        hint = (f'Brouillon non livré. Correction possible avec {tool}, path="{path.name}" et replace ou code.'
+                if lang == "fr" else f'Draft not delivered. To revise, use {tool} with path="{path.name}" and replace or code.')
+        return "office_" + issue, guard.redact(f"{reason} {hint}")
+    return None
 
 
 def _preview(info, meta, manifest, ext, data):
@@ -126,7 +168,7 @@ def _office_info(tool, info, path, data):
         if not embedded or embedded[1].get("fp") != writer.fingerprint(data):
             raise ValueError
         if issue := _content_issue(data, ext, embedded[1], meta):
-            return {"issue": issue}
+            return {"issue": issue[0]}
         preview = _preview(info, meta, embedded[1], ext, data)
         safe["rendered"] = bool(preview and preview.get("rendered"))
         if preview:
@@ -155,7 +197,12 @@ def _read(db, row):
         tool, step = rec["bird"], rec["step"]
         if tool not in _NATIVE and tool not in _EDITS:
             continue
-        if rec["status"] != "done" or step.get("error") or step["decision"] not in ("allow", "confirmed"):
+        # A draft refused by the MCP content check remains available to its writer for revision.
+        # Verify it independently and retain the precise issue, never the download or its PDF.
+        refused = (rec["status"] == "error" and tool in ("make_word", "make_deck")
+                   and step.get("error") in ("office_empty", "office_incomplete"))
+        if ((not refused and (rec["status"] != "done" or step.get("error")))
+                or step["decision"] not in ("allow", "confirmed")):
             continue
         if rec["tool"] != tool or step["tool"] != tool or catalog.PARENT[tool] not in row["tools"]:
             raise ValueError
@@ -184,6 +231,8 @@ def _read(db, row):
             if cid in steps:
                 raise ValueError
             info = _office_info(tool, step["info"], path, data)
+            if refused and step["error"] != "office_" + info.get("issue", ""):
+                raise ValueError
             steps[cid] = (step["generation"], tool, info)
         outputs[rel] = (step["generation"], ext == ".pdf", data, cid)
     for cid, name in companions.items():

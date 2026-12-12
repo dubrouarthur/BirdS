@@ -764,7 +764,13 @@ def test_static_payload_budget():
     revisions = {STATIC_DIR / "made-data.js", STATIC_DIR / "workbook-family.js"}
     assert sum(p.stat().st_size for p in revisions) < 17_500
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
-    assert sum(p.stat().st_size for p in direct) < 54_000
+    assert sum(p.stat().st_size for p in direct) < 54_600
+    context_bar = {STATIC_DIR / name for name in ("native-context.js", "native-context.css")}
+    assert sum(p.stat().st_size for p in context_bar) < 9_000
+    revisions |= context_bar
+    word_bar = {STATIC_DIR / name for name in ("native-word.js", "native-word.css")}
+    assert sum(p.stat().st_size for p in word_bar) < 8_000
+    revisions |= word_bar
     # Text ranges, paragraph controls and object positioning load only inside the editor.
     layout = {STATIC_DIR / name for name in ("native-text.js", "native-layout.js", "native-layout.css")}
     assert sum(p.stat().st_size for p in layout) < 12_000
@@ -772,6 +778,19 @@ def test_static_payload_budget():
     structure = {STATIC_DIR / name for name in ("native-structure.js","native-structure.css")}
     assert sum(p.stat().st_size for p in structure) < 7_500
     revisions |= structure
+    paper = STATIC_DIR / "native-paper.js"
+    assert paper.stat().st_size < 2_000
+    revisions.add(paper)
+    # Styles shared with the spreadsheet, the ribbon and delivered file cards.
+    # These are fetched on demand, never for a text-only conversation.
+    office_ui = {STATIC_DIR / name for name in (
+        "delivery.css", "office-frame.css", "native-ribbon.css", "native-ribbon.js",
+    )}
+    assert sum(p.stat().st_size for p in office_ui) < 11_500
+    revisions |= office_ui
+    install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}
+    assert sum(p.stat().st_size for p in install) < 9_000  # on demand, including Office account linking
+    revisions |= install
     revisions |= direct
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"

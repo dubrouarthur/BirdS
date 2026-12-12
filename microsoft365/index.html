@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bird pour Microsoft 365</title>
+  <link rel="stylesheet" href="./panel.css">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="./panel.js"></script>
+</head>
+<body>
+  <header><img src="./mark.svg" width="32" height="28" alt=""> Bird <span id="host">Microsoft 365</span></header>
+  <main>
+    <div id="modes" role="tablist" aria-label="Mode" hidden>
+      <button type="button" id="rewrite-tab" role="tab" aria-selected="true" aria-controls="rewrite">Réécrire</button>
+      <button type="button" id="actions-tab" role="tab" aria-selected="false" aria-controls="actions" tabindex="-1">Agir</button>
+    </div>
+    <section id="access" hidden aria-labelledby="access-title">
+      <strong id="access-title">Associer votre compte Bird</strong>
+      <p class="note" id="access-hint">Dans Bird, choisissez « Copier un code de connexion ». Ce code expire après 15 minutes.</p>
+      <a id="signin" href="https://www.askbird.io/?office=1" target="_blank" rel="noopener noreferrer">Obtenir un code dans Bird</a>
+      <label id="code-label" for="code">Code temporaire</label>
+      <div class="row">
+        <input id="code" type="password" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" data-lpignore="true" data-1p-ignore>
+        <button type="button" id="forget">Oublier</button>
+      </div>
+    </section>
+    <div id="rewrite" role="tabpanel" aria-labelledby="rewrite-tab">
+      <h1 id="heading">Retravailler un passage</h1>
+      <p id="guide">Ouvrez ce volet dans Word, Excel ou PowerPoint.</p>
+      <button type="button" class="primary" id="read" disabled>Lire la sélection</button>
+      <section id="workspace" hidden>
+        <div class="row"><strong id="target">Sélection</strong><button type="button" id="reset">Effacer</button></div>
+        <blockquote id="source" dir="auto"></blockquote>
+        <label id="intent-label" for="intent">Demande à Bird</label>
+        <select id="intent">
+          <option value="clarify">Clarifier</option>
+          <option value="shorten">Raccourcir</option>
+          <option value="correct">Corriger les fautes</option>
+        </select>
+        <div id="custom" hidden>
+          <label id="instruction-label" for="instruction">Votre consigne</label>
+          <input id="instruction" type="text" autocomplete="off" spellcheck="false" dir="auto" maxlength="500" placeholder="Par exemple, reformule pour un client.">
+        </div>
+        <button type="button" class="primary" id="ask" aria-describedby="privacy">Proposer une version</button>
+        <button type="button" id="stop" hidden>Annuler la demande</button>
+        <p class="note" id="privacy">Seul le texte affiché et la consigne seront envoyés à Bird.</p>
+        <label id="proposal-label" for="proposal">Votre version</label>
+        <textarea id="proposal" rows="4" maxlength="2000" dir="auto" autocomplete="off" spellcheck="false"
+          placeholder="Saisissez votre texte ou demandez une proposition."></textarea>
+        <button type="button" id="apply" disabled>Remplacer la sélection</button>
+      </section>
+    </div>
+    <section id="actions" role="tabpanel" aria-labelledby="actions-tab" hidden>
+      <h1 id="action-title">Que doit faire Bird ?</h1>
+      <p id="action-guide" class="note"></p>
+      <label id="goal-label" for="goal">Votre consigne</label>
+      <textarea id="goal" rows="3" maxlength="500" dir="auto" autocomplete="off" spellcheck="false"
+        aria-describedby="action-privacy"></textarea>
+      <details id="examples">
+        <summary id="examples-label">Voir des exemples</summary>
+      </details>
+      <button type="button" class="primary" id="plan" disabled>Préparer les actions</button>
+      <button type="button" id="plan-stop" hidden>Annuler la demande</button>
+      <p class="note" id="action-privacy">Bird reçoit votre consigne, la langue et le nom de l’application. Le document reste sur votre appareil.</p>
+      <section id="preview" aria-labelledby="preview-title" hidden>
+        <h2 id="preview-title" tabindex="-1"></h2>
+        <ol id="steps"></ol>
+        <p id="review-note" class="note">Vérifiez chaque action avant de l’appliquer au document ouvert.</p>
+        <button type="button" class="primary" id="apply-plan" disabled>Appliquer les actions</button>
+        <button type="button" id="discard-plan">Annuler</button>
+      </section>
+    </section>
+    <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="confirm" role="group" aria-labelledby="question" hidden>
+      <p id="question"></p>
+      <div class="row">
+        <button type="button" id="cancel">Annuler</button>
+        <button type="button" class="primary" id="continue">Continuer</button>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

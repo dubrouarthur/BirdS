@@ -1,0 +1,78 @@
+:root {
+  color-scheme:light dark;
+  --paper:#fff; --ink:#101c32; --soft:#f4f6fb; --line:#dae1ec; --accent:#174bd3; --sub:#50617b;
+  font:15px/1.5 "Segoe UI",system-ui,sans-serif; background:var(--paper); color:var(--ink)
+}
+* {box-sizing:border-box}
+body {margin:0; overflow-wrap:anywhere}
+main {max-width:510px; margin:auto; padding:18px 16px 12px}
+header,.row {display:flex; align-items:center; gap:9px}
+header {padding:13px 18px; border-bottom:1px solid var(--line); font-size:1.28rem; font-weight:650}
+header span {margin-inline-start:auto; font-size:.86rem; font-weight:500; color:var(--sub)}
+h1 {margin:0; font-size:1.35rem; line-height:1.26; letter-spacing:-.03em}
+p {margin:8px 0 18px; color:var(--sub)}
+button,textarea,select,input {
+  font:inherit; border:1px solid var(--line); background:var(--paper); color:var(--ink);
+  border-radius:11px; width:100%; min-height:42px; padding:9px 10px
+}
+button {font-weight:600; cursor:pointer}
+button.primary,#apply:enabled {background:var(--ink); border-color:var(--ink); color:var(--paper)}
+#ask.secondary:enabled {background:var(--paper); color:var(--ink); border-color:var(--line)}
+button:disabled {opacity:.55; cursor:default}
+button:hover:enabled {border-color:var(--accent)}
+:focus-visible {outline:2px solid var(--accent); outline-offset:3px}
+.row {justify-content:space-between}
+label,strong {font-size:.89rem; font-weight:600}
+label {display:block; margin:12px 0 6px}
+#reset,#forget {width:auto; min-height:34px; padding:6px; border:none; font-size:.84rem; color:var(--accent)}
+input {min-width:0}
+#access {background:var(--soft); border-radius:11px; margin:10px 0; padding:12px}
+#access a {font-size:.92rem; color:var(--accent); text-underline-offset:3px}
+#forget {flex:none; white-space:nowrap; background:transparent}
+#access.linked {display:flex; align-items:center; justify-content:space-between; padding:6px 12px}
+#access.linked :is(#access-hint,#signin,#code-label,#code) {display:none}
+#custom {margin-bottom:10px}
+blockquote {margin:6px 0; padding:12px; background:var(--soft); border-radius:10px;
+  max-height:min(22vh,165px); overflow:auto; white-space:pre-wrap}
+select,textarea {display:block; margin-bottom:10px}
+textarea {resize:vertical; min-height:105px}
+.note,#status,#confirm {font-size:.86rem}
+.note {margin:7px 0 12px}
+#status:empty {margin:0}
+#status:not(:empty),#confirm {padding:10px 12px; background:var(--soft); border-radius:10px; margin:10px 0 0}
+#status.error {color:var(--error,#a32f28)}
+#question {margin:0 0 8px; color:var(--ink)}
+#modes:not([hidden]) {display:grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap:3px;
+  margin-bottom:18px; padding:3px; border-radius:12px; background:var(--soft)}
+#modes button {font-size:.87rem; line-height:1.28; min-height:38px; padding:6px 5px;
+  border-color:transparent; color:var(--sub); background:transparent; border-radius:9px}
+#modes button[aria-selected="true"] {border-color:var(--line); background:var(--paper); color:var(--ink)}
+#goal {min-height:84px; margin-bottom:2px}
+#examples {margin-bottom:10px}
+#examples summary {font-size:.88rem; cursor:pointer; padding:7px 0; color:var(--accent)}
+#examples button {font-size:.88rem; text-align:start; font-weight:400; margin:4px 0}
+#preview {padding-top:12px; border-top:1px solid var(--line)}
+#preview-title {font-size:1.02rem; margin:0; scroll-margin-top:12px}
+#steps {padding-inline-start:1.5rem; font-size:.94rem; margin:0}
+#steps li {padding:10px 0; border-bottom:1px solid var(--line)}
+#steps li::marker {color:var(--accent); font-weight:600}
+#steps p {margin:4px 0 0; font-size:.88rem}
+#steps .value {color:var(--ink); background:var(--soft); border-radius:6px;
+  white-space:pre-wrap; padding:6px 8px; font-size:.95rem}
+#steps .data {overflow:auto; margin:7px 0 0; max-height:min(45vh,340px); border-radius:6px; border:1px solid var(--line)}
+#steps table {font-size:.87rem; border-collapse:collapse; width:100%; text-align:start}
+#steps td {min-width:5rem; max-width:15rem; padding:6px; white-space:pre-wrap;
+  border-inline-end:1px solid var(--line); border-bottom:1px solid var(--line)}
+#steps tr:last-child td {border-bottom:none}
+#steps td:last-child {border-inline-end:none}
+#steps tr:nth-child(odd) {background:var(--soft)}
+#steps td.number {font-variant-numeric:tabular-nums; text-align:end}
+#discard-plan {margin-top:7px}
+@media(max-width:350px) {
+  main {padding:14px 12px 10px}
+  h1 {font-size:1.23rem}
+}
+@media(prefers-color-scheme:dark) {
+  :root {--paper:#141519; --ink:#f7f8ff; --line:#3a404d; --soft:#222630; --sub:#bdc6da; --accent:#95b9ff; --error:#ffb5ad}
+  header img {filter:brightness(0) invert(1)}
+}

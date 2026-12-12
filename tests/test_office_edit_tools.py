@@ -9,6 +9,7 @@ A scripted model plays Bird 35B; the Bird Runner is played by a local Python pro
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import subprocess
@@ -171,6 +172,10 @@ def test_the_schemas_are_strict_and_name_every_operation():
     one, two = officetools.schemas(True)
     assert one["function"]["name"] == "edit_office_file" and two["function"]["name"] == "run_office_script"
     assert one["function"]["parameters"]["additionalProperties"] is False
+    for tool in (one, two):
+        parameters = tool["function"]["parameters"]
+        assert "base_revision" in parameters["properties"]
+        assert "base_revision" not in parameters["required"]  # existing clients can still write
     for op in officemap.OPS:
         assert op in one["function"]["description"], op
     assert [s["function"]["name"] for s in officetools.schemas(False)] == ["edit_office_file"]
@@ -178,6 +183,55 @@ def test_the_schemas_are_strict_and_name_every_operation():
 
 
 # ---------------------------------------------------------------- read_file: the structural map
+
+
+def map_revision(ctx, name):
+    text = files_tool.read_file({"path": name}, ctx)
+    return next(s.removeprefix("base_revision=") for s in text.splitlines() if s.startswith("base_revision="))
+
+
+@pytest.mark.parametrize("renumber", [False, True])
+def test_office_revision_rejects_stale_map_and_preserves_manual_changes_after_reread(tmp_path, renumber):
+    from docx import Document
+
+    original = tmp_path / "rapport-v2.docx"
+    original.write_bytes(docx_bytes())
+    name = "rapport.docx"
+    rev = map_revision(ctx_for(tmp_path), name)
+    assert rev == "v2-" + hashlib.sha256(original.read_bytes()).hexdigest()
+    # A browser save can reuse a filename, and each MCP call gets a fresh context.
+    latest = tmp_path / "rapport-v3.docx" if renumber else original
+    doc = Document(original)
+    doc.paragraphs[0].text = "Titre validé par la cliente"
+    doc.save(latest)
+    manual = latest.read_bytes()
+    ctx = ctx_for(tmp_path)
+    args = {"path": name, "base_revision": rev,
+            "operations": [{"op": "replace_text", "find": "12 %", "replace": "15 %"}]}
+    with pytest.raises(guard.ToolError, match="base_revision"):
+        officetools.edit(None, args, RunStub(), ctx)
+    assert not ctx.files and not ctx.widgets and not (tmp_path / "bird_out").exists()
+    args["base_revision"] = map_revision(ctx_for(tmp_path), name)
+    officetools.edit(None, args, RunStub(), ctx)
+    assert ctx.files == ["bird_out/rapport-v4.docx" if renumber else "bird_out/rapport-v3.docx"]
+    saved = Document(tmp_path / ctx.files[0])
+    assert saved.paragraphs[0].text == "Titre validé par la cliente"
+    assert "15 %" in saved.paragraphs[1].text
+    assert latest.read_bytes() == manual
+
+
+def test_office_revision_rejects_an_identical_copy_with_a_new_version(tmp_path):
+    name = "budget.xlsx"
+    data = xlsx_bytes()
+    (tmp_path / name).write_bytes(data)
+    ctx = ctx_for(tmp_path)
+    rev = map_revision(ctx, name)
+    (tmp_path / "budget-v2.xlsx").write_bytes(data)
+    args = {"path": name, "operations": [{"op": "set_text", "id": "Ventes!A2", "text": "Avril"}]}
+    for invalid in [rev, "", None]:
+        with pytest.raises(guard.ToolError, match="base_revision"):
+            officetools.edit(None, dict(args, base_revision=invalid), RunStub(), ctx)
+    assert not ctx.files
 
 
 def test_read_file_gives_the_agent_the_map_with_ids_and_the_plain_text_to_others(tmp_path):
@@ -419,6 +473,41 @@ SCRIPT = (
     "prs.save('out.pptx')\n"
     "print('3 titres')\n"
 )
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_script_checks_revision_before_runner_and_again_before_delivery(tmp_path, local_runner, monkeypatch, legacy):
+    from pptx import Presentation
+
+    src = tmp_path / "plan.pptx"
+    src.write_bytes(pptx_bytes())
+    ctx = ctx_for(tmp_path, **RUNNER)
+    args = {"path": src.name, "code": SCRIPT, "base_revision": map_revision(ctx, src.name)}
+    deck = Presentation(src)
+    deck.slides[0].shapes.title.text = "Titre manuel"
+    deck.save(src)
+    with pytest.raises(guard.ToolError, match="base_revision"):
+        officetools.script(None, args, RunStub(), ctx)
+    assert not local_runner and not ctx.files
+    args["base_revision"] = map_revision(ctx, src.name)
+    if legacy:
+        del args["base_revision"]
+    get_file = runner_mod.get_file
+
+    def save_concurrently(*a, **kw):
+        deck.slides[0].shapes.title.text = "Titre final"
+        deck.save(src)
+        return get_file(*a, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(runner_mod, "get_file", save_concurrently)
+        with pytest.raises(guard.ToolError, match="base_revision"):
+            officetools.script(None, args, RunStub(), ctx)
+    assert local_runner and not ctx.files and not list((tmp_path / "bird_out").iterdir())
+    args["base_revision"] = map_revision(ctx, src.name)
+    officetools.script(None, args, RunStub(), ctx)
+    assert Presentation(src).slides[0].shapes.title.text == "Titre final"
+    assert Presentation(tmp_path / ctx.files[0]).slides[0].shapes.title.text == "TITRE FINAL"
 
 
 def test_a_script_runs_on_the_real_file_and_its_result_is_checked_and_kept(tmp_path, local_runner):

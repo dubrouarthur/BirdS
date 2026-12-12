@@ -85,6 +85,70 @@ def test_native_reopen_after_edit(client, ext, kind):
     assert client.post(PATH, json={**patch, "data": result["data"]}).status_code == 409
 
 
+@pytest.mark.parametrize("ext", ["docx", "pptx"])
+def test_native_underline_full_block_and_utf16_selection(client, ext):
+    body = {"name": f"Bilan.{ext}", "data": encoded(package(ext))}
+    state = client.post(PATH, json=body).json()
+    original = next(b for b in state["blocks"] if b.get("text") == "Avant")
+    assert "underline" not in original
+    version = {**body, "sha256": state["sha256"]}
+    for edit in ({"underline": 1}, {"inline": [{"start": 0, "end": 1, "underline": "false"}]}):
+        invalid = {**version, "edits": [{"id": original["id"], **edit}]}
+        assert client.post(PATH, json=invalid).status_code == 422
+
+    def apply(version, block, **style):
+        request = {**version, "edits": [{"id": block["id"], **style}]}
+        result = client.post(PATH, json=request)
+        assert result.status_code == 200
+        data = result.json()
+        updated = {**version, "data": data["data"], "sha256": data["sha256"]}
+        assert client.post(PATH, json=updated).json()["blocks"] == data["blocks"]
+        return updated, next(b for b in data["blocks"] if b.get("text") == "A🐦B")
+
+    version, block = apply(version, original, text="A🐦B", underline=True)
+    assert block["underline"] is True
+    assert block["runs"] == [{"start": 0, "end": 4, "underline": True}]
+    version, block = apply(version, block, inline=[{"start": 1, "end": 3, "underline": False, "italic": True}])
+    assert "underline" not in block
+    assert block["runs"] == [
+        {"start": 0, "end": 1, "underline": True},
+        {"start": 1, "end": 3, "underline": False, "italic": True},
+        {"start": 3, "end": 4, "underline": True},
+    ]
+    saved = io.BytesIO(base64.b64decode(version["data"], validate=True))
+    runs = (Document(saved).paragraphs[0].runs if ext == "docx" else
+            Presentation(saved).slides[0].shapes.title.text_frame.paragraphs[0].runs)
+    assert [(r.text, r.font.underline) for r in runs] == [("A", True), ("🐦", False), ("B", True)]
+    _, off = apply(version, block, underline=False)
+    assert off["underline"] is False
+
+
+@pytest.mark.parametrize("ext", ["docx", "pptx"])
+def test_other_edits_preserve_native_double_underlining(client, ext):
+    from docx.enum.text import WD_UNDERLINE
+    from pptx.enum.text import MSO_TEXT_UNDERLINE_TYPE
+
+    def runs(doc):
+        if ext == "docx":
+            return doc.paragraphs[0].runs
+        return doc.slides[0].shapes.title.text_frame.paragraphs[0].runs
+
+    reader = Document if ext == "docx" else Presentation
+    style = WD_UNDERLINE.DOUBLE if ext == "docx" else MSO_TEXT_UNDERLINE_TYPE.DOUBLE_LINE
+    doc = reader(io.BytesIO(package(ext)))
+    runs(doc)[0].font.underline = style
+    out = io.BytesIO()
+    doc.save(out)
+    body = {"name": f"Bilan.{ext}", "data": encoded(out.getvalue())}
+    source = client.post(PATH, json=body).json()
+    block = next(b for b in source["blocks"] if b.get("text") == "Avant")
+    assert block["underline"] is True
+    edits = [{"id": block["id"], "inline": [{"start": 1, "end": 3, "bold": True}]}]
+    changed = client.post(PATH, json={**body, "sha256": source["sha256"], "edits": edits}).json()
+    revised = reader(io.BytesIO(base64.b64decode(changed["data"])))
+    assert [r.font.underline for r in runs(revised)] == [style, style, style]
+
+
 def test_native_origin_code_and_limit(slides):
     with TestClient(create_app(Settings(rate_limit=2, access_code="test", demo_delay=0))) as c:
         allowed = {"x-bird-access": "test"}

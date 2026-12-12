@@ -1,6 +1,6 @@
 # Un seul éditeur Office dans Bird
 
-**Décision proposée le 12 décembre 2026.** Tester d’abord ONLYOFFICE Docs Developer auto-hébergé, sur des fichiers fictifs et dans le panneau actuel. Comparer les mêmes fichiers avec Collabora Online avant tout engagement. Conserver l’éditeur Bird en production pendant l’essai. Aucune suite externe n’a été installée ni évaluée ici. Seul Microsoft fournit les applications Microsoft 365. Les deux autres suites éditent leurs formats avec leur propre moteur.
+**Priorité au 12 décembre 2026.** Développer [le complément Microsoft 365](../../microsoft365/README.md) pour Word, Excel et PowerPoint et améliorer en parallèle la coédition native dans le panneau du chat. [Les essais des bibliothèques libres](../measures/editeurs-libres-2026-12-12.md) guident les améliorations. Les autres solutions décrites ici restent des pistes de comparaison.
 
 ## Ce que Bird sait déjà faire
 

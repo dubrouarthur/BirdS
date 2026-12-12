@@ -26,6 +26,7 @@ from PIL import Image, ImageOps
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+_WPS = "{http://schemas.microsoft.com/office/word/2010/wordprocessingShape}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _PIC = "{http://schemas.openxmlformats.org/drawingml/2006/picture}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -44,10 +45,13 @@ _ALIGN = {"left": "left", "center": "center", "right": "right", "justify": "both
 _READ_ALIGN = {**{v: k for k, v in _ALIGN.items()}, "start": "left", "end": "right", "distribute": "justify"}
 _AFTER_JC = {_W + name for name in (
     "textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange").split()}
-_STYLE = {"bold": "b", "italic": "i", "size": "sz", "color": "color"}
+_AFTER_SPACING = _AFTER_JC | {_W + n for n in ("ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc")}
+_FONTS = {"Arial", "Aptos", "Calibri", "Georgia", "Times New Roman", "Verdana"}
+_SPACING = {1: "240", 1.15: "276", 1.5: "360", 2: "480"}  # w:lineRule=auto uses 240ths of one line
+_STYLE = {"bold": "b", "italic": "i", "underline": "u", "size": "sz", "color": "color"}
 _ORDER = {(_W + name): i for i, name in enumerate(
     "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof "
-    "snapToGrid vanish webHidden color spacing w kern position sz szCs".split())}
+    "snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u".split())}
 _BREAKS = {_W + "tab": "\t", _W + "br": "\n", _W + "cr": "\n"}
 _SKIP = {_W + n for n in ("sdt", "ins", "del", "moveFrom", "moveTo", "txbxContent", "fldSimple")}
 _MAX_TEXT = 20_000
@@ -78,6 +82,19 @@ def _val(parent, name):
 
 def _property(parent, name, value):
     return ET.SubElement(parent, _W + name, {_VAL: str(value)})
+
+
+def _latin_font(props, inherited=None):
+    """Only return a known, unambiguous Latin family. Theme and script fonts remain in the file."""
+    fonts = props.find(_W + "rFonts") if props is not None else None
+    if fonts is None:
+        return inherited
+    if any(_W + attr in fonts.attrib for attr in ("asciiTheme", "hAnsiTheme")):
+        return None
+    names = {fonts.get(_W + attr) for attr in ("ascii", "hAnsi")} - {None}
+    if not names:
+        return inherited
+    return next((family for family in _FONTS if names == {family}), None)
 
 
 def _kind(name):
@@ -123,6 +140,9 @@ class _Styles:
                 self.by_kind.setdefault(kind, key)
         if self.default:
             self.by_kind.setdefault("normal", self.default)
+        defaults = self.roots["styles"].find(_W + "docDefaults")
+        self.paragraph_defaults = defaults.find(f"{_W}pPrDefault/{_W}pPr") if defaults is not None else None
+        self.font_default = _latin_font(defaults.find(f"{_W}rPrDefault/{_W}rPr")) if defaults is not None else None
         nums = self.roots["numbering"]
         # A stripped numbering part can leave live references in other styles
         # and paragraphs. A new list must not silently activate those references.
@@ -141,18 +161,26 @@ class _Styles:
         while key in self.defs and key not in seen and len(seen) < 32:
             seen.add(key)
             style = self.defs[key]
-            yield style.find(_W + "pPr")
+            yield style
             key = _val(style, "basedOn")
 
     def describe(self, paragraph):
         direct = paragraph.find(_W + "pPr")
         key = _val(direct, "pStyle") or self.default
         kind = _kind(_val(self.defs.get(key), "name")) or _kind(key)
-        align = number = level = None
-        for props in (direct, *self._chain(key)):
+        chain = list(self._chain(key))
+        font = self.font_default
+        for style in reversed(chain):
+            font = _latin_font(style.find(_W + "rPr"), font)
+        align = number = level = line = rule = None
+        for props in (direct, *(s.find(_W + "pPr") for s in chain), self.paragraph_defaults):
             if props is None:
                 continue
             align = align or _READ_ALIGN.get(_val(props, "jc"))
+            spacing = props.find(_W + "spacing")
+            if spacing is not None:
+                line = line or spacing.get(_W + "line")
+                rule = rule or spacing.get(_W + "lineRule")
             num = props.find(_W + "numPr")
             number = number or _val(num, "numId")
             level = level or _val(num, "ilvl")
@@ -161,7 +189,12 @@ class _Styles:
             kind = "bullet" if fmt == "bullet" else "number"
         elif number == "0" and kind in ("bullet", "number"):
             kind = "normal"
-        return {"paragraphStyle": kind or "normal", "align": align or "left"}
+        info = {"paragraphStyle": kind or "normal", "align": align or "left"}
+        if font:
+            info["font"] = font
+        if rule in (None, "auto") and line in _SPACING.values():
+            info["spacing"] = next(factor for factor, units in _SPACING.items() if units == line)
+        return info
 
     def _list(self, bullet, key):
         nums = self.roots["numbering"]
@@ -196,7 +229,8 @@ class _Styles:
     def list_override(self, kind, key):
         # A document can carry a built-in list style but lack numbering.xml.
         # Repair only the selected paragraph, not other users of that style.
-        for props in self._chain(key):
+        for style in self._chain(key):
+            props = style.find(_W + "pPr")
             if props is not None and (nid := _val(props.find(_W + "numPr"), "numId")):
                 fmt = self.formats.get(nid, {}).get("0")
                 if fmt and fmt != "none" and (fmt == "bullet") == (kind == "bullet"):
@@ -273,6 +307,9 @@ def _format(run):
             value = prop.get(_VAL, "")
             if key in ("italic", "bold"):
                 style[key] = _on(prop)
+            elif key == "underline":
+                # Word uses an enum, including double and patterned lines. Absence means inherited.
+                style[key] = value != "none"
             elif key == "size" and re.fullmatch(r"[0-9]{1,3}", value) and 2 <= int(value) <= 800:
                 style[key] = int(value) / 2
             elif key == "color" and re.fullmatch("[0-9a-fA-F]{6}", value):
@@ -286,17 +323,24 @@ def _style(run, changes):
         props = ET.Element(_W + "rPr")
         run.insert(0, props)
     for key, value in changes.items():
-        name = _W + _STYLE[key]
+        name = _W + ("rFonts" if key == "font" else _STYLE[key])
         prop = props.find(name)
         if prop is None:
             prop = ET.Element(name)
-            # Keep the schema order, in particular before any highlight or underline.
+            # Keep the schema order, including highlight before underline.
             index = next((i for i, child in enumerate(props) if _ORDER.get(child.tag, 100) > _ORDER[name]), len(props))
             props.insert(index, prop)
-        if key == "color":
+        if key == "font":
+            # A theme attribute wins over a literal family. Leave CJK and complex-script fonts alone.
+            for attr in ("ascii", "hAnsi"):
+                prop.attrib.pop(_W + attr + "Theme", None)
+                prop.set(_W + attr, value)
+        elif key == "color":
             for theme in ("themeColor", "themeShade", "themeTint"):
                 prop.attrib.pop(_W + theme, None)
             prop.set(_VAL, value[1:].upper())
+        elif key == "underline":
+            prop.set(_VAL, "single" if value else "none")
         else:
             raw = str(int(value * 2)) if key == "size" else str(int(value))
             prop.set(_VAL, raw)
@@ -323,11 +367,15 @@ class _Block:
 def _read_styles(block):
     """Direct formatting, in the UTF-16 offsets used by JS selectionStart/End."""
     offset, common, previous = 0, None, None
+    inherited = block.info.get("font")
+    families = set()
     spans = []
     for run, nodes in groupby(block.nodes, key=lambda n: n.getparent()):
         end = offset + sum(len(_content(n).encode("utf-16-le")) // 2 for n in nodes)
         if end == offset:
             continue
+        props = run.find(_W + "rPr")
+        families.add(_latin_font(props, None if _val(props, "rStyle") else inherited))
         style = _format(run)
         common = style if common is None else {k: v for k, v in common.items() if style.get(k) == v}
         if style and style == previous and spans[-1]["end"] == offset:
@@ -339,6 +387,61 @@ def _read_styles(block):
         block.info["runs"] = spans
     if common:
         block.info.update(common)
+    if families:
+        block.info.pop("font", None)
+        if len(families) == 1 and None not in families:
+            block.info["font"] = families.pop()
+
+
+def _rgb(value):
+    return "#" + value.upper() if value and re.fullmatch(r"[a-fA-F0-9]{6}", value) else None
+
+
+def _cover(body):
+    """Bird's original report starts with a page-anchored band and a short accent behind the text."""
+    if not len(body) or body[0].tag != _W + "p":
+        return {}
+    first = body[0]
+    anchors = first.findall(f"{_W}r/{_W}drawing/{_WP}anchor")
+    title = first.getnext()
+    if len(anchors) != 2 or title is None or _val(title.find(_W + "pPr"), "pStyle") != "Title":
+        return {}
+    colors = []
+    for anchor in anchors:
+        if anchor.get("behindDoc") not in ("1", "true") or any(
+            anchor.find(f"{_WP}position{axis}[@relativeFrom='page']") is None for axis in "HV"
+        ):
+            return {}
+        shape = anchor.find(f"{_A}graphic/{_A}graphicData/{_WPS}wsp/{_WPS}spPr")
+        if shape is None or shape.find(f"{_A}prstGeom[@prst='rect']") is None:
+            return {}
+        fill = shape.find(f"{_A}solidFill/{_A}srgbClr")
+        if fill is None or not (color := _rgb(fill.get("val"))):
+            return {}
+        colors.append(color)
+    palette = {"fill": colors[0], "accent": colors[1]}
+    parts = {first: {**palette, "part": "kicker"}, title: {**palette, "part": "title"}}
+    subtitle = title.getnext()
+    if subtitle is not None and _val(subtitle.find(_W + "pPr"), "pStyle") == "Subtitle":
+        parts[subtitle] = {**palette, "part": "subtitle"}
+    return parts
+
+
+def _grid_widths(table):
+    grid = table.find(_W + "tblGrid")
+    if grid is None or not 2 <= len(grid) <= 64:
+        return None
+    widths = []
+    for column in grid.iterchildren(_W + "gridCol"):
+        value = column.get(_W + "w", "")
+        if not re.fullmatch(r"[0-9]{1,5}", value) or not int(value):
+            return None
+        widths.append(int(value))
+    # Equal columns may differ by one twip after Word's rounding.
+    if len(widths) > 1 and max(widths) - min(widths) > 1:
+        total = sum(widths)
+        return [round(w / total, 7) for w in widths]
+    return None
 
 
 def _cells(body):
@@ -346,8 +449,10 @@ def _cells(body):
     def count(value, default):
         return int(value) if value and re.fullmatch(r"[0-9]{1,4}", value) else default
 
-    cells = {}
+    cells, grids = {}, {}
     for table_id, table in enumerate(body.iter(_W + "tbl")):
+        if widths := _grid_widths(table):
+            grids[table_id] = widths
         for row_id, row in enumerate(table.iterchildren(_W + "tr")):
             before = row.find(f"{_W}trPr/{_W}gridBefore")
             col = count(before.get(_VAL), 0) if before is not None else 0
@@ -355,8 +460,12 @@ def _cells(body):
                 width = cell.find(f"{_W}tcPr/{_W}gridSpan")
                 span = max(1, count(width.get(_VAL), 1)) if width is not None else 1
                 cells[cell] = {"table": table_id, "row": row_id, "col": col, "span": span}
+                shading = cell.find(f"{_W}tcPr/{_W}shd")
+                if shading is not None and shading.get(_VAL, "clear") == "clear":
+                    if fill := _rgb(shading.get(_W + "fill")):
+                        cells[cell]["fill"] = fill
                 col += span
-    return cells
+    return cells, grids
 
 
 def _movable(block):
@@ -449,7 +558,8 @@ def _thumbnails(z, blocks):
 
 def _blocks(body, raw, styles):
     stamp = hashlib.sha256(raw).hexdigest()[:16]
-    cells = _cells(body)
+    cells, grids = _cells(body)
+    cover = _cover(body)
     blocks, page, fields = {}, 1, 0
     for index, p in enumerate(body.iter(_W + "p")):
         if p.getparent().tag not in (_W + "body", _W + "tc") or any(a.tag in _SKIP for a in p.iterancestors()):
@@ -492,8 +602,13 @@ def _blocks(body, raw, styles):
             text = "".join(map(_content, nodes))
             key = f"w{index}-{part}-{stamp}"
             info = {"id": key, "page": page, "kind": "text", "text": text}
+            if p in cover and page == 1:
+                info["cover"] = cover[p]
             if p.getparent() in cells:
                 info["cell"] = cells[p.getparent()]
+                # Carry the grid once, on the first visible block, even after skipped fields.
+                if widths := grids.pop(info["cell"]["table"], None):
+                    info["cell"] = {**info["cell"], "widths": widths}
             if pictures[part]:
                 info["imageCount"] = len(pictures[part])
                 if not text.strip():
@@ -585,11 +700,14 @@ def _validate(edit):
         return
     if len(edit) == 1:
         raise ValueError("empty Word edit")
-    if set(edit) - _STYLE.keys() - {"id", "text", "inline", "align", "paragraphStyle", "after" if new else "rank"}:
+    if set(edit) - _STYLE.keys() - {"id", "text", "inline", "align", "paragraphStyle", "font", "spacing",
+                                    "after" if new else "rank"}:
         raise ValueError("unknown Word property")
-    for prop, allowed in (("align", _ALIGN), ("paragraphStyle", _PARAGRAPH)):
+    for prop, allowed in (("align", _ALIGN), ("paragraphStyle", _PARAGRAPH), ("font", _FONTS)):
         if prop in edit and (not isinstance(edit[prop], str) or edit[prop] not in allowed):
             raise ValueError("invalid Word paragraph property")
+    if "spacing" in edit and (type(edit["spacing"]) not in (int, float) or edit["spacing"] not in _SPACING):
+        raise ValueError("invalid Word line spacing")
     if "rank" in edit and type(edit["rank"]) is not int:
         raise ValueError("invalid Word rank")
     text = edit.get("text", "")
@@ -611,7 +729,7 @@ def _validate(edit):
 
 
 def _validate_style(edit):
-    if any(type(edit.get(k, False)) is not bool for k in ("bold", "italic")):
+    if any(type(edit.get(k, False)) is not bool for k in ("bold", "italic", "underline")):
         raise ValueError("invalid Word emphasis")
     size = edit.get("size", 12)
     if type(size) not in (int, float) or not 1 <= size <= 400 or size * 2 != int(size * 2):
@@ -803,6 +921,13 @@ def _paragraph(p, updates, styles):
             _property(num, "numId", nid)
             preceding = {_W + name for name in ("pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl")}
             props.insert(next((i for i, child in enumerate(props) if child.tag not in preceding), len(props)), num)
+    if "spacing" in updates:
+        spacing = props.find(_W + "spacing")
+        if spacing is None:
+            spacing = ET.Element(_W + "spacing")
+            props.insert(next((i for i, child in enumerate(props) if child.tag in _AFTER_SPACING), len(props)), spacing)
+        spacing.set(_W + "line", _SPACING[updates["spacing"]])
+        spacing.set(_W + "lineRule", "auto")
     if align := updates.get("align"):
         jc = props.find(_W + "jc")
         if jc is None:
@@ -927,7 +1052,7 @@ def _apply(body, blocks, edits, styles):
                 raise ValueError("Word image is not text")
         else:
             raise ValueError("stale Word paragraph")
-        for prop in ("paragraphStyle", "align"):
+        for prop in ("paragraphStyle", "align", "spacing"):
             if prop in edit:
                 # The two pieces of a hard page break share a single w:pPr.
                 changes = paragraphs.setdefault(block.paragraph, {})
@@ -937,6 +1062,8 @@ def _apply(body, blocks, edits, styles):
         if len(block.info["text"]) > _MAX_TEXT:
             raise ValueError("paragraph too long")
         changes = {k: edit[k] for k in _STYLE if k in edit and edit[k] != block.info.get(k)}
+        if "font" in edit and (edit["font"] != block.info.get("font") or "paragraphStyle" in edit):
+            changes["font"] = edit["font"]
         patches = edit.get("inline", [])
         if text == block.info["text"] and not changes and not patches:
             continue
@@ -948,12 +1075,12 @@ def _apply(body, blocks, edits, styles):
             budget = _inline(block, text, changes, patches, budget)
     for p, requested in paragraphs.items():
         old = styles.describe(p)
-        updates = {k: v for k, v in requested.items() if old[k] != v}
+        updates = {k: v for k, v in requested.items() if old.get(k) != v}
         key = _val(p.find(_W + "pPr"), "pStyle")
         if "paragraphStyle" in requested and key and key not in styles.defs:
             updates["paragraphStyle"] = requested["paragraphStyle"]
-        if "paragraphStyle" in updates and "align" in requested:
-            updates["align"] = requested["align"]
+        if "paragraphStyle" in updates:
+            updates.update(requested)
         if updates:
             _paragraph(p, updates, styles)
     return _finish_tables(body, tables) if tables else {}

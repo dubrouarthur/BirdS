@@ -167,7 +167,7 @@ def apply(body: NativeBody, settings) -> dict:
                 raise ValueError
             inline_count += len(ranges)
             if inline_count > 2000 or any(not isinstance(span, dict) or set(span) - {
-                "start", "end", "bold", "italic", "color", "size",
+                "start", "end", "bold", "italic", "underline", "color", "size",
             } or any(isinstance(v, (list, dict)) for v in span.values()) for span in ranges):
                 raise ValueError
         digest = hashlib.sha256(raw).hexdigest()
@@ -184,7 +184,11 @@ def apply(body: NativeBody, settings) -> dict:
         from . import native_word as handler
     try:
         _check_package(raw, ext)
-        data, blocks = handler.process(raw, body.edits)
+        backgrounds = {}
+        if ext == "pptx":
+            data, blocks = handler.process(raw, body.edits, backgrounds=backgrounds)
+        else:
+            data, blocks = handler.process(raw, body.edits)
         if len(data) > limit:
             raise OverflowError
         result = {"blocks": blocks, "sha256": hashlib.sha256(data).hexdigest(),
@@ -196,7 +200,7 @@ def apply(body: NativeBody, settings) -> dict:
             # Blank slides have no blocks. The actual page size also matters when no render is available.
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 (width, height), names = handler._slides(archive)
-            result.update(total=len(names), aspect=width / height, widthPt=width / 12_700)
+            result.update(total=len(names), aspect=width / height, widthPt=width / 12_700, backgrounds=backgrounds)
         response_size = _bytes(result)
         if response_size > _MAX_RESPONSE and any("thumb" in b or "thumbnail" in b for b in blocks):
             # Keep the original media in the download. Only the optional editor previews are expendable.

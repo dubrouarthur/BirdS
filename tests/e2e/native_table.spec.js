@@ -142,7 +142,7 @@ async function check(browser, width, data) {
   assert.equal(read.status(), 200);
   const source = await read.json();
   const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
-  if (!mobile) await panel.locator(".ne-edit").click();
+  await panel.locator('.ne-edit[aria-pressed=true]').waitFor();
   const table = panel.locator(".ne-table");
   const values = panel.locator(".ne-table > .ne-cell .ne-text");
   const target = values.nth(3);

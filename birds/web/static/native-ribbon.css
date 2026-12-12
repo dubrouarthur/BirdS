@@ -1,0 +1,94 @@
+/* The same title, file badge and version chip as in the workbook. */
+.dr.dr-side .wb-vtop {gap:6px; padding:9px 13px; border-bottom:none}
+.dr .nr-doc {background:var(--accent-soft); color:var(--accent)}
+.dr .nr-slide {background:#fff0e3; color:#aa431c}
+.dr-side .dr-title {margin-inline:4px 6px}
+.dr .dr-title .wb-vtitle {letter-spacing:-.02em; line-height:1.35}
+.dr .dr-title .nr-sub {margin-top:2px; color:var(--muted)}
+.dr.ne-ready .dr-title .ne-status {color:var(--accent); font-weight:550}
+.dr[data-modified] .nr-sub {display:none}
+.dr .wb-vtop > .btn-icon {flex:none; width:36px; height:36px; min-height:36px; border-radius:9px}
+.dr-side.ne-ready .ne-top {padding:0 10px 8px; background:var(--surface-2)}
+.dr-side.ne-ready .ne-mode {
+  margin-inline:-10px; padding:0 12px 5px; background:var(--surface); gap:5px;
+  border-bottom:1px solid var(--line)
+}
+.dr .ne-mode .nr-tab {
+  position:relative; font-size:.88rem; font-weight:500; color:var(--ink-2);
+  background:none; border:none; padding-inline:9px; gap:5px; min-height:35px
+}
+.dr .ne-mode .nr-tab .icon {width:17px; height:17px; color:var(--accent)}
+.dr .ne-mode .nr-tab[aria-pressed=true] {color:var(--ink); font-weight:650}
+.dr .ne-mode .nr-tab[aria-pressed=true]::after {
+  content:""; position:absolute; inset:auto 8px -6px; height:3px; border-radius:4px; background:var(--accent)
+}
+.dr .ne-mode .nr-tab:hover:enabled {background:var(--surface-2)}
+.dr .ne-mode .ne-save {border:0; border-radius:9px; min-height:32px; font-size:.84rem; padding-inline:13px}
+.dr .ne-mode .ne-save:enabled {background:var(--accent); color:var(--accent-ink)}
+.dr .ne-mode select {font-size:.84rem; padding-inline:4px; margin-inline-start:auto; height:32px}
+.dr .ne-mode select:not([hidden]) + .ne-save {margin-left:2px}
+.dr-side .ne-tools {
+  background:var(--surface); border:1px solid var(--line); border-radius:12px;
+  padding:4px 6px; gap:3px; margin-top:8px; box-shadow:0 1px 3px #16255009
+}
+.ne-tools .nr-history button {font:19px/1 var(--sans); background:none; border:none; padding:0; min-width:31px}
+.dr .ne-tools .nr-history {order:-4}
+.dr .ne-tools .wb-fsep {order:-3}
+.dr .ne-tools .ne-paragraph {order:-2; max-width:110px}
+.dr .ne-tools .ne-alignments {margin-left:auto}
+.dr .ne-tools .ne-insert-group {margin-inline-start:0; gap:6px}
+.dr .ne-tools .ne-insert-group .btn {padding:4px 9px; font-weight:500; border-color:transparent}
+.dr .ne-tools .ne-insert-group .icon {color:var(--accent); width:19px; height:19px}
+.dr .ne-tools .ne-insert-group .btn-label {position:static; clip-path:none; width:auto}
+.dr .ne-tools:not(.nr-inserting) .ne-insert-group,
+.dr .ne-tools.nr-inserting > :not(.ne-insert-group,.nr-history,.wb-fsep) {display:none}
+.dr .ne-tools button,.dr .ne-tools select,.dr .ne-tools input {border-radius:7px; height:33px}
+.dr .ne-tools input[type=number] {width:53px; padding-inline:4px}
+.dr .ne-tools input[type=color] {width:32px; min-width:32px}
+.dr.ne-editing .dr-stage {background:color-mix(in srgb,var(--surface-2) 85%,var(--line)); padding:20px}
+.dr.ne-editing .ne-paper,.dr.ne-editing .ne-slide {box-shadow:0 0 0 1px #13213a12,0 4px 15px #13213a0f}
+.dr .ne-info {padding:7px 14px; border-top:1px solid var(--line); color:var(--ink-2); font-size:.78rem}
+.dr .ne-block.ne-active {outline-width:1.5px; outline-offset:1px}
+.ne-pages {width:100%; min-width:0; align-self:flex-start; margin-inline:auto; max-width:55rem}
+.ne-pages {container-type:inline-size}
+.ne-pages .ne-paper {min-height:141.42cqi; height:auto}
+.ne-paper + .ne-paper {margin-top:20px}
+.ne-paper [data-cover] .ne-text {text-wrap:balance}
+.ne-pages .ne-paper .ne-block[data-cover]:not([data-cover]+*) {padding-top:18%}
+.ne-pages .ne-paper .ne-block[data-cover]:not(:has(+[data-cover])) {padding-bottom:16%; margin-bottom:13%}
+@media (hover:none) {
+  .dr .ne-block:hover:not(.ne-active) {outline:none}
+}
+@container office (max-width:530px) {
+  .dr.dr-side .wb-vtop {padding:8px 10px; gap:3px}
+  .dr .wb-vtop .wb-badge {height:32px; width:32px}
+  .dr .wb-vtop > .btn-icon {width:34px}
+  .dr-side.ne-ready .ne-top {padding:0 6px 6px}
+  .dr-side.ne-ready .ne-mode {padding-inline:6px; margin-inline:-6px; gap:2px}
+  .dr .ne-mode .nr-tab {padding-inline:6px; font-size:.83rem}
+  .dr .ne-mode .ne-save {padding-inline:8px}
+  .dr .ne-mode:has(select) .ne-review .btn-label {position:absolute; clip-path:inset(50%); width:1px}
+  .dr .ne-mode select {max-width:90px; font-size:.8rem}
+  .dr .ne-tools {gap:2px; margin-top:6px; padding:3px 4px}
+  .dr .ne-tools .ne-paragraph {order:0}
+  .dr .ne-tools .ne-insert-group .btn {padding-inline:5px}
+  .dr.ne-editing .dr-stage {padding:10px}
+  .dr .ne-info {padding:6px 10px}
+}
+@container office (max-width:375px) {
+  .dr .ne-mode .nr-tab {padding-inline:5px; font-size:.8rem}
+  .dr .ne-mode .ne-save {padding-inline:6px; font-size:.8rem}
+  .dr .ne-mode select {max-width:78px; padding-inline:1px}
+  .dr .ne-mode .ne-review .btn-label {font-size:0}
+  .dr .ne-mode .ne-review .btn-label:after {content:"Bird"; font-size:.8rem}
+  .dr .ne-tools .ne-paragraph {max-width:92px}
+  .dr .ne-tools .wb-fsep {margin-inline:1px}
+}
+@container office (max-width:490px) {
+  .dr .ne-tools .ne-arrange {order:1}
+  .dr .ne-tools .ne-paragraph {margin-right:auto; order:0}
+  .dr .ne-tools .ne-alignments {margin-left:0; justify-content:space-evenly; flex:1 0 42%}
+  .dr .ne-tools .ne-alignments .ne-align {flex:auto}
+  .dr .ne-tools .ne-paint {margin-right:auto}
+  .dr .ne-mode .nr-tab:has(.icon) {min-width:32px; justify-content:center}
+}

@@ -619,6 +619,35 @@ def test_agent_first_displays_verified_photos_despite_a_refusal(monkeypatch, lan
     assert "2 credited photos" in str(llm.prompts) and "upload.wikimedia.org" not in str(llm.prompts)
 
 
+@pytest.mark.parametrize("tools", [[], ["read_page"], ["web_search"]])
+def test_studio_photo_fallback_requires_the_agents_search_permission(monkeypatch, tools):
+    from birds.web import backends
+
+    lookups = []
+
+    def photo(agent, query, sign, lang):
+        lookups.append(query)
+        return []
+
+    monkeypatch.setattr(backends, "free_pictures", photo)
+    words = "Montre-moi une photo de la tour Eiffel"
+    llm = FakeClient(["Une photo de la tour Eiffel."])
+    backend = HarnessBackend(llm, Tok(), config={"agent_first": True}, search=StaticBackend([]))
+    app = create_app(Settings(rate_limit=0, signing_secret=SECRET, signing="configured"), server_backend=backend)
+    agent = {"id": "test-editor", "name": "Relecture", "instructions": "Reformule la citation.",
+             "reflexion": "colibri", "tools": tools}
+    body = {"messages": [{"role": "user", "content": words}], "studio": {"agent": agent}}
+    with TestClient(app) as c:
+        events = sse(c.post("/api/chat", json=body))
+    assert answer_of(events)["stop_reason"] == "answer"
+    assert lookups == (["tour Eiffel"] if "web_search" in tools else [])
+    if "web_search" not in tools:
+        prompt = json.loads(llm.prompts[0])
+        assert "web_search" not in prompt["tools"]
+        assert prompt["messages"][-1]["content"] == words
+        assert not any(e["type"] == "step" for e in events)
+
+
 def test_photo_search_stays_within_the_persons_sources_and_excludes_private_data():
     from birds.web import backends
 

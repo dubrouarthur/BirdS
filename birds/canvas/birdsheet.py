@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import textwrap
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, DoughnutChart, LineChart, PieChart, Reference
@@ -145,34 +146,43 @@ class _Sheet:
             self.book.problems.append(f"{where} (kpis): {len(items)} key figures, 1 to {MAX['kpis']}")
             items = items[: MAX["kpis"]]
         c = self.book.c
+        accent = Side(style="medium", color=c["accent"])
         thin = Side(style="thin", color=c["hair"])
+        label_lines = 1
         for i, it in enumerate(items):
             label, value = str(it[0]), it[1]
             fmt = str(it[2]) if len(it) > 2 else "num"
             col = 2 + i * 3  # a card is two columns, a narrow gap after it
-            self._width(col, 14)
-            self._width(col + 1, 12)
+            self._width(col, 16)
+            self._width(col + 1, 14)
             if i:
-                self.widths[col - 1] = 2.5
+                # Excel column widths apply to the whole sheet. Never collapse
+                # a table's amounts into a spacer between two indicators.
+                self.widths.setdefault(col - 1, 2.5)
             self.book._check(where, "label", label)
             lc = self.ws.cell(self.row, col, label)
-            lc.font = Font(name=FONT, size=9, bold=True, color=c["muted"])
-            lc.alignment = Alignment(wrap_text=True, vertical="bottom")
+            lc.font = Font(name=FONT, size=10, bold=True, color=c["head"])
+            lc.alignment = Alignment(horizontal="left", indent=1, wrap_text=True, vertical="center")
+            # Merged labels do not auto-fit in Excel. Reserve space for the
+            # longest one on the row, including deliberate line breaks.
+            chars = int(self.widths[col] + self.widths[col + 1]) - 5
+            lines = sum(max(1, len(textwrap.wrap(line, chars))) for line in label.split("\n"))
+            label_lines = max(label_lines, lines)
             vc = self.ws.cell(self.row + 1, col, value)
             self.book._formula(self, vc, value, None, None)
-            vc.font = Font(name=FONT, size=18, bold=True, color=c["accent"])
+            vc.font = Font(name=FONT, size=18, bold=True, color=c["head"])
             vc.number_format = self.book._fmt(where, fmt)
-            vc.alignment = Alignment(horizontal="left", vertical="center")
+            vc.alignment = Alignment(horizontal="left", indent=1, vertical="center", shrink_to_fit=True)
             for r in (self.row, self.row + 1):
                 for cc in (col, col + 1):
                     cell = self.ws.cell(r, cc)
-                    cell.fill = _fill(c["tint"])
-                    cell.border = Border(top=thin if r == self.row else None, bottom=thin if r == self.row + 1 else None)
+                    cell.fill = _fill(c["soft"] if r == self.row else c["tint"])
+                    cell.border = Border(top=accent) if r == self.row else Border(bottom=thin)
             self.ws.merge_cells(start_row=self.row + 1, start_column=col, end_row=self.row + 1, end_column=col + 1)
             self.ws.merge_cells(start_row=self.row, start_column=col, end_row=self.row, end_column=col + 1)
             self.max_col = max(self.max_col, col + 1)
-        self.ws.row_dimensions[self.row].height = 30
-        self.ws.row_dimensions[self.row + 1].height = 30
+        self.ws.row_dimensions[self.row].height = min(408, max(24, 14 * label_lines + 8))
+        self.ws.row_dimensions[self.row + 1].height = 34
         self.blocks.append({"kind": "kpis", "items": [str(x[0]) for x in items], "row": self.row})
         self.row += 3
 
@@ -312,7 +322,7 @@ class _Sheet:
                 from openpyxl.formatting.rule import Rule
                 from openpyxl.styles.differential import DifferentialStyle
 
-                rule = Rule(type="top10", rank=3, dxf=DifferentialStyle(font=Font(bold=True, color=c["accent"])))
+                rule = Rule(type="top10", rank=3, dxf=DifferentialStyle(font=Font(bold=True, color=self.book.accent_ink)))
                 ws.conditional_formatting.add(rng, rule)
             else:
                 b.problems.append(f"{where}: highlight « {how} » unknown: {', '.join(HIGHLIGHTS)}")
@@ -424,7 +434,7 @@ class _Sheet:
                             "title": str(title)})  # fmt: skip
 
     def _width(self, col: int, n: float) -> None:
-        self.widths[col] = max(self.widths.get(col, 10), min(48.0, float(n)))
+        self.widths[col] = max(10, self.widths.get(col, 0), min(48.0, float(n)))
 
     def _finish(self) -> None:
         ws = self.ws
@@ -448,11 +458,21 @@ class _Sheet:
         ws.oddFooter.left.size = ws.oddFooter.right.size = 8
 
 
+def _ink(color: str) -> str:
+    """Keep 4.5:1 on white for a custom accent. Scale all channels together."""
+    channels = [int(color[i:i + 2], 16) for i in (0, 2, 4)]
+    while True:
+        r, g, b = [v / 3294.6 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4 for v in channels]
+        if 1.05 / (.2126 * r + .7152 * g + .0722 * b + .05) >= 4.5:
+            return "".join(f"{v:02X}" for v in channels)
+        channels = [int(v * .94) for v in channels]
+
+
 class Book:
     """One Excel workbook. ``theme``: corporate | modern | warm | forest | night; ``lang``: fr | en."""
 
     def __init__(self, title: str, subtitle: str = "", theme: str = "corporate", lang: str = "fr",
-                 folder: str = "."):  # fmt: skip
+                 folder: str = ".", *, accent: str | None = None):  # fmt: skip
         self.title, self.subtitle = str(title or "").strip(), str(subtitle or "").strip()
         self.lang = "en" if lang == "en" else "fr"
         self.folder = folder
@@ -461,7 +481,20 @@ class Book:
         if theme not in THEMES:
             self.problems.append(f"Book: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
             theme = "corporate"
-        self.theme, self.c = theme, THEMES[theme]
+        self.theme, self.c = theme, dict(THEMES[theme])
+        self.accent_ink = self.c["accent"]
+        if accent:
+            color = str(accent).removeprefix("#").upper()
+            if not re.fullmatch(r"[0-9A-F]{6}", color):
+                self.problems.append(f"Book: accent {accent!r} is not a colour RRGGBB")
+            else:
+                # Keep the actual brand accent on the KPI rule. For text and
+                # charts use a darker shade if it would disappear on paper.
+                self.c["accent"] = color
+                self.accent_ink = _ink(color)
+                palette = self.c["chart"].split(",")
+                palette = list(dict.fromkeys([self.accent_ink, *palette[1:], palette[0]]))
+                self.c["chart"] = ",".join(palette[:6])
         self.wb = Workbook()
         self.wb.remove(self.wb.active)
         self.sheets: list[_Sheet] = []

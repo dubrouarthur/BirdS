@@ -145,10 +145,21 @@ async function check(browser, width, ext, data) {
     if (slides) {
       assert.equal(await pageNumber.inputValue(), "1");
       await title.fill(revised);
+      await act(panel.locator(".nc-play"));
+      await panel.locator(".nc-stop").waitFor();
+      assert.equal(await panel.locator(".dr-stage").evaluate(el=>el.inert),true);
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await pageNumber.inputValue(),"2");
+      await act(panel.locator(".nc-previous"));
+      await page.keyboard.press("Escape");
+      assert.equal(await panel.locator(".dr-stage").evaluate(el=>el.inert),false);
+      assert.equal(await title.textContent(),revised);
+      assert.equal(writes.length,0);
     }
 
     // Dismiss the small menu without losing the selection, unsaved text, or entire editor.
     const action = page.locator(slides ? ".ne-later" : ".ne-create");
+    await act(panel.locator(".ne-insert-tab"));
     await act(menu);
     await action.waitFor();
     await page.keyboard.press("Escape");
@@ -162,6 +173,9 @@ async function check(browser, width, ext, data) {
     let expected;
     if (!slides) {
       await page.locator(".ne-rows").fill("3");
+      assert.equal(await page.locator(".ne-rows").evaluate(input=>input.dispatchEvent(
+        new KeyboardEvent("keydown",{key:"z",bubbles:true,cancelable:true,ctrlKey:true}))),true,
+        "Ctrl+Z belongs to the field, not the document");
       await page.locator(".ne-cols").fill("2");
       await shot("menu");
       const table = [["", ""], ["", ""], ["", ""]];
@@ -182,10 +196,12 @@ async function check(browser, width, ext, data) {
       assert.equal(await pageNumber.inputValue(), "2");
       assert.equal(await title.textContent(), revised);
       await shot("moved");
+      await act(panel.locator(".ne-insert-tab"));
       await act(menu);
       assert.deepEqual(await save(page.locator(".ne-insert")), [...reordered, {texts:[], notes:""}]);
       assert.equal(await pageNumber.inputValue(), "3");
       assert.equal(await pageNumber.locator("option").count(), 3);
+      await act(panel.locator(".ne-insert-tab"));
       await act(panel.locator(".ne-add"));
       await panel.locator(".ne-text:focus").fill(closing);
       expected = [...reordered, {texts:[closing], notes:""}];

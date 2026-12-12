@@ -3298,7 +3298,9 @@ class Agent:
                 routed |= {"web_search", "read_page"}
                 messages[-1]["content"] += EVENT_NOTE["en" if run.lang == "en" else "fr"].format(slot=slot)
             pictures = None if prefill or facts or slot or attached else plan.images(req, run.lang)
-            if pictures is not None and self.search:
+            # Recording a subject also triggers a lookup in external image banks after the answer,
+            # even if the prefilled call below is skipped by a Studio agent's allowlist.
+            if pictures is not None and "web_search" in self._allowed():
                 # « montre-moi une photo de la tour Eiffel »: the harness searches the subject itself; the images
                 # shown are the ones whose page title names it (birds.web.backends.pick_web_images)
                 prefill = pictures

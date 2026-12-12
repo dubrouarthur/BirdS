@@ -23,6 +23,7 @@ Nothing here decides what the person wants: the model chooses the tool and write
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -271,10 +272,27 @@ def _not_found(ctx, asked: str) -> guard.ToolError:
 # ---------------------------------------------------------------- reading: the map
 
 
+def _revision(version: int, data: bytes) -> str:
+    # MCP calls can use different workspaces. Neither an mtime nor a path pins the bytes read.
+    return f"v{version}-{hashlib.sha256(data).hexdigest()}"
+
+
+_STALE = ("The Office file changed since the map was read. Nothing was saved. Read the current file again "
+          "and review the requested changes against its new map before retrying with its base_revision.")
+
+
+def _read_for_edit(src: Path, version: int, args: dict) -> bytes:
+    data = _read(src)
+    if "base_revision" in args and args["base_revision"] != _revision(version, data):
+        raise guard.ToolError(_STALE)
+    return data  # The exact bytes passed to officemap.apply or the runner.
+
+
 def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0) -> str:
     """What read_file gives for an office file: its map with ids (officemap.outline), one page of it."""
     try:
-        o = officemap.outline(_read(path), path.name, start=start)
+        data = _read(path)
+        o = officemap.outline(data, path.name, start=start)
     except ValueError as e:
         raise guard.ToolError(str(e)) from None
     head = f"{path.name} — version {version}" + (f" of {max(got)} (the newest is {got[max(got)].name})"
@@ -283,7 +301,7 @@ def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0
     how = ("Map of the real file, ids in brackets. To change it: edit_office_file (operations by id)"
            + (" or run_office_script (a Python script run on the file)" if _runner_on(ctx) else "")
            + "; never rebuild it with make_slides / make_document / make_sheet.")
-    return f"{head}\n{how}\n{o['text']}"
+    return f"{head}\nbase_revision={_revision(version, data)}\n{how} Pass this base_revision with the edit.\n{o['text']}"
 
 
 def _runner_on(ctx) -> bool:
@@ -349,11 +367,15 @@ def schemas(runner_on: bool) -> list[dict]:
 
     path = {"type": "string", "minLength": 1, "maxLength": 200,
             "description": "The file's name as list_environment and read_file give it."}  # fmt: skip
+    revision = {"type": "string", "pattern": r"^v[1-9][0-9]?-[a-f0-9]{64}$",
+                "description": "Copy base_revision from the file map. If it changed, reread the map before editing."}
     ops = {**officemap.OP_SCHEMA, "minItems": 0}
-    out = [fn("edit_office_file", EDIT_DESC, {"path": path, "operations": ops}, ["path", "operations"])]
+    out = [fn("edit_office_file", EDIT_DESC, {"path": path, "base_revision": revision, "operations": ops},
+              ["path", "operations"])]
     if runner_on:
         out.append(fn("run_office_script", SCRIPT_DESC,
-                      {"path": path, "code": {"type": "string", "minLength": 10, "maxLength": officecode.MAX_CODE}},
+                      {"path": path, "base_revision": revision,
+                       "code": {"type": "string", "minLength": 10, "maxLength": officecode.MAX_CODE}},
                       ["path", "code"]))  # fmt: skip
     return out
 
@@ -414,7 +436,7 @@ def _next_path(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
 
 
 def deliver(ctx, src: Path, version: int, got: dict[int, Path], before: bytes, after: bytes, log: list[str],
-            how: str, lang: str, script: str = "") -> tuple[dict, str]:  # fmt: skip
+            how: str, lang: str, script: str = "", *, asked: str | None = None) -> tuple[dict, str]:  # fmt: skip
     """The edited file written as the next version, opened again and compared with the version it came from: (the
     report entry kept on the turn, the text the model reads)."""
     rep = officemap.report(before, after, src.name, log)
@@ -425,7 +447,17 @@ def deliver(ctx, src: Path, version: int, got: dict[int, Path], before: bytes, a
         _keep(ctx, entry)
         return entry, model_text(entry)
     path, n = _next_path(ctx, src, got)
-    path.write_bytes(after)
+    if asked is not None:
+        # Also protect older clients and scripts that run without first requesting a map.
+        # A restore copies the selected source into "after" and compares it to the latest file.
+        current = resolve_for(ctx, asked, write=True)
+        if current != (src, version, got) or _read(src) != (after if restored else before):
+            raise guard.ToolError(_STALE)
+    try:
+        with path.open("xb") as target:
+            target.write(after)
+    except FileExistsError:
+        raise guard.ToolError(_STALE) from None
     rel = path.relative_to(Path(ctx.workspace).resolve()).as_posix()
     if rel not in ctx.files:
         ctx.files.append(rel)
@@ -603,7 +635,7 @@ def edit(agent, args: dict, run, ctx) -> str:
         raise _not_found(ctx, args["path"])
     src, version, fam = got
     ops = list(args.get("operations") or [])
-    before = _read(src)
+    before = _read_for_edit(src, version, args)
     if not ops:
         if review_request(ctx):
             raise guard.ToolError(f"Give operations on « {src.name} ». An empty review would restore an older file.")
@@ -611,7 +643,7 @@ def edit(agent, args: dict, run, ctx) -> str:
             raise guard.ToolError("no operation given: nothing to change (give operations, or name an earlier "
                                   "version such as « name-v2.ext » to restore it)")  # fmt: skip
         entry, text = deliver(ctx, src, version, fam, _read(fam[max(fam)]), before, [f"restored version {version}"],
-                              "restore", run.lang)  # fmt: skip
+                              "restore", run.lang, asked=args["path"])  # fmt: skip
         return text
     ops = _review_replacements(ctx, ops)
     images = None
@@ -635,7 +667,7 @@ def edit(agent, args: dict, run, ctx) -> str:
         _keep(ctx, entry)
         raise guard.ToolError("every operation was refused, nothing changed: " + "; ".join(log)[:900]
                               + ". The ids are those of the file's map (read_file). " + _AGAIN)  # fmt: skip
-    _entry, text = deliver(ctx, src, version, fam, before, after, log, "operations", run.lang)
+    _entry, text = deliver(ctx, src, version, fam, before, after, log, "operations", run.lang, asked=args["path"])
     return text
 
 
@@ -665,7 +697,7 @@ def script(agent, args: dict, run, ctx) -> str:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:600]
                               + f". Only {officecode.LIB[ext]}, the standard library and drawing modules; the "
                               f"file is in.{ext}, the result out.{ext}.")  # fmt: skip
-    before = _read(src)
+    before = _read_for_edit(src, version, args)
     session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
     try:
@@ -691,7 +723,7 @@ def script(agent, args: dict, run, ctx) -> str:
         raise guard.ToolError(f"the script ran but its result is refused: {'; '.join(bad)[:400]}. It must save the "
                               f"changed file as out.{ext} in the current folder.")  # fmt: skip
     log = [f"script run in {time.monotonic() - t0:.1f} s"]
-    entry, text = deliver(ctx, src, version, fam, before, after, log, "script", run.lang, script=code)
+    entry, text = deliver(ctx, src, version, fam, before, after, log, "script", run.lang, script=code, asked=args["path"])
     if entry["delivered"] and out.strip():
         text += "\nThe script printed:\n" + out
     return text

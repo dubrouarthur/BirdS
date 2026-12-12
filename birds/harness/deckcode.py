@@ -99,11 +99,12 @@ use e.g. cover + big_number + chart + table(message="recommendation"). No fifth 
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate formal | modern product | warm \
 editorial | forest nature | night contrast. Optional accent="RRGGBB"
-# motif: routes for travel and networks, waves for water and energy, orbit for science, arches for culture, \
-auto by theme, none for a plain cover
+# Optional directions (theme, accent, motif): warm/953D29/arches, modern/006A76/waves, corporate/713B80/none. \
+Or choose your own. Also routes, orbit, auto by theme. Keep existing branding on edits.
 d.cover(kicker="")  # optionally image="img1" only if available, replaces motif
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
-d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items
+d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items, \
+literal=True when a plain list of figures is requested
 d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")  # 2-4 figures
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
@@ -685,8 +686,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 2:
-        head = _LOAD + "_m.ART_VERSION = 1; del _s, _t, _m; "
+    if previous is not None and previous.get("art_version") != 3:
+        version = 2 if previous.get("art_version") == 2 else 1
+        head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)
     except SyntaxError:

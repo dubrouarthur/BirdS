@@ -221,6 +221,12 @@ def _trace(stage, outcome, reason, *, ms=0, steps=0, commits=0, checks=None, den
         pass
 
 
+def allowed(*, admin):
+    """Same deployment and rollout checks for chat and the Microsoft 365 pane."""
+    return (engine.enabled(owner=admin) and route.allowed("BIRD_ATELIER", owner=admin)
+            and os.getenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT") == ENVIRONMENT)
+
+
 def bind(request, settings, model_key=None):
     from .studio import identity
 
@@ -228,9 +234,7 @@ def bind(request, settings, model_key=None):
         return None
     ident = identity.current(request)
     admin = bool(ident.email and ident.email.lower() in settings.admin_emails)
-    if not ident.user_id or not engine.enabled(owner=admin) or not route.allowed("BIRD_ATELIER", owner=admin):
-        return None
-    if os.getenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT") != ENVIRONMENT:
+    if not ident.user_id or not allowed(admin=admin):
         return None
     owner = f"user:{ident.user_id}"
     state = request.app.state

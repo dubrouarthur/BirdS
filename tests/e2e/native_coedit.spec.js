@@ -42,6 +42,9 @@ else:
     if ext == "pptx":
         doc = Presentation()
         slide = doc.slides.add_slide(doc.slide_layouts[6])
+        from pptx.dml.color import RGBColor
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = RGBColor.from_string("EEF4FF")
         for top, text in [(1, title), (3, note)]:
             slide.shapes.add_textbox(Inches(1), Inches(top), Inches(8), Inches(1)).text = text
     else:
@@ -79,14 +82,17 @@ function rendered({ ext, original, untouched, third }) {
   };
 }
 
-async function openEditor(browser, width, ext, data) {
+async function openEditor(browser, width, ext, data, firstText=original) {
   const mobile = width < 600, lang = mobile ? "fr" : "en";
   const page = await browser.newPage({ viewport: { width, height: mobile ? 780 : 900 },
     isMobile: mobile, hasTouch: mobile, locale: lang, colorScheme: mobile ? "light" : "dark", serviceWorkers: "block" });
   page.setDefaultTimeout(10000);
   const errors = [], sent = [], writes = [];
   const file = { name: "Rapport." + ext, data, size: Buffer.from(data, "base64").length };
-  if (!mobile) file.preview = await page.evaluate(rendered, { ext, original, untouched, third });
+  if (!mobile) file.preview = await page.evaluate(rendered, firstText==="Lire le ciel" ?
+    { ext, original:firstText, untouched:"Journal des observations", third:"Carnet de terrain" } :
+    firstText===original ? { ext, original, untouched, third } :
+    { ext, original:"La CSRD en Europe", untouched:"Calendrier de publication", third:"Union européenne" });
   page.on("pageerror", e => errors.push(e.message));
   page.on("response", r => {
     if (new URL(r.url()).pathname === "/api/office/native" && r.status() !== 200)
@@ -129,10 +135,12 @@ async function openEditor(browser, width, ext, data) {
   const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
   await panel.waitFor();
   assert.equal(await page.locator("dialog.dr[open]").count(), 1);
-  if (file.preview) await panel.locator(".ne-edit").click();
+  await panel.locator('.ne-edit[aria-pressed=true]').waitFor();
+  assert.equal(await page.locator(".file-current").count(),1);
+  assert.equal(await page.locator(".file-current .card-preview").isVisible(),false);
   const title = panel.locator(".ne-text").first();
   await title.waitFor();
-  assert.equal(await title.textContent(), original);
+  assert.equal(await title.textContent(), firstText);
   const source = await (await inspected).json();
   return { page, panel, input, title, send, sent, errors, writes, source, file, mobile, lang, width, ext };
 }
@@ -140,13 +148,26 @@ async function openEditor(browser, width, ext, data) {
 async function check(browser, width, ext, data) {
   const session = await openEditor(browser, width, ext, data);
   const { page, panel, title, mobile } = session;
+  if (ext==="pptx") assert.equal(await panel.locator(".ne-slide").evaluate(el=>el.style.backgroundColor),"rgb(238, 244, 255)");
   const updated = mobile ? "Bilan révisé 2026" : "Updated report 2026";
   const inserted = "New quarterly target";
   await title.fill(updated);
+  if(ext==="pptx" && !mobile) {
+    const palette=panel.locator(".nc-format.nc-floating");
+    await palette.waitFor();
+    const [bar,r]=await Promise.all([palette.boundingBox(),title.boundingBox()]);
+    assert.ok(bar.y+bar.height<=r.y || bar.y>=r.y+r.height, "format controls stay clear of text");
+  }
+  await title.press("Control+End");
+  await title.press("Control+u");
+  assert.equal(await panel.locator(".ne-underline").getAttribute("aria-pressed"),"true");
   await panel.locator('[data-align="center"]').click();
   assert.equal(await title.evaluate(el=>getComputedStyle(el).textAlign),"center");
   if (ext==="docx") {
     await panel.locator(".ne-paragraph").selectOption("heading1");
+    await panel.locator(".nw-font").selectOption("Georgia");
+    await panel.locator(".nw-spacing").selectOption("1.5");
+    assert.equal(await title.evaluate(el=>el.style.fontFamily),"Georgia, serif");
     assert.equal(await title.evaluate(el=>el.parentElement.dataset.paragraph),"heading1");
   } else {
     await panel.locator(".ne-arrange").selectOption("top");
@@ -164,6 +185,7 @@ async function check(browser, width, ext, data) {
   }
   if (!mobile) {
     await panel.locator(".ne-bold").click();
+    await panel.locator(".ne-insert-tab").click();
     await panel.locator(".ne-add").click();
     await panel.locator(".ne-text:focus").fill(inserted);
     await panel.getByRole("button", { name: "Undo", exact: true }).click();
@@ -173,7 +195,12 @@ async function check(browser, width, ext, data) {
   const { saved, source } = await saveAndReuse(session);
   const savedTitle=saved.blocks.find(b=>b.text===updated);
   assert.equal(savedTitle.align,"center");
-  if (ext==="docx") assert.equal(savedTitle.paragraphStyle,"heading1");
+  assert.equal(savedTitle.underline,true);
+  if (ext==="docx") {
+    assert.equal(savedTitle.paragraphStyle,"heading1");
+    assert.equal(savedTitle.font,"Georgia");
+    assert.equal(savedTitle.spacing,1.5);
+  }
   else assert.equal(savedTitle.y,0);
   if (!mobile) assert.ok(saved.blocks.some(b => b.text === updated && b.bold === true));
   const expected = mobile ? [updated, untouched] :
@@ -218,6 +245,7 @@ async function saveAndReuse(session, resume = false) {
   }
   await panel.locator(".ne-close").click();
   await panel.waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".file-current").count(),0);
   if (resume) assert.equal(await input.inputValue(), followup, "the unsent request must survive saving");
   await send(resume ? undefined : followup);
   assert.equal(sent.length, 2);
@@ -294,7 +322,51 @@ async function checkMovement(browser, ext, data) {
   }
 }
 
-(async () => {
+function coverFixture() {
+  return execFileSync(python, ["-I", "-c", `
+import io, base64, sys
+sys.path.insert(0, ".")
+from birds.canvas import birddoc
+birddoc.WORD_LAYOUT=1
+doc=birddoc.Doc("La CSRD en Europe", "Calendrier de publication", date="12 décembre 2026")
+doc.cover("Union européenne", facts=[("Période", "2026")])
+doc.table(["Entreprise", "Année"], [["Lyon", "2026"], ["Paris", "2027"]], widths=[7,3])
+f=io.BytesIO()
+doc.doc.save(f)
+print(base64.b64encode(f.getvalue()).decode("ascii"))
+`], { encoding:"utf8", env:{ PATH:process.env.PATH, LANG:"C.UTF-8" } }).trim();
+}
+
+async function checkCover(browser,width) {
+  const session=await openEditor(browser,width,"docx",coverFixture(),"UNION EUROPÉENNE");
+  const {panel,page}=session;
+  await panel.locator(".ne-review").click();
+  await panel.locator("aside textarea").fill("Revois ce titre.");
+  await panel.locator(".ne-edit").click();
+  await panel.locator(".ne-review").click();
+  assert.equal(await panel.locator("aside textarea").inputValue(),"Revois ce titre.");
+  await panel.locator("aside textarea").fill("");
+  await panel.locator(".ne-edit").click();
+  const heading=panel.locator('[data-cover="title"]');
+  const sheets=panel.locator(".ne-pages > .ne-paper");
+  assert.equal(await sheets.count(),2,"preserve the actual cover break");
+  assert.equal(await sheets.first().locator(".ne-grid").count(),0);
+  assert.equal(await sheets.last().locator(".ne-grid").count(),1);
+  await page.evaluate(()=>document.fonts.ready);
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-cover="title"]')).backgroundColor==="rgb(11, 27, 63)");
+  assert.equal(await heading.locator(".ne-text").evaluate(el=>getComputedStyle(el).color),"rgb(255, 255, 255)");
+  const sizes=await panel.locator(".ne-grid > div").evaluateAll(cells=>cells.map(c=>c.clientWidth));
+  assert.ok(sizes[0]>sizes[1]*1.8,"the native column ratio should survive");
+  assert.equal(await panel.locator(".ne-grid > div").first().evaluate(el=>el.style.backgroundColor.length>0),true);
+  assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,"cover-"+width+".png")});
+  await heading.locator(".ne-text").fill("Le calendrier de la CSRD");
+  const {saved}=await saveAndReuse(session);
+  assert.equal(saved.blocks.find(b=>b.text==="Le calendrier de la CSRD").cover.fill,"#0B1B3F");
+}
+
+module.exports = { openEditor, coverFixture, saveAndReuse };
+if (require.main===module) (async () => {
   const browser = await chromium.launch();
   try {
     for (const ext of ["pptx", "docx"]) {
@@ -302,5 +374,6 @@ async function checkMovement(browser, ext, data) {
       for (const width of [360, 1280]) await check(browser, width, ext, data);
       await checkMovement(browser, ext, data);
     }
+    for (const width of [360,1280]) await checkCover(browser,width);
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

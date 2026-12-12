@@ -1,9 +1,4 @@
-// The files Bird delivered earlier in a conversation, sent back with the next message (birds/web/made.py): a document
-// it made, a figure a run drew on its remote computer, a converted file. The page already holds them (the download
-// cards of the answers, as base64); a later turn can then work on them (« convertis-le en PDF », « ajoute cette
-// figure au document ») without the person attaching anything again. Pure rules, no DOM (tests/js/made.test.mjs).
-// The server trusts nothing of this beyond « a file of this conversation »: names, types, sizes and count are
-// checked again there, and the content is data.
+// Reuse earlier files. birds/web/made.py checks their names, types, sizes and count.
 
 import { familyOf } from "./workbook-family.js";
 
@@ -14,12 +9,13 @@ const B64 = /^[A-Za-z0-9+/=]+$/;
 // Keep a review bound to the exact card in this tab, then to that one user turn (retry).
 // No bytes or file references in the composer, draft storage, conversation JSON or queue.
 const reviews = new WeakMap();
+const footer = /Conserve le reste et fournis une nouvelle version modifiable\.|Preserve the rest and return a new editable version\./;
 const visible = (t) => t?.role === "assistant" && !t.hidden && !t.shared && Array.isArray(t.files);
 const owner = (turns, file) => turns.findIndex((t) => visible(t) && t.files.includes(file));
 
 // Match backends.sanitize_filename and officetools.family before comparing names. Bare
 // names resolve to the *latest* version; give the original an explicit -v1 if ambiguous.
-function office(name) {
+export function office(name) {
   const safe = String(name || "").split(/[\\/]/).pop().normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "").replace(/\.{2,}/g, ".");
@@ -65,8 +61,7 @@ export function reviewFor(key, text) {
   if (headers?.length > 1) return { multiple: true };
   if (target?.header && message.includes(target.header)) return target;
   // A restored draft or pasted request has lost its binding. Never substitute by name.
-  const footer = /Conserve le reste et fournis une nouvelle version modifiable\.|Preserve the rest and return a new editable version\./.test(message);
-  if ((headers && (target || footer)) || (target && footer)) return {};
+  if ((headers && target) || ((headers || target) && footer.test(message))) return {};
   return null;
 }
 
@@ -90,13 +85,24 @@ export function reviewDocs(docs, target, project = false) {
   return docs.filter((a) => a.content && !a.lost && !(target?.family && (a.sent || project) && sameVersion(target, a)));
 }
 
-export function reviewError(target, conv, state, images, blocked = false) {
+// Use the same attachments for the size check and the request. The generated
+// footer says “version”, even when the user has not asked for the original.
+export function turnDocs(conv, target, text = "") {
+  const docs = reviewDocs(conv.attachments || [], target);
+  if (target?.header) text = text.replace(target.header, "").replace(footer, "");
+  if (!docs.length || /\b(?:compar\w*|versions?|original\w*|v1|fichier joint|attached file)\b/i.test(text)) return docs;
+  const files = target ? [target.file] : conv.turns.filter(visible).flatMap(t => t.files);
+  const replaced = new Set(files.filter(f => f?.nativeEdit && f.data && f.originalUpload).map(f => f.originalUpload));
+  return docs.filter(a => !a.sent || !replaced.has(a.name));
+}
+
+export function reviewError(target, conv, state, images, blocked = false, text) {
   if (!target) return "";
   const en = state.prefs.lang === "en";
   if (blocked) return en ? "Finish the current turn before sending this review." : "Terminez le tour en cours avant d’envoyer cette révision.";
   if (target.multiple) return en ? "Send one document review at a time." : "Envoyez les demandes de révision un document à la fois.";
   const { file, data, family, name } = target;
-  const docs = reviewDocs(conv.attachments || [], target);
+  const docs = turnDocs(conv, target, text);
   if (family && docs.some((a) => sameVersion(target, a))) return en ?
     "Remove the attachment with the same name before sending this review." :
     "Retirez la pièce jointe du même nom avant d’envoyer cette révision.";

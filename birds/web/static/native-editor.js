@@ -8,6 +8,9 @@ import { wordOrder, reordered, attachGrip } from "./native-order.js";
 import { selection, highlight, paintText, rebase, slices, cellParent } from "./native-text.js";
 import { layoutTools, paragraph, textLook, navigatorFor } from "./native-layout.js";
 import { structure, afterStructure } from "./native-structure.js";
+import { paperInk } from "./native-paper.js";
+import { ribbon } from "./native-ribbon.js";
+import { contextBar } from "./native-context.js";
 
 export async function inspect({name,data}, edits = [], sha256) {
   const {lang,access} = state.prefs, mode = activeMode();
@@ -40,14 +43,13 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const aside = box.querySelector("aside"), rail = box.querySelector("nav"), download = box.querySelector(".dr-download");
   const total = Math.max(source.total || 1,...blocks.map(b=>b.page),...pages.map(p=>p.n));
   const btn = (label,fn,cls="",icon) => button("btn-small btn-quiet "+cls,icon,label,fn);
-  const edit = btn(L("Modifier","Edit"),()=>mode(true),"ne-edit","edit");
-  const review = btn(L("Demander à Bird","Ask Bird"),()=>mode(false),"ne-review");
   const save = button("btn-primary btn-small ne-save",null,L("Enregistrer","Save"),()=>persist());
   const add = btn(slides ? L("Zone de texte","Text box") : L("Paragraphe","Paragraph"),insert,"ne-add","plus");
   add.title=add.textContent;
   const format = (key,short,label) => h("button",{type:"button",class:"ne-"+key,title:label,"aria-label":label,
     text:short,onclick:()=>style(key,!selectedStyle()[key])});
   const bold = format("bold",L("G","B"),L("Gras","Bold")), italic = format("italic","I",L("Italique","Italic"));
+  const underline = format("underline",L("S","U"),L("Souligner","Underline"));
   const size = h("input",{type:"number",min:1,max:400,step:.5,placeholder:"pt","aria-label":L("Taille en points","Size in points"),
     onchange:()=>size.checkValidity() && size.value ? style("size",Number(size.value)) : refresh()});
   const color = h("input",{type:"color","aria-label":L("Couleur","Color"),onchange:()=>style("color",color.value)});
@@ -67,13 +69,12 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     select(id);
   }});
   const back = history(undo,redo,L("Annuler","Undo"),"↶"), forward = history(redo,undo,L("Rétablir","Redo"),"↷");
-  const controls = h("div",{class:"ne-tools"},back,forward,bold,italic,size,color,add);
+  const controls = h("div",{class:"ne-tools"},back,forward,bold,italic,underline,size,color,add);
   const layout = layoutTools({L,slides,controls,change,selected:()=>selected && current(selected)});
   const selectPage = h("select",{"aria-label":L("Diapositive","Slide"),onchange:()=>{
     page = Number(selectPage.value); draw();
-  }},Array.from({length:slides ? total : 0},(_,i)=>h("option",{value:i+1,text:L("Diapo ","Slide ")+(i+1)+" / "+total})));
-  const modeBar = h("div",{class:"ne-mode"},slides && selectPage,edit,review,save);
-  const top = h("div",{class:"ne-top"},modeBar,controls);
+  }},Array.from({length:slides ? total : 0},(_,i)=>h("option",{value:i+1,text:(i+1)+"/"+total})));
+  const {top,review,sync}=ribbon({L,box,controls,save,mode,slides,selectPage,back,forward});
   const structureState=structure({L,slides,controls,top,total,selected:()=>selected && current(selected),
     currentPage:()=>page,save:persist});
   const info = h("div",{class:"ne-info",role:"status"});
@@ -98,6 +99,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     outline(Array.from(ids,current),edits,page);
   }
   const pictures = new Map();
+  const context=contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change});
   const field = () => nodes.get(selected)?.querySelector(":scope > .ne-text");
   function rememberRange(){
     const r = selection(field());
@@ -109,7 +111,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (!range || b.kind!=="text") return b;
     const parts=slices(b,original(selected),edits.get(selected)).filter(p=>p.end>range.start && p.start<range.end);
     const first = {...b,...parts[0]?.style};
-    for (const k of ["bold","italic","size","color"])
+    for (const k of ["bold","italic","underline","size","color"])
       if (parts.some(p=>(p.style[k] ?? b[k])!==first[k])) delete first[k];
     return first;
   }
@@ -132,7 +134,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   }
   controls.addEventListener("pointerdown",e=>{
     rememberRange();
-    if (e.target.closest(".ne-bold,.ne-italic")) e.preventDefault();
+    if (e.target.closest(".ne-bold,.ne-italic,.ne-underline")) e.preventDefault();
   });
   function selectionChanged(){
     if (!editing || !field()?.contains(document.activeElement)) return;
@@ -180,16 +182,17 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (download) download.disabled = dirty || saving;
     back.disabled = !undo.length;
     forward.disabled = !redo.length;
-    status.textContent = dirty ? L("Modifications en attente","Unsaved edits") :
-      (slides ? L("Présentation","Presentation") : L("Document","Document"));
+    status.textContent = dirty ? L("Non enregistré","Unsaved") : "";
     const b = selected && selectedStyle();
     layout(b);
     structureState(b);
-    for (const f of [bold,italic,size,color]) {
+    for (const f of [bold,italic,underline,size,color]) {
       f.disabled = b?.kind !== "text";
     }
     bold.setAttribute("aria-pressed",String(!!b?.bold));
     italic.setAttribute("aria-pressed",String(!!b?.italic));
+    underline.setAttribute("aria-pressed",String(!!b?.underline));
+    context.update(editing && field(),b,range);
     color.value = b?.color || "#182536";
     size.value = b?.size || (!slides && b?.kind==="text" ? textLook(b).point : "");
     info.textContent = dirty ? L("Enregistrer crée une version et conserve l’original.","Save creates a new version and keeps the original.") :
@@ -233,11 +236,9 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const pt = n=>slides ? "clamp(12px,"+(n*100/(source.widthPt || 960))+"cqw,76px)" : fit(n*1.28,14,64)+"px";
     Object.assign(input.style,{fontWeight:(b.bold ?? heading) ? "700" : "400",fontStyle:b.italic ? "italic":"normal",
       color:b.color || "#182536",textAlign:b.align || "",fontSize:pt(b.size || (slides ? 18 : point))});
-    input.style.backgroundColor = "";
-    if (b.color) {
-      const [r,g,blue] = b.color.slice(1).match(/../g).map(s=>parseInt(s,16));
-      input.style.backgroundColor = r*.299 + g*.587 + blue*.114 > 153 ? "#1f2c43" : "";
-    }
+    paperInk(node,input,b,slides && source.backgrounds?.[page],slides && blocks,current);
+    context.paint?.(input,b);
+    input.style.textDecoration=b.underline && !b.inline?.length && !b.runs?.length ? "underline":"";
     if (!typingText) paintText(input,b,original(b.id),edits.get(b.id),pt);
   }
   function handle(node,id,resize){
@@ -278,15 +279,17 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     draft.slide = page;
     selectPage.value = page;
     const shot = slides && pages.find(p=>p.n===page);
-    const surface = h("div",{class:slides?"ne-slide":"ne-paper"});
+    let surface = h("div",{class:slides?"ne-slide":"ne-paper"}), part;
     if (slides) surface.style.aspectRatio = String(source.aspect || 16/9);
+    if (slides && /^#[0-9a-f]{6}$/i.test(source.backgrounds?.[page])) surface.style.backgroundColor = source.backgrounds[page];
     if (shot) {
       const img = h("img",{src:shot.url,alt:"",onload:()=>surface.style.aspectRatio = img.naturalWidth+"/"+img.naturalHeight,
         onerror:()=>{ img.remove(); surface.classList.remove("ne-shot"); }});
       surface.append(img);
       surface.classList.add("ne-shot");
     }
-    stage.replaceChildren(surface);
+    const sheets=slides?surface:h("div",{class:"ne-pages"},surface);
+    stage.replaceChildren(sheets);
     const ids = slides ? blocks.filter(b=>b.page===page).map(b=>b.id) : wordOrder(blocks,edits);
     const groups = new Map();
     if (!slides) for (const id of ids) {
@@ -345,6 +348,14 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       }
       nodes.set(id,node);
       const cell = b.cell || (b.after && byId.get(b.after)?.cell);
+      // Move only at explicit Word breaks. A cell cannot split a table.
+      if (!slides && b.page && !(cell && tables.has(cell.table))) {
+        if (part && part!==b.page) {
+          surface=h("div",{class:"ne-paper"});
+          sheets.append(surface);
+        }
+        part=b.page;
+      }
       (cell ? cellParent(surface,tables,cell) : nodes.get(b.table) || surface).append(node);
       paint(node,b);
     }
@@ -371,8 +382,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (rail) rail.hidden = on;
     aside.hidden = on;
     controls.hidden = info.hidden = save.hidden = !on;
-    edit.hidden = on;
-    review.hidden = !on;
+    sync(on);
     selectPage.hidden = !on;
     if (on) {
       stage.classList.remove("dr-zoom");
@@ -380,6 +390,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       draft.editing=false;
       draw();
     } else {
+      context.update(false);
       stage.classList.toggle("dr-zoom",!!draft.zoom);
       const i = pages.findIndex(p=>p.n===page);
       go(Math.max(i,0));
@@ -433,7 +444,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (hit) nodes.get(hit.id)?.querySelector(".ne-text,button,[tabindex]")?.focus({preventScroll:true});
   });
   box.classList.add("ne-ready");
-  mode(draft.editing || !pages.length || edits.size>0);
+  mode(draft.editing || !draft.dirty || !pages.length || edits.size>0);
   if (draft.inserted) {
     const cell=blocks.find(b=>b.insertedBy===draft.inserted);
     nodes.get(cell?.id)?.querySelector(".ne-text")?.focus();
@@ -450,8 +461,9 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k=e.key.toLowerCase();
         if (k==="s") { e.preventDefault(); persist(); }
-        if ((k==="b" || k==="i") && field()) {
-          e.preventDefault(); rememberRange(); (k==="b"?bold:italic).click();
+        if (e.target.closest("input,select,textarea")) return true;
+        if (["b","i","u"].includes(k) && field()) {
+          e.preventDefault(); rememberRange(); ({b:bold,i:italic,u:underline})[k].click();
         }
         if (k==="z" || k==="y") { e.preventDefault(); (k==="y" || e.shiftKey ? forward : back).click(); }
       }
@@ -465,6 +477,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       return true;
     },
     dispose(){
+      context.dispose();
       clearTimeout(outlineTimer);
       document.removeEventListener("selectionchange",selectionChanged);
       for (const url of pictures.values()) URL.revokeObjectURL(url);

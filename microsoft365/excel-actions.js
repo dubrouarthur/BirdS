@@ -1,0 +1,260 @@
+// ExcelApi 1.16. Plans contain data and fixed operations only, never executable model output.
+const formats = { currency: '#,##0.00 "€"', percent: '0.00%' };
+const navy = '#153462';
+const white = '#FFFFFF';
+const badChars = /[\p{Cc}\p{Cs}\u2028\u2029\ufffc\ufffe\uffff]/u;
+
+function check(ok) {
+  if (!ok) throw new Error('invalid');
+}
+
+function literal(value) {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'string' || value.length > 160 || badChars.test(value)) return false;
+  const first = value.normalize('NFKC').replace(/^[\s\p{Cf}\p{Default_Ignorable_Code_Point}']+/u, '');
+  return first.length > 0 && !/^[=+\-@]/.test(first);
+}
+
+function point(address) {
+  const m = /^(A?[A-Z])([1-9]\d{0,4})$/.exec(address);
+  check(m && Number(m[2]) <= 10000);
+  return [Number(m[2]) - 1, (m[1].length - 1) * 26 + m[1].charCodeAt(m[1].length - 1) - 65];
+}
+
+function area(sheet, address, op) {
+  check(typeof address === 'string');
+  const parts = address.split(':');
+  check(parts.length === 1 || (parts.length === 2 && op === 'range'));
+  const [r, c] = point(parts[0]);
+  const [endR, endC] = point(parts.at(-1));
+  const height = Array.isArray(op) ? op.length : endR - r + 1;
+  const width = Array.isArray(op) ? op[0].length : endC - c + 1;
+  check(height > 0 && height <= 50 && width > 0 && width <= 12 && r + height <= 10000 && c + width <= 52);
+  return { sheet, r, c, height, width };
+}
+
+function each(box, fn) {
+  for (let i = 0; i < box.height; i++) {
+    for (let j = 0; j < box.width; j++) fn(box.sheet + '\0' + (box.r + i) + ':' + (box.c + j), i, j);
+  }
+}
+
+function compile(actions) {
+  check(Array.isArray(actions) && actions.length >= 1 && actions.length <= 8);
+  const names = [], steps = [], boxes = [], written = new Map();
+  for (const action of actions) {
+    const { op, name, sheet, address, source, style, rows } = action;
+    if (op === 'add_sheet') {
+      check(Object.keys(action).length === 2 && typeof name === 'string' && name.trim() && name.length <= 31 &&
+        !badChars.test(name));
+      const key = name.normalize('NFKC').toUpperCase();
+      check(!/^[\s']|[\s']$|[\\/?*\[\]:]/u.test(key) && key !== 'HISTORY' &&
+        !names.some(n => n.normalize('NFKC').toUpperCase() === key));
+      names.push(name);
+      continue;
+    }
+    check(Object.keys(action).length === 4 && (sheet === '' || names.includes(sheet)));
+    let box, input, data;
+    if (op === 'write_table') {
+      check(Array.isArray(rows) && rows.length && rows.length <= 50);
+      data = Array.from(rows, row => {
+        check(Array.isArray(row) && row.length === rows[0].length && row.length && row.length <= 12);
+        const values = Array.from(row);
+        check(values.every(literal));
+        return values;
+      });
+      box = area(sheet, address, data);
+    } else if (op === 'sum') {
+      box = area(sheet, address);
+      input = area(sheet, source, 'range');
+      each(input, key => {
+        check(written.has(key) ? written.get(key) : !sheet);
+        written.set(key, true);
+      });
+      boxes.push(input);
+    } else {
+      check(op === 'format_range' && ['bold', 'header', 'currency', 'percent', 'autofit'].includes(style));
+      box = area(sheet, address, 'range');
+    }
+    if (op !== 'format_range') each(box, (key, i, j) => {
+      check(!written.has(key));
+      written.set(key, op === 'sum' || typeof data[i][j] === 'number');
+    });
+    boxes.push(box);
+    steps.push({ op, box, input, source, style, data });
+  }
+  return { names, steps, boxes };
+}
+
+function range(sheets, box) {
+  return sheets.get(box.sheet).getRangeByIndexes(box.r, box.c, box.height, box.width);
+}
+
+function scan(cells, box, r) {
+  r.load('values,valueTypes,valuesAsJson,formulas,numberFormat,hasSpill,savedAsArray');
+  const merges = r.getMergedAreasOrNullObject();
+  // A range-level hyperlink check misses a single link among plain cells.
+  const properties = r.getCellProperties({ hyperlink: true, hidden: true,
+    format: { font: { bold: true, color: true }, fill: { color: true, pattern: true } } });
+  const columns = r.getColumnProperties({ format: { columnWidth: true } });
+  return () => {
+    check(merges.isNullObject === true && r.hasSpill === false && r.savedAsArray === false);
+    each(box, (key, i, j) => {
+      const value = r.values[i][j], data = r.valuesAsJson[i][j], type = r.valueTypes[i][j];
+      const { hyperlink, hidden, format } = properties.value[i][j];
+      const width = columns.value[j].format.columnWidth;
+      check(hidden === false && !hyperlink?.address && !hyperlink?.documentReference && Number.isFinite(width) && width > 0);
+      check(typeof format.font.bold === 'boolean' && typeof r.numberFormat[i][j] === 'string');
+      check(Object.keys(data).every(k => ['type', 'basicValue', 'basicType', 'numberFormat'].includes(k)));
+      const empty = type === 'Empty' && data.type === 'Empty' && value === '' &&
+        (data.basicValue === undefined || data.basicValue === '');
+      check(empty || (data.basicValue === value &&
+        ((data.type === 'String' && type === 'String' && typeof value === 'string') ||
+         (data.type === 'Double' && ['Double', 'Integer'].includes(type) && Number.isFinite(value)))));
+      cells.set(key, { value, type, formula: r.formulas[i][j], number: r.numberFormat[i][j],
+        bold: format.font.bold, color: format.font.color?.toUpperCase(), fill: format.fill.color?.toUpperCase(),
+        pattern: format.fill.pattern, width });
+    });
+  };
+}
+
+async function inspect(ctx, plan, previous, added) {
+  const book = ctx.workbook, sheets = book.worksheets;
+  const current = sheets.getActiveWorksheet();
+  const active = previous ? sheets.getItem(previous.id) : current;
+  const targets = new Map([['', active], ...(added || [])]);
+  book.load('name,readOnly');
+  book.properties.load('creationDate');
+  book.protection.load('protected');
+  current.load('id,name');
+  for (const sheet of targets.values()) {
+    sheet.load('id,name');
+    sheet.protection.load('protected');
+  }
+  const conflicts = added ? [] : plan.names.map(name => sheets.getItemOrNullObject(name));
+  const cells = new Map();
+  const scans = plan.boxes.filter(box => targets.has(box.sheet)).map(box => scan(cells, box, range(targets, box)));
+  await ctx.sync();
+  const created = book.properties.creationDate.getTime();
+  check(book.name && Number.isFinite(created) && book.readOnly === false && book.protection.protected === false);
+  check(conflicts.every(s => s.isNullObject === true));
+  for (const [name, sheet] of targets) {
+    check(sheet.id && sheet.name && (!name || name === sheet.name) && sheet.protection.protected === false);
+  }
+  const visible = targets.get(added && plan.names.length ? plan.names[0] : '');
+  check(current.id === visible.id && current.name === visible.name);
+  for (const read of scans) read();
+  const identity = JSON.stringify([book.name, created, active.id, active.name]);
+  if (previous) check(previous.identity === identity);
+  return { id: active.id, identity, cells, targets };
+}
+
+// Simulate the plan before approval, including references to earlier writes on new sheets.
+function project(plan, cells) {
+  const expected = new Map();
+  for (const [key, cell] of cells) {
+    check(cell.formula === cell.value && (cell.type !== 'String' || literal(cell.value)));
+    expected.set(key, { value: cell.value, type: cell.type });
+  }
+  for (const { op, box, input, source, data, style } of plan.steps) {
+    let total = 0;
+    if (input) each(input, key => {
+      const n = expected.get(key)?.value;
+      check(Number.isFinite(n));
+      total += n;
+      check(Number.isFinite(total));
+    });
+    each(box, (key, i, j) => {
+      const cell = expected.get(key) || { value: '', type: 'Empty' };
+      if (op === 'format_range') {
+        if (style === 'header') Object.assign(cell, { bold: true, color: white, fill: navy });
+        if (style === 'bold') cell.bold = true;
+        if (formats[style]) {
+          check(!cell.number || cell.number === formats[style]);
+          cell.number = formats[style];
+        }
+      } else {
+        check(cell.type === 'Empty');
+        cell.value = input ? total : data[i][j];
+        cell.type = typeof cell.value === 'number' ? 'Double' : 'String';
+        if (input) cell.formula = '=SUM(' + source + ')';
+      }
+      expected.set(key, cell);
+    });
+  }
+  return expected;
+}
+
+function write(ctx, plan, targets) {
+  const added = new Map();
+  for (const name of plan.names) {
+    const sheet = ctx.workbook.worksheets.add(name);
+    added.set(name, sheet);
+    targets.set(name, sheet);
+  }
+  for (const { op, box, source, style, data } of plan.steps) {
+    const r = range(targets, box);
+    if (op === 'write_table') {
+      r.valuesAsJson = data.map(row => row.map(basicValue => ({
+        type: typeof basicValue === 'number' ? 'Double' : 'String', basicValue,
+      })));
+    } else if (op === 'sum') {
+      r.formulas = [['=SUM(' + source + ')']];
+      r.calculate();
+    } else if (style === 'autofit') r.format.autofitColumns();
+    else if (formats[style]) {
+      r.numberFormat = Array.from({ length: box.height }, () => Array(box.width).fill(formats[style]));
+    } else {
+      r.format.font.bold = true;
+      if (style === 'header') {
+        r.format.fill.color = navy;
+        r.format.font.color = white;
+      }
+    }
+  }
+  if (plan.names.length) added.get(plan.names[0]).activate();
+  return added;
+}
+
+function verify(expected, cells) {
+  for (const [key, { value, type, formula, ...style }] of expected) {
+    const actual = cells.get(key);
+    check(actual.type === type || (type === 'Double' && actual.type === 'Integer'));
+    if (formula) {
+      check(actual.formula === formula && Math.abs(actual.value - value) <= 1e-12 * Math.max(1, Math.abs(value)));
+    } else check(actual.value === value && actual.formula === value);
+    for (const [prop, wanted] of Object.entries(style)) check(actual[prop] === wanted);
+  }
+}
+
+export async function prepareExcel(actions) {
+  let plan, before;
+  try { plan = compile(actions); } catch { throw new Error('invalid'); }
+  const api = globalThis.Excel;
+  try {
+    const requirements = globalThis.Office?.context?.requirements;
+    if (requirements) check(requirements.isSetSupported('ExcelApi', '1.16'));
+    before = await api.run(async ctx => {
+      const { id, identity, cells } = await inspect(ctx, plan);
+      return { id, identity, snapshot: JSON.stringify([...cells]), expected: project(plan, cells) };
+    });
+  } catch { throw new Error('unsupported'); }
+  let used = false;
+  return async () => {
+    if (used || globalThis.Excel !== api) throw new Error('changed');
+    used = true;
+    let writing = false;
+    try {
+      await api.run(async ctx => {
+        const state = await inspect(ctx, plan, before);
+        check(before.snapshot === JSON.stringify([...state.cells]));
+        // Office.js does not offer a conditional transaction. Never retry a possibly partial batch.
+        writing = true;
+        const added = write(ctx, plan, state.targets);
+        await ctx.sync();
+        const after = await inspect(ctx, plan, before, added);
+        verify(before.expected, after.cells);
+      });
+    } catch { throw new Error(writing ? 'verify' : 'changed'); }
+  };
+}

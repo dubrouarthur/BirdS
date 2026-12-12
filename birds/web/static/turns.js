@@ -1067,6 +1067,16 @@ function filePreview(preview, onDownload, onEdit = null) {
   return null;
 }
 
+// Track the exact file object, including when a turn is redrawn or two versions
+// share the same name. The original preview keeps its open/closed state.
+const cardFiles = new WeakMap();
+let openFile;
+function markOffice(file) {
+  openFile=file;
+  for (const card of document.querySelectorAll(".file-card"))
+    card.classList.toggle("file-current",!!file && cardFiles.get(card)===file);
+}
+
 // A card and its shortcut in Livrables must open the same version, including a workbook
 // whose name is reused. Keep download-only files available without promising an editor.
 function fileActions(file, conv, upload = null) {
@@ -1087,7 +1097,7 @@ function fileActions(file, conv, upload = null) {
   const office = ext === "DOCX" || ext === "PPTX";
   const review = (office && file.data) || (p.rendered && (p.pages?.length || p.slides?.length))
     ? () => import("./doc-review.js").then(m => state.conv === conv && m.openReview(file, save, conv, {
-        upload, onChange: turn => handlers.onChange?.(turn), download: next => fileActions(next, conv).save,
+        upload, markOffice, onChange: turn => handlers.onChange?.(turn), download: next => fileActions(next, conv).save,
       })) : null;
   const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
     (activeMode() !== "server" || file.data.length <= 2800000)
@@ -1192,6 +1202,7 @@ function renderFiles(turn) {
     (f) => f && typeof f.name === "string" && !inCanvas.includes(f.name) && !inClasseur.includes(f.name),
   );
   if (!files.length) return null;
+  lazy.sheet("delivery.css");
   turn.ui.fileOpen = turn.ui.fileOpen || {};
   return h(
     "div",
@@ -1226,15 +1237,16 @@ function renderFiles(turn) {
       const edit = !office && p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
       const preview = filePreview(p, save, edit);
       const actions = (review || sheet) && h("div", { class: "file-actions" },
-        sheet ? button("btn-outline btn-small", "make_sheet", t("att.sheet.open"),
+        sheet ? button("btn-primary btn-small", "make_sheet", t("att.sheet.open"),
           sheet,
           { "data-act": "open-workbook", "aria-label": t("att.sheet.label", { name: file.name }) }) : null,
-        review && office ? button("btn-outline btn-small", save ? "edit" : "expand", t(save ? "att.docx.open" : "files.preview"),
+        review && office ? button("btn-primary btn-small", save ? "edit" : "expand", t(save ? "att.docx.open" : "files.preview"),
           review, { "data-act": "open-office" }) :
         review ? button("btn-outline btn-small", "expand", p.kind === "slides"
           ? (en ? "Review by slide" : "Réviser par diapositive") : (en ? "Review by page" : "Réviser par page"),
-          review) : null);
-      return h(
+          review) : null,
+        review && h("span",{class:"file-status",text: en ? "Open in editor" : "Ouvert dans l’éditeur"}));
+      const card = h(
         "section",
         { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name },
         h(
@@ -1252,13 +1264,13 @@ function renderFiles(turn) {
                 .join(" · "),
             }),
           ),
+          actions || null,
           save
-            ? button("btn-primary btn-small card-dl", "download", t("files.download"), save, {
+            ? button((actions ? "btn-quiet btn-icon" : "btn-primary")+" btn-small card-dl", "download", t("files.download"), save, {
                 "aria-label": t("files.download"), // the label is hidden on a phone, the name stays
               })
             : null,
         ),
-        actions || null,
         !file.data &&
           h(
             "p",
@@ -1275,6 +1287,9 @@ function renderFiles(turn) {
             preview,
           ),
       );
+      cardFiles.set(card,file);
+      if (file===openFile) card.classList.add("file-current");
+      return card;
     }),
   );
 }

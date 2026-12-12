@@ -18,7 +18,7 @@ from itertools import accumulate, pairwise
 from uuid import NAMESPACE_URL, uuid5
 
 from lxml import etree as ET
-from PIL import Image
+from PIL import Image, ImageDraw
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -32,7 +32,7 @@ TYPES = "[Content_Types].xml"
 MAX_SLIDES = 200
 SOURCE = "customXml/birdDeck.xml"
 GEOMETRY = {"x", "y", "w", "h"}
-STYLE = {"size", "bold", "italic", "color"}
+STYLE = {"size", "bold", "italic", "underline", "color"}
 ALIGNMENT = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
 MAX_RANGES = 500
 FILL = {A + s for s in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")}
@@ -86,6 +86,67 @@ def _transform(shape):
     return shape.find(pr + "/" + A + "xfrm")
 
 
+def _curves(group, tf):
+    """Rasterise only Bird's open cubic strokes on a shared grid. Never guess a missing shape."""
+    tag = group.find(f"{P}nvGrpSpPr/{P}cNvPr")
+    if tag is None or tag.get("name") not in {"Bird · arches", "Bird · waves", "Bird · orbit"}:
+        return None
+    if tf.attrib or not 3 <= len(group) <= 22:
+        return None
+    off, ext = tf.find(A + "chOff"), tf.find(A + "chExt")
+    if off is None or ext is None:
+        return None
+    w, h = int(ext.get("cx")), int(ext.get("cy"))
+    if not 91440 <= min(w, h) <= max(w, h) <= 56 * 914400:
+        return None
+    scale = 512 / max(w, h)
+    width, height = max(1, round(w * scale)), max(1, round(h * scale))
+    image = Image.new("RGBA", (width, height))
+    draw = ImageDraw.Draw(image)
+    for child in list(group)[2:]:
+        tr = _transform(child)
+        if child.tag != P + "sp" or tr is None or tr.attrib or child.find(".//" + A + "t") is not None:
+            return None
+        nv = child.find(f"{P}nvSpPr/{P}cNvPr")
+        if nv is None or nv.get("hidden") in ("1", "true"):
+            return None
+        if tr.find(A + "off").attrib != off.attrib or tr.find(A + "ext").attrib != ext.attrib:
+            return None
+        props = child.find(P + "spPr")
+        line = props.find(A + "ln")
+        paths = props.findall(f"{A}custGeom/{A}pathLst/{A}path")
+        if len(paths) != 1 or line is None or len(line) != 1 or not (color := _solid(line, {})):
+            return None
+        path = paths[0]
+        stroke = int(line.get("w"))
+        if not 0 < stroke <= min(w, h) // 5 or path.attrib != {"w": "1000", "h": "1000", "fill": "none"}:
+            return None
+        if not 2 <= len(path) <= 3 or path[0].tag != A + "moveTo" or len(path[0]) != 1:
+            return None
+        points = []
+        last = path[0][0]
+        for segment in list(path)[1:]:
+            if segment.tag != A + "cubicBezTo" or len(segment) != 3:
+                return None
+            control = [(int(pt.get("x")), int(pt.get("y"))) for pt in (last, *segment)]
+            if any(abs(v) > 2000 for point in control for v in point):
+                return None
+            for i in range(41):
+                t, u = i / 40, 1 - i / 40
+                weights = (u**3, 3 * t * u**2, 3 * u * t**2, t**3)
+                points.append(
+                    tuple(
+                        round(sum(f * pt[k] for f, pt in zip(weights, control, strict=True)) * n / 1000)
+                        for k, n in enumerate((width, height))
+                    )
+                )
+            last = segment[-1]
+        draw.line(points, fill=color, width=max(1, round(stroke * scale)), joint="curve")
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+
+
 class _Thumbnails:
     """Optional object previews. Limit total output, decoded pixels and compressed input independently."""
 
@@ -95,6 +156,7 @@ class _Thumbnails:
         self.pixels = 24_000_000
         self.input_bytes = 6_000_000
         self.cache = {}
+        self.groups = 8
 
     def _render(self, path, crop):
         if path not in self.z.NameToInfo:
@@ -133,6 +195,18 @@ class _Thumbnails:
             return None
 
     def attach(self, name, objects):
+        for shape, tf, block in objects:
+            if not self.groups or not self.remaining:
+                break
+            if block.get("label") == "group":
+                self.groups -= 1
+                try:
+                    url = _curves(shape, tf)
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if url and len(url) <= self.remaining:
+                    block["thumb"] = url
+                    self.remaining -= len(url)
         pictures = [(shape, block) for shape, _, block in objects if block["kind"] == "image"]
         refs = "ppt/slides/_rels/" + posixpath.basename(name) + ".rels"
         if not pictures or not self.remaining or refs not in self.z.NameToInfo:
@@ -167,7 +241,56 @@ class _Thumbnails:
                 self.remaining -= len(url)
 
 
-def _shape_style(shape):
+def _rgb(node):
+    if node is None or len(node):
+        return None  # transformed or translucent colours require compositing
+    if node.tag not in {A + "srgbClr", A + "sysClr"}:
+        return None
+    value = node.get("lastClr" if node.tag == A + "sysClr" else "val", "")
+    return "#" + value.lower() if re.fullmatch("[0-9A-Fa-f]{6}", value) else None
+
+
+def _solid(props, palette):
+    fill = props.find(A + "solidFill") if props is not None else None
+    if fill is None or len(fill) != 1:
+        return None
+    node = fill[0]
+    if node.tag == A + "schemeClr" and not len(node):
+        return palette.get(node.get("val"))
+    return _rgb(node)
+
+
+def _theme(z, master, cache):
+    refs = _relationships(master)
+    if refs not in z.NameToInfo:
+        return {}
+    for rel in _xml(z, refs):
+        if rel.get("Type") != R[1:-1] + "/theme" or rel.get("TargetMode", "Internal") != "Internal":
+            continue
+        path = _path(posixpath.dirname(master), rel.get("Target", ""))
+        if not re.fullmatch(r"ppt/theme/[^/]+[.]xml", path) or path not in z.NameToInfo:
+            continue
+        if path not in cache:
+            scheme = _xml(z, path).find(f"{A}themeElements/{A}clrScheme")
+            cache[path] = {}
+            if scheme is not None and len(scheme) <= 16:
+                for child in scheme:
+                    if isinstance(child.tag, str) and len(child) == 1 and (color := _rgb(child[0])):
+                        cache[path][child.tag.removeprefix(A)] = color
+        return cache[path]
+    return {}
+
+
+def _colours(root, parent):
+    theme, mapping, background = parent
+    overrides = root.find(f"{P}clrMapOvr/{A}overrideClrMapping")
+    if overrides is not None:
+        mapping = overrides.attrib
+    own = root.find(f"{P}cSld/{P}bg")
+    return theme, mapping, own if own is not None else background
+
+
+def _shape_style(shape, palette):
     if shape.tag == P + "grpSp":
         return {"label": "group"}
     if shape.tag == P + "graphicFrame":
@@ -187,9 +310,8 @@ def _shape_style(shape):
         and all(child.tag not in FILL or child.tag in {A + "solidFill", A + "noFill"} for child in geom.getparent())
     ):
         style["preset"] = geom.get("prst")
-        color = shape.find(f"{P}spPr/{A}solidFill/{A}srgbClr")
-        if color is not None and re.fullmatch("[0-9A-Fa-f]{6}", color.get("val", "")):
-            style["fill"] = "#" + color.get("val").lower()
+        if color := _solid(geom.getparent(), palette):
+            style["fill"] = color
     return style
 
 
@@ -212,7 +334,7 @@ def _layouts(z, name, cache, master=False):
     kind = "slideMaster" if master else "slideLayout"
     rels = f"{directory}/_rels/{leaf}.rels"
     if rels not in z.NameToInfo:
-        return {}
+        return {}, ({}, {}, None)
     for rel in _xml(z, rels):
         if rel.get("Type") != R[1:-1] + "/" + kind or rel.get("TargetMode", "Internal") != "Internal":
             continue
@@ -220,9 +342,15 @@ def _layouts(z, name, cache, master=False):
         if not re.fullmatch(rf"ppt/{kind}s/[^/]+\.xml", path):
             continue
         if path not in cache:
-            cache[path] = {}
-            inherited = {} if master else _layouts(z, path, cache, master=True)
-            for shape in _xml(z, path).iter(P + "sp"):
+            root = _xml(z, path)
+            if master:
+                cmap = root.find(P + "clrMap")
+                inherited, paint = {}, (_theme(z, path, cache), cmap.attrib if cmap is not None else {}, None)
+            else:
+                inherited, paint = _layouts(z, path, cache, master=True)
+            transforms = {}
+            cache[path] = transforms, _colours(root, paint)
+            for shape in root.iter(P + "sp"):
                 ph = shape.find(".//" + P + "ph")
                 if ph is None:
                     continue
@@ -234,9 +362,9 @@ def _layouts(z, name, cache, master=False):
                     )
                     tf = inherited.get(parent_role)
                 if tf is not None:
-                    cache[path][role if master else ph.get("idx", "0")] = tf
+                    transforms[role if master else ph.get("idx", "0")] = tf
         return cache[path]
-    return {}
+    return {}, ({}, {}, None)
 
 
 def _geometry(transform, dims):
@@ -271,18 +399,19 @@ def _position(shape, transform, dims, coords):
     ext.set("cy", str(round(h * dims[1])))
 
 
-def _properties(props):
+def _properties(props, palette):
     style = {}
     if props is None:
         return style
     for key, attr in (("bold", "b"), ("italic", "i")):
         if attr in props.attrib:
             style[key] = props.get(attr) in ("1", "true", "on")
+    if "u" in props.attrib:
+        style["underline"] = props.get("u") != "none"
     if props.get("sz", "").isdigit():
         style["size"] = int(props.get("sz")) / 100
-    color = props.find(f"{A}solidFill/{A}srgbClr")
-    if color is not None and re.fullmatch("[a-fA-F0-9]{6}", color.get("val", "")):
-        style["color"] = "#" + color.get("val").upper()
+    if color := _solid(props, palette):
+        style["color"] = color.upper()
     return style
 
 
@@ -331,13 +460,13 @@ def _set_alignment(body, value):
         props.set("algn", ALIGNMENT[value])
 
 
-def _read_style(body):
+def _read_style(body, palette):
     # A mixed box must not advertise its first word's format as the style of the entire box.
     uniform, ranges = None, []
     previous = None
     for run, start, end in _spans(body):
-        inherited = _properties(run.getparent().find(f"{A}pPr/{A}defRPr"))
-        style = inherited | _properties(run.find(A + "rPr"))
+        inherited = _properties(run.getparent().find(f"{A}pPr/{A}defRPr"), palette)
+        style = inherited | _properties(run.find(A + "rPr"), palette)
         uniform = style if uniform is None else {k: v for k, v in uniform.items() if style.get(k) == v}
         if style and len(ranges) < MAX_RANGES:
             if style == previous and ranges[-1]["end"] == start:
@@ -346,7 +475,7 @@ def _read_style(body):
                 ranges.append(dict(start=start, end=end, **style))
         previous = style
     if uniform is None:
-        uniform = _properties(body.find(f"{A}p/{A}pPr/{A}defRPr"))
+        uniform = _properties(body.find(f"{A}p/{A}pPr/{A}defRPr"), palette)
     if align := _alignment(body):
         uniform["align"] = align
     return {**uniform, "runs": ranges} if ranges else uniform
@@ -410,7 +539,7 @@ def _replace_text(body, text):
             if props is not None:
                 # Do not copy hyperlinks, custom actions or arbitrary extensions to new text.
                 rp = ET.SubElement(r, A + "rPr")
-                for attr in ("b", "i", "sz", "lang"):
+                for attr in ("b", "i", "u", "sz", "lang"):
                     if attr in props.attrib:
                         rp.set(attr, props.get(attr))
                 for child in props:
@@ -426,6 +555,10 @@ def _validate_style(edit):
             if type(edit[key]) is not bool:
                 raise ValueError("invalid style")
             attrs[attr] = "1" if edit[key] else "0"
+    if "underline" in edit:
+        if type(edit["underline"]) is not bool:
+            raise ValueError("invalid underline")
+        attrs["u"] = "sng" if edit["underline"] else "none"
     if "size" in edit:
         size = edit["size"]
         if type(size) not in (int, float) or not 1 <= size <= 400:
@@ -562,7 +695,7 @@ def _resize_table(table, tf, edit):
             node.set(key, str(span))
 
 
-def _cells(table, block):
+def _cells(table, block, palette):
     cols = table.findall(f"{A}tblGrid/{A}gridCol")
     rows = table.findall(A + "tr")
     if not cols or not rows or len(cols) * len(rows) > 1000:
@@ -598,7 +731,7 @@ def _cells(table, block):
                     y=block["y"] + ys[row] * block["h"],
                     w=(xs[right] - xs[col]) * block["w"],
                     h=(ys[bottom] - ys[row]) * block["h"],
-                    **_read_style(body),
+                    **_read_style(body, palette),
                 ),
             )
 
@@ -632,7 +765,7 @@ def _patch(shape, edit, tf, dims, coords, kind):
             _inline(body, edit["inline"])
 
 
-def _objects(tree, layouts, dims, page):
+def _objects(tree, layouts, dims, page, palette):
     seen = set()
     for shape in tree:
         if shape.tag not in KINDS:
@@ -661,12 +794,12 @@ def _objects(tree, layouts, dims, page):
                 kind = "text"
         block = dict(id=obj_id, page=page, kind=kind, text=text, **coords)
         if kind == "text":
-            block.update(_read_style(body))
+            block.update(_read_style(body, palette))
         elif kind == "shape":
-            block.update(_shape_style(shape))
+            block.update(_shape_style(shape, palette))
         yield shape, tf, block
         if block.get("label") == "table":
-            yield from _cells(shape.find(TABLE), block)
+            yield from _cells(shape.find(TABLE), block, palette)
 
 
 def _relationships(name):
@@ -894,7 +1027,7 @@ def _save(z, changes):
     return out.getvalue()
 
 
-def _process(z, data, edits):
+def _process(z, data, edits, backgrounds):
     dims, names = _slides(z)
     pending = {}
     additions = {}
@@ -925,8 +1058,13 @@ def _process(z, data, edits):
         tree = slide.find(f"{P}cSld/{P}spTree")
         if tree is None:
             raise ValueError("missing shape tree")
-        layout = _layouts(z, name, layouts)
-        objects = list(_objects(tree, layout, dims, page))
+        layout, paint = _layouts(z, name, layouts)
+        theme, mapping, background = _colours(slide, paint)
+        palette = theme | {key: theme[value] for key, value in mapping.items() if value in theme}
+        if not operation and backgrounds is not None and background is not None:
+            if fill := _solid(background.find(P + "bgPr"), palette):
+                backgrounds[str(page)] = fill
+        objects = list(_objects(tree, layout, dims, page, palette))
         dirty = False
         for shape, tf, block in objects:
             if (e := pending.pop(block["id"], None)) is not None:
@@ -943,7 +1081,7 @@ def _process(z, data, edits):
         if operation:
             continue  # after reordering, inspect again for final IDs, page numbers and thumbnail budget
         if dirty:
-            objects = list(_objects(tree, layout, dims, page))
+            objects = list(_objects(tree, layout, dims, page, palette))
         thumbs.attach(name, objects)
         blocks.extend(b for _, _, b in objects)
         if len(blocks) > 4000:
@@ -952,14 +1090,14 @@ def _process(z, data, edits):
         raise ValueError("unknown object")
     if operation:
         _structure(z, names, changes, operation)
-        return process(_save(z, changes) if changes else data, [])
+        return process(_save(z, changes) if changes else data, [], backgrounds=backgrounds)
     return (_save(z, changes) if changes else data), blocks
 
 
-def process(data: bytes, edits: list[dict]) -> tuple[bytes, list[dict]]:
+def process(data: bytes, edits: list[dict], *, backgrounds=None) -> tuple[bytes, list[dict]]:
     """Read or edit the inspected file, returning native bytes and updated blocks."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            return _process(z, data, edits)
+            return _process(z, data, edits, backgrounds)
     except (TypeError, KeyError, OverflowError, ET.XMLSyntaxError, zipfile.BadZipFile) as exc:
         raise ValueError("invalid presentation or edit") from exc

@@ -14,6 +14,7 @@ from docx.shared import Pt, RGBColor, Twips
 from lxml import etree as ET
 from PIL import Image
 
+from birds.canvas import birddoc
 from birds.harness import doccode
 from birds.web.native_word import process
 
@@ -382,7 +383,12 @@ def test_selection_crossing_an_image_and_link_never_duplicates_media_or_notes():
     _, (block,) = process(raw, [])
     patch = {"start": 1, "end": 6, "bold": True}
     out, (fresh,) = process(raw, [{"id": block["id"], "inline": [patch]}])
-    assert fresh["runs"] == [patch] and fresh["text"] == "A BCDEF"
+    assert fresh["text"] == "A BCDEF" and "underline" not in fresh
+    assert fresh["runs"] == [
+        {"start": 0, "end": 1, "underline": True},
+        {"start": 1, "end": 5, "bold": True, "underline": True},
+        {"start": 5, "end": 6, "bold": True},
+    ]
     opened = Document(io.BytesIO(out))
     assert len(opened.inline_shapes) == 1
     assert fresh["imageCount"] == 1 and fresh["thumbnail"] == block["thumbnail"]
@@ -412,6 +418,77 @@ def test_both_sides_of_a_hard_break_in_one_run_are_independently_styled():
     assert b["italic"] and not any("bold" in s for s in b["runs"])
     assert b["runs"][1] == {"start": 1, "end": 2, "italic": True, "size": 21}
     assert parts(out)["word/document.xml"].count(b'w:type="page"') == 1
+
+
+@pytest.mark.parametrize("theme,kicker,accent", [
+    ("corporate", "Union européenne", None),
+    ("forest", "", "#6d38d5"),
+])
+def test_bird_word_cover_and_table_keep_their_own_palette_after_edit(tmp_path, monkeypatch, theme, kicker, accent):
+    monkeypatch.setattr(birddoc, "WORD_LAYOUT", 1)
+    doc = birddoc.Doc("La CSRD en Europe", "Calendrier", theme=theme, accent=accent, folder=str(tmp_path))
+    doc.cover(kicker, facts=[("Période", "2026")])
+    doc.table(["Entreprise", "Année"], [["Lyon", "2026"], ["Paris", "2027"]], widths=[7, 3])
+    with open(doc.save(), "rb") as f:
+        original = f.read()
+    untouched, blocks = process(original, [])
+    assert untouched == original
+    expected = {"fill": "#" + doc.c["dark"], "accent": "#" + doc.c["accent"]}
+    cover = [("La CSRD en Europe", "title"), ("Calendrier", "subtitle")]
+    if kicker:
+        cover.insert(0, (kicker.upper(), "kicker"))
+    assert [(b["text"], b["cover"]) for b in blocks if "cover" in b] == [
+        (text, {**expected, "part": part}) for text, part in cover]
+    title = next(b for b in blocks if b["text"] == "La CSRD en Europe")
+    assert title["color"] == "#FFFFFF"
+    cells = [b["cell"] for b in blocks if "cell" in b]
+    assert cells[0]["widths"] == pytest.approx([0.7, 0.3], abs=0.0001)
+    assert all("widths" not in cell for cell in cells[1:])
+    assert [cell.get("fill") for cell in cells] == ["#" + doc.c["head"]] * 2 + [None] * 2 + ["#" + doc.c["tint"]] * 2
+    out, fresh = process(original, [{"id": title["id"], "text": "Calendrier de la CSRD"}])
+    assert process(out, [])[1] == fresh
+    assert [b.get("cover") for b in fresh] == [b.get("cover") for b in blocks]
+    assert [b["cell"] for b in fresh if "cell" in b] == cells
+    reopened = Document(io.BytesIO(out))
+    assert reopened.paragraphs[1].text == "Calendrier de la CSRD"
+    assert len(reopened.paragraphs[0]._p.findall(".//" + qn("wp:anchor"))) == 2
+
+
+def test_bird_cover_without_anchored_shapes_does_not_get_a_synthetic_band():
+    doc = birddoc.Doc("Rapport", "Synthèse")
+    doc.cover("Données", summary="Le calendrier de publication.")
+    assert not any("cover" in b for b in process(saved(doc.doc), [])[1])
+
+
+def test_word_does_not_treat_an_invalid_anchor_fill_as_a_css_color(monkeypatch):
+    monkeypatch.setattr(birddoc, "WORD_LAYOUT", 1)
+    doc = birddoc.Doc("Rapport")
+    doc.cover("Europe")
+    doc.doc.paragraphs[0]._p.find(".//" + qn("a:srgbClr")).set("val", "001122;background:url(x)")
+    _, blocks = process(saved(doc.doc), [])
+    assert blocks[1]["text"] == "Rapport"
+    assert not any("cover" in b for b in blocks)
+
+
+def test_word_cell_metadata_is_safe_and_does_not_repeat_the_whole_grid():
+    doc = Document()
+    first = doc.add_table(rows=1, cols=1).cell(0, 0)
+    first.text = "Titre"
+    first._tc.tcPr.append(ET.Element(qn("w:shd"), {qn("w:fill"): "1a0bCd"}))
+    table = doc.add_table(rows=1, cols=3)
+    table.columns[0].width = Twips(2000)
+    table.columns[1].width = Twips(3000)
+    table.columns[2].width = Twips(5000)
+    for cell, fill in zip(table.rows[0].cells, ("auto", "ff0", "00ff00;background:url(x)"), strict=True):
+        cell._tc.tcPr.append(ET.Element(qn("w:shd"), {qn("w:fill"): fill}))
+    table.cell(0, 0).add_paragraph("Deuxième")
+    _, blocks = process(saved(doc), [])
+    assert blocks[0]["cell"]["fill"] == "#1A0BCD"
+    assert blocks[1]["cell"]["widths"] == [0.2, 0.3, 0.5]
+    assert all("fill" not in b["cell"] for b in blocks[1:])
+    assert all("widths" not in b["cell"] for b in blocks[2:])
+    table._tbl.tblGrid.gridCol_lst[1].set(qn("w:w"), "0")
+    assert all("widths" not in b["cell"] for b in process(saved(doc), [])[1])
 
 
 def test_cell_grid_coordinates_include_horizontal_merges_and_multiple_paragraphs():
@@ -456,6 +533,85 @@ def test_invalid_or_unbounded_inline_ranges_are_rejected():
             process(raw, [{"id": block["id"], "inline": bad}])
     with pytest.raises(ValueError):
         process(raw, [{"id": block["id"], "text": "", "inline": [patch]}])
+
+
+@pytest.mark.parametrize(("family", "factor"), [
+    ("Arial", 1), ("Aptos", 1.15), ("Calibri", 1.5), ("Georgia", 2), ("Times New Roman", 1), ("Verdana", 1.5),
+])
+def test_word_paragraph_font_and_spacing_survive_text_and_range_edits(family, factor):
+    doc = Document()
+    p = doc.add_paragraph()
+    p.paragraph_format.line_spacing = Pt(19)
+    p.paragraph_format.space_before = Pt(7)
+    p.paragraph_format.space_after = Pt(4)
+    p.paragraph_format.left_indent = Pt(12)
+    p.add_run("Deux ").font.name = "Arial"
+    r = p.add_run("polices")
+    r.font.name = "Georgia"
+    fonts = r._r.rPr.rFonts
+    for attr in ("asciiTheme", "hAnsiTheme"):
+        fonts.set(qn("w:" + attr), "majorHAnsi")
+    fonts.set(qn("w:eastAsia"), "Yu Gothic")
+    fonts.set(qn("w:cs"), "Tahoma")
+    raw = saved(doc)
+    _, (original,) = process(raw, [])
+    assert "spacing" not in original and "font" not in original
+    edit = {"id": original["id"], "font": family, "spacing": factor,
+            "inline": [{"start": 1, "end": 7, "underline": True}]}
+    out, (updated,) = process(raw, [edit])
+    assert updated["font"] == family and updated["spacing"] == factor
+    assert updated["runs"] == edit["inline"]
+    assert process(out, [])[1] == [updated]
+    assert process(out, [{"id": updated["id"], "font": family, "spacing": factor}])[0] == out
+    p = Document(io.BytesIO(out)).paragraphs[0]
+    assert p.text == "Deux polices" and all(r.font.name == family for r in p.runs)
+    prop = p.paragraph_format
+    assert prop.line_spacing == factor and prop.left_indent == Pt(12)
+    assert (prop.space_before, prop.space_after) == (Pt(7), Pt(4))
+    for run in p.runs:
+        attrs = run._r.rPr.rFonts.attrib
+        assert attrs[qn("w:hAnsi")] == family and qn("w:asciiTheme") not in attrs and qn("w:hAnsiTheme") not in attrs
+    last = p.runs[-1]._r.rPr.rFonts
+    assert (last.get(qn("w:eastAsia")), last.get(qn("w:cs"))) == ("Yu Gothic", "Tahoma")
+
+
+def test_word_inherited_spacing_and_font_and_unknown_styles_stay_native():
+    doc = Document()
+    doc.styles["Normal"].font.name = "Georgia"
+    doc.styles["Normal"].paragraph_format.line_spacing = 1.5
+    doc.add_paragraph("Hérité").paragraph_format.space_before = Pt(6)
+    mixed = doc.add_paragraph("A")
+    mixed.add_run("B").font.name = "Arial"
+    p = doc.add_paragraph("Personnalisé")
+    p.runs[0].font.name = "Arial;background:url(x)"
+    p.paragraph_format.line_spacing = Pt(18)  # 360 twips, absolute, never a 1.5 multiplier
+    raw = saved(doc)
+    _, (base, mixed, custom) = process(raw, [])
+    assert base["font"] == "Georgia" and base["spacing"] == 1.5
+    assert "font" not in mixed
+    assert "spacing" not in custom and "font" not in custom and "background" not in str(custom)
+    out, fresh = process(raw, [
+        {"id": custom["id"], "bold": True},
+        {"id": "new:paragraph", "text": "Suite", "font": "Aptos", "spacing": 2, "align": "right"},
+    ])
+    opened = Document(io.BytesIO(out))
+    assert opened.paragraphs[2].runs[0].font.name == "Arial;background:url(x)"
+    assert opened.paragraphs[2].paragraph_format.line_spacing == Pt(18)
+    assert fresh[-1]["font"] == "Aptos" and fresh[-1]["spacing"] == 2
+    assert opened.paragraphs[-1].alignment == WD_ALIGN_PARAGRAPH.RIGHT
+    assert process(out, [])[1] == fresh
+
+
+def test_word_font_and_spacing_are_validated_as_block_options_only():
+    doc = Document()
+    doc.add_paragraph("Texte")
+    raw = saved(doc)
+    _, (block,) = process(raw, [])
+    for invalid in ({"font": "Arial, serif"}, {"font": 1}, {"font": None}, {"spacing": True}, {"spacing": "1.5"},
+                    {"spacing": 1.25}, {"spacing": float("nan")}, {"inline": [{"start": 0, "end": 2, "font": "Arial"}]},
+                    {"inline": [{"start": 0, "end": 1, "spacing": 2}]}):
+        with pytest.raises(ValueError):
+            process(raw, [{"id": block["id"], **invalid}])
 
 
 def test_native_paragraph_styles_align_and_create_without_overwriting_other_properties():
@@ -614,7 +770,8 @@ def test_native_table_is_editable_after_saving_and_has_one_transient_focus_targe
     cells = fresh[1:7]
     assert all(b["kind"] == "text" and not b["text"] and b["page"] == 1 for b in cells)
     assert [b["cell"] for b in cells] == [
-        {"table": 0, "row": r, "col": c, "span": 1} for r in range(3) for c in range(2)]
+        {"table": 0, "row": r, "col": c, "span": 1, **({"fill": "#EDF3F9"} if r == 0 else {})}
+        for r in range(3) for c in range(2)]
     assert fresh[7]["text"] == "Sources" and fresh[7]["italic"]
     raw = base64.b64decode(first["data"])
     assert key.encode() not in parts(raw)["word/document.xml"]

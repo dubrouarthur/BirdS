@@ -1,0 +1,58 @@
+.dr .ne-underline {text-decoration:underline; text-underline-offset:2px}
+.dr .nc-format {display:contents}
+.dr .nc-format button {border-color:transparent}
+.dr .nc-format button[aria-pressed=true] {color:var(--accent)}
+.dr .nc-format.nc-floating,.dr .nc-dock {
+  display:flex; align-items:center; gap:3px; border:1px solid var(--line); padding:5px 7px;
+  background:var(--surface); color:var(--ink); border-radius:15px; box-shadow:0 3px 14px #121c3420
+}
+.dr .nc-format.nc-floating {position:absolute; z-index:9; flex-wrap:nowrap}
+.dr .nc-format .ne-alignments {margin-left:4px; padding-left:5px; border-left:1px solid var(--line)}
+.dr .nc-format input[type=number] {border:none; text-align:center}
+.dr .nc-format button:hover {background:var(--surface-2)}
+.dr .nc-format button.ne-italic {font:italic 600 1.07rem Georgia,serif}
+.dr .nc-previous svg {transform:rotate(180deg)}
+.dr .ne-tools .nc-quick,.dr .ne-tools .nc-play {border:none; color:var(--ink); gap:4px; white-space:nowrap}
+.dr .ne-tools .nc-play {margin-left:auto}
+.dr .ne-tools .nc-quick {order:-1}
+.dr.nc-deck.ne-editing .ne-mode .ne-review,.dr.nc-deck .ne-arrange:disabled {display:none}
+.dr.nc-deck .ne-slide .ne-object[aria-label]:not(:focus) {border:none}
+.dr .nc-dock .btn:disabled {cursor:default}
+.dr .nc-dock {grid-column:1/-1; grid-row:4; margin:4px auto 12px; padding:4px; gap:0}
+.dr.nc-deck.ne-editing {background:color-mix(in srgb,var(--surface-2) 85%,var(--line))}
+.dr.nc-deck .wb-vtop {background:var(--surface)}
+.dr .nc-count {font-size:.77rem; font-variant-numeric:tabular-nums; min-width:38px; text-align:center}
+.dr .nc-dock .btn {padding:5px 9px; gap:5px; min-height:34px; font-size:.84rem; border-radius:10px}
+.dr .nc-dock .btn-icon {width:33px; height:34px}
+.dr .nc-dock .nc-ask {background:var(--accent-soft); color:var(--accent)}
+.dr .nc-dock .nc-text {margin:0 4px; border-left:1px solid var(--line); border-radius:0}
+.dr.nc-deck .ne-info {grid-row:5; text-align:center; font-size:.76rem; background:var(--surface); padding:5px}
+.dr.nc-deck .ne-slide {border-radius:8px; box-shadow:0 3px 16px #0f182322}
+.dr.nc-deck .ne-block.ne-active {outline-color:#2470f4}
+.dr.nc-deck .ne-block.ne-active:before {content:""; position:absolute; inset:-4px -4px auto auto;
+ width:7px; height:7px; border-radius:2px; background:white; border:1.5px solid #2470f4; pointer-events:none}
+.dr:not(.ne-editing) .nc-dock,.dr:not(.nc-show) .nc-stop,.dr.nc-show :is(.nc-text,.nc-ask),
+.dr.nc-show > :not(.nc-dock,.dr-stage),.dr.nc-show .ne-block :is(.ne-resize,.ne-move),
+.dr.nc-show .ne-block.ne-active:before {display:none!important}
+.dr.nc-show .ne-block {outline:none}
+.dr.nc-show .dr-stage {grid-area:1 / 1 / 4 / -1; container-type:size; padding:6px; background:#101318}
+.dr.nc-show .dr-stage .ne-slide {max-width:calc(100cqh * var(--dr-aspect,1.7778))}
+.dr.nc-show .nc-dock {margin:7px auto}
+.dr.nc-show.ne-editing {background:#101318}
+@container office (max-width:509px) {
+ .dr .nc-format {order:2; width:100%; display:flex; gap:0; align-items:center; justify-content:space-between}
+ .dr .nc-format button {min-width:28px; padding:0}
+ .dr .nc-format .ne-alignments {margin:0; padding:0}
+ .dr .nc-format .ne-alignments button {width:28px; min-width:28px}
+ .dr .ne-tools .nc-quick {font-size:.78rem}
+ .dr .ne-tools .ne-arrange {order:0}
+ .dr .nc-dock .btn {padding-inline:6px}
+}
+@container office (min-width:510px) {
+ .dr .nc-format.nc-empty {display:none}
+}
+@container office (max-width:385px) {
+ .dr .nc-format input[type=number] {width:39px}
+ .dr .ne-tools .nc-quick .btn-label {display:none}
+ .dr .nc-format .ne-alignments button {width:26px; min-width:26px}
+}

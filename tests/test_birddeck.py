@@ -229,6 +229,90 @@ def test_the_cover_title_and_subtitle_are_one_centred_block(tmp_path):
         assert 2.0 < t["y"] < 3.6  # the block sits in the middle, never pinned to the top
 
 
+@pytest.mark.parametrize("theme", ["corporate", "night", "warm"])
+def test_measured_facts_keep_the_sentence_and_align_native_units(tmp_path, theme):
+    from birds.harness import deckrender
+
+    facts = ["Hauteur de 330 m avec les antennes", "Base de 125 m de côté au niveau du sol",
+             "Premier étage de 4 220 m² pour 2 500 personnes"]
+    deck = Deck("La tour Eiffel", folder=tmp_path, theme=theme, accent="FBDB20")
+    deck.cover()
+    deck.bullets("Les dimensions de la tour", facts, kicker="Architecture", source="Mesures communiquées")
+    deck.save(sources_slide=False)
+    path = tmp_path / "out.pptx"
+    prs = Presentation(path)
+    slide = prs.slides[1]
+    meta = json.loads((tmp_path / "deck.json").read_text())
+    assert not deckrender.check(path.read_bytes(), meta, [], "2 diapositives")
+    assert meta["slides"][1]["layout"] == "kpis"
+    assert slide.shapes.title.text == "Les dimensions de la tour"
+    assert all(text in slide.notes_slide.notes_text_frame.text for text in facts)
+    copy = [s for s in slide.shapes if s.has_text_frame and s.text and s != slide.shapes.title]
+    assert copy[0].text == "ARCHITECTURE" and "Mesures communiquées" in copy[-2].text
+    labels, values, details = copy[1:10:3], copy[2:10:3], copy[3:10:3]
+    assert [s.text for s in values] == ["330 m", "125 m", "4 220 m²"]
+    assert [" ".join(s.text for s in row) for row in zip(labels, values, details, strict=True)] == facts
+    for column in (labels, values, details):
+        assert len({s.left for s in column}) == 1
+    for value in values:
+        font = value.text_frame.paragraphs[0].runs[0].font
+        assert font.bold and font.size.pt >= 36
+        assert birddeck._contrast(str(font.color.rgb), deck.c["bg"]) >= 4.5
+    values[0].text_frame.paragraphs[0].runs[0].text = "312 m"
+    prs.save(path)
+    assert "312 m" in [s.text for s in Presentation(path).slides[1].shapes if s.has_text_frame]
+
+
+def test_measurement_columns_preserve_signs_grouping_and_qualifiers(tmp_path):
+    facts = ["−2,5 % de consommation", "+12 % de production", "1 200 kWh échangés"]
+    deck = Deck("Énergie", folder=tmp_path)
+    deck.cover()
+    deck.bullets("Le bilan", facts, notes="Données provisoires.")
+    deck.save()
+    slide = Presentation(tmp_path / "out.pptx").slides[1]
+    assert slide.notes_slide.notes_text_frame.text == "Données provisoires."
+    columns = [s for s in slide.shapes if s.has_text_frame and "\n" in s.text]
+    assert [s.text.replace("\n", " ") for s in columns] == facts
+    assert len({s.top for s in columns}) == 1
+    for box in columns:
+        value, label = (p.runs[0].font for p in box.text_frame.paragraphs)
+        assert value.size.pt >= 40 > label.size.pt >= 18
+
+
+@pytest.mark.parametrize("items", [
+    ["2024 année de lancement", "2025 bilan de la campagne"],
+    ["10 à 20 trajets par jour", "20 à 40 livraisons par jour"],
+    ["3 sur 4 réutilisent le produit", "2 sur 3 le recommandent"],
+    ["6 kg de bois", "La majorité du verre est recyclée"],
+    [("Bois", "6 kg"), ("Verre", "8 kg")],
+])
+def test_uncertain_measurements_keep_the_original_list(tmp_path, items):
+    deck = Deck("Bilan", folder=tmp_path)
+    deck.cover()
+    deck.bullets("Les résultats", items)
+    deck.save()
+    assert deck.slides[1]["layout"] == "bullets"
+    assert sum(b["role"] == "marker" for b in deck.slides[1]["boxes"]) == len(items)
+
+
+def test_measurements_never_skip_the_existing_copy_checks(tmp_path):
+    deck = Deck("Budget", folder=tmp_path)
+    deck.cover()
+    deck.bullets("Dépenses", ["100 € à préciser", "100 € à préciser"])
+    with pytest.raises(DeckError) as err:
+        deck.save()
+    assert "placeholder" in str(err.value) and "written twice" in str(err.value)
+
+
+def test_explicit_list_of_numbers_is_respected(tmp_path):
+    deck = Deck("Budget", folder=tmp_path)
+    deck.cover()
+    deck.bullets("Dépenses", ["100 € pour l’eau", "80 € pour le gaz"], literal=True)
+    deck.save()
+    assert deck.slides[1]["layout"] == "bullets"
+    assert sum(b["role"] == "marker" for b in deck.slides[1]["boxes"]) == 2
+
+
 def test_municipal_deck_preserves_the_figures_without_repeating_the_same_sentence(tmp_path):
     """Live native script. The model gave a redundant cover, one repeated metric and bare endpoints."""
     from pptx.enum.shapes import MSO_SHAPE_TYPE

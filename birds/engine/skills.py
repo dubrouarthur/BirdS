@@ -85,6 +85,7 @@ SKILLS = (
                f"the whole document with {FACTS['word']}, checked, versioned."},
         {"fr": f"""# Document Word avec Bird
 Quand : la personne demande un document à lire, envoyer, signer ou imprimer.
+Pistes facultatives pour un nouveau document. Édition (warm, 953D29) utilise des titres à empattements. Lagune (modern, 006A76) ouvre sur une tendance illustrée. Prune (corporate, 713B80) privilégie une note courte. Tu peux aussi composer librement. Respecte la charte du fichier à modifier.
 1. La matière d'abord : rassemble les faits avec tes outils ({{lookup_entity}} pour la fiche d'un sujet réel, \
 {{get_statistics}} pour une série officielle, {{web_search}} puis {{web_fetch}} pour les pages). Aucun fait, chiffre ou \
 date de mémoire.
@@ -108,6 +109,7 @@ la liste des sources : pas de section « Sources ».
 """,
          "en": f"""# Word document with Bird
 When: the person asks for a document to read, send, sign or print.
+Optional directions for new files include Editorial (warm, 953D29, serif headings), Lagoon (modern, 006A76, a chart with a caption) and Plum (corporate, 713B80, a short memo). Adapt or ignore these ideas. Preserve existing styles on edits.
 1. Material first: gather the facts with your tools ({{lookup_entity}} for a real subject's entry, {{get_statistics}} \
 for an official series, {{web_search}} then {{web_fetch}} for pages). No fact, figure or date from memory.
 2. Design for the reader. A short brief or memo opens directly on the finding. Reserve the cover and contents \
@@ -136,6 +138,7 @@ sources: no « Sources » section.
                f"{FACTS['excel']}: assumptions, real formulas, totals, chart, recalculated by Bird."},
         {"fr": f"""# Classeur Excel avec Bird
 Quand : la personne demande un tableau de calcul à garder, remplir ou partager.
+Pistes facultatives pour un nouveau classeur. Édition (warm, 953D29) associe chiffres et commentaires. Lagune (modern, 006A76) suit une tendance. Prune (corporate, 713B80) compare les écarts. Tu peux aussi composer librement. Respecte la charte du fichier à modifier.
 1. Ses chiffres quand elle les donne ; des données publiques se cherchent ({{get_statistics}}) ; sinon des valeurs \
 d'exemple réalistes, chacune notée « exemple à remplacer », jamais présentées comme des faits.
 2. Un appel {{{FACTS['excel']}}} (script {FACTS['excel_lib']}, décrit par l'outil) : une feuille d'hypothèses que les \
@@ -150,6 +153,7 @@ tableau.
 """,
          "en": f"""# Excel workbook with Bird
 When: the person asks for a calculation table to keep, fill in or share.
+Optional directions for new files include Editorial (warm, 953D29, figures with commentary), Lagoon (modern, 006A76, a trend) and Plum (corporate, 713B80, variances). Adapt or ignore these ideas. Keep existing workbooks consistent.
 1. Their figures when given; public data is looked up ({{get_statistics}}); otherwise realistic example values, each \
 noted « exemple à remplacer », never presented as facts.
 2. One {{{FACTS['excel']}}} call ({FACTS['excel_lib']} script, described by the tool): an assumptions sheet the \
@@ -171,6 +175,7 @@ table.
                "slide, real facts, rendered and checked by Bird."},
         {"fr": f"""# Présentation avec Bird
 1. Identifie le public et la décision à prendre. Vérifie les faits avec tes outils. N’invente aucun chiffre.
+Pour une création, choisis librement la composition. Édition associe warm, une photo créditée et une citation. Lagune associe modern, une onde et une courbe. Prune associe corporate, une couverture sobre et un chiffre clé. Adapte ces pistes ou crée la tienne. Conserve la charte du fichier à modifier.
 2. Écris un script birddeck avec {{{FACTS['deck']}}}. Chaque diapo porte une idée et son titre en donne le sens. \
 Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul \
 indicateur, une frise pour des dates. Si le sujet s’explique par un schéma, compose-le sur mesure avec \
@@ -189,6 +194,7 @@ et replace. Préserve l’ordre, la charte et les autres diapositives.
 """,
          "en": f"""# Presentation with Bird
 1. Identify the audience and the decision. Verify facts with your tools. Never invent figures.
+For a new deck you can borrow a direction, adapt it or design your own. Editorial pairs warm with a credited photo and a pull quote. Lagoon pairs modern with a wave and one chart. Plum pairs corporate with a plain cover and one figure. Respect the existing design on edits.
 2. Write a birddeck script with {{{FACTS['deck']}}}. Use one idea per slide and make its title state the point. \
 Show the requested figures. Use an editable chart for a trend, a big number for a single metric and a timeline \
 for dates. When a diagram explains the subject, compose it with d.custom, d.draw and d.label. Keep shapes \

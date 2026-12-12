@@ -80,6 +80,27 @@ def _ctx(cfg, tmp_path, request="Présente les résultats : CA 2,4 M€ (+12 %),
     return ctx
 
 
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_measured_facts_replay_the_layout_of_the_delivered_deck(tmp_path, version):
+    script = """from birddeck import Deck
+d = Deck("Le budget")
+d.cover()
+d.bullets("Actions", ["2 pistes cyclables", "3 arrêts de bus"])
+d.save()
+"""
+    shutil.copyfile(deckcode.LIB, tmp_path / "birddeck.py")
+    previous = {"art_version": version}
+    for title in ("Le budget", "Le budget révisé"):
+        run = deckcode._runnable(script.replace("Le budget", title), previous)
+        subprocess.run([sys.executable, "-I", "-c", run], cwd=tmp_path, check=True, timeout=15)
+        previous = json.loads((tmp_path / "deck.json").read_text())
+        assert previous["art_version"] == version
+        assert previous["slides"][1]["layout"] == ("kpis" if version == 3 else "bullets")
+        deck = Presentation(tmp_path / "out.pptx")
+        assert deck.slides[0].shapes.title.text == title
+        assert any(s.has_text_frame and s.text == "2 pistes cyclables" for s in deck.slides[1].shapes) == (version < 3)
+
+
 def test_the_check_refuses_files_processes_dunders_and_other_modules():
     assert deckcode.check(SCRIPT) == []
     assert any("import os" in p for p in deckcode.check("import os\n" + SCRIPT))

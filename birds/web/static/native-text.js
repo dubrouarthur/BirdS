@@ -1,6 +1,7 @@
 // Keep offsets in JS UTF-16 units. Plain paste only: Office text is always data,
 // never HTML. Edited ranges are sent in the same order the user applied them.
-const props = ["bold","italic","color","size"];
+import { shadeCell } from "./native-paper.js";
+const props = ["bold","italic","underline","color","size"];
 
 export function rebase(ranges, a, b) {
   if (!ranges?.length || a===b) return ranges;
@@ -70,6 +71,7 @@ export function paintText(el,b,base,patch,pt) {
     span.textContent=b.text.slice(start,end);
     if ("bold" in style) span.style.fontWeight=style.bold ? "700" : "400";
     if ("italic" in style) span.style.fontStyle=style.italic ? "italic":"normal";
+    if ("underline" in style || b.underline) span.style.textDecoration=(style.underline ?? b.underline)?"underline":"none";
     if (style.color) span.style.color=style.color;
     if (style.size) span.style.fontSize=pt(style.size);
     return span;
@@ -79,7 +81,7 @@ export function paintText(el,b,base,patch,pt) {
 
 // Table coordinates come from the source document; moving a paragraph only
 // changes its position inside its own cell. Merges are preserved in the package.
-export function cellParent(surface,tables,{table,row,col,span}) {
+export function cellParent(surface,tables,{table,row,col,span,fill,widths}) {
   if (!tables.has(table)) {
     const grid=document.createElement("div");
     grid.className="ne-grid";
@@ -92,8 +94,10 @@ export function cellParent(surface,tables,{table,row,col,span}) {
   if (!cells.has(key)) {
     const td=document.createElement("div");
     td.setAttribute("role","cell");
+    if(!row)td.className="ne-first-row";
     td.style.gridColumn=(col+1)+" / span "+span;
     td.style.gridRow=String(row+1);
+    shadeCell(grid,td,fill,widths);
     grid.append(td); cells.set(key,td);
   }
   return cells.get(key);

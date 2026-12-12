@@ -152,7 +152,7 @@ remplacer » — never presented as facts, never all zeros, never a question fir
 (sheets, tables, headers, titles, notes, key figures) in the person's language, with lang="en" for English.
 Script:
 from birdsheet import Book
-b = Book(title, theme="corporate", lang="fr")   # theme: corporate | modern | warm | forest | night
+b = Book(title, theme="corporate", lang="fr")   # corporate | modern | warm | forest | night, optional accent="RRGGBB"
 b.inputs("Hypothèses", [("prix_unitaire", "Prix unitaire", 12.5, "eur2", "exemple à remplacer"), ("taux_tva", \
 "Taux de TVA", 0.2, "pct")])   # (name, label, value, format, note): each name is an Excel name the formulas use
 s = b.sheet("Détail", title="…", note="units, period, how to read it")
@@ -178,7 +178,7 @@ is made. `path` alone (no code, no replace) shows the workbook again as it is: w
 already has (a total, a chart), show it and say where it is."""
 
 
-STYLE = " Preserve existing branding on edits. For new files consider corporate for formal reports, modern for product, warm for editorial, forest for nature or night for high contrast. Keep one theme across related files and prefer editable charts over screenshots. "
+STYLE = " Preserve existing branding on edits. On new files choose your own design or borrow a theme and accent, e.g. warm + 953D29 for editorial, modern + 006A76 for analysis or corporate + 713B80 for a brief. Keep related files coherent and charts editable. "
 
 
 def schema(kind: str) -> dict:

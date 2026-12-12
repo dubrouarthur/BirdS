@@ -320,6 +320,34 @@ def test_office_cli_repairs_powerpoint_then_delivers_word_in_the_same_turn(offic
                 assert entry["preview"]["kind"] == "document"
 
 
+def test_office_cli_sees_an_empty_body_before_its_next_call_and_repairs_that_draft(office_driver, monkeypatch):
+    # Simulate a writer losing the body after rendering an otherwise convincing preview.
+    deliver = doccode._deliver
+
+    def lose_first_body(ctx, kind, code, data, *args, **kwargs):
+        if "Activité du T3 2026" in code:
+            empty = io.BytesIO()
+            Document().save(empty)
+            data = empty.getvalue()
+        return deliver(ctx, kind, code, data, *args, **kwargs)
+
+    monkeypatch.setattr(doccode, "_deliver", lose_first_body)
+    prompt = "Prépare une note Word sur le T3 2026. CA 2,4 M€ (+12 %), marge 18 %, 3 nouveaux clients."
+    word, name = "mcp__bird__make_word", "resultats-du-trimestre.docx"
+    actions = [
+        (word, {"code": NOTE}),
+        (word, {"path": name, "replace": [{"old": "Activité du T3 2026", "new": "Bilan du T3 2026"}]}),
+    ]
+    run, _, machine, workspace = office_driver(prompt, actions, "La note est prête.")
+    reply = next(m for m in reversed(machine.requests[1]["messages"]) if m["role"] == "tool")
+    assert name in str(reply) and "corps du document est vide" in str(reply)
+    assert "File created" not in str(reply) and not run.report.get("atelier_incomplete")
+    assert [bool(s.error) for s in run.steps] == [True, False]
+    assert run.files == ["bird_out/resultats-du-trimestre-v2.docx"]
+    assert not (workspace / "bird_out" / name).exists()
+    assert any(p.text == "Bilan du T3 2026" for p in Document(workspace / run.files[0]).paragraphs)
+
+
 def test_office_cli_rejects_an_unsupported_delivery_claim(office_driver):
     claim = "Voici le fichier."
     run, events, machine, _ = office_driver("Prépare une présentation PowerPoint pour le comité.", [], claim)

@@ -760,3 +760,48 @@ def test_sections_track_insertion_and_cross_section_movement(deck):
         actual = [[node.get("id") for node in section.iter(p14 + "sldId")] for section in pres.iter(p14 + "section")]
         assert actual == expected
         assert [str(slide.slide_id) for slide in doc.slides] == [sid for group in actual for sid in group]
+
+
+def test_theme_and_slide_background_follow_reordering_and_blank_slides():
+    from pptx.enum.dml import MSO_THEME_COLOR
+
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.theme_color = MSO_THEME_COLOR.DARK_1
+    run = slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text_frame.paragraphs[0].add_run()
+    run.text = "Monument"
+    run.font.color.theme_color = MSO_THEME_COLOR.LIGHT_1
+    blank = p.slides.add_slide(p.slide_layouts[6])
+    blank.background.fill.solid()
+    blank.background.fill.fore_color.rgb = RGBColor.from_string("3B1F14")
+    raw = _bytes(p)
+    backgrounds = {}
+    out, blocks = process(raw, [], backgrounds=backgrounds)
+    assert raw == out and backgrounds == {"1": "#000000", "2": "#3b1f14"}
+    assert blocks[0]["color"] == blocks[0]["runs"][0]["color"] == "#FFFFFF"
+    backgrounds = {}
+    _, blocks = process(raw, [dict(id="deck", action="move", page=2, to=1)], backgrounds=backgrounds)
+    assert backgrounds == {"1": "#3b1f14", "2": "#000000"} and blocks[0]["page"] == 2
+
+
+def test_native_bird_curves_use_the_actual_strokes_and_leave_files_untouched():
+    from birds.canvas.birddeck import Deck
+
+    deck = Deck("La tour Eiffel", theme="warm", motif="arches", accent="A04620")
+    deck.cover()
+    raw = _bytes(deck.prs)
+    out, blocks = process(raw, [])
+    assert raw == out and blocks[0]["fill"] == "#3b1f14"
+    assert next(b for b in blocks if b["text"] == "La tour Eiffel")["color"] == "#FFFFFF"
+    group = next(b for b in blocks if b.get("label") == "group")
+    thumb = Image.open(io.BytesIO(base64.b64decode(group["thumb"].split(",")[1])))
+    colors = {tuple(c[:3]) for _, c in thumb.getcolors() if c[3]}
+    assert len(colors) == 7 and (160, 70, 32) in colors
+    parts = _parts(raw)
+    name = "ppt/slides/slide1.xml"
+    parts[name] = parts[name].replace(b'val="A04620"', b'val="AABBCC"')
+    changed = process(_package(parts), [])[1]
+    assert next(b["thumb"] for b in changed if b.get("label") == "group") != group["thumb"]
+    parts[name] = parts[name].replace(b'x="60" y="1000"', b'x="invalid" y="1000"')
+    assert all("thumb" not in b for b in process(_package(parts), [])[1])

@@ -4086,14 +4086,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
   const lastUser = conv.turns.filter((x) => x.role === "user").pop();
   const photo = lastUser?.scope?.kind === "photo";
   const target = photo ? null : MA.reviewFor(lastUser, lastUser?.content);
-  let docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
-  if (docs.length && !/\b(?:compar\w*|versions?|original\w*|v1)\b|\b(?:fichier joint|attached file)\b/i.test(lastUser?.content || "")) {
-    const replaced = new Set();
-    for (const t of conv.turns) if (t.role==="assistant" && !t.hidden && !t.shared)
-      for (const f of t.files || []) if (f?.nativeEdit && f.originalUpload && f.data &&
-        (!target || target.file === f)) replaced.add(f.originalUpload);
-    docs = docs.filter(a=>!a.sent || !replaced.has(a.name));
-  }
+  let docs = photo ? [] : MA.turnDocs(conv, target, lastUser?.content);
   if (!photo && !target && conv.turns.some(t => Array.isArray(t.files) && t.files.some(f => /\.xls[xm]?$/i.test(f?.name))))
     docs = (await import("./workbook-core.js")).workbookDocs(conv, docs, lastUser);
   const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
@@ -4102,7 +4095,7 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
   const inKb = !photo && (kb || conv.kb?.length || conv.project) ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
   // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
   const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
-  const problem = MA.reviewError(target, conv, state, extra.images);
+  const problem = MA.reviewError(target, conv, state, extra.images, false, lastUser?.content);
   const files = photo ? (await import("./image-edit.js")).editPayload(conv, lastUser, sentImages)
     : !problem && MA.madePayload(conv, turn, {
     target, docs: docs.concat(inProject.attachments), images: extra.images, health: state.health,
@@ -4527,7 +4520,7 @@ function send(text, opts = {}) {
   const panel = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
   const review = panel ? null : MA.reviewFor(state.conv, text);
   if (review) {
-    const problem = MA.reviewError(review, state.conv, state, readyImages(), state.busy || state.editing || opts.queued || opts.resumed);
+    const problem = MA.reviewError(review, state.conv, state, readyImages(), state.busy || state.editing || opts.queued || opts.resumed, text);
     if (problem) return toast(problem, "error");
   }
   // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
@@ -5357,6 +5350,11 @@ function bind() {
     openTools();
   });
   for (const id of ["nav-connectors", "plus-connectors"]) $(id).prepend(icon("connect_mcp"));
+  $("nav-office").prepend(icon("make_document"));
+  $("nav-office").onclick=()=>{
+    closeDrawer();
+    import("./office-install.js").then(m=>m.openOffice(),needEngine);
+  };
   $("nav-connectors").addEventListener("click", () => {
     closeDrawer();
     openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
@@ -6421,10 +6419,12 @@ async function init() {
   const sharedIn = /[?&]partage=/.test(location.search);
   if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
-  const catalog = location.search === "?connecteurs=1";
+  const office = location.search === "?office=1";
+  const catalog = office || location.search === "?connecteurs=1";
   if (catalog) {
     history.replaceState(history.state, "", location.pathname + location.hash);
-    openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
+    if (office) $("nav-office").click();
+    else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
   }
   const linked = catalog || quickFromLink() || academyFromLink();
   if (!state.prefs.welcomed && !sharedIn && !catalog) engine().then(() => V.openWelcome(), needEngine);

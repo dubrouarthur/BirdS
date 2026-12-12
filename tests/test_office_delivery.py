@@ -11,7 +11,7 @@ from PIL import Image
 from pptx import Presentation
 
 from birds.engine import execute, session, store
-from birds.harness import deckcode, doccode, docrender
+from birds.harness import agentfirst, deckcode, doccode, docrender
 from birds.harness.agent import Run, Step
 from birds.web.delivery_previews import delivered_previews
 from birds.web.office_delivery import collect
@@ -32,11 +32,7 @@ def turn(tmp_path):
     return db, row["tid"], _OWNER, chat, Run(answer="CLI verdict", stop_reason="finish", report={"cli": True})
 
 
-def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="done", content="normal"):
-    db, tid, owner, chat, _ = turn
-    work = chat.parent / "mcp"
-    row = db.load_session(tid)[0]
-    ctx = SimpleNamespace(workspace=work, files=[], step_info={})
+def _write(ctx, tool, render, pdf, content, base=None):
     raw, jpeg = BytesIO(), BytesIO()
     Image.new("RGB", (18, 12), "orange").save(jpeg, "JPEG")
     images = [jpeg.getvalue()] if render else []
@@ -49,20 +45,22 @@ def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="d
             slide.shapes.add_picture(BytesIO(jpeg.getvalue()), 0, 0)
         else:
             slide.shapes.title.text = "Ville"
-        if content == "title_missing":
+        if content in ("title_missing", "separator"):
             deck.slides.add_slide(deck.slide_layouts[6])
         deck.save(raw)
         manifest = {"title": "Ville", "slides": [{"n": 1, "layout": "cover", "title": "Ville"}]}
         if content in ("incomplete", "title_missing"):
             manifest["slides"].append({"n": 2, "layout": "timeline", "title": "Lost slide"})
-        deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, [], None, 1)
+        if content == "separator":
+            manifest["slides"].append({"n": 2, "layout": "blank", "title": ""})
+        return deckcode._deliver(ctx, Run(), "private script", raw.getvalue(), manifest, images, [], base, 1)
     elif tool == "make_excel":
         wb = Workbook()
         wb.active.append(["Ville", "Loyer"])
         wb.active.append(["Paris", 28])
         wb.save(raw)
-        doccode._deliver(ctx, "xlsx", "private script", raw.getvalue(), {"title": "Loyers"},
-                         docrender.Rendered(), [], None, 1, [], False)
+        return doccode._deliver(ctx, "xlsx", "private script", raw.getvalue(), {"title": "Loyers"},
+                                docrender.Rendered(), [], base, 1, [], False)
     else:
         doc = Document()
         if content == "empty":
@@ -76,8 +74,16 @@ def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="d
             doc.add_paragraph("La Seine")
         doc.save(raw)
         rendered = docrender.Rendered(images, b"%PDF-1.6\n%%EOF", ["La Seine"], len(images))
-        doccode._deliver(ctx, "docx", "private script", raw.getvalue(), {"title": "Paris"}, rendered, [],
-                         None, 1, [], pdf)
+        return doccode._deliver(ctx, "docx", "private script", raw.getvalue(), {"title": "Paris"}, rendered, [],
+                                base, 1, [], pdf)
+
+
+def _make(turn, tool="make_word", render=True, pdf=False, change=None, status="done", content="normal"):
+    db, tid, owner, chat, _ = turn
+    work = chat.parent / "mcp"
+    row = db.load_session(tid)[0]
+    ctx = SimpleNamespace(workspace=work, files=[], step_info={})
+    _write(ctx, tool, render, pdf, content)
     files = execute._harvest(db, row, SimpleNamespace(cfg=ctx, ctx=ctx), 0)
     cid = f"call-{len(row['state']['files'])}"
     step = Step(len(row["state"]["files"]), tool, {"code": "private script"}, result="private", info=ctx.step_info)
@@ -228,6 +234,100 @@ def test_failed_calls_and_inputs_alone_deliver_nothing(turn):
     chat, run = turn[-2:]
     assert collect(*turn) == 0
     assert not run.files and not run.steps and not list(chat.iterdir())
+
+
+@pytest.fixture
+def writer(turn, monkeypatch):
+    """Run the actual MCP path and native writers with a synthetic output instead of a remote Runner."""
+    db, tid, *_ = turn
+    monkeypatch.setenv("BIRD_DECK_NATIVE", "1")
+    monkeypatch.setenv("BIRD_DOCS_NATIVE", "1")
+    backend = SimpleNamespace(config={"runner_url": "http://127.0.0.1:1", "runner_token": "fixture"})
+    ex = execute.Executor(db, lambda _: backend)
+
+    def stub(tool):
+        def produce(agent, args, run, ctx):
+            base = None
+            if path := args.get("path"):
+                base = deckcode._base(ctx, path) if tool == "make_deck" else doccode._base(ctx, path, "docx")
+            return _write(ctx, tool, True, True, args["code"].splitlines()[-1], base)
+        return produce
+
+    for tool in ("make_word", "make_deck"):
+        monkeypatch.setitem(agentfirst._RUN, tool, stub(tool))
+
+    def call(tool, cid, content, path=None):
+        args = {"code": "# Synthetic writer output\n" + content}
+        if path:
+            args["path"] = path
+        return ex.call(db.load_session(tid)[0], tool, args, cid)
+
+    return call
+
+
+@pytest.mark.parametrize(("tool", "content", "name", "detail", "issue"), [
+    ("make_word", "empty", "paris.docx", "corps du document est vide", "empty"),
+    ("make_deck", "empty", "ville.pptx", "diapositives sont vides", "empty"),
+    ("make_deck", "incomplete", "ville.pptx", "1 diapositive au lieu de 2", "incomplete"),
+    ("make_deck", "title_missing", "ville.pptx", "diapositive 2 est vide", "incomplete"),
+])
+def test_mcp_identifies_the_failed_draft_without_a_retry_or_a_false_success(turn, writer, tool, content, name,
+                                                                          detail, issue):
+    db, tid, owner, chat, run = turn
+    result = writer(tool, "draft", content)
+    assert result.status == "error" and result.is_error and not result.images
+    assert detail in result.text and f'path="{name}"' in result.text and tool in result.text
+    assert not any(token in result.text for token in ("File created", "private", "Lost slide", "bird_out/"))
+    record = db.get_call(owner, tid, "draft")
+    assert record["step"]["error"] == "office_" + issue and "preview" not in record["step"]["info"]
+    assert record["step"]["result"] == result.text[:200]
+    same = writer(tool, "draft", "normal")
+    assert same.replayed and same.is_error and same.text == result.text
+    assert db.load_session(tid)[0]["state"]["calls"] == 1
+    assert collect(*turn) == 0 and not list(chat.iterdir())
+    assert run.report["office_delivery_issues"] == {tool: issue}
+    assert run.answer == "CLI verdict" and run.stop_reason == "finish"
+
+
+def test_mcp_repeated_corrections_use_the_actual_draft_and_deliver_only_verified_files(turn, writer):
+    assert writer("make_word", "w1", "empty").is_error
+    second = writer("make_word", "w2", "empty", "paris.docx")
+    assert second.is_error and 'path="paris-v2.docx"' in second.text
+    assert writer("make_deck", "d1", "separator").status == "done"
+    fixed = writer("make_word", "w3", "table", "paris-v2.docx")
+    assert fixed.status == "done" and "paris-v3.docx" in fixed.text
+    assert collect(*turn) == 3
+    run = turn[-1]
+    assert run.files == ["bird_out/ville.pptx", "bird_out/paris-v3.docx", "bird_out/runner/paris-v3.pdf"]
+    assert "office_delivery_issues" not in run.report
+
+
+def test_mcp_failed_revision_is_not_masked_by_an_earlier_success(turn, writer):
+    assert writer("make_deck", "v1", "picture").status == "done"
+    assert writer("make_deck", "v2", "incomplete", "ville.pptx").is_error
+    assert collect(*turn) == 1
+    assert turn[-1].files == ["bird_out/ville.pptx"]
+    assert turn[-1].report["office_delivery_issues"] == {"make_deck": "incomplete"}
+
+
+def test_mcp_feedback_uses_the_turn_language_and_omits_parser_errors(turn, writer, monkeypatch):
+    db, tid, *_ = turn
+    db.update_session(tid, lambda row: {**row, "lang": "en"})
+    assert "Slide 2 is empty" in writer("make_deck", "draft", "title_missing").text
+
+    def broken_parser(data):
+        raise ValueError("private diagnostic")
+
+    monkeypatch.setattr(deckcode, "embedded", broken_parser)
+    failed = writer("make_deck", "unreadable", "normal")
+    assert failed.is_error and "could not be verified" in failed.text and "private" not in failed.text
+
+
+def test_an_error_record_cannot_promote_an_otherwise_valid_package(turn):
+    _make(turn, status="error", change=lambda rec: rec["step"].update(error="office_empty"))
+    with pytest.raises(ValueError, match="office_delivery"):
+        collect(*turn)
+    assert not turn[-1].files
 
 
 @pytest.mark.parametrize("case", ["collision", "symlink"])

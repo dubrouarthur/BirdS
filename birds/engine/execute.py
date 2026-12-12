@@ -630,7 +630,6 @@ class Executor:
                 result = re.sub(r"(?m)^Verified photo of this entry available in [^\n]*\n", "", str(result))
         images = _images(result)
         text = guard.truncate(_renamed(str(result), turn), int(turn.cfg.max_result_chars or 6000))
-        step.chars, step.result = len(text), text[:200]
         try:
             files = _harvest(self.store, session, turn, files_before)
         except StoreError as e:
@@ -639,6 +638,16 @@ class Executor:
             files, step.error = [], "file space of the turn is full"
             step.info = {**(step.info or {}), "code": "file_budget"}
             text, images = FILE_SPACE[lang], []
+        if (session.get("mode") == "work-docs" and tool.bird in ("make_word", "make_deck")
+                and files and not step.error and step.decision in ("allow", "confirmed")):
+            from birds.web import office_delivery
+
+            if issue := office_delivery.draft_issue(tool.bird, step.info, files, ws, lang):
+                step.error, text = issue
+                text = guard.truncate(text, int(turn.cfg.max_result_chars or 6000))
+                step.info.pop("preview", None)
+                images = []
+        step.chars, step.result = len(text), text[:200]
         rec = _record(tool.name, tool.bird, call_id, step, text, turn, n0, files, len(images))
         if not self.store.put_call(session["owner"], session["tid"], call_id, rec, replace=replace):
             done = self.store.get_call(session["owner"], session["tid"], call_id) or {}

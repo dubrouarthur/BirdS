@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 2  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 3  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's five deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -222,6 +222,28 @@ def _single_metric(items, message):
             and 0 < _words(match[2]) <= 12):
         return match.groups()
     return None
+
+
+def _measurement(item):
+    """Split only at existing spaces. Keep signs, grouped digits, units and scale with the figure."""
+    if not isinstance(item, str) or len(item) > 180 or "\n" in item or "\r" in item:
+        return None
+    item = item.strip()
+    match = re.match(
+        r"(?:(\D{1,32}?) +)?"
+        r"([+−-]?\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?"
+        r"([ \u00a0\u202f]*(?:%|[€$£]|k€|M€|m²|m³|km²|km/h|km|cm|mm|m|kg|kgCO₂e|kWh|MWh|GWh|MW|°C|"
+        r"millions?|milliards?|billions?))?)(?= |$)", item)
+    if not match:
+        return None
+    lead, value, unit = match.groups()
+    detail = item[match.end():].strip()
+    # Keep intervals, dates and ratios intact. A number inside prose must have an explicit unit.
+    if not detail or re.match(r"(?:[–—-]|(?:à|to|and|et|ou|or|sur|out of) +[+−-]?\d)", detail, re.I):
+        return None
+    if not unit and (lead or re.fullmatch(r"(?:19|20)\d{2}", value) or re.search(r"\d", detail)):
+        return None
+    return lead or "", value, detail
 
 
 def _repeats_metrics(message, items) -> bool:
@@ -860,12 +882,81 @@ class Deck:
             self._check_text(e["_where"], "subtitle", subtitle, MAX_WORDS["message"])
             self._text(e, M + 0.5, 4.9, 9.5, 1.0, subtitle, (22, 20), self.c["muted"], role="subtitle")
 
+    def _measure_lines(self, e, parts):
+        """For phrases with a lead-in, align labels, figures and qualifiers to a shared grid."""
+        width = W - 2 * M
+        step = (CONTENT_BOTTOM - CONTENT_TOP) / len(parts)
+        gap = 0.3
+        for size in (26, 24, 22, 20, 18):
+            label = max(text_width(a, size, True) for a, _, _ in parts) + 0.1
+            if label > 0.32 * width:
+                continue
+            for display in (60, 54, 48, 44, 40, 36):
+                if display * LINE / 72 > step - 0.25:
+                    continue
+                value_w = max(text_width(v, display, True) for _, v, _ in parts) + 0.12
+                caption = width - label - value_w - 2 * gap
+                if caption >= 3.1 and all(len(wrap(t, caption - 0.1, size)) <= 2 and
+                                          all(text_width(word, size) <= caption - 0.1 for word in t.split())
+                                          for _, _, t in parts):
+                    break
+            else:
+                continue
+            break
+        else:
+            return False
+        for i, (prefix, value, detail) in enumerate(parts):
+            y = CONTENT_TOP + step * i
+            if i:
+                self._fill(e["_slide"], M, y, width, 0.012, self.c["hair"], e, role="rule")
+            self._text(e, M, y, label, step, prefix, (size,), self.c["head"], True, align="r", anchor="m", role="label")
+            self._text(e, M + label + gap, y, value_w, step, value, (display,), self.accent_ink,
+                       True, anchor="m", role="value")
+            self._text(e, W - M - caption, y, caption, step, detail, (size,), self.c["ink"], anchor="m", role="detail")
+        return True
+
+    def _measured_facts(self, e, items):
+        """Use rows for complete phrases, columns for figures followed by a caption."""
+        if not 2 <= len(items) <= 4:
+            return False
+        parts = [_measurement(item) for item in items]
+        if not all(parts) or len({bool(lead) for lead, _, _ in parts}) != 1:
+            return False
+        if parts[0][0]:
+            return self._measure_lines(e, parts)
+        gap = 0.44
+        width = (W - 2 * M + gap) / len(items) - gap
+        display = next((pt for pt in (96, 84, 76, 68, 60, 54, 48, 44, 40)
+                        if all(text_width(v, pt, True) <= width - 0.12 for _, v, _ in parts)), None)
+        size = next((pt for pt in (26, 24, 22, 20, 18)
+                     if all(len(wrap(b, width - 0.1, pt)) <= 3
+                            and all(text_width(word, pt) <= width - 0.1 for word in b.split())
+                            for a, _, b in parts)), None)
+        if display is None or size is None:
+            return False
+        # If one modest type adjustment keeps every caption on a line, prefer it to a stranded word.
+        size = next((pt for pt in (size, size - 2, size - 4) if pt >= 20
+                     and all(text_width(t, pt) <= width - 0.1 for _, _, t in parts)), size)
+        lines = max(len(wrap(t, width - 0.1, size)) for _, _, t in parts)
+        height = (display + lines * size) * LINE / 72 + 0.25
+        top = (CONTENT_TOP + CONTENT_BOTTOM - height) / 2
+        for i, (_, value, detail) in enumerate(parts):
+            x = M + i * (width + gap)
+            box = self._text(e, x, top, width, height, [value, detail], (size,), self.c["ink"], role="item")
+            e["boxes"][-1]["text"] = items[i]  # keep one original sentence in the notes and revision checks
+            number = box.text_frame.paragraphs[0]
+            number.line_spacing = Pt(display * LINE)
+            number.space_after = Pt(16)
+            font = number.runs[0].font
+            font.size, font.bold, font.color.rgb = Pt(display), True, _rgb(self.accent_ink)
+        return True
+
     def bullets(self, title: str, items: list, message: str = "", kicker: str = "", source=None,
-                notes: str | None = None) -> None:  # fmt: skip
+                notes: str | None = None, *, literal: bool = False) -> None:  # fmt: skip
         """A few points (2-5, ≤ 14 words each; an item may be (label, text)). ``message``: the one sentence the
-        slide must leave, shown large beside the points (use it: a slide says something)."""
+        slide must leave, shown large beside the points. Use literal=True to keep figures in a list."""
         items = list(items or [])
-        metric = _single_metric(items, message)
+        metric = not literal and _single_metric(items, message)
         if metric:
             return self.big_number(*metric, title=title, kicker=kicker, source=source, notes=notes)
         if message and any(isinstance(it, str) and _copy_key(it) == _copy_key(message) for it in items):
@@ -903,7 +994,14 @@ class Deck:
             self._items(e, items, 5.75, CONTENT_TOP + 0.25, W - M - 5.75, 4.2, sizes=(24, 22, 20, 18),
                         center=True)  # fmt: skip
         elif not message:
-            self._items(e, items, M, CONTENT_TOP + 0.25, W - 2 * M, 4.3, sizes=(26, 24, 22, 20, 18), center=True)
+            if ART_VERSION >= 3 and not literal and self._measured_facts(e, items):
+                e["layout"] = "kpis"
+                e["_facts"] = items
+                self._distinct(e["_where"], items)
+                for item in items:
+                    self._check_text(e["_where"], "item", item, MAX_WORDS["item"])
+            else:
+                self._items(e, items, M, CONTENT_TOP + 0.25, W - 2 * M, 4.3, sizes=(26, 24, 22, 20, 18), center=True)
         self._footer(e)
 
     def big_number(self, value: str, label: str, context: str = "", title: str = "", kicker: str = "",
@@ -1710,7 +1808,7 @@ class Deck:
         texts = [b.get("text") for b in e["boxes"] if b.get("role") in ("message", "value", "label", "item", "event",
                  "date", "takeaway", "call", "quote", "text", "subtitle", "step-label", "step-text", "context",
                  "detail", "column-title") and b.get("text")]
-        lines = [str(given)] if given else [e["title"], *texts, *e.get("data", [])]
+        lines = [str(given)] if given else [e["title"], *e.get("_facts", texts), *e.get("data", [])]
         if e["sources"]:
             references = []
             for citation in e["sources"]:

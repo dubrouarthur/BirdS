@@ -1,6 +1,6 @@
 // Lazy workbook card and virtual grid. The browser keeps the file and its patch log with the attachment.
 // Each request replays that log on a stateless server.
-import { activeMode, announce, h, icon, state, toast } from "./core.js";
+import { activeMode, announce, button, h, icon, state, toast } from "./core.js";
 import { renderChart2 } from "./charts2.js";
 import { retryAfter } from "./errors.js";
 import * as lazy from "./lazy.js"; // the canvas, which hosts the grid beside the chat
@@ -1161,7 +1161,10 @@ class Viewer {
     this.tabSel = h("select", { class: "wb-tabsel", "aria-label": w.sheetsTabs, onchange: (e) => this.switchSheet(e.target.value) });
     this.status = h("p", { class: "wb-status", "aria-live": "polite" });
     this.live = h("p", { class: "wb-live", "aria-live": "polite" });
-    const foot = h("footer", { class: "wb-vfoot" }, this.tabs, this.tabSel, this.status);
+    const add = this.lang === "en" ? "Add sheet" : "Ajouter une feuille";
+    const foot = h("footer", { class: "wb-vfoot" }, this.tabs, this.tabSel,
+      !this.locked && !this.previewing && /\.xlsx$/i.test(this.att.name)
+        ? button("btn-icon btn-quiet wb-add", "plus", add, e => this.addSheet(e.currentTarget)) : null, this.status);
     // Overlays stay outside the scrolling canvas.
     this.chartLayer = h("div", { class: "wb-charts", role: "region", "aria-label": w.chartsOn });
     this.banner = h("div", { class: "wb-preview", hidden: true, role: "status" });
@@ -2105,7 +2108,7 @@ class Viewer {
       const page = Math.max(1, Math.floor(this.grid.clientHeight / this.rowH) - 2);
       const next = K.moveCell(this.cur, keyName, { rows: s.rows, cols: s.cols, page, ctrl,
         edge: (r, c, dr, dc) => K.dataEdge((rr, cc) => this.filled(rr, cc), { r, c }, dr, dc, s.rows, s.cols) }); // prettier-ignore
-      this.select(next, e.shiftKey && keyName.startsWith("Arrow"));
+      this.select(next, e.shiftKey && keyName !== "ShiftTab");
       return;
     }
     if (e.key === "F2" || e.key === "Enter") {
@@ -2361,6 +2364,43 @@ class Viewer {
     this.switchSheet(next.name).then(() => this.tabs.querySelector('[aria-selected="true"]')?.focus());
   }
 
+  addSheet(btn) {
+    if (this.readOnly()) return;
+    const foot = btn.parentNode, old = [...foot.children], en = this.lang === "en";
+    const taken = n => this.sheets.some(s => s.name.toLowerCase() === n.toLowerCase());
+    const base = en ? "Sheet " : "Feuille ";
+    let i = 1;
+    while (taken(base + i)) i++;
+    const cancel = () => { foot.onkeydown = null; foot.replaceChildren(...old); btn.focus(); };
+    const input = h("input", { class: "wb-sheet-name", "aria-label": en ? "Sheet name" : "Nom de la feuille",
+      value: base + i, autocomplete: "off", oninput: () => input.setCustomValidity("") });
+    const back = button("btn-quiet btn-icon", "cross", this.w.cancel, cancel);
+    const ok = button("btn-primary btn-small", null, en ? "Add" : "Ajouter", async () => {
+      const name = input.value.trim();
+      const used = taken(name);
+      if (used || name.length > 31 || !/[^\s\p{Cf}]/u.test(name) || /^'|'$|[\\/*?:\[\]\p{Cc}\p{Cs}]|^history$/iu.test(name)) {
+        input.setCustomValidity(used ? (en ? "Sheet already exists." : "Cette feuille existe déjà.") :
+          (en ? "Use 1–31 valid characters." : "Utilisez 1 à 31 caractères valides."));
+        return input.reportValidity();
+      }
+      input.disabled = ok.disabled = back.disabled = true;
+      const error = await this.commit({ op: "add_sheet", name });
+      if (!foot.isConnected) return;
+      input.disabled = ok.disabled = back.disabled = false;
+      input.setCustomValidity(error || (en ? "Sheet not added." : "Feuille non ajoutée."));
+      input.reportValidity();
+    });
+    foot.onkeydown = e => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === "Escape") { e.preventDefault(); cancel(); }
+      if (e.key === "Enter" && e.target === input) { e.preventDefault(); ok.click(); }
+    };
+    foot.replaceChildren(input, ok, back);
+    input.focus();
+    input.select();
+  }
+
   async switchSheet(name, jumping = false) {
     if (this.staleRead) return toast(this.w.refreshFirst, "info");
     const sh = this.sheets.find((s) => s.name === name);
@@ -2397,8 +2437,7 @@ class Viewer {
     } else this.select(this.cur, false, false);
   }
 
-  // -- changes: every one is a patch (the formula gate refuses an error), then a new version
-  // A detached card must never write to a different delivery or conversation.
+  // Detached cards must not edit another conversation.
   get locked() {
     return !!this.att?.delivered && (!this.att.workbookSource || this.owner !== state.conv ||
       !K.deliveredFile(this.owner, this.att.name, K.workbookFileOf(this.att)));
@@ -2415,27 +2454,33 @@ class Viewer {
   }
 
   async commit(op, title = "", confirmed = false, { plain = false } = {}) {
-    const w = this.w;
+    const w = this.w, adding = op.op === "add_sheet";
     if (this.readOnly()) return;
     if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
     if (this.previewing) return;
     this.openRead?.abort();
     try {
       const res = await applyEdit(this.att, this.lang, { patch: { ops: Array.isArray(op) ? op : [op], origin: "user", ...(title ? { title } : {}) },
-        sheet: this.sheet.name, r0: 1, r1: 160, confirmed }); // prettier-ignore
+        sheet: adding ? op.name : this.sheet.name, r0: 1, r1: 160, confirmed }); // prettier-ignore
       if (!res.ok) {
         if (res.confirm && !confirmed) {
           // a deletion or a large overwrite: the person says yes first (never applied silently)
           if (!window.confirm(`${(res.lines || []).join("\n")}\n${w.confirmQ}`)) return;
           return this.commit(op, title, true, { plain });
         }
+        if (adding) return res.error;
         toast(res.error ? `${w.rejected} : ${res.error.replace(/^formule refusée : |^formula rejected: /i, "")}` : w.rejected, "error");
         return;
       }
       this.redos = []; // a new edit: nothing left to redo
       save();
       this.after(res, { plain });
+      if (adding) {
+        this.select({r:1,c:1});
+        this.tabs.lastChild?.scrollIntoView({block:"nearest"});
+      }
     } catch (err) {
+      if (adding) return err.message;
       toast(String(err.message || err), "error");
     }
   }
@@ -2450,7 +2495,7 @@ class Viewer {
     announce(msg);
   }
 
-  /** Draw an /apply response (a new version, or a preview of one): its window, the changed cells marked. */
+  /** Draw an /apply response, including previews. */
   render(res, { scrollTo = false, plain = false } = {}) {
     const keep = { ...this.cur };
     const sel = { ...this.sel, extra: this.extra };
@@ -2490,7 +2535,7 @@ class Viewer {
     this.refocus();
   }
 
-  /** The selection as it was before a redraw (a range stays a range: the panel's chip keeps naming it). */
+  /** Preserve the selected range on redraw. */
   keepSelection(sel, keep, sheetName, scroll = true) {
     this.select(keep, false, scroll);
     const s = this.sheet;

@@ -1,0 +1,492 @@
+import {readExcel} from "./excel.js";
+import {readWord} from "./word.js";
+import {readPowerPoint} from "./powerpoint.js";
+
+const instructions={
+  clarify:["Reformule plus clairement.","Rewrite more clearly."],
+  shorten:["Raccourcis en gardant les informations essentielles.","Shorten while keeping the key information."],
+  correct:["Corrige seulement les fautes d’orthographe et de grammaire.","Fix only spelling and grammar."],
+};
+function validLine(text,max=2000){
+  return typeof text==="string" && text.length<=max && !!text.trim() &&
+    !/[\p{C}\u2028\u2029\ufffc]/u.test(text);
+}
+
+function validText(host,text){
+  if (!validLine(text)) return false;
+  if (host!=="excel") return true;
+  const start=text.normalize("NFKC").replace(/^[\s\p{Cf}\p{Default_Ignorable_Code_Point}']+/u,"");
+  return !!start && !/^[=+\-@]/.test(start);
+}
+
+// Agir can run without reading a selection. Check the host before a metered
+// request, even if the user has not yet exercised any host-specific API.
+const requirements={
+  word:["WordApi","1.6","Word"],
+  excel:["ExcelApi","1.16","Excel"],
+  powerpoint:["PowerPointApi","1.10","PowerPoint"],
+};
+function actionIssue(app){
+  try {
+    const [set,version,api]=requirements[app];
+    const ctx=Office.context, mode=ctx.document?.mode;
+    if (mode!=null && mode!==Office.DocumentMode?.ReadWrite) return "readonly";
+    if (ctx.requirements?.isSetSupported(set,version)!==true || typeof globalThis[api]?.run!=="function")
+      return "version";
+    return null;
+  } catch { return "version" }
+}
+
+export function agentRequest(host,selection,instruction,lang){
+  if (!["word","excel","powerpoint"].includes(host) || !["fr","en"].includes(lang) ||
+      !validText(host,selection)) throw new Error("selection");
+  if (!validLine(instruction,500)) throw new Error("instruction");
+  return {host,selection,instruction,lang};
+}
+
+export function planRequest(host,instruction,lang){
+  if (!["word","excel","powerpoint"].includes(host) || !["fr","en"].includes(lang)) throw new Error("unsupported");
+  if (!validLine(instruction,500)) throw new Error("instruction");
+  return {host,instruction,lang};
+}
+
+async function prepare(host,actions){
+  switch(host){
+    case "word": return (await import("./word-actions.js")).prepareWord(actions);
+    case "excel": return (await import("./excel-actions.js")).prepareExcel(actions);
+    case "powerpoint": return (await import("./powerpoint-actions.js")).preparePowerPoint(actions);
+    default: throw new Error("unsupported");
+  }
+}
+
+function examples(host,tr){
+  if (host==="excel") return [
+    tr("Crée une feuille Budget avec un tableau de dépenses. Ajoute les colonnes Poste et Euros.",
+       "Create a Budget worksheet with a spending table. Add Item and Euros columns."),
+    tr("Dans la feuille active, mets A1:B1 en gras et B2:B10 au format euros.",
+       "In the active sheet, make A1:B1 bold and format B2:B10 in euros."),
+  ];
+  if (host==="word") return [
+    tr("Ajoute le titre « Compte rendu », puis un tableau avec les colonnes Décision, Responsable et Date.",
+       "Append a Meeting notes heading and a table with Decision, Owner and Date columns."),
+    tr("Mets le texte sélectionné en gras.","Make the selected text bold."),
+  ];
+  return [
+    tr("Ajoute une diapositive « Prochaines étapes » avec le texte « Planifier un atelier avec l’équipe ».",
+       "Add a Next steps slide with the text “Schedule a workshop with the team”."),
+    tr("Centre la forme sélectionnée horizontalement.","Center the selected shape horizontally."),
+  ];
+}
+
+function failure(status,code){
+  if (status===401) return "login";
+  if (code==="quota_reached") return "quota";
+  if (status===429 || ["limited","rate_limited","concurrency_limit","busy"].includes(code)) return "limited";
+  if (code==="waking") return "waking";
+  if (["endpoint_down","maintenance","paused"].includes(code)) return "paused";
+  if (status===403 || code==="access") return "access";
+  if (code==="changed") return "changed";
+  if (status===422 || code==="invalid") return "invalid";
+  return "unavailable";
+}
+
+async function officeRequest({request,intent,code,signal,plan}){
+  const hosted=location.origin==="https://www.askbird.io";
+  if (!hosted && location.origin!=="https://localhost:3000") throw new Error("access");
+  if (!hosted && (plan || !Object.hasOwn(instructions,intent) || code)) throw new Error("instruction");
+  const headers={"Content-Type":"application/json","X-Bird-Office":"1"};
+  if (code) headers["X-Bird-Office-Code"]=code;
+  const url=plan?"/api/microsoft365/plan":"/api/microsoft365/agent";
+  const response=await fetch(hosted?url:"/microsoft365/propose",{
+    method:"POST",mode:"same-origin",credentials:hosted?"same-origin":"omit",
+    cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal,headers,
+    body:JSON.stringify(hosted?request:{intent,text:request.selection}),
+  });
+  if (!response.ok){
+    if (!hosted && response.status===503) throw new Error("unconfigured");
+    const error=await response.json().catch(()=>null);
+    throw new Error(failure(response.status,error?.detail?.code || error?.code));
+  }
+  if (response.status!==200 || !response.headers.get("content-type")?.startsWith("application/json"))
+    throw new Error("invalid");
+  const data=await response.json();
+  if (hosted && data?.engine!=="qwen-code") throw new Error("invalid");
+  if (plan){
+    if (!Array.isArray(data.actions) || data.actions.length<1 || data.actions.length>8 ||
+        (code && JSON.stringify(data.actions).includes(code))) throw new Error("invalid");
+    return data.actions;
+  }
+  const text=hosted?data.proposal:data?.text;
+  if (!validText(request.host,text) || (code && text.includes(code))) throw new Error("invalid");
+  return text;
+}
+
+function mount(host){
+  const $=id=>document.getElementById(id);
+  const hosted=location.origin==="https://www.askbird.io";
+  const en=Office.context?.displayLanguage?.toLowerCase().startsWith("en");
+  const tr=(fr,english)=>en?english:fr;
+  const entries={
+    [Office.HostType.Word]:[readWord,tr("Retravailler un passage","Improve a passage"),
+      tr("Sélectionnez du texte dans un seul paragraphe.","Select text within a single paragraph.")],
+    [Office.HostType.Excel]:[readExcel,tr("Clarifier un libellé","Improve a label"),
+      tr("Sélectionnez une cellule qui contient du texte.","Select one cell containing plain text.")],
+    [Office.HostType.PowerPoint]:[readPowerPoint,tr("Affiner une diapositive","Refine a slide"),
+      tr("Sélectionnez un titre ou une zone de texte simple.","Select a title or a plain text box.")],
+  };
+  if (!host || !Object.hasOwn(entries,host)) return;
+  const [capture,heading,hint]=entries[host];
+  const app=host.toLowerCase(), lang=en?"en":"fr";
+  const messages={
+    selection:tr("Sélectionnez un seul texte simple sur une ligne, de 2 000 caractères maximum.","Select plain text on one line, up to 2,000 characters."),
+    login:tr("Connectez votre compte Bird pour demander une proposition.","Connect your Bird account to request a suggestion."),
+    code:tr("Collez un code temporaire généré dans Bird.","Paste a temporary code generated in Bird."),
+    instruction:tr("Indiquez votre demande sur une ligne de 500 caractères maximum.","Enter a single-line request up to 500 characters."),
+    cancelled:tr("Demande annulée. Votre texte est conservé.","Request cancelled. Your draft was kept."),
+    changed:tr("La sélection a changé. Copiez votre version avant d’effacer et de relire la sélection.","The selection changed. Copy your draft before clearing it and reading the selection again."),
+    unsupported:tr("Cette sélection ou cette version d’Office ne permet pas une modification sûre.","This selection or Office version cannot be edited safely."),
+    verify:tr("Vérifiez le résultat dans le document avant toute autre modification.","Check the result in your document before editing again."),
+    quota:tr("Limite quotidienne atteinte. Vous pouvez encore écrire votre version ici.","Daily limit reached. You can still enter your own version here."),
+    limited:tr("Bird est occupé. Réessayez dans un instant.","Bird is busy. Please try again shortly."),
+    paused:tr("Le modèle est en pause. Vous pouvez écrire votre version ici.","The model is paused. You can enter your own version here."),
+    waking:tr("Le modèle démarre. Réessayez dans un instant.","The model is starting. Please try again shortly."),
+    unavailable:tr("Bird est indisponible. Vous pouvez écrire votre version ici.","Bird is unavailable. You can enter your own version here."),
+    unconfigured:tr("Le serveur du pilote n’est pas connecté à Bird.","The pilot server is not connected to Bird."),
+    access:tr("Accès à Bird refusé. Vous pouvez écrire votre version ici.","Access to Bird was denied. You can enter your own version here."),
+    invalid:tr("La réponse est incomplète ou inadaptée à la sélection. Votre texte est conservé.","The response is incomplete or unsuitable for this selection. Your text was kept."),
+  };
+  const planMessages={...messages,
+    readonly:tr("Le document est en lecture seule. Ouvrez-le en mode modification pour utiliser ces actions.",
+      "This document is read-only. Open it in editing mode to use these actions."),
+    version:tr("Cette version d’Office ne prend pas en charge ces actions. Mettez Office à jour ou utilisez Microsoft 365 sur le web.",
+      "This Office version does not support these actions. Update Office or use Microsoft 365 on the web."),
+    changed:tr("Le document a changé. Préparez un nouvel aperçu.","The document changed. Prepare a new preview."),
+    unsupported:tr("Ces actions ne sont pas possibles ici. Vérifiez la sélection, la destination et la version d’Office.",
+      "These actions are unavailable here. Check your selection, the target and your Office version."),
+    verify:tr("Certaines actions ont pu être appliquées. Vérifiez le document avant de recommencer.",
+      "Some changes may have been applied. Check the document before trying again."),
+    cancelled:tr("Demande annulée. La consigne est conservée.","Request cancelled. Your instruction was kept."),
+    invalid:tr("Aucune action applicable. Précisez la destination et le contenu de votre demande.",
+      "No applicable actions. Specify the destination and content of your request."),
+    quota:tr("Limite quotidienne atteinte. Réessayez demain.","Daily limit reached. Try again tomorrow."),
+    paused:tr("Le modèle est en pause. Réessayez plus tard.","The model is paused. Try again later."),
+    unavailable:tr("L’agent est indisponible. Réessayez plus tard.","The agent is unavailable. Try again later."),
+    access:tr("Votre compte n’a pas accès à ces actions.","Your account cannot use these actions."),
+  };
+  if (en){
+    document.documentElement.lang="en";
+    document.title="Bird for Microsoft 365";
+    for (const [id,label] of Object.entries({read:"Read selection",reset:"Clear","intent-label":"Ask Bird",
+      "rewrite-tab":"Rewrite","action-title":"What should Bird do?","goal-label":"Your instruction",
+      "examples-label":"See examples",plan:"Prepare actions","plan-stop":"Cancel request","discard-plan":"Cancel",
+      "action-privacy":"Bird receives your instruction, language and app name. The document stays on your device.",
+      "review-note":"Review each action before applying it to the open document.",
+      ask:"Suggest a revision",stop:"Cancel request","access-title":"Connect your Bird account",
+      "access-hint":"Open Bird in your browser and choose “Copy sign-in code”. The code expires after 15 minutes.",
+      signin:"Get a code in Bird","code-label":"Temporary code",forget:"Forget","instruction-label":"Your instruction",
+      privacy:"Only the text shown above and your instruction will be sent to Bird.",
+      "proposal-label":"Your version",apply:"Replace selection",cancel:"Cancel",continue:"Continue"}))
+      $(id).textContent=label;
+    ["Clarify","Shorten","Correct spelling and grammar"].forEach((label,i)=>$("intent").options[i].textContent=label);
+    $("instruction").placeholder="For example, rewrite this for a customer.";
+    $("proposal").placeholder="Enter your own text or ask Bird for a suggestion.";
+  }
+  if (hosted){
+    $("modes").hidden=false;
+    $("actions-tab").textContent=tr("Agir dans ","Act in ")+host;
+    $("action-guide").textContent={
+      excel:tr("Créez une feuille, écrivez un tableau ou mettez des cellules en forme.",
+        "Create a worksheet, write a table or format cells."),
+      word:tr("Ajoutez du texte ou un tableau, ou mettez la sélection en forme.",
+        "Append text or a table, or format your selection."),
+      powerpoint:tr("Ajoutez une diapositive, une zone de texte ou alignez une forme.",
+        "Add a slide, insert a text box or align a shape."),
+    }[app];
+    const samples=examples(app,tr);
+    $("goal").placeholder=samples[0];
+    for (const sample of samples){
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=sample;
+      button.onclick=()=>confirmDraft(button,tr("Remplacer votre consigne par cet exemple ?","Replace your instruction with this example?"),()=>{
+        $("goal").value=sample;
+        $("examples").open=false;
+        $("goal").dispatchEvent(new Event("input"));
+        $("goal").focus();
+      },!!$("goal").value);
+      $("examples").append(button);
+    }
+    $("signin").onclick=event=>{
+      // Some desktop hosts open ordinary anchors within the task pane.
+      try {
+        Office.context.ui.openBrowserWindow($("signin").href);
+        event.preventDefault();
+      } catch { /* The regular link still works without OpenBrowserWindowApi. */ }
+    };
+    $("intent").add(new Option(tr("Autre consigne…","Custom instruction…"),"custom"));
+    $("privacy").textContent=tr(
+      "Compte Bird requis. L’agent reçoit le texte affiché, la consigne et le nom de l’application.",
+      "Bird account required. The agent receives the text shown above, your instruction and the app name.");
+  }
+  $("host").textContent=host;
+  $("heading").textContent=heading;
+  $("guide").textContent=hint+tr(" La lecture reste sur cet appareil."," Reading stays on this device.");
+
+  const accessTitle=$("access-title").textContent, actionGuide=$("action-guide").textContent;
+  const actionPrivacy=$("action-privacy").textContent;
+  $("action-guide").setAttribute("aria-live","polite");
+  let selection, busy=false, spent=false, pending, controller, revision=0, expiry;
+  let planning=false, prepared=null, planRevision=0, hostIssue=null;
+  function invalidate(){
+    prepared=null;
+    planRevision++;
+    $("preview").hidden=true;
+    $("steps").replaceChildren();
+    $("apply-plan").disabled=true;
+  }
+  function forget(){
+    invalidate();
+    clearTimeout(expiry);
+    $("access").classList.remove("linked");
+    $("access-title").textContent=accessTitle;
+    $("code").value="";
+    refresh();
+  }
+  $("forget").onclick=()=>{ forget(); $("code").focus() };
+  $("code").oninput=()=>{
+    invalidate();
+    clearTimeout(expiry);
+    refresh();
+    expiry=setTimeout(forget,15*60*1000);
+  };
+  function status(text,error=false){
+    $("status").textContent=text;
+    $("status").classList.toggle("error",error);
+    if (text) $("status").scrollIntoView({block:"nearest"});
+  }
+  function refresh(){
+    const text=$("proposal").value, locked=busy || !!pending;
+    $("apply").disabled=locked || spent || !selection || !validText(app,text) || text===selection.text;
+    $("ask").classList.toggle("secondary",!!text);
+    $("read").disabled=locked;
+    for (const id of ["ask","intent","proposal","reset"]) $(id).disabled=locked;
+    $("ask").disabled=locked || spent;
+    $("ask").hidden=!!controller;
+    $("stop").hidden=!controller;
+    $("custom").hidden=$("intent").value!=="custom";
+    $("instruction").disabled=$("code").disabled=locked;
+    $("forget").disabled=locked || !$("code").value;
+    $("read").hidden=!!selection;
+    $("workspace").hidden=!selection;
+    $("guide").hidden=!!selection;
+    $("confirm").hidden=!pending;
+    $("rewrite").hidden=planning;
+    $("actions").hidden=!planning;
+    $("actions-tab").disabled=$("rewrite-tab").disabled=locked;
+    $("goal").disabled=locked;
+    for (const button of $("examples").querySelectorAll("button")) button.disabled=locked;
+    $("plan").disabled=locked || !$("goal").value.trim() || !!hostIssue;
+    $("plan").hidden=!!controller || !!prepared;
+    $("plan-stop").hidden=!controller || !planning;
+    $("preview").hidden=!prepared;
+    $("apply-plan").disabled=locked || !prepared;
+    $("discard-plan").disabled=locked;
+  }
+  function clear(){
+    revision++;
+    invalidate();
+    controller?.abort();
+    pending=selection=null;
+    spent=busy=false;
+    controller=null;
+    $("source").textContent=$("target").textContent=$("proposal").value=$("instruction").value="";
+    $("intent").selectedIndex=0;
+    status(""); refresh();
+  }
+  async function perform(label,fn,failure){
+    if (busy || pending) return;
+    const turn=revision;
+    busy=true; refresh(); status(label);
+    try { await fn(turn) }
+    catch(e) {
+      if (turn!==revision) return;
+      if (planning) invalidate();
+      const labels=planning?planMessages:messages;
+      if (hosted && (e?.message==="login" || e?.message==="code")){
+        forget();
+        $("access").hidden=false;
+        status(messages[e.message],true);
+        $("access").scrollIntoView({block:"start"});
+      } else status(Object.hasOwn(labels,e?.message)?labels[e.message]:labels[failure],true);
+    }
+    finally { if (turn===revision){ busy=false; refresh() } }
+  }
+  // Native confirm() is not supported in every Office webview.
+  function confirmDraft(button,question,run,confirm=!!$("proposal").value || (button===$("reset") && !!$("instruction").value)){
+    if (busy || pending) return;
+    if (!confirm) return run();
+    pending={button,run};
+    $("question").textContent=question;
+    status(""); refresh(); $("cancel").focus();
+  }
+  $("cancel").onclick=()=>{
+    const button=pending?.button;
+    if (planning) invalidate();
+    pending=null; refresh(); button?.focus();
+  };
+  $("continue").onclick=()=>{
+    const run=pending?.run;
+    pending=null; refresh(); run?.();
+  };
+  document.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && pending){ event.preventDefault(); $("cancel").click() }
+  });
+
+  $("read").onclick=()=>perform(tr("Lecture…","Reading…"),async turn=>{
+    const value=await capture();
+    if (turn!==revision) return;
+    if (!validText(app,value?.text)) throw new Error("selection");
+    selection=value;
+    $("source").textContent=value.text;
+    $("target").textContent=value.target;
+    status(""); refresh();
+  },"unsupported");
+  $("reset").onclick=()=>confirmDraft($("reset"),tr("Effacer votre version et la sélection ?","Clear your draft and the selection?"),()=>{
+    clear(); $("read").focus();
+  });
+  $("intent").onchange=()=>{
+    refresh();
+    if (!$("custom").hidden) $("instruction").focus();
+  };
+  function checkHost(){
+    hostIssue=actionIssue(app);
+    if (hostIssue) invalidate();
+    $("action-guide").textContent=hostIssue?planMessages[hostIssue]:actionGuide;
+    $("action-privacy").textContent=hostIssue?tr("Envoi désactivé. Aucun message ne sera décompté.",
+      "Sending is disabled. Your message quota will not be charged."):actionPrivacy;
+    refresh();
+  }
+  window.addEventListener("focus",()=>{ if (planning && !busy) checkHost() });
+  function switchMode(next){
+    if (!hosted || busy || pending || planning===next) return;
+    invalidate();
+    planning=next;
+    if (planning) checkHost();
+    for (const [tab,selected] of [[$("actions-tab"),planning],[$("rewrite-tab"),!planning]]){
+      tab.setAttribute("aria-selected",String(selected));
+      tab.tabIndex=selected?0:-1;
+      if (selected) tab.focus();
+    }
+    status(""); refresh();
+  }
+  $("actions-tab").onclick=()=>switchMode(true);
+  $("rewrite-tab").onclick=()=>switchMode(false);
+  $("modes").onkeydown=event=>{
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+    event.preventDefault();
+    switchMode(event.key==="Home"?false:event.key==="End"?true:!planning);
+  };
+  $("goal").oninput=()=>{
+    invalidate(); status(""); refresh();
+  };
+  $("discard-plan").onclick=()=>{
+    invalidate(); status(""); refresh(); $("goal").focus();
+  };
+  $("stop").onclick=$("plan-stop").onclick=()=>controller?.abort();
+
+  async function askAgent(request,turn,intent){
+    const code=$("code").value.trim();
+    if (code && (code.length>512 || !/^bo1_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(code) ||
+        request.selection?.includes(code) || request.instruction.includes(code))) throw new Error("code");
+    const task=new AbortController();
+    controller=task;
+    refresh();
+    let timedOut=false;
+    const timer=setTimeout(()=>{ timedOut=true; task.abort() },115000);
+    try {
+      const result=await officeRequest({request,intent,code,signal:task.signal,plan:planning});
+      if (turn!==revision || task.signal.aborted) throw new Error("cancelled");
+      if (code && $("code").value.trim()===code){
+        $("access").classList.add("linked");
+        $("access-title").textContent=tr("Compte Bird associé","Bird account linked");
+      } else if (!code) $("access").hidden=true;
+      if (!planning) return result;
+      const {previewActions}=await import("./action-preview.js");
+      const preview=previewActions(app,result,lang);
+      if (task.signal.aborted) throw new Error("cancelled");
+      status(tr("Vérification dans ","Checking in ")+host+"…");
+      const apply=await prepare(app,result);
+      if (typeof apply!=="function") throw new Error("unsupported");
+      if (task.signal.aborted) throw new Error("cancelled");
+      return {apply,preview,count:result.length};
+    } catch(e) {
+      if (task.signal.aborted) throw new Error(timedOut?"unavailable":"cancelled");
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (controller===task) controller=null;
+    }
+  }
+
+  $("plan").onclick=()=>perform(tr("Préparation des actions…","Preparing actions…"),async turn=>{
+    invalidate();
+    // The document may have switched to read-only while the pane stayed open.
+    checkHost();
+    if (hostIssue){ status(""); $("action-guide").scrollIntoView({block:"nearest"}); return }
+    const generation=planRevision, goal=$("goal").value;
+    const result=await askAgent(planRequest(app,goal.trim(),lang),turn);
+    if (turn!==revision) return;
+    if (generation!==planRevision || goal!==$("goal").value) throw new Error("changed");
+    prepared={apply:result.apply,goal};
+    const count=result.count+" action"+(result.count===1?"":"s");
+    $("preview-title").textContent=tr("Aperçu","Preview")+" · "+count;
+    $("apply-plan").textContent=tr("Appliquer ","Apply ")+count;
+    $("steps").replaceChildren(result.preview);
+    $("examples").open=false;
+    status(""); refresh(); $("preview-title").focus();
+  },"unavailable");
+  $("apply-plan").onclick=()=>perform(tr("Application et relecture…","Applying and checking…"),async turn=>{
+    // Consume this exact prepared function before the first write. A failed
+    // verification must never leave a second attempt on the same plan.
+    const current=prepared;
+    invalidate();
+    if (!current || current.goal!==$("goal").value) throw new Error("changed");
+    await current.apply();
+    if (turn!==revision) return;
+    $("goal").value="";
+    status(tr("Modifications relues dans ","Changes verified in ")+host+".");
+  },"verify");
+  $("ask").onclick=()=>confirmDraft($("ask"),tr("Remplacer votre version si Bird répond ?","Replace your draft if Bird responds?"),()=>{
+    perform(tr("Préparation d’une proposition…","Preparing a suggestion…"),async turn=>{
+      const intent=$("intent").value;
+      const instruction=intent==="custom"?$("instruction").value.trim():instructions[intent]?.[en?1:0];
+      const text=await askAgent(agentRequest(app,selection.text,instruction,lang),turn,intent);
+      if (turn!==revision) return;
+      $("proposal").value=text;
+      status(text===selection.text?tr("Bird propose de garder le texte actuel.","Bird suggests keeping the current text."):
+        tr("Relisez la proposition avant de la valider.","Review this suggestion before applying it."));
+    },"unavailable");
+  });
+  $("apply").onclick=()=>perform(tr("Vérification de la sélection…","Checking the selection…"),async turn=>{
+    const text=$("proposal").value;
+    spent=true;
+    const saved=await selection.apply(text);
+    if (turn!==revision) return;
+    if (saved!==text) throw new Error("verify");
+    clear(); status(tr("Modification relue dans ","Change verified in ")+host+".");
+    $("read").focus();
+  },"verify");
+  $("proposal").oninput=()=>{
+    const text=$("proposal").value;
+    if (!spent) status(text && !validText(app,text)?messages.selection:"",true);
+    refresh();
+  };
+  window.addEventListener("pagehide",()=>{
+    forget(); clear(); $("access").hidden=true;
+    $("goal").value="";
+    $("examples").open=false;
+    refresh();
+  });
+  refresh();
+}
+if (typeof document!=="undefined" && window.Office) Office.onReady(({host})=>mount(host));

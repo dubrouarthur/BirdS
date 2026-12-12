@@ -1092,11 +1092,14 @@ def create_app(
     app.state.image_client = lambda: image_client(s)
     app_csp = csp_for(s.local_bird_port)
 
+    from . import ms365
     from .http_headers import HTTPHeaders
 
     def refuse_frame(request: Request):
         from .canvas_web import frame_request_refused
 
+        if ms365.is_panel(request) and request.headers.get("sec-fetch-dest") == "iframe":
+            return None  # Office hosts are restricted by the task pane's frame-ancestors policy.
         if frame_request_refused(request):
             return PlainTextResponse("frame refused", status_code=403)
         return None
@@ -1131,6 +1134,10 @@ def create_app(
             from .canvas_web import frame_headers
 
             frame_headers(headers)  # the sandboxed preview frame has its own, stricter-on-network policy
+        if status == 200 and ms365.is_panel(request) and headers.get("content-type", "").startswith("text/html"):
+            ms365.panel_headers(headers)
+        if status == 200 and path in ("/microsoft365/icon-32.png", "/microsoft365/icon-64.png"):
+            headers["Cross-Origin-Resource-Policy"] = "cross-origin"
 
     app.add_middleware(HTTPHeaders, guard=refuse_frame, update=security_headers)
 
@@ -2787,6 +2794,11 @@ def create_app(
     from . import academy
 
     academy.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(30))
+    ms365.register(app)
+    from . import ms365_api
+
+    ms365_api.register(app, s, accounts=accounts, guard=guard_request, ip=client_ip,
+                       mode=resolve_mode, selector=selector, streams=chat_streams, error=ApiError)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

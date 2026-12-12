@@ -1951,50 +1951,6 @@ details[open] > summary > .chev {
   font-size: 0.8rem;
   color: var(--muted);
 }
-/* a file card leads with the file, not its name: two lines of title at most (the whole title on hover), one
-   line of meta; on a phone the download button is an icon (the deck bar has its own) */
-.file-card .card-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: break-word;
-}
-.file-card .card-meta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-@media (max-width: 640px) {
-  .file-card .card-head {
-    gap: 10px;
-    padding: 10px 12px;
-  }
-  .file-card .card-dl {
-    flex: none;
-    inline-size: 40px;
-    padding: 0;
-  }
-  .file-card .card-dl .btn-label {
-    display: none;
-  }
-}
-.card-preview {
-  border-block-start: 1px solid var(--line);
-}
-.card-preview > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  font-size: 0.82rem;
-  font-weight: 550;
-  color: var(--muted);
-}
-.card-preview > :not(summary) {
-  margin: 0 14px 14px;
-}
 .outline {
   display: grid;
   gap: 8px;
@@ -14014,7 +13970,6 @@ html[data-first] #btn-new {
 .a4-pages > .a4-cut {
   color: var(--muted);
 }
-.file-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:10px}
 #view-about-body .about-brand,.about-learn {border:1px solid var(--line);border-radius:20px;padding:clamp(16px,4vw,36px)}
 #view-about-body .about-brand {background:radial-gradient(ellipse at 10% 12%,var(--accent-soft),transparent 72%),var(--surface)}
 .about-brand .page-lead {font-size:clamp(1.15rem,3vw,1.8rem);line-height:1.23;letter-spacing:-.025em;font-weight:600;color:var(--ink);margin:0}
@@ -14024,12 +13979,9 @@ html[data-first] #btn-new {
 .about-learn > span {margin-inline-start:auto;font-size:1.5rem}
 .about-learn:hover {border-color:var(--eco)}
 .about-intro {display:flex;gap:8px;flex-wrap:wrap}
-.file-card .card-title {min-inline-size:0}
-.file-card .card-name {overflow-wrap:anywhere}
-.file-actions button {min-block-size:40px}
 .bubble {overflow-wrap:anywhere}
 @media(max-width:520px){
 .about-brand {flex-direction:column;text-align:center}
 .about-brand .lockup {block-size:78px;inline-size:auto}
-.file-actions .btn {flex:1 1 auto}
+
 }

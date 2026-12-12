@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:type="TaskPaneApp">
+  <Id>0314819e-dbd4-4d8b-af34-c352999860f5</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Bird</ProviderName>
+  <DefaultLocale>fr-FR</DefaultLocale>
+  <DisplayName DefaultValue="Bird · Pilote privé">
+    <Override Locale="en-US" Value="Bird · Private pilot"/>
+    <Override Locale="en-GB" Value="Bird · Private pilot"/>
+  </DisplayName>
+  <Description DefaultValue="Utilisez Bird pour lire et modifier le document ouvert dans Word, Excel ou PowerPoint.">
+    <Override Locale="en-US" Value="Use Bird to read and edit the open document in Word, Excel or PowerPoint."/>
+    <Override Locale="en-GB" Value="Use Bird to read and edit the open document in Word, Excel or PowerPoint."/>
+  </Description>
+  <IconUrl DefaultValue="https://localhost:3000/microsoft365/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://localhost:3000/microsoft365/icon-64.png"/>
+  <SupportUrl DefaultValue="https://www.askbird.io/a-propos/#contact"/>
+  <Hosts>
+    <Host Name="Document"/>
+    <Host Name="Workbook"/>
+    <Host Name="Presentation"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://localhost:3000/microsoft365/"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+</OfficeApp>

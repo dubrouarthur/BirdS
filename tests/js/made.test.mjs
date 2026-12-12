@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
   MADE_MAX, madeFiles, mediaWithin, namesFormat, bindReview, madePayload,
-  reviewDocs, reviewError, reviewFor, reviewName, selectForReview, nextOfficeName,
+  reviewDocs, reviewError, reviewFor, reviewName, selectForReview, nextOfficeName, turnDocs,
 } from "../../birds/web/static/made-data.js";
 import { workbookDocs, workbookRecord, setOpenWorkbook } from "../../birds/web/static/workbook-core.js";
 
@@ -116,6 +116,34 @@ test("binary room includes attachments and images, excludes old duplicate source
   for (const data of ["", null, "xyz", "xx=y", "1234===="]) {
     source.data = data;
     assert.match(reviewError(prepare(conv, source).target, conv, ui), /Rouvrez/);
+  }
+});
+
+test("the review budget and payload omit the already sent upload that the selected native edit replaces", () => {
+  for (const ext of ["docx", "pptx"]) {
+    const old = { name:"Original." + ext, content:"YQ==", encoding:"base64", sent:true };
+    const revision = { ...file("Original-v2." + ext, "A".repeat(12)), nativeEdit:true, originalUpload:old.name };
+    const annex = { ...old, name:"source.pdf" };
+    const conv = { turns:[bird(revision)], attachments:[old, annex] };
+    const { target, prompt } = prepare(conv, revision);
+    const error = text => reviewError(target, conv, ui, [], false, text);
+    assert.equal(error(prompt), "");
+    assert.deepEqual(turnDocs(conv, null, "Corrige le titre"), [annex]);
+    assert.deepEqual(turnDocs(conv, null, "Compare les versions"), [old, annex]);
+    assert.deepEqual(turnDocs(conv, target, target.header + "\nProofread.\nPreserve the rest and return a new editable version."), [annex]);
+    const docs = turnDocs(conv, target, prompt);
+    assert.deepEqual(docs, [annex]);
+    const turn = bird(), lastUser = me(prompt);
+    conv.turns.push(lastUser, turn);
+    assert.deepEqual(madePayload(conv, turn, {target, docs, lastUser, health:ui.health}).made,
+      [{name:revision.name, content:revision.data, turn:0}]);
+    for (const note of ["Compare avec la V1", "Include the attached file", "Conserve l’original"]) {
+      assert.match(error(prompt + "\n" + note), /volumineux/);
+      assert.deepEqual(turnDocs(conv, target, prompt + "\n" + note), [old, annex]);
+    }
+    assert.match(reviewError(target, conv, ui, [{url:"A"}]), /volumineux/);
+    old.sent = false;
+    assert.match(error(prompt), /volumineux/);
   }
 });
 

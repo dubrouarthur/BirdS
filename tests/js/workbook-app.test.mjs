@@ -10,6 +10,27 @@ import { install } from "../fixtures/fakedom.mjs";
 install();
 const { selectionOf } = await import("../../birds/web/static/core.js");
 const K = await import("../../birds/web/static/workbook-core.js");
+const { __test: { Viewer } } = await import("../../birds/web/static/workbook.js");
+
+test("Shift extends the grid selection to line, page and sheet edges, but Shift+Tab moves one cell", () => {
+  const v = new Viewer({}, "fr");
+  v.sheet = { rows: 80, cols: 12 };
+  v.grid = { clientHeight: v.rowH * 12 };
+  v.selected = () => {}; // the keyboard handler and selection are real, only painting is skipped
+  for (const [key, modifiers, r, c] of [
+    ["Home", {}, 5, 1], ["End", {}, 5, 12], ["PageDown", {}, 15, 4], ["PageUp", {}, 1, 4],
+    ["Home", { ctrlKey: true }, 1, 1], ["End", { metaKey: true }, 80, 12], ["ArrowLeft", {}, 5, 3],
+    ["Tab", {}, 5, 3], ["Tab", { shiftKey: false }, 5, 5], ["End", { shiftKey: false }, 5, 12],
+  ]) {
+    v.select({ r: 5, c: 4 });
+    let handled = false;
+    v.key({ target: v.grid, key, shiftKey: true, ...modifiers, preventDefault() { handled = true; } });
+    const extend = modifiers.shiftKey !== false && key !== "Tab";
+    assert.ok(handled, key);
+    assert.deepEqual(v.cur, { r, c }, key);
+    assert.deepEqual(v.sel, { r0: extend ? 5 : r, c0: extend ? 4 : c, r1: r, c1: c }, key);
+  }
+});
 
 const APP = readFileSync(new URL("../../birds/web/static/app.js", import.meta.url), "utf8");
 
