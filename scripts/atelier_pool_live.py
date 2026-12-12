@@ -1,6 +1,6 @@
 """Measure the Atelier's warm pool on Railway, through Bird's own ``Manager`` (docs/ATELIER.md « Réserve chaude »).
 
-    .venv/bin/python scripts/atelier_pool_live.py --checkpoint bird-runner-v10-35126aab-browser [--check-page]
+    .venv/bin/python scripts/atelier_pool_live.py --checkpoint bird-runner-v10-d5c6d8ae-toolbox [--check-page]
 
 (in a session whose proxy injects the project token: nothing to give, the placeholder « proxy-injected » is used).
 

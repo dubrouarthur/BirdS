@@ -91,7 +91,9 @@ une teinte calculée à partir du nom), jamais un logo approchant.
 | Site de l'éditeur (`apple-touch-icon` ou favicon, même site uniquement, ≥ 48 px, réencodé en PNG 96 px) | marque de l'éditeur, adresse source notée | 0 pour l'instant |
 
 Les logos et noms de marque appartiennent à leurs propriétaires ; ils désignent le service, sans partenariat. Le crédit
-est affiché en pied de bibliothèque, et la fiche de chaque connecteur dit d'où vient son logo et sous quelle licence.
+est affiché en pied de bibliothèque : il nomme, chacune avec sa licence, les seules sources dont le catalogue tire
+vraiment ses logos (`logoSources`, « sites des éditeurs » n'y figure qu'une fois un logo pris sur l'un d'eux) ; la
+fiche de chaque connecteur dit d'où vient son logo et sous quelle licence.
 
 - **Schéma** : `icon = {file, kind, color?, source, license?, url?}`. `file` suit `^(si|logos|lobe|tsvg|site)-…\.(svg|png|webp)$`
   et doit exister ; le préfixe dit la source. `kind` vaut `glyph` (forme monochrome, peinte dans la couleur de la
@@ -115,8 +117,12 @@ est affiché en pied de bibliothèque, et la fiche de chaque connecteur dit d'o�
 L'interface tient des centaines d'entrées : recherche, puces de catégories avec leurs nombres, filtre d'état
 (tous / disponibles / bientôt), tri (recommandé, nom, éditeur), rangée « À la une » (`featured`, 12 au plus, revue à la
 main) visible quand rien n'est filtré, grille paginée par 24 avec « Voir plus » (le focus va à la première nouvelle
-carte), puces au clavier (flèches, Début, Fin). Le catalogue arrive en JSON et les logos se chargent à l'affichage.
-La carte de connecteur du chat montre le même logo.
+carte), puces au clavier (flèches, Début, Fin). Sur une largeur étroite (la bibliothèque ouverte depuis un agent, sur
+un téléphone), le filtre d'état devient trois segments, chaque nombre sous son libellé (requête de conteneur) ; un nom
+long de « À la une » passe sur deux lignes au lieu d'être coupé. Le catalogue arrive en JSON et les logos se chargent
+à l'affichage. La carte de connecteur du chat montre le même logo, et sa date de vérification en toutes lettres
+(« vérifié le 9 décembre 2026 »). Captures regardées (1280 et 360 px, clair et sombre, FR et EN) :
+`docs/screenshots/connectors-library-2026-12-11/`.
 
 ## 4. Sécurité et confidentialité
 

@@ -2185,3 +2185,48 @@
   margin-block-start: 2px;
   color: var(--accent);
 }
+
+/* A workbook Bird made (make_excel, make_sheet: birds/harness/workbook/made.py): « Valeurs d'exemple » under its
+   title, and what Bird's check still found in it, said plainly (an icon and words, never colour alone). */
+.wb-sample {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--warn-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.wb-sample .icon {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+}
+.wb-missing {
+  display: grid;
+  gap: 4px;
+  padding-block: 12px;
+  border-block-end: 1px solid var(--line);
+  color: var(--warn-ink);
+  font-size: 0.85rem;
+}
+.wb-missing-h {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-weight: 600;
+}
+.wb-missing-h .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+}
+.wb-missing ul {
+  margin: 0;
+  padding-inline-start: 24px;
+}
+.wb-open {
+  white-space: nowrap;
+}

@@ -1068,8 +1068,12 @@ function filePreview(preview, onDownload, onEdit = null) {
 
 function renderFiles(turn) {
   const inCanvas = turn.answer?.canvas?.files || []; // a Word document is one card: the canvas card
+  // one spreadsheet (workbook/made.py): a workbook Bird made is one card too, the Classeur's (workbook.js)
+  const inClasseur = [...(turn.answer?.widgets || []), ...(turn.widgets || []).flatMap((w) => w?.widgets || [w])]
+    .filter((w) => w?.type === "workbook" && typeof w.made?.file === "string")
+    .map((w) => w.made.file);
   const files = (turn.files || []).filter(
-    (f) => f && typeof f.name === "string" && !inCanvas.includes(f.name),
+    (f) => f && typeof f.name === "string" && !inCanvas.includes(f.name) && !inClasseur.includes(f.name),
   );
   if (!files.length) return null;
   turn.ui.fileOpen = turn.ui.fileOpen || {};

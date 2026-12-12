@@ -716,6 +716,19 @@ export function cardOf(turn) {
   return all.find((w) => w && w.type === "workbook") || null;
 }
 
+/** The card of a workbook Bird MADE in this answer (make_excel, make_sheet: workbook/made.py), the newest one, or
+ * null. One spreadsheet: it opens in the Classeur and takes the place of the file's download card. */
+export function madeCard(turn) {
+  const all = [...(turn?.answer?.widgets || []), ...(turn?.widgets || []).flatMap((w) => w?.widgets || [w])];
+  return all.filter((w) => w && w.type === "workbook" && typeof w.made?.file === "string" && w.made.file).pop() || null;
+}
+
+/** The names of the files an answer's made-workbook cards stand for (their download cards are not drawn twice). */
+export function madeFiles(turn) {
+  const all = [...(turn?.answer?.widgets || []), ...(turn?.widgets || []).flatMap((w) => w?.widgets || [w])];
+  return all.filter((w) => w && w.type === "workbook" && typeof w.made?.file === "string").map((w) => w.made.file);
+}
+
 // ------------------------------------------------------------------ the versions Bird delivered (edit_office_file)
 
 /** « ventes-v3.xlsx » → {stem: "ventes", ext: ".xlsx", n: 3}; a name without « -vN » is version 1 (the person's own
@@ -753,6 +766,7 @@ export const WORDS = {
     deliveredShown: "Version {n} livrée par Bird affichée.", deliveredOnly: "Cette version livrée par Bird se lit seulement : demandez la modification à Bird.",
     sheets: "{n} feuilles", sheet1: "1 feuille", tables: "{n} tableaux Excel", table1: "1 tableau Excel",
     formulas: "{n} formules", formula1: "1 formule", open: "Ouvrir", download: "Télécharger", xlsx: "Classeur Excel",
+    openIn: "Ouvrir dans le Classeur", sample: "Valeurs d'exemple, à remplacer par les vôtres", missing: "À compléter, vu par la vérification de Bird :",
     csv: "Feuille active en CSV", version: "v{n}", versionLong: "Version {n}", undo: "Annuler", undone: "Version {n} annulée : le classeur revient à la version {m}.",
     redo: "Rétablir", showIn: "Voir dans le classeur", apply: "Appliquer", cancel: "Annuler", fixAll: "Tout corriger",
     fixAllAsk: "Tout corriger", more: "+ {n} autres", moreRows: "Voir les {n} lignes", auditTitle: "Points à revoir",
@@ -835,6 +849,7 @@ export const WORDS = {
     deliveredShown: "Version {n} delivered by Bird shown.", deliveredOnly: "This version delivered by Bird is read only: ask Bird for the change.",
     sheets: "{n} sheets", sheet1: "1 sheet", tables: "{n} Excel tables", table1: "1 Excel table", formulas: "{n} formulas",
     formula1: "1 formula", open: "Open", download: "Download", xlsx: "Excel workbook", csv: "Active sheet as CSV",
+    openIn: "Open in the Classeur", sample: "Sample values, replace them with yours", missing: "Still to fix, found by Bird's check:",
     version: "v{n}", versionLong: "Version {n}", undo: "Undo", undone: "Version {n} undone: the workbook is back to version {m}.",
     redo: "Redo", showIn: "Show in workbook", apply: "Apply", cancel: "Cancel", fixAll: "Fix all", fixAllAsk: "Fix all",
     more: "+ {n} more", moreRows: "Show all {n} rows", auditTitle: "Things to check",
