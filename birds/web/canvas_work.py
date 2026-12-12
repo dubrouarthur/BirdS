@@ -1269,12 +1269,10 @@ def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
                                    pics, [], project_paths=paths, previous=previous)
     project_pictures.save(extra["token"], head, branch, before, updated, pics.found,
                           "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
-    said = canvas_web.code_pictures_said(updated, pics, lang)
-    if (editing or requested) and not pics.found:
-        said = ("Aucune nouvelle photo sous licence libre n’a pu être intégrée." if lang != "en" else
-                "I could not include any new freely licensed photos.")
-    if said:
-        run.answer = said if editing or (requested and not pics.found) else (run.answer or "") + "\n\n" + said
+    if editing or (requested and not pics.found):
+        run.answer = project_pictures.receipt(updated, pics, lang)
+    elif said := canvas_web.code_pictures_said(updated, pics, lang):
+        run.answer = (run.answer or "") + "\n\n" + said
     if getattr(run, "research", None) or (run.grounding or {}).get("status") in ("none", "unavailable"):
         research = getattr(run, "research", None) or {}
         run.answer = (run.answer or "") + canvas_web._research_line(

@@ -3352,7 +3352,8 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
         + "')))</scr" + "ipt>";
     }
     document.open();
-    document.write(CAP + FS + H);
+    // Install capture before project scripts, but after a doctype so it cannot force quirks mode.
+    document.write("<!doctype html>" + CAP + FS + H);
     document.close();
   });
   parent.postMessage({ bird: "frame" }, "*");

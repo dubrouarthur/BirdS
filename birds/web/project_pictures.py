@@ -90,6 +90,8 @@ def match(subject, found):
 
 
 def _safe(text):
+    if not isinstance(text, str):
+        return False
     return not (guard.redact(text) != text or guard.scan_injection(text) or
                 re.search(r"(?i)https?://|www\.|@|[\\/`{}<>]|[a-z0-9_-]{26}|\d{7}", text))
 
@@ -105,6 +107,23 @@ def named_landmarks(files):
                     item["subject"]):
             landmarks.append(item)
     return landmarks[:codemedia.MAX_GUARDED] if len(landmarks) > 1 else None
+
+
+def receipt(doc, pics, lang):
+    """Report only the pictures in this commit. Full attribution stays with the page and the download."""
+    used = {m["file"] for m in codemedia.used(code.files_of(doc), doc)}
+    included = [e for name, e in pics.found if name in used]
+    n = len(included)
+    if not n:
+        return ("I could not include any new freely licensed photos." if lang == "en" else
+                "Aucune nouvelle photo sous licence libre n’a pu être intégrée.")
+    licences = ", ".join(dict.fromkeys(str(e["licence"]) for e in included if e.get("licence")))
+    licences = f" ({licences})" if licences else ""
+    if lang == "en":
+        return (f"I added {n} freely licensed {'photo' if n == 1 else 'photos'}{licences}. "
+                "The ZIP includes the images. Credits are at the bottom of the page.")
+    return (f"J’ai intégré {n} image{'s' if n > 1 else ''} sous licence libre{licences}. "
+            "Les photos sont incluses dans le ZIP et les crédits figurent en bas de page.")
 
 
 def prepare(agent, p, ctx, repo, extra, words, history, lang, mode, searches):
@@ -189,7 +208,7 @@ def prepare(agent, p, ctx, repo, extra, words, history, lang, mode, searches):
     canvas_web.emit_doc(ctx, p, doc, "final", lang, label=label, changes=changes, project=ref)
     canvas_work._project_event(ctx, extra, repo)
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc, "repairs": repairs, "raw": ""}
-    run.answer = canvas_web.code_pictures_said(doc, pics, lang)
+    run.answer = receipt(doc, pics, lang)
     missed = [s.arguments["query"] for s in pics.steps if s.error]
     if missed:
         run.answer += ("\nSans photo vérifiée pour " if fr else "\nNo verified photo for ") + ", ".join(missed) + "."

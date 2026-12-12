@@ -34,6 +34,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -640,7 +641,9 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         gate(request)
         lang = lang_of(body.lang)
         repo = opened(body.project, lang, request)
-        name = repo_slug(store.meta(body.project).get("name"))
+        # ASCII download names without splitting accented words. Do not change remote Git repository names.
+        title = unicodedata.normalize("NFD", str(store.meta(body.project).get("name") or ""))
+        name = repo_slug("".join(c for c in title if not unicodedata.combining(c)))
         try:
             if body.format == "zip":
                 data, skipped = repo.zip(body.rev, root=name)

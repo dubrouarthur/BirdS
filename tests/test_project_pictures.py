@@ -57,6 +57,7 @@ def test_repair_previous_site_with_verified_photos(site, words, lang):
     assert "not-verified" not in out and "https://example.org/logo.png" in out and "local.jpg" in out
     assert out.count("images/chateau-de-blois.jpg") == out.count("images/chateau-de-chambord.jpg") == 1
     assert "CC BY-SA 4.0" in out and "CC BY-SA 4.0" in run.answer and "Stale client" not in out
+    assert "ZIP" in run.answer and "images/" not in run.answer
     assert len(codemedia.used(code.files_of(doc), doc)) == 2
     new = codegit_web.STORE.open(req.canvas["project"]["id"])
     assert new.ref() == repo.ref()

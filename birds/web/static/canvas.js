@@ -6863,11 +6863,13 @@ async function vendorTexts(specs, global) {
 }
 
 /** The page sent to the preview frame: with the three.js files it imports, if any. */
-async function sendRender(win, meta) {
+async function sendRender(frame, win, meta) {
   const libs =
     meta.vendor?.length || meta.vendorGlobal
       ? await vendorTexts(meta.vendor, meta.vendorGlobal)
       : null;
+  // Switching tabs or versions can detach an iframe while its libraries load.
+  if (!frame.isConnected || frame.contentWindow !== win || view.frames?.get(frame) !== meta) return;
   win.postMessage(
     { bird: "render", html: meta.html, focus: meta.focus || null, libs },
     "*",
@@ -6883,6 +6885,7 @@ function fullScreen() {
 }
 
 function onFrameMessage(e) {
+  if (!e.source) return;
   const frame =
     view.frames &&
     [...view.frames.keys()].find((f) => f.contentWindow === e.source);
@@ -6894,7 +6897,7 @@ function onFrameMessage(e) {
     if (!meta || meta.sent) return; // the page asking again: it gets nothing more
     meta.sent = true;
     if (frame.classList.contains("cv-loading")) view.console = [];
-    sendRender(frame.contentWindow, meta);
+    sendRender(frame, e.source, meta);
   } else if (e.data.bird === "console") {
     if (e.data.level === "ready") {
       shown(frame);

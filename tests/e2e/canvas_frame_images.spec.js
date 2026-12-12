@@ -60,6 +60,7 @@ async function run(lang, width, scheme) {
     },
   );
   await p.waitForTimeout(300);
+  check(await p.evaluate(() => document.compatMode === "CSS1Compat"), "standards mode, like the export");
   const imgs = await p.evaluate(() =>
     [...document.images].map((i) => ({
       id: i.id,

@@ -198,6 +198,15 @@ def test_branches_and_exports(tmp_path):
     assert st2["log"][0]["subject"] == "Première version du projet"
 
 
+def test_export_preserves_accented_words_in_the_download_name_and_folder(tmp_path):
+    c, _ = make_app(tmp_path)
+    result = c.post("/api/code/project/new", json={"name": "Châteaux de la Loire",
+                     "files": [{"path": "index.html", "text": "<h1>Châteaux</h1>"}]}).json()
+    zipped = c.post("/api/code/project/export", json={"project": result["project"], "format": "zip"})
+    assert 'filename="Chateaux-de-la-Loire.zip"' in zipped.headers["content-disposition"]
+    assert zipfile.ZipFile(io.BytesIO(zipped.content)).namelist() == ["Chateaux-de-la-Loire/index.html"]
+
+
 def test_unknown_or_forged_projects_are_not_found(tmp_path):
     c, _ = make_app(tmp_path)
     for pid in ("cp_" + "0" * 32, "../../etc", "cp_XYZ"):
