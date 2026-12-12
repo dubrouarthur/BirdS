@@ -360,7 +360,7 @@ class RemoteStore(Store):
         os.replace(new, d)
         shutil.rmtree(old, ignore_errors=True)
 
-    def _sync(self, token: str) -> Snap:
+    def _sync(self, token: str, *, reservation: str = "") -> Snap:
         """The project as the database has it now, in the cache (downloaded only when its version moved)."""
         d = self._dir(token)
         pid = d.name
@@ -377,6 +377,13 @@ class RemoteStore(Store):
                 return snap
             if version == 0:  # made by another instance, not written yet (or a creation that failed)
                 self._forget(pid, d)
+                if reservation and reservation == row.get("owner") and reservation.startswith("user:"):
+                    # An authenticated Atelier receipt can recover an unpublished first edit.
+                    # Never create a remote project, persist the prompt or overwrite an archive.
+                    repo = gitrepo.Repo.init(d)
+                    self._snaps[pid] = Snap(0, reservation, head=repo.head_branch())
+                    self._write_file(token, {"name": "Bird", "source": {"kind": "bird"}, "created": int(time.time())})
+                    return self._snaps[pid]
                 raise GitError("not_found")
             tmp = d.with_name(d.name + ".new-" + secrets.token_hex(4))
             try:
@@ -392,7 +399,7 @@ class RemoteStore(Store):
         self._snaps.pop(pid, None)
         shutil.rmtree(d, ignore_errors=True)
 
-    def _push(self, token: str) -> None:
+    def _push(self, token: str, *, replay: bool = True) -> None:
         """Send this write: a new archive under a new path, then compare-and-swap on the version; lost, replay it on
         the newer version and send again."""
         d = self._dir(token)
@@ -425,6 +432,8 @@ class RemoteStore(Store):
                 code = got.get("code") or "conflict"
                 if code != "conflict":
                     raise GitError("quota" if code == "quota" else "too_large" if code == "too_large" else "not_found")
+                if not replay:  # a late recovery must never overwrite a person's intervening edit
+                    raise GitError("conflict")
                 # another instance wrote first: its version, with this write replayed on top
                 row = self._call("get", {"id": pid})
                 if not row.get("ok"):
@@ -452,7 +461,7 @@ class RemoteStore(Store):
     # ---- Store
 
     @contextmanager
-    def lock(self, token: str):
+    def lock(self, token: str, *, replay: bool = True):
         """One write at a time per project in this instance (a second one is ``conflict``, as on disk); across
         instances, the compare-and-swap at the end of the write."""
         d = self._dir(token)
@@ -476,7 +485,7 @@ class RemoteStore(Store):
                     self._forget(pid, d)  # a write left half-done is never sent: the next use downloads again
                 raise
             try:
-                self._push(token)
+                self._push(token, replay=replay)
             except GitError:
                 self._snaps.pop(pid, None)  # the cache is ahead of the database: read it again next time
                 raise
@@ -498,6 +507,15 @@ class RemoteStore(Store):
         self._snaps[d.name] = Snap(0, owner, head=repo.head_branch())
         self._write_file(token, {"name": _clean(name), "source": source, "created": int(time.time())})
         return token, repo
+
+    def open_reserved(self, token: str, owner: str) -> gitrepo.Repo:
+        snap = self._sync(token, reservation=owner)
+        if snap.owner != owner:
+            raise GitError("not_found")
+        return gitrepo.Repo(self._dir(token))
+
+    def recovery_lock(self, token: str):
+        return self.lock(token, replay=False)
 
     def open(self, token: str) -> gitrepo.Repo:
         self._sync(token)

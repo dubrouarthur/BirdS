@@ -2632,12 +2632,13 @@ def create_app(
         )  # fmt: skip
 
     async def recover_project(receipt, row):
-        # Only the result is replayed, never a second generation or a second write.
+        # A stopped worker may have left a finished task on its VM. Collect that exact
+        # snapshot once. Never rerun Qwen, model tools or the user's command.
         until = time.monotonic() + min(s.max_seconds, 250)
         while row and not row.get("end") and time.monotonic() < until:
             yield ": keep-alive\n\n"
             await asyncio.sleep(3)
-            row = await asyncio.to_thread(receipt.read)
+            row = await asyncio.to_thread(receipt.resume, s, codegit_web.STORE)
         events = await asyncio.to_thread(receipt.events, row, codegit_web.STORE) if row and row.get("end") else []
         if not events:
             events = [{"type": "error", "code": "turn_gone", "message": "No recoverable project version."},

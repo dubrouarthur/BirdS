@@ -273,3 +273,59 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
         assert ("mcp__bird__web_search" in names) == (i >= 8)
     assert "Bonjour" in json.dumps(machine.requests[3]["messages"][-1])
     assert "Hello" in json.dumps(machine.requests[7]["messages"][-1])
+
+
+def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_machine, monkeypatch):
+    """The CLI finished on the VM. Another worker must save the files without another model turn."""
+    machine = local_machine
+    driver = lifecycle.FakeDriver(boot_polls=0)
+    manager = lifecycle.Manager(store.MemoryStore(), driver, SECRET, health=driver.health, poll_s=0.01)
+    monkeypatch.setattr(turn.workshop, "build", lambda _: manager)
+    monkeypatch.setattr(turn, "ORIGIN", "https://relay.test")
+    health = dict(ready=True, network="isolated", sessions="separated", background={"max_s": 7200},
+                  bird_relay=relay_gate.VERSION)
+    monkeypatch.setattr(turn.runner, "health", lambda _: health)
+    monkeypatch.setattr(engine, "served_context", lambda _: 32768)
+    owner, remote = "user:" + ALICE, FakeSupabase()
+    agent = Obj(_allowed=lambda: set(), cfg=Obj(runner_url="", runner_token=""))
+    state = Obj(engine_relay=lambda: machine.gateway, engine={"store": machine.db})
+    settings = Obj(signing_secret=SECRET)
+    req = Obj(code_owner=lambda: owner, runner_ask=False, canvas=None,
+              atelier_turn=partial(turn.drive, settings=settings, owner=owner, state=state))
+    plan = Plan(mode="create", kind="code", aid="a0123456789ab")
+    prompt = "Crée un script de salutation."
+    req.messages = [{"role": "user", "content": prompt}]
+    machine.home = tmp_path / "turn"
+    machine.home.mkdir()
+    content = 'print("Bonjour")\n'
+    machine.actions = [("write_file", {"file_path": str(machine.home / "project/main.py"), "content": content}), None]
+    tid = "z" * 22
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(),
+              emit=lambda _: None, atelier_receipt=atelier_resume.Receipt(machine.db, SECRET, ALICE, tid))
+    monkeypatch.setattr(codegit_web, "STORE", instance(remote, tmp_path, "first"))
+
+    def interrupted(*args, **kwargs):
+        raise SystemExit("lost worker")
+
+    monkeypatch.setattr(engine.EngineTurn, "finish", interrupted)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        with pytest.raises(SystemExit, match="lost worker"):
+            canvas_work.run_new(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="fr", system=None)
+        assert not machine.actions and remote.calls.count("commit") == 0
+        reader = atelier_resume.Receipt(EngineStore(machine.db.raw, machine.db.ring), SECRET, ALICE, tid)
+        row = reader.read()
+        assert row and row.get("job") and not row.get("end")
+        assert prompt not in str(row) and "Bonjour" not in str(row) and "https://" not in str(row)
+        fresh = instance(remote, tmp_path, "fresh")
+        monkeypatch.setattr(manager, "ensure", lambda *_a, **_kw: pytest.fail("must not start another machine"))
+        reader.store.update_session(reader.id, lambda row: {**row, "recover_after": 0})
+        saved = reader.resume(settings, fresh)
+        assert saved.get("head") and saved["end"]
+        assert reader.resume(settings, fresh) == saved
+        repo = fresh.open(row["project"])
+        assert len(repo.log()) == 1 and repo.files_at(None)["main.py"] == content.encode()
+        events = reader.events(saved, instance(remote, tmp_path, "viewer"))
+        assert [e["type"] for e in events] == ["project", "canvas", "answer", "final", "done"]
+        assert events[1]["aid"] == plan.aid and "Bonjour" in str(events[1]["doc"])
+        assert len(machine.requests) == 2 and remote.calls.count("commit") == 1

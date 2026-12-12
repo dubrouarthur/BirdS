@@ -503,3 +503,24 @@ def test_pack_and_unpack_refuse_links(tmp_path):
     repo.commit({"a": b"1"}, "un")
     cs.unpack(cs.pack(tmp_path / "r"), tmp_path / "copy")
     assert gitrepo.Repo(tmp_path / "copy").files_at(None) == {"a": b"1"}
+
+
+def test_detached_recovery_reservation_is_owner_only_and_cannot_replay_over_an_edit(tmp_path):
+    fake = FakeSupabase()
+    a, b = instance(fake, tmp_path, "first"), instance(fake, tmp_path, "cold")
+    owner = "user:" + ALICE
+    token, repo = a.new("A", {"kind": "bird"}, owner=owner)
+    with pytest.raises(GitError, match="not_found"):
+        b.open_reserved(token, "user:" + BOB)
+    cold = b.open_reserved(token, owner)
+    assert not cold.ref() and not fake.objects
+
+    def intervening_edit():
+        with a.lock(token):
+            repo.commit({"main.py": b"human version"}, "first human edit")
+
+    fake.before_commit = intervening_edit
+    with pytest.raises(GitError, match="conflict"), b.recovery_lock(token):
+        cold.commit({"main.py": b"vm version"}, "recovery")
+    assert files_of(b, token) == {"main.py": b"human version"}
+    assert len(fake.objects) == 1

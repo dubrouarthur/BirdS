@@ -14,6 +14,12 @@ import time
 from birds.engine.session import owner_key
 
 TTL = 900
+LEASE = 36  # the worker renews while polling; leave time for a slow runner read
+COLLECT_LEASE = 100  # bounded snapshot and upload window, including a replacement worker
+
+
+class _Busy(Exception):
+    pass
 
 
 class Receipt:
@@ -24,6 +30,7 @@ class Receipt:
         digest = hmac.new(secret, f"atelier-resume:{uid}:{turn}".encode(), hashlib.sha256).digest()[:16]
         self.id = base64.b32encode(digest).decode().lower().rstrip("=")
         self.started = False
+        self.canvas = (None, None)
 
     def begin(self, token, lang):
         try:
@@ -32,6 +39,124 @@ class Receipt:
             self.started = True
         except Exception:  # noqa: BLE001 - optional recovery must not prevent a turn
             pass
+
+    def track(self, ws, engine, task):
+        """Keep only pointers. The runner session and credentials are derived again by the server."""
+        try:
+            from birds.workshop.relay import machine_key
+
+            sync = ws.st["sync"]
+            job = {"engine": engine, "task": task, "machine": machine_key(sync["machine"]),
+                   "mark": sync["mark"], "head": sync["commit"] or "", "branch": sync["branch"]}
+            aid, version = self.canvas
+            self.store.update_session(self.id, lambda row: {**row, "job": job, "aid": aid, "base": version,
+                                                             "recover_after": time.time() + LEASE})
+            ws.before_publish = self._candidate
+        except Exception:  # noqa: BLE001 - never fail an already launched task for a missing checkpoint
+            pass
+
+    def _candidate(self, sha):
+        # The worker can die *after* pushing Git but *before* writing the end receipt.
+        # This is only a candidate until the remote project's exact head confirms it.
+        try:
+            self.store.update_session(self.id, lambda row: {**row, "candidate": sha})
+        except Exception:  # noqa: BLE001 - preserve the Git save
+            pass
+
+    def _renew(self, seconds):
+        def renew(row):
+            if row.get("end") or row.get("collecting"):
+                raise _Busy
+            return {**row, "recover_after": time.time() + seconds}
+
+        try:
+            self.store.update_session(self.id, renew)
+        except _Busy:
+            return False  # another worker already owns the completed snapshot
+        except Exception:  # noqa: BLE001 - normal Git saves must survive a receipt store outage
+            pass
+        return True
+
+    def saving(self):
+        if not self._renew(COLLECT_LEASE):
+            self.started = False  # do not end another worker's collection
+            return False
+        return True
+
+    def resume(self, settings, projects):
+        """A reloaded chat may be on another instance. Never start, stop or replace a machine here."""
+        row = self.read()
+        if not row or row.get("end") or not row.get("job"):
+            return row
+        if not row.get("candidate") and row.get("recover_after", 0) > time.time():
+            return row
+        try:
+            return self._resume(row, settings, projects)
+        except Exception:  # noqa: BLE001 - an unavailable VM or storage can be retried until the receipt expires
+            return self.read()
+
+    def _resume(self, row, settings, projects):
+        from birds.envs import route
+        from birds.workshop import relay, relay_gate
+        from birds.workshop.workspace import Target
+
+        from . import atelier_turn
+
+        token, job = row["project"], row["job"]
+        if not job["head"] and hasattr(projects, "open_reserved"):
+            repo = projects.open_reserved(token, self.user)
+        else:
+            repo = projects.open(token)
+        if projects.owner(token) != self.user:
+            return None
+        head = repo.ref() or ""
+        saved = bool(head and head == row.get("candidate"))
+        if repo.head_branch() != job["branch"] or (not saved and head != job["head"]):
+            return None  # never substitute or overwrite someone else's edit
+        if saved:
+            # Git confirms the candidate independently of an unavailable VM or a delayed end receipt.
+            return {**row, "end": True, "head": head, "interrupted": True}
+        if row.get("recover_after", 0) > time.time():
+            return row
+        key = atelier_turn.project_key(settings.signing_secret, token)
+        manager = atelier_turn.manager_for(settings)
+        target = manager.peek(self.user, key) if manager else None
+        if not target or not target.ready or relay.machine_key(target.url) != job["machine"]:
+            return None
+        machine = Target(target.url, target.token, machine=target.url)
+        health = atelier_turn.runner.health(machine)
+        if not health:
+            return row
+        if (not health.get("ready") or health.get("network") != "isolated"
+                or health.get("sessions") != "separated" or health.get("bird_relay") != relay_gate.VERSION):
+            return None
+        state = {"sync": {"machine": target.url, "mark": job["mark"], "commit": job["head"],
+                          "branch": job["branch"]}, "recover_owner": self.user,
+                 "tasks": {job["task"]: {"status": "running", "read": 0}}}
+        ws = atelier_turn.Workspace(lambda: machine, session=route.session_for(
+            settings.signing_secret, self.user, key + job["engine"]),
+            store=projects, token=token, state=state, lang=row["lang"])
+        # No output is replayed. A live process must always be allowed to finish first.
+        info = ws.read(job["task"], offset=0, limit=1)
+        if info.get("status") not in {"done", "timed_out", "stopped"}:
+            return row
+
+        def claim(current):
+            if (current.get("end") or current["exp"] <= time.time() or current["owner"] != self.owner
+                    or current.get("job") != job or current.get("project") != token
+                    or current.get("candidate") != row.get("candidate")
+                    or current.get("recover_after", 0) > time.time()):
+                raise _Busy
+            return {**current, "collecting": True, "recover_after": time.time() + COLLECT_LEASE}
+
+        # Acquire the right to collect with a compare-and-swap against the owner and competing reloads.
+        self.store.update_session(self.id, claim)
+        ws.before_publish = self._candidate
+        result = ws.harvest("Bird Atelier")
+        head = result.sha if result else None
+        self.started = True
+        self.end(head, row.get("aid"), row.get("base"), True)
+        return self.read()
 
     def end(self, head, aid, version, failed):
         if self.started:
@@ -63,7 +188,12 @@ class Receipt:
 
     def stopped(self):
         try:
-            return self.started and self.store.load_session(self.id)[2]
+            if not self.started:
+                return False
+            row, _, revoked = self.store.load_session(self.id)
+            if not revoked and row.get("job") and row.get("recover_after", 0) < time.time() + LEASE / 2:
+                self._renew(LEASE)
+            return revoked
         except Exception:  # noqa: BLE001 - rely on the local cancel flag and deadline
             return False
 
@@ -94,7 +224,10 @@ class Receipt:
                            "base": row.get("base"), "doc": canvas_web.public(doc), "project": project})
         text = ("Version enregistrée récupérée depuis le projet." if fr else
                 "Recovered the saved version from your project.")
-        if row.get("failed"):
+        if row.get("collecting") or row.get("interrupted"):
+            text += (" La fin de la tâche n’a pas pu être confirmée. Vérifiez le résultat." if fr else
+                     " Task completion could not be confirmed. Please check the result.")
+        elif row.get("failed"):
             text += " La tâche a été interrompue." if fr else " The task was interrupted."
         return [*events, {"type": "answer", "content": text, "stop_reason": "answer"},
                 {"type": "final"}, {"type": "done"}]

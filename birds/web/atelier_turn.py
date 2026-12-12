@@ -30,6 +30,10 @@ def manager_for(settings):
     return manager
 
 
+def project_key(secret, token):
+    return hmac.new(secret, ("code-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
+
+
 def bind(request, settings):
     from .studio import identity
 
@@ -56,12 +60,14 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     execute = getattr(request, "atelier_turn", None)
     if not execute or tainted or canvas_work.asks_runs(request, agent.cfg) or getattr(request, "studio", None):
         return None
+    receipt = getattr(ctx, "atelier_receipt", None)
+    if receipt is not None:
+        receipt.canvas = (extra.get("aid"), extra.get("version") or None)
     result = execute(agent=agent, request=request, ctx=ctx, projects=codegit_web.STORE,
                      token=extra["token"], prompt=prompt, history=history, lang=lang)
     if result is None:
         return None
     run, commits = result
-    receipt = getattr(ctx, "atelier_receipt", None)
     if receipt is not None:
         receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
                     bool(run.report.get("engine_failure")))
@@ -106,7 +112,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         manager = manager_for(settings)
         if manager is None:
             return None
-        project = hmac.new(secret, ("code-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
+        project = project_key(secret, token)
         for attempt_no in range(2):
             stage = "machine"
             wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
@@ -184,6 +190,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             next_stop_check = time.monotonic() + 6
             started = True
             active.start(prompt, history=history, system_prompt=system, voice_settings=voice.settings(), skills=guides)
+            if receipt is not None and receipt.started:
+                receipt.track(ws, turn_id, active.run["tid"])
             stage = "poll"
             end = min(ctx.deadline - 25, time.monotonic() + seconds)
             while not active.done:
@@ -204,6 +212,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                         run.steps.append(Step(len(run.steps), event["tool"], {}, result=label,
                                               seconds=event["seconds"], error=event.get("code")))
             stage = "finish"
+            if receipt is not None and receipt.started and not receipt.saving():
+                run.report["engine_failure"] = "unavailable"
+                run.answer = engine.failure("unavailable", lang)
+                return run, []
             result = active.finish(label="Bird Atelier")
         if not result.ok:
             run.report["engine_failure"] = result.reason

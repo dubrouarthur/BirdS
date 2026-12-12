@@ -133,6 +133,7 @@ class Workspace:
         self.lang, self.on_commit, self._client = lang, on_commit, client
         self._heartbeat = heartbeat or contextlib.nullcontext
         self.clock, self.sleep = clock, sleep
+        self.before_publish = None  # optional, record the candidate SHA before a remote Git write
         self.st = state
         self.st.setdefault("sync", sync.new_state())
         self.st.setdefault("tasks", {})
@@ -217,6 +218,7 @@ class Workspace:
         for attempt in range(2):
             r = self._repo()
             head = r.ref()
+            branch = r.head_branch()
             try:
                 push = sync.plan_push(r, sst, head, t.machine)
             except gitrepo.GitError as e:
@@ -243,7 +245,7 @@ class Workspace:
         if why:
             raise WorkspaceError("sync", why)
         if push is not None:
-            sst.update(machine=t.machine, mark=push.mark, commit=push.head, pending="", resend=[])
+            sst.update(machine=t.machine, mark=push.mark, commit=push.head, branch=branch, pending="", resend=[])
         saved = self._take(t, command) if harvest and sync.harvested(got) else None
         lost = sync.harvest_failed(got) if harvest else ""  # what it wrote stays on the machine: say it, never hide it
         got["stdout"] = sync.clean_output(str(got.get("stdout") or ""))
@@ -292,7 +294,13 @@ class Workspace:
         cmd = cmd if len(cmd) <= room else cmd[: room - 1] + "…"
         message = f"Commande : `{cmd}`" if self.lang != "en" else f"Command: `{cmd}`"
         r = self._repo()
-        with self.store.lock(self.token):
+        # A detached recovery may only apply to the exact version the task was given.
+        expected = self.st.get("recover_owner")
+        lock = getattr(self.store, "recovery_lock", self.store.lock) if expected else self.store.lock
+        with lock(self.token):
+            if expected and (self.store.owner(self.token) != expected or r.head_branch() != sst["branch"]
+                             or (r.ref() or "") != sst["commit"]):
+                raise WorkspaceError("sync", "project changed during recovery")
             try:
                 acc = sync.accept(r, meta, data, base=sst.get("commit") or None, message=message)
             except gitrepo.GitError as e:
@@ -301,6 +309,8 @@ class Workspace:
                 m = self.store.meta(self.token)
                 m.setdefault("sources", {})[acc.sha] = "model"
                 self.store.write_meta(self.token, m)
+                if self.before_publish:
+                    self.before_publish(acc.sha)
         self.stats["harvests"] += 1
         sst["pending"] = acc.id
         if acc.sha:

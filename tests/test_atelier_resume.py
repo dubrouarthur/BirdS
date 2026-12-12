@@ -66,3 +66,63 @@ def test_stop_on_other_process_is_seen_by_the_worker(scenario):
     assert not ticket.stopped()
     assert client.post("/api/chat/cancel", json={"turn": TURN}).json() == {"stopped": True}
     assert ticket.stopped() and client.get(URL).status_code == 404
+
+
+def _track(ticket, head=""):
+    from types import SimpleNamespace
+
+    ticket.canvas = ("a0123456789ab", 2)
+    ws = SimpleNamespace(st={"sync": {"commit": head, "machine": "https://vm.invalid",
+                                      "branch": "main", "mark": "empty-01234567"}})
+    ticket.track(ws, "a" * 32, "b01234567")
+    return ws
+
+
+def test_worker_lost_after_git_push_before_end_replays_only_the_exact_candidate(scenario):
+    client, ticket, repo, _, sha = scenario
+    ws = _track(ticket)
+    ws.before_publish(sha)
+    # The worker never writes ticket.end. The matching private Git head is enough, even without the VM.
+    response = client.get(URL)
+    assert "Temps" in response.text and "confirmée" in response.text
+    assert "https://vm.invalid" not in response.text and "b01234567" not in response.text
+    assert len(repo.log()) == 1
+    repo.commit({"index.html": b"Elsewhere"}, "later change")
+    assert ticket.resume(None, codegit_web.STORE) is None
+
+
+def test_live_lease_prevents_takeover_and_renewal_loses_to_another_collector(scenario):
+    _, ticket, _, _, sha = scenario
+    _track(ticket, sha)
+    reader = atelier_resume.Receipt(ticket.store, SECRET, USER.id, TURN)
+    assert reader.resume(None, None)["job"]["head"] == sha  # no project or VM lookup while live
+    ticket.store.update_session(ticket.id, lambda row: {**row, "recover_after": 0})
+    assert not ticket.stopped() and ticket.read()["recover_after"] > time.time()
+    ticket.store.update_session(ticket.id, lambda row: {**row, "collecting": True})
+    assert not ticket.saving()
+    ticket.end(None, None, None, True)
+    assert not ticket.read().get("end")
+
+
+def test_recovery_rejects_replaced_machine_or_switched_branch(scenario, monkeypatch):
+    from types import SimpleNamespace
+
+    from birds.web import atelier_turn
+
+    _, ticket, repo, _, sha = scenario
+    _track(ticket, sha)
+    ticket.store.update_session(ticket.id, lambda row: {**row, "recover_after": 0})
+    settings = SimpleNamespace(signing_secret=SECRET)
+    replacement = SimpleNamespace(ready=True, url="https://another.invalid")
+    calls = []
+
+    def peek(*args):
+        calls.append(args)
+        return replacement
+
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda _: SimpleNamespace(peek=peek))
+    monkeypatch.setattr(atelier_turn.runner, "health", lambda _: pytest.fail("must not contact the replacement"))
+    assert ticket.resume(settings, codegit_web.STORE) is None and len(calls) == 1
+    repo.create_branch("other")
+    repo.set_head("other")
+    assert ticket.resume(settings, codegit_web.STORE) is None and len(calls) == 1
