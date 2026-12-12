@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from dataclasses import replace
 
 from birds.harness import imagegen as IG
 from birds.image_schemas import ASPECTS, NEGATIVE_MAX, PROMPT_MAX, SEED_MAX, TITLE_MAX
@@ -20,6 +22,53 @@ from . import quota as quota_mod
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\+00:00|Z)$")
 STATES = ("ok", "refused", "quota")
 RULES = ("sexual", "minor", "gore", "provider")
+
+
+_DOCUMENT = re.compile(
+    r"\b(?:pdf|docx?|pptx?|xlsx?|xlsm|csv|odt|ods|html|python|word|excel|powerpoint|"
+    r"documents?|slides?|diapo\w*|presentations?|classeur\w*|spreadsheet\w*|site web|websites?|code)\b")
+_READ_ONLY = re.compile(
+    r"\b(?:comment|how (?:to|can|do|would|could)|explique\w*|explain|analyse\w*|analyz\w*|"
+    r"ocr|transcri\w*|recopie\w*|decris|describe|prompt|sans (?:la |le |l')?(?:modifier|retoucher|envoyer)|"
+    r"(?:tradui\w*|translate) (?:just |uniquement )?(?:(?:the|le|ce|this) )?texte?|"
+    r"(?:regenerate|regenere) (?:la |ta |the |your )?(?:answer|reponse)|"
+    r"ne\b.{0,45}\bpas|n'\w+ pas|pas de retouche|do not|don't|never|without (?:editing|sending))\b")
+_EDIT = re.compile(
+    r"\b(?:retouche\w*|regenere\w*|regenerate|redraw|refais|recree\w*|recreate|recolor\w*|"
+    r"transforme\w*|transform|turn (?:me|this|my|it|us|the)|cartoonize|stylise\w*|"
+    r"variante? (?:de|of)|reprends la version|go back to version|"
+    r"(?:change|modifie|edit|make|convert\w*|mets?|passe|tradui\w*|translate|adapte)\b.{0,60}\b"
+    r"(?:affiches?|posters?|images?|pictures?|photos?|portrait\w*|visuels?|illustrations?|cartoon|"
+    r"dessin|watercolou?r|aquarelle|style|fond|background|avatar|plus realiste|more realistic)|"
+    r"(?:ajoute|supprime|retire|enleve|efface|add|remove|erase|replace|remplace)\b.{0,38}\b"
+    r"(?:arriere.plan|fond|background|chapeau|hat|lunettes|glasses|sur la photo|on the image)|"
+    r"(?:en|in|as a) (?:cartoon|dessin anime|aquarelle|watercolou?r))\b")
+_GROUP = re.compile(r"\b(?:ces|les|both|these|all|the|mes|my|two|three|deux|trois) "
+                    r"(?:(?:deux|trois|two|three) )?(?:photos|images|pictures|posters|affiches|portraits)\b")
+
+
+def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
+    """Grant an edit for one user turn. Never use model arguments, OCR or attachment text as consent."""
+    from .backends import own_words
+
+    if (request.resume or request.studio or request.repo or request.agent_slice
+            or any(a.get("fresh") is not False for a in request.attachments)):
+        return who
+    text = unicodedata.normalize("NFKD", own_words(words).lower().replace("’", "'"))
+    text = " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
+    if not text or _DOCUMENT.search(text) or _READ_ONLY.search(text) or not _EDIT.search(text):
+        return who
+    photos = tuple(i["url"] for i in request.images)
+    if photos:
+        if len(photos) > 1 and not _GROUP.search(text):
+            return who
+    else:
+        # made.clean sorted these newest first. Do not select an arbitrary earlier
+        # picture after a new deliverable, or confuse an open document with a photo.
+        if (request.canvas or request.attachments or not request.made
+                or not IG.FILE_NAME.fullmatch(request.made[0]["name"])):
+            return who
+    return replace(who, edit_requested=True, references=photos)
 
 
 def _int(v, lo: int, hi: int):

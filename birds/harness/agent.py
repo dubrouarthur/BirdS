@@ -2655,6 +2655,7 @@ class Agent:
         af = resume is None and agentfirst.enabled(cfg)
         af_hinted: list[str] = []
         brief_opening = False
+        edit_focus = False
         af_rounds, af_empty = 0, False
         self._meta = []
         if resume is not None:
@@ -2802,11 +2803,25 @@ class Agent:
             # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
             _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed],
                                                 deck=deck_native, docs=docs_native)  # fmt: skip
+            # Only the HTTP caller authorizes photo transfer. A tool argument,
+            # prior conversation or OCR result cannot opt a user into editing.
+            from birds.harness import imagegen as image_service
+
+            who = image_service.caller()
+            editing = bool(who and who.edit_requested and "generate_image" in self._allowed() - routed)
+            if editing:
+                deferred = [t for t in deferred if t["function"]["name"] != "generate_image"]
             ctx.deferred = {t["function"]["name"] for t in deferred}
             self._deferred_all = sorted(ctx.deferred)
             ctx.todos = []
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
+            edit_focus = (editing and not ctx.active_draft and not ctx.knowledge
+                          and not ctx.connectors and not ctx.office and not self.extras)
+            if editing and not who.references:
+                messages[-1]["content"] += (
+                    "\n(Bird : modifie la dernière image avec generate_image, edit='change'.)"
+                    if lg == "fr" else "\n(Bird: edit the last picture with generate_image, edit='change'.)")
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
                                             deck=deck_native, docs=docs_native)
             # Only an isolated greeting. Preserve the full contract for every follow-up, attached file,
@@ -3473,6 +3488,7 @@ class Agent:
                     # the person's messages sent while Bird works, read between two steps as their own words
                     # (Kimi CLI's steer); the work goes on with them
                     for said in agentfirst.steered(steer_box, getattr(self, "_steer_emit", None)):
+                        edit_focus = False
                         messages.append({"role": "user", "content": said})
                 if gen >= cfg.max_steps + spare:
                     run.stop_reason = "max_steps"
@@ -3494,6 +3510,17 @@ class Agent:
                                 offered = agentfirst.adapt(
                                     [t for t in offered if t["function"]["name"] not in later], ctx
                                 ) + list(self._meta)
+                                # Keep the same short prefix for the result. A search, a failed edit,
+                                # a second instruction or another tool restores the full catalogue.
+                                if edit_focus and (
+                                    (not gen and len(messages) == turn_at + 1)
+                                    or (len(run.steps) == 1 and run.steps[0].tool == "generate_image"
+                                        and not run.steps[0].error and run.steps[0].decision == "allow")
+                                ):
+                                    focus = {"generate_image", "search_tools"}
+                                    direct = [t for t in offered if t["function"]["name"] in focus]
+                                    if {t["function"]["name"] for t in direct} == focus:
+                                        offered = direct
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
                         # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \

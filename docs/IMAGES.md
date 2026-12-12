@@ -89,6 +89,16 @@ dans la langue de la personne), `aspect` (`square` 1024 × 1024, `landscape` 121
 
 ### Versions (continuité)
 
+La retouche exige une demande explicite dans le texte de la personne. Le serveur rattache au tour une photo
+jointe validée ou, à défaut, la dernière image créée par Bird. Plusieurs photos exigent une consigne collective.
+Une transcription, une page PDF ou une pièce Office ne sert jamais de référence. Sur le modèle multimodal,
+la décision peut lire les photos directement, sans appel de transcription préalable.
+
+Le service d'édition par défaut utilise Qwen/Qwen-Image-Edit-2511 via Hugging Face et fal.ai.
+Les photos sont orientées, redimensionnées à 1 536 pixels au maximum et réencodées sans métadonnées.
+Un service compatible OpenAI reçoit les fichiers via /images/edits. En cas d'échec ou d'incompatibilité,
+la retouche s'arrête sans réexpédition ni génération de substitution à partir du texte seul.
+
 Pour une retouche, le modèle rappelle l'outil avec `edit: "change"` et la description **complète** de la nouvelle
 image. L'outil retrouve la version précédente dans les fichiers de la conversation que la page renvoie
 (`.bird_made/`, `birds/web/made.py`), lit ses métadonnées dans le fichier, garde l'identifiant, le format et la graine
