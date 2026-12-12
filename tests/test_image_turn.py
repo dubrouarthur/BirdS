@@ -77,3 +77,53 @@ def test_photo_scope_reaches_only_one_chat_worker():
     assert seen[0].references == (pic["url"],)
     assert not seen[1].references and not seen[1].edit_requested
     assert ig.caller() is None
+
+
+@pytest.mark.parametrize("text", [
+    "Fais-moi une version manga de cette photo", "Passe-la en noir et blanc",
+    "Transforme-moi en cartoon, ne change pas mon visage.",
+    "Retouche cette image. Ajoute des nuages, ne modifie pas le cadrage.",
+    "Edit this image. Make the sky pink. Don't change the background.",
+])
+def test_requested_style_and_preservation_are_compatible(text):
+    got = for_turn(WHO, ChatRequest([], images=[PHOTO]), text)
+    assert got.edit_requested and got.references == (PHOTO["url"],)
+
+
+@pytest.mark.parametrize("text", [
+    "Plus réaliste", "Une variante", "au coucher du soleil", "sans le chapeau",
+    "Rends-la plus lumineuse", "Et maintenant avec des lunettes", "more realistic", "at sunset",
+    "without the hat", "make it brighter",
+])
+def test_short_visual_followups_only_reuse_a_bird_picture(text):
+    got = for_turn(WHO, ChatRequest([], made=[PREV]), text)
+    assert got.edit_requested and got.edit_source == (1, PREV["name"])
+    assert not got.references
+    assert for_turn(WHO, ChatRequest([], images=[PHOTO]), text) is WHO
+    assert for_turn(WHO, ChatRequest([], made=[{"name": "photo.png"}, PREV]), text) is WHO
+
+
+@pytest.mark.parametrize("text", [
+    "Transforme ces données en tableau", "Transforme la photo en diaporama",
+    "Réécris le texte en version manga", "Refais ton calcul", "Transforme cette image en texte",
+    "Retouche cette image. Ne l’envoie pas à un service externe.",
+    "Edit this image. Don't share it.", "Comment la rendre plus réaliste ?",
+    "Turn this into a spreadsheet", "Transforme ce texte en liste", "Une variante de ta réponse",
+])
+def test_never_authorize_from_nonvisual_requests(text):
+    for req in (ChatRequest([], images=[PHOTO]), ChatRequest([], made=[PREV])):
+        assert for_turn(WHO, req, text) is WHO
+
+
+def test_same_turn_requires_a_single_selected_picture():
+    other = {"name": "bird-image-123456cd-v1.jpg", "turn": 1}
+    assert for_turn(WHO, ChatRequest([], made=[PREV, other]), "Plus réaliste") is WHO
+    assert for_turn(WHO, ChatRequest([], made=[other]), "Plus réaliste").edit_source == (1, other["name"])
+
+
+@pytest.mark.parametrize("text", [
+    "Fais une image de chat", "Make a new image of a dog", "Transforme cette photo en tableau Excel",
+    "Donne une légende en cartoon", "Refais mon email", "What does this look like in cartoon style?",
+])
+def test_a_different_request_does_not_authorize_reupload(text):
+    assert for_turn(WHO, ChatRequest([], made=[PREV]), text) is WHO

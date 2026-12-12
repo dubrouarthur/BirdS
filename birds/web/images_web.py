@@ -26,23 +26,45 @@ RULES = ("sexual", "minor", "gore", "provider")
 
 _DOCUMENT = re.compile(
     r"\b(?:pdf|docx?|pptx?|xlsx?|xlsm|csv|odt|ods|html|python|word|excel|powerpoint|"
-    r"documents?|slides?|diapo\w*|presentations?|classeur\w*|spreadsheet\w*|site web|websites?|code)\b")
+    r"documents?|slides?|diapo\w*|presentations?|classeur\w*|spreadsheet\w*|site web|websites?|code|"
+    r"workbooks?|tableaux?|tables?|graphiques?|charts?|calculs?|calculations?|rapports?|reports?)\b")
+# "Don't change the framing" constrains a separate positive edit. Remove only those clauses from
+# the consent check, never a request to avoid editing, sharing or sending a picture.
+_PRESERVE = re.compile(
+    r"\b(?:ne (?:change|modifie|retouche|deforme) pas (?:le|la|les|mon|ma|mes|son|sa|ses) "
+    r"(?:cadrage|fond|visages?|couleurs?|style|tenue|composition|expression)|"
+    r"(?:don't|do not) (?:change|edit|alter|distort) (?:the|my|his|her|their) "
+    r"(?:framing|background|faces?|colou?rs?|style|outfit|composition|expression))\b")
 _READ_ONLY = re.compile(
     r"\b(?:comment|how (?:to|can|do|would|could)|explique\w*|explain|analyse\w*|analyz\w*|"
+    r"(?:en|into|to) (?:du |une? |a )?(?:texte?|liste?|csv|markdown)|"
+    r"reponses?|answers?|calculs?|e-?mails?|messages?|conseils?|instructions?|legendes?|captions?|"
+    r"sans (?:partager|transmettre)|without (?:sharing|uploading)|resum\w*|summari[sz]\w*|reecris|rewrite|"
     r"ocr|transcri\w*|recopie\w*|decris|describe|prompt|sans (?:la |le |l')?(?:modifier|retoucher|envoyer)|"
     r"(?:tradui\w*|translate) (?:just |uniquement )?(?:(?:the|le|ce|this) )?texte?|"
-    r"(?:regenerate|regenere) (?:la |ta |the |your )?(?:answer|reponse)|"
     r"ne\b.{0,45}\bpas|n'\w+ pas|pas de retouche|do not|don't|never|without (?:editing|sending))\b")
 _EDIT = re.compile(
     r"\b(?:retouche\w*|regenere\w*|regenerate|redraw|refais|recree\w*|recreate|recolor\w*|"
     r"transforme\w*|transform|turn (?:me|this|my|it|us|the)|cartoonize|stylise\w*|"
     r"variante? (?:de|of)|reprends la version|go back to version|"
-    r"(?:change|modifie|edit|make|convert\w*|mets?|passe|tradui\w*|translate|adapte)\b.{0,60}\b"
+    r"(?:fais|faites|make)\b.{0,50}\b(?:version manga|version cartoon|en manga|en dessin anime|into a cartoon)|"
+    r"(?:change|modifie|edit|make(?! (?:a|an|another|new) )|convert\w*|mets?|passe|tradui\w*|translate|adapte)\b.{0,60}\b"
     r"(?:affiches?|posters?|images?|pictures?|photos?|portrait\w*|visuels?|illustrations?|cartoon|"
-    r"dessin|watercolou?r|aquarelle|style|fond|background|avatar|plus realiste|more realistic)|"
+    r"dessin|watercolou?r|aquarelle|manga|noir et blanc|black and white|style|fond|background|"
+    r"avatar|plus realiste|more realistic)|"
     r"(?:ajoute|supprime|retire|enleve|efface|add|remove|erase|replace|remplace)\b.{0,38}\b"
     r"(?:arriere.plan|fond|background|chapeau|hat|lunettes|glasses|sur la photo|on the image)|"
-    r"(?:en|in|as a) (?:cartoon|dessin anime|aquarelle|watercolou?r))\b")
+    r"^(?:en|in|as a) (?:cartoon|dessin anime|aquarelle|watercolou?r))\b")
+# Elliptical changes advertised in the image tool's schema only apply to the last Bird creation.
+# A new upload always needs a request to edit it.
+_FOLLOWUP = re.compile(
+    r"(?:(?:et |and )?(?:maintenant |now )?)?(?:"
+    r"(?:rends?[- ](?:la|le) )?(?:plus|moins) (?:realiste|lumineu\w*|sature\w*|colore\w*|sombre|net\w*)|"
+    r"(?:make it )?(?:(?:more|less) (?:realistic|colou?rful|saturated)|brighter|darker|sharper)|"
+    r"(?:avec|sans) (?:(?:mon|ma|mes|le|la|les|un|une|des) )?(?:chapeau|lunettes|fond|arriere.plan)|"
+    r"(?:with|without) (?:(?:the|my|a) )?(?:hat|glasses|background)|"
+    r"au coucher du soleil|at sunset|une (?:autre )?variante|(?:another|a) (?:version|variation))"
+    r"(?:,? (?:stp|s'il te plait|please))?[.! ]*")
 _GROUP = re.compile(r"\b(?:ces|les|both|these|all|the|mes|my|two|three|deux|trois) "
                     r"(?:(?:deux|trois|two|three) )?(?:photos|images|pictures|posters|affiches|portraits)\b")
 
@@ -56,9 +78,12 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
         return who
     text = unicodedata.normalize("NFKD", own_words(words).lower().replace("’", "'"))
     text = " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
-    if not text or _DOCUMENT.search(text) or _READ_ONLY.search(text) or not _EDIT.search(text):
+    text = _PRESERVE.sub(" ", text)
+    if not text or _DOCUMENT.search(text) or _READ_ONLY.search(text):
         return who
     photos = tuple(i["url"] for i in request.images)
+    if not _EDIT.search(text) and (photos or not _FOLLOWUP.fullmatch(text)):
+        return who
     selected = None
     if photos:
         if len(photos) > 1 and not _GROUP.search(text):
@@ -70,6 +95,8 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
                 or not IG.FILE_NAME.fullmatch(request.made[0]["name"])):
             return who
         selected = (request.made[0].get("turn", 0), request.made[0]["name"])
+        if any(m.get("turn", 0) == selected[0] and IG.FILE_NAME.fullmatch(m["name"]) for m in request.made[1:]):
+            return who  # more than one candidate: the edit dialog can send the exact selection
     return replace(who, edit_requested=True, references=photos, edit_source=selected)
 
 
