@@ -425,3 +425,12 @@ allumé dès que la mesure avant/après est meilleure (CLAUDE.md) :
   puis v2 = toutes les conversations ; passerelle MCP avec connecteurs et recherche d'outils ; recherche web depuis la
   machine ; matrice de parité ; service moteur pour le chat). Construction en parallèle : passerelle MCP + identité,
   puis branchement, puis Studio et toutes les conversations en parallèle, mesures, revue, production.
+
+## 12/12 · 03:10 — accélérer la mise en production
+
+Propriétaire : « essaie de pousser rapidement les chantiers en prod ». Les parties déjà finies passent en revue tout
+de suite, en parallèle de ce qui reste à construire, et chaque revue fournit un correctif de production prêt
+(scratchpad/prod-patches/*.patch, vérifié sur une copie de la production) :
+- multi-tours : boucle d'édition + carte + documents (revue anticipée « review:docs-loop »), le code multi-tours suit ;
+- Studio : workflows (revue anticipée « studio:review-workflows »), cadrage/POC suivent.
+Déjà proches : tableur (correction → revue), connecteurs (vérification → revue), Saint-Cloud (revue en cours).
