@@ -354,3 +354,22 @@ Propriétaire : « c'est bizarre d'avoir deux systèmes de tableur ». Décision
 modifié est un vrai classeur Excel (make_excel natif quand prêt, sinon make_sheet) ouvert dans le Classeur ; le
 mini-tableau du canevas ne sert plus qu'à afficher les anciennes conversations. Veille `b2xdojb0h` : quand le
 diagnostic a rendu, TaskStop `w1xbq9zhl` puis reprise `resumeFromRunId: "wf_fd6fccc1-d31"` (diagnostic en cache).
+
+## 12/12 · 01:50 — un seul tableur, en code natif ; ménage des chantiers
+
+- **Tableur.** Décision du propriétaire : « tout doit s'ouvrir comme un tableau Excel et être géré en code natif ».
+  Le lot tableur (wf_fd6fccc1-d31) repart du diagnostic (en cache) avec cette règle : chaque tableau est un vrai
+  classeur écrit en code natif (make_excel / birdsheet, exécuté sur le runner isolé), toujours ouvert dans le
+  Classeur ; make_sheet n'est plus proposé pour créer un tableau ; l'ancien mini-tableur ne sert qu'à relire les
+  anciennes conversations. Défauts DocsNative corrigés d'abord (colonne vide ou à zéro, message « rendu » faux,
+  erreur cd du runner). Tout changement sous deploy/runner/** est signalé, jamais poussé en production.
+- **Ménage (moteur partout).**
+  - Arrêté : l'étude approfondie Qwen (wf_ccd5a152-ccf), dont la dernière étape portait des morceaux du moteur dans
+    la boucle de Bird ; elle attendait encore, rien n'avait été modifié. Son étude des écarts reste la référence.
+  - Réorienté : le lot Atelier (wf_00b07c5b-04d). Après le paquet 1 (machines, en cours), le paquet 2 ne branche
+    plus la boucle de Bird : il construit l'API machine dont le moteur a besoin (pool, process, aperçu, git, arrêt),
+    la carte d'aperçu, le panneau de session, l'accès par compte, les quotas, et les écarts « machine » de l'étude.
+    Reprise automatique quand le paquet 1 se termine.
+  - Gardés : boîte à outils v2 (le moteur s'en sert), multi-tours code/docs et audit agent (production actuelle et
+    repli tant que le moteur n'est pas activé, et chat simple), documents natifs, Saint-Cloud, Studio, Academy,
+    connecteurs, moteur (durcissement + partout).
