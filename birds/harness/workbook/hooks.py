@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import re
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -31,6 +32,15 @@ log = logging.getLogger("bird.workbook")
 
 MAX_CARD_ROWS = 200
 MAX_DIFF_ROWS = 40
+MAX_PATCHES = 200
+HISTORY_ERROR = {
+    "fr": "L’historique du classeur est incomplet. Aucune modification appliquée. Rouvrez la dernière version valide",
+    "en": "The workbook history is incomplete. No changes were applied. Reopen the last valid version",
+}
+HISTORY_FULL = {
+    "fr": "Le classeur a atteint la limite de 200 modifications. Téléchargez la dernière version puis rouvrez-la",
+    "en": "The workbook reached the limit of 200 changes. Download the latest version and reopen it",
+}
 MARKERS = ("\n\n[Bird a modifié « ", "\n\n[Bird modified '", "\n\n[Bird propose ", "\n\n[Bird proposes ",
            "\n\n[Bird a vérifié « ", "\n\n[Bird checked '", "\n\n[Bird a lu la formule", "\n\n[Bird read the formula",
            "\n\n[Bird a calculé sur « ", "\n\n[Bird computed on '", "\n\n[La modification demandée",
@@ -224,18 +234,26 @@ def _selection_for(selection: dict | None, name: str) -> dict | None:
 
 def load(path: Path, name: str, patches: list, lang: str = "fr"):
     """(state, replay error or ''): the workbook with the browser's patch log replayed."""
-    from birds.harness.workbook.ops import PatchError, State, apply, validate
+    from birds.harness.workbook.ops import State, apply, replay, validate
 
     st = State(open_book(path, name))
-    err = ""
-    for p in patches[:200]:
+    for i, p in enumerate(patches[:MAX_PATCHES]):
         try:
             apply(st, validate(p, st), lang=lang)
-        except (PatchError, WorkbookError, ValueError, KeyError) as e:
-            err = str(e)
-            st = State(open_book(path, name)) if not st.history else st  # a broken state: keep what applied
-            break
-    return st, err
+        except Exception as e:  # noqa: BLE001 - malformed history must never expose a half-applied patch
+            # apply mutates the book operation by operation. Rebuild only on failure,
+            # from the original and the complete patches before the failed one.
+            clean = State(open_book(path, name))
+            replay(clean, patches[:i], lang)
+            return clean, str(e) or type(e).__name__
+    return st, HISTORY_FULL[lang] if len(patches) > MAX_PATCHES else ""
+
+
+def _blocked(st, lang: str, reason: str) -> WbPrep:
+    """A final refusal, without a patch, a partial grid, or a hand-off to another editor."""
+    card = {"type": "workbook", "name": st.name, "lang": lang, "version": st.version,
+            "intent": "edit", "error": reason, "next": []}
+    return _prep(st, card, "refused", lang, {"why": reason}, [], None, {"source": "history"})
 
 
 def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
@@ -262,6 +280,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     new = fresh is None or name in {Path(n).name for n in fresh}
     try:
         st, replay_err = load(path, name, _patches_for(patches, name), lang)
+        if replay_err:
+            return _blocked(st, lang, HISTORY_ERROR[lang])
         findings = A.run(st.book, st.map, lang)
         picked = _selection_for(selection, name) if selection else None
         if picked and picked.get("soft") and not planner.points_at_selection(words):
@@ -286,7 +306,7 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     if stale:
         raise _hand_over("a newer version of this file was made by the agent loop", {"source": "version"})
     plan = planned.plan
-    meta = {"source": planned.source, **planned.meta, **({"replay_error": replay_err} if replay_err else {})}
+    meta = {"source": planned.source, **planned.meta}
     if to_agent:
         # never a silent partial plan: what the model could not plan is not replaced by the rules' guess of an edit
         # (live 11/12/2026, three changes asked: the refused model plan fell back to rules that made none of them)
@@ -313,6 +333,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     except Exception:  # noqa: BLE001
         log.warning("workbook turn failed", exc_info=True)
         return None
+    if got.planned.get("source") == "history":
+        return got
     if to_agent and got.card.get("error") and plan["intent"] == "edit":
         try:  # the refused patch may have half-changed ``st``: the file as the person sees it is read again
             _as_seen(path, load(path, name, _patches_for(patches, name), lang)[0])
@@ -334,6 +356,8 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
     from birds.harness.workbook.ops import PatchError, apply, needs_confirm
 
     intent = plan["intent"]
+    if intent == "edit" and len(st.history) >= MAX_PATCHES:
+        return _blocked(st, lang, HISTORY_FULL[lang])
     name = st.name
     card = base_card(st, findings, lang)
     card["intent"] = intent
@@ -498,7 +522,8 @@ def act_event(prep) -> dict | None:
 
 
 def _pid(patch: dict) -> str:
-    return "p" + hashlib.sha256(json.dumps(patch, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+    """Identify an edit event, even when its operations repeat an earlier edit."""
+    return "p" + secrets.token_hex(10)
 
 
 def _nums(text: str) -> list[float]:
@@ -635,7 +660,7 @@ def finish(run, prep: WbPrep, request: str = "") -> None:
 
     answer = str(getattr(run, "answer", "") or "")
     bad = check_numbers(answer, prep.allowed, request) if answer else []
-    if bad or not answer.strip():
+    if prep.planned.get("source") == "history" or bad or not answer.strip():
         run.answer = prep.text
         run.report = {**(getattr(run, "report", None) or {}), "workbook_check": {"replaced": True,
                                                                                 "unverified": bad[:10]}}  # fmt: skip

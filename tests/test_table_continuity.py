@@ -317,3 +317,76 @@ def test_a_missing_or_date_only_subtitle_is_not_sent_back():
         args = {"title": "La tour Eiffel", "slides": slides, **({} if sub is None else {"subtitle": sub})}
         assert not [d for d in deckcheck.defects(args) if "subtitle" in d]
     assert [d for d in deckcheck.defects({"title": "La tour Eiffel", "slides": slides, "subtitle": "…"}) if "subtitle" in d]
+
+def _write(value):
+    return {"ops": [{"op": "set_values", "range": "A2", "values": [[value]]}]}
+
+
+def _broken_history():
+    return [_write("Valid"), {"ops": [*_write("Partial")["ops"],
+                                      {"op": "set_formula", "range": "B2", "formula": "=SUM("}]},
+            _write("Later")]
+
+
+@pytest.mark.parametrize("lang, message", [("fr", "historique"), ("en", "history")])
+def test_broken_history_keeps_only_complete_versions_and_stops_before_planning(tmp_path, monkeypatch, lang, message):
+    from birds.harness.workbook import planner
+
+    path = tmp_path / NAME
+    path.write_text(CSV, encoding="utf-8")
+    patches = _broken_history()
+    st, err = wb_hooks.load(path, NAME, patches, lang)
+    assert err and st.version == 2 and len(st.history) == 1
+    assert st.wb.active["A2"].value == "Valid"
+    monkeypatch.setattr(planner, "decide", lambda *a, **kw: pytest.fail("must not plan against partial history"))
+    got = wb_hooks.prepare(tmp_path, [NAME], "ajoute une ligne", lang, patches={NAME: patches})
+    assert got.card["error"] and message in got.text and not got.card.get("patch")
+    assert wb_hooks.act_event(got) is None
+    ctx = ctx_for(tmp_path)
+    run = RunStub()
+    run.lang = lang
+    run.answer = "Done"
+    wb_hooks.finish(run, got)
+    assert run.answer == got.text
+    with pytest.raises(guard.ToolError, match=message):
+        agenttool.run(None, {"operations": _write("New")["ops"]}, run, ctx)
+    assert not ctx.widgets and not getattr(ctx, "workbook_done", None)
+    assert path.read_text(encoding="utf-8") == CSV
+
+
+def test_agent_stops_on_a_failed_patch_from_the_same_turn(tmp_path):
+    opened(tmp_path)
+    ctx = ctx_for(tmp_path)
+    ctx.workbook_done = {NAME: _broken_history()}
+    with pytest.raises(guard.ToolError, match="historique"):
+        agenttool.run(None, {"operations": _write("New")["ops"]}, RunStub(), ctx)
+    assert not ctx.widgets and ctx.workbook_done[NAME] == _broken_history()
+
+
+def test_repeated_edits_keep_unique_ids_and_each_act_matches_its_card(tmp_path):
+    opened(tmp_path)
+    ctx = ctx_for(tmp_path)
+    for value in ("A", "B", "A"):
+        agenttool.run(None, {"operations": _write(value)["ops"]}, RunStub(), ctx)
+    ids = [card["patch"]["id"] for card in ctx.widgets]
+    assert len(set(ids)) == 3
+    assert [patch["id"] for patch in ctx.workbook_done[NAME]] == ids
+    for card in ctx.widgets:
+        prep = wb_hooks.WbPrep(NAME, card, "", "")
+        assert wb_hooks.act_event(prep)["patch"]["id"] == card["patch"]["id"]
+    st, err = wb_hooks.load(tmp_path / NAME, NAME, ctx.workbook_done[NAME])
+    assert not err and st.version == 4 and st.wb.active["A2"].value == "A"
+
+
+def test_agent_and_planner_stop_before_the_201st_patch(tmp_path):
+    opened(tmp_path)
+    ctx = ctx_for(tmp_path)
+    ctx.workbook_done = {NAME: [_write(i) for i in range(200)]}
+    with pytest.raises(guard.ToolError, match="200"):
+        agenttool.run(None, {"operations": _write("New")["ops"]}, RunStub(), ctx)
+    assert not ctx.widgets and len(ctx.workbook_done[NAME]) == 200
+    st, err = wb_hooks.load(tmp_path / NAME, NAME, ctx.workbook_done[NAME])
+    assert not err and st.version == 201
+    got = wb_hooks._do(st, {"intent": "edit", "patch": _write("New")}, [], "", "en", {})
+    assert "200" in got.text and "download" in got.text.lower() and not got.card.get("patch")
+    assert st.version == 201 and st.wb.active["A2"].value == 199

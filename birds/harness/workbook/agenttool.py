@@ -33,6 +33,7 @@ import threading
 from pathlib import Path
 
 from birds.harness import guard
+from birds.harness.workbook.hooks import MAX_PATCHES
 from birds.harness.workbook.model import TABULAR_EXT
 
 log = logging.getLogger("bird.workbook")
@@ -40,7 +41,6 @@ log = logging.getLogger("bird.workbook")
 _STATE: dict[str, dict[str, list]] = {}  # {workspace: {file: patch log}}, this process, newest last
 _LOCK = threading.Lock()
 MAX_STATES = 256
-MAX_PATCHES = 200
 MAP_CHARS = 1500
 NAME = "edit_workbook"
 
@@ -86,7 +86,8 @@ def note_state(workspace: Path, names: list[str], patches: dict | None) -> None:
             p = Path(workspace) / n
             if str(n).lower().endswith(TABULAR_EXT) and p.is_file():
                 got = (patches or {}).get(n) or (patches or {}).get(p.name) or []
-                files[str(n)] = json.loads(json.dumps(got[:MAX_PATCHES], default=str)) if isinstance(got, list) else []
+                # Preserve one overflow entry so replay can reject an overlong log.
+                files[str(n)] = json.loads(json.dumps(got[:MAX_PATCHES + 1], default=str)) if isinstance(got, list) else []
         key = str(Path(workspace).resolve())
         with _LOCK:
             _STATE.pop(key, None)
@@ -137,12 +138,11 @@ def on(ctx) -> dict | None:
     return {"name": next(iter(files))}
 
 
-def _state(ctx, asked: str = ""):
+def _state(ctx, asked: str = "", *, lang: str | None = None):
     """(state, findings, rel name) of the workbook ``asked`` names (the only one, or the first, by default), with
     the browser's patch log and this turn's earlier changes replayed."""
     from birds.harness.workbook import audit as A
     from birds.harness.workbook import hooks
-    from birds.harness.workbook.ops import PatchError, apply, validate
 
     files = _files(ctx.workspace)
     if not files:
@@ -153,13 +153,14 @@ def _state(ctx, asked: str = ""):
         if want and len(files) > 1:
             raise guard.ToolError("no such workbook; the conversation holds: " + ", ".join(Path(n).name for n in files))
         rel = next(iter(files))
-    lang = "en" if getattr(ctx, "lang", "fr") == "en" else "fr"
-    st, _err = hooks.load(Path(ctx.workspace) / rel, Path(rel).name, files[rel], lang)
-    for p in (getattr(ctx, "workbook_done", None) or {}).get(rel, []):
-        try:
-            apply(st, validate(copy.deepcopy(p), st), lang=lang)
-        except (PatchError, ValueError, KeyError):
-            break
+    lang = "en" if (lang or getattr(ctx, "lang", "fr")) == "en" else "fr"
+    done = (getattr(ctx, "workbook_done", None) or {}).get(rel, [])
+    patches = [*files[rel], *done]
+    if len(patches) > MAX_PATCHES:
+        raise guard.ToolError(hooks.HISTORY_FULL[lang])
+    st, err = hooks.load(Path(ctx.workspace) / rel, Path(rel).name, patches, lang)
+    if err:
+        raise guard.ToolError(hooks.HISTORY_ERROR[lang])
     return st, A.run(st.book, st.map, lang), rel
 
 
@@ -235,8 +236,10 @@ def run(agent, args: dict, run_, ctx) -> str:
     from birds.harness.workbook import hooks, planner
     from birds.harness.workbook.model import map_text
 
-    st, findings, rel = _state(ctx, args.get("name") or "")
-    lang = "en" if getattr(run_, "lang", "fr") == "en" else "fr"
+    lang = "en" if getattr(run_, "lang", getattr(ctx, "lang", "fr")) == "en" else "fr"
+    st, findings, rel = _state(ctx, args.get("name") or "", lang=lang)
+    if len(st.history) >= MAX_PATCHES:
+        raise guard.ToolError(hooks.HISTORY_FULL[lang])
     obj = {"intent": "edit", "patch": {"title": str(args.get("title") or "")[:80],
                                        "ops": _expand_rows(st, copy.deepcopy(list(args["operations"])))}}  # fmt: skip
     planner.a1_formulas(st, obj)
