@@ -245,7 +245,7 @@ class Attachment(BaseModel):
     selection: WbSelection | None = None
 
 
-BINARY_ATTACHMENTS = (".pdf", ".docx", ".xlsx", ".xlsm", ".pptx")
+BINARY_ATTACHMENTS = (".pdf", ".docx", ".xls", ".xlsx", ".xlsm", ".pptx")
 from birds.harness.runner import COMPUTER_FILES  # noqa: E402  (accepted only with Bird Runner)
 
 
@@ -2087,7 +2087,7 @@ def create_app(
         for a in binaries:
             # with Bird's remote computer, the files only it can open too (an archive, a database, an old Office file)
             if not a.name.lower().endswith(BINARY_ATTACHMENTS + (COMPUTER_FILES if s.runner_url and s.runner_token else ())):
-                raise ApiError(415, "attachment_type", "only PDF, DOCX, XLSX, XLSM and PPTX files are sent as binary")
+                raise ApiError(415, "attachment_type", "only PDF, DOCX, XLS, XLSX, XLSM and PPTX files are sent as binary")
             if not re.fullmatch(r"[A-Za-z0-9+/=]*", a.content):
                 raise ApiError(422, "attachment_invalid", "an attached file is not valid base64")
         from . import made as made_mod

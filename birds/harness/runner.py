@@ -60,7 +60,7 @@ def configured(cfg) -> bool:
 # Files only Bird's remote computer can open (an archive, an old Office or OpenDocument file, a database): accepted
 # as attachments when a runner is configured (birds/web/server.py), never read as text (read_file), worked on in the
 # console (run_command) or by a file job (office_to_pdf takes the Office ones)
-COMPUTER_FILES = (".zip", ".tar", ".gz", ".tgz", ".odt", ".ods", ".odp", ".rtf", ".doc", ".xls", ".ppt", ".db",
+COMPUTER_FILES = (".zip", ".tar", ".gz", ".tgz", ".odt", ".ods", ".odp", ".rtf", ".doc", ".ppt", ".db",
                   ".sqlite", ".epub")  # fmt: skip
 
 

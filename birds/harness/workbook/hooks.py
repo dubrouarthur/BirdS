@@ -500,6 +500,15 @@ def _prep(st, card, kind, lang, fields, allowed, plan, meta, result=None) -> WbP
             f"- {x}" for x in fields["lines"].split("\n"))  # fmt: skip
     else:
         text = TEXT[kind][lg].format(**{**fields, "line": line})
+    if notice := card.get("import_notice"):
+        if kind == "clean":
+            text = (f"Je n’ai trouvé aucune incohérence dans les valeurs importées de **{st.name}**." if lg == "fr"
+                    else f"I found no inconsistencies in the values imported from **{st.name}**.")
+            note = (f"\n\n[Bird a vérifié « {st.name} ». {text}]" if lg == "fr"
+                    else f"\n\n[Bird checked '{st.name}'. {text}]")
+        note += f"\n[{notice}]"
+        if kind in ("clean", "audit", "nofix"):
+            text += "\n\n" + notice
     card["text_note"] = kind
     return WbPrep(st.name, card, note, text, allowed, lg, plan, meta, True, result)
 
@@ -582,6 +591,14 @@ def _preview_lines(st, patch: dict, lang: str) -> list[str]:
 # ---------------------------------------------------------------- the card
 
 
+def import_info(st, lang: str) -> dict:
+    if getattr(st, "source_format", None) != "xls":
+        return {}
+    from .legacy import NOTICE
+
+    return {"source_format": "xls", "import_notice": NOTICE[lang]}
+
+
 def base_card(st, findings: list[dict], lang: str) -> dict:
     """The workbook card's common part: name, stats, sheets, audit line and items, preservation, versions."""
     book = st.book
@@ -590,7 +607,7 @@ def base_card(st, findings: list[dict], lang: str) -> dict:
     regions = st.map.all_regions()
     main = st.map.main_region()
     return {
-        "type": "workbook",
+        "type": "workbook", **import_info(st, lang),
         "id": "wb-" + hashlib.sha256(f"{st.name}|{st.version}|{len(st.history)}".encode()).hexdigest()[:10],
         "name": st.name, "lang": lang, "kind": st.kind, "version": st.version,
         "stats": {"sheets": len(book.sheets), "tables": len(book.tables), "formulas": book.formula_count(),

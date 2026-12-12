@@ -37,14 +37,15 @@ def _frame(body: DataBody, api_error):
     from birds.harness.analysis.profile import frame_of
     from birds.harness.analysis.table import is_tabular
     from birds.harness.guard import ToolError
+    from birds.harness.workbook import WORKBOOK_EXT
 
     from .backends import sanitize_filename
 
     name = sanitize_filename(body.name)
     try:
         if body.encoding == "base64":
-            if len(body.content) > MAX_B64 or not name.lower().endswith((".xlsx", ".xlsm")):
-                raise api_error(415, "data_type", "only an .xlsx file is sent as binary for its table")
+            if len(body.content) > MAX_B64 or not name.lower().endswith(WORKBOOK_EXT):
+                raise api_error(415, "data_type", "only .xls, .xlsx or .xlsm workbooks are sent as binary")
             try:
                 raw = base64.b64decode(body.content, validate=True)
             except (binascii.Error, ValueError):

@@ -19,7 +19,7 @@ from birds.harness.analysis.cells import is_gap, plain
 MAX_ROWS = 50_000
 MAX_COLS = 60
 MAX_CELL = 400
-TABULAR = (".csv", ".tsv", ".tab", ".xlsx", ".xlsm")
+TABULAR = (".csv", ".tsv", ".tab", ".xlsx", ".xlsm", ".xls")
 MAX_OTHER_SHEETS = 6
 MAX_OTHER_ROWS = 5_000
 _TOTAL = re.compile(r"^\s*(?:total|totaux|sous-total|somme|ensemble|grand total|sum)\b", re.I)
@@ -119,7 +119,8 @@ def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
     from birds.harness.tools.files import _check_zip, _need
     from birds.harness.workbook.model import WorkbookError, open_book
 
-    _check_zip(path)
+    if path.suffix.lower() != ".xls":
+        _check_zip(path)
     _need("openpyxl", "openpyxl")
     # the workbook module reads formulas AND Excel's cached values: a formula cell without a cached value (a file
     # written by openpyxl, pandas or LibreOffice without recalculation) gets the value Bird's engine computes,
@@ -383,7 +384,7 @@ def read_table(path: Path | str, name: str | None = None) -> Table:
     p = Path(path)
     suffix = p.suffix.lower()
     name = name or p.name
-    if suffix in (".xlsx", ".xlsm"):
+    if suffix in (".xlsx", ".xlsm", ".xls"):
         grid, meta = _xlsx_rows(p)
         return _shape(grid, name, meta)
     from birds.harness.textcodec import doubtful, looks_binary

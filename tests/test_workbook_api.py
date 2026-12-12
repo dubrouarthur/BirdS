@@ -379,3 +379,102 @@ def test_what_the_grid_sends_for_a_paste_a_fill_and_an_inserted_row(client):
     gone = client.post("/api/workbook/apply", json=body(
         patch={"ops": [{"op": "delete_cols", "sheet": "Ventes", "at": "K", "count": 1}], "origin": "user"}, patches=log)).json()
     assert gone["ok"] is False and gone["confirm"] == "delete"  # a deletion asks first
+
+
+def _xls(**kw):
+    # BIFF8 / OLE, generated with xlwt. Column G stores B * (1 + E), with the numeric result
+    # cached in each BIFF FORMULA record. Column F contains a literal string starting with '='.
+    contents = (DATA / "ventes_biff8.xls").read_bytes()
+    return body(name="ventes.xls", content=base64.b64encode(contents).decode(), **kw)
+
+
+def test_xls_import_edit_replay_and_export_are_separate_from_the_original(client):
+    data = client.post("/api/workbook/open", json=_xls(quick=True)).json()
+    assert data["name"] == "ventes.xls" and data["kind"] == "xlsx" and data["source_format"] == "xls"
+    assert "formules" in data["import_notice"] and data["stats"]["formulas"] == 0
+    assert [(s["name"], s["hidden"]) for s in data["sheets"]] == [("Ventes", False), ("Infos", True)]
+    cells = {c[0]: c for c in data["window"]["rows"][1]["cells"]}
+    assert cells[2][1] == "200" and cells[3][1] == "01/01/2026" and cells[5][1].replace(" ", "") == "20%"
+    assert cells[6][1] == "=1+1" and "f" not in cells[6][2] and cells[7][1] == "240"
+    second = client.post("/api/workbook/rows", json=_xls(sheet="Infos")).json()
+    assert second["window"]["rows"][0]["cells"][0][1] == "Feuille annexe"
+    edit = {"ops": [{"op": "set_values", "range": "Ventes!B2", "values": [[250]]}]}
+    result = client.post("/api/workbook/apply", json=_xls(patch=edit)).json()
+    assert result["ok"] and result["version"] == 2
+    log = [result["patch"]]
+    again = client.post("/api/workbook/open", json=_xls(patches=log, lang="en")).json()
+    assert again["version"] == 2 and "Original formulas" in again["import_notice"]
+    response = client.post("/api/workbook/export", json=_xls(patches=log))
+    assert "ventes-bird-v2.xlsx" in response.headers["content-disposition"]
+    wb = openpyxl.load_workbook(io.BytesIO(response.content))
+    ws = wb["Ventes"]
+    assert ws["B2"].value == 250 and ws["D2"].value is True and ws["D3"].value is False
+    assert ws["F2"].value == "=1+1" and ws["F2"].data_type == "s"
+    assert ws["G2"].value == 240 and ws["G2"].data_type == "n"  # the saved value, no invented formula
+    original = client.post("/api/workbook/open", json=_xls()).json()
+    assert original["version"] == 1 and original["window"] == data["window"]
+
+
+def test_xls_reaches_chat_and_data_tools_without_a_runner(client, tmp_path):
+    from birds.harness import runner
+    from birds.harness.tools.files import READERS
+    from birds.harness.workbook import agenttool, hooks
+
+    original = base64.b64decode(_xls()["content"])
+    path = tmp_path / "ventes.xls"
+    path.write_bytes(original)
+    assert not runner.computer_only(path.name) and hooks.handles(path.name)
+    assert "Est | 200" in READERS[".xls"](path)
+    agenttool.note_state(tmp_path, [path.name], {})
+    ctx = type("Context", (), {"workspace": tmp_path, "lang": "fr"})()
+    assert agenttool.on(ctx) == {"name": path.name}
+    assert "formules d’origine" in agenttool.context_line(ctx, "fr")
+    assert path.read_bytes() == original and list(tmp_path.iterdir()) == [path]
+    table = client.post("/api/data/table", json=_xls()).json()
+    assert table["name"] == path.name and table["n"] == 4 and table["totals"][1]["sum"] == 695
+    chat = {"messages": [{"role": "user", "content": "Analyse ou améliore mon fichier Excel"}],
+            "lang": "fr", "attachments": [_xls(fresh=True)]}
+    answer = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
+    card = answer["widgets"][0]
+    assert card["type"] == "workbook" and card["name"] == path.name and card["source_format"] == "xls"
+    assert "aucune erreur de formule" not in answer["content"] and "valeurs" in answer["content"]
+
+
+@pytest.mark.parametrize("filename,kind", [("classeur_ventes.xlsx", "xlsx"), ("classeur_macros.xlsm", "xlsm")])
+def test_ooxml_named_xls_preserves_the_workbook_and_its_identity(client, filename, kind):
+    import zipfile
+
+    content = (DATA / filename).read_bytes()
+    payload = body(name="budget.XLS", content=base64.b64encode(content).decode())
+    data = client.post("/api/workbook/open", json=payload).json()
+    assert data["name"] == "budget.XLS" and data["kind"] == kind and "import_notice" not in data
+    assert data["preservation"]["macros"] is (kind == "xlsm")
+    exported = client.post("/api/workbook/export", json=payload)
+    assert "budget-bird-v1." + kind in exported.headers["content-disposition"]
+    if kind == "xlsx":
+        assert data["stats"]["formulas"] == 36
+        assert openpyxl.load_workbook(io.BytesIO(exported.content))["Ventes"]["F4"].value == "=D4*E4"
+    else:
+        with zipfile.ZipFile(io.BytesIO(content)) as before, zipfile.ZipFile(io.BytesIO(exported.content)) as after:
+            assert before.read("xl/vbaProject.bin") == after.read("xl/vbaProject.bin")
+
+
+def test_xls_rejects_bad_signatures_and_respects_biff_and_zip_limits(client, monkeypatch):
+    import zipfile
+
+    from birds.harness.tools import files
+    from birds.harness.workbook import legacy
+
+    malformed = io.BytesIO()
+    with zipfile.ZipFile(malformed, "w") as archive:
+        archive.writestr("xl/workbook.xml", "")
+        archive.writestr("[Content_Types].xml", "damaged")
+    bad_crc = malformed.getvalue().replace(b"damaged", b"invalid")
+    for raw in [b"not an Excel file", b"PK\x03\x04broken", legacy._OLE + b"bad", bad_crc]:
+        data = body(name="broken.xls", content=base64.b64encode(raw).decode())
+        assert client.post("/api/workbook/open", json=data).status_code == 422
+        assert client.post("/api/data/table", json=data).status_code == 422
+    monkeypatch.setattr(legacy, "MAX_CELLS", 10)
+    assert client.post("/api/workbook/open", json=_xls()).status_code == 422
+    monkeypatch.setattr(files, "ZIP_MAX_BYTES", len(base64.b64decode(B64)) + 1)
+    assert client.post("/api/workbook/open", json=body(name="budget.xls")).status_code == 422

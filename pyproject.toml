@@ -16,6 +16,7 @@ dependencies = [
     "python-pptx>=1",
     "python-docx>=1.1",
     "openpyxl>=3.1",
+    "xlrd>=2.0.2,<3",  # BIFF .xls attachments, values only
     "pypdf>=6.1",  # decompression limits (Flate bombs): read_page opens PDFs from the web
     "pypdfium2>=4",
     "pillow>=10",  # already pulled in by python-pptx; /api/img re-encodes web images with it

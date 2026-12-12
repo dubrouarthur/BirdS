@@ -90,6 +90,7 @@ class State:
     def __init__(self, book: Book):
         self.name = book.name
         self.kind = book.kind
+        self.source_format = book.meta.get("source_format")
         self.cache = book.cache
         self.inventory = book.meta.get("inventory") or {}
         self.csv_meta = book.meta.get("csv")

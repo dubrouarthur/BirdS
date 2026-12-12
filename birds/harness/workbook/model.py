@@ -26,8 +26,8 @@ from birds.harness.workbook.refs import Area, cell_name, col_letter, parse_area,
 MAX_CELLS = 600_000  # cells read from one workbook (all sheets)
 MAX_SHEETS = 40
 MAX_REGIONS = 6  # data regions per sheet in the map
-WORKBOOK_EXT = (".xlsx", ".xlsm")
-TABULAR_EXT = (".xlsx", ".xlsm", ".csv", ".tsv", ".tab")
+WORKBOOK_EXT = (".xlsx", ".xlsm", ".xls")
+TABULAR_EXT = (*WORKBOOK_EXT, ".csv", ".tsv", ".tab")
 _TOTAL = re.compile(r"^\s*(?:total|totaux|sous-total|somme|ensemble|grand total|sum)\b", re.I)
 
 
@@ -169,12 +169,20 @@ def _check(path: Path) -> None:
 
 
 def open_book(path: Path | str, name: str | None = None) -> Book:
-    """The workbook at ``path`` (.xlsx, .xlsm, .csv, .tsv)."""
+    """The workbook at ``path`` (.xlsx, .xlsm, .xls, .csv, .tsv)."""
     p = Path(path)
     name = name or p.name
     suffix = p.suffix.lower()
     if suffix in (".csv", ".tsv", ".tab", ".txt"):
         return book_from_csv(p, name)
+    if suffix == ".xls":
+        from .legacy import normalized
+
+        with normalized(p) as (source, values_only):
+            book = open_book(source, name)
+        if values_only:
+            book.meta["source_format"] = "xls"
+        return book
     if suffix not in WORKBOOK_EXT:
         raise WorkbookError("not a workbook")
     _check(p)

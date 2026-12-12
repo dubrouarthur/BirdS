@@ -191,6 +191,11 @@ def _docx(p: Path, cap: int | None = None) -> str:
 
 
 def _xlsx(p: Path, cap: int | None = None) -> str:
+    if p.suffix.lower() == ".xls":
+        from birds.harness.workbook.legacy import normalized
+
+        with normalized(p) as (source, _):
+            return _xlsx(source, cap)
     _check_zip(p)
     wb = _need("openpyxl", "openpyxl").load_workbook(str(p), read_only=True, data_only=True)
 
@@ -221,7 +226,7 @@ def _pptx(p: Path, cap: int | None = None) -> str:
     return _capped(lines(), cap or TEXT_CAP)
 
 
-READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".xlsm": _xlsx, ".pptx": _pptx}  # .xlsm: macros never run
+READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".xlsm": _xlsx, ".xls": _xlsx, ".pptx": _pptx}  # .xlsm: macros never run
 
 
 def _more_readers() -> None:
@@ -407,7 +412,7 @@ def read_file(args: dict, ctx) -> str:
             raise ToolError(f"could not read this {suffix} file ({type(e).__name__})") from e
         # a page window, asked by the caller of the API for this file (Config.read_pages) or in the arguments
         spec = args.get("pages") or (getattr(ctx.config, "read_pages", None) or {}).get(p.name)
-        if spec and suffix in (".pdf", ".pptx", ".xlsx", ".xlsm"):
+        if spec and suffix in (".pdf", ".pptx", ".xlsx", ".xlsm", ".xls"):
             try:
                 text = window(text, str(spec))
             except ValueError as e:

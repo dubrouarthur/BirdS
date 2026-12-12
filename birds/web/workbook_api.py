@@ -50,8 +50,10 @@ def _workspace(body: WbBody, api_error) -> tuple[Path, Path]:
     name = sanitize_filename(body.name)
     low = name.lower()
     if body.encoding == "base64":
-        if not low.endswith((".xlsx", ".xlsm")):
-            raise api_error(415, "workbook_type", "only an .xlsx or .xlsm workbook is sent as binary")
+        from birds.harness.workbook import WORKBOOK_EXT
+
+        if not low.endswith(WORKBOOK_EXT):
+            raise api_error(415, "workbook_type", "only .xls, .xlsx or .xlsm workbooks are sent as binary")
         if len(body.content) > MAX_B64:
             raise api_error(413, "workbook_too_large", "this workbook is too large for Bird online")
         try:
@@ -326,6 +328,7 @@ def _open_payload(st, body: WbBody, err: str) -> dict:
     sheet = body.sheet if body.sheet in names else (st.map.main_region().sheet if st.map.main_region() else names[0])
     return {"ok": True, "name": st.name, "kind": st.kind, "version": st.version, "sheets": _sheets(st, body.lang),
             "active": sheet, "window": window(st, sheet, body.r0, body.r1, body.lang), "audit": card["audit"],
+            **H.import_info(st, body.lang),
             "preservation": card["preservation"], "versions": card["versions"], "stats": card["stats"],
             "names": st.book.names, "tables": list(st.book.tables), "unchecked": card["unchecked"],
             **({"replay_error": err} if err else {})}  # fmt: skip

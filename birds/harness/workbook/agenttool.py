@@ -176,7 +176,10 @@ def context_line(ctx, lang: str) -> str:
     lg = "en" if lang == "en" else "fr"
     name = " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", st.name).split())[:80]
     text = " ".join(map_text(st.map, findings, lg, max_chars=MAP_CHARS, a1=True).split())
-    return CONTEXT[lg].format(name=name, v=st.version, map=text[:MAP_CHARS])
+    from .hooks import import_info
+
+    notice = import_info(st, lg).get("import_notice", "")
+    return (CONTEXT[lg].format(name=name, v=st.version, map=text[:MAP_CHARS]) + " " + notice).rstrip()
 
 
 def schema() -> dict:
