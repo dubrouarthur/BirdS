@@ -654,6 +654,76 @@ def auto_notes(item: dict, kind: str, sources: dict, lang: str) -> str:
 # ------------------------------------------------------------------ the deck
 
 
+def fits_insert(heading, bullets):
+    """Keep the text above the footer at a readable size, or ask for a split before modifying the deck."""
+    return (_fit_size(heading, _CW, int(0.96 * _IN), 14, 13, 0.95, 0.55) >= 14
+            and o.list_fit(bullets, _CW, _BOT - _TOP, 12, 11) >= 12)
+
+
+def draw_inserted(slide, heading, bullets, theme, title):
+    """Draw a new editable slide in an existing Bird deck, on the same grid as make_slides."""
+    from pptx.enum.text import MSO_ANCHOR
+
+    token = o._THEME.set(o.THEMES[theme])
+    try:
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = o._rgb(C.BG)
+        height = int(0.96 * _IN)
+        size = _fit_size(heading, _CW, height, 30, 14, 0.95, 0.55)
+        _title_box(slide, _M, int(0.74 * _IN), _CW, height, heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
+        o._rule(slide, _M, int(1.84 * _IN), _CW)
+        if bullets:
+            o._draw_list(slide, bullets, {"box": (_M, _TOP, _CW, _BOT - _TOP)})
+        tb = o._tb(slide, _M, int(6.92 * _IN), _CW - int(1.4 * _IN), int(0.28 * _IN))
+        o._par(tb.text_frame, o._cut(o.plain(title), 80), 10, C.MUTED)
+        _number(slide, 0, 0)  # refreshed after all moves, insertions and deletions
+    finally:
+        o._THEME.reset(token)
+
+
+def _title_box(slide, x, y, w, h, text, size, color, anchor):
+    t = slide.shapes.title
+    if t is None:  # an explicitly requested blank layout
+        t = o._tb(slide, x, y, w, h)
+    t.left, t.top, t.width, t.height = int(x), int(y), int(w), int(h)
+    sp = t._element  # drawn last, above the decorative shapes added after it
+    tree = sp.getparent()
+    tree.remove(sp)
+    tree.append(sp)
+    o._plain_frame(t.text_frame, anchor)
+    o._par(t.text_frame, text, size, color, bold=True, spacing=0.95)
+    return t
+
+
+def _number(slide, n, total, color=None, x=None):
+    from pptx.enum.text import PP_ALIGN
+
+    x = (_W - _M) if x is None else x
+    tb = o._tb(slide, x - int(1.2 * _IN), int(6.92 * _IN), int(1.2 * _IN), int(0.28 * _IN))
+    o._par(tb.text_frame, f"{n} / {total}", 10, color or C.MUTED, align=PP_ALIGN.RIGHT)
+
+
+def renumber(prs):
+    """Update only Bird's footer and cover counters, leaving any fractions in the content alone."""
+    total = len(prs.slides)
+    for i, slide in enumerate(prs.slides, 1):
+        for shape in slide.shapes:
+            if not shape.has_text_frame:
+                continue
+            if (shape.top in (int(6.92 * _IN), int(6.93 * _IN)) and shape.width == int(1.2 * _IN)
+                    and re.fullmatch(r"\d+ / \d+", shape.text)):
+                text = f"{i} / {total}"
+            elif (shape.top == int(6.62 * _IN) and shape.left == col_x(6)
+                  and re.fullmatch(r"\d+ (?:slides?|diapositives?)", shape.text)):
+                unit = "slide" if "slide" in shape.text else "diapositive"
+                text = f"{total} {unit}{'' if total == 1 else 's'}"
+            else:
+                continue
+            runs = shape.text_frame.paragraphs[0].runs
+            if len(runs) == 1 and runs[0].text == shape.text:
+                runs[0].text = text
+
+
 def build(path, title: str, slides: list[dict], subtitle: str = "", lang: str = "fr", preview: dict | None = None,
           *, media: list[Media] | None = None, theme: str | None = None, sources: list | None = None,
           request: str = "", options: dict | None = None) -> dict:  # fmt: skip
@@ -682,17 +752,6 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
     prs.core_properties.author = prs.core_properties.last_modified_by = ""
     blank = prs.slide_layouts[5]  # "Title Only": real slide titles (outline view, screen readers, read_file)
 
-    def title_box(slide, x, y, w, h, text, size, color, anchor):
-        t = slide.shapes.title
-        t.left, t.top, t.width, t.height = int(x), int(y), int(w), int(h)
-        sp = t._element  # drawn last, above the decorative shapes added after it
-        tree = sp.getparent()
-        tree.remove(sp)
-        tree.append(sp)
-        o._plain_frame(t.text_frame, anchor)
-        o._par(t.text_frame, text, size, color, bold=True, spacing=0.95)
-        return t
-
     plan = o.plan_slides(expanded)
     kinds = o._deck_kinds(plan)
     contexts = o._group_context(plan, kinds)
@@ -713,11 +772,6 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
         if C.BG.upper() != "FFFFFF":
             slide.background.fill.solid()
             slide.background.fill.fore_color.rgb = o._rgb(C.BG)
-
-    def number(slide, n, color=None, x=None, w=None):
-        x = (_W - _M) if x is None else x
-        tb = o._tb(slide, x - int(1.2 * _IN), int(6.92 * _IN), int(1.2 * _IN), int(0.28 * _IN))
-        o._par(tb.text_frame, f"{n} / {total}", 10, color or C.MUTED, align=PP_ALIGN.RIGHT)
 
     def footer(slide, x0=_M, x1=_W - _M):
         x = x0
@@ -749,7 +803,7 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
                          C.DARK_LINE)  # fmt: skip
         o._box(slide, _M, int(4.78 * _IN), int(0.6 * _IN), 50800, C.BLUE)
         o._box(slide, _M, int(6.45 * _IN), _CW, 9525, C.DARK_LINE if picture is None else C.ON_DARK2)
-        title_box(slide, _M, int(1.05 * _IN), span(10), int(3.45 * _IN), text, size, "FFFFFF", MSO_ANCHOR.BOTTOM)
+        _title_box(slide, _M, int(1.05 * _IN), span(10), int(3.45 * _IN), text, size, "FFFFFF", MSO_ANCHOR.BOTTOM)
         if sub:
             sub = o._cut(sub, 180)
             tb = o._tb(slide, _M, int(5.0 * _IN), span(10), int(1.3 * _IN))
@@ -786,7 +840,7 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
             notes = (notes + "\n\n" + auto).strip()
         if kind == "closing" or (item["section"] and n == total):
             dark(s, heading, cover, item.get("subtitle") or "")
-            number(s, n, C.ON_DARK2)
+            _number(s, n, total, C.ON_DARK2)
             kind = "closing"
         elif item["section"]:  # a slide without bullets is a section divider
             sections += 1
@@ -797,9 +851,9 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
             tb = o._tb(s, _M, int(2.85 * _IN), int(3.0 * _IN), int(1.3 * _IN))
             o._par(tb.text_frame, f"{sections:02d}", 72, C.POS, bold=True, spacing=0.9)
             o._accent(s, int(5.0 * _IN), int(2.85 * _IN))
-            title_box(s, int(5.0 * _IN), int(3.15 * _IN), _W - int(5.0 * _IN) - _M, int(2.9 * _IN), heading,
+            _title_box(s, int(5.0 * _IN), int(3.15 * _IN), _W - int(5.0 * _IN) - _M, int(2.9 * _IN), heading,
                       40 if len(heading) <= 40 else 32 if len(heading) <= 80 else 26, C.NAVY, MSO_ANCHOR.TOP)  # fmt: skip
-            number(s, n)
+            _number(s, n, total)
         else:
             background(s)
             ctx = {**contexts[n - 2], **{k: item[k] for k in o._EXTRA if k in item}, "lang": lang, "meta": meta, "n": n}
@@ -812,21 +866,21 @@ def _build(path, title, slides, subtitle, lang, preview, media, theme, sources, 
                     tb = o._tb(s, tx, int(0.42 * _IN), tw, int(0.28 * _IN))
                     o._par(tb.text_frame, o._cut(eyebrow, 40).upper(), 11, C.BLUE, bold=True, track=100)
                 size = _fit_size(heading, tw, int(0.96 * _IN), 30 if len(heading) <= 45 else 26, 18, 0.95, 0.55)
-                title_box(s, tx, int(0.74 * _IN), tw, int(0.96 * _IN), heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
+                _title_box(s, tx, int(0.74 * _IN), tw, int(0.96 * _IN), heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
                 o._rule(s, tx, int(1.84 * _IN), tw)
                 LAYOUTS[kind](s, item["bullets"], ctx)
                 footer(s, tx, tx + tw)
-                number(s, n, x=tx + tw)
+                _number(s, n, total, x=tx + tw)
             else:
                 if eyebrow:
                     tb = o._tb(s, _M, int(0.42 * _IN), _CW, int(0.28 * _IN))
                     o._par(tb.text_frame, o._cut(eyebrow, 60).upper(), 11, C.BLUE, bold=True, track=100)
                 size = 30 if len(heading) <= 45 else 26 if len(heading) <= 70 else 22 if len(heading) <= 110 else 18
-                title_box(s, _M, int(0.74 * _IN), _CW, int(0.96 * _IN), heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
+                _title_box(s, _M, int(0.74 * _IN), _CW, int(0.96 * _IN), heading, size, C.NAVY, MSO_ANCHOR.BOTTOM)
                 o._rule(s, _M, int(1.84 * _IN), _CW)
                 (LAYOUTS.get(kind) or o._DRAW[kind])(s, item["bullets"], ctx)
                 footer(s)
-                number(s, n)
+                _number(s, n, total)
         kinds[n - 2] = kind
         if notes:
             notes_count += 1

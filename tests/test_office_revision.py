@@ -100,3 +100,33 @@ def test_delete_then_append_preserves_every_surviving_slide_and_notes():
     assert slides[1].shapes[1].text == "Point 1"
     assert slides[3].notes_slide.notes_text_frame.text == "Notes C"
     assert slides[5].notes_slide.notes_text_frame.text == "Notes Fin"
+
+
+@pytest.mark.parametrize(("theme", "lang", "unit"), [("corporate", "fr", "diapositives"), ("warm", "en", "slides")])
+def test_bird_deck_keeps_its_layout_and_renumbers_after_structural_revisions(tmp_path, theme, lang, unit):
+    from birds.harness import office
+
+    p = tmp_path / "plan.pptx"
+    office.build_pptx(p, "Bilan", [{"title": "Objectifs", "bullets": ["Paris", "Lyon"]}], lang=lang, theme=theme)
+    v2, log = officemap.apply(p.read_bytes(), p.name, [
+        {"op": "add_slide", "title": "Priorités", "bullets": ["Valider les montants", "Confirmer le calendrier"]},
+        {"op": "add_slide", "title": "Ventes", "bullets": ["2 / 3"], "layout": "Blank"},
+        {"op": "add_slide", "title": "Excessif", "bullets": ["Trop de texte " * 40] * 20},
+    ])
+    assert log[-1].startswith("refused add_slide: too much text")
+    slides = Presentation(io.BytesIO(v2)).slides
+    assert len(slides) == 4
+    assert slides[2].shapes.title.text == "Priorités"
+    assert slides[2].shapes.title.left == slides[1].shapes.title.left
+    assert slides[2].shapes.title.top == slides[1].shapes.title.top
+    assert slides[2].shapes.title.text_frame.paragraphs[0].runs[0].font.bold
+    assert f"4 {unit}" in [sh.text for sh in slides[0].shapes if sh.has_text_frame]
+    v3, log = officemap.apply(v2, p.name, [
+        {"op": "move_slide", "id": "s4", "position": 2},
+        {"op": "delete", "id": "s2"},
+    ])
+    slides = Presentation(io.BytesIO(v3)).slides
+    assert len(slides) == 3
+    assert f"3 {unit}" in [sh.text for sh in slides[0].shapes if sh.has_text_frame]
+    assert [sh.text for sh in slides[1].shapes if sh.has_text_frame].count("2 / 3") == 2  # literal + footer
+    assert "3 / 3" in [sh.text for sh in slides[2].shapes if sh.has_text_frame]

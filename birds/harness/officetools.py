@@ -685,6 +685,8 @@ def _theme_delta(before: str, after: str, lang: str = "fr") -> str:
 _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
     (r"^\w+ on (?P<id>.+?): no such item in this file$", "{id} : cet élément n'existe pas dans le fichier"),
     (r"^add_slide after (?P<id>.+?): no such slide in this file$", "nouvelle diapo après {id} : cette diapo n'existe pas"),
+    (r"^add_slide: too much text to fit, .*$",
+     "Le texte dépasse la place disponible. Raccourcissez le titre ou répartissez les points sur plusieurs diapositives."),
     (r"^replace_text (?P<q>« .*? »): this text is not in the file$", "{q} : ce texte n'est pas dans le fichier"),
     (r"^replace_text (?P<q>« .*? »): this text is in no text cell$", "{q} : ce texte n'est dans aucune cellule de texte"),
     (r"^replace_text (?P<q>« .*? »): this text is not in (?P<id>.+)$", "{q} : ce texte n'est pas dans {id}"),

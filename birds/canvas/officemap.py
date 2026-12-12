@@ -1006,8 +1006,8 @@ def _pptx_frames(slide):
         yield slide.notes_slide.notes_text_frame
 
 
-def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str]) -> None:
-    from pptx.util import Pt
+def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str], theme: str) -> None:
+    from birds.harness import office_deck
 
     oid = str(op.get("id") or "")
     m = re.fullmatch(r"s(\d+)", oid)
@@ -1019,7 +1019,8 @@ def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str]) -> None:
     after = slides[int(m.group(1)) - 1] if m else prs.slides[-1] if len(lst) else None
     layouts = list(prs.slide_layouts)
     want = str(op.get("layout") or "").strip().lower()
-    layout = next((x for x in layouts if x.name.lower() == want), None)
+    bird_layout = next((x for x in layouts if x.name == "Title Only"), None) if theme else None
+    layout = next((x for x in layouts if x.name.lower() == want), None) if want else bird_layout
     note = ""
     if layout is None:
         # a title with a body: the file's own « Title and Content » kind of layout (a title and a body placeholder),
@@ -1032,6 +1033,12 @@ def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str]) -> None:
             or (after.slide_layout if after is not None else layouts[0])  # fmt: skip
         if want:
             note = f" (layout « {op['layout']} » is not in this file: « {layout.name} » used)"
+    bullets = [str(b) for b in op.get("bullets") or [] if str(b).strip()] or \
+        ([str(op["text"])] if op.get("text") else [])  # fmt: skip
+    use_bird = theme and layout.name in ("Title Only", "Blank")
+    if use_bird and not office_deck.fits_insert(str(op["title"]), bullets):
+        log.append("refused add_slide: too much text to fit, shorten the title or split the points across slides")
+        return
     new = prs.slides.add_slide(layout)
     el = lst[-1]
     if m:
@@ -1040,16 +1047,29 @@ def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str]) -> None:
         lst.remove(el)
         anchor.addnext(el)
         tails[key] = el
+    if use_bird:
+        office_deck.draw_inserted(new, str(op["title"]), bullets, theme, prs.core_properties.title)
+    else:
+        _fill_slide(prs, new, str(op["title"]), bullets)
+    if op.get("notes"):
+        new.notes_slide.notes_text_frame.text = str(op["notes"])
+    where = f"after slide {list(lst).index(el)}" if after is not None else "first"
+    log.append(f"add_slide « {_short(op['title'], 60)} » {where}, layout « {layout.name} », "
+               f"{len(bullets)} line(s){note}")  # fmt: skip
+
+
+def _fill_slide(prs, new, heading, bullets):
+    from pptx.util import Pt
+
     title = new.shapes.title
     w, h = prs.slide_width, prs.slide_height
     if title is None:
         title = new.shapes.add_textbox(int(w * 0.08), int(h * 0.05), int(w * 0.84), int(h * 0.2))
         title.text_frame.word_wrap = True
+    title.text_frame.text = heading
+    if not title.is_placeholder:
         title.text_frame.paragraphs[0].font.size = Pt(28)
         title.text_frame.paragraphs[0].font.bold = True
-    title.text_frame.text = str(op["title"])
-    bullets = [str(b) for b in op.get("bullets") or [] if str(b).strip()] or \
-        ([str(op["text"])] if op.get("text") else [])  # fmt: skip
     body = next((p for p in new.placeholders if p.has_text_frame and p != new.shapes.title
                  and _ph(p) in ("body", "object", "subtitle")), None)  # fmt: skip
     if bullets and body is None:
@@ -1064,18 +1084,19 @@ def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str]) -> None:
             for p in tf.paragraphs:
                 p.font.size = Pt(20)
                 p.space_after = Pt(10)
-    if op.get("notes"):
-        new.notes_slide.notes_text_frame.text = str(op["notes"])
-    where = f"after slide {list(lst).index(el)}" if after is not None else "first"
-    log.append(f"add_slide « {_short(op['title'], 60)} » {where}, layout « {layout.name} », "
-               f"{len(bullets)} line(s){note}")  # fmt: skip
 
 
 def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from pptx import Presentation
 
+    from birds.harness import office_deck
+
     prs = Presentation(io.BytesIO(data))
     slides = list(prs.slides)
+    structural = any(op["op"] in ("add_slide", "move_slide")
+                     or (op["op"] == "delete" and re.fullmatch(r"s\d+", op["id"])) for op in ops)
+    themed = structural and (prs.slide_width, prs.slide_height) == (office_deck._W, office_deck._H)
+    theme = bird_look(prs) if themed else ""
     by_id = {id(s): el for s, el in zip(slides, list(prs.slides._sldIdLst), strict=True)}
     gone: set[int] = set()
     tails = {}
@@ -1086,9 +1107,11 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         k = int(m.group(1)) if m else 0
         if name == "set_theme":
             _pptx_theme(prs, op, log)
+            if themed:
+                theme = bird_look(prs)
             continue
         if name == "add_slide":
-            _add_slide(prs, slides, by_id, tails, op, log)
+            _add_slide(prs, slides, by_id, tails, op, log, theme)
             continue
         if name == "replace_text" and not oid:
             n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for s in prs.slides
@@ -1192,6 +1215,8 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                        f"refused replace_text « {_short(op['find'], 40)} »: this text is not in {oid}")  # fmt: skip
         else:
             _wrong(op, "pptx", log)
+    if theme and list(prs.slides) != slides:
+        office_deck.renumber(prs)
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()
