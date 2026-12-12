@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from birds.engine.store import EngineStore, MemoryCalls
-from birds.web import accounts, atelier_resume, codegit_web
+from birds.web import accounts, atelier_plan, atelier_resume, codegit_web
 from birds.web.server import create_app
 from birds.web.settings import Settings
 from birds.web.workspace.crypto import Keyring
@@ -76,6 +76,89 @@ def _track(ticket, head=""):
                                       "branch": "main", "mark": "empty-01234567"}})
     ticket.track(ws, "a" * 32, "b01234567")
     return ws
+
+
+@pytest.mark.parametrize(("lang", "failed", "incomplete"), [("fr", True, False), ("en", False, True)])
+def test_interrupted_before_first_write_offers_a_manual_plan_without_replaying_files(
+        scenario, monkeypatch, lang, failed, incomplete):
+    from birds.web import atelier_turn, canvas_work
+    from tests.test_live_turns import frames
+
+    client, ticket, repo, token, sha = scenario
+    _track(ticket, sha)
+    ticket.store.update_session(ticket.id, lambda row: {**row, "lang": lang})
+    ticket.progress = atelier_plan.Progress(0, 3)
+    assert ticket.saving()
+    # A final progress event arrived after the last checkpoint. Only counts may survive.
+    ticket.progress = atelier_plan.Progress.from_step({
+        "status": "done", "tool": "todo_write", "arguments": {
+            "todos": [{"content": "private text", "status": status}
+                      for status in ("completed", "in_progress", "pending")]}})
+    ticket.end(None, *ticket.canvas, failed, incomplete=incomplete)
+    snapshot = ticket.read()
+    assert snapshot["head"] is None and snapshot["plan"] == {"done": 1, "total": 3}
+    assert "private text" not in str(snapshot) and token not in str(ticket.store.raw.sessions)
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda *_: pytest.fail("no VM"))
+    monkeypatch.setattr(canvas_work, "_tree_text", lambda *_: pytest.fail("no file replay"))
+    for query in ("&after=3", "&project=1"):
+        response = client.get(URL + query)
+        assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+        events = frames(response.text)
+        assert [e["type"] for e in events] == ["answer", "final", "suggestions", "done"]
+        answer, final, suggestions, _ = events
+        assert answer["stop_reason"] == "interrupted"
+        assert ("inchangée" if lang == "fr" else "unchanged") in answer["content"]
+        assert ("1 étape sur 3" if lang == "fr" else "1 of 3") in answer["content"]
+        assert final["pending"] == ["suggestions"]
+        assert suggestions["items"] == [atelier_plan.resume_chip(lang)]
+        assert not any(s in response.text for s in ("Temps", "private text", token, sha, "vm.invalid"))
+    assert ticket.read() == snapshot and repo.ref() == sha and len(repo.log()) == 1
+
+
+@pytest.mark.parametrize("reason", [
+    "different_user", "owner", "branch", "head", "no_base", "no_plan", "complete", "success", "candidate",
+    "expired", "revoked",
+])
+def test_no_commit_plan_rejects_unknown_stale_closed_or_unrelated_work(scenario, reason):
+    client, ticket, repo, token, sha = scenario
+    ws = _track(ticket, "" if reason == "no_base" else sha)
+    if reason != "no_plan":
+        ticket.progress = atelier_plan.Progress(1 if reason == "complete" else 0, 1)
+    if reason == "candidate":
+        ws.before_publish("c" * 40)
+    ticket.end(None, *ticket.canvas, reason != "success")
+    row = ticket.read()
+    if reason == "different_user":
+        client.app.state.account_of = lambda _: accounts.Member("12345678-1234-1234-1234-123456789abc", "a@example.com")
+    elif reason == "owner":
+        codegit_web.STORE.write_meta(token, {"owner": "user:someone-else"})
+    elif reason == "branch":
+        repo.create_branch("elsewhere")
+        repo.set_head("elsewhere")
+        assert repo.ref() == sha
+    elif reason == "head":
+        repo.commit({"index.html": b"<h1>Autre version</h1>"}, "Later")
+    elif reason == "expired":
+        ticket.store.update_session(ticket.id, lambda state: {**state, "exp": int(time.time()) - 1})
+    elif reason == "revoked":
+        ticket.store.revoke(ticket.id)
+    if reason != "different_user":
+        assert not ticket.events(row, codegit_web.STORE)
+    response = client.get(URL + "&project=1")
+    assert "turn_gone" in response.text and "suggestions" not in response.text
+
+
+def test_saved_project_also_announces_late_resume_suggestion(scenario):
+    from tests.test_live_turns import frames
+
+    client, ticket, _, _, sha = scenario
+    _track(ticket)
+    ticket.progress = atelier_plan.Progress(0, 2)
+    ticket.end(sha, *ticket.canvas, False, incomplete=True)
+    events = frames(client.get(URL).text)
+    assert [e["type"] for e in events] == ["project", "canvas", "answer", "final", "suggestions", "done"]
+    assert events[3]["pending"] == ["suggestions"]
+    assert events[4]["items"] == [atelier_plan.resume_chip("fr")]
 
 
 def test_explicit_project_check_bypasses_the_live_stream_once(scenario, monkeypatch):

@@ -50,7 +50,7 @@ __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
 ART_VERSION = 4  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
-# Bird's five deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
+# Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
 # (tests/test_birddeck.py checks they are equal: one Bird look whatever builds the deck)
 THEMES = {
     "corporate": {"bg": "FFFFFF", "ink": "121A2E", "head": "0B1B3F", "accent": "1E5BD8", "muted": "586078",
@@ -68,9 +68,25 @@ THEMES = {
     "night": {"bg": "0F1424", "ink": "E8ECF5", "head": "FFFFFF", "accent": "7FA4FF", "muted": "9AA4BC",
               "soft": "232B42", "tint": "161C2E", "hair": "2A3350", "dark": "070A14", "on-dark": "C9D3EA",
               "accent2": "A78BFA", "chart": "5B8DEF,A78BFA,5BD69B,F2B25C,7FA4EE,9AA4BC"},
+    "atlas": {"bg": "F9FCFA", "ink": "152B2D", "head": "073B40", "accent": "006962", "muted": "4B6261",
+              "soft": "CFEDE3", "tint": "EDF6F2", "hair": "CBDDD8", "dark": "073337", "on-dark": "C7E8DE",
+              "accent2": "FF9D52", "chart": "006962,DE671C,3457A4,883859,66873E,455459"},
+    "iris": {"bg": "FBFAFF", "ink": "231F3B", "head": "292055", "accent": "5D42BD", "muted": "625D76",
+             "soft": "E6E1FA", "tint": "F3F0FB", "hair": "DCD6ED", "dark": "251E51", "on-dark": "E1DBFC",
+             "accent2": "B5A2FF", "chart": "5D42BD,00766F,BD543D,31497E,AD497F,645D74"},
+    "print": {"bg": "FFFCF3", "ink": "21201C", "head": "1B1B1A", "accent": "B6321E", "muted": "645F55",
+              "soft": "F7E3D7", "tint": "F7F3E9", "hair": "DDD5C6", "dark": "1B1B1A", "on-dark": "EDE5D2",
+              "accent2": "FF6847", "chart": "B6321E,272724,326477,9E7429,50644C,785A8D"},
+    "rosewood": {"bg": "FFFAF8", "ink": "311E25", "head": "532237", "accent": "982753", "muted": "705562",
+                 "soft": "F6DBE1", "tint": "FBF0EF", "hair": "E8D2D7", "dark": "44192C", "on-dark": "F4DBDF",
+                 "accent2": "FFACBB", "chart": "982753,176D6D,B06D36,4A5798,684A65,756257"},
+    "tide": {"bg": "FAFCFF", "ink": "162C45", "head": "112F67", "accent": "154FC0", "muted": "516280",
+             "soft": "D7E8FE", "tint": "EDF5FB", "hair": "C8DAEB", "dark": "092B61", "on-dark": "CFE3FF",
+             "accent2": "61E6C7", "chart": "154FC0,008272,AD483A,6E4BA4,B47B1A,465669"},
 }  # fmt: skip
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the render there is the render in PowerPoint
-MOTIFS = {"corporate": "routes", "modern": "orbit", "forest": "waves", "night": "orbit", "warm": "arches"}
+MOTIFS = {"corporate": "routes", "modern": "orbit", "forest": "waves", "night": "orbit", "warm": "arches",
+          "atlas": "waves", "iris": "orbit", "print": "none", "rosewood": "arches", "tide": "waves"}
 W, H = 13.333, 7.5  # inches, 16:9
 M = 0.6  # margin
 CONTENT_TOP, CONTENT_BOTTOM = 2.0, 6.75
@@ -397,7 +413,7 @@ def _curve(shape, points, width, colour):
 
 
 class Deck:
-    """One presentation. ``theme``: corporate | modern | warm | forest | night; ``accent``: an RRGGBB colour that
+    """One presentation. ``theme``: a palette from THEMES; ``accent``: an RRGGBB colour that
     replaces the theme's accent (the person asked for one); ``lang``: fr | en (the words Bird adds: Source, Sources)."""
 
     def __init__(self, title: str, subtitle: str = "", theme: str = "corporate", accent: str | None = None,

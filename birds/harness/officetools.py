@@ -290,18 +290,23 @@ def _read_for_edit(src: Path, version: int, args: dict) -> bytes:
 
 def read_map(ctx, path: Path, version: int, got: dict[int, Path], start: int = 0) -> str:
     """What read_file gives for an office file: its map with ids (officemap.outline), one page of it."""
-    try:
-        data = _read(path)
-        o = officemap.outline(data, path.name, start=start)
-    except ValueError as e:
-        raise guard.ToolError(str(e)) from None
     head = f"{path.name} — version {version}" + (f" of {max(got)} (the newest is {got[max(got)].name})"
                                                  if version != max(got) else
                                                  f", the newest ({len(got)} version(s) kept)" if len(got) > 1 else "")
     how = ("Map of the real file, ids in brackets. To change it: edit_office_file (operations by id)"
            + (" or run_office_script (a Python script run on the file)" if _runner_on(ctx) else "")
            + "; never rebuild it with make_slides / make_document / make_sheet.")
-    return f"{head}\nbase_revision={_revision(version, data)}\n{how} Pass this base_revision with the edit.\n{o['text']}"
+    try:
+        data = _read(path)
+        prefix = f"{head}\nbase_revision={_revision(version, data)}\n{how} Pass this base_revision with the edit.\n"
+        # The transport truncates at max_result_chars. Page by complete map items
+        # *before* that cut, reserving room for the untrusted-data note and cursor.
+        cap = int(ctx.config.max_result_chars or 6000)
+        room = cap - len(guard.wrap_untrusted(prefix, ctx.lang)) - 128
+        o = officemap.outline(data, path.name, start=start, max_chars=room)
+    except ValueError as e:
+        raise guard.ToolError(str(e)) from None
+    return prefix + o["text"]
 
 
 def _runner_on(ctx) -> bool:

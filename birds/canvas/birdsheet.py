@@ -55,6 +55,16 @@ THEMES = {  # birddeck.THEMES' colours (tests/test_birdsheet.py checks they are 
                "tint": "F2F7EF", "hair": "DCE5DA", "chart": "2E7D52,12301F,5B7BB8,A58418,B3611F,5C6B61"},
     "night": {"ink": "121A2E", "head": "070A14", "accent": "3D6FE0", "muted": "586078", "soft": "E2E9F8",
               "tint": "F4F6FB", "hair": "D9DEE8", "chart": "3D6FE0,7C5CE0,0F9E7A,C27A2C,5B8DEF,586078"},
+    "atlas": {"ink": "152B2D", "head": "073B40", "accent": "006962", "muted": "4B6261", "soft": "CFEDE3",
+              "tint": "EDF6F2", "hair": "CBDDD8", "chart": "006962,DE671C,3457A4,883859,66873E,455459"},
+    "iris": {"ink": "231F3B", "head": "292055", "accent": "5D42BD", "muted": "625D76", "soft": "E6E1FA",
+             "tint": "F3F0FB", "hair": "DCD6ED", "chart": "5D42BD,00766F,BD543D,31497E,AD497F,645D74"},
+    "print": {"ink": "21201C", "head": "1B1B1A", "accent": "B6321E", "muted": "645F55", "soft": "F7E3D7",
+              "tint": "F7F3E9", "hair": "DDD5C6", "chart": "B6321E,272724,326477,9E7429,50644C,785A8D"},
+    "rosewood": {"ink": "311E25", "head": "532237", "accent": "982753", "muted": "705562", "soft": "F6DBE1",
+                 "tint": "FBF0EF", "hair": "E8D2D7", "chart": "982753,176D6D,B06D36,4A5798,684A65,756257"},
+    "tide": {"ink": "162C45", "head": "112F67", "accent": "154FC0", "muted": "516280", "soft": "D7E8FE",
+             "tint": "EDF5FB", "hair": "C8DAEB", "chart": "154FC0,008272,AD483A,6E4BA4,B47B1A,465669"},
 }  # fmt: skip
 FONT = "Arial"
 FORMATS = {  # number formats: the codes are Excel's, shown in the reader's own locale (« 1 234,50 € » in French)
@@ -453,10 +463,14 @@ class _Sheet:
         ch.style = 2
         if where == "below" or t["sheet"] != self.name:
             anchor_row, anchor_col = self.row, 2
-            self.row += 19
         else:
-            anchor_row, anchor_col = t["top"], t["left"] + len(t["columns"]) + 1
-            self.row = max(self.row, t["top"] + 19)
+            # Only the block immediately after the source table owns its right-hand slot.
+            # A later chart keeps the same column but must clear all intervening blocks.
+            previous = self.blocks[-1]
+            beside = previous["kind"] == "table" and previous["name"] == t["name"]
+            anchor_row = t["top"] if beside else self.row
+            anchor_col = t["left"] + len(t["columns"]) + 1
+        self.row = max(self.row, anchor_row + 19)
         self.ws.add_chart(ch, f"{get_column_letter(anchor_col)}{anchor_row}")
         self.max_col = max(self.max_col, anchor_col + 8)
         b.charts += 1
@@ -483,6 +497,8 @@ class _Sheet:
         ws.print_options.horizontalCentered = True
         ws.page_margins.left = ws.page_margins.right = 0.5
         ws.page_margins.top, ws.page_margins.bottom = 0.6, 0.6
+        # A default 0.5-inch footer leaves only 7.2 pt for an 8 pt line in Calc.
+        ws.page_margins.footer = min(ws.page_margins.footer, 0.3)
         ws.oddFooter.left.text = self.book.title.replace("&", "&&")[:80] + " — &A"
         ws.oddFooter.right.text = f"{WORDS[self.book.lang]['page']} &P / &N"
         ws.oddFooter.left.size = ws.oddFooter.right.size = 8

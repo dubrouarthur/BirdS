@@ -99,7 +99,7 @@ Avoid repeating numbers in three formats, generic conclusions, labels like 'Intr
 API (choose, do not copy this sequence; d.save() last):
 from birddoc import Doc
 d = Doc("Your title", subtitle="", lang="fr")  # set kind="memo" for concise work, "report" for depth, or \
-"letter", "cv", "contract". Set theme= warm | forest | modern | night | corporate. Optional serif=True for \
+"letter", "cv", "contract". theme= warm | forest | modern | night | corporate or below. Optional serif=True for \
 editorial headings, accent="RRGGBB" for a distinctive readable colour.
 # report / memo / procedure / course
 # Open directly on useful content. Only for a long report or an explicit request, optionally start with
@@ -152,7 +152,7 @@ remplacer » — never presented as facts, never all zeros, never a question fir
 (sheets, tables, headers, titles, notes, key figures) in the person's language, with lang="en" for English.
 Script:
 from birdsheet import Book
-b = Book(title, theme="corporate", lang="fr")   # corporate | modern | warm | forest | night, optional accent="RRGGBB"
+b = Book(title, theme="corporate", lang="fr")   # corporate | modern | warm | forest | night or below, optional accent="RRGGBB"
 b.inputs("Hypothèses", [("prix_unitaire", "Prix unitaire", 12.5, "eur2", "exemple à remplacer"), ("taux_tva", \
 "Taux de TVA", 0.2, "pct")])   # (name, label, value, format, note): each name is an Excel name the formulas use
 s = b.sheet("Détail", title="…", note="units, period, how to read it")
@@ -178,7 +178,15 @@ is made. `path` alone (no code, no replace) shows the workbook again as it is: w
 already has (a total, a chart), show it and say where it is."""
 
 
-STYLE = " Preserve existing branding on edits. On new files choose your own design or borrow a theme and accent, e.g. warm + 953D29 for editorial, modern + 006A76 for analysis or corporate + 713B80 for a brief. Keep related files coherent and charts editable. "
+STYLE = " Keep related files coherent and charts editable."
+GUIDE_WORD += deckcode.design_options(
+    atlas="finding then options table", iris="numbered steps then warning", print_="essay with captioned photo",
+    rosewood="verified quote then profile", tide="chart then implications",
+)
+GUIDE_EXCEL += deckcode.design_options(
+    atlas="ranked bars beside totals", iris="inputs feeding scenarios", print_="ledger then totals",
+    rosewood="budget vs actual, highlight gaps", tide="monthly trend below table",
+)
 
 
 def schema(kind: str) -> dict:

@@ -429,6 +429,7 @@ export function renderImage(w, turn) {
     const made = blobOf(file);
     if (!made) return gone();
     const img = h("img", { class: "image-picture", alt: w.alt || w.title || it("caption"), width: w.width, height: w.height, decoding: "async" });
+    img._birdImageFile = file; // DOM only: match the actual download, even when two turns reuse a name
     const ready = () => {
       figure.removeAttribute("data-loading");
       figure.removeAttribute("aria-busy");

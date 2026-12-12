@@ -1,5 +1,18 @@
 # Bird · Feuille de route du 12 décembre 2026
 
+[Galerie des thèmes natifs](themes-bird-2026-12-12.md) · [Avancées de l’agent et essais à mener](agent-cli-2026-12-12.md)
+
+## Dernière passe sur l’expérience utilisateur
+
+| Écran | Comportement vérifié | Contrôle à poursuivre |
+|---|---|---|
+| Chat et projets | La bienvenue différée laisse les réglages accessibles. Le sélecteur conserve le nom complet des projets longs. Sur petit écran, le bouton du projet laisse la place au modèle. | Refaire le parcours sur Safari iOS et Chrome Android avec clavier physique et virtuel. |
+| Bird Image | Le second téléchargement disparaît quand l’image est décodée et téléchargeable. Une image illisible conserve le fichier de secours. | Valider une retouche avec le fournisseur réel après rechargement. |
+| Studio | Le refus temporaire conserve la demande et indique le délai de réessai. Un clic de l’utilisateur reste nécessaire. | Mesurer le délai et la réussite du réessai à charge réelle. |
+| Classeur | Deux graphiques issus du même tableau occupent des emplacements distincts, même après un autre bloc. Le pied imprimé dispose de son propre espace. | Vérifier les ancrages après déplacement et changement d’échelle dans Excel. |
+
+[Projet sur mobile](documents-2026-12-12/projet-mobile.png) · [Réessai dans le Studio](documents-2026-12-12/studio-attente.png) · [Présentation sur mobile](documents-2026-12-12/editeur-mobile.png)
+
 Les éléments de la colonne « État observé » sont dans le dépôt ou ont fait l’objet de la mesure indiquée. La colonne de droite précise le prochain résultat à démontrer. Un essai avec un fournisseur simulé ne valide pas ses accès de production.
 
 ## Éditeurs et Microsoft 365 en priorité

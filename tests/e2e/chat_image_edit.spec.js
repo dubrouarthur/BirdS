@@ -60,7 +60,9 @@ async function scenario(browser, lang, typed = false) {
   await p.route("**/api/chat", route => {
     sent.push(route.request().postDataJSON());
     const turn = sent.length === 1 ? answer(1, first) : sent.length === 2 ? answer(2, jpeg) :
+      typed ? answer(3, "QUJD") : // valid base64 but the picture cannot be decoded
       { type: "answer", content: "OK", stop_reason: "answer" };
+    if (!typed && sent.length === 1) turn.files.push({ name: "annexe.txt", data: "QUJD", size: 3, mime: "text/plain" });
     const body = [turn, { type: "final", pending: [] }, { type: "done" }].map(e => `data: ${JSON.stringify(e)}\n\n`).join("");
     return route.fulfill({ contentType: "text/event-stream", body });
   });
@@ -75,6 +77,13 @@ async function scenario(browser, lang, typed = false) {
   const dialog = p.locator(".image-edit");
   const submit = dialog.locator('[data-act="image-submit"]');
   await cards.first().locator(".image-picture").waitFor();
+  await p.waitForFunction(() => document.querySelector(".image-picture")?.naturalWidth > 0);
+  const fileCard = version => p.locator('.file-card[data-file="' + name(version) + '"]');
+  await fileCard(1).waitFor({state:"detached"});
+  const download = p.waitForEvent("download");
+  await cards.first().locator('[data-act="image-download"]').click();
+  assert.match((await download).suggestedFilename(), /\.jpg$/);
+  if (!typed) await p.locator('.file-card[data-file="annexe.txt"] .card-dl').waitFor();
   assert.match(await cards.first().innerText(), phone ? /image du jour/ : /image for today/);
   assert.match(await cards.first().innerText(), /Word.*PowerPoint.*\d\d:\d\d/);
   assert.equal(await p.locator("#image-edit-css").count(), 0);
@@ -93,7 +102,11 @@ async function scenario(browser, lang, typed = false) {
     await cards.nth(1).waitFor();
     await p.reload();
     await cards.nth(1).locator(".image-picture").waitFor();
+    await fileCard(2).waitFor({state:"detached"});
     await edit(2,phone?"en aquarelle":"in watercolor",jpeg);
+    await p.locator('.widget-image[data-state="gone"]').waitFor();
+    await fileCard(3).locator(".card-dl").waitFor();
+    assert.equal(await fileCard(1).count(),0);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
     console.log(lang,"typed style → latest JPEG, reload → version 2, no upload or notes");

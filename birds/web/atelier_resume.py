@@ -1,4 +1,4 @@
-"""Recover a private Atelier commit after a reload on a different web instance.
+"""Recover a private Atelier commit or an interrupted plan after a reload on a different web instance.
 
 Only short-lived pointers and checklist counts go into the existing sealed engine store. Never store
 the transcript, prompt, stdout, answer or credentials in the recovery record.
@@ -197,7 +197,9 @@ class Receipt:
     def end(self, head, aid, version, failed, *, incomplete=False):
         if self.started:
             try:
-                self.store.update_session(self.id, lambda row: {**row, "end": True, "head": head,
+                # Polling can fail after a plan update and before the next lease renewal.
+                latest = {"plan": self.progress.snapshot()} if self.progress is not None else {}
+                self.store.update_session(self.id, lambda row: {**row, **latest, "end": True, "head": head,
                                                                 "aid": aid, "base": version, "failed": failed,
                                                                 "incomplete": incomplete})
             except Exception:  # noqa: BLE001 - the Git save already stands
@@ -242,7 +244,7 @@ class Receipt:
         token, head, lang = row["project"], row.get("head"), row["lang"]
         fr = lang != "en"
         if not head:
-            return []
+            return self._plan_only(row, projects)
         try:
             repo = projects.open(token)
             if projects.owner(token) != self.user or repo.ref() != head:
@@ -272,15 +274,44 @@ class Receipt:
         elif row.get("incomplete"):
             text += (" Au moins une étape n’a pas abouti. Vérifiez le résultat." if fr else
                      " At least one step did not complete successfully. Check the result.")
+        partial = any(row.get(k) for k in ("collecting", "interrupted", "failed", "incomplete"))
+        return events + _answer(text, lang, atelier_plan.Progress.restore(row), partial)
+
+    def _plan_only(self, row, projects):
+        """No publication. Offer a manual follow-up on an existing, unchanged project only."""
+        job = row.get("job")
         plan = atelier_plan.Progress.restore(row)
-        if plan and plan.open:
-            text += " " + plan.notice(lang)
-        partial = any(row.get(k) for k in ("collecting", "interrupted", "failed", "incomplete")) or (plan and plan.open)
-        events.extend([{"type": "answer", "content": text,
-                        "stop_reason": "interrupted" if partial else "answer"}, {"type": "final"}])
-        if plan and plan.open:
-            events.append({"type": "suggestions", "items": [atelier_plan.resume_chip(lang)], "source": "harness"})
-        return [*events, {"type": "done"}]
+        if (row.get("end") is not True or row.get("candidate") or not plan or not plan.open
+                or not any(row.get(k) is True for k in ("failed", "incomplete", "interrupted"))
+                or not isinstance(job, dict) or not job.get("head") or not job.get("branch")):
+            return []
+        token, lang = row["project"], row["lang"]
+        try:
+            repo = projects.open(token)
+            # Recheck the sealed receipt after a potentially slow fetch. An expired or revoked plan
+            # cannot authorize a suggestion, even if the branch still points to the original commit.
+            if (self.read() != row or projects.owner(token) != self.user
+                    or repo.head_branch() != job["branch"] or repo.ref() != job["head"]):
+                return []
+        except Exception:  # noqa: BLE001 - a missing project or an uncertain base cannot be resumed
+            return []
+        text = ("The task stopped. The saved project is unchanged. No commands were run again." if lang == "en" else
+                "La tâche s’est interrompue. La version enregistrée du projet est inchangée. "
+                "Aucune commande n’a été relancée.")
+        return _answer(text, lang, plan, True)
+
+
+def _answer(text, lang, plan, partial):
+    final = {"type": "final"}
+    events = []
+    if plan and plan.open:
+        text += " " + plan.notice(lang)
+        partial = True
+        # The browser only reads events after final when they are announced as pending.
+        final["pending"] = ["suggestions"]
+        events.append({"type": "suggestions", "items": [atelier_plan.resume_chip(lang)], "source": "harness"})
+    return [{"type": "answer", "content": text, "stop_reason": "interrupted" if partial else "answer"},
+            final, *events, {"type": "done"}]
 
 
 def for_request(request, turn):

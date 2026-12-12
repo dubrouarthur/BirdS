@@ -4,7 +4,7 @@ from types import SimpleNamespace as Obj
 
 import pytest
 
-from birds.harness.agent import Run
+from birds.harness.agent import Run, Step
 from birds.harness.config import Config
 from birds.harness.llm import Cancelled
 from birds.web import atelier_turn, office_turn
@@ -231,6 +231,31 @@ def test_unusable_latest_document_does_not_confirm_a_previous_version(tmp_path):
     office_turn._check_delivery(run, "make_word", tmp_path, 100, "fr")
     assert run.answer == "Le fichier Word est vide."
     assert run.report["atelier_incomplete"] and run.files == ["bird_out/x.docx"]
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_last_verified_edit_wins_across_office_tools_and_optional_search(tmp_path, repair):
+    dest = tmp_path / "bird_out"
+    dest.mkdir()
+    (dest / "x.docx").write_bytes(b"first")
+    answer = "The corrected version is ready."
+    run = Run(answer=answer, files=["bird_out/x.docx"], steps=[
+        Step(0, "edit_office_file", {}, info={"office": {"file": "x.docx"}}),
+        Step(1, "run_office_script", {}, error="engine_tool"),
+        Step(2, "read_attachment", {}),
+    ])
+    if repair:
+        (dest / "x-v2.docx").write_bytes(b"second")
+        run.files.append("bird_out/x-v2.docx")
+        run.steps.append(Step(3, "edit_office_file", {}, info={"office": {"file": "x-v2.docx"}}))
+    run.steps.append(Step(4, "read_page", {}, error="engine_tool"))
+    office_turn._check_delivery(run, "make_word", tmp_path, 100, "en")
+    if repair:
+        assert run.answer == answer and not run.report.get("atelier_incomplete")
+    else:
+        assert run.report["atelier_incomplete"] and answer not in run.answer
+        assert "latest change to the Word file failed" in run.answer
+        assert run.files == ["bird_out/x.docx"]
 
 
 @pytest.mark.parametrize("mode", ["atelier", "work-docs"])

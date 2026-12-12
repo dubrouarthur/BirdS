@@ -320,6 +320,29 @@ def test_office_cli_repairs_powerpoint_then_delivers_word_in_the_same_turn(offic
                 assert entry["preview"]["kind"] == "document"
 
 
+def test_office_cli_keeps_v1_without_confirming_a_failed_revision_even_when_word_succeeds(office_driver):
+    prompt = ("Prépare une présentation PowerPoint et une note Word sur le T3 2026. "
+              "Garde la première version puis modifie la couverture de la présentation.")
+    deck = "mcp__bird__make_deck"
+    first = "resultats-du-trimestre.pptx"
+    claim = "La version corrigée est prête."
+    actions = [
+        (deck, {"code": SCRIPT}),
+        (deck, {"path": first, "replace": [{"old": "d.cover(", "new": "d.cover(image='missing.jpg', "}]}),
+        ("mcp__bird__make_word", {"code": NOTE}),
+    ]
+    run, events, machine, workspace = office_driver(prompt, actions, claim + " La marge est de 18 %.")
+    assert claim in machine.result["text"]
+    assert [bool(s.error) for s in run.steps] == [False, True, False]
+    assert run.report.get("atelier_incomplete")
+    assert "dernière modification du fichier PowerPoint" in run.answer
+    assert "18 %" in run.answer and claim not in run.answer and claim not in str(events)
+    assert "missing.jpg" not in str(events)
+    assert run.files == ["bird_out/" + first, "bird_out/resultats-du-trimestre.docx"]
+    assert len(Presentation(workspace / run.files[0]).slides) == 7
+    assert Document(workspace / run.files[1]).tables
+
+
 def test_office_cli_sees_an_empty_body_before_its_next_call_and_repairs_that_draft(office_driver, monkeypatch):
     # Simulate a writer losing the body after rendering an otherwise convincing preview.
     deliver = doccode._deliver

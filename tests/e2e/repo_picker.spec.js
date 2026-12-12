@@ -88,6 +88,14 @@ async function check(browser, width, lang, session) {
     await page.keyboard.press("Enter");
     await menu.waitFor({ state: "hidden" });
     assert.match(await btn.innerText(), /Nouveau projet 1|New project 1/);
+    if (phone) {
+      for (const selector of [".md-pill-short", ".rf-pill-name"]) {
+        const label = page.locator(".composer-row " + selector).first();
+        assert.ok(await label.evaluate(el => el.clientWidth > 1 && el.scrollWidth <= el.clientWidth + 1), selector);
+      }
+      if (process.env.SHOTS)
+        await page.screenshot({ path: path.join(process.env.SHOTS, width + "-" + lang + "-composer.png") });
+    }
     await btn.click();
     await menu.locator('[data-repo="' + id(0) + '"]').click();
     await btn.click();
@@ -100,6 +108,9 @@ async function check(browser, width, lang, session) {
     const search = menu.locator('[data-k="rp-search"]');
     await menu.locator("[data-gh]").first().waitFor();
     assert.equal(await menu.locator("[data-gh]").count(), 3);
+    assert.ok(await menu.locator(".rp-opt .rp-name").evaluateAll(labels =>
+      labels.every(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)),
+      "Distinguish repositories and projects even when only their suffix differs");
     await shot("connected");
     await act("gh-list").click();
     assert.equal(await search.count(), 0);

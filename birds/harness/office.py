@@ -21,7 +21,7 @@ FONT = "Calibri"
 # One palette per theme; the drawing code reads its colours from C (the theme of the file being built, a context
 # variable: two files built at once in two threads never mix their themes). Same grid and type scale for all.
 # built from the one source of the design tokens (birds/canvas/tokens.py PRESETS, the former copy verbatim)
-THEMES: dict[str, dict[str, str]] = {k: _tokens.office_c(_tokens.resolve({"base": k})[0]) for k in _tokens.PRESETS}
+THEMES: dict[str, dict[str, str]] = {k: _tokens.office_c(_tokens.resolve({"base": k})[0]) for k in _tokens.BASES}
 THEME_NAMES = {
     "corporate": {"fr": "Sobre", "en": "Corporate"},
     "modern": {"fr": "Moderne", "en": "Modern"},

@@ -4,6 +4,7 @@ description: "Présentation de Bird (diapos, pitch, formation, résultats) avec 
 ---
 
 # Présentation avec Bird
+Exemples facultatifs de theme= pour une création. atlas (grand chiffre puis comparaison), iris (question puis schéma légendé), print (frise et tournant), rosewood (photo et citation vérifiée), tide (courbe puis décision). Compose librement. Préserve la charte en révision.
 1. Quel fait le public doit-il comprendre ou quelle décision doit-il prendre ? Vérifie les faits avant de composer. N’invente aucun chiffre. Pour chaque comparaison, vérifie la période, l’unité, la base de calcul et la source.
 2. Écris un script birddeck avec make_deck. Conçois la couverture autour du sujet. Utilise une photo vérifiée et créditée si elle éclaire le propos. Sinon, soigne le titre et l’espace libre. Choisis une palette liée au sujet et réserve l’accent au détail décisif. Aligne les éléments et varie leur échelle. Chaque titre porte un constat que le visuel permet de vérifier. Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un schéma légendé avec d.custom, d.draw et d.label pour un mécanisme. Explique ce que le public doit y repérer. Alterne vues d’ensemble et détails selon le récit. Évite les grilles de cartes répétées. Place les précisions dans les notes et cite les preuves avec source=.
 3. Pour un exposé détaillé, vise 7 à 12 diapos. Respecte le total demandé, couverture comprise. Avec d.save(sources_slide=False), les références restent dans les notes sans ajouter de diapo.

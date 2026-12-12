@@ -13,7 +13,7 @@ import { isMcpStep, mcpCard } from "./mcp-step.js";
 import { birdIcon } from "./reflexion.js";
 import * as D from "./studio-data.js";
 import { STRINGS } from "./i18n.js";
-import { errorText } from "./errors.js";
+import { errorText, retryAfter } from "./errors.js";
 import { STUDIO_STRINGS } from "./studio-i18n.js";
 import * as TPL from "./studio-templates.js";
 import * as L from "./studio-lib.js";
@@ -2189,6 +2189,24 @@ function paintTurn(turn) {
   else if (view.test.busy) ui.jump.hidden = false;
 }
 
+function testFailure(turn) {
+  const retry = button("btn-outline btn-small", "retry", t("studio.test.retry"), () => regenerate(turn), { "data-sd-retry": "1" });
+  const wait = h("p", { class: "sd-msg-note" });
+  const failure = h("div", { class: "sd-msg-fail" },
+    h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })),
+    wait, retry);
+  // Only the person can resend. A detached Studio stops ticking and rebuilds from the deadline on return.
+  function tick() {
+    const s = Math.ceil((turn.retryAt - Date.now()) / 1000);
+    retry.disabled = s > 0;
+    if (!retry.disabled) return wait.remove();
+    wait.textContent = t("error.rate.wait", { s });
+    setTimeout(() => retry.isConnected && tick(), 1000);
+  }
+  tick();
+  return failure;
+}
+
 function paintAssistant(turn) {
   const el = turn.el;
   const k = turn.keys;
@@ -2228,9 +2246,7 @@ function paintAssistant(turn) {
     k.tail = tailKey;
     el.root.classList.toggle("sd-msg-done", !!(turn.done || turn.error || turn.stopped));
     el.tail.replaceChildren(
-      turn.error ? h("div", { class: "sd-msg-fail" },
-        h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })),
-        button("btn-outline btn-small", "retry", t("studio.test.retry"), () => regenerate(turn), { "data-sd-retry": "1" })) : "",
+      turn.error ? testFailure(turn) : "",
       turn.stopped ? h("p", { class: "sd-msg-note", text: t("studio.test.stopped") }) : "",
       turn.done && turn.text ? h("div", { class: "sd-msg-actions" },
         button("btn-quiet btn-icon btn-small", "copy", t("studio.test.copy"), () => copyAnswer(turn)),
@@ -2331,6 +2347,16 @@ function regenerate(turn) {
   run(history());
 }
 
+function failTest(turn, error, status) {
+  let code = D.testErrorCode({ status, code: error?.code, offline: navigator.onLine === false });
+  if (status === 429 && code !== "quota_reached") code = "rate_limited";
+  if (code === "rate_limited") {
+    const seconds = retryAfter(error.retryHeader, retryAfter(error.retry_after, 60));
+    turn.retryAt = Date.now() + seconds * 1000;
+  }
+  turn.error = errorText(code, t, activeMode());
+}
+
 async function run(messages, extra = {}, resumeTurn = null) {
   const tt = view.test;
   tt.cid ||= crypto.randomUUID?.() || "00000000-0000-4000-8000-000000000000";
@@ -2338,6 +2364,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   if (!resumeTurn) tt.turns.push(turn);
   turn.done = false;
   turn.error = null;
+  turn.retryAt = 0;
   turn.stopped = false;
   tt.busy = true;
   tt.sig = testSig();
@@ -2363,7 +2390,8 @@ async function run(messages, extra = {}, resumeTurn = null) {
       } catch {
         /* not JSON */
       }
-      throw Object.assign(new Error("test failed"), { status: res.status, code: detail?.code });
+      throw Object.assign(new Error("test failed"), { status: res.status, code: detail?.code,
+        retryHeader: res.headers.get("Retry-After"), retry_after: detail?.retry_after });
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -2380,7 +2408,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
   } catch (e) {
     if (controller.signal.aborted) turn.stopped = !turn.confirm;
     // the chat's own sentences (errors.js), never the browser's « Failed to fetch » nor a bare « HTTP 429 »
-    else turn.error = errorText(D.testErrorCode({ status: e?.status || 0, code: e?.code, offline: navigator.onLine === false }), t, activeMode());
+    else failTest(turn, e, e?.status || 0);
   } finally {
     if (tt.controller === controller) tt.controller = null;
     tt.busy = false;
@@ -2437,7 +2465,7 @@ function apply(turn, ev) {
       turn.widgets = [...(turn.widgets || []).filter((w) => w.step !== ev.index), ...(Array.isArray(ev.widgets) ? ev.widgets : []).map((w) => ({ ...w, step: ev.index }))];
       break;
     case "error":
-      turn.error = errorText(D.testErrorCode({ status: 200, code: ev.code || "internal" }), t, activeMode()); // the server's own sentence is for logs
+      failTest(turn, ev, 200);
       break;
     default:
   }

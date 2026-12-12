@@ -1,5 +1,6 @@
 """The generated XLSX must leave room for every line, including in the bold total."""
 
+import pytest
 from openpyxl import load_workbook
 
 from birds.canvas.birdsheet import FORMATS, Book
@@ -59,6 +60,49 @@ def test_birdsheet_table_keeps_line_breaks_and_resolves_named_formulas(tmp_path)
     assert ws["D5"].value == "=C5*2" and ws["D7"].value == "=SUM(D5:D6)"
     assert ws["D5"].number_format == ws["D7"].number_format == FORMATS["eur2"]
     assert ws.tables["Budget"].ref == "B4:D6"
+
+
+@pytest.mark.parametrize("between", ["adjacent", "text", "wide_table", "below"])
+def test_native_charts_keep_distinct_positions_and_original_data(tmp_path, between):
+    book = Book("Ventes", folder=str(tmp_path))
+    sheet = book.sheet("Suivi")
+    sheet.table("Flux", ["Mois", "CA"], [["Mars", 12000], ["Avril", 14000]])
+    sheet.chart("column", "Flux", "Mois", "CA")
+    if between == "text":
+        sheet.text("Les ventes progressent en avril.")
+    elif between == "wide_table":
+        sheet.table("Autres", ["Ville", "Matin", "Midi", "Soir", "Nuit"], [["Paris", 1, 2, 3, 4]])
+    elif between == "below":
+        sheet.chart("area", "Flux", "Mois", "CA", where="below")
+    sheet.chart("line", "Flux", "Mois", "CA")
+    sheet.text("Fin du rapport")
+    ws = load_workbook(book.save()).active
+    charts = ws._charts
+    assert len(charts) == (3 if between == "below" else 2)
+    # OpenXML anchors are zero-based. The first chart sits beside B4:C6 in E4.
+    first, last = charts[0].anchor._from, charts[-1].anchor._from
+    assert (first.col, first.row) == (4, 3) and last.col == first.col
+    if between == "below":
+        assert charts[1].anchor._from.col == 1
+    if between in ("text", "wide_table"):
+        assert last.row >= next(c.row for c in ws["B"] if c.value in ("Les ventes progressent en avril.", "Paris"))
+    assert all(chart.series[0].val.numRef.f == "'Suivi'!$C$5:$C$6" for chart in charts)
+    for chart, stop in zip(charts, [c.anchor._from.row for c in charts[1:]] + [ws.max_row - 1], strict=True):
+        start = chart.anchor._from.row
+        available = sum(
+            ws.row_dimensions[i].height or ws.sheet_format.defaultRowHeight for i in range(start + 1, stop + 1)
+        )
+        assert available * 12700 > chart.anchor.ext.cy  # points to EMUs, with a gap before the next block
+
+
+def test_excel_footer_has_room_above_page_edge(tmp_path):
+    book = Book("Carnet du port", folder=str(tmp_path))
+    book.sheet("Ventes").text("Juin")
+    ws = load_workbook(book.save()).active
+    assert ws.oddFooter.left.text == "Carnet du port — &A"
+    assert ws.oddFooter.right.text == "Page &P / &N"
+    assert 0 < ws.page_margins.footer < ws.page_margins.bottom
+    assert 72 * (ws.page_margins.bottom - ws.page_margins.footer) >= 1.5 * ws.oddFooter.left.size
 
 
 def test_birdsheet_wraps_in_requested_width_without_shrinking_other_tables(tmp_path):

@@ -691,12 +691,12 @@ def test_provider_throttle_after_queue_heartbeat_is_not_replayed(monkeypatch):
     assert output.startswith(b": keep-alive") and b"relay: busy" in output and len(calls) == 1
 
 
-def test_in_band_throttle_after_tool_output_is_not_replayed():
+def test_in_band_throttle_does_not_expose_or_replay_tool_output():
     up = FakeUpstream(lines=[*STREAM[:2], sse({"error": {"code": 429, "retry_after": 1}})])
     r, clock = make(up)
     result = r.complete("Bearer " + tok(now=clock()), json.dumps({**json.loads(BODY), "stream": True}).encode())
     output = b"".join(result.stream)
-    assert output.count(b"write_file") == 1 and b"relay: busy" in output and len(up.sent) == 1
+    assert b"write_file" not in output and b"relay: busy" in output and len(up.sent) == 1
 
 
 def test_in_band_stream_throttle_preserves_busy_reason():
@@ -894,6 +894,109 @@ def test_finish_without_done_is_completed_once():
     assert json.loads(logs[-1])["finish"] == "tool_calls"
 
 
+def tool_delta(index, args, name=None, *, choice=0, finish=None):
+    call = {"index": index, "function": {"arguments": args}}
+    if name:
+        call.update(id=f"call_{choice}_{index}", type="function")
+        call["function"]["name"] = name
+    return sse({"choices": [{"index": choice, "delta": {"tool_calls": [call]}, "finish_reason": finish}]})
+
+
+@pytest.mark.parametrize(("argument", "finish"), [
+    ('{"file_path":"private', "length"),
+    ('{"file_path":"private', "tool_calls"),
+    ('{"file_path":"private', "stop"),
+    ('{"file_path":"private"}', "length"),
+    ('{"file_path":"private"}', "content_filter"),
+    ('{"value":NaN}', "tool_calls"),
+    ("", "tool_calls"),
+    ("[]", "tool_calls"),
+    (None, "tool_calls"),
+    ({"invalid": True}, "tool_calls"),
+])
+def test_incomplete_parallel_call_never_reaches_cli(argument, finish):
+    logs = []
+    lines = [*STREAM[:2], tool_delta(1, argument, "edit", finish=finish), *STREAM[-2:]]
+    up = FakeUpstream(lines=lines)
+    r, clock = make(up, logs=logs)
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    result = r.complete("Bearer " + tok(now=clock()), body)
+    data = b"".join(result.stream)
+    assert b"upstream_incomplete" in data and b"[DONE]" not in data
+    assert b"tool_calls" not in data and b"write_file" not in data
+    assert "private" not in str((logs, data)) and len(up.sent) == 1
+    assert json.loads(logs[-1])["status"] == 502
+    assert r.counters.usage("turn-0001")["requests"] == 1
+
+
+@pytest.mark.parametrize("reason", ["tool_calls", "stop"])
+def test_interleaved_parallel_calls_preserve_fragments_and_usage(reason):
+    logs = []
+    lines = [
+        tool_delta(0, '{"path":"', "read_file"), tool_delta(1, "", "write_file"),
+        tool_delta(1, '{"content":"a'), tool_delta(0, 'été"}'), tool_delta(1, 'b"}', finish=reason),
+        *STREAM[-2:],
+    ]
+    r, clock = make(FakeUpstream(lines=lines), logs=logs)
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    output = list(r.complete("Bearer " + tok(now=clock()), body).stream)
+    assert output[:5] == [line + b"\n\n" for line in lines[:5]]
+    assert output[-1] == b"data: [DONE]\n\n"
+    assert json.loads(logs[-1])["n_tool_calls"] == 2
+    assert r.counters.usage("turn-0001")["completion"] == 75
+
+
+@pytest.mark.parametrize("lines", [
+    [STREAM[2]],
+    [tool_delta(0, "{}", finish="tool_calls")],
+    [tool_delta(0, "{}", "edit"), tool_delta(0, "{}", "edit", choice=1, finish="tool_calls")],
+    [*STREAM[:3], tool_delta(1, "{}", "edit")],
+    [tool_delta(0, "{}", "edit", finish="length"), STREAM[2]],
+    [tool_delta(0, '{"x":', "edit"), tool_delta(0, "1}", choice=1, finish="tool_calls"), STREAM[2]],
+])
+def test_missing_or_unpaired_call_fails_closed(lines):
+    r, clock = make(FakeUpstream(lines=[*lines, STREAM[-1]]))
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    assert b"upstream_incomplete" in out and b"[DONE]" not in out and b"tool_calls" not in out
+
+
+def test_tool_staging_is_bounded_and_does_not_limit_text(monkeypatch):
+    monkeypatch.setattr(R, "MAX_TOOL_STREAM", 10)
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    text = sse({"choices": [{"index": 0, "delta": {"content": "A" * 100}, "finish_reason": "stop"}]})
+    for lines in (STREAM, [text, STREAM[-1]]):
+        r, clock = make(FakeUpstream(lines=lines))
+        out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+        if lines is STREAM:
+            assert b"upstream_incomplete" in out and b"write_file" not in out
+        else:
+            assert text in out and b"[DONE]" in out
+
+
+def test_text_before_tool_is_immediate_and_tool_wait_keeps_stream_alive(monkeypatch):
+    monkeypatch.setattr(R, "KEEPALIVE_S", 0.02)
+    text = sse({"choices": [{"delta": {"content": "Calcul…"}}]})
+    held = threading.Event()
+
+    def lines():
+        yield text
+        yield STREAM[1]
+        held.wait(timeout=2)
+        yield from STREAM[2:]
+
+    r, clock = make(lambda _: R.Upstream(200, lines=lines()))
+    body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+    stream = r.complete("Bearer " + tok(now=clock()), body).stream
+    try:
+        assert next(stream) == text + b"\n\n"
+        assert next(stream) == b": keep-alive\n\n"
+    finally:
+        held.set()
+    tail = b"".join(stream)
+    assert tail.count(b"write_file") == 1 and tail.endswith(b"data: [DONE]\n\n")
+
+
 @pytest.mark.parametrize("reason", ["stop", "length"])
 def test_stream_preserves_text_finish_reason_before_usage_and_done(reason):
     logs = []
@@ -925,6 +1028,19 @@ def test_whole_incomplete_answer_is_rejected(body):
     r, clock = make(lambda _: R.Upstream(200, body=body))
     rep = r.complete("Bearer " + tok(now=clock()), BODY)
     assert rep.status == 502 and rep.body["error"]["code"] == "upstream_incomplete"
+
+
+@pytest.mark.parametrize(("args", "finish"), [('{"path":"private', "tool_calls"), ("{}", "length"),
+                                             ("[]", "tool_calls"), ("{}", "content_filter")])
+def test_whole_tool_batch_is_checked_before_any_call_is_returned(args, finish):
+    body = answer(tool_calls=[{"function": {"name": "read_file", "arguments": "{}"}},
+                              {"function": {"name": "write_file", "arguments": args}}])
+    body["choices"][0]["finish_reason"] = finish
+    up = FakeUpstream(body=body)
+    r, clock = make(up)
+    rep = r.complete("Bearer " + tok(now=clock()), BODY)
+    assert rep.status == 502 and rep.body["error"]["code"] == "upstream_incomplete"
+    assert len(up.sent) == 1 and "choices" not in rep.body and "private" not in str(rep.body)
 
 
 def test_whole_read_failure_closes_the_connection():

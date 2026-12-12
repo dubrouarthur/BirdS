@@ -48,9 +48,9 @@ const CONFIGS = [
 
 const T = {
   fr: { where: /dans ce navigateur uniquement/, valid: /Valide · compte-rendu/, read: "lecture", write: "demande votre accord", ask: "Que dit le carnet sur le budget ?", note: "Crée une note Courses du samedi", by: "agent Bird",
-    name: "Assistant réunions", slug: "assistant-reunions", needs: /demande un jeton/, exists: /Déjà dans votre bibliothèque · Carnet/, hello: "Bonjour", limited: /Trop de demandes/, agentPh: /Comptes rendus/, title: "Compte rendu", when: "Rédiger un compte rendu de réunion structuré avec décisions et actions.", method: "1. Décisions\n2. Actions\n3. Points ouverts" },
+    name: "Assistant réunions", slug: "assistant-reunions", needs: /demande un jeton/, exists: /Déjà dans votre bibliothèque · Carnet/, hello: "Bonjour", limited: /demandes.*message est conservé/, agentPh: /Comptes rendus/, title: "Compte rendu", when: "Rédiger un compte rendu de réunion structuré avec décisions et actions.", method: "1. Décisions\n2. Actions\n3. Points ouverts" },
   en: { where: /in this browser only/, valid: /Valid · compte-rendu/, read: "read", write: "asks for your go-ahead", ask: "What does the notebook say about the budget?", note: "Create a note Saturday shopping", by: "Bird agent",
-    name: "Meeting assistant", slug: "meeting-assistant", needs: /asks for a token/, exists: /Already in your library · Carnet/, hello: "Hello", limited: /Too many requests/, agentPh: /Meeting minutes/, title: "Compte rendu", when: "Write structured meeting minutes with decisions and actions.", method: "1. Decisions\n2. Actions\n3. Open points" },
+    name: "Meeting assistant", slug: "meeting-assistant", needs: /asks for a token/, exists: /Already in your library · Carnet/, hello: "Hello", limited: /requests.*message is still here/, agentPh: /Meeting minutes/, title: "Compte rendu", when: "Write structured meeting minutes with decisions and actions.", method: "1. Decisions\n2. Actions\n3. Open points" },
 };
 
 let failures = 0;
@@ -172,12 +172,20 @@ async function run(browser, cfg) {
   check((await page.evaluate(() => document.activeElement?.id)) === "sd-test-input", "a Tester starter leaves the focus in the test box");
   await shot(page, cfg, "tester");
   // a failed test says it in words (never « HTTP 429 » or « Failed to fetch »), with « Réessayer » under the turn
-  await page.route("**/api/chat", (r) => r.fulfill({ status: 429, contentType: "application/json", body: "{}" }));
+  let limitedRequests = 0;
+  await page.route("**/api/chat", (r) => {
+    limitedRequests++;
+    return r.fulfill({ status: 429, headers: lang === "fr" ? { "Retry-After": "2" } : {},
+      json: { detail: { code: lang === "fr" ? "concurrency_limit" : "rate_limited",
+        retry_after: lang === "fr" ? 60 : 2, message: "gateway diagnostic" } } });
+  });
   await page.fill("#sd-test-input", tx.hello);
   await page.press("#sd-test-input", lang === "fr" ? "Enter" : "Control+Enter");
   await page.waitForSelector("[data-sd-retry]");
   const failText = await page.locator(".sd-msg-fail").textContent();
-  check(!/HTTP|Failed|fetch/.test(failText) && tx.limited.test(failText), `a failed test says it in words (${failText.replace(/\s+/g, " ")})`);
+  check(!/HTTP|Failed|fetch|gateway/.test(failText) && tx.limited.test(failText), "429 explains the wait without a gateway diagnostic");
+  check(await page.isDisabled("[data-sd-retry]") && failText.includes("2 s.") &&
+    await page.locator(".sd-msg-user").last().innerText() === tx.hello, "the failed prompt remains and retry waits for the server delay");
   // the log follows to the end two frames after the turn (its real height measured): « Réessayer » under the pointer
   const retryHit = await page.waitForFunction(() => {
     const r = document.querySelector("[data-sd-retry]").getBoundingClientRect();
@@ -185,6 +193,8 @@ async function run(browser, cfg) {
   }, null, { timeout: 2000 }).then(() => true, () => false);
   check(retryHit, "« Réessayer » is in view, not under the test box");
   await shot(page, cfg, "tester-error");
+  await page.waitForSelector("[data-sd-retry]:enabled", { timeout: 5000 });
+  check(limitedRequests === 1 && !/\d+ s\./.test(await page.locator(".sd-msg-fail").textContent()), "no automatic retries or stale countdown");
   await page.unroute("**/api/chat");
   await page.click("[data-sd-retry]");
   await page.waitForFunction(() => !document.querySelector("[data-sd-retry]") && document.querySelectorAll(".sd-msg-bot .sd-msg-actions").length >= 2, null, { timeout: 15000 });

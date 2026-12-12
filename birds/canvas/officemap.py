@@ -147,8 +147,8 @@ def _docx_body(d):
             yield "t", k, Table(child, d)
 
 
-def _docx_marker(p) -> str:
-    style = (p.style.name if p.style is not None else "") or ""
+def _docx_marker(p, style: str) -> str:
+    style = style or ""
     if style.startswith("List Bullet"):
         return "• "
     if style.startswith("List Number"):
@@ -174,13 +174,13 @@ _ALIGN_NAMES = {"CENTER": "center", "RIGHT": "right", "JUSTIFY": "justify", "DIS
                 "LEFT": "left"}  # fmt: skip
 
 
-def _docx_look(p) -> str:
+def _docx_look(p, style_alignment) -> str:
     """The paragraph's own look as the map shows it and the report compares (« centered, bold »): its alignment when
     it is not the default, bold / italic when every run that holds text is. '' for a plain paragraph."""
     out = []
     a = p.paragraph_format.alignment
-    if a is None and p.style is not None:
-        a = p.style.paragraph_format.alignment
+    if a is None:
+        a = style_alignment
     name = _ALIGN_NAMES.get(str(a).split(".")[-1].split(" ")[0]) if a is not None else None
     if name and name != "left":
         out.append("centered" if name == "center" else f"aligned {name}")
@@ -224,12 +224,20 @@ def _docx_items(data: bytes) -> list[dict]:
 
     d = Document(io.BytesIO(data))
     items: list[dict] = []
+    # python-docx resolves p.style through the document's style catalogue.
+    # Cache only the inherited values, only for this read of this file.
+    styles = {}
     for what, n, obj in _docx_body(d):
         if what == "p":
+            key = obj._p.style
+            if key not in styles:
+                style = obj.style
+                styles[key] = (style.name, style.paragraph_format.alignment) if style is not None else ("", None)
+            name, alignment = styles[key]
             pics = _docx_pictures(obj)
-            items.append({"id": f"p{n}", "type": "paragraph", "style": obj.style.name if obj.style is not None else "",
-                          "text": obj.text, "marker": _docx_marker(obj), "pictures": pics,
-                          "page_break": _has_page_break(obj), "look": _docx_look(obj)})  # fmt: skip
+            items.append({"id": f"p{n}", "type": "paragraph", "style": name,
+                          "text": obj.text, "marker": _docx_marker(obj, name), "pictures": pics,
+                          "page_break": _has_page_break(obj), "look": _docx_look(obj, alignment)})  # fmt: skip
         else:
             rows = list(obj.rows)
             style = obj.style.name if obj.style is not None else ""
@@ -627,16 +635,22 @@ def items_of(data: bytes, name: str) -> tuple[str, list[dict]]:
     return kind, items[:MAX_ITEMS]
 
 
-def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES) -> dict:
+def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES, *,
+            max_chars: int = MAX_PAGE_CHARS) -> dict:
     """The file as the model reads it: one line per item, its id first; ``start`` (a line offset) and ``limit`` page
     a big file, and the last line then says how to read on. Raises ValueError on an unreadable file."""
     kind, items = items_of(data, name)
     lines = [ln for ln in (_line(it) for it in items) if ln is not None]
     start = max(0, min(int(start or 0), len(lines)))
     page, size = [], 0
+    room = max(1, min(max_chars, MAX_PAGE_CHARS))
     for ln in lines[start : start + max(1, int(limit or MAX_LINES))]:
-        if page and size + len(ln) > MAX_PAGE_CHARS:
+        if page and size + len(ln) > room:
             break
+        # A wide table row can exceed a whole response. Preserve its id and make
+        # the ellipsis explicit, without displacing the next offset or looping.
+        if len(ln) > room:
+            ln = ln[:room - 1] + "…"
         page.append(ln)
         size += len(ln) + 1
     nxt = start + len(page)

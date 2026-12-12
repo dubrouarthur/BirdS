@@ -1141,7 +1141,7 @@ export function openDeliverables(conv, tools) {
     const show = () => {
       drawAll(); // the first exchanges of long chats may not have been drawn yet
       const el = document.querySelector(`[data-turn="${CSS.escape(String(d.turn))}"]`);
-      const card = el?.querySelector(f ? `.file-card[data-file="${CSS.escape(f.name)}"]` : ".email-card") || el;
+      const card = el?.querySelector(f ? `:is(.file-card,.widget-image)[data-file="${CSS.escape(f.name)}"]` : ".email-card") || el;
       card?.scrollIntoView({ block: "center", behavior: smooth() });
       card?.querySelector("button")?.focus({ preventScroll: true });
     };
@@ -1189,6 +1189,24 @@ export function openDeliverables(conv, tools) {
   if (!dialog.open) {
     dialog.returnTo = document.activeElement;
     dialog.showModal();
+  }
+}
+
+// A widget can arrive before its JPEG, or survive a redraw. Keep the ordinary file
+// card until this exact file is both visible and downloadable in the same answer.
+function imageDownloadReady({ target: img }) {
+  const file = img._birdImageFile;
+  if (!file?.data || !img.naturalWidth) return;
+  const widget = img.closest('.widget-image[data-state="ok"]');
+  const save = widget?.querySelector('[data-act="image-download"]:enabled');
+  if (!save) return;
+  for (const card of widget.closest(".turn-bird")?.querySelectorAll(".file-card") || []) {
+    if (cardFiles.get(card) !== file) continue;
+    widget.dataset.file = file.name;
+    if (card.contains(document.activeElement)) save.focus({ preventScroll: true });
+    const group = card.parentElement;
+    card.remove();
+    if (!group.childElementCount) group.remove();
   }
 }
 
@@ -2884,6 +2902,10 @@ function fillAssistant(el, turn, isLast) {
     el.append(...kids.slice(count));
   } else {
     el.replaceChildren(...kids);
+  }
+  if (turn.files?.length && entry.widgets) {
+    el.addEventListener("load", imageDownloadReady, true);
+    for (const target of el.querySelectorAll(".image-picture")) imageDownloadReady({ target });
   }
   restoreFocus(el, focus);
   el.querySelector(".widget-places.is-full")?._reinert?.();

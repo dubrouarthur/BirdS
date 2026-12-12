@@ -348,6 +348,25 @@ def _check_delivery(run, subject, workspace, limit, lang):
                 "too_large": ("est trop volumineux pour être joint au chat", "is too large to attach to the chat"),
             }[issue]
             notices.append(f"Le fichier {label} {fr}." if lang == "fr" else f"The {label} file {en}.")
+        else:
+            # A successful CLI exit and an older, downloadable file can both be true
+            # after a failed revision. A work-docs edit session targets one source.
+            # Only a verified later write of that format supersedes the failure.
+            relevant = {tool}
+            if subject != PAIR:
+                relevant.update(("edit_office_file", "run_office_script"))
+            for step in reversed(run.steps):
+                if step.tool not in relevant:
+                    continue
+                if step.error:
+                    notices.append(
+                        f"La dernière modification du fichier {label} a échoué. La version précédente reste disponible."
+                        if lang == "fr" else
+                        f"The latest change to the {label} file failed. The previous version is still available.")
+                    break
+                if any(step.info.get(slot, {}).get("file") == rel.rsplit("/", 1)[-1]
+                       for slot in ("deck", "document", "office")):
+                    break
     if notices:
         run.report["atelier_incomplete"] = True
         details = run.answer if run.report.get("engine_failure") else _without_delivery_claims(run.answer)

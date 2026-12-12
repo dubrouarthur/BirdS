@@ -64,6 +64,21 @@ THEMES = {
     "night": {"ink": "121A2E", "head": "070A14", "accent": "3D6FE0", "muted": "586078", "soft": "E2E9F8",
               "tint": "F4F6FB", "hair": "D9DEE8", "dark": "070A14", "on-dark": "C9D3EA",
               "chart": "3D6FE0,7C5CE0,0F9E7A,C27A2C,5B8DEF,586078"},
+    "atlas": {"ink": "152B2D", "head": "073B40", "accent": "006962", "muted": "4B6261", "soft": "CFEDE3",
+              "tint": "EDF6F2", "hair": "CBDDD8", "dark": "073337", "on-dark": "C7E8DE",
+              "chart": "006962,DE671C,3457A4,883859,66873E,455459"},
+    "iris": {"ink": "231F3B", "head": "292055", "accent": "5D42BD", "muted": "625D76", "soft": "E6E1FA",
+             "tint": "F3F0FB", "hair": "DCD6ED", "dark": "251E51", "on-dark": "E1DBFC",
+             "chart": "5D42BD,00766F,BD543D,31497E,AD497F,645D74"},
+    "print": {"ink": "21201C", "head": "1B1B1A", "accent": "B6321E", "muted": "645F55", "soft": "F7E3D7",
+              "tint": "F7F3E9", "hair": "DDD5C6", "dark": "1B1B1A", "on-dark": "EDE5D2",
+              "chart": "B6321E,272724,326477,9E7429,50644C,785A8D"},
+    "rosewood": {"ink": "311E25", "head": "532237", "accent": "982753", "muted": "705562", "soft": "F6DBE1",
+                 "tint": "FBF0EF", "hair": "E8D2D7", "dark": "44192C", "on-dark": "F4DBDF",
+                 "chart": "982753,176D6D,B06D36,4A5798,684A65,756257"},
+    "tide": {"ink": "162C45", "head": "112F67", "accent": "154FC0", "muted": "516280", "soft": "D7E8FE",
+             "tint": "EDF5FB", "hair": "C8DAEB", "dark": "092B61", "on-dark": "CFE3FF",
+             "chart": "154FC0,008272,AD483A,6E4BA4,B47B1A,465669"},
 }  # fmt: skip
 # a printed page is white whatever the deck theme: « night » keeps its dark cover and band, light pages
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the page breaks there are Word's
@@ -389,7 +404,7 @@ class Doc:
             theme = "corporate"
         self.theme = theme
         self.editorial = WORD_LAYOUT >= 2 and kind in ("report", "memo")
-        self.serif = self.editorial and (theme in ("warm", "forest") if serif is None else serif is True)
+        self.serif = self.editorial and (theme in ("warm", "forest", "rosewood", "print") if serif is None else serif is True)
         self.c = dict(THEMES[theme])
         if accent:
             a = str(accent).lstrip("#")

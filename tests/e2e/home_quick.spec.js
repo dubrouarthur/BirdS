@@ -490,6 +490,31 @@ async function model(browser, opts) {
   await p.context().close();
 }
 
+async function lateWelcome(browser) {
+  const p = await browser.newPage({ viewport: { width: 360, height: 740 }, hasTouch: true });
+  let release;
+  const hold = new Promise((resolve) => { release = resolve; });
+  await p.route("**/views.js*", async (route) => {
+    await hold;
+    await route.continue();
+  });
+  try {
+    const loading = p.waitForRequest("**/views.js*");
+    await p.goto(URL, { waitUntil: "domcontentloaded" });
+    await loading;
+    await p.waitForSelector("body.ready");
+    await p.evaluate(() => document.getElementById("nav-settings").click());
+    release();
+    await p.waitForSelector('.set-rail-item[data-set-section="model"]');
+    check(!(await p.locator("#welcome").isVisible()), "slow first visit keeps settings in front");
+    await p.locator('.set-rail-item[data-set-section="model"]').tap();
+    await p.waitForSelector("details.advanced > summary");
+  } finally {
+    release();
+    await p.close();
+  }
+}
+
 async function settings(browser, opts) {
   const tag = `${opts.phone ? "m360" : "d1280"}-${opts.scheme}-${opts.lang}`;
   console.log(`settings ${tag}`);
@@ -547,6 +572,7 @@ async function settings(browser, opts) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    await lateWelcome(browser);
     for (const opts of [
       { phone: true, scheme: "light", lang: "fr" },
       { phone: true, scheme: "dark", lang: "en" },

@@ -6356,12 +6356,10 @@ async function init() {
   applyStrings();
   setSidebar(!isNarrow() && store.get("bird.side") !== "0");
   renderSidebar();
-  // a stored conversation, a page (#reglages) or the welcome need the conversation's modules: asked for at once
+  // Preload for a saved chat, a deep link or a first visit.
   const turnsShown = !!state.conv.turns.length;
   if (turnsShown || !state.prefs.welcomed || location.hash.length > 1) needEngine();
-  // the conversation is drawn once they are here (with all.css), in one go; one with cards, charts or a deliverable
-  // also waits for those modules (the data is local, the wait short): drawn before, it was drawn again when they came
-  // and its cards pushed the view down (CLS 0.25)
+  // Draw a saved chat once with its cards to avoid a layout shift (CLS 0.25).
   await Promise.all([
     turnsShown && engine().catch(() => null),
     needsHeavy(state.conv) &&
@@ -6404,9 +6402,7 @@ async function init() {
   autosize();
   scrollToEnd(true);
   document.body.classList.add("ready");
-  // the empty chat is drawn: the conversation's modules then the canvas's come while the page is idle, or at the
-  // first touch, key or focus (a message is on its way)
-  // (with the connectors' hooks: « Réglages » and a connector card then call the server with this page's headers)
+  // Load chat and connector hooks at first interaction or idle time, then the canvas.
   const early = () => (loadConnectorsData().catch(() => null), engine().catch(() => null));
   for (const type of ["pointerdown", "keydown", "focusin"])
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
@@ -6427,7 +6423,10 @@ async function init() {
     else openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
   }
   const linked = catalog || quickFromLink() || academyFromLink();
-  if (!state.prefs.welcomed && !sharedIn && !catalog) engine().then(() => V.openWelcome(), needEngine);
+  if (!state.prefs.welcomed && !sharedIn && !catalog) engine().then(() => {
+    // Let navigation take priority over a late welcome.
+    if (state.view === "chat" && !state.busy && !document.querySelector("dialog[open]")) V.openWelcome();
+  }, needEngine);
   else {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
     // hide the notes before anyone touched it

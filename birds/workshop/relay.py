@@ -57,6 +57,7 @@ KEEPALIVE_S = 10.0  # a comment on the stream while the model server is silent (
 THROTTLE_WAIT_S = 2.5  # maximum extra time holding an inference slot after an explicit HTTP 429
 BUSY_TTL = 330  # seconds a concurrency hold lives without being refreshed (a request lasts 300 s at most on Vercel)
 MAX_BODY = 4_000_000  # bytes of one request (Vercel takes 4.5 MB)
+MAX_TOOL_STREAM = 32_000_000  # bounded staging, including one SSE envelope per generated token
 ALIAS = "bird-code"  # the model name the engine uses; the relay sends the served one
 KEY_PREFIX = "eng"
 _TOKEN = re.compile(r"^bt1\.([A-Za-z0-9_-]{16,400})\.([0-9a-f]{32})$")
@@ -634,6 +635,47 @@ def _upstream_error(status: int, ans: dict, rec: dict) -> Reply:
     raise Refused(status if 400 <= status < 600 else 502, "upstream_error")
 
 
+def _invalid_constant(_: str):
+    # json.loads defaults to accepting NaN and Infinity, which the CLI's JSON.parse rejects.
+    raise ValueError
+
+
+@dataclass
+class _ToolFragments:
+    """Validate the assembled OpenAI function call, never individual JSON fragments."""
+
+    named: bool = False
+    arguments: list[str] = field(default_factory=list)
+
+    def add(self, call: dict) -> None:
+        fn = call.get("function")
+        if call.get("type") not in (None, "function") or (fn is not None and not isinstance(fn, dict)):
+            raise Refused(502, "upstream_incomplete")
+        if not fn:
+            return  # id-only start, or a provider's empty continuation
+        name, args = fn.get("name"), fn.get("arguments")
+        if name is not None:
+            if not isinstance(name, str):
+                raise Refused(502, "upstream_incomplete")
+            self.named |= bool(name.strip())
+        if args is not None:
+            if not isinstance(args, str):
+                raise Refused(502, "upstream_incomplete")
+            self.arguments.append(args)
+
+    def validate(self, reason) -> None:
+        # Some compatible servers use stop even with tool calls. A token limit
+        # cannot certify the entire batch, even when its first call looks valid.
+        if not self.named or reason not in ("tool_calls", "stop"):
+            raise Refused(502, "upstream_incomplete")
+        try:
+            args = json.loads("".join(self.arguments), parse_constant=_invalid_constant)
+        except (ValueError, RecursionError):
+            raise Refused(502, "upstream_incomplete") from None
+        if not isinstance(args, dict):
+            raise Refused(502, "upstream_incomplete")
+
+
 class Relay:
     def __init__(self, cfg: Config, counters: Counters, *, upstream=None, log=None, clock=time.time,
                  monotonic=time.monotonic, sleep=time.sleep):  # fmt: skip
@@ -803,11 +845,25 @@ class Relay:
             ch = choices[0] if isinstance(choices, list) and choices else None
             if not isinstance(ch, dict) or not isinstance(ch.get("message"), dict):
                 raise Refused(502, "upstream_incomplete")
-            msg = ch["message"]
             usage = usage_of(ans)
+            for choice in choices:
+                if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
+                    raise Refused(502, "upstream_incomplete")
+                calls = choice["message"].get("tool_calls")
+                reason = choice.get("finish_reason")
+                if calls is None and reason != "tool_calls":
+                    continue
+                if not isinstance(calls, list) or (not calls and reason == "tool_calls"):
+                    raise Refused(502, "upstream_incomplete")
+                for call in calls:
+                    if not isinstance(call, dict):
+                        raise Refused(502, "upstream_incomplete")
+                    fragments = _ToolFragments()
+                    fragments.add(call)
+                    fragments.validate(reason)
             ans.pop("timings", None)
             ans["model"] = self.cfg.alias
-            rec.update(finish=ch.get("finish_reason"), n_tool_calls=len(msg.get("tool_calls") or []))
+            rec.update(finish=ch.get("finish_reason"), n_tool_calls=len(ch["message"].get("tool_calls") or []))
             return Reply(200, ans)
         except Refused as e:
             rec.update(status=e.status, refused=e.code)
@@ -828,7 +884,7 @@ class Relay:
 
     def _stream(self, c: Claims, out: dict, rec: dict, t0: float) -> Iterator[bytes]:
         """The SSE answer: keep-alive comments while waiting for a slot and during the prefill, the model server's
-        lines passed through as they come, an error event if anything breaks after the headers were sent."""
+        text passed through as it comes, a complete tool batch or an error after headers were sent."""
         held: Hold | None = None
         usage: dict = {}
         up = None
@@ -881,13 +937,17 @@ class Relay:
 
             threading.Thread(target=pump, daemon=True).start()
             first = None
-            finish, tools = None, set()
+            finish, finishes = None, {}
+            tools: dict[tuple[int, int], _ToolFragments] = {}
+            buffered, size = [], 0
+            last_sent = self.monotonic()
             while True:
                 try:
                     ln = q.get(timeout=KEEPALIVE_S)
                 except queue.Empty:
                     keepalives += 1
                     self.counters.refresh(held)
+                    last_sent = self.monotonic()
                     yield b": keep-alive\n\n"
                     continue
                 if not ln:
@@ -922,20 +982,49 @@ class Relay:
                             first = self.monotonic()
                         if not isinstance(d.get("tool_calls") or [], list):
                             raise Refused(502, "upstream_incomplete")
+                        choice = ch.get("index", 0)
+                        if type(choice) is not int or choice < 0:
+                            raise Refused(502, "upstream_incomplete")
                         for tc in d.get("tool_calls") or []:
-                            if not isinstance(tc, dict) or not isinstance(tc.get("index", 0), int):
+                            if (not isinstance(tc, dict) or type(tc.get("index", 0)) is not int
+                                    or tc.get("index", 0) < 0 or choice in finishes):
                                 raise Refused(502, "upstream_incomplete")
-                            tools.add(tc.get("index", 0))
+                            key = (choice, tc.get("index", 0))
+                            if key not in tools:
+                                tools[key] = _ToolFragments()
+                            tools[key].add(tc)
                         if ch.get("finish_reason"):
                             finish = ch["finish_reason"]
-                if s:
+                            if tools and choice in finishes and finish != finishes[choice]:
+                                raise Refused(502, "upstream_incomplete")
+                            if finish == "tool_calls" and not any(i == choice for i, _ in tools):
+                                raise Refused(502, "upstream_incomplete")
+                            finishes[choice] = finish
+                if s and tools and s.startswith(b"data:"):
+                    # Preserve ordering, usage and original deltas. A truncated parallel
+                    # call must not leave the CLI free to run its complete siblings.
+                    size += len(ln)
+                    if size > MAX_TOOL_STREAM:
+                        raise Refused(502, "upstream_incomplete")
+                    buffered.append(ln)
+                    if self.monotonic() - last_sent >= KEEPALIVE_S:
+                        keepalives += 1
+                        self.counters.refresh(held)
+                        last_sent = self.monotonic()
+                        yield b": keep-alive\n\n"
+                elif s:
+                    last_sent = self.monotonic()
                     yield ln + b"\n\n"
             # EOF and [DONE] both end the transport. Only finish_reason confirms
             # the model finished, even after text or partial tool arguments.
             if not finish:
                 raise Refused(502, "upstream_incomplete")
+            for (choice, _), fragments in tools.items():
+                fragments.validate(finishes.get(choice))
             rec.update(status=200, finish=finish, n_tool_calls=len(tools),
                        ttft_ms=int((first - t0) * 1000) if first is not None else None)  # fmt: skip
+            for line in buffered:
+                yield line + b"\n\n"
             yield b"data: [DONE]\n\n"
         except Refused as e:
             rec.update(status=e.status, refused=e.code)

@@ -71,6 +71,14 @@ def offered(cfg) -> bool:
 
 # ---------------------------------------------------------------- the tool as the model sees it
 
+def design_options(*, atlas: str, iris: str, print_: str, rosewood: str, tide: str) -> str:
+    """Shared palette names across scripts. Each tool suggests its own reading order."""
+    return ("\nOptional theme= ideas for new files. Mix freely or design your own. "
+            f"atlas (teal/tangerine, {atlas}), iris (indigo/lilac, {iris}), "
+            f"print (ivory/ink/vermilion, {print_}), rosewood (burgundy/blush, {rosewood}), "
+            f"tide (cobalt/mint, {tide}). Preserve branding on edits.")
+
+
 GUIDE = """Create a native, editable PowerPoint presentation. Write a short Python script with birddeck. Bird runs \
 it, renders and checks the slides, then offers the .pptx. Use the audience and the decision or question to shape \
 the story, one idea per slide. Each title should say what the evidence means (« Le centre perd 10 % »), unless the user gave \
@@ -90,16 +98,14 @@ lists (at most a third of slides). A message adds an implication, never a repeti
 example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
 illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
 motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
-d.custom, even when you have a cover photo. Use measured proportions only for verified data. Choose a palette \
-from the subject or photo. Avoid grids of interchangeable cards. Preserve branding on edits.
-Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
-to keep credits and links in notes without an extra slide. For a detailed talk aim for 7 to 12 slides. For a simple \
-introduction, four substantive slides plus a cover can suffice. Follow the person's requested length. \
-No padding or repeated summary. Each slide call adds one slide. Choose the sequence around the question. \
-A final chart or illustration can carry the conclusion.
+d.custom, even when you have a cover photo. Use measured proportions only for verified data. Take colour cues \
+from the subject. Avoid grids of interchangeable cards.
+Respect the requested order and total INCLUDING cover and closing. Each call adds one slide. For exact counts use \
+d.save(sources_slide=False) to keep credits and links in notes. Aim for 7 to 12 slides for a detailed talk. \
+Avoid padding. A final chart or illustration can carry the conclusion.
 from birddeck import Deck
-d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate formal | modern product | warm \
-editorial | forest nature | night contrast. Optional accent="RRGGBB"
+d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate | modern | warm | forest | night \
+or themes below. Optional accent="RRGGBB"
 # motif: auto by theme, arches, waves, routes, orbit or none. A strong subject image needs no decoration.
 d.cover(kicker="")  # optionally image="img1" only if available, replaces motif
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
@@ -147,7 +153,10 @@ overlap, shorten copy or move detail into notes, then rerun the corrected script
 previews or checks. To CHANGE a deck made this way, give its file name in `path` and either the whole \
 new `code` or `replace` (exact replacements in its script). On edits there is NO minimum slide count. Keep the \
 other slides and their order. Insert only the requested slides. Replace every instance of the changed fact on the \
-target slide, including message and notes. Keep unaffected content, charts and pictures intact."""
+target slide, including message and notes. Keep unaffected content, charts and pictures intact.""" + design_options(
+    atlas="big number then comparison", iris="question then labelled diagram", print_="timeline then turning point",
+    rosewood="photo then sourced quote", tide="trend then decision",
+)
 
 
 def schema() -> dict:

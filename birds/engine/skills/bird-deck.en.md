@@ -4,6 +4,7 @@ description: "Bird's presentation (slides, pitch, training, results) with make_d
 ---
 
 # Presentation with Bird
+Optional theme= ideas for new files. atlas (one metric then comparison), iris (question then diagram), print (timeline and turning point), rosewood (photo and verified quote), tide (trend then decision). Adapt freely. Preserve branding on edits.
 1. What must the audience understand or decide? Verify facts before designing. Never invent figures. Check the period, unit, denominator and source for each comparison.
 2. Write a birddeck script with make_deck. Design the cover around the subject. Use a credited, verified photo if it explains the point. Otherwise rely on a strong title and space. Pick a palette from the subject and reserve the accent for the decisive detail. Align elements and vary scale. Each headline states a finding the visual supports. Show the requested figures. Choose an editable chart for a trend or a labelled diagram with d.custom, d.draw and d.label for a mechanism. Explain where to look. Vary overview and detail as the story warrants. Avoid recurring grids of cards. Put detail in speaker notes and cite evidence with source=.
 3. Aim for 7 to 12 slides for a detailed talk. Respect the requested total including the cover. Use d.save(sources_slide=False) to keep references in the notes without adding a slide.

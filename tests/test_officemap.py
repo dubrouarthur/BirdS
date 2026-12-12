@@ -59,6 +59,38 @@ def test_a_docx_outline_names_paragraphs_styles_and_cells():
     assert "[t1.r2] (empty) | 2025" in o["text"]
 
 
+def test_docx_style_cache_is_per_file_and_explicit_alignment_still_wins():
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
+
+    for alignment, expected in [(Align.CENTER, "centered"), (Align.RIGHT, "aligned right")]:
+        doc = Document()
+        doc.styles["Normal"].paragraph_format.alignment = alignment
+        doc.add_paragraph("Hérité")
+        doc.add_paragraph("Local").alignment = Align.LEFT
+        doc.add_paragraph("Hérité de nouveau")
+        data = io.BytesIO()
+        doc.save(data)
+        outline = officemap.outline(data.getvalue(), "rapport.docx")
+        assert [p["look"] for p in outline["items"]] == [expected, "", expected]
+
+
+def test_wide_row_never_swamps_the_next_read_offset():
+    from docx import Document
+
+    doc = Document()
+    for cell in doc.add_table(rows=1, cols=12).rows[0].cells:
+        cell.text = "A" * 75
+    doc.add_paragraph("Après le tableau")
+    data = io.BytesIO()
+    doc.save(data)
+    page = officemap.outline(data.getvalue(), "large.docx", start=1, max_chars=500)
+    assert page["text"].startswith("[t1.r1]") and "next page: start=2" in page["text"]
+    assert len(page["text"]) < 560
+    last = officemap.outline(data.getvalue(), "large.docx", start=page["next"], max_chars=500)
+    assert "Après le tableau" in last["text"] and last["next"] is None
+
+
 def test_a_docx_edit_keeps_the_run_formatting_and_the_style():
     from docx import Document
 
