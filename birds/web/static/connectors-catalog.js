@@ -1,4 +1,5 @@
 // Loaded on demand from the chat tools menu and Settings. Only the signed card action may start a connection.
+import { connectorMark } from "./connector-marks.js";
 import { button, copyText, h, icon, t } from "./core.js";
 import { dialogShell } from "./conversation.js";
 import { candidates, authKey } from "./connectors-data.js";
@@ -115,7 +116,7 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
         type: "button", class: "cn-tile", "data-host": c.host, "data-access": record ? "saved" : reason ? "disabled" : c.auth,
         onclick: () => { previous = item; scrollTop = results.scrollTop; detail(item); },
       },
-      h("span", { class: "cn-mono", "aria-hidden": "true", text: c.monogram }),
+      connectorMark(c),
       h("span", { class: "cn-id" }, h("strong", { text: c.name }), h("span", { class: "cn-category muted", text: item.category || c.host })),
       icon("chevron"),
       c.description && h("span", { class: "cn-summary", text: c.description }),

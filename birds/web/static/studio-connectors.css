@@ -1,6 +1,6 @@
 /* The connector library of Bird AI Studio (studio-connectors.js): loaded with it, on first need. Design-system
    tokens of app.css only; the cards, badges, fields and tool rows are the Studio's (sd-*), every class here is
-   sdc-*. Sober: neutral monograms (never a logo), one accent, lots of space. */
+   sdc-*. Sober: local service marks, one accent, lots of space. */
 
 .sdc {
   display: grid;
@@ -114,6 +114,14 @@
   color: var(--ink-2);
   font: 600 var(--fs-s) / 1 var(--display);
   letter-spacing: 0.02em;
+}
+img.sdc-mono {
+  padding: 6px;
+  background: #fff;
+}
+.sdc-mono.is-data-gouv {
+  color: #fff;
+  background: #29499a;
 }
 .sdc-mono.sdc-large {
   inline-size: 56px;

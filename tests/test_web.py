@@ -742,7 +742,13 @@ def test_static_payload_budget():
         "connectors-catalog.js", "connectors-catalog.css", "connectors-i18n.js", "connectors.js", "connectors.css"
     )}
     assert sum(p.stat().st_size for p in connector_ui) < 54_000
-    total = sum(p.stat().st_size for p in files if p not in connector_ui
+    # A single local SVG shared between Studio and chat. No marks on the initial screen.
+    marks = {STATIC_DIR / name for name in ("connector-marks.js", "connector-marks.svg")}
+    notices = STATIC_DIR / "connector-notices.txt"
+    assert sum(p.stat().st_size for p in marks) < 55_000
+    assert notices.stat().st_size < 8_000
+    connector_assets = connector_ui | marks | {notices}
+    total = sum(p.stat().st_size for p in files if p not in connector_assets
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
     # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in

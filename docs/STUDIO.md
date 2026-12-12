@@ -461,15 +461,15 @@ de la bibliothèque : jamais avec le chat, jamais avec le premier écran du Stud
   entrée cataloguée « tout en lecture » dont le serveur déclare un outil d'écriture demande bien l'accord
   (`test_a_connected_connector_runs_like_a_pasted_server_and_a_write_still_asks`) ; une adresse cataloguée qui se
   met à résoudre vers un réseau privé est refusée sans aucune connexion ;
-- le catalogue ne contient aucun secret et aucun logo : un **monogramme neutre** de 1 à 3 lettres dessiné par la
-  page (jamais d'image distante, jamais de marque déposée sans droit) ; le champ `logo` est refusé par la validation.
+- le catalogue transmis par le serveur contient un monogramme de secours et refuse le champ `logo`. Le navigateur
+  choisit une [icône locale](MCP.md#icônes-de-service) selon l’adresse vérifiée de chaque service.
 
 ### Ce que voit la personne
 
 - *Serveurs MCP* → **Mes serveurs | Bibliothèque**. Onglet vide : « Parcourir la bibliothèque » d'abord, « Ajouter
   par adresse » (le parcours d'avant, inchangé) à côté.
 - **Grille** : recherche (accents et casse ignorés, tous les mots comptent), puces de catégories, cartes
-  (monogramme, nom, éditeur, une ligne, pastilles « sans compte » / « jeton » / « lecture seule » / « bientôt »,
+  (icône ou monogramme, nom, éditeur, une ligne, pastilles « sans compte » / « jeton » / « lecture seule » / « bientôt »,
   date de vérification). « lecture seule » n'apparaît que si **tous** les outils observés à la vérification se
   déclaraient en lecture. États : squelette pendant le chargement, erreur avec *Réessayer*, « Aucun connecteur ne
   correspond » avec *Tout afficher* (annoncé aux lecteurs d'écran).

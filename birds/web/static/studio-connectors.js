@@ -5,6 +5,7 @@
 // token, rate limit), the saved server is an ordinary one, and the server's own annotations gate every call.
 // Everything from the catalogue or from a server is shown with textContent.
 
+import { connectorMark } from "./connector-marks.js";
 import { button, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import * as C from "./studio-connectors-data.js";
@@ -54,7 +55,6 @@ async function liveListing(c, { force = false } = {}) {
   return out;
 }
 
-const monogram = (c, cls = "") => h("span", { class: `sdc-mono ${cls}`, "aria-hidden": "true", text: c.monogram });
 const badge = (code) => h("li", { class: `sd-badge sdc-badge is-${code}`, text: t(`studio.lib.badge.${code}`) });
 const badges = (c) => h("ul", { class: "sdc-badges" }, C.badgesOf(c).map(badge));
 
@@ -149,7 +149,7 @@ function card(c, ctx, repaint) {
       { id: `sdc-go-${c.id}`, "aria-label": t("studio.lib.connect.aria", { name: c.name }) });
   }
   return h("li", { class: `sd-card sdc-card${soon ? " is-soon" : ""}`, "data-connector": c.id },
-    h("div", { class: "sd-card-top" }, monogram(c),
+    h("div", { class: "sd-card-top" }, connectorMark(c, "sdc-mono"),
       h("div", { class: "sd-card-text" }, h("h4", { class: "sd-card-name" }, name), h("p", { class: "sdc-pub", text: t("studio.lib.by", { publisher: c.publisher }) }))),
     h("div", { class: "sdc-body" }, h("p", { class: "sd-card-desc sdc-desc", text: C.text(c.description, lang()) }), badges(c)),
     h("div", { class: "sd-card-foot sdc-foot" },
@@ -389,7 +389,7 @@ function sheet(c, ctx, trigger, repaint) {
   }, { id: "sdc-use" });
   const done = linked && !agent;
   const dlg = ctx.dialog(c.name, trigger,
-    h("div", { class: "sdc-sheet-head" }, monogram(c, "sdc-large"),
+    h("div", { class: "sdc-sheet-head" }, connectorMark(c, "sdc-mono sdc-large"),
       h("div", { class: "sdc-sheet-id" }, h("p", { class: "sdc-pub", text: `${t("studio.lib.by", { publisher: c.publisher })} · ${C.categoryLabel(catalogue, c.category, lang())}` }),
         h("p", { class: "sdc-sheet-desc", text: C.text(c.description, lang()) }), badges(c),
         done && h("p", { class: "sdc-state" }, icon("check"), h("span", { text: t("studio.lib.connected") })))),

@@ -3,9 +3,11 @@
 // estimate, the saved server's shape, links, FR/EN parity. Run on the real catalogue (connectors.json).
 // Run: node --test tests/js/studio-connectors.test.mjs
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { markKey } from "../../birds/web/static/connector-marks.js";
 import * as C from "../../birds/web/static/studio-connectors-data.js";
 import { CONNECTOR_STRINGS } from "../../birds/web/static/studio-connectors-i18n.js";
 import * as D from "../../birds/web/static/studio-data.js";
@@ -149,8 +151,25 @@ test("the catalogue as the page uses it: texts in both languages, a privacy line
       if (!C.isSoon(c)) assert.ok(C.text(c.sends, lang), `${c.id} sends ${lang}`);
       if (C.needsToken(c) || C.optionalToken(c)) assert.ok(C.text(c.auth.token_note, lang), `${c.id} token note ${lang}`);
     }
-    assert.match(c.monogram, /^[A-Za-z0-9]{1,3}$/); // a neutral monogram, never a logo
+    assert.match(c.monogram, /^[A-Za-z0-9]{1,3}$/); // server-provided fallback only
     assert.ok(!("logo" in c) && !("icon" in c));
   }
   assert.equal(C.text(null, "fr"), "");
+});
+
+test("local service marks require the reviewed URL or a matching saved id and host", () => {
+  const sprite = readFileSync(new URL("../../birds/web/static/connector-marks.svg", import.meta.url), "utf8");
+  const views = [...sprite.matchAll(/<view id="([a-z0-9-]+)"/g)].map(([, key]) => key);
+  assert.deepEqual(views.sort(), CAT.connectors.map((c) => c.id).filter((key) => key !== "data-gouv").sort());
+  assert.doesNotMatch(sprite, /<script|<image|<foreignObject|<style|\shref=|\son\w+=|url\((?!#)/i);
+  for (const c of CAT.connectors) {
+    const host = new URL(c.url).hostname;
+    const id = "c-" + createHash("sha256").update(c.url).digest("hex").slice(0, 16);
+    assert.equal(markKey(c), c.id);
+    assert.equal(markKey({ id, host }), c.id);
+    assert.equal(markKey({ ...c, host, url: c.url + "/other" }), undefined);
+    assert.equal(markKey({ ...c, host: host + ".example.org" }), undefined);
+    assert.equal(markKey({ id: "c-0123456789abcdef", host }), undefined);
+  }
+  assert.equal(markKey({ name: "GitHub", host: "api.githubcopilot.com", logo: "https://example.org" }), undefined);
 });

@@ -104,3 +104,20 @@ Captures (360 et 1280 px, clair et sombre, FR et EN) : `docs/screenshots/connect
 - Connecté·e, les connecteurs gardés dans ce navigateur avant la connexion au compte ne sont pas migrés.
 - Le mode démo répond avec des phrases écrites à l'avance, mais les appels aux connecteurs sont réels.
 - Bird local et le mode sécurisé : non branchés (le mode sécurisé ne sort jamais ; Bird local passera par le relais).
+
+### Icônes de service
+
+Le catalogue, les fiches du chat, les réglages et Studio partagent [un seul fichier SVG](../birds/web/static/connector-marks.svg).
+Chaque marque a sa propre vue. Le texte nomme le service. Les lecteurs d’écran ignorent l’image décorative. Si l’image manque, le monogramme reste visible. Aucun domaine externe ne reçoit de requête pour ces icônes.
+
+[La liste locale](../birds/web/static/connector-marks.js) associe chaque marque à l’adresse exacte du service.
+Quand une liste du chat contient seulement l’hôte et l’identifiant du serveur, les deux doivent correspondre.
+Le service ne choisit jamais l’URL d’une image. Les 35 marques servent à identifier les services, sans indiquer
+de partenariat, de connexion active ou de droits d’accès. Le badge « FR » de data.gouv.fr est propre à Bird.
+Le [dépôt du site](https://github.com/datagouv/cdata/blob/9afc465f8b8d8809bf31606721e5dc36bffe8e39/LICENSE)
+exclut explicitement les images de son dossier public de sa licence.
+
+Avant un ajout, vérifier la provenance et les conditions du visuel, compléter les
+[mentions de licence](../birds/web/static/connector-notices.txt), puis contrôler le rendu clair et sombre.
+Seules les formes vectorielles et leurs couleurs sont conservées. Les scripts, feuilles de style et références
+externes sont interdits. Les tests de correspondance se lancent avec `node --test tests/js/studio-connectors.test.mjs`.

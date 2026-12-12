@@ -1,8 +1,4 @@
-/* The chat's MCP connectors (connectors.js): the « Connecteur » card, its sheets, « Connecteurs » in Réglages, and
-   the page an authorization comes back to (connector-done.js). Theme tokens of app.css only (light and dark), 1px
-   hairlines, neutral monograms (never a logo), one accent. At 360 px everything stacks and « Connecter » takes the
-   row's width; from 560 px the button sits beside the name. Every class here is cn-*. */
-
+/* Chat and Settings. The service marks are local, with text fallback. */
 .widget-connector .cn-lead {
   margin: 0;
   font-size: 0.88rem;
@@ -339,4 +335,18 @@
   border-block-start: 1px solid var(--line);
   padding-block-start: 14px;
   row-gap: 12px;
+}
+
+img.cn-mono,
+.cn-browser img.cn-mono {
+  padding: 6px;
+  background: #fff;
+}
+img.cn-mono-s {
+  padding: 4px;
+}
+.cn-mono.is-data-gouv,
+.cn-browser .cn-mono.is-data-gouv {
+  color: #fff;
+  background: #29499a;
 }

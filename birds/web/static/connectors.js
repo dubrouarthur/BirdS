@@ -1,4 +1,5 @@
 // Chat, Settings and authorization sheets. Only a signed card can initiate a connection.
+import { connectorMark } from "./connector-marks.js";
 import { announce, button, h, icon, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CONNECTORS_STRINGS } from "./connectors-i18n.js";
@@ -182,7 +183,7 @@ function candidateEl(c, { saved, onConnected, refresh } = {}) {
       c.why && h("p", { class: "cn-desc", text: c.why }));
   return h("li", { class: `cn-item cn-${c.state}`, "data-state": c.state, "data-host": c.host },
     h("div", { class: "cn-head" },
-      h("span", { class: "cn-mono", "aria-hidden": "true", text: c.monogram }),
+      connectorMark(c),
       h("div", { class: "cn-id" },
         h("p", { class: "cn-name", text: c.name }),
         h("p", { class: "cn-by muted", text: by })),
@@ -199,7 +200,7 @@ function candidateEl(c, { saved, onConnected, refresh } = {}) {
 function mineEl(list, { onGone } = {}) {
   return h("ul", { class: "cn-mine" }, list.map((c) => {
     const li = h("li", { class: "cn-row", "data-id": c.id },
-      h("span", { class: "cn-mono cn-mono-s", "aria-hidden": "true", text: (c.label[0] || "M").toUpperCase() }),
+      connectorMark(c, "cn-mono cn-mono-s"),
       h("span", { class: "cn-row-text" },
         h("span", { class: "cn-row-name", text: c.label }),
         h("span", { class: "cn-row-sub muted", text: [c.host, t(D.authKey(c)), Array.isArray(c.tools) && c.tools.length ? t(c.tools.length === 1 ? "cn.tools.one" : "cn.tools.n", { n: c.tools.length }) : ""].filter(Boolean).join(" · ") })));
