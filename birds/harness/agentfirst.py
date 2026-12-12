@@ -103,9 +103,10 @@ METHOD = {
         "pas » que lorsqu'aucun outil ne peut aider. Un modèle à remplir (budget, planning, suivi) demandé sans "
         "chiffres : remplis-le de valeurs d'exemple annoncées comme telles, avec ses formules écrites dans les "
         "cellules (« =SUM(B2:B6) » dans make_sheet), plutôt que de refuser. list_environment montre les fichiers, livrables et "
-        "connecteurs de la conversation ; search_tools charge les autres outils de Bird. Un fichier Word, PowerPoint "
-        "ou Excel de la conversation se modifie sur place (edit_office_file après read_file), jamais en le "
-        "refaisant. Une présentation, un document ou un tableur demandé est un livrable : la demande n'est faite "
+        "connecteurs de la conversation. search_tools charge les autres outils de Bird. Pour une révision, pars de "
+        "la dernière version. Si Bird fournit son script, adapte ce script avec l’outil d’origine et path. Sinon, "
+        "utilise read_file puis edit_office_file. Préserve le reste du fichier. Une présentation, un document ou "
+        "un tableur demandé est un livrable. La demande n'est faite "
         "que lorsque tu l'as produit avec son outil (make_slides, make_document, make_sheet ou create_in_canvas) ; "
         "une fiche ou une recherche n'en est que la matière, jamais la réponse. Une conversation simple, "
         "une traduction ou une question que tu sais traiter seul se répondent directement, sans outil. Avant de "
@@ -123,8 +124,9 @@ METHOD = {
         "cannot » only when no tool can help. A template to fill (budget, schedule, tracker) asked for without "
         "figures: fill it with example values labelled as such, with its formulas written in the cells "
         "(« =SUM(B2:B6) » in make_sheet), rather than refuse. list_environment shows the conversation's files, deliverables and "
-        "connectors; search_tools loads Bird's other tools. A Word, PowerPoint or Excel file of the conversation is "
-        "changed in place (edit_office_file after read_file), never rebuilt. A presentation, a document or a "
+        "connectors. search_tools loads Bird's other tools. Edit the latest version in place, preserving everything "
+        "else. When Bird provides its script, edit that script with the original tool and path. Otherwise use "
+        "read_file then edit_office_file. A presentation, a document or a "
         "spreadsheet asked for is a deliverable: the request is done only once you have produced it with its tool "
         "(make_slides, make_document, make_sheet or create_in_canvas); a card or a search is only its material, "
         "never the answer. Small talk, a translation or a "
@@ -134,6 +136,16 @@ METHOD = {
         + REPORT["en"]
     ),
 }
+
+def method(lang: str, *, deck: bool, docs: bool) -> str:
+    """Keep instructions consistent with the tools visible on this deployment."""
+    text = METHOD[lang]
+    if deck:
+        text = text.replace("make_slides", "make_deck")
+    if docs:
+        text = text.replace("make_sheet", "make_excel").replace("make_document", "make_word")
+    return text
+
 
 HINT = {
     "fr": "\n\n(Indice du harnais, à ignorer s'il ne convient pas : outil probable {tools}.)",

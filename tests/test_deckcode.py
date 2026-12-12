@@ -296,3 +296,20 @@ def test_structure_guard_does_not_turn_ranges_or_slide_references_into_totals():
     legacy = {"slides": old["slides"] + [{"title": "Résumé", "layout": "closing"}]}
     fixed = {"slides": old["slides"][:3] + [{"title": "Budget"}, old["slides"][-1]]}
     assert not deckrender.structure_problems("Ajoute après la 3 une diapo. Garde le calendrier en dernier.", fixed, legacy)
+
+
+def test_revision_checks_the_visible_figure_at_the_requested_position_only():
+    old = {"slides": [{"title": "Trajets"}, {"boxes": [{"role": "item", "text": "600 trajets par jour"},
+                                                       {"role": "number", "text": "2"}]}]}
+    elsewhere = {"boxes": [{"role": "value", "text": "720"}]}
+    note_only = {"slides": [old["slides"][0], {**old["slides"][1], "notes": "720"}, elsewhere]}
+    stale = {"slides": [old["slides"][0], {"boxes": [*old["slides"][1]["boxes"], *elsewhere["boxes"]]}]}
+    fixed = {"slides": [old["slides"][0], elsewhere, old["slides"][1]]}
+    for ask in ("change uniquement le nombre de trajets à 720 en diapo 2",
+                "Remplace 600 par 720 en diapo 2", "Replace 600 with 720 on slide 2"):
+        for wrong in (note_only, stale):
+            assert "slide 2 must show 720" in deckrender.structure_problems(ask, wrong, old)[0]
+        assert not deckrender.structure_problems(ask, fixed, old)
+    # A comparison may legitimately need both numbers.
+    assert not deckrender.structure_problems("Compare 600 et 720 en diapo 2", stale, old)
+    assert not deckrender.structure_problems("Ne remplace pas 600 par 720 en diapo 2", old, old)

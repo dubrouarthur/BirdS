@@ -159,6 +159,17 @@ def test_the_method_says_verify_then_report_faithfully():
     assert "=SUM(B2:B6)" in fr and "Report outcomes faithfully" in agentfirst.METHOD["en"]
 
 
+def test_office_method_names_only_the_available_primary_tools_for_each_format():
+    for lang in ("fr", "en"):
+        for deck in (True, False):
+            for docs in (True, False):
+                method = agentfirst.method(lang, deck=deck, docs=docs)
+                assert ("make_deck" in method) is deck and ("make_slides" in method) is not deck
+                assert ("make_excel" in method) is docs and ("make_sheet" in method) is not docs
+                assert ("make_word" in method) is docs and ("make_document" in method) is not docs
+                assert "path" in method and "edit_office_file" in method and agentfirst.REPORT[lang] in method
+
+
 def test_make_sheet_says_a_formula_cell_is_a_real_formula(tmp_path):
     """J5, before: « avec des formules pour les totaux » for a sheet of values only. The agent's make_sheet now says
     how a formula is written and that its result counts them."""

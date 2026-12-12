@@ -70,26 +70,28 @@ def offered(cfg) -> bool:
 
 # ---------------------------------------------------------------- the tool as the model sees it
 
-GUIDE = """Write a NEW presentation (slides, a deck, a pitch, a training, a talk, results to present) as native \
-PowerPoint code, the way Bird makes every new deck: a short Python \
-script using Bird's library birddeck, run on Bird's computer. Bird renders the slides, checks them and shows them to \
-the person with the .pptx download. First gather the facts with your tools; then design the deck like a \
-presentation designer: a story (where we are, what matters, what to do), one idea per slide, each title a short \
-sentence that says the point, a layout chosen for the content (a figure → big_number or kpis; figures over time or \
-parts → chart; options → compare; dates → timeline; a process → steps; a picture → image_text or the cover) and \
-varied (never three of the same in a row; bullets at most a third of the slides), few words (details in notes=), \
-every figure of the request on a slide, real facts only: from the request, your tools, or well-established \
-knowledge you are sure of (a famous monument's dates and height, a technology's principles); never an invented \
-figure about the person's own business, never a placeholder such as « à préciser » or [X]. 7 to 12 slides unless \
-the person asks for a number. The requested total INCLUDES the cover, any closing and any automatic sources slide. \
-Follow the requested order. Do not add a summary or duplicate material to reach a default length. \
-A part the person named without details (« objectifs \
-2027 ») gets one slide of the questions to decide, never generic steps, « — » cells or repeated items.
-Script (every call is one slide, in order; d.save() last):
+GUIDE = """Create a native, editable PowerPoint presentation. Write a short Python script with birddeck. Bird runs \
+it, renders and checks the slides, then offers the .pptx. Use the audience and the decision or question to shape \
+the story. Each interior title should say what the evidence means (« Le centre perd 10 % »), unless the user gave \
+exact titles. A cover needs a specific title and, only if useful, a distinct promise or context. Omit filler \
+(« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
+place. Verify facts first using the supplied material or tools. Never invent business figures, quotations or sources. \
+For a requested topic without evidence, pose concrete questions for the audience to decide.
+Choose a visual for each idea. Use an editable chart to show a trend, rank or breakdown, a comparison for choices, \
+a timeline for dates and steps for a process. One standout figure uses big_number, several comparable metrics use \
+kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Reserve bullets for brief \
+lists (at most a third of slides). A message adds an implication, never a repetition. Put the explanation, \
+example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
+illustrates. Without one, choose an editable cover motif to fit the topic. Preserve branding on edits.
+Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
+to keep credits and links in notes without an extra slide. Otherwise aim for 5–10 substantive slides between cover \
+and optional closing. No padding or repeated summary. Each slide call adds one slide.
 from birddeck import Deck
-d = Deck(title, subtitle="one sentence: what the deck shows", theme="corporate", lang="fr")  # theme: corporate | \
-modern | warm | forest | night; accent="RRGGBB" if the person asks a colour
-d.cover(image="img1", kicker="")                       # first slide; image only if images.json lists it
+d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate formal | modern product | warm \
+editorial | forest nature | night contrast. Optional accent="RRGGBB"
+# motif: routes for travel and networks, waves for water and energy, orbit for science, arches for culture, \
+auto by theme, none for a plain cover
+d.cover(kicker="")  # optionally image="img1" only if available, replaces motif
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items
 d.big_number("330 m", "de hauteur", context="312 m en 1889", title="why it matters")  # one dominant figure
@@ -98,9 +100,9 @@ d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), mess
 d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")  # 2-6 rows
 d.table(title, ["Col 1", "Col 2", "Col 3"], [["…", "…", "…"]], message="")
 d.image_text(title, "img2", text="≤ 70 words", side="left")   # or items=[…]
-d.timeline(title, [("1887", "what happened"), ("1889", "…")])   # 2-6 dates
+d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")])  # 2-5 steps
-d.chart(title, "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.1, 2.4]}, message="+12 % en un an", unit="M€")  \
+d.chart(title, "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.1, 2.4]}, message="", unit="M€")  \
 # kind: column | bar | line | pie | doughnut | stacked; numbers only
 d.quote("a real quotation", "Author", role="")
 d.closing("Ce qu'il faut retenir", ["…", "…", "…"], call="the next step")  # optional, counts as a slide
@@ -109,19 +111,18 @@ Every slide method also takes source= (a number of sources.json, e.g. source=1, 
 source="Chiffres communiqués") and notes= (what the speaker says; written for you if omitted). sources.json holds \
 the pages your tools read in this turn, numbered [1], [2]… as you cite them (d.source(n, title, url) adds one); \
 images.json the pictures Bird's tools found (ids img1, img2…; an unknown number or id is refused with the list). \
-The sources slide and picture credits are added by Bird. Escape hatch: s = \
+By default Bird adds a sources slide when needed. Escape hatch: s = \
 d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
 birddeck, pptx and plain standard modules; no file, no network. An error comes back with the slide and the fix: \
 correct the script and call again. To CHANGE a deck made this way, give its file name in `path` and either the whole \
 new `code` or `replace` (exact replacements in its script). On edits there is NO minimum slide count. Keep the \
 other slides and their order. Insert only the requested slides. Replace every instance of the changed fact on the \
-target slide, including message and notes. One figure uses big_number, not kpis."""
+target slide, including message and notes. Keep unaffected content, charts and pictures intact."""
 
 
 def schema() -> dict:
     """make_deck's schema (static: it stays in the prompt's cached prefix)."""
-    desc = GUIDE + " Preserve existing branding on edits. For new files consider corporate for formal reports, modern for product, warm for editorial, forest for nature or night for high contrast. Keep one theme across related files and prefer editable charts over screenshots. "
-    return {"type": "function", "function": {"name": "make_deck", "description": desc, "parameters": {
+    return {"type": "function", "function": {"name": "make_deck", "description": GUIDE, "parameters": {
         "type": "object", "additionalProperties": False, "properties": {
             "code": {"type": "string", "minLength": 20, "maxLength": officecode.MAX_CODE,
                      "description": "The whole birddeck script."},

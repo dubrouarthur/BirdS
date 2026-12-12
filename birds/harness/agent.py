@@ -2775,7 +2775,10 @@ class Agent:
                            else system or DEFAULT_SYSTEM[run.lang])  # fmt: skip
             if messages and messages[0]["role"] == "system":
                 messages = messages[1:]
-            messages.insert(0, {"role": "system", "content": f"{base_system}\n\n{agentfirst.METHOD[lg]}"})
+            deck_native = agentfirst.deck_on(ctx, cfg)
+            docs_native = agentfirst.docs_on(ctx, cfg)
+            method = agentfirst.method(lg, deck=deck_native, docs=docs_native)
+            messages.insert(0, {"role": "system", "content": f"{base_system}\n\n{method}"})
             messages.append({"role": "user", "content": guard.defang(user)})
             seen, queue = set(), []
             budget, side_effects, bad_streak, content = cfg.max_context_chars, 0, 0, ""
@@ -2796,8 +2799,6 @@ class Agent:
                 messages[-1]["content"] += _person.PRIVACY_NOTE[lg]
             # the catalogue: everything the deployment offers; past DEFER_CHARS, the core tools are shown and the
             # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
-            deck_native = agentfirst.deck_on(ctx, cfg)  # make_deck: new decks as native code (deckcode.py)
-            docs_native = agentfirst.docs_on(ctx, cfg)  # make_word / make_excel: native Word and Excel (doccode.py)
             _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed],
                                                 deck=deck_native, docs=docs_native)  # fmt: skip
             ctx.deferred = {t["function"]["name"] for t in deferred}

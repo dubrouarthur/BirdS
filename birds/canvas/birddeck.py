@@ -32,9 +32,11 @@ import re
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
@@ -60,6 +62,7 @@ THEMES = {
               "accent2": "A78BFA", "chart": "5B8DEF,A78BFA,5BD69B,F2B25C,7FA4EE,9AA4BC"},
 }  # fmt: skip
 FONT = "Arial"  # Liberation Sans on the runner is its metric twin: the render there is the render in PowerPoint
+MOTIFS = {"corporate": "routes", "modern": "orbit", "forest": "waves", "night": "orbit", "warm": "arches"}
 W, H = 13.333, 7.5  # inches, 16:9
 M = 0.6  # margin
 CONTENT_TOP, CONTENT_BOTTOM = 2.0, 6.75
@@ -158,8 +161,64 @@ def text_height(paras: list[str], width: float, size: float, bold: bool = False,
     return n * size * LINE / 72 + max(0, len(paras) - 1) * gap / 72
 
 
+def _balanced_width(text: str, width: float, size: float) -> float:
+    """Keep short title lines balanced by changing only the box, never the editable text."""
+    lines = wrap(text, width, size, True)
+    if len(lines) != 2 or "\n" in text:
+        return width
+    words = text.split()
+    def cost(first, left, right):
+        awkward = first.split()[-1].casefold() in {"à", "de", "des", "du", "en", "et", "par", "the", "of", "a", "to"}
+        return abs(left - right) + (2 if awkward else 0)
+
+    best = cost(lines[0], text_width(lines[0], size, True), text_width(lines[1], size, True))
+    result = width
+    for i in range(1, len(words)):
+        if words[i - 1][-1:].isdigit() and words[i][:1].isdigit():
+            continue
+        first, second = " ".join(words[:i]), " ".join(words[i:])
+        left, right = text_width(first, size, True), text_width(second, size, True)
+        candidate = max(left, right) + 0.13
+        score = cost(first, left, right)
+        if candidate < width and score + 0.25 < best and wrap(text, candidate, size, True) == [first, second]:
+            result, best = candidate, score
+    return result
+
+
 def _words(text) -> int:
     return len(str(text or "").split())
+
+
+def _copy_key(text: str) -> str:
+    """Compare prose without losing signs, amounts, units or internal punctuation."""
+    return " ".join(str(text or "").casefold().split()).rstrip(".")
+
+
+def _single_metric(items, message):
+    """A model sometimes supplies one number as both the only bullet and its takeaway.
+    Keep the longer wording when it contains a qualifier. Never merge competing numbers."""
+    if len(items) != 1 or not isinstance(items[0], str):
+        return None
+    item = items[0].strip()
+    if message:
+        key, other = _copy_key(item), _copy_key(message)
+        if other.startswith(key + " "):
+            item = message.strip()
+        elif key != other and not key.startswith(other + " "):
+            return None
+    match = re.fullmatch(r"([+−-]?\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?(?:\s*[%€$£])?)\s+([^\d]+)", item)
+    if (match and not re.fullmatch(r"(?:19|20)\d{2}", match[1]) and _words(match[1]) <= 4
+            and 0 < _words(match[2]) <= 12):
+        return match.groups()
+    return None
+
+
+def _repeats_metrics(message, items) -> bool:
+    """Only collapse an exact reading of all (value, label) pairs in order."""
+    if not message or not items or any(len(it) < 2 for it in items):
+        return False
+    pairs = [re.escape(_copy_key(f"{it[0]} {it[1]}")) for it in items]
+    return bool(re.fullmatch(r"(?:, |,? (?:et|and|&) )".join(pairs), _copy_key(message)))
 
 
 def _decimals(series) -> int:
@@ -176,6 +235,27 @@ def _rgb(hexa: str) -> RGBColor:
     return RGBColor.from_string(str(hexa).lstrip("#").upper())
 
 
+def _blend(a: str, b: str, fraction: float) -> str:
+    return "".join(f"{round(x + (y - x) * fraction):02X}" for x, y in zip(_rgb(a), _rgb(b), strict=True))
+
+
+def _curve(shape, points, width, colour):
+    """Convert a native rectangle into an open, editable cubic path on its own 1000 × 1000 grid.
+    All coordinates come from the layouts below. Only integers enter the geometry XML."""
+    coords = [f'<a:pt x="{int(x)}" y="{int(y)}"/>' for x, y in points]
+    segments = "".join("<a:cubicBezTo>" + "".join(coords[i:i + 3]) + "</a:cubicBezTo>"
+                       for i in range(1, len(coords), 3))
+    geom = parse_xml(f'<a:custGeom {nsdecls("a")}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>'
+                     '<a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000" fill="none">'
+                     f'<a:moveTo>{coords[0]}</a:moveTo>{segments}</a:path></a:pathLst></a:custGeom>')
+    props = shape._element.spPr
+    props.replace(props.prstGeom, geom)
+    shape.fill.background()
+    shape.line.color.rgb = _rgb(colour)
+    shape.line.width = Pt(width)
+    props.ln.set("cap", "flat")
+
+
 # ---------------------------------------------------------------- the deck
 
 
@@ -184,7 +264,7 @@ class Deck:
     replaces the theme's accent (the person asked for one); ``lang``: fr | en (the words Bird adds: Source, Sources)."""
 
     def __init__(self, title: str, subtitle: str = "", theme: str = "corporate", accent: str | None = None,
-                 lang: str = "fr", folder: str = "."):  # fmt: skip
+                 lang: str = "fr", folder: str = ".", motif: str = "auto"):  # fmt: skip
         self.title, self.subtitle = str(title or "").strip(), str(subtitle or "").strip()
         self.lang = "en" if lang == "en" else "fr"
         self.w = WORDS[self.lang]
@@ -194,6 +274,9 @@ class Deck:
             self.problems.append(f"Deck: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
             theme = "corporate"
         self.theme = theme
+        if motif not in ("auto", "none", *MOTIFS.values()):
+            self.problems.append(f"Deck: unknown motif {motif!r}; use auto, routes, waves, orbit, arches or none")
+        self.motif = MOTIFS[theme] if motif == "auto" else motif
         self.c = dict(THEMES[theme])
         if accent:
             a = str(accent).lstrip("#")
@@ -341,13 +424,51 @@ class Deck:
         style = sp._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}style")
         if style is not None:  # the default shape style's theme effect (a shadow in LibreOffice): a flat panel
             sp._element.remove(style)
-        if role == "background":  # behind everything, the slide's title included
+        if role in ("background", "page"):  # behind everything, the slide's title included
             tree = slide.shapes._spTree
             tree.remove(sp._element)
-            tree.insert(2, sp._element)
+            tree.insert(2 if role == "background" else 3, sp._element)
         if entry is not None:
             entry["boxes"].append({"role": role, "x": x, "y": y, "w": w, "h": h})
         return sp
+
+    def _motif(self, entry, x, y, w, h):
+        """One removable group of native paths. The title and all factual copy stay outside its bounds."""
+        group = entry["_slide"].shapes.add_group_shape()
+        group.name = f"Bird · {self.motif}"
+        entry["boxes"].append({"role": "motif", "x": x, "y": y, "w": w, "h": h})
+        a, b = self.c["accent"], self.c["accent2"]
+        light = self.c["on-dark"]
+
+        def line(points, stroke, color):
+            shape = self._fill(group, x, y, w, h, color)
+            _curve(shape, points, stroke * w / 5.5, color)
+
+        if self.motif == "routes":
+            # Continuous ribbons meet at a single interchange, like a schematic transit map.
+            line([(690, 0), (690, 410), (170, 270), (170, 615), (170, 805), (555, 830), (555, 1000)], 64, a)
+            line([(1000, 175), (830, 175), (660, 240), (660, 420), (660, 650), (280, 610), (280, 1000)], 15, light)
+            line([(280, 0), (280, 285), (755, 215), (755, 540), (755, 720), (835, 800), (1000, 800)], 31, b)
+            for u, v, color in [(170, 615, a), (755, 540, b)]:
+                for radius, ink in ((0.082, color), (0.046, self.c["dark"]), (0.023, "FFFFFF")):
+                    r = w * radius
+                    self._fill(group, x + w * u / 1000 - r, y + h * v / 1000 - r, r * 2, r * 2, ink,
+                               shape=MSO_SHAPE.OVAL)
+        elif self.motif == "arches":
+            for i in range(7):
+                edge, top = 60 + 58 * i, 80 + 71 * i
+                line([(edge, 1000), (edge, top + 400), (edge, top), (525, top),
+                      (1050 - edge, top), (1050 - edge, top + 400), (1050 - edge, 1000)],
+                     13, _blend(a, b, i / 6))
+        elif self.motif == "waves":
+            for i in range(20):
+                line([(100 + 33 * i, 1000), (100 + 33 * i, 640), (990 - 22 * i, 590), (990 - 22 * i, 0)],
+                     3.5, _blend(a, b, i / 19))
+        elif self.motif == "orbit":
+            for i in range(13):
+                v = i * 40
+                line([(520, 96), (1040 - v, 96), (1040 - v, 910), (520, 910),
+                      (v, 910), (v, 96), (520, 96)], 3.5, _blend(a, b, i / 12))
 
     def _text(self, entry, x, y, w, h, paras, sizes, color=None, bold=False, align="l", anchor="t", role="body",
               italic=False, gap=0.0, floor=None, shape=None):  # fmt: skip
@@ -369,6 +490,8 @@ class Deck:
                                  f"{chosen} pt: cut it to about {fit} words, or move details to notes=")  # fmt: skip
         if floor is not None and chosen < floor:
             chosen = floor
+        if role in ("title", "label") and bold and align == "l" and chosen >= 34:
+            w = _balanced_width(flat[0], w, chosen)
         tb = shape or entry["_slide"].shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
         if shape is not None:
             tb.left, tb.top, tb.width, tb.height = Inches(x), Inches(y), Inches(w), Inches(h)
@@ -432,7 +555,7 @@ class Deck:
                        role="credit")  # fmt: skip
 
     def _items(self, entry, items, x, y, w, h, sizes=(22, 20, 18), marker=True, color=None, head_color=None,
-               center=False):  # fmt: skip
+               center=False, ruled=False):  # fmt: skip
         """A short list, one shape per item, spread evenly over ``h`` (a few items never crowd the top)."""
         where = entry["_where"]
         rows = []
@@ -460,7 +583,9 @@ class Deck:
                                  f"{max(2, len(rows) - 1)} items or shorten each to about 8 words")  # fmt: skip
         used = sum(heights) + step * (len(rows) - 1)
         cy = y + (max(0.0, (h - used) / 2) if center else 0.0)  # a few points sit in the middle of their place
-        for (hd, tx), hh in zip(rows, heights, strict=True):
+        for i, ((hd, tx), hh) in enumerate(zip(rows, heights, strict=True)):
+            if ruled and i:
+                self._fill(entry["_slide"], x, cy - step / 2, w, 0.015, self.c["hair"], entry, role="rule")
             if marker:
                 self._fill(entry["_slide"], x, cy + size * 0.38 / 72, 0.14, 0.14, self.c["accent"], entry,
                            role="marker")  # fmt: skip
@@ -488,27 +613,39 @@ class Deck:
         fills the right part; ``kicker``: one short line above the title (an event, a date, a team)."""
         e = self._new("cover", self.title, notes, kicker=kicker, bg="dark")
         e["_dark"] = True
+        # A description of the format and the audience already named above the title
+        # adds no information. Retain the original metadata and all substantive subtitles.
+        subtitle = self.subtitle
+        audience = re.fullmatch(r"(?:(?:diapositive de )?présentation pour (?:une? |la |le |les )?"
+                                r"|(?:presentation|title slide|slide deck) for (?:an? |the )?)(.+)",
+                                _copy_key(subtitle))
+        if _copy_key(subtitle) == _copy_key(self.title) or (audience and audience[1] == _copy_key(kicker)):
+            subtitle = ""
         s = e["_slide"]
         m = self._image(e["_where"], image)
-        tw = 6.6 if m else 10.6
+        art = (not m and self.motif != "none" and text_height([self.title], 7.15, 36, True) <= 2.6
+               and text_height([subtitle], 7.15, 20) <= 1.6)
+        tw = 6.6 if m else 7.15 if art else W - 2 * M
         if m:
             self._picture(e, m, 7.6, 0, W - 7.6, H)
             self._credit(e, m, 7.75, H - 0.38, W - 7.9, "FFFFFF")
         sizes = (60, 54, 48, 44, 40, 36)
+        if not subtitle and not m:
+            sizes = (76, 68, *sizes)
         size = next((z for z in sizes if text_height([self.title], tw, z, True) <= 2.6), sizes[-1])
         th = min(2.6, text_height([self.title], tw, size, True))
-        sub = text_height([self.subtitle], tw, 26) if self.subtitle else 0.0
+        sub = text_height([subtitle], tw, 26) if subtitle else 0.0
         top = max(0.7, (H - (0.85 + th + (0.35 + min(1.6, sub) if sub else 0))) / 2 - 0.1)  # the block centred
         if kicker:
             self._text(e, M, top, tw, 0.4, str(kicker).upper(), (16, 14), self.c["on-dark"], True, role="kicker")
         self._fill(s, M, top + 0.55, 1.1, 0.09, self.c["accent2"], e, role="rule")
         self._title(e, self.title, M, top + 0.85, tw, th + 0.1, "FFFFFF", sizes, anchor="t")
-        if self.subtitle:  # right under the title, whatever its number of lines
+        if subtitle:  # right under the title, whatever its number of lines
             y = top + 0.85 + th + 0.4
-            self._text(e, M, y, tw, min(1.7, 6.7 - y), self.subtitle, (26, 24, 22, 20), self.c["on-dark"],
+            self._text(e, M, y, tw, min(1.7, 6.7 - y), subtitle, (26, 24, 22, 20), self.c["on-dark"],
                        role="subtitle")  # fmt: skip
-        if not m:  # no picture: a quiet band of the accent on the right edge
-            self._fill(s, W - 0.35, 0, 0.35, H, self.c["accent"], e, role="band")
+        if art:
+            self._motif(e, 7.85, 0, W - 7.85, H)
 
     def section(self, title: str, number: int | str | None = None, subtitle: str = "", notes: str | None = None):
         """A divider before a part of the deck: a big number and the part's title on the accent's tint."""
@@ -527,15 +664,37 @@ class Deck:
                 notes: str | None = None) -> None:  # fmt: skip
         """A few points (2-5, ≤ 14 words each; an item may be (label, text)). ``message``: the one sentence the
         slide must leave, shown large beside the points (use it: a slide says something)."""
-        e = self._new("bullets", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
         items = list(items or [])
+        metric = _single_metric(items, message)
+        if metric:
+            return self.big_number(*metric, title=title, kicker=kicker, source=source, notes=notes)
+        if message and any(isinstance(it, str) and _copy_key(it) == _copy_key(message) for it in items):
+            message = ""
+        # A compact headline and takeaway fit together on a full-height page opposite
+        # the evidence. Keep long headlines on one full-width line when possible.
+        split = (message and text_height([title], 4.65, 34, True) <= 2.4
+                 and text_height([message], 4.65, 22) <= 2.55 and text_width(str(kicker).upper(), 14, True) < 4.65)
+        e = self._new("bullets", title, notes, source, kicker)
         if not 1 <= len(items) <= MAX_ITEMS["bullets"]:
             self.problems.append(f"{e['_where']}: {len(items)} items, 1 to {MAX_ITEMS['bullets']}: merge or split "
                                  "into two slides")  # fmt: skip
             items = items[: MAX_ITEMS["bullets"]]
-        if message:
+        if split:
+            self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
+            self._fill(e["_slide"], 0, 0, 5.85, H, self.c["dark"], e, role="page")
+            if kicker:
+                self._text(e, M, 0.5, 4.65, 0.38, str(kicker).upper(), (14,), self.c["on-dark"], True,
+                           role="kicker")
+            self._title(e, title, M, 1.05, 4.65, 2.4, "FFFFFF", (44, 40, 36, 34))
+            self._fill(e["_slide"], M, 3.8, 1.1, 0.075, self.c["accent2"], e, role="rule")
+            self._text(e, M, 4.2, 4.65, 2.55, message, (26, 24, 22), self.c["on-dark"], role="message")
+            self._items(e, items, 6.45, 0.7, W - M - 6.45, 5.95, sizes=(28, 26, 24, 22, 20, 18),
+                        center=True, marker=False, ruled=True)
+            e["_fx"] = 6.45
+        else:
+            self._kicker(e, kicker)
+            self._title(e, title)
+        if message and not split:
             self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
             self._fill(e["_slide"], M, CONTENT_TOP + 0.1, 4.6, 4.45, self.c["tint"], e)
             self._fill(e["_slide"], M, CONTENT_TOP + 0.1, 0.09, 4.45, self.c["accent"], e, role="rule")
@@ -543,7 +702,7 @@ class Deck:
                        anchor="m", role="message")  # fmt: skip
             self._items(e, items, 5.75, CONTENT_TOP + 0.25, W - M - 5.75, 4.2, sizes=(24, 22, 20, 18),
                         center=True)  # fmt: skip
-        else:
+        elif not message:
             self._items(e, items, M, CONTENT_TOP + 0.25, W - 2 * M, 4.3, sizes=(26, 24, 22, 20, 18), center=True)
         self._footer(e)
 
@@ -551,7 +710,9 @@ class Deck:
                    source=None, notes: str | None = None) -> None:  # fmt: skip
         """One figure that dominates the slide (« 330 m », « +12 % », « 2,4 M€ »), what it measures (``label``) and,
         if useful, one line of ``context``. ``title``: the sentence that says why it matters."""
-        e = self._new("big_number", title or f"{value} {label}", notes, source, kicker)
+        show_label = bool(title and label and _copy_key(title) != _copy_key(label))
+        standalone = not show_label and not context and self.motif != "none"
+        e = self._new("big_number", title or label, notes, source, kicker, bg="dark" if standalone else "bg")
         where = e["_where"]
         self._check_text(where, "value", value, 4)
         self._check_text(where, "label", label, 12)
@@ -559,14 +720,35 @@ class Deck:
         if not re.search(r"\d", str(value)):
             self.problems.append(f"{where}: value « {value} » holds no figure: big_number is for a number "
                                  "(otherwise use bullets with message=)")  # fmt: skip
-        self._kicker(e, kicker)
-        self._title(e, title or label, sizes=(30, 28, 26))
-        self._fill(e["_slide"], M, 2.35, 0.09, 3.7, self.c["accent"], e, role="rule")
-        self._text(e, M + 0.45, 2.2, 8.4, 2.3, str(value), (140, 120, 100, 88, 72, 60), self.c["accent"], True,
-                   anchor="b", role="value")  # fmt: skip
-        self._text(e, M + 0.5, 4.6, 8.6, 0.95, label, (30, 28, 26, 24), self.c["head"], True, role="label")
-        if context:
-            self._text(e, M + 0.5, 5.55, 8.6, 0.9, context, (20, 18), self.c["muted"], role="context")
+        e["_dark"] = standalone
+        self._kicker(e, kicker, color=self.c["on-dark"] if standalone else None)
+        self._title(e, title or label, sizes=(34, 32, 30, 28, 26), color="FFFFFF" if standalone else None)
+        width = W - 2 * M
+        # A compact value and its unit read as one phrase across the page. Amounts that
+        # need the full line keep their digit groups together, with the caption underneath.
+        compact = show_label and text_width(str(value), 112, True) <= 5.85
+        if compact:
+            sizes = tuple(pt for pt in (190, 166, 148, 132, 120, 112) if text_width(str(value), pt, True) <= 5.85)
+            self._text(e, M, 2.05, 5.85, 3.4, str(value), sizes,
+                       self.c["accent"], True, align="r", anchor="m", role="value")
+            self._text(e, M + 6.35, 2.05, width - 6.35, 1.9 if context else 3.4, label, (42, 38, 34, 30, 28, 24),
+                       self.c["head"], True, anchor="b" if context else "m", role="label")
+            if context:
+                self._text(e, M + 6.35, 4.17, width - 6.35, 2.5, context,
+                           (26, 24, 22, 20, 18), self.c["muted"], role="context")
+        else:
+            h = 2.6 if show_label else 3.9
+            sizes = (184, 164, 148, 132, 120, 110, 100, 88, 72, 60)
+            sizes = tuple(pt for pt in sizes if text_width(str(value), pt, True) <= width) or (60,)
+            self._text(e, M, 2.0, width, h, str(value), sizes,
+                       self.c["accent2" if standalone else "accent"], True, align="c",
+                       anchor="b" if show_label else "m", role="value")
+            if show_label:
+                self._text(e, M, 4.72, width, 0.92, label, (32, 30, 28, 26, 24), self.c["head"], True,
+                           align="c", role="label")
+        if context and not compact:
+            self._text(e, M, 5.83 if show_label else 5.9, width, 0.9, context, (22, 20, 18),
+                       self.c["muted"], align="c", role="context")
         self._footer(e)
 
     def kpis(self, title: str, items: list, message: str = "", kicker: str = "", source=None,
@@ -579,30 +761,39 @@ class Deck:
         if not 2 <= len(items) <= MAX_ITEMS["kpis"]:
             self.problems.append(f"{e['_where']}: {len(items)} figures, 2 to 4 (one figure: big_number)")
             items = items[:4]
+        if _repeats_metrics(message, items):
+            message = ""
         n = max(1, len(items))
         gap = 0.35
         cw = (W - 2 * M - gap * (n - 1)) / n
-        top = CONTENT_TOP + (0.2 if not message else 0.05)
-        ch = 3.2 if message else 3.9
+        # Reserve room for the longest column, including details when there is also a takeaway.
+        has_detail = any(len(it) > 2 and it[2] for it in items)
+        end = 5.55 if message else 6.55
+        label_y = (CONTENT_TOP + end) / 2 + (0.05 if has_detail else 0.42)
+        sizes = (108, 96, 84, 76, 66, 60, 54, 48, 44, 40, 36, 32)
+        value_h = label_y - CONTENT_TOP - 0.16
+        size = next((pt for pt in sizes if all(text_width(str(it[0]), pt, True) <= cw - 0.25 and pt * LINE / 72 <= value_h
+                                               for it in items)), sizes[-1])
         for i, it in enumerate(items):
             value, label = str(it[0]), str(it[1]) if len(it) > 1 else ""
             detail = str(it[2]) if len(it) > 2 else ""
             self._check_text(e["_where"], "value", value, 4)
             self._check_text(e["_where"], "label", f"{label} {detail}", MAX_WORDS["item"])
             x = M + i * (cw + gap)
-            self._fill(e["_slide"], x, top, cw, ch, self.c["tint"], e, role="card")
-            self._fill(e["_slide"], x, top, cw, 0.08, self.c["accent"], e, role="rule")
-            self._text(e, x + 0.3, top + 0.4, cw - 0.6, 1.4, value, (66, 60, 54, 48, 44, 40, 36, 32),
-                       self.c["accent"], True, anchor="b", role="value")  # fmt: skip
-            self._text(e, x + 0.3, top + 1.95, cw - 0.6, 0.85, label, (22, 20, 18), self.c["head"], True,
-                       role="label")  # fmt: skip
+            if i:
+                self._fill(e["_slide"], x - gap / 2, CONTENT_TOP + 0.32, 0.025, end - CONTENT_TOP - 0.64,
+                           self.c["hair"], e, role="rule")
+            self._text(e, x + 0.125, CONTENT_TOP, cw - 0.25, value_h, value, (size,),
+                       self.c["head" if n == 2 and i else "accent"], True, align="c", anchor="b", role="value")
+            self._text(e, x, label_y, cw, 0.8 if has_detail else 1.2, label, (28, 26, 24, 22, 20, 18),
+                       self.c["head"], True, align="c", role="label")
             if detail:
-                self._text(e, x + 0.3, top + 2.8, cw - 0.6, ch - 2.95, detail, (18, 16, 15, 14), self.c["muted"],
-                           role="detail")  # fmt: skip
+                self._text(e, x, label_y + 0.89, cw, end - label_y - 0.89, detail, (18, 16, 15, 14),
+                           self.c["muted"], align="c", role="detail")
         if message:
             self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
-            self._text(e, M, top + ch + 0.3, W - 2 * M, 0.95, message, (24, 22, 20), self.c["head"], True,
-                       role="message")  # fmt: skip
+            self._text(e, M, end + 0.2, W - 2 * M, 0.95, message, (24, 22, 20), self.c["head"], True,
+                       align="c", role="message")
         self._footer(e)
 
     def _column(self, e, col, x, y, w, h):
@@ -703,6 +894,8 @@ class Deck:
                 f.bold = i == 0 or (j == 0 and first_bold)
                 f.color.rgb = _rgb("FFFFFF" if i == 0 else self.c["head"] if j == 0 else self.c["ink"])
         e["tables"] += 1
+        e["data"] = [" · ".join([str(head) + " " + val if head else val
+                                  for head, val in zip(header, row, strict=True)]) for row in rows]
         e["boxes"].append({"role": "table", "x": x, "y": y, "w": w, "h": round(sum(row_h), 3), "pt": size,
                            "text": " / ".join(header)[:200]})  # fmt: skip
         return sum(row_h)
@@ -785,25 +978,48 @@ class Deck:
         e = self._new("timeline", title, notes, source, kicker)
         self._kicker(e, kicker)
         self._title(e, title)
-        events = [tuple(x) for x in events or []]
+        events = [(x, "") if isinstance(x, str) else tuple(x) for x in events or []]
         if not 2 <= len(events) <= MAX_ITEMS["timeline"]:
             self.problems.append(f"{e['_where']}: {len(events)} dates, 2 to {MAX_ITEMS['timeline']}: merge some or "
                                  "split into two slides")  # fmt: skip
             events = events[: MAX_ITEMS["timeline"]]
         n = max(1, len(events))
         cw = (W - 2 * M) / n
+        # Place the line between the first and last dates. With two bare endpoints,
+        # give the interval the full width without inventing steps or intermediate events.
+        interval = n == 2 and all(len(ev) == 1 or not str(ev[1]).strip() for ev in events)
         line_y = 4.05
-        self._fill(e["_slide"], M, line_y, W - 2 * M, 0.05, self.c["hair"], e, role="line")
+        inset = 0.28 if interval else cw / 2
+        if interval:
+            line = self._fill(e["_slide"], M + inset, 3.03, W - 2 * (M + inset), 2.22, self.c["accent"],
+                              e, role="line")
+            _curve(line, [(0, 1000), (600, 1000), (400, 0), (1000, 0)], 14, self.c["accent"])
+        else:
+            self._fill(e["_slide"], M + inset, line_y, W - 2 * (M + inset), 0.05, self.c["hair"], e, role="line")
         self._distinct(e["_where"], [ev[1] for ev in events if len(ev) > 1])
         for i, ev in enumerate(events):
             date, text = str(ev[0]), str(ev[1]) if len(ev) > 1 else ""
             self._check_text(e["_where"], "date", date, 4)
             self._check_text(e["_where"], "event", text, MAX_WORDS["item"])
             x = M + i * cw
-            self._text(e, x, 2.95, cw - 0.25, 0.85, date, (32, 28, 26, 24, 22, 20), self.c["accent"], True,
-                       anchor="b", role="date")  # fmt: skip
-            self._fill(e["_slide"], x, line_y - 0.115, 0.28, 0.28, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
-            self._text(e, x, 4.55, cw - 0.3, 2.1, text, (24, 22, 20, 18, 16), self.c["ink"], role="event")
+            if interval:
+                self._text(e, x + (0.25 if i else 0), 3.85 if i else 2.52, cw - 0.25, 1.75, date,
+                           (72, 64, 54, 46, 38, 32, 26), self.c["head"], True,
+                           align="r" if i else "l", anchor="t" if i else "b", role="date")
+                dot = W - M - inset if i else M + inset
+                point_y = 3.03 if i else 5.25
+                for r, color in ((0.26, "accent"), (0.115, "bg")):
+                    self._fill(e["_slide"], dot - r, point_y - r, r * 2, r * 2, self.c[color],
+                               e, MSO_SHAPE.OVAL, "dot")
+            else:
+                self._text(e, x + 0.1, 2.95, cw - 0.2, 0.85, date, (32, 28, 26, 24, 22, 20),
+                           self.c["accent"], True, align="c", anchor="b", role="date")
+                dot = x + cw / 2
+                self._fill(e["_slide"], dot - 0.14, line_y - 0.115, 0.28, 0.28, self.c["accent"],
+                           e, MSO_SHAPE.OVAL, "dot")
+            if text.strip():
+                self._text(e, x + 0.12, 4.55, cw - 0.24, 2.1, text, (24, 22, 20, 18, 16),
+                           self.c["ink"], align="c", role="event")
         self._footer(e)
 
     def steps(self, title: str, steps: list, kicker: str = "", source=None, notes: str | None = None) -> None:
@@ -862,6 +1078,12 @@ class Deck:
         ok = cats and ser and all(len(list(v or [])) == len(cats) and all(isinstance(x, (int, float)) and
                                                                          not isinstance(x, bool) for x in v)
                                   for v in ser.values())  # fmt: skip
+        if ok and kind in ("pie", "doughnut"):
+            values = next(iter(ser.values()))
+            if min(values) < 0 or max(values) <= 0:
+                self.problems.append(f"{where}: {kind} needs nonnegative parts with a positive total. "
+                                     "Use bar or column to show negative values")
+                ok = False
         cw = 7.9 if message else W - 2 * M
         if ok:
             data = CategoryChartData()
@@ -869,19 +1091,21 @@ class Deck:
             for name, vals in ser.items():
                 data.add_series(str(name), [float(v) for v in vals])
             gf = e["_slide"].shapes.add_chart(ct, Inches(M), Inches(CONTENT_TOP), Inches(cw), Inches(4.6), data)
-            self._style_chart(gf.chart, str(kind), unit, len(ser), _decimals(ser.values()))
+            self._style_chart(gf.chart, str(kind), unit, len(ser), _decimals(ser.values()),
+                              negative=any(v < 0 for vals in ser.values() for v in vals))
             e["charts"] += 1
+            e["data"] = [f"{name} " + " · ".join(f"{cat} {v} {unit}".rstrip()
+                                                  for cat, v in zip(cats, vals, strict=True))
+                         for name, vals in ser.items()]
             e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": 4.6})
         if message:
             self._check_text(where, "message", message, MAX_WORDS["message"])
             x = M + cw + 0.45
-            self._fill(e["_slide"], x, CONTENT_TOP + 0.3, W - M - x, 4.0, self.c["tint"], e)
-            self._fill(e["_slide"], x, CONTENT_TOP + 0.3, 0.09, 4.0, self.c["accent"], e, role="rule")
-            self._text(e, x + 0.35, CONTENT_TOP + 0.55, W - M - x - 0.6, 3.5, message, (30, 28, 26, 24, 22),
-                       self.c["head"], True, anchor="m", role="message")  # fmt: skip
+            self._text(e, x, CONTENT_TOP + 0.2, W - M - x, 4.2, message, (32, 30, 28, 26, 24, 22),
+                       self.c["accent"], True, anchor="m", role="message")
         self._footer(e)
 
-    def _style_chart(self, chart, kind: str, unit: str, nser: int, dec: int = 0) -> None:
+    def _style_chart(self, chart, kind: str, unit: str, nser: int, dec: int = 0, negative=False) -> None:
         colors = self.c["chart"].split(",")
         chart.has_title = False
         chart.font.name, chart.font.size = FONT, Pt(14)
@@ -915,6 +1139,9 @@ class Deck:
                 s.format.line.width = Pt(3)
                 s.smooth = False
             else:
+                # With the Office default, some Impress versions flip negative bars
+                # *and their labels* above zero. Set the native series flag explicitly.
+                s.invert_if_negative = False
                 s.format.fill.solid()
                 s.format.fill.fore_color.rgb = col
         if kind in ("column", "bar", "stacked"):
@@ -935,8 +1162,10 @@ class Deck:
             dl.position = XL_LABEL_POSITION.ABOVE
         va, ca = chart.value_axis, chart.category_axis
         va.has_major_gridlines = True
-        if kind != "line":
+        if kind != "line" and not negative:
             va.minimum_scale = 0
+        if negative:
+            ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
         va.major_gridlines.format.line.color.rgb = _rgb(self.c["hair"])
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(12)
@@ -950,7 +1179,7 @@ class Deck:
         """A quotation that carries the slide (≤ 45 words, a real quote from your sources, with its author)."""
         e = self._new("quote", title or author, notes, source, bg="tint")
         self._check_text(e["_where"], "quote", text, MAX_WORDS["quote"])
-        self._text(e, M + 0.2, 0.5, 2, 2.1, "\u201c", (120,), self.c["accent"], True, role="mark")
+        self._text(e, M + 0.2, 0.3, 1.5, 1.65, "\u201c", (96,), self.c["accent"], True, role="mark")
         self._text(e, M + 1.0, 2.0, W - 2 * M - 1.6, 2.9, str(text), (34, 32, 30, 28, 26, 24), self.c["head"],
                    italic=True, anchor="m", role="quote")  # fmt: skip
         who = str(author) + (f", {role}" if role else "")
@@ -996,15 +1225,21 @@ class Deck:
 
     # ------------------------------------------------------------ the end
 
-    def _notes(self, e) -> str:
+    def _notes(self, e, *, include_references=False) -> str:
         given = e.get("_notes")
-        if given:
+        if given and not include_references:
             return str(given)
         texts = [b.get("text") for b in e["boxes"] if b.get("role") in ("message", "value", "label", "item", "event",
-                 "date", "takeaway", "call", "quote", "text", "subtitle", "step-label", "context") and b.get("text")]
-        lines = [e["title"]] + [str(t) for t in texts[:8]]
+                 "date", "takeaway", "call", "quote", "text", "subtitle", "step-label", "step-text", "context",
+                 "detail", "column-title") and b.get("text")]
+        lines = [str(given)] if given else [e["title"], *texts, *e.get("data", [])]
         if e["sources"]:
-            lines.append(f"{self.w['sources']} : " + " · ".join(e["sources"]))
+            references = []
+            for citation in e["sources"]:
+                match = re.match(r"^\[(\d+)\] ", citation)
+                url = self.sources.get(int(match[1]), {}).get("url") if match and include_references else ""
+                references.append(f"{citation} — {url}" if url else citation)
+            lines.append(f"{self.w['sources']} : " + " · ".join(references))
         for im in e["images"]:
             if im.get("credit"):
                 lines.append(im["credit"])
@@ -1029,8 +1264,9 @@ class Deck:
         e["_source"] = None
         self._footer(e)
 
-    def save(self, path: str = "out.pptx") -> str:
-        """Write the deck (``out.pptx``) and its manifest (``deck.json``); raise DeckError listing every problem."""
+    def save(self, path: str = "out.pptx", *, sources_slide: bool = True) -> str:
+        """Write the deck and manifest. For an exact slide count, sources_slide=False keeps all
+        references in the respective slides' notes and their short credits on the slides."""
         if not self.slides:
             self.problems.append("Deck: no slide: call d.cover() then the slides")
         content = [s for s in self.slides if s["layout"] not in ("cover", "sources")]
@@ -1038,18 +1274,19 @@ class Deck:
             self.problems.append("Deck: the first slide should be d.cover()")
         if len(content) > 30:
             self.problems.append(f"Deck: {len(content)} slides, at most 30")
-        if not any(s["layout"] == "sources" for s in self.slides):
+        if sources_slide and not any(s["layout"] == "sources" for s in self.slides):
             self._sources_slide()
         if self.problems:
             raise DeckError("\n".join(dict.fromkeys(self.problems)))
         for e in self.slides:
-            e["notes"] = self._notes(e)
+            e["notes"] = self._notes(e, include_references=not sources_slide)
             e["_slide"].notes_slide.notes_text_frame.text = e["notes"]
         props = self.prs.core_properties
         props.title, props.author = self.title[:200], "Bird"
         props.subject = self.subtitle[:200]
         self.prs.save(os.path.join(self.folder, path))
-        manifest = {"title": self.title, "subtitle": self.subtitle, "theme": self.theme, "lang": self.lang,
+        manifest = {"title": self.title, "subtitle": self.subtitle, "theme": self.theme, "motif": self.motif,
+                    "lang": self.lang,
                     "slides": [{k: v for k, v in e.items() if not k.startswith("_")} for e in self.slides],
                     "sources": {str(n): s for n, s in self.sources.items() if n in self.cited},
                     "images": [{"id": i, "credit": self.images[i].get("credit", "")} for i in self.credited]}  # fmt: skip

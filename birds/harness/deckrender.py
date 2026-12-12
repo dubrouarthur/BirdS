@@ -213,6 +213,43 @@ def _last_title(text, old):
     return keyword if len(matches) == 1 else ""
 
 
+_AMOUNT = r"[+−-]?\d+(?: \d{3})*(?:[.,]\d+)?"
+_REPLACE_FIGURE = re.compile(
+    rf"\b(?:(?:remplace[rz]?|replace) (?P<before>{_AMOUNT}) (?:par|with)|"
+    r"change[rz]? (?:uniquement |only )?(?:le nombre de |the number of )[^\d,.!?]{1,48}? (?:à|to)) "
+    rf"(?P<after>{_AMOUNT}) (?:en|sur|on) (?:la )?(?:diapo(?:sitive)?|slide) (?P<slide>\d{{1,2}})\b"
+)
+
+
+def _metric_edit(text, old, slides):
+    """Verify a simple substitution on its own slide. A note or another page is not the visible edit."""
+    m = _REPLACE_FIGURE.search(text)
+    if not m or re.search(r"\b(?:pas|not|never|garde aussi|keep both)\b", text):
+        return ""
+    n = int(m["slide"])
+    if not 1 <= n <= min(len(old), len(slides)):
+        return ""
+    if any(s.get("layout") == "custom" for s in (old[n - 1], slides[n - 1])):
+        return ""  # custom shapes are not tracked in the manifest
+    from birds.harness.office import _FIG, _core
+
+    def amount(value):
+        return ("-" if value.startswith(("-", "−")) else "") + _core(value)
+
+    def visible(slide):
+        strings = [str(b.get("text") or "") for b in slide.get("boxes") or []
+                   if b.get("role") not in META_ROLES and b.get("role") != "step-number"]
+        return {amount(x[0]) for s in strings + (slide.get("data") or []) for x in _FIG.finditer(s)}
+
+    before = visible(old[n - 1])
+    if len(before) != 1 or (m["before"] and amount(m["before"]) not in before):
+        return ""
+    after, wanted = visible(slides[n - 1]), amount(m["after"])
+    if wanted not in after or (wanted not in before and before & after):
+        return f"slide {n} must show {m['after']} instead of {next(iter(before))}. Update the visible figure there"
+    return ""
+
+
 def structure_problems(request: str, manifest: dict, previous: dict | None = None) -> list[str]:
     """Only enforce unambiguous lengths. An insertion is relative to the original, including its cover."""
     slides = manifest.get("slides") or []
@@ -243,10 +280,16 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
         if not flexible and (not old or total) and not (m["n"] == "une" and not total and left.strip()):
             target = _quantity(m)
     if target and len(slides) != target:
+        hint = (" Keep credits and references in notes with d.save(sources_slide=False)."
+                if any(s.get("layout") == "sources" for s in slides) else "")
         problems.append(f"expected exactly {target} slides including the cover and any sources, got {len(slides)}. "
-                        "Do not pad the deck or add an unrequested d.closing()")
+                        "Do not pad the deck or add an unrequested d.closing()." + hint)
     if last and slides and last not in str(slides[-1].get("title") or "").lower():
-        problems.append(f"the last slide must be « {last} ». Remove a redundant trailing d.closing()")
+        hint = ("Use d.save(sources_slide=False) to keep credits and references in notes"
+                if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")
+        problems.append(f"the last slide must be « {last} ». {hint}")
+    if old and (problem := _metric_edit(text, old, slides)):
+        problems.append(problem)
     return problems
 
 
@@ -254,7 +297,8 @@ def missing_figures(request: str, manifest: dict) -> list[str]:
     """Figures of the person's request that are nowhere in the deck's text, notes included (office.missing_figures)."""
     from birds.harness.office import missing_figures as _missing
 
-    slides = [{"title": s.get("title") or "", "bullets": [str(b.get("text") or "") for b in s.get("boxes") or []],
+    slides = [{"title": s.get("title") or "", "bullets": [str(b.get("text") or "") for b in s.get("boxes") or []]
+               + (s.get("data") or []),
                "notes": s.get("notes") or ""} for s in manifest.get("slides") or []]  # fmt: skip
     try:
         return _missing(request, slides, str(manifest.get("title") or ""))

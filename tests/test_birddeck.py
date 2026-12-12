@@ -183,3 +183,94 @@ def test_the_cover_title_and_subtitle_are_one_centred_block(tmp_path):
         t, s = boxes["title"], boxes["subtitle"]
         assert 0 < s["y"] - (t["y"] + t["h"]) < 0.5  # the subtitle follows the title, whatever its lines
         assert 2.0 < t["y"] < 3.6  # the block sits in the middle, never pinned to the top
+
+
+def test_municipal_deck_preserves_the_figures_without_repeating_the_same_sentence(tmp_path):
+    """Live native script. The model gave a redundant cover, one repeated metric and bare endpoints."""
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    from birds.harness import deckrender
+
+    d = Deck("Mobilité 2027", subtitle="Diapositive de présentation pour une mairie", folder=str(tmp_path))
+    d.cover(kicker="Mairie")
+    d.bullets("Diagnostic", ["720 trajets par jour"], message="720 trajets par jour à traiter")
+    d.kpis("Actions", [("2", "pistes cyclables"), ("3", "arrêts de bus")],
+           message="2 pistes cyclables et 3 arrêts de bus")
+    d.big_number("120 000 €", "Budget", title="Budget")
+    d.timeline("Calendrier", ["Janvier", "Juin"])
+    d.save()
+    path = tmp_path / "out.pptx"
+    slides = Presentation(path).slides
+    manifest = json.loads((tmp_path / "deck.json").read_text())
+    assert not deckrender.check(path.read_bytes(), manifest, [], "5 diapositives")
+    assert [s.shapes.title.text for s in slides] == ["Mobilité 2027", "Diagnostic", "Actions", "Budget", "Calendrier"]
+    copy = [[sh.text for sh in s.shapes if sh.has_text_frame and sh.text] for s in slides]
+    assert not any("Diapositive de présentation" in t for t in copy[0])
+    assert "MAIRIE" in copy[0]
+    assert "720" in copy[1] and "trajets par jour à traiter" in copy[1]
+    assert sum(t.count("720") for t in copy[1]) == 1
+    assert "2" in copy[2] and "3" in copy[2] and "arrêts de bus" in copy[2]
+    assert sum(t.count("pistes cyclables") for t in copy[2]) == 1
+    assert "120 000 €" in copy[3] and copy[3].count("Budget") == 1
+    assert "Janvier" in copy[4] and "Juin" in copy[4]
+    assert not any(sh.shape_type == MSO_SHAPE_TYPE.PICTURE for s in slides for sh in s.shapes)
+    group = next(sh for sh in slides[0].shapes if sh.shape_type == MSO_SHAPE_TYPE.GROUP)
+    assert "a:cubicBezTo" in group._element.xml and "a:cubicBezTo" in slides[-1]._element.xml
+
+
+@pytest.mark.parametrize("motif", ["waves", "orbit", "arches", "none"])
+def test_motif_is_optional_and_specific_wording_is_never_dropped(tmp_path, motif):
+    d = Deck("Projet", subtitle="Présentation pour une mairie rurale", motif=motif, folder=str(tmp_path))
+    d.cover(kicker="Mairie")
+    d.bullets("Diagnostic", ["600 trajets par jour"], message="720 trajets par jour attendus")
+    d.kpis("Actions", [("2", "pistes", "près des écoles"), ("3", "arrêts", "près des commerces")],
+           message="2 pistes et 3 arrêts supplémentaires")
+    d.save()
+    slides = Presentation(tmp_path / "out.pptx").slides
+    assert ("a:cubicBezTo" in slides[0]._element.xml) == (motif != "none")
+    assert "Présentation pour une mairie rurale" in slides[0].shapes._spTree.xml
+    assert "600" in slides[1]._element.xml and "720" in slides[1]._element.xml
+    assert "supplémentaires" in slides[2]._element.xml and "commerces" in slides[2]._element.xml
+
+
+def test_exact_slide_count_keeps_all_image_credits_and_urls_with_custom_notes(tmp_path):
+    _assets(tmp_path)
+    d = Deck("La tour Eiffel", folder=str(tmp_path))
+    d.cover(image="img1", notes="Présenter le monument.")
+    d.big_number("330 m", "de hauteur", source=1, notes="Préciser que la hauteur inclut les antennes.")
+    d.save(sources_slide=False)
+    slides = Presentation(tmp_path / "out.pptx").slides
+    assert len(slides) == 2 and "a:cubicBezTo" not in slides[0]._element.xml
+    notes = [s.notes_slide.notes_text_frame.text for s in slides]
+    assert notes[0].startswith("Présenter") and "CC BY-SA" in notes[0]
+    assert notes[1].startswith("Préciser") and "https://fr.wikipedia.org/wiki/Tour_Eiffel" in notes[1]
+    assert "Wikipédia" in slides[1]._element.xml
+
+
+@pytest.mark.parametrize("kind", ["column", "bar", "stacked"])
+def test_negative_chart_values_keep_their_sign_in_the_native_series_and_preview(tmp_path, kind):
+    """Impress can display -10 as a positive bar and label unless inversion is explicitly disabled."""
+    from birds.harness import deckrender
+
+    d = Deck("Bilan", folder=str(tmp_path))
+    d.cover()
+    d.chart("Évolution", kind, ["Centre", "Gare", "Port"], {"Ventes": [-10, 12, 8]}, unit="%")
+    d.table("Fréquentation", ["Lieu", "Nombre"], [["Centre", "580"], ["Gare", "412"]], notes="Notes du client.")
+    d.save()
+    slides = Presentation(tmp_path / "out.pptx").slides
+    chart = next(sh.chart for sh in slides[1].shapes if sh.has_chart)
+    assert chart.value_axis.minimum_scale is None
+    assert not chart.series[0].invert_if_negative and tuple(chart.series[0].values) == (-10, 12, 8)
+    assert "Centre -10 %" in slides[1].notes_slide.notes_text_frame.text
+    assert slides[2].notes_slide.notes_text_frame.text == "Notes du client."
+    man = json.loads((tmp_path / "deck.json").read_text())
+    assert not deckrender.missing_figures("Centre -10 %, Gare 12 %, 580 et 412 clients", man)
+
+
+@pytest.mark.parametrize("kind", ["pie", "doughnut"])
+def test_negative_parts_require_a_chart_that_can_show_their_sign(tmp_path, kind):
+    d = Deck("Bilan", folder=str(tmp_path))
+    d.cover()
+    d.chart("Résultats", kind, ["Centre", "Gare"], {"Ventes": [-10, 12]})
+    with pytest.raises(DeckError, match="nonnegative parts"):
+        d.save()
