@@ -14,7 +14,6 @@ from birds import workshop
 from birds.engine import extras, modes, session, skills, voice
 from birds.envs import public_web, route
 from birds.harness import guard, runner
-from birds.harness.agent import Run, Step
 from birds.harness.tools import scope
 from birds.web import atelier_plan, atelier_sources
 from birds.workshop import engine, relay, relay_gate, store
@@ -197,6 +196,8 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
 def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang):
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
+    from birds.harness.agent import Run, Step
+
     secret = settings.signing_secret
     turn_id = secrets.token_hex(16)
     commits = []
