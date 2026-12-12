@@ -102,7 +102,7 @@ export async function save(uc) {
 
 /** One run's figures and grades: in the account, never an output; in the browser, the outputs too (20 last). */
 export async function saveRun(uc, run) {
-  uc.runs = [run, ...(uc.runs || [])].slice(0, C.MAX_RUNS);
+  uc.runs = [run, ...(uc.runs || []).filter((x) => x.run_id !== run.run_id)].slice(0, C.MAX_RUNS); // a thumb: the same run again
   if (storage() === "account") {
     const { outputs, ...rest } = run;
     void outputs;

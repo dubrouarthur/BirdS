@@ -254,7 +254,7 @@ export function mount(box, uc, deps) {
     const results = Object.entries(r.grades).map(([id, x]) => ({ ...(r.results?.find((y) => y.id === id) || {}), id, status: x.status, criteria: x.final || x.criteria, seconds: x.seconds, wh: x.wh }));
     const m = C.metrics(results);
     r.metrics = { ...r.metrics, ...m, tokens: r.metrics?.tokens || m.tokens, failed_steps: r.metrics?.failed_steps ?? m.failed_steps, ...(r.metrics?.tokens_per_run ? { tokens_per_run: r.metrics.tokens_per_run } : {}) };
-    deps.saveRun(uc, r).then(() => (uc.runs = [r, ...uc.runs.filter((x) => x.run_id !== r.run_id)]));
+    deps.saveRun(uc, r);
     deps.paint();
     drawResults();
   }

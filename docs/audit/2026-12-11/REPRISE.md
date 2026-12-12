@@ -405,3 +405,13 @@ Décisions du propriétaire, écrites dans les chantiers moteur (wf_12fa98ef-da5
   « Accès à internet » par machine dans le panneau de session, interrupteurs admin (global, par compte) prioritaires,
   appliqués à chaud en quelques secondes, enregistrés et tracés ; coupé = seulement le relais de Bird. Le lot Atelier
   en est propriétaire.
+
+## 12/12 · 02:45 — feu vert production pour le moteur
+
+Propriétaire : « ok c'est génial ce qwen code, ça résout tous nos soucis, implémente-le en prod ». Mise en production
+par étapes, chacune dès que sa revue est OK, sans attendre les suivantes ; code livré derrière son interrupteur puis
+allumé dès que la mesure avant/après est meilleure (CLAUDE.md) :
+1. Atelier (comptes connectés, code) : moteur durci + relais sur le serveur de Bird + machines (lots wf_12fa98ef-da5,
+   wf_00b07c5b-04d) ; étapes d'infra : migrations Supabase, variables Vercel, image de référence, nettoyage planifié.
+2. Mode Agent et tours de travail (wf_1a92147b-9b2).
+3. Toutes les conversations, quand la matrice de parité outils / contenu riche est au vert.
