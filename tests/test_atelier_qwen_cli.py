@@ -295,6 +295,33 @@ def _isolated_project(local_machine, monkeypatch):
     return req, agent, settings, plan, remote, manager
 
 
+def test_real_cli_keeps_verbose_test_log_local_and_sends_a_preview(tmp_path, local_machine, monkeypatch):
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    monkeypatch.setattr(engine, "served_context", lambda _: 160_000)
+    prompt = "Lance le test verbeux puis corrige le fichier."
+    req.messages = [{"role": "user", "content": prompt}]
+    machine.home = tmp_path / "turn"
+    machine.home.mkdir()
+    # 24k characters: too small for the CLI's default shell truncation (30k).
+    cmd = "python3 -c \"print('BEGIN'); print(('0123456789abcdef'*5+chr(10))*295); print('FINAL ERROR 42')\""
+    machine.actions = [("run_shell_command", {"command": cmd}),
+                       ("write_file", {"file_path": str(machine.home / "project/main.py"), "content": "print(42)\n"}), None]
+    ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=lambda _: None)
+    projects = instance(remote, tmp_path, "writing")
+    monkeypatch.setattr(codegit_web, "STORE", projects)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        run = canvas_work.run_new(agent, plan, req, ctx, user_sent=prompt, words=prompt, history=[], lang="fr", system=None)
+    assert not machine.actions and len(machine.requests) == 3
+    assert projects.open(run.canvas["project"]["id"]).files_at(None) == {"main.py": b"print(42)\n"}
+    for request in machine.requests[1:]:
+        preview = str(request["messages"][3]["content"])
+        assert len(preview) < 7000 and "BEGIN" in preview and "FINAL ERROR 42" in preview and "read_file" in preview
+    logs = list((machine.home / ".bird").rglob("run_shell_command_*.output"))
+    assert len(logs) == 1 and logs[0].read_text().count("0123456789abcdef") == 295 * 5
+
+
 def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_machine, monkeypatch):
     """The CLI finished on the VM. Another worker must save the files without another model turn."""
     machine = local_machine

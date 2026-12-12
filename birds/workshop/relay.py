@@ -370,14 +370,34 @@ def _env_int(env, name: str, default: int, lo: int, hi: int) -> int:
         return default
 
 
+def endpoint(env):
+    """Resolve the same deployment for the CLI's probe and the model relay."""
+    from birds.harness import models
+
+    return models.endpoint(models.spec("bird-35b-fast"), env) or models.endpoint(models.spec("bird-35b"), env)
+
+
+def context_limit(env, served: int | None) -> int | None:
+    """The Atelier override can lower the model's limit, never raise it."""
+    cap = str(env.get("BIRD_ENGINE_CONTEXT") or "").strip()
+    if cap.isdecimal() and int(cap) >= 1024:
+        return min(served, int(cap)) if served else int(cap)
+    return served
+
+
+def output_limit(env, window: int | None) -> int:
+    """Share the same response reserve between launcher and relay, including small endpoints."""
+    requested = _env_int(env, "BIRD_ENGINE_MAX_OUTPUT", 8192, 256, 65536)
+    return max(1, min(requested, window // 5)) if window else requested
+
+
 def config_from(env, secret: bytes, upstream=None) -> Config:
     """The relay's settings from the environment (names in docs/ENGINE.md « Variables »)."""
     if upstream is None:
-        from birds.harness import models
-
-        upstream = models.endpoint(models.spec("bird-35b-fast"), env) or models.endpoint(models.spec("bird-35b"), env)
+        upstream = endpoint(env)
     thinking = str(env.get("BIRD_ENGINE_THINKING") or "off").strip().lower()
-    return Config(key=relay_key(secret), upstream=upstream, max_tokens=_env_int(env, "BIRD_ENGINE_MAX_OUTPUT", 8192, 256, 65536),
+    window = context_limit(env, getattr(upstream, "context", None))
+    return Config(key=relay_key(secret), upstream=upstream, max_tokens=output_limit(env, window),
                   rpm=_env_int(env, "BIRD_ENGINE_RPM", 30, 1, 600),
                   tokens_hour=_env_int(env, "BIRD_ENGINE_TOKENS_HOUR", 1_500_000, 10_000, 100_000_000),
                   tokens_day=_env_int(env, "BIRD_ENGINE_TOKENS_DAY", 10_000_000, 10_000, 1_000_000_000),

@@ -24,9 +24,8 @@ Continuity: the engine keeps its own session on the machine (``--session-id`` th
 a second message continues the same work. A new machine (the old one put away), or a session the engine no longer
 finds, starts a new one with the conversation's recent exchanges in the prompt (``history``).
 
-Context: the served window is read from the model server (``/props``: ``default_generation_settings.n_ctx``), else
-``BIRD_MODEL_35B_FAST_CONTEXT``; ``BIRD_ENGINE_CONTEXT`` may lower it. The engine's compaction threshold and output
-budget follow it (``settings``). Nothing here assumes a size.
+Context: take the smallest of the model server's per-slot capacity, the configured model context and
+``BIRD_ENGINE_CONTEXT``. Compaction at 70% leaves space for the reply (at most 20%) and tool responses.
 
 Switch: the engine's mode « atelier » (``birds.engine.modes``; the older ``BIRD_ATELIER_ENGINE=upstream``). Off:
 Bird's own work loop runs the turn (the fallback, always there).
@@ -51,8 +50,8 @@ RELAY_PATH = "/api/atelier/relay/v1"  # the relay's base on Bird's server (birds
 TURN_FILE = "bird_engine_turn.json"  # put in the session's folder by the driver, removed by the launcher at once
 ALIAS = relay_mod.ALIAS
 COMPACT_AT = 0.7  # of the window: the engine summarises its history there (spike § 2.3: 0.85 left ~1 900 tokens)
-OUTPUT_TOKENS = 8192  # the relay's bound too (BIRD_ENGINE_MAX_OUTPUT)
 PROPS_TTL_S = 300.0
+PROPS_RETRY_S = 30.0
 EXIT_BUDGET = (53, 55)  # the engine's own exits: session turns, tool calls / wall time
 NO_SESSION = "No saved session found"
 PROMPT_MAX = 100_000  # characters of one turn's prompt (an argument: the kernel takes 128 KiB)
@@ -62,7 +61,7 @@ PREVIEW = 200
 MACHINE_TOOLS = ("run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search", "list_directory",
                  "read_many_files", "todo_write", "task_stop")  # fmt: skip
 WRITE_TOOLS = ("write_file", "edit")
-_PROPS: dict[str, tuple[float, int | None]] = {}
+_PROPS: dict[tuple[str, str], tuple[float, int | None]] = {}
 
 
 # ------------------------------------------------------------------ switch, context, settings
@@ -76,42 +75,47 @@ def enabled(*, owner: bool = False, env=None) -> bool:
     return modes.on("atelier", owner=owner, env=env)
 
 
+def _bounded(value, cap):
+    return min(value, cap) if value and cap else value or cap
+
+
 def served_context(env=None, *, client=None, now=time.monotonic) -> int | None:
     """The model server's window per request (tokens), read at run time: ``/props`` (llama.cpp:
     ``default_generation_settings.n_ctx``, per slot) or ``/v1/models`` (vLLM: ``max_model_len``), kept
-    ``PROPS_TTL_S``; else ``BIRD_MODEL_35B_FAST_CONTEXT``. None when nothing says it."""
-    from birds.harness import capacity, models
+    ``PROPS_TTL_S``. Apply the deployment's cap even to a cached answer. None when nothing says it."""
+    from birds.harness import capacity
 
     env = os.environ if env is None else env
-    ep = models.endpoint(models.spec("bird-35b-fast"), env) or models.endpoint(models.spec("bird-35b"), env)
+    ep = relay_mod.endpoint(env)
     if ep is None:
         return None
-    key = ep.base_url
+    base = ep.base_url.rstrip("/")
+    key = (base, ep.model)
     hit = _PROPS.get(key)
-    if hit is not None and now() - hit[0] < PROPS_TTL_S and hit[1]:
-        return hit[1]
+    if hit is not None and now() - hit[0] < (PROPS_TTL_S if hit[1] else PROPS_RETRY_S):
+        return _bounded(hit[1], ep.context)
     got = None
     try:
         import httpx
 
-        root = ep.base_url[:-3] if ep.base_url.rstrip("/").endswith("/v1") else ep.base_url
+        root = base.removesuffix("/v1")
         headers = {"Authorization": f"Bearer {ep.api_key}"} if ep.api_key else {}
         http = client or httpx.Client(timeout=6.0, follow_redirects=False)
         try:
-            r = http.get(root.rstrip("/") + "/props", headers=headers)
+            r = http.get(root + "/props", headers=headers)
             props = r.json() if r.status_code == 200 else None
             got, _ = capacity.read_context(None, props, ep.model)
             if got is None:
-                r = http.get(ep.base_url.rstrip("/") + "/models", headers=headers)
+                r = http.get(base + "/models", headers=headers)
                 got, _ = capacity.read_context(r.json() if r.status_code == 200 else None, None, ep.model)
         finally:
             if client is None:
                 http.close()
     except Exception:  # noqa: BLE001 - unreachable or odd: the configured value, else nothing
         got = None
-    got = got or ep.context
+    # Store only the measurement. A smaller configured cap must apply without waiting for a refresh.
     _PROPS[key] = (now(), got)
-    return got
+    return _bounded(got, ep.context)
 
 
 def window(served: int | None, env=None) -> int:
@@ -120,18 +124,13 @@ def window(served: int | None, env=None) -> int:
     from birds.harness.agentsystem import LOOP_CONTEXT
 
     env = os.environ if env is None else env
-    cap = str(env.get("BIRD_ENGINE_CONTEXT") or "").strip()
-    cap_n = int(cap) if cap.isdigit() and int(cap) >= 8192 else None
-    w = served or LOOP_CONTEXT
-    return min(w, cap_n) if cap_n else w
+    return relay_mod.context_limit(env, served or LOOP_CONTEXT)
 
 
 def output_tokens(win: int, env=None) -> int:
     """The engine's output budget per generation: the relay's bound, never more than a fifth of the window."""
     env = os.environ if env is None else env
-    raw = str(env.get("BIRD_ENGINE_MAX_OUTPUT") or "").strip()
-    want = int(raw) if raw.isdigit() and int(raw) >= 256 else OUTPUT_TOKENS
-    return max(1024, min(want, win // 5))
+    return relay_mod.output_limit(env, win)
 
 
 def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: str = "code",
@@ -169,6 +168,11 @@ def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: st
         "ui": {"enableFollowupSuggestions": False},
         "experimental": {"emitToolUseSummaries": False},
     }  # fmt: skip
+    if profile == "code":
+        # Qwen keeps long logs in the private session and sends both ends plus a read_file pointer.
+        # Limit the combined results of parallel tools as well (200k characters by default).
+        out["tools"].update(truncateToolOutputThreshold=min(18_000, win // 2),
+                            toolOutputBatchBudget=min(48_000, win))
     if mcp and mcp.get("url") and mcp.get("token"):
         # Bird's tools always loaded; with ``more`` (the turn has connectors) a second, deferred server behind the
         # engine's own tool search (birds/engine/session.mcp_settings)
@@ -626,7 +630,9 @@ class EngineTurn:
         self.lang, self.mode, self.budget_s = ("en" if lang == "en" else "fr"), mode, int(budget_s)
         self.max_turns, self.max_tools, self.web, self.mcp, self.profile = max_turns, max_tools, web, mcp, profile
         self.env = os.environ if env is None else env
-        self.win = win or window(served_context(self.env), self.env)
+        # A caller supplying a known window can skip discovery but cannot exceed the deployment cap.
+        served = _bounded(win, getattr(relay_mod.endpoint(self.env), "context", None)) if win else served_context(self.env)
+        self.win = window(served, self.env)
         self.counters, self.clock = counters, clock
         self.st = state
         self.run = self.st.setdefault("run", {})  # the running turn: tid, offset, mapper, started
