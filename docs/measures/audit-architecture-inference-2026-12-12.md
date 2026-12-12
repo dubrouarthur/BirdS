@@ -4,7 +4,7 @@
 
 ## Décision
 
-Bird 35B Fast annonce désormais **160 000 jetons** sur le site. L’Atelier respecte la plus petite limite connue. Garder cette valeur et tester sur une réplique la concurrence et le coût des tours longs avant de réduire encore la fenêtre. La valeur de configuration du site ne mesure pas la capacité physique de chaque emplacement sur le serveur.
+Le site et l’endpoint Hugging Face de Bird 35B Fast annoncent **160 000 jetons**. Le serveur llama.cpp signale deux emplacements de traitement. L’Atelier respecte la plus petite limite connue. Garder la fenêtre actuelle et comparer les réglages sur une réplique avant de la réduire.
 
 1. **Comprendre les attentes de près d’une minute.** Huit exécutions démarrent leur première génération utile après 47 à 67 s. Même une entrée courte peut attendre. Il faut relever la file du serveur, ses redémarrages et les temps de calcul sur les mêmes appels.
 2. **Comparer le débit réel à charge fixe.** Les mesures historiques du 10 décembre donnent 185,8 jetons/s, contre 111,0 sur l’échantillon Atelier récent. Les entrées, la charge et la méthode de comptage diffèrent. On ne peut pas attribuer cet écart à la fenêtre de contexte.
@@ -133,9 +133,28 @@ Les deux premières requêtes Word comptaient exactement 5 841 jetons d’entré
 
 Pour reproduire, exécuter `.venv/bin/python scripts/bench_office_chat.py` pour la vérification locale ou ajouter `--live --out compteurs.json` pour deux demandes temporaires sur le service public. Les demandes utilisent le quota du service. Le contrôle de version dans le test Word repose sur deux originaux volontairement différents.
 
+### Deuxième essai de génération de code
+
+Sur `3519578`, la première vérification de page a pris 22,57 s. Les six suivantes ont réutilisé le rapport en 0,13 à 0,31 s chacune. La réponse complète a demandé 116,82 s. Le modèle avait aussi ajouté une suite de tests JavaScript à cette génération. Les deux tours de code diffèrent trop pour estimer un gain moyen.
+
+Dans cette seconde application, le scénario du bouton modifie le montant et les autres scénarios modifient le nombre de personnes. Aucun ne donne le résultat après la saisie du montant seul. Le moteur vérifie désormais cette étape intermédiaire dans le même lot que l’état initial si la preuve manque. Le test Chromium sur les fichiers réellement générés accepte les trois scénarios et refuse le troisième avec le bouton désactivé. Les répétitions identiques sans nouvelle information sont limitées dans la boucle de code.
+
+## Banc direct sur Hugging Face
+
+Le 12 décembre vers 12 h UTC, le [banc d’inférence](../../scripts/bench_inference.py) a exécuté 12 générations de 64 jetons sur le serveur de production via `/v1/chat/completions`. Les [compteurs](hf-bird-fast-2026-12-12.json) indiquent 160 000 jetons par emplacement et deux emplacements. Les entrées étaient synthétiques, sans outils ni documents. À chaque taille et niveau de concurrence, le banc envoie un nouveau préfixe puis le rejoue. Le moteur peut déjà connaître les jetons du gabarit commun. Une répétition par condition ne suffit pas pour estimer les percentiles.
+
+| Entrée approximative | Requêtes simultanées | Premier jeton, nouveau préfixe | Premier jeton, rejeu | Débit de génération par flux, nouveau / rejeu |
+|---|---:|---:|---:|---:|
+| 190 jetons | 1 | 2,05 s | 0,16 s | 113 / 118 jetons/s |
+| 190 jetons | 2 | 0,54 s | 0,30 s | 94 / 95 jetons/s |
+| 2 110 jetons | 1 | 0,91 s | 0,18 s | 111 / 112 jetons/s |
+| 2 110 jetons | 2 | 1,57 s | 0,29 s | 86 / 90 jetons/s |
+
+Sur l’entrée longue du tableau, une deuxième requête simultanée ralentit chaque flux, mais le débit global du lot, temps d’attente compris, passe de 43 à 55 jetons/s pour les préfixes distincts et de 86 à 129 jetons/s en rejeu. Le premier appel court est aussi le premier appel de la série. Il ne faut pas en déduire que les petites entrées sont intrinsèquement plus lentes. Le serveur ne donne aucune durée de file. Ces douze générations n’ont pas reproduit l’attente de 62 secondes.
+
 ## Expérience suivante sur Hugging Face
 
-1. **Établir le témoin.** Lire la capacité réellement servie par séquence, la version de llama.cpp, la charge, la mémoire GPU, le taux de cache, les redémarrages et le nombre de requêtes en file. Le relevé du 10 décembre indiquait `--parallel 1`. Sa valeur actuelle reste à vérifier.
+1. **Compléter le témoin.** Corréler l’heure de chaque forte attente avec la charge, la mémoire GPU, le taux de cache, les redémarrages et le nombre de requêtes en file. Le relevé du 10 décembre indiquait un emplacement. Deux sont disponibles le 12.
 2. **Varier un réglage à la fois sur une réplique.** À concurrence serveur constante, comparer la référence à 131 072 puis à 65 536 par séquence. À contexte par séquence identique, comparer ensuite un et deux emplacements avec traitement par lots si la mémoire le permet. Selon la version, le contexte total peut être partagé entre les emplacements. Vérifier `n_ctx_per_seq` et aligner `BIRD_MODEL_35B_FAST_CONTEXT`. Vérifier aussi ce que Qwen Code réserve à sa sortie.
 3. **Comparer des entrées similaires.** Mesurer une et deux requêtes simultanées, préfixes distincts puis rejoués, mêmes entrées et mêmes longueurs de sortie. Répéter avec des entrées proches des 9 000 jetons de l’Atelier. Suivre P50 et P95 du premier jeton, temps jusqu’au premier texte lisible, jetons/s par flux et au total, taux d’erreur et coût par tâche achevée. Un préfixe neuf ne simule pas un redémarrage du serveur.
 4. **Cibler le mécanisme observé.** Si le délai augmente avec la concurrence et le décodage reste stable, essayer des files séparées pour les requêtes courtes et longues, ou une deuxième réplique si le coût le permet. Si les réveils dominent, chiffrer une réplique chaude. Si l’entrée domine, stabiliser les préfixes des outils et réduire les résultats redondants en préservant le cloisonnement des conversations. Si le décodage reste à 111 jetons/s sur la même entrée témoin, contrôler la révision, le placement des couches sur GPU et les réglages de cache avant de changer de format de poids.
@@ -153,4 +172,4 @@ python3 scripts/bench_inference.py --bird-fast --live --tokens 64
 .venv/bin/python scripts/bench_inference.py --live --expect-context 131072 --rounds 2 --out essai.json
 ```
 
-Le connecteur Hugging Face disponible ne permettait pas de consulter les métriques privées du GPU ni d’administrer la réplique. Aucun changement de capacité, d’instance ou de facturation n’a été effectué. Les mesures de production proviennent des journaux Bird et de Vercel. Les comparaisons matérielles restent à exécuter.
+Les mesures proviennent des journaux Bird et Vercel et de l’API d’inférence Hugging Face. Le connecteur disponible ne donne pas les métriques privées du GPU. Aucun changement de capacité ou d’instance n’a été effectué. Les comparaisons matérielles restent à exécuter.

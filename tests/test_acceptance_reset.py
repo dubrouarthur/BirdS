@@ -14,16 +14,22 @@ CHECKS = [
 
 
 class Browser:
-    def __init__(self, intermediate=AFTER, final=BEFORE, timed=False):
+    def __init__(self, intermediate=AFTER, final=BEFORE, timed=False, probe=False):
         self.intermediate, self.final, self.timed = intermediate, final, timed
+        self.probe, self.batches = probe, []
 
     def post(self, url, json=None, **kw):
         items = []
+        self.batches.append(json["accept"])
         for c in json["accept"]:
+            if c["name"] == "__bird_after_input" and not self.probe:
+                continue
             initial = c["name"] == "__bird_at_load"
             reset = c["name"] == "restaurer"
             text = BEFORE if initial else self.final if reset else self.intermediate
             ok = c["expect"].get("text", "") in text
+            if "gone" in c["expect"]:
+                ok = ok and c["expect"]["gone"] not in text
             timed = self.timed and not (initial or reset)
             items.append({"name": c["name"], "ran": not timed, "timeout": timed, "pass": ok and not timed,
                           "facts": {"text_after": text, "text_changed": text != BEFORE,
@@ -36,6 +42,17 @@ def test_only_a_proven_return_to_the_initial_value_passes(runner_cfg):  # noqa: 
     assert result.ok and result.outcomes[-1].facts["return_verified"]
     assert not play(runner_cfg, Browser(final=AFTER), CHECKS).ok
     assert not play(runner_cfg, Browser(), CHECKS[1:]).ok
+
+
+def test_missing_intermediate_state_uses_the_same_browser_batch(runner_cfg):  # noqa: F811
+    browser = Browser(probe=True)
+    result = play(runner_cfg, browser, CHECKS[1:])
+    assert result.ok and len(result.played) == 1 and len(browser.batches) == 2
+    prefix = browser.batches[-1][1]
+    assert prefix["steps"] == [dict(EDIT, enter=False)] and prefix["expect"] == {"gone": "24,00 € par personne"}
+    assert not play(runner_cfg, Browser(probe=True, intermediate=BEFORE), CHECKS[1:]).ok
+    assert not play(runner_cfg, Browser(probe=True, final=AFTER), CHECKS[1:]).ok
+    assert not play(runner_cfg, Browser(probe=True, timed=True), CHECKS[1:]).ok
 
 
 @pytest.mark.parametrize("browser", [

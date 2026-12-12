@@ -313,7 +313,22 @@ def _at_load(o: Outcome, sent: dict, text: str) -> Outcome:
     return _judged(dataclasses.replace(o, facts=facts), sent)
 
 
-def _verified_returns(checks: list[dict], results: dict[int, Outcome]) -> None:
+def _intermediate_probe(checks: list[dict], done: dict[int, Outcome], here: list[bool]) -> tuple[int, dict] | None:
+    """Include one missing intermediate state in the existing fresh-page probe, never a new HTTP call."""
+    for i, current in done.items():
+        steps = checks[i]["steps"]
+        expected = checks[i]["expect"]
+        if (not here[i] or current.timed or not current.ran or not (current.passed or current.vacuous)
+                or set(expected) != {"text"} or len(steps) != 2 or steps[0]["do"] != "type"
+                or steps[0].get("enter") or steps[1]["do"] != "click"):
+            continue
+        if any(here[j] and c["steps"] == steps[:1] for j, c in enumerate(checks)):
+            continue
+        return i, {"name": "__bird_after_input", "steps": steps[:1], "expect": {"gone": expected["text"]}}
+    return None
+
+
+def _verified_returns(checks: list[dict], results: dict[int, Outcome], probe: tuple[int, Outcome] | None) -> None:
     """A reset can legitimately end on the starting text. Require two observed executions.
 
     On the same page, typing must replace that text with a distinct expected result.
@@ -330,6 +345,15 @@ def _verified_returns(checks: list[dict], results: dict[int, Outcome]) -> None:
         want = _norm(checks[i]["expect"].get("text"))
         if (not want or want not in _norm(initial) or _norm(initial) != _norm(final)
                 or max(len(initial), len(final)) >= 240):
+            continue
+        if probe and probe[0] == i:
+            middle = probe[1]
+            typed = middle.facts.get("text_after", "")
+            if (middle.ran and middle.passed and not middle.timed and middle.name == "__bird_after_input"
+                    and middle.facts.get("text_changed") is True and 0 < len(typed) < 240
+                    and want not in _norm(typed) and _norm(middle.facts.get("text_before", initial)) == _norm(initial)):
+                results[i] = dataclasses.replace(current, passed=True, why="", vacuous=False,
+                                                 facts={**current.facts, "return_verified": True})
             continue
         for j, prior in results.items():
             if (not prior.passed or prior.timed or not prior.ran or checks[j].get("page") != checks[i].get("page")
@@ -400,15 +424,20 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         if not todo or not progress:
             break
     load_text = ""
+    probe = None
     if idle is not None and idle in done and done[idle].ran and not done[idle].timed:
         load_text = str(done[idle].facts.get("text_after") or "")
     elif idle is None and calls < ROUNDS and not todo:
-        mine = _post(cfg, doc, frame, [AT_LOAD_CHECK], session, client)
+        candidate = _intermediate_probe(checks, done, here)
+        probes = [AT_LOAD_CHECK] + ([candidate[1]] if candidate else [])
+        mine = _post(cfg, doc, frame, probes, session, client)
         o = mine.outcomes[0] if mine.ran and mine.outcomes else None
         if o is not None and o.ran and not o.timed:
             load_text = str(o.facts.get("text_after") or "")
+            if candidate and len(mine.outcomes) == 2:
+                probe = (candidate[0], mine.outcomes[1])
     judged = {i: _at_load(done[i], checks[i], load_text if here[i] else "") for i in sorted(done)}
-    _verified_returns(checks, judged)
+    _verified_returns(checks, judged, probe)
     out = Result(status="ran", outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
     return out
