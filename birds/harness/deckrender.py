@@ -118,7 +118,7 @@ def _overlap(a: dict, b: dict) -> float:
     return x * y
 
 
-def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "") -> list[str]:
+def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *, previous: dict | None = None) -> list[str]:
     """The defects of the rendered deck, each « slide N (layout): what — expected fix ». [] = nothing seen."""
     out: list[str] = []
     slides = manifest.get("slides") or []
@@ -154,30 +154,100 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "") ->
                 and not s.get("charts") and not s.get("tables"):  # fmt: skip
             out.append(f"{tag}: the slide is empty — give it content or remove it")
     lays = [s.get("layout") for s in slides]
+    # A revision keeps its own length and layout choices. Never ask the model to pad a short deck,
+    # redesign existing slides, or restore a figure the person just asked to replace.
     for i in range(len(lays) - 2):
+        if previous is not None:
+            break
         if lays[i] == lays[i + 1] == lays[i + 2] and lays[i] not in ("custom",):
             out.append(f"slides {i + 1}-{i + 3}: three {lays[i]} slides in a row — use another layout for one of "
                        "them (big_number, chart, compare, timeline, steps, two_columns, quote…)")  # fmt: skip
             break
     content = [x for x in lays if x not in ("cover", "sources", "closing", "section")]
-    if len(content) < MIN_CONTENT and not asked_count(request):  # live 11/12/2026, after 1: 4-slide sketches
+    if previous is None and len(content) < MIN_CONTENT and not asked_count(request):
         out.append(f"deck: only {len(content)} content slides — a presentation has 5 to 10 between the cover and "
                    "the closing (unless the person asked for fewer): add the slides the topic needs, each with "
                    "its own layout")  # fmt: skip
-    if len(content) >= 4 and not any(x in VISUAL for x in content):
+    if previous is None and len(content) >= 4 and not any(x in VISUAL for x in content):
         out.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
     if request:
         missing = missing_figures(request, manifest)
+        if previous is not None:
+            new_figures = missing_figures(request, previous)
+            missing = [x for x in missing if x in new_figures]
         if missing:
             out.append("deck: figures of the request are missing — " + ", ".join(missing[:6])
                        + " — put each where it belongs (big_number, kpis or chart)")  # fmt: skip
     return list(dict.fromkeys(out))
 
 
+_COUNTS = {word: n for words in ("une deux trois quatre cinq six sept huit neuf dix onze douze",
+                                 "one two three four five six seven eight nine ten eleven twelve")
+           for n, word in enumerate(words.split(), 1)}
+_SIZE = re.compile(r"\b(?P<n>\d{1,2}|" + "|".join(_COUNTS) + r")[\s-]*(?:diapo(?:sitive)?|slide|transparent)s?\b", re.I)
+_ADD = re.compile(r"\b(?:ajout(?:e[sz]?|er)|ins[èe]r(?:e[sz]?|er)|add|insert|append)\s+"
+                  r"(?:(?:apr[èe]s|avant|after|before)\s+(?:la\s+)?(?:diapo(?:sitive)?\s+|slide\s+)?\d+\s*,?\s*)?"
+                  r"(?P<n>\d{1,2}|a|" + "|".join(_COUNTS) + r")\s+(?:(?:seule|nouvelle|new|single)\s+)?"
+                  r"(?:diapo(?:sitive)?|slide)s?\b", re.I)
+
+
 def asked_count(request: str) -> bool:
-    """The person named a number of slides (« en 3 diapos », « 5 slides »): the deck's length is theirs. A guard
-    against a false « too short » only, never a route."""
-    return bool(re.search(r"(?i)\b\d{1,2}\s*(?:diapo|diapositive|slide|page|transparent)s?\b", str(request or "")))
+    """Even a range, an upper bound or a page count overrides the default minimum."""
+    return bool(_SIZE.search(request or "") or re.search(r"\b\d{1,2}\s*pages?\b", request or "", re.I))
+
+
+def _quantity(m) -> int:
+    n = m["n"].lower()
+    return int(n) if n.isdigit() else _COUNTS.get(n, 1)
+
+
+def _last_title(text, old):
+    """Only treat the description as a title when it identifies a single slide in the original."""
+    last = re.search(r"\b(?:garde[rz]?|laisse[rz]?|mets?|keep|put) (?:(?:le|la|the) )?[«“\"]?([^.!?,»”\"]{3,60})"
+                     r"[»”\"]? (?:en derni(?:er|ère|ere)|[àa] la fin|last|at the end)\b", text)
+    if not last:
+        return ""
+    keyword = last[1].strip()
+    titles = [str(s.get("title") or "") for s in old]
+    matches = [title for title in titles if keyword in title.lower()]
+    return keyword if len(matches) == 1 else ""
+
+
+def structure_problems(request: str, manifest: dict, previous: dict | None = None) -> list[str]:
+    """Only enforce unambiguous lengths. An insertion is relative to the original, including its cover."""
+    slides = manifest.get("slides") or []
+    old = (previous or {}).get("slides") or []
+    text = " ".join(request.lower().split())
+    problems = []
+    target = None
+    last = _last_title(text, old) if old else ""
+    adds = list(_ADD.finditer(text))
+    if old and len(adds) == 1 and not re.search(r"\b(?:supprim\w*|retir\w*|enl[èe]v\w*|delete|remove|merge|fusionn\w*)\b", text):
+        target = len(old) + _quantity(adds[0])
+        # Older decks may already contain an unwanted closing after the slide the person wants last.
+        if (last and old[-1].get("layout") == "closing" and last not in old[-1].get("title", "").lower()
+                and not any(s.get("layout") == "closing" for s in slides)):
+            target -= 1
+        after = re.search(r"\b(?:apr[èe]s|after) (?:la )?(?:(?:diapo(?:sitive)?|slide) )?(\d+)\b", text)
+        if after and 0 < (i := int(after[1])) < len(old) and i < len(slides):
+            title = old[i].get("title")
+            if title and slides[i].get("title") == title:
+                problems.append(f"insert the requested slide immediately after slide {i}, before « {title[:80]} »")
+    elif not adds and len(matches := list(_SIZE.finditer(text))) == 1:
+        m = matches[0]
+        left, right = text[:m.start()], text[m.end():]
+        flexible = (re.search(r"(?:\d|\b(?:" + "|".join(_COUNTS) + r"))\s*(?:à|to|and|et|[-–])\s*$", left)
+                    or re.search(r"(?:environ|maximum|minimum|au moins|au plus|about|around|up to|at least|at most)\s*$", left)
+                    or re.match(r"\s*(?:max\b|min\b|maximum|minimum|environ|de contenu|hors |of content|excluding)", right))
+        total = re.search(r"\b(?:au total|in total|total of|exactement|exactly)\b", text)
+        if not flexible and (not old or total) and not (m["n"] == "une" and not total and left.strip()):
+            target = _quantity(m)
+    if target and len(slides) != target:
+        problems.append(f"expected exactly {target} slides including the cover and any sources, got {len(slides)}. "
+                        "Do not pad the deck or add an unrequested d.closing()")
+    if last and slides and last not in str(slides[-1].get("title") or "").lower():
+        problems.append(f"the last slide must be « {last} ». Remove a redundant trailing d.closing()")
+    return problems
 
 
 def missing_figures(request: str, manifest: dict) -> list[str]:

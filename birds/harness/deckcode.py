@@ -81,7 +81,9 @@ varied (never three of the same in a row; bullets at most a third of the slides)
 every figure of the request on a slide, real facts only: from the request, your tools, or well-established \
 knowledge you are sure of (a famous monument's dates and height, a technology's principles); never an invented \
 figure about the person's own business, never a placeholder such as « à préciser » or [X]. 7 to 12 slides unless \
-the person asks for a number: a full deck, never a sketch. A part the person named without details (« objectifs \
+the person asks for a number. The requested total INCLUDES the cover, any closing and any automatic sources slide. \
+Follow the requested order. Do not add a summary or duplicate material to reach a default length. \
+A part the person named without details (« objectifs \
 2027 ») gets one slide of the questions to decide, never generic steps, « — » cells or repeated items.
 Script (every call is one slide, in order; d.save() last):
 from birddeck import Deck
@@ -101,7 +103,7 @@ d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")
 d.chart(title, "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.1, 2.4]}, message="+12 % en un an", unit="M€")  \
 # kind: column | bar | line | pie | doughnut | stacked; numbers only
 d.quote("a real quotation", "Author", role="")
-d.closing("Ce qu'il faut retenir", ["…", "…", "…"], call="the next step")  # last slide
+d.closing("Ce qu'il faut retenir", ["…", "…", "…"], call="the next step")  # optional, counts as a slide
 d.save()
 Every slide method also takes source= (a number of sources.json, e.g. source=1, or a short text such as \
 source="Chiffres communiqués") and notes= (what the speaker says; written for you if omitted). sources.json holds \
@@ -111,7 +113,9 @@ The sources slide and picture credits are added by Bird. Escape hatch: s = \
 d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
 birddeck, pptx and plain standard modules; no file, no network. An error comes back with the slide and the fix: \
 correct the script and call again. To CHANGE a deck made this way, give its file name in `path` and either the whole \
-new `code` or `replace` (exact replacements in its script): the next version of the same file is made."""
+new `code` or `replace` (exact replacements in its script). On edits there is NO minimum slide count. Keep the \
+other slides and their order. Insert only the requested slides. Replace every instance of the changed fact on the \
+target slide, including message and notes. One figure uses big_number, not kpis."""
 
 
 def schema() -> dict:
@@ -475,6 +479,8 @@ def run(agent, args: dict, run_, ctx) -> str:
     path = str(args.get("path") or "").strip()
     code = str(args.get("code") or "")
     edits = list(args.get("replace") or [])
+    if not path and code and runs:
+        path = getattr(ctx, "_deck_path", "")
     base = None
     if path:
         base = _base(ctx, path)
@@ -487,6 +493,9 @@ def run(agent, args: dict, run_, ctx) -> str:
         if not last:
             raise guard.ToolError("`replace` needs `path` (the deck to change) or a script sent earlier in this turn")
         code = _replace(last, edits)
+        if runs and getattr(ctx, "_deck_path", ""):
+            path = ctx._deck_path
+            base = _base(ctx, path)
     code = _unfence(code)
     if not code.strip():
         raise guard.ToolError("give the deck's script in `code`")
@@ -495,6 +504,7 @@ def run(agent, args: dict, run_, ctx) -> str:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
     ctx._deck_runs = runs + 1
     ctx._deck_code = code
+    ctx._deck_path = path
     session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
     srcs = _sources(ctx) if base is None else _with_deck_sources(base[4], _sources(ctx))
@@ -535,14 +545,24 @@ def run(agent, args: dict, run_, ctx) -> str:
                               "the figure as text (source=\"Chiffres communiqués\"); never an address from memory.")  # fmt: skip
     from birds.harness import deckrender
 
+    request = str(getattr(ctx, "request", "") or "")
+    previous = base[4] if base is not None else None
+    problems = deckrender.structure_problems(request, manifest, previous)
+    if problems:
+        # A requested count or order is not a cosmetic warning. Keep the source editable but never publish
+        # the wrong deck, even on a second attempt. Check before the expensive PDF/JPEG conversion.
+        raise guard.ToolError("The deck was not delivered. " + "; ".join(problems) + ". Current slides: "
+                              + ", ".join(f"{i}. {s.get('title', '')[:60]}" for i, s in enumerate(manifest["slides"], 1))
+                              + ". Correct this script with `replace` without path, or resend the full code"
+                              + (f" with path={path}" if path else "") + ".")
     try:
         jpegs = deckrender.render(ctx.config, session)
     except Exception as e:  # noqa: BLE001 - a render that fails never loses the deck; the other checks still run
         jpegs = []
         ctx._deck_render_error = f"{type(e).__name__}: {str(e)[:160]}"
     try:
-        defects = deckrender.check(data, manifest, jpegs, str(getattr(ctx, "request", "") or ""))
-        if metas and not manifest.get("images"):
+        defects = deckrender.check(data, manifest, jpegs, request, previous=previous)
+        if base is None and metas and not manifest.get("images"):
             defects.append("deck: no picture used, while Bird found " + "; ".join(
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one on the cover or in image_text")
     except Exception:  # noqa: BLE001 - a check that fails never loses the deck

@@ -244,3 +244,55 @@ def test_a_search_for_a_presentation_points_to_make_deck():
     assert "- make_slides:" in agentfirst._search(agent, {"query": "presentation"}, None, ctx4b)
     index = agentfirst.schemas([tools[0]], False, None, deck=True)
     assert "fallback only: a new presentation is make_deck" in json.dumps(index)
+
+
+def test_exact_total_and_single_insertion_keep_short_deck_and_version(cfg, tmp_path):
+    """Live case: an extra closing, then a spurious second Actions page to reach the default minimum."""
+    short = '''from birddeck import Deck
+d = Deck("Mobilité 2027")
+d.cover(kicker="Mairie")
+d.bullets("Diagnostic", ["600 trajets par jour"], message="600 trajets par jour")
+d.bullets("Actions", ["2 pistes cyclables", "3 arrêts de bus"])
+d.timeline("Calendrier janvier à juin", [("Janvier", "Début"), ("Juin", "Fin")])
+d.save()
+'''
+    extra = 'd.closing("Synthèse", ["600 trajets par jour", "2 pistes cyclables"])\n'
+    ctx = _ctx(cfg, tmp_path, "Fais un PowerPoint de 4 diapositives avec un titre puis diagnostic, actions, calendrier.")
+    for _ in range(2):
+        with pytest.raises(guard.ToolError, match="exactly 4 slides"):
+            deckcode.run(None, {"code": short.replace("d.save()", extra + "d.save()")}, _Run(), ctx)
+        assert not ctx.files
+    deckcode.run(None, {"replace": [{"old": extra, "new": ""}]}, _Run(), ctx)
+    source = tmp_path / ctx.files[0]
+    assert len(Presentation(source).slides) == 4
+    next_ctx = _ctx(cfg, tmp_path, "Remplace 600 par 720 en diapo 2, ajoute après la 3 une diapo titrée « Budget » "
+                    "indiquant 120 000 €. Garde le calendrier en dernier.")
+    insert = 'd.big_number("120 000 €", "budget", title="Budget")\n'
+    double = 'd.two_columns("Autres actions", ("Vélo", ["Deux pistes"]), ("Bus", ["Trois arrêts"]))\n'
+    wrong = short.replace("600", "720").replace("d.timeline(", insert + double + "d.timeline(")
+    with pytest.raises(guard.ToolError, match="exactly 5 slides"):
+        deckcode.run(None, {"path": source.name, "code": wrong}, _Run(), next_ctx)
+    assert not next_ctx.files
+    deckcode.run(None, {"replace": [{"old": double, "new": ""}]}, _Run(), next_ctx)
+    assert next_ctx.files[0].endswith("-v2.pptx")
+    slides = Presentation(tmp_path / next_ctx.files[0]).slides
+    assert [s.shapes.title.text for s in slides] == [
+        "Mobilité 2027", "Diagnostic", "Actions", "Budget", "Calendrier janvier à juin"]
+    text = " ".join(sh.text for slide in slides for sh in slide.shapes if sh.has_text_frame)
+    assert "600" not in text and "720" in text and "120 000 €" in text
+    assert len(Presentation(source).slides) == 4
+
+
+def test_structure_guard_does_not_turn_ranges_or_slide_references_into_totals():
+    old = {"slides": [{"title": t} for t in ("Titre", "Diagnostic", "Actions", "Calendrier")]}
+    new = {"slides": old["slides"] + [{"title": "Budget"}]}
+    for ask in ("4 à 6 diapos", "3–5 slides", "up to 6 slides", "environ 6 diapos", "4 slides of content"):
+        assert not deckrender.structure_problems(ask, new), ask
+    for ask in ("Fais quatre diapos", "Make a four-slide deck", "I want exactly 4 slides"):
+        assert deckrender.structure_problems(ask, new), ask
+    assert not deckrender.structure_problems("Corrige les 2 diapositives du début", old, old)
+    problems = deckrender.structure_problems("Ajoute une diapositive après la 3. Garde le calendrier en dernier.", new, old)
+    assert len(problems) == 2 and "after slide 3" in problems[0] and "last slide" in problems[1]
+    legacy = {"slides": old["slides"] + [{"title": "Résumé", "layout": "closing"}]}
+    fixed = {"slides": old["slides"][:3] + [{"title": "Budget"}, old["slides"][-1]]}
+    assert not deckrender.structure_problems("Ajoute après la 3 une diapo. Garde le calendrier en dernier.", fixed, legacy)

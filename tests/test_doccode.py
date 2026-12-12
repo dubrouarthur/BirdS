@@ -404,3 +404,17 @@ def test_workbook_preview_keeps_pages_with_missing_extracted_text():
     result = docrender.preview({"sheets": [{"name": "Mai"}]}, r, "xlsx")
     assert result["pages"][0]["label"] == "Mai"
     assert len(result["pages"]) == 2 and not result["pages"][1]["alt"]
+
+
+def test_repair_without_path_uses_the_same_word_file(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    doccode.run(None, {"code": WORD}, _Run(), ctx, "docx")
+    original = tmp_path / ctx.files[0]
+    ctx2 = _ctx(cfg, tmp_path, "Remplace les clubs par les ateliers")
+    wrong = WORD.replace("Les clubs", "Les ateliers").replace("d.save()", "d.nonexistent()\nd.save()")
+    with pytest.raises(guard.ToolError):
+        doccode.run(None, {"path": original.name, "code": wrong}, _Run(), ctx2, "docx")
+    doccode.run(None, {"replace": [{"old": "d.nonexistent()\n", "new": ""}]}, _Run(), ctx2, "docx")
+    assert ctx2.files[0].endswith("-v2.docx")
+    assert "Les ateliers" in [p.text for p in Document(tmp_path / ctx2.files[0]).paragraphs]
+    assert "Les clubs" in [p.text for p in Document(original).paragraphs]

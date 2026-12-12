@@ -464,6 +464,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         raise guard.ToolError(f"{k['tool']} already ran {MAX_RUNS} times in this turn: tell the person what could "
                               "not be done")  # fmt: skip
     path = str(args.get("path") or "").strip()
+    if not path and args.get("code") and st["runs"]:
+        path = st.get("path", "")
     if not path:  # a file of this kind edited in place in this turn: a new one would lose the person's (no_rebuild)
         edited = next((e["name"] for e in getattr(ctx, "office_reports", None) or [] if isinstance(e, dict)
                        and str(e.get("name") or "").lower().endswith("." + kind)), "")  # fmt: skip
@@ -481,6 +483,9 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         if not st["code"]:
             raise guard.ToolError("`replace` needs `path` (the file to change) or a script sent earlier in this turn")
         code = _replace(st["code"], edits)
+        if st["runs"] and st.get("path"):
+            path = st["path"]
+            base = _base(ctx, path, kind)
     code = deckcode._unfence(code)
     if not code.strip():
         raise guard.ToolError(f"give the {k['what']}'s script in `code`")
@@ -491,6 +496,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
     st["runs"] += 1
     st["code"] = code
+    st["path"] = path
     session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
     srcs = deckcode._sources(ctx) if base is None else deckcode._with_deck_sources(base[4], deckcode._sources(ctx))
@@ -548,7 +554,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
             defects = docrender.check_book({**manifest, "values": made.typed_values(data)}, rendered, request)
         else:
             defects = docrender.check_doc(manifest, rendered, request)
-        if metas and kind == "docx" and not manifest.get("images"):
+        if base is None and metas and kind == "docx" and not manifest.get("images"):
             defects.append("document: no picture used, while Bird found " + "; ".join(
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")
     except Exception:  # noqa: BLE001 - a check that fails never loses the file
