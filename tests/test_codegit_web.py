@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import zipfile
 
 import httpx
@@ -237,6 +238,109 @@ def test_import_a_zip_skips_git_folders_links_and_bad_paths(tmp_path):
     assert {"evil", ".git/config"} <= set(st["skipped"])
     bad = c.post("/api/code/project/import", json={"kind": "zip", "content": zip_of({"../../x.txt": "x"})})
     assert bad.status_code == 422  # nothing left once the bad path is out
+
+
+def _picture(fmt="PNG", colour="red", size=(10, 8)):
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", size, colour).save(buf, fmt)
+    return buf.getvalue()
+
+
+def _project_files(client, project, **options):
+    r = client.post("/api/code/project/files", json={"project": project, "paths": ["index.html"], **options})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_import_photos_opt_in_and_keep_the_original_credits(tmp_path):
+    from birds.canvas import codemedia
+
+    c, _ = make_app(tmp_path)
+    page = '<img src="images/loire.jpg" alt="Loire"><footer data-bird="credits">Photo de Léa</footer>'
+    photo = _picture("JPEG")
+    content = zip_of({"site/index.html": page, "site/images/loire.jpg": photo})
+    r = c.post("/api/code/project/import", json={"kind": "zip", "name": "Loire", "content": content})
+    assert r.status_code == 200, r.text
+    pid = r.json()["project"]
+    legacy = _project_files(c, pid)
+    assert set(legacy) == {"files", "head"} and legacy["files"][0]["text"] == page
+    assert _project_files(c, pid, media=False) == legacy
+    photos = _project_files(c, pid, media=True)
+    assert photos["files"] == legacy["files"] and not photos["mediaWarnings"]
+    row, = photos["media"]
+    mid = row.pop("id")
+    assert re.fullmatch(r"[a-z]{2}\d{4}", mid)
+    assert base64.b64decode(row.pop("data"), validate=True) == photo
+    assert row == {"kind": "user", "file": "images/loire.jpg", "w": 10, "h": 8, "fmt": "jpeg"}
+    doc = {"media": {mid: row}}
+    files = [{"name": "index.html", "lang": "html", "text": page}]
+    assert codemedia.credits_md(doc) == ""
+    assert codemedia.with_credits(files, doc, "fr") == files
+
+
+def test_project_photos_follow_the_requested_revision_even_when_only_the_image_changed(tmp_path):
+    c, store = make_app(tmp_path)
+    pid, repo = store.new("Photos", {"kind": "zip"})
+    path = "images/loire.png"
+    text = b'<img src="images/loire.png">'
+    red, blue = _picture(), _picture(colour="blue")
+    first, _ = repo.commit({"index.html": text, path: red}, "Rouge")
+    second, _ = repo.commit({"index.html": text, path: blue}, "Bleu")
+    current = _project_files(c, pid, media=True)
+    assert current == _project_files(c, pid, rev=second, media=True)
+    old = _project_files(c, pid, rev=first, media=True)
+    assert current["files"] == old["files"]
+    now, = current["media"]
+    then, = old["media"]
+    assert now["file"] == then["file"] == path and now["id"] != then["id"]
+    assert base64.b64decode(now["data"]) == blue and base64.b64decode(then["data"]) == red
+    repo.restore(first, "Restaure le rouge")
+    assert _project_files(c, pid, media=True)["media"] == old["media"]
+
+
+def test_project_photos_only_include_safe_rasters_and_regular_files(tmp_path):
+    c, store = make_app(tmp_path)
+    pid, repo = store.new("Photos", {"kind": "zip"})
+    png = _picture()
+    repo.commit({
+        "index.html": b"<h1>Album</h1>",
+        "images/ok.png": (gitrepo.MODE_EXEC, png),
+        "images/link.png": (gitrepo.MODE_LINK, png),
+        "images/nested/other.png": png,
+        "images/wrong_name.png": png,
+        "images/vector.svg": b"<svg/>",
+        "outside.png": png,
+        "images/page.jpg": b"<html>not an image</html>",
+        "images/renamed.jpg": png,
+        "images/gif.png": _picture("GIF"),
+        "images/long.png": _picture(size=(20000, 1)),
+        "images/truncated.jpg": _picture("JPEG", size=(90, 80))[:-16],
+    }, "Import")
+    result = _project_files(c, pid, media=True)
+    assert [(m["file"], m["fmt"]) for m in result["media"]] == [("images/ok.png", "png")]
+    assert set(result["mediaWarnings"]) == {
+        "images/page.jpg", "images/renamed.jpg", "images/gif.png", "images/long.png", "images/truncated.jpg",
+    }
+
+
+@pytest.mark.parametrize("cap", ["count", "bytes"])
+def test_project_photos_prioritise_the_open_files_within_each_budget(tmp_path, monkeypatch, cap):
+    from birds.web import project_media
+
+    c, store = make_app(tmp_path)
+    pid, repo = store.new("Photos", {"kind": "zip"})
+    png = _picture()
+    repo.commit({"index.html": b'<img src="./images/z.png">', "images/a.png": png, "images/z.png": png}, "Album")
+    if cap == "count":
+        monkeypatch.setattr(project_media, "_LIMIT", 1)
+    else:
+        monkeypatch.setattr(project_media, "_MAX_BYTES", len(png))
+    result = _project_files(c, pid, media=True)
+    assert [m["file"] for m in result["media"]] == ["images/z.png"]
+    assert result["mediaWarnings"] == ["images/a.png"]
+    assert _project_files(c, pid, media=True, paths=[])["media"][0]["file"] == "images/a.png"
 
 
 def test_import_a_zip_bomb_is_refused(tmp_path):
