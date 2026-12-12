@@ -222,10 +222,10 @@ function giantVsBird(el, props, ctx, t) {
   const draw = () => {
     const r = ratio(st.big, st.small);
     const tilt = clamp(Math.log10(Math.max(1, r)) * 9, 0, 22);
-    beam.setAttribute("transform", `rotate(${-tilt} 160 40)`);
+    beam.setAttribute("transform", `rotate(${tilt} 160 40)`); // the heavier side, the giant's, goes down
     fill(beam, s("path", { d: "M40 40 H280", class: "aw-balance-beam" }),
-      s("circle", { cx: 280, cy: 70, r: 10 + Math.sqrt(st.big) * 0.9, class: "aw-giant" }),
-      s("circle", { cx: 40, cy: 66, r: 6 + Math.sqrt(st.small) * 0.9, class: "aw-bird" }));
+      s("circle", { cx: 280, cy: 52 + 8 + Math.sqrt(st.big) * 0.6, r: 8 + Math.sqrt(st.big) * 0.6, class: "aw-giant" }),
+      s("circle", { cx: 40, cy: 52 + 5 + Math.sqrt(st.small) * 0.6, r: 5 + Math.sqrt(st.small) * 0.6, class: "aw-bird" }));
     fill(out, h("strong", { text: t("ratio", num(r, lang, 0)) }), " ",
       h("span", { class: "aw-muted", text: t("perWord", num(FLOPS.per_param * st.big * 1e9, lang), num(FLOPS.per_param * st.small * 1e9, lang)) }));
   };
@@ -262,6 +262,7 @@ function energyMap(el, props, ctx, t) {
     fill(panel, h("p", {}, h("strong", { text: t("at", t("place")[key]) })),
       key in GRIDS ? h("p", { text: `${t("oneAnswer")} : ${t("perAnswer", fmtGrams(co2For(wh, key), lang))}` }) : h("p", { text: t("local") }),
       key in GRIDS ? urlLine(lang, GRIDS[key].source, GRIDS[key].url) : null);
+    el.querySelectorAll(".aw-options .aw-opt").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
     if (announce) say(panel.textContent);
   };
   map.addEventListener("keydown", (ev) => {
@@ -273,7 +274,8 @@ function energyMap(el, props, ctx, t) {
   });
   add(el, prompt(tr(props.prompt, lang) || t("move")), map,
     h("div", { class: "aw-options", role: "group", "aria-label": t("move") }, SPOTS.map((k, i) => h("button", {
-      type: "button", class: "aw-opt", on: { click: () => { at = i; draw(true); } } }, k in GRIDS ? t(k) : t("place")[k]))), panel);
+      type: "button", class: "aw-opt", "aria-pressed": String(i === at), on: { click: () => { at = i; draw(true); } } },
+      k in GRIDS ? t(k) : t("place")[k]))), panel);
   draw(false);
 }
 

@@ -62,7 +62,8 @@
       tries[i].setAttribute("href", to);
       if (/^https?:/i.test(url)) tries[i].setAttribute("rel", "noopener");
     }
-    // [data-academy="/academie"] : Bird Academy, servie par l'application (même hôte que « Essayer Bird »).
+    // [data-academy="/academie"] : Bird Academy, servie par l'application (même hôte que « Essayer Bird ») ; le lien
+    // reste caché sans application configurée (TRY_URL en « #… ») ou sans JavaScript, jamais un lien mort.
     if (url.charAt(0) !== "#") {
       var acs = document.querySelectorAll("[data-academy]");
       var root = url.split(/[?#]/)[0].replace(/\/+$/, "");
@@ -71,6 +72,7 @@
         if (!/^\/(academie|en\/academy)$/.test(where)) continue;
         acs[c].setAttribute("href", root + where);
         if (/^https?:/i.test(url)) acs[c].setAttribute("rel", "noopener");
+        if (acs[c].parentNode && acs[c].parentNode.hasAttribute("data-academy-only")) acs[c].parentNode.hidden = false;
       }
     }
     // [data-app="#reglages-api"] : un panneau précis de l'application (même URL que « Essayer Bird », plus l'ancre).

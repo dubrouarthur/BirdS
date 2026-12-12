@@ -32,7 +32,8 @@ export function stepIndex(i, key, n) {
 
 function timeline(el, props, ctx, t) {
   const lang = ctx.lang;
-  const events = props.events || [];
+  const events = (props.events || []).filter((e) => e && e.year && e.title);
+  if (!events.length) return add(el, prompt(tr(props.prompt, lang))); // nothing to show: never a broken widget
   let at = 0;
   const say = live(el);
   const bar = h("div", { class: "aw-tl-bar", role: "tablist", "aria-orientation": "horizontal" });

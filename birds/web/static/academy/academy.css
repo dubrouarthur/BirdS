@@ -437,12 +437,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .aw-select { border-radius: var(--radius-sm); }
 .aw-input:focus, .aw-number:focus, .aw-select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 .aw-field, .aw-label { display: grid; gap: 4px; font-weight: 600; font-size: 0.92rem; margin-bottom: 10px; }
-.aw-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.aw-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
 .aw-slider, .aw-sliders input[type="range"], .aw-widget input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px; }
 .aw-sliders { display: grid; gap: 10px; }
 .aw-big { font-family: var(--display); font-weight: 760; font-size: clamp(1.6rem, 1.2rem + 1.8vw, 2.3rem); line-height: 1.1; color: var(--accent); margin: 0.2em 0; }
-.aw-stats, .aw-figs, .aw-eq { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
-.aw-stats > *, .aw-figs > *, .aw-eq > * { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--line); margin: 0; }
+.aw-figs { margin-top: 14px; }
+.aw-figs > .aw-muted { margin: 14px 0 6px; font-weight: 600; }
+.aw-stats, .aw-eq { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 12px; padding: 0; list-style: none; }
+.aw-stats > *, .aw-eq > * { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--line); margin: 0; }
+.aw-stats dt { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.aw-stats dd { margin: 2px 0 0; font-family: var(--display); font-weight: 760; font-size: 1.35rem; color: var(--eco); }
+.aw-eq li { font-size: 0.92rem; line-height: 1.4; }
+.aw-eq li strong { display: block; font-family: var(--display); font-size: 1.1rem; }
+.aw-eq .aw-src-mini { display: block; margin-top: 4px; }
 .aw-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: var(--side); color: var(--muted); }
 .aw-foot { margin-top: 14px; }
 .aw-split, .aw-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
@@ -676,3 +683,13 @@ button.aw-tl-dot .aw-tl-title { font-size: 0.82rem; font-weight: 500; color: var
 .aw-tl-panel h4 { font-size: 1.1rem; margin: 0.2em 0 0.4em; font-family: var(--display); }
 .aw-tl-panel p:last-child { margin-bottom: 0; }
 @media (max-width: 560px) { .ac-card-art { aspect-ratio: 16 / 9; } }
+
+/* giant vs bird, the energy map */
+.aw-giant-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 72px; gap: 12px; align-items: center; margin-bottom: 12px; }
+.aw-giant-row .aw-balance { max-width: 360px; overflow: visible; }
+.aw-giant-row .aw-mini-art { width: 100% !important; }
+.aw-map { max-width: 440px; }
+.aw-map .aw-axis-label { font-size: 12px; fill: var(--ink); }
+.aw-map-bird { fill: #ffffff; stroke: #0d0d10; stroke-width: 1.2; }
+.aw-result { flex-wrap: wrap; }
+.aw-result > p { margin: 0; }

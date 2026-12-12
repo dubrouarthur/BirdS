@@ -461,15 +461,19 @@ de la bibliothèque : jamais avec le chat, jamais avec le premier écran du Stud
   entrée cataloguée « tout en lecture » dont le serveur déclare un outil d'écriture demande bien l'accord
   (`test_a_connected_connector_runs_like_a_pasted_server_and_a_write_still_asks`) ; une adresse cataloguée qui se
   met à résoudre vers un réseau privé est refusée sans aucune connexion ;
-- le catalogue ne contient aucun secret et aucun logo : un **monogramme neutre** de 1 à 3 lettres dessiné par la
-  page (jamais d'image distante, jamais de marque déposée sans droit) ; le champ `logo` est refusé par la validation.
+- le catalogue ne contient aucun secret ; les **logos** (11/12/2026) sont des fichiers locaux servis par Bird,
+  assainis, à la licence notée (Simple Icons, SVG Logos, Lobe Icons, theSVG, site de l'éditeur : `docs/MCP.md`
+  « Logos de la bibliothèque ») ; jamais d'image distante. Sans logo, un **monogramme** de 1 à 3 lettres sur une
+  teinte tirée du nom. Le champ `icon` n'accepte qu'un nom de fichier du dossier `connectors/icons/`.
 
 ### Ce que voit la personne
 
 - *Serveurs MCP* → **Mes serveurs | Bibliothèque**. Onglet vide : « Parcourir la bibliothèque » d'abord, « Ajouter
   par adresse » (le parcours d'avant, inchangé) à côté.
-- **Grille** : recherche (accents et casse ignorés, tous les mots comptent), puces de catégories, cartes
-  (monogramme, nom, éditeur, une ligne, pastilles « sans compte » / « jeton » / « lecture seule » / « bientôt »,
+- **Grille** : recherche (accents et casse ignorés, tous les mots comptent), tri (recommandé, nom, éditeur), filtre
+  d'état (tous / disponibles / bientôt) et puces de catégories avec leurs nombres, rangée « À la une » quand rien
+  n'est filtré, 24 cartes à la fois et « Voir plus » ; cartes
+  (logo ou monogramme, nom, éditeur, une ligne, pastilles « sans compte » / « jeton » / « lecture seule » / « bientôt »,
   date de vérification). « lecture seule » n'apparaît que si **tous** les outils observés à la vérification se
   déclaraient en lecture. États : squelette pendant le chargement, erreur avec *Réessayer*, « Aucun connecteur ne
   correspond » avec *Tout afficher* (annoncé aux lecteurs d'écran).
@@ -537,7 +541,8 @@ Estimation de taille (même calcul que `scripts/studio_prompt_size.py`, sur les 
 2. **Observer la poignée de main** avec le client de Bird :
    `.venv/bin/python scripts/studio_connectors_check.py https://…/mcp` → « open » (nom, version, nombre d'outils,
    combien en lecture) ou le refus HTTP avec son `WWW-Authenticate`. Un hôte injoignable n'entre pas.
-3. **Écrire l'entrée** dans `connectors.json` : `id`, `name`, `publisher`, `monogram` (1 à 3 lettres), `category`,
+3. **Écrire l'entrée** dans `connectors.json` : `id`, `name`, `publisher`, `monogram` (1 à 3 lettres), `icon`
+   (posé par `scripts/connector_icons.py build`, jamais à la main), `category`,
    `description` FR/EN (une ligne, **pas plus que ce que disent le registre ou la liste d'outils**), `url`, `status`
    (`available`, ou `soon` si OAuth seulement), `auth` (`none` | `bearer` | `header` + `header` | `oauth` ;
    `token_url` officiel et `token_note` FR/EN dès qu'un jeton est demandé ou accepté, `optional_token` s'il est

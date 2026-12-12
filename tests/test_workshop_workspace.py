@@ -27,7 +27,15 @@ from birds.harness import runner
 from birds.web import codegit_web
 from birds.workshop import RUNNER_ENV, store
 from birds.workshop.lifecycle import FakeDriver, Manager
-from birds.workshop.workspace import Target, Workspace, WorkspaceError, context_line, looks_like, manager_connect, png_size
+from birds.workshop.workspace import (
+    Target,
+    Workspace,
+    WorkspaceError,
+    context_line,
+    looks_like,
+    manager_connect,
+    png_size,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "0123456789abcdef" * 4

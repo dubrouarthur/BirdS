@@ -32,6 +32,7 @@ import re
 import shlex
 import struct
 import time
+import urllib.parse
 from dataclasses import dataclass, field
 
 from birds.canvas import gitrepo
@@ -44,6 +45,7 @@ FETCH_NAME = "bird_fetch.bin"
 OWN_NAMES = frozenset({sync.PUSH_NAME, sync.HARVEST_JSON, sync.HARVEST_ZIP, SHOT_NAME, FETCH_NAME})
 TOOLBOX_JSON = "/opt/bird-atelier/toolbox.json"
 BG_DEFAULT_S = 1800  # a background task's time limit unless asked (the Atelier's runner allows 7 200 s)
+FILE_PORT = 47613  # where a project file is served for its picture (a run's own loopback, never shared)
 FETCH_MAX = 4_000_000  # bytes of one page fetched from a dev server (a preview)
 SHOT_MAX = 6_000_000  # bytes of one screenshot
 LOOPBACK = re.compile(r"^http://(?:127\.0\.0\.1|localhost):(\d{2,5})(/[^\s\"'`\\]*)?$")
@@ -461,15 +463,20 @@ class Workspace:
             except gitrepo.GitError:
                 raise WorkspaceError("shot", "give http://127.0.0.1:<port>/… or a file of the project") from None
             url = rel
-            shell_url = '"file://$HOME/' + sync.PROJECT + "/" + rel.replace('"', "") + '"'
+            shell_url = shlex.quote(f"http://127.0.0.1:{FILE_PORT}/" + urllib.parse.quote(rel))
         flags = f"--width {width} --height {height}" + (" --full" if full else "") + (" --dark" if dark else "")
         if wait_ms:
             flags += f" --wait {max(0, min(10_000, int(wait_ms)))}"
         if not m:  # a file: the copy first brought to the head (the model may have just written it)
             self.run(":", timeout_s=60)
         t = self.target()
-        got = self._exec(t, f'rm -f "$HOME/{SHOT_NAME}"; bird-shot {shell_url} "$HOME/{SHOT_NAME}" {flags}', 90.0,
-                         None, tid if m else "")  # fmt: skip
+        shot = f'rm -f "$HOME/{SHOT_NAME}"; bird-shot {shell_url} "$HOME/{SHOT_NAME}" {flags}'
+        if not m:  # a file: served for the picture only, inside this run's own namespace (its loopback), then gone
+            shot = (f"cd {sync.PROJECT} && {{ python3 -m http.server {FILE_PORT} --bind 127.0.0.1 >/dev/null 2>&1 & }}\n"
+                    f"__bird_srv=$!\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do python3 -c \"import socket; "
+                    f"socket.create_connection(('127.0.0.1', {FILE_PORT}), 0.2)\" 2>/dev/null && break; sleep 0.2; done\n"
+                    f"{shot}\n__bird_rc=$?\nkill $__bird_srv 2>/dev/null\nexit $__bird_rc")  # fmt: skip
+        got = self._exec(t, shot, 90.0, None, tid if m else "")
         info = _line(got.get("stdout"), "BIRD-SHOT") or {}
         if not info.get("ok"):
             why = info.get("error") or (str(got.get("stderr") or "").strip().splitlines() or ["no picture"])[-1]

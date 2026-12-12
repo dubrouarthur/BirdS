@@ -1,0 +1,666 @@
+"""make_word / make_excel: a new Word document or Excel workbook written as NATIVE code by Bird 35B (docs/CANVAS.md
+§ 27), the same engine as the decks (deckcode.py, § 26).
+
+Why (docs/measures/documents-native-2026-12-11.md): make_document takes sections of Markdown-like text poured into
+one Bird template, make_sheet one table of cells; a CV, a letter, a contract and a report all came out as the same
+title-headings-paragraphs page, and a workbook as one grid with no assumptions, no chart, no named table. Here the
+model DESIGNS the file: it writes a short Python script against Bird's libraries — ``birddoc`` (birds/canvas/
+birddoc.py: cover, contents, headings, key figures, native tables and charts, callouts, a letter's layout, a CV's band
+and two columns, a contract's parties, articles and signatures, fields the person fills in) or ``birdsheet``
+(birds/canvas/birdsheet.py: an assumptions sheet of named inputs, real Excel tables whose formulas are written with
+column names, number formats, totals in formulas, conditional formats, native charts, key figures) — and the
+harness:
+
+1. checks the script (``check``: officecode.check_code with a narrower allow-list: the library, python-docx or
+   openpyxl and harmless standard modules; no ``open``, no dunder, none of deckcode's banned attributes);
+2. puts the library, ``sources.json``, ``images.json`` and the pictures Bird's tools found in the runner's session
+   folder and runs the script on the Bird Runner — never on Bird's machine — with no network;
+3. validates the file (officecode.validate), refuses what may not travel (deckcode.package_problems' rules), renders
+   it on the runner (docrender.py: LibreOffice in the reader's locale, the pages as pictures and text, a workbook
+   recalculated) and checks it; defects go back to the model ONCE, then the file is delivered with what is left said;
+4. writes the contents' page numbers into the Word file, stores the script and the manifest INSIDE the file (a custom
+   XML part Word and Excel keep): a follow-up (« ajoute une section », « plus formel », « ajoute un onglet ») names
+   the file (``path``) and gives the whole new script or exact replacements of the old one: the harness runs it
+   again and delivers the next version (« rapport-v2.docx »), the earlier ones kept. ``pdf``: the rendered PDF is
+   delivered too.
+
+The chat shows the pages as rendered (docrender.preview): the true result. Bird S 4B never comes here (make_document,
+make_sheet and the canvas); neither does a turn without a runner. Switch: ``BIRD_DOCS_NATIVE=0``.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import io
+import json
+import os
+import re
+import time
+import unicodedata
+import zipfile
+from pathlib import Path
+
+from birds.canvas import officecode
+from birds.harness import deckcode, guard
+
+LIBS = Path(__file__).resolve().parents[1] / "canvas"
+KINDS = {
+    "docx": {"tool": "make_word", "lib": "birddoc", "manifest": "doc.json", "pkg": "docx", "error": "DocError",
+             "rels": "word/_rels/document.xml.rels", "media": "word/media/", "what": "document"},
+    "xlsx": {"tool": "make_excel", "lib": "birdsheet", "manifest": "book.json", "pkg": "openpyxl",
+             "error": "BookError", "rels": "xl/_rels/workbook.xml.rels", "media": "xl/media/", "what": "workbook"},
+}  # fmt: skip
+TOOLS = {v["tool"]: k for k, v in KINDS.items()}
+STD = {"math", "datetime", "json", "re", "collections", "itertools", "statistics", "textwrap", "string", "decimal",
+       "fractions", "__future__", "typing", "dataclasses", "calendar"}  # fmt: skip
+RUN_SECONDS = 60.0
+MAX_RUNS = 4  # script runs of one tool in one turn (each a fix of the one before)
+PART = "customXml/birdDoc.xml"
+NS = "urn:bird:doc:1"
+ENV = "BIRD_DOCS_NATIVE"  # 0: the tools are not offered (make_document / make_sheet only)
+
+
+def offered(cfg) -> bool:
+    """make_word and make_excel are offered to the agent (Bird 35B) when a Bird Runner is configured and the
+    switch is not off."""
+    from birds.harness import runner
+
+    return runner.configured(cfg) and os.environ.get(ENV, "1") != "0"
+
+
+def head(lib: str) -> str:
+    """The harness's loader of the library, put before the model's script on its first line (line numbers hold)."""
+    return (f"import sys as _s, types as _t; _m = _t.ModuleType('{lib}'); _m.__file__ = '{lib}.py'; "
+            f"_s.modules['{lib}'] = _m; exec(compile(open('{lib}.py', encoding='utf-8').read(), '{lib}.py', 'exec'), "
+            "_m.__dict__); del _s, _t, _m; ")  # fmt: skip
+
+
+# ---------------------------------------------------------------- the tools as the model sees them
+
+GUIDE_WORD = """Write a NEW Word document — a report, a memo, a letter, a CV, a contract, a procedure, a course, a \
+PDF — as native Word code, the way Bird makes every new document: a short Python script using Bird's library \
+birddoc, run on Bird's computer. Bird renders the pages, checks them and shows them to the person with the .docx \
+(pdf=true: the PDF too). First gather the facts with your tools. Then write the WHOLE document now, complete and \
+ready to use, even when the person gave no details — never a question first: real wording for everything general \
+(a standard clause, a skill, a method, a section's explanation); every fact about the person you were not given \
+(their name, address, company, dates, school, their own figures) is a FIELD such as {{Nom de la société}} that they \
+fill in (shown highlighted) — never invented, never « à compléter » nor [X]. Write for the reader: real headings, \
+short paragraphs of full sentences, a table or a chart where figures compare, key figures in kpis, one callout for \
+the message to remember.
+Script (blocks in reading order; d.save() last):
+from birddoc import Doc
+d = Doc(title, subtitle="", kind="report", theme="corporate", lang="fr")  # kind: report | memo | letter | cv | \
+contract; theme: corporate | modern | warm | forest | night; accent="RRGGBB" if the person asks a colour
+# report / memo / procedure / course
+d.cover(kicker="the organisation", facts=[("Période", "…"), ("Auteur", "{{Nom}}")])  # reports: first call
+d.toc()                                   # contents with page numbers, after the cover (4+ sections)
+d.heading("A title that says the point", 1)   # levels 1-3
+d.para("Full sentences, **bold** key words, a {{field}}.", source=1)
+d.bullets(["…", ("Label", "explanation")], numbered=False)
+d.kpis([("1 240", "membres", "+8 % sur un an"), ("36", "événements")])
+d.table(["Poste", "Montant (€)"], [["Loyer", 12000], ["Énergie", 3400]], title="what it shows", total=True)
+d.chart("column", ["2024", "2025"], {"Ventes": [120, 150]}, title="the point it shows", unit="€")  # column | bar \
+| line | pie | doughnut | stacked; numbers only
+d.callout("the message to remember", kind="key", title="À retenir")   # key | note | warning
+d.quote("a real quotation", "Author"); d.image("img1", caption="…"); d.page_break()
+# letter (kind="letter", one page, French layout)
+d.letter(sender=["{{Prénom Nom}}", "{{Adresse}}"], recipient=["{{Entreprise}}", "Service …"], subject="…", \
+salutation="Madame, Monsieur,", body=["3-5 paragraphs of real sentences"], closing="the formula of politeness", \
+signature="{{Prénom Nom}}")
+# cv (kind="cv", one page: a band, a side column, the main column)
+d.cv_header("{{Prénom Nom}}", "the job sought", ["{{e-mail}}", "{{téléphone}}", "{{Ville}}"], summary="2-3 \
+sentences")
+d.cv_side("Compétences", ["…"]); d.cv_side("Langues", [("Anglais", "B2")])
+d.cv_section("Expérience"); d.cv_entry("Role", "{{Entreprise}}", "{{2024 – 2025}}", bullets=["a verb, a result"])
+# contract (kind="contract")
+d.parties([("le Fournisseur", ["{{Raison sociale}}", "SIRET {{SIRET}}"]), ("le Client", ["…"])])
+d.article("Objet", ["clause", "…"], items=["…"])     # numbered « Article 1 — Objet » for you
+d.signatures(["Pour le Fournisseur", "Pour le Client"])
+d.save()
+Every block takes source= (a number of sources.json, the pages your tools read, or a short text such as \
+"Chiffres communiqués"); images.json lists the pictures Bird's tools found (ids img1…); the sources and credits are \
+added at the end. Only birddoc, docx and plain standard modules; no file, no network. An error comes back with the \
+block and the fix: correct the script and call again. To CHANGE a document made this way (« ajoute une section », \
+« plus formel », « mets-le en tableau »), give its file name in `path` and either the whole new `code` or `replace` \
+(exact replacements in its script): the next version of the same file is made."""
+
+GUIDE_EXCEL = """Write a NEW Excel workbook — a budget, a forecast, a cash-flow plan, a tracker, a schedule, a price \
+list, a dashboard — as native Excel code: a short Python script using Bird's library birdsheet, run on Bird's \
+computer. Bird recalculates every formula, checks the results, renders the sheets and shows them to the person with \
+the .xlsx. Make a workbook a person works with: an assumptions sheet (inputs) the formulas read, tables in real \
+formulas (never a total typed by hand), a format on every number column, a total row, a highlight where a value \
+matters (a negative balance), charts whose title says the point, a summary sheet with key figures first. The \
+person's own figures when given; otherwise realistic illustrative values, each input's note saying « exemple à \
+remplacer » — never presented as facts, never all zeros, never a question first.
+Script:
+from birdsheet import Book
+b = Book(title, theme="corporate", lang="fr")   # theme: corporate | modern | warm | forest | night
+b.inputs("Hypothèses", [("prix_unitaire", "Prix unitaire", 12.5, "eur2", "exemple à remplacer"), ("taux_tva", \
+"Taux de TVA", 0.2, "pct")])   # (name, label, value, format, note): each name is an Excel name the formulas use
+s = b.sheet("Détail", title="…", note="units, period, how to read it")
+s.table("Ventes", ["Mois", "Quantité", "CA HT", "CA TTC"], [["Janvier", 120, "=[Quantité]*prix_unitaire", \
+"=[CA HT]*(1+taux_tva)"]], formats={"Quantité": "int", "CA HT": "eur", "CA TTC": "eur"}, total=True, \
+highlight={"CA HT": "databar"})
+s.chart("column", "Ventes", x="Mois", y=["CA HT"], title="the point it shows", where="right")  # column | bar | \
+line | area | stacked | pie | doughnut; where: right | below
+r = b.sheet("Synthèse", title="…", first=True)
+r.kpis([("CA annuel", "=SUM(Ventes[CA HT])", "eur"), ("Meilleur mois", "=MAX(Ventes[CA HT])", "eur")])
+r.text("one line that says how to read the figures")
+b.save()
+Formulas (Excel functions in English: SUM, AVERAGE, IF, MAX, MIN, COUNTIF, SUMIF, ROUND…): [Col] this row of this \
+table, [^Col] the row above (not on the first row: give it its own formula), [A]:[B] a span of this row, \
+Table[Col] a whole column of a table on any sheet, the input names. Formats: eur, eur2, keur, pct, int, num, date, \
+month, text. total: True (sums) or {column: sum | avg | min | max | "=formula"}. highlight: negative | positive | \
+databar | scale | top. Python loops are fine to build the rows (12 months). Only birdsheet, openpyxl and plain \
+standard modules; no file, no network. An error comes back with the cell and the fix: correct the script and call \
+again. To CHANGE a workbook made this way (« ajoute un onglet », « ajoute une colonne marge »), give its file name in \
+`path` and the whole new `code` or `replace` (exact replacements in its script): the next version of the same file \
+is made."""
+
+
+def schema(kind: str) -> dict:
+    """make_word's / make_excel's schema (static: it stays in the prompt's cached prefix)."""
+    k = KINDS[kind]
+    props = {
+        "code": {"type": "string", "minLength": 20, "maxLength": officecode.MAX_CODE,
+                 "description": f"The whole {k['lib']} script."},
+        "path": {"type": "string", "maxLength": 200,
+                 "description": f"Only to change a {k['what']} made earlier with {k['tool']}: its file name."},
+        "replace": {"type": "array", "maxItems": 30, "items": {
+            "type": "object", "additionalProperties": False, "required": ["old", "new"],
+            "properties": {"old": {"type": "string", "minLength": 1, "maxLength": 8000},
+                           "new": {"type": "string", "maxLength": 12000}}},
+            "description": f"With path: exact replacements in that {k['what']}'s script (each `old` once)."},
+        "pdf": {"type": "boolean", "description": "Also deliver the PDF (the person asked for a PDF)."},
+    }  # fmt: skip
+    return {"type": "function", "function": {"name": k["tool"], "description": GUIDE_WORD if kind == "docx" else
+                                             GUIDE_EXCEL, "parameters": {"type": "object", "additionalProperties":
+                                                                         False, "properties": props}}}  # fmt: skip
+
+
+# ---------------------------------------------------------------- the script's checks
+
+
+def check(code: str, kind: str) -> list[str]:
+    """Why this script may not run ([] = it may): officecode.check_code, then the library's narrower rules."""
+    k = KINDS[kind]
+    allowed = STD | {k["lib"], k["pkg"]}
+    bad = [p for p in officecode.check_code(code) if not p.startswith(("import ", "path or address 'http"))]
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return [f"syntax error line {exc.lineno}: {exc.msg}"]
+    for node in ast.walk(tree):
+        names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+            [node.module or ""] if isinstance(node, ast.ImportFrom) else []  # fmt: skip
+        for n in names:
+            if n.split(".")[0] not in allowed:
+                bad.append(f"import {n} is not allowed (only {k['lib']}, {k['pkg']} and plain standard modules)")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in deckcode.BANNED:
+            bad.append(f"{node.func.id}() is not allowed")
+        if isinstance(node, ast.Attribute) and (node.attr.startswith("__") or node.attr in deckcode.BANNED_ATTRS):
+            bad.append(f"attribute {node.attr} is not allowed")
+        if isinstance(node, ast.Name) and node.id.startswith("__") and node.id != "__name__":
+            bad.append(f"name {node.id} is not allowed")
+    if "save(" not in code:
+        bad.append("the script never calls save()")
+    return list(dict.fromkeys(bad))
+
+
+def error_of(stderr: str, kind: str) -> str:
+    """The lines the model can act on: the library's DocError / BookError (one problem a line), else the end of the
+    traceback."""
+    text = str(stderr or "")
+    m = re.search(KINDS[kind]["error"] + r": (.*)", text, re.S)
+    if m:
+        return m.group(1).strip()[:2500]
+    lines = [x for x in text.strip().splitlines() if x.strip()]
+    where = next((x.strip() for x in reversed(lines) if re.match(r'\s*File "<?(?:string|main)', x)), "")
+    return ((where + "\n") if where else "") + "\n".join(lines[-3:])[-1200:]
+
+
+def runnable(code: str, lib: str) -> str:
+    """The script with the loader before it on its first line; a ``from __future__`` line is dropped, a script that
+    opens with a block starts on the next line (deckcode._runnable)."""
+    code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
+    h = head(lib)
+    try:
+        ast.parse(h + code)
+    except SyntaxError:
+        return h.rstrip("; ") + "\n" + code
+    return h + code
+
+
+# ---------------------------------------------------------------- the script inside the file
+
+
+def embed(data: bytes, code: str, manifest: dict, kind: str) -> bytes:
+    """The file with its script and manifest as a custom XML part related from the main part (Word and Excel keep
+    it; nothing is shown)."""
+    from xml.sax.saxutils import escape
+
+    xml = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<doc xmlns="{NS}"><script>{escape(code)}'
+           f"</script><manifest>{escape(json.dumps(manifest, ensure_ascii=False))}</manifest></doc>")  # fmt: skip
+    rels = KINDS[kind]["rels"]
+    zin = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in zin.infolist():
+            if item.filename == PART:
+                continue
+            body = zin.read(item.filename)
+            if item.filename == "[Content_Types].xml" and f"/{PART}".encode() not in body:
+                body = body.replace(b"</Types>", f'<Override PartName="/{PART}" ContentType="application/xml"/>'
+                                    "</Types>".encode())  # fmt: skip
+            elif item.filename == rels and b"birdDoc.xml" not in body:
+                body = body.replace(b"</Relationships>", b'<Relationship Id="rIdBirdDoc" Type="http://schemas.'
+                                    b'openxmlformats.org/officeDocument/2006/relationships/customXml" '
+                                    b'Target="../customXml/birdDoc.xml"/></Relationships>')  # fmt: skip
+            z.writestr(item, body)
+        z.writestr(PART, xml.encode("utf-8"))
+    return out.getvalue()
+
+
+def embedded(data: bytes) -> tuple[str, dict] | None:
+    """(script, manifest) stored in a file made by make_word / make_excel, else None."""
+    from xml.etree import ElementTree as ET
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            raw = z.read(PART)
+        root = ET.fromstring(raw)
+        code = root.findtext(f"{{{NS}}}script") or ""
+        man = json.loads(root.findtext(f"{{{NS}}}manifest") or "{}")
+        return (code, man) if code.strip() else None
+    except (KeyError, zipfile.BadZipFile, ET.ParseError, ValueError):
+        return None
+
+
+_NOT_THE_FILE = re.compile(r"^(?:\[Content_Types\]\.xml|customXml/.*|docProps/.*|word/_rels/document\.xml\.rels|"
+                           r"xl/_rels/workbook\.xml\.rels)$")  # fmt: skip
+
+
+def fingerprint(data: bytes) -> str:
+    """The file as delivered (an edit by edit_office_file changes it; then the script inside no longer makes it)."""
+    h = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for n in sorted(z.namelist()):
+            if not _NOT_THE_FILE.match(n):
+                h.update(n.encode("utf-8") + b"\0" + z.read(n) + b"\0")
+    return h.hexdigest()[:24]
+
+
+def current(ctx, path: Path) -> tuple[str, dict, bytes] | None:
+    """(script, manifest, bytes) of a file made in this conversation by make_word / make_excel whose script still
+    makes it; never a file the person gave (its « script » is a third party's text) nor one changed since."""
+    from birds.harness.tools.actions import MADE_DIR
+    from birds.harness.tools.files import OUT_DIR
+
+    root = Path(ctx.workspace).resolve()
+    try:
+        p = Path(path).resolve()
+        if not any((root / d).resolve() in p.parents for d in (OUT_DIR, MADE_DIR)):
+            return None
+        data = p.read_bytes()
+        found = embedded(data)
+        if found is None or not found[1].get("fp") or found[1]["fp"] != fingerprint(data):
+            return None
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return None
+    return found[0], found[1], data
+
+
+def package_problems(data: bytes, kind: str) -> list[str]:
+    """What the file may not carry to the person's Word or Excel (deckcode.package_problems' rules): a part fetched
+    from outside when it opens, a link that is not web or mail, an embedded object, movie or sound. A chart keeps its
+    embedded workbook."""
+    from xml.etree import ElementTree as ET
+
+    charts = ("word/charts/", "xl/charts/")
+    out = []
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for name in z.namelist():
+            if not name.endswith(".rels"):
+                continue
+            try:
+                rels = ET.fromstring(z.read(name))
+            except ET.ParseError:
+                out.append(f"{name} is not readable")
+                continue
+            for r in rels:
+                typ = str(r.get("Type") or "").rsplit("/", 1)[-1]
+                target = str(r.get("Target") or "")
+                if r.get("TargetMode") == "External":
+                    if typ != "hyperlink":
+                        out.append(f"a {typ} linked from outside the file ({target[:60]}): only pictures given by Bird")
+                    elif not re.match(r"(?i)(?:https?://|mailto:)", target):
+                        out.append(f"a link to {target[:60]}: only web (https) and mail addresses")
+                elif typ in ("oleObject", "package", "video", "audio", "media", "attachedTemplate",
+                             "subDocument") and not name.startswith(charts):  # fmt: skip
+                    out.append(f"an embedded {typ}: a {KINDS[kind]['what']} holds no embedded object or file")
+    return list(dict.fromkeys(out))
+
+
+# ---------------------------------------------------------------- the pictures a script may use
+
+
+def _pictures(ctx, base: tuple | None, kind: str) -> list[tuple[dict, bytes]]:
+    """(images.json entry, bytes): a follow-up keeps the file's own pictures under their ids, taken from the file
+    with their credits; this turn's new pictures come after them (deckcode._pictures)."""
+    new = [(meta, m.data) for meta, m in zip(deckcode._media_meta(ctx), deckcode._media(ctx), strict=False)]
+    if base is None:
+        return new
+    kept: list[tuple[dict, bytes]] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(base[5])) as z:
+            parts = {deckcode._sha(z.read(n)): n for n in z.namelist() if n.startswith(KINDS[kind]["media"])}
+            for meta in base[4].get("pictures") or []:
+                ok = isinstance(meta, dict) and re.fullmatch(r"img\d{1,3}", str(meta.get("id")))
+                if ok and meta.get("sha") in parts:
+                    kept.append(({k: v for k, v in meta.items() if k != "sha"}, z.read(parts[meta["sha"]])))
+    except (zipfile.BadZipFile, KeyError):
+        kept = []
+    have = {deckcode._sha(d) for _, d in kept}
+    n = max([0, *(int(str(m["id"])[3:]) for m, _ in kept)])
+    for meta, data in new:
+        if deckcode._sha(data) in have:
+            continue
+        n += 1
+        ext = meta["file"].rsplit(".", 1)[-1]
+        kept.append(({**meta, "id": f"img{n}", "file": f"img{n}.{ext}"}, data))
+    return kept[: deckcode.MAX_IMAGES + 6]
+
+
+# ---------------------------------------------------------------- the tool
+
+
+def _replace(code: str, edits: list[dict]) -> str:
+    for i, e in enumerate(edits, 1):
+        old, new = str(e.get("old") or ""), str(e.get("new") or "")
+        n = code.count(old)
+        if n != 1:
+            raise guard.ToolError(f"replace {i}: `old` appears {n} times in the script (it must appear exactly "
+                                  "once): copy it exactly from the script, or send the whole `code`")
+        code = code.replace(old, new)
+    return code
+
+
+def _new_path(ctx, title: str, ext: str) -> Path:
+    from birds.harness.tools.files import OUT_DIR
+
+    slug = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:40] or ("document" if ext == "docx" else "classeur")
+    out = Path(ctx.workspace).resolve() / OUT_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    p, n = out / f"{slug}.{ext}", 1
+    while p.exists():
+        n += 1
+        p = out / f"{slug}-{n}.{ext}"
+    return p
+
+
+def _next_version(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
+    from birds.harness import officetools
+    from birds.harness.tools.files import OUT_DIR
+
+    stem, ext, _ = officetools.family(src.name)
+    n = max(got) + 1
+    out = Path(ctx.workspace).resolve() / OUT_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^\w.\- ]+", "", stem, flags=re.UNICODE).strip()[:80] or "document"
+    return out / f"{safe}-v{n}{ext}", n
+
+
+def _base(ctx, path: str, kind: str) -> tuple[Path, int, dict, str, dict, bytes]:
+    """The file ``path`` names (its newest version): (path, version, versions, script, manifest, bytes)."""
+    from birds.harness import officetools
+
+    k = KINDS[kind]
+    got = officetools.resolve(ctx.workspace, path)
+    if got is None or not str(path).lower().endswith("." + kind):
+        names = [f["latest"] for f in officetools.families(ctx.workspace) if f["latest"].lower().endswith("." + kind)]
+        raise guard.ToolError(f"no {k['what']} named « {path} » in this conversation"
+                              + (f" ({k['what']}s: {', '.join(names)})" if names else ""))  # fmt: skip
+    src, version, fam = got
+    found = current(ctx, src)
+    if found is None:
+        raise guard.ToolError(f"« {src.name} » has no {k['tool']} script that still makes it (a file given in the "
+                              "conversation, or changed with edit_office_file since): change it with "
+                              f"edit_office_file, or make a new one with {k['tool']} and no path")  # fmt: skip
+    return src, version, fam, found[0], found[1], found[2]
+
+
+def _st(ctx, kind: str) -> dict:
+    """This turn's state of the tool (runs, the fix round, the last script), kept on the context."""
+    states = getattr(ctx, "_doccode", None)
+    if states is None:
+        states = {}
+        try:
+            ctx._doccode = states
+        except AttributeError:
+            pass
+    return states.setdefault(kind, {"runs": 0, "fixed": False, "code": ""})
+
+
+def run(agent, args: dict, run_, ctx, kind: str) -> str:
+    from birds.harness import docrender, runner
+
+    k = KINDS[kind]
+    if not runner.configured(ctx.config):
+        raise guard.ToolError("Bird's computer is not available here: use " +
+                              ("make_document" if kind == "docx" else "make_sheet"))  # fmt: skip
+    st = _st(ctx, kind)
+    if st["runs"] >= MAX_RUNS:
+        raise guard.ToolError(f"{k['tool']} already ran {MAX_RUNS} times in this turn: tell the person what could "
+                              "not be done")  # fmt: skip
+    path = str(args.get("path") or "").strip()
+    code = str(args.get("code") or "")
+    edits = list(args.get("replace") or [])
+    base = None
+    if path:
+        base = _base(ctx, path, kind)
+        if not code:
+            code = _replace(base[3], edits) if edits else base[3]  # no change: the same file again (a PDF)
+    elif edits:
+        if not st["code"]:
+            raise guard.ToolError("`replace` needs `path` (the file to change) or a script sent earlier in this turn")
+        code = _replace(st["code"], edits)
+    code = deckcode._unfence(code)
+    if not code.strip():
+        raise guard.ToolError(f"give the {k['what']}'s script in `code`")
+    problems = check(code, kind)
+    if problems:
+        raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
+    st["runs"] += 1
+    st["code"] = code
+    session = runner.session_of(ctx.config, ctx)
+    t0 = time.monotonic()
+    srcs = deckcode._sources(ctx) if base is None else deckcode._with_deck_sources(base[4], deckcode._sources(ctx))
+    pics = _pictures(ctx, base, kind) if kind == "docx" else []
+    metas = [meta for meta, _ in pics]
+    out_name = f"out.{kind}"
+    try:
+        runner.put_file(ctx.config, session, f"{k['lib']}.py", (LIBS / f"{k['lib']}.py").read_bytes())
+        runner.put_file(ctx.config, session, "sources.json", json.dumps(srcs, ensure_ascii=False).encode())
+        for meta, pic in pics:
+            runner.put_file(ctx.config, session, meta["file"], pic)
+        runner.put_file(ctx.config, session, "images.json", json.dumps(metas, ensure_ascii=False).encode())
+        runner.execute(ctx.config, f"import os\nfor f in ({out_name!r}, {k['manifest']!r}, 'out.pdf', 'render.zip'):"
+                       "\n    os.path.exists(f) and os.remove(f)\n", timeout=10.0, session=session)  # fmt: skip
+        res = runner.execute(ctx.config, runnable(code, k["lib"]), timeout=RUN_SECONDS, session=session)
+    except runner.RunnerError as e:
+        raise guard.ToolError(f"Bird's computer could not run the script ({e})") from None
+    if res.get("exit_code") != 0 or res.get("timed_out"):
+        why = "the script timed out" if res.get("timed_out") else \
+            error_of(guard.redact(str(res.get("stderr") or "")), kind)  # fmt: skip
+        raise guard.ToolError(f"the {k['what']} was not made. Fix these and call {k['tool']} again with the "
+                              f"corrected script (or `replace`):\n{why}")  # fmt: skip
+    try:
+        data = runner.get_file(ctx.config, session, out_name)
+        manifest = json.loads(runner.get_file(ctx.config, session, k["manifest"]).decode("utf-8"))
+    except (runner.RunnerError, ValueError):
+        data, manifest = None, None
+    bad = officecode.validate(data, kind)
+    if bad or not isinstance(manifest, dict):
+        raise guard.ToolError(f"the script ran but no {k['what']} came out (" + "; ".join(bad or [
+            f"no {k['manifest']}"])[:300] + "): end the script with save()")  # fmt: skip
+    risky = package_problems(data, kind)
+    if risky:
+        raise guard.ToolError(f"the {k['what']} may not be delivered: " + "; ".join(risky)[:600] + ". Use only the "
+                              "library's methods and the pictures of images.json, then call again.")  # fmt: skip
+    request = str(getattr(ctx, "request", "") or "")
+    unread = deckcode.unread_sources(manifest, srcs, request)
+    if unread:
+        raise guard.ToolError(f"the {k['what']} cites pages no tool read in this conversation: " +
+                              "; ".join(unread)[:500] + ". Cite only the numbers of sources.json, or say who gave the "
+                              "figure as text (source=\"Chiffres communiqués\"); never an address from memory.")  # fmt: skip
+    try:
+        rendered = docrender.render(ctx.config, session, out_name, str(getattr(ctx, "lang", "fr") or "fr"))
+    except Exception as e:  # noqa: BLE001 - a render that fails never loses the file; the other checks still run
+        rendered = docrender.Rendered()
+        st["render_error"] = f"{type(e).__name__}: {str(e)[:160]}"
+    try:
+        defects = docrender.check_doc(manifest, rendered, request) if kind == "docx" else \
+            docrender.check_book(manifest, rendered, request)  # fmt: skip
+        if metas and kind == "docx" and not manifest.get("images"):
+            defects.append("document: no picture used, while Bird found " + "; ".join(
+                f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")
+    except Exception:  # noqa: BLE001 - a check that fails never loses the file
+        defects = []
+    if defects and not st["fixed"]:
+        st["fixed"] = True  # one fix round, then the file is delivered as it is
+        raise guard.ToolError(f"Bird rendered the {k['what']} and found these defects (nothing was delivered yet). "
+                              f"Fix them in the script and call {k['tool']} again now (whole `code`, or `replace` "
+                              "without path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
+    return _deliver(ctx, kind, code, data, manifest, rendered, defects, base, time.monotonic() - t0, pics,
+                    bool(args.get("pdf")))  # fmt: skip
+
+
+def _head(b: dict) -> str:
+    """A block's heading for the tool's result: a heading, an article, a CV section, a letter's subject."""
+    k = b.get("kind")
+    if k == "heading":
+        return str(b.get("text") or "")
+    if k == "article":
+        return f"Article {b.get('n')} — {b.get('title') or ''}"
+    if k == "letter":
+        return "Objet : " + str(b.get("subject") or "")
+    return str(b.get("title") or "")
+
+
+def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, pics, pdf) -> str:
+    from birds.harness import docrender
+    from birds.harness.tools.files import OUT_DIR
+
+    k = KINDS[kind]
+    if kind == "docx" and manifest.get("toc"):
+        try:
+            data = docrender.fill_toc(data, docrender.toc_pages(rendered.texts, manifest["toc"]))
+        except Exception:  # noqa: BLE001 - the numbers stay for Word to compute
+            pass
+    used = {str(i.get("id")) for i in manifest.get("images") or [] if isinstance(i, dict)}
+    manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
+                "pages": rendered.pages,
+                "pictures": [{**meta, "sha": deckcode._sha(pic)} for meta, pic in pics if meta["id"] in used]}  # fmt: skip
+    data = embed(data, guard.redact(code), manifest, kind)
+    if base is not None:
+        path, n = _next_version(ctx, base[0], base[2])
+    else:
+        path, n = _new_path(ctx, str(manifest.get("title") or k["what"]), kind), 1
+    path.write_bytes(data)
+    root = Path(ctx.workspace).resolve()
+    ctx.files.append(path.relative_to(root).as_posix())
+    pdf_name = ""
+    if pdf and rendered.pdf:
+        # the PDF Bird rendered, beside the file: under bird_out/runner (made on the remote computer), so the chat
+        # gives it no preview of its own and the file's preview stays with the file
+        pdir = root / OUT_DIR / "runner"
+        pdir.mkdir(parents=True, exist_ok=True)
+        pp = pdir / (path.stem + ".pdf")
+        pp.write_bytes(rendered.pdf)
+        ctx.files.append(pp.relative_to(root).as_posix())
+        pdf_name = pp.name
+    info: dict = {k["what"]: {"file": path.name, "version": n, "pages": rendered.pages, "defects": len(defects),
+                              "rendered": bool(rendered.jpegs), "pdf": bool(pdf_name)}}  # fmt: skip
+    if rendered.jpegs:
+        info["preview"] = docrender.preview(manifest, rendered, kind)
+    ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), **info}
+    st = _st(ctx, kind)
+    st.update(runs=0, fixed=False)
+    lines = [f"File created and shown to the person with its pages as rendered: {path.name}"
+             + (f" (version {n} of the same {k['what']}; the earlier versions are kept)" if n > 1 else "")
+             + (f", and its PDF {pdf_name}" if pdf_name else "") + ". Do not write its path."]
+    if kind == "docx":
+        blocks = manifest.get("blocks") or []
+        heads = [_head(b) for b in blocks if b.get("kind") in ("heading", "article", "cv_section", "letter")][:14]
+        lines.append(f"{manifest.get('kind')} of {rendered.pages or '?'} page(s), "
+                     f"{len(blocks)} blocks: " + ", ".join(sorted({str(b.get('kind')) for b in blocks})) + ".")
+        if heads:
+            lines.append("Headings: " + "; ".join(str(h)[:60] for h in heads) + ".")
+        if manifest.get("fields"):
+            lines.append(f"{len(manifest['fields'])} field(s) for the person to fill in (highlighted): "
+                         + ", ".join(manifest["fields"][:12]) + ". Say so in one sentence and offer to fill them "
+                         "with their details.")  # fmt: skip
+    else:
+        sheets = manifest.get("sheets") or []
+        lines.append(f"{len(sheets)} sheet(s): " + "; ".join(
+            f"{s.get('name')} (" + ", ".join(str(b.get('kind')) for b in s.get("blocks") or []) + ")"
+            for s in sheets) + f". {len(manifest.get('formulas') or {})} formulas, {manifest.get('charts', 0)} "
+            f"chart(s), inputs: {', '.join(manifest.get('names') or {}) or 'none'}. Every formula was recalculated "
+            "by Bird.")  # fmt: skip
+    if manifest.get("sources"):
+        lines.append("Sources cited: " + "; ".join(f"[{s}] {v['title']}" for s, v in manifest["sources"].items()) + ".")
+    if defects:
+        lines.append("Still seen by Bird's check (say it plainly): " + "; ".join(defects[:6]) + ".")
+    if not rendered.jpegs:
+        lines.append(f"The pages could not be rendered for the preview: the .{kind} is the result.")
+    lines.append(f"Describe the {k['what']} from this list only, in two or three sentences, then offer 2-3 concrete "
+                 "next changes (a section, a table, a chart, a style) the person can ask for.")  # fmt: skip
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- the conversation's files, for the context note
+
+CONTEXT = {
+    "fr": "{what} écrit en code par {tool} : {name} (version {v}). Pour le changer (section, tableau, onglet, ton, "
+          "style), appelle {tool} avec path=« {name} » et replace (remplacements exacts dans son script) ou code (le "
+          "script entier) : la version suivante du même fichier est faite. Son script :\n```python\n{code}\n```",
+    "en": "{what} written in code by {tool}: {name} (version {v}). To change it (a section, a table, a sheet, the tone, "
+          "the style), call {tool} with path=\"{name}\" and replace (exact replacements in its script) or code (the "
+          "whole script): the next version of the same file is made. Its script:\n```python\n{code}\n```",
+}  # fmt: skip
+WHAT = {"fr": {"docx": "document Word", "xlsx": "classeur Excel"}, "en": {"docx": "Word document",
+                                                                        "xlsx": "Excel workbook"}}  # fmt: skip
+CONTEXT_CODE = 14_000
+
+
+def context_line(ctx, lang: str) -> str:
+    """The newest document and workbook of the conversation made by make_word / make_excel, with their scripts."""
+    from birds.harness import officetools
+
+    lg = "en" if lang == "en" else "fr"
+    try:
+        fams = officetools.families(ctx.workspace)
+    except Exception:  # noqa: BLE001
+        return ""
+    out = []
+    for kind in ("docx", "xlsx"):
+        for f in [x for x in fams if x["latest"].lower().endswith("." + kind)][::-1]:
+            got = officetools.resolve(ctx.workspace, f["latest"])
+            if got is None:
+                continue
+            found = current(ctx, got[0])  # Bird's own file, unchanged since: never a third party's « script »
+            if found and len(found[0]) <= CONTEXT_CODE:
+                out.append(CONTEXT[lg].format(what=WHAT[lg][kind], tool=KINDS[kind]["tool"], name=f["name"], v=got[1],
+                                              code=found[0]))  # fmt: skip
+                break
+    return " ; ".join(out)
+
+
+def run_word(agent, args: dict, run_, ctx) -> str:
+    return run(agent, args, run_, ctx, "docx")
+
+
+def run_excel(agent, args: dict, run_, ctx) -> str:
+    return run(agent, args, run_, ctx, "xlsx")

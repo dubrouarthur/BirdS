@@ -923,6 +923,8 @@ class Doc:
         self._block("chart", chart=kind, title=str(title), categories=cats, series={k: v for k, v in ser.items()})
 
     def _native_chart(self, p, kind, cats, ser, unit, cx, cy, alt) -> None:
+        from docx.opc.packuri import PackURI
+        from docx.opc.part import Part
         from lxml import etree
         from pptx.chart.chart import Chart
         from pptx.chart.data import CategoryChartData
@@ -932,9 +934,6 @@ class Doc:
         from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
         from pptx.oxml import parse_xml as pptx_xml
         from pptx.util import Pt as PPt
-
-        from docx.opc.packuri import PackURI
-        from docx.opc.part import Part
 
         ct = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
               "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "doughnut": XL_CHART_TYPE.DOUGHNUT,
