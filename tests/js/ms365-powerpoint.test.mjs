@@ -158,7 +158,24 @@ test("a host changing selection during the initial read cannot be silently captu
   assert.deepEqual(h.writes,[]);
 });
 
-test("any target or content drift before confirmation stops the write",async()=>{
+test("repeated read-only verification and host failures leave the PowerPoint snapshot usable",async()=>{
+  const h=mock();
+  const source=await readPowerPoint(h.api);
+  await source.verify();
+  await source.verify();
+  assert.equal(h.runs,3);
+  assert.equal(h.syncs,4);
+  h.beforeSync=()=>{throw new Error("Confidential slide contents");};
+  await assert.rejects(source.verify(),{message:"changed"});
+  h.beforeSync=null;
+  await source.verify();
+  assert.deepEqual(h.writes,[]);
+  assert.equal(await source.apply("Correct"),"Correct");
+  await assert.rejects(source.verify(),{message:"changed"});
+  assert.deepEqual(h.writes,[{id:"7",value:"Correct"}]);
+});
+
+test("any target or content drift before confirmation stops verification and the write",async()=>{
   for(const change of [
     h=>h.doc="presentation-2",h=>h.slide.id="257",h=>h.shape.id="8",h=>h.slide.index++,
     h=>h.shape.left++,h=>h.shape.top++,h=>h.shape.height++,h=>h.shape.width++,h=>h.shape.name="New",
@@ -169,6 +186,8 @@ test("any target or content drift before confirmation stops the write",async()=>
     const h=mock();
     const source=await readPowerPoint(h.api);
     change(h);
+    await assert.rejects(source.verify(),{message:"changed"});
+    assert.deepEqual(h.writes,[]);
     await assert.rejects(source.apply("Interdit"),{message:"changed"});
     assert.equal(h.writes.length,0);
   }

@@ -109,9 +109,25 @@ export async function readWord(api = globalThis.Word) {
   const target = (en ? "Word selection" : "Sélection Word") + " · " + count +
     (en ? " character" : " caractère") + (count > 1 ? "s" : "");
   let used = false;
+  async function checkSelection(context, selection) {
+    const current = await inspect(context, selection);
+    check(sameTarget(snapshot, current) && current.text === text);
+  }
   return {
     text,
     target,
+    async verify() {
+      try {
+        check(!used);
+        const valid = await api.run(async context => {
+          await checkSelection(context, context.document.getSelection());
+          return true;
+        });
+        check(valid === true && !used);
+      } catch {
+        throw new Error("changed");
+      }
+    },
     async apply(proposedText) {
       requirePlain(proposedText);
       if (used) throw new Error("changed");
@@ -120,8 +136,7 @@ export async function readWord(api = globalThis.Word) {
       try {
         return await api.run(async context => {
           const selection = context.document.getSelection();
-          const current = await inspect(context, selection);
-          check(sameTarget(snapshot, current) && current.text === text);
+          await checkSelection(context, selection);
           if (proposedText === text) return text;
           // Use the range just inspected, never fetch a new cursor for writing.
           writing = true;

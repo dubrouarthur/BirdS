@@ -68,9 +68,25 @@ async function exercise(browser, mobile) {
   assert.match(privacy, mobile ? /read and write/ : /lecture et écriture/);
   assert.match(privacy, mobile ? /selected text/ : /texte sélectionné/);
   assert.deepEqual(await modal.locator(".oi-apps span").allTextContents(), ["Word", "Excel", "PowerPoint"]);
+  const tab=key=>modal.locator('[data-os="'+key+'"]');
+  for(const key of ["windows","mac"]){
+    await activate(tab(key));
+    const name=key==="windows"?"Bird-Windows.zip":"Bird-Mac.zip";
+    await shot(key);
+    const [archive,response]=await Promise.all([
+      page.waitForEvent("download"),page.waitForResponse(root.origin+"/microsoft365/"+key+".zip"),
+      activate(modal.locator("footer .btn-primary")),
+    ]);
+    assert.equal(response.status(),200);
+    assert.equal(archive.suggestedFilename(),name);
+    const raw=fs.readFileSync(await archive.path());
+    assert.deepEqual(raw,await response.body());
+    assert.ok(raw.includes(Buffer.from(key==="windows"?"Bird-Windows.ps1":"Bird-Mac.command")));
+  }
+  await activate(tab("web"));
   await shot("start");
-  const download = modal.getByRole("button", { name: mobile ? "Download add-in" : "Télécharger le complément" });
-  assert.equal(await download.innerText(), mobile ? "Download add-in" : "Télécharger le complément");
+  const download = modal.getByRole("button", { name: mobile ? "Download XML" : "Télécharger le XML" });
+  assert.equal(await download.innerText(), mobile ? "Download XML" : "Télécharger le XML");
   const [file, response] = await Promise.all([
     page.waitForEvent("download"), page.waitForResponse(root.origin + manifest), activate(download),
   ]);
@@ -98,6 +114,7 @@ async function exercise(browser, mobile) {
   await modal.waitFor();
   assert.equal(await page.locator("dialog[open]").count(), 1);
   assert.equal(await input.inputValue(), draft);
+  await activate(tab("web"));
   missing = true;
   await activate(download);
   await modal.getByText(mobile ? /Could not download/ : /Téléchargement impossible/).waitFor();
@@ -123,7 +140,7 @@ async function exercise(browser, mobile) {
   await activate(modal.getByRole("button", { name: mobile ? "Close" : "Fermer", exact: true }));
   await focusBack();
   assert.equal(await input.inputValue(), draft);
-  assert.deepEqual(downloads, ["bird-microsoft365.xml"]);
+  assert.deepEqual(downloads, ["Bird-Windows.zip","Bird-Mac.zip","bird-microsoft365.xml"]);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Office install", viewport.width, lang, theme, "download, 404, 401, draft and focus passed");

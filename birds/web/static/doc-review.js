@@ -2,29 +2,12 @@
 import { h, state, button, icon, t } from "./core.js";
 import { reviewFor, reviewName, selectForReview } from "./made-data.js";
 import { mediaUrl } from "./previews.js";
+import { ordered, withReview, reviewText } from "./native-target.js";
+export { withReview, reviewText };
 import { heading } from "./native-ribbon.js";
 
 const drafts = new WeakMap();
 let current;
-const ordered = notes => [...notes].filter(([,v]) => v.trim()).sort(([a],[b]) => a-b);
-
-// Replace only a request we prepared for this exact file, leaving any surrounding
-// chat text intact. Never overwrite a hand-edited block or another file's request.
-export function withReview(text, request, prepared) {
-  if (prepared && text.includes(prepared)) return text.replace(prepared, () => request);
-  return [text, request].filter(Boolean).join("\n\n");
-}
-export function reviewText(name, notes, slides, en) {
-  const unit = slides ? (en ? "Slide" : "Diapositive") : "Page";
-  // 0 is a document-wide instruction. Never infer a first page from a missing preview.
-  const lines = ordered(notes)
-    .map(([n,v]) => (n ? unit+" "+n+" — " : "")+v.trim());
-  if (!lines.length) return "";
-  return [(en ? "Edit" : "Modifie")+' « '+name+' ».', ...lines, en ?
-    "Preserve the rest and return a new editable version." :
-    "Conserve le reste et fournis une nouvelle version modifiable."].join("\n");
-}
-
 // Keep the native render and its original page numbers. A legacy layout can contain
 // logos, charts and pictures too, none of which represent the whole slide.
 export function reviewPages(p, slides) {
@@ -88,7 +71,8 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     "Ex. Remplace « 2024 » par « 2025 » dans le titre. Garde sa mise en page.",
     "E.g. Replace “2024” with “2025” in the title. Keep its layout.")});
   const warning = h("small",{role:"status",class:"dr-warning"});
-  const apply = btn(draft.prepared && pending() ? L("Actualiser le chat","Update in chat") : L("Ajouter au chat","Add to chat"),()=>{
+  const apply = btn(draft.prepared && pending() ? L("Actualiser le chat","Update in chat") : L("Ajouter au chat","Add to chat"),()=>prepare(notes,warning),"btn-primary");
+  function prepare(notes,warning){
     const input = document.getElementById("composer-input");
     if (!input || input.disabled || state.conv !== conv) {
       warning.textContent = L("La conversation est indisponible.","Conversation unavailable.");
@@ -118,7 +102,7 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     input.dispatchEvent(new Event("input",{bubbles:true}));
     input.focus();
     input.setSelectionRange(value.length,value.length);
-  },"btn-primary");
+  }
   let at = -1;
   const tabs = pages.map(({n,url})=>h("button",{type:"button","aria-label":unit+" "+n},
     h("img",{src:url,alt:"",loading:"lazy",onerror:e=>e.currentTarget.remove()}), h("span",{text:n})));
@@ -306,7 +290,7 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     const source = inspected || await m.inspect(file);
     if (!ready()) return;
     if (slides) stage.style.setProperty("--dr-aspect",String(source.aspect || 16/9));
-    editor = m.mount({ box, stage, file, conv, turn, source, slides, L, status, draft, pages, ready,
+    editor = m.mount({ box, stage, file, conv, turn, source, slides, L, status, draft, pages, ready, prepare,
       activePage:()=>pages[at], go, onSave:(next, result,nextDraft)=>{
         drafts.set(next,nextDraft);
         drafts.delete(file);

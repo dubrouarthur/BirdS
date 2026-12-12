@@ -97,15 +97,31 @@ export async function readPowerPoint(api = globalThis.PowerPoint) {
   const label = title ? (en ? "Title" : "Titre") : (en ? "Text box" : "Zone de texte");
   const target = (en ? "Slide " : "Diapositive ") + (expected.index + 1) + " · " + label;
   let spent = false;
-  return { text, target, async apply(proposedText) {
+  async function checkSelection(ctx) {
+    const current = await inspect(ctx, expected);
+    if (current.text !== text || current.style !== style) throw new Error("changed");
+    return current;
+  }
+  async function verify() {
+    if (spent) throw new Error("changed");
+    try {
+      const valid = await api.run(async ctx => {
+        await checkSelection(ctx);
+        return true;
+      });
+      if (valid !== true || spent) throw new Error("changed");
+    } catch {
+      throw new Error("changed");
+    }
+  }
+  return { text, target, verify, async apply(proposedText) {
     if (!simpleText(proposedText)) throw new Error("unsupported");
     if (spent) throw new Error("changed");
     spent = true;
     let writing = false;
     try {
       return await api.run(async ctx => {
-        const current = await inspect(ctx, expected);
-        if (current.text !== text || current.style !== style) throw new Error("changed");
+        const current = await checkSelection(ctx);
         if (proposedText === text) return text;
         writing = true;
         current.range.text = proposedText;

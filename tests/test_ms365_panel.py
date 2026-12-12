@@ -35,6 +35,18 @@ def test_sideload_assets_only(panel):
     assert panel.get("/microsoft365/", headers={"host": "outside.invalid"}).status_code == 400
 
 
+def test_office_cdn_cannot_block_local_recovery_ui(panel):
+    from lxml import html
+
+    doc = html.fromstring(panel.get("/microsoft365/").content)
+    runtime, = doc.xpath("//head/script[@id='office-runtime']")
+    assert "async" in runtime.attrib
+    assert runtime.get("src") == "https://appsforoffice.microsoft.com/lib/1/hosted/office.js"
+    assert doc.xpath("//head/script[@src='./panel.js' and @type='module']")
+    assert doc.xpath("//button[@id='retry' and @hidden]")
+    assert doc.xpath("//button[@id='read' and @disabled]")
+
+
 def test_no_implicit_access_or_document_upload(panel):
     assert panel.post(PATH, json=DATA).status_code == 403
     assert panel.post(PATH, json=DATA, headers={**HEADERS, "Origin": "https://example.net"}).status_code == 403

@@ -76,3 +76,139 @@ textarea {resize:vertical; min-height:105px}
   :root {--paper:#141519; --ink:#f7f8ff; --line:#3a404d; --soft:#222630; --sub:#bdc6da; --accent:#95b9ff; --error:#ffb5ad}
   header img {filter:brightness(0) invert(1)}
 }
+
+/* Office conversation. Keep the document visible alongside the pane, even in a narrow split. */
+.office-chat {--leaf:#12704b; --tint:#e7f6ef; font-size:14px}
+.office-chat svg {width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;
+ stroke-linecap:round;stroke-linejoin:round;flex:none}
+.office-chat header {padding:10px 15px; font-size:1.12rem; gap:7px; border-bottom:none; letter-spacing:-.03em}
+.office-chat header>img {width:24px; height:auto}
+.office-chat #host {margin-left:3px; border-radius:6px; font-size:.75rem; background:var(--tint);
+ color:var(--leaf); padding:2px 6px; letter-spacing:0; font-weight:600}
+.office-chat header {position:relative;gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.office-chat.in-powerpoint {--leaf:#ac431d;--tint:#fff0e8}
+.office-chat.in-word {--leaf:#205bb1;--tint:#ecf4ff}
+.office-chat main {padding:0 14px 12px;max-width:750px;width:100%}
+.office-chat #modes:not([hidden]) {display:flex;margin:0 0 0 auto;gap:3px;padding:0;background:none}
+.office-chat header :is(.ec-new,.ec-jump),.office-chat #modes button {
+ width:32px;min-height:32px;padding:4px;display:grid;place-items:center;
+ color:var(--sub);background:none;border:none;border-radius:9px}
+.office-chat #modes button[aria-selected=true],.office-chat header button:hover:enabled {background:var(--soft);color:var(--ink)}
+.ec-history {position:absolute;z-index:5;right:9px;top:calc(100% - 3px);width:min(310px,95vw);max-height:54vh;overflow:auto;
+ border:1px solid var(--line);border-radius:16px;padding:10px;background:var(--paper);box-shadow:0 5px 25px #10192f17;letter-spacing:0}
+.ec-history strong {display:block;margin:4px 6px 6px;font-size:.81rem;color:var(--sub)}
+.ec-history button {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;border:none;
+ padding:8px;font-size:.88rem;font-weight:450}
+@media (max-width:305px) {.office-chat #host {display:none}}
+.office-chat #rewrite {padding-top:16px}
+.office-chat .ec-new[hidden],.office-chat [hidden]{display:none!important}
+.ec-active {height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden}
+.ec-active main,.ec-active #actions {display:flex; flex:1; min-height:0; flex-direction:column}
+.ec-active #access {max-height:34vh; overflow:auto; flex:none}
+.ec-active #access.linked {font-size:.8rem;margin:0 0 6px}
+.ec-active #access.linked strong {font-size:.8rem}
+.ec-feed {overflow:auto; overscroll-behavior:contain; flex:1; min-height:65px; padding:0 14px 14px;
+ margin:0 -14px; scrollbar-width:thin; scroll-padding:6px 0 12px}
+.ec-feed:has(.ec-start:not([hidden])) {display:flex;flex-direction:column}
+.ec-start {margin:auto; padding:24px 0; width:100%;text-align:center}
+.ec-start>img {width:39px;margin-bottom:9px}
+.ec-start h1 {font-weight:550;letter-spacing:-.03em;font-size:clamp(16px,5vw,20px)}
+.ec-cards {display:grid;justify-items:center;gap:9px;margin-top:20px}
+.ec-cards button {display:flex;align-items:center;text-align:left;gap:8px;font-size:.87rem;
+ font-weight:480;border-radius:24px;padding:8px 14px;min-height:37px;width:auto;box-shadow:0 1px 3px #16214805}
+.ec-cards button:hover {background:var(--soft)}
+.ec-cards svg {color:var(--leaf);width:16px}
+.ec-turn {display:flex;flex-direction:column;align-items:flex-start;margin:18px 0;gap:6px;min-width:0}
+.ec-turn:focus-visible {outline-offset:2px;border-radius:10px}
+.ec-user,.ec-reply {color:var(--ink);margin:0;white-space:pre-wrap;max-width:100%;font-size:.95rem;line-height:1.56}
+.ec-user {border-radius:16px 16px 4px 16px; max-width:94%;padding:10px 13px;
+ background:var(--soft);align-self:flex-end}
+.ec-reply {min-width:0;width:100%;margin:7px 0 0;font-size:1rem}
+.ec-reply :is(p,ul) {margin:0 0 10px;color:inherit}
+.ec-reply strong {font-size:inherit;font-weight:650}
+.ec-reply :last-child {margin-bottom:0}
+.ec-reply ul {padding-inline-start:20px}
+.ec-reply li+li {margin-top:5px}
+.ec-cell {color:var(--leaf);background:var(--tint);padding:1px 5px;border-radius:5px;
+ font:550 .88em/1.4 Consolas,monospace;white-space:nowrap}
+.ec-table {max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:10px 0 14px}
+.ec-table table {border-collapse:collapse;min-width:100%;font-size:.89rem;white-space:normal;font-variant-numeric:tabular-nums}
+.ec-table th,.ec-table td {text-align:start;padding:7px 10px;min-width:5.5rem;vertical-align:top}
+.ec-table th {background:var(--soft);font-weight:600}
+.ec-table td {border-top:1px solid var(--line)}
+.ec-budget {font-size:.87rem;width:100%;min-width:0}
+.ec-budget .ec-table {margin:7px 0;max-height:clamp(120px,38vh,355px)}
+.ec-budget .ec-table :is(th,td) {font-size:.84rem;padding:5px 8px}
+.ec-budget .ec-table :is(th,td):last-child {text-align:right;white-space:nowrap;min-width:0}
+.ec-budget tr:last-child {color:var(--leaf);background:var(--tint);font-weight:650}
+.ec-budget tr:last-child td {position:sticky;bottom:0;background:var(--tint)}
+.ec-budget th {position:sticky;top:0}
+.ec-budget .note {margin:5px 0}
+.ec-all summary {cursor:pointer;color:var(--sub);font-size:.81rem;padding:4px 0}
+.ec-table :is(th,td)+:is(th,td){border-left:1px solid var(--line)}
+.ec-ref {align-self:flex-end; color:var(--leaf);font-weight:550}
+.ec-result:empty {display:none}
+.ec-result {color:var(--leaf);background:var(--tint);border-radius:7px;padding:5px 8px}
+.ec-composer {padding-top:8px}
+.ec-editor {border-radius:18px;border:1px solid var(--line);padding:10px 10px 8px;
+ box-shadow:0 4px 16px #0f244410,0 1px 3px #0f244407}
+.ec-editor:focus-within {border-color:var(--accent);box-shadow:0 0 0 3px #517cea19}
+.ec-editor #goal {display:block; min-height:50px; height:52px;width:100%;padding:4px;border:none;resize:none;
+ outline:none; background:none;font-size:.95rem;line-height:1.42; margin-bottom:6px}
+.ec-editor #goal::placeholder {color:var(--sub)}
+.ec-editor .ec-row {display:flex;gap:6px; align-items:center;position:relative}
+.ec-editor button,.ec-editor summary {min-height:32px;width:auto; display:flex; align-items:center;
+ gap:5px;padding:6px; font-size:.8rem; font-weight:500; line-height:1.3}
+.ec-editor .ec-attach {text-align:start;background:var(--soft);border:none; border-radius:9px}
+.ec-editor .ec-attach svg,.ec-attachment {color:var(--leaf)}
+.ec-attachment {display:flex;align-items:center;gap:5px; background:var(--tint);padding:0 3px 0 7px;
+ font-size:.83rem;border-radius:9px;margin-bottom:6px}
+.ec-attachment span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ec-attachment button {margin-left:auto;background:none;border:0;color:inherit}
+.ec-editor #plan,.ec-editor #plan-stop {border-radius:50%;width:34px;height:34px;flex:none;
+ margin-left:auto;justify-content:center; background:var(--accent); color:#fff; border:none}
+.ec-editor #plan-stop svg {fill:currentColor;width:15px}
+.ec-editor #plan:disabled {background:var(--soft);color:var(--sub);opacity:1}
+.ec-editor #examples {margin:0}
+.ec-editor #examples summary {font-size:0;padding:5px; border-radius:8px;color:var(--sub)}
+.ec-editor #examples summary::after {content:"•••"; font-size:.8rem;letter-spacing:1px}
+.ec-editor #examples[open] {position:absolute; inset:auto 0 0; border:1px solid var(--line); background:var(--paper);
+ border-radius:13px;padding:5px;box-shadow:0 3px 20px #0001;max-height:42vh;overflow:auto;z-index:1}
+.ec-editor #examples[open] summary {font-size:.84rem;justify-content:space-between}
+.ec-editor #examples[open] summary::after {content:"×";font-size:1.15rem}
+.ec-editor #examples[open] button {width:100%;font-size:.81rem}
+.ec-privacy {margin:8px 0 0; text-align:center; font-size:.72rem; color:var(--sub)}
+.ec-feed #preview {border:1px solid var(--line);border-radius:14px; padding:11px}
+.ec-feed #preview-title {font-size:.92rem; color:var(--leaf); margin:0;outline:none}
+.ec-feed #steps {font-size:.84rem;padding-left:18px}
+.ec-feed #steps li::marker {color:var(--leaf)}
+.ec-feed #steps p {font-size:.82rem}
+.ec-feed #steps td {min-width:3.7rem;padding:5px}
+.ec-feed #apply-plan {background:var(--accent);color:white;border:none}
+.ec-feed #preview:not([hidden]) {display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;min-width:0}
+.ec-feed #preview>:not(button){grid-column:1/-1;min-width:0}
+.ec-feed #discard-plan {width:auto;margin:0;padding:8px}
+.ec-feed #review-note {font-size:.79rem;margin:2px 0 4px}
+.ec-feed #preview-title {scroll-margin:0}
+.ec-feed #status:not(.error) {color:var(--sub);background:none;margin:0;padding:6px 0}
+.ec-feed #status:not(.error):not(:empty)::before {content:"";display:inline-block;width:10px;height:10px;
+ border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;margin-right:8px}
+@media (prefers-reduced-motion:no-preference) {
+ .ec-feed #status:not(.error):not(:empty)::before {animation:ec-spin 1s linear infinite}
+}
+@keyframes ec-spin {to{transform:rotate(360deg)}}
+.ec-feed #discard-plan {min-height:38px;border:none}
+.ec-alert {background:var(--soft); border-radius:10px; padding:9px; max-height:22vh;overflow:auto}
+.ec-alert p {margin:0;font-size:.82rem}
+@media (prefers-color-scheme:dark) {
+ .office-chat {--leaf:#89dbb7;--tint:#16362a;--accent:#8cb0ff}
+ .office-chat.in-powerpoint {--leaf:#ffb19a;--tint:#43231a}
+ .office-chat.in-word {--leaf:#a1c6ff;--tint:#233047}
+ .ec-start>img {filter:brightness(0) invert(1)}
+ .ec-feed #apply-plan,.ec-editor #plan:enabled,.ec-editor #plan-stop {color:#101c32}
+}
+@media (max-height:530px) {
+ .ec-start {padding:6px 0}
+ .ec-start>img {display:none}
+ .ec-cards {margin-top:10px}
+}

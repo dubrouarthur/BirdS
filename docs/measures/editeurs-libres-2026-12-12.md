@@ -18,15 +18,21 @@ Le test utilise un DOCX de démonstration recréé avec le générateur Bird. Il
 
 Les captures sont des exemples synthétiques. Le [scénario de lecture Word](../../tests/e2e/native_reading.spec.js), le [test de structure](../../tests/e2e/native_structure.spec.js) et le [test de feuille](../../tests/e2e/workbook_add_sheet.spec.js) séparent l’API native réelle du dialogue simulé.
 
+Sur ordinateur et mobile, [le texte ciblé](documents-2026-12-12/word-cible.png) distingue deux occurrences identiques lors de la révision. Les [repères PowerPoint](documents-2026-12-12/alignement-ppt.png) disparaissent en maintenant Alt. Échap annule le déplacement. Le classeur affiche les [totaux de la sélection](documents-2026-12-12/somme-selection.png) et son [menu de téléchargement](documents-2026-12-12/menu-telecharger.png) peut dépasser le bord de la carte. Le test vérifie les téléchargements XLSX et CSV.
+
 ### Dans Microsoft 365
 
 [Installation](documents-2026-12-12/installation.png) · [Exemple Excel](documents-2026-12-12/microsoft-actions-Excel.png) · [Exemple Word](documents-2026-12-12/microsoft-actions-Word.png) · [Exemple PowerPoint](documents-2026-12-12/microsoft-actions-PowerPoint.png)
 
-Le [pilote](../../microsoft365/README.md) offre deux parcours, réécrire une sélection et proposer jusqu’à huit actions avec un aperçu avant confirmation. Excel sait créer une feuille, écrire une table, calculer une somme et appliquer des formats. Word sait ajouter un titre, du texte ou un tableau et modifier le style de la sélection. PowerPoint sait ajouter une diapositive sur une disposition vierge, insérer une zone de texte et aligner une forme.
+Le [pilote](../../microsoft365/README.md) s’ouvre sur une conversation. Les actions suggérées dépendent de l’application. Le bouton crayon permet de retravailler une sélection. La conversation peut inclure les trois derniers échanges et un extrait joint explicitement. Les changements proposés restent à confirmer.
+
+Le [cas du budget courses](documents-2026-12-12/budget-excel.png) associe une consigne française et une interface Office en anglais. Le modèle choisit les catégories. Bird crée à partir de ces données huit opérations natives, dont la formule de somme. Le volet permet de relire chaque opération avant de créer la feuille.
+
+Excel sait créer une feuille, écrire une table, calculer une somme et appliquer des formats. Word sait ajouter un titre, du texte ou un tableau et modifier le style de la sélection. PowerPoint sait ajouter une diapositive sur une disposition vierge, insérer une zone de texte et aligner une forme.
 
 La session Bird ou un code de liaison limité à quinze minutes identifie le compte. Le serveur passe la consigne à Qwen Code dans un environnement limité. Le volet ne reçoit aucun script à exécuter. Les actions autorisées sont vérifiées avant présentation, puis au moment de l’écriture. Une interruption peut laisser une partie du lot appliquée. Vérifier le document avant de recommencer.
 
-Les tests utilisent le CLI Qwen Code et un calculateur réels, des réponses programmées du modèle et des hôtes Office simulés. L’essai réel de bout en bout avec le Full et les trois applications Microsoft 365 reste ouvert. Le chargement individuel n’équivaut pas à une publication dans le catalogue Microsoft.
+Les tests automatisés utilisent le CLI Qwen Code et un calculateur réels, des réponses programmées du modèle et des hôtes Office simulés. Le [banc du Full](endpoint-full-latence-2026-12-12.md) est distinct. L’essai réel de bout en bout avec le Full et les trois applications Microsoft 365 reste ouvert. Le chargement individuel n’équivaut pas à une publication dans le catalogue Microsoft.
 
 ### Recalcul des classeurs
 

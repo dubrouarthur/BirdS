@@ -163,6 +163,39 @@ def _excel(actions):
     return True
 
 
+def expand_budget(actions):
+    """Translate a user-approved budget proposal into ordinary previewable Excel steps.
+
+    The model only supplies labels and numbers. All target references and the
+    formula's source are derived together, so no placeholder occupies the sum.
+    """
+    if not (isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict)
+            and actions[0].get("op") == "create_budget"):
+        return actions
+    spec = actions[0]
+    if spec.keys() != {"op", "name", "headers", "rows"}:
+        raise ValueError
+    rows, headers, name = spec["rows"], spec["headers"], spec["name"]
+    if not (isinstance(headers, list) and len(headers) == 2 and all(_text(v, 160, cell=True) for v in headers)
+            and _rows(rows) and len(rows) <= 48 and len(rows[0]) == 2
+            and all(isinstance(label, str) and type(amount) in (float, int) for label, amount in rows)):
+        raise ValueError
+    last = len(rows) + 2
+    steps = [
+        {"op": "add_sheet", "name": name},
+        {"op": "write_table", "sheet": name, "address": "A1", "rows": [headers, *rows]},
+        {"op": "write_table", "sheet": name, "address": f"A{last}", "rows": [["Total"]]},
+        {"op": "sum", "sheet": name, "address": f"B{last}", "source": f"B2:B{last - 1}"},
+        {"op": "format_range", "sheet": name, "address": "A1:B1", "style": "header"},
+        {"op": "format_range", "sheet": name, "address": f"B2:B{last}", "style": "currency"},
+        {"op": "format_range", "sheet": name, "address": f"A{last}:B{last}", "style": "bold"},
+        {"op": "format_range", "sheet": name, "address": f"A1:B{last}", "style": "autofit"},
+    ]
+    if not validate(steps, "excel"):
+        raise ValueError
+    return steps
+
+
 def _word(actions):
     paragraph = None
     for a in actions:

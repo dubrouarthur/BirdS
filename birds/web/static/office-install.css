@@ -29,3 +29,11 @@
   #office-install {padding:16px}
   #office-install footer>* {flex:1 0 100%; text-align:center}
 }
+#office-install .oi-switch {display:flex; background:var(--surface-2); padding:4px; border-radius:12px; margin-bottom:12px}
+#office-install .oi-switch .btn {flex:1; border:none; font-size:.88rem; color:var(--ink-2)}
+#office-install .oi-switch .btn[aria-pressed=true] {background:var(--surface); color:var(--accent); font-weight:650; box-shadow:0 1px 5px #15233f19}
+#office-install footer {margin:14px 0 6px}
+#office-install footer small {color:var(--muted); line-height:1.45; font-size:.8rem}
+#office-install footer:has(small) button {width:100%; min-height:42px}
+#office-install details {border-top:1px solid var(--line)}
+#office-install .oi-status:not(:empty) {padding:8px; background:var(--accent-soft); border-radius:8px; margin-bottom:10px}

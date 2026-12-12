@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Bird pour Microsoft 365</title>
   <link rel="stylesheet" href="./panel.css">
-  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script id="office-runtime" async src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script type="module" src="./panel.js"></script>
 </head>
 <body>
@@ -26,9 +26,10 @@
       </div>
     </section>
     <div id="rewrite" role="tabpanel" aria-labelledby="rewrite-tab">
-      <h1 id="heading">Retravailler un passage</h1>
-      <p id="guide">Ouvrez ce volet dans Word, Excel ou PowerPoint.</p>
-      <button type="button" class="primary" id="read" disabled>Lire la sélection</button>
+      <h1 id="heading">Connexion à Microsoft 365</h1>
+      <p id="guide" role="status" aria-live="polite">Chargement du complément…</p>
+      <button type="button" class="primary" id="retry" hidden>Réessayer</button>
+      <button type="button" class="primary" id="read" hidden disabled>Lire la sélection</button>
       <section id="workspace" hidden>
         <div class="row"><strong id="target">Sélection</strong><button type="button" id="reset">Effacer</button></div>
         <blockquote id="source" dir="auto"></blockquote>

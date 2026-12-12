@@ -11,6 +11,8 @@ import { structure, afterStructure } from "./native-structure.js";
 import { paperInk } from "./native-paper.js";
 import { ribbon } from "./native-ribbon.js";
 import { contextBar } from "./native-context.js";
+import { targetBar } from "./native-target.js";
+import { guides } from "./native-guides.js";
 
 export async function inspect({name,data}, edits = [], sha256) {
   const {lang,access} = state.prefs, mode = activeMode();
@@ -29,7 +31,7 @@ function place(node,b) {
   Object.assign(node.style,{left:b.x*100+"%",top:b.y*100+"%",width:b.w*100+"%",height:b.h*100+"%"});
 }
 
-export function mount({ box, stage, conv, turn, source, file, slides, L, status, draft, pages, activePage, go, ready, onSave }) {
+export function mount({ box, stage, conv, turn, source, file, slides, L, status, draft, pages, activePage, go, ready, onSave, prepare }) {
   const {blocks,sha256} = source, data = file.data;
   const byId = new Map(blocks.map(b=>[b.id,b]));
   const edits = draft.sha === sha256 ? draft.edits : new Map();
@@ -101,6 +103,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const pictures = new Map();
   const context=contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change});
   const field = () => nodes.get(selected)?.querySelector(":scope > .ne-text");
+  targetBar({box,L,review,draft,prepare,get:()=>({b:selected && current(selected),range,field:field()})});
   function rememberRange(){
     const r = selection(field());
     if (r) range = r.start===r.end ? null : r;
@@ -243,7 +246,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   }
   function handle(node,id,resize){
     const label = resize ? L("Redimensionner","Resize") : L("Déplacer","Move");
-    const grip = h("button",{type:"button",title:label,"aria-label":label,
+    const grip = h("button",{type:"button",title:resize?label:label+L(" · Alt sans repères"," · Alt for free movement"),"aria-label":label,
       class:resize ? "ne-resize":"ne-move"},resize ? icon("expand") : "✥");
     const delta = (b,dx,dy) => resize ? {w:fit(b.w+dx,.015,1-b.x),h:fit(b.h+dy,.015,1-b.y)} :
       {x:fit(b.x+dx,0,1-b.w),y:fit(b.y+dy,0,1-b.h)};
@@ -260,14 +263,19 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       const b = current(id), rect = node.parentElement.getBoundingClientRect();
       let patch;
       grip.setPointerCapture(e.pointerId);
+      const snap = resize ? null : guides(grip,b,rect,nodes,current,e.pointerId);
       grip.onpointermove = m=>{
+        if (m.pointerId!==e.pointerId) return;
         if (!patch) geometry(true);
         patch = delta(b,(m.clientX-e.clientX)/rect.width,(m.clientY-e.clientY)/rect.height);
+        snap?.move(patch,m);
         place(node,{...b,...patch});
       };
-      grip.onpointerup = grip.onlostpointercapture = ev=>{
-        grip.onpointermove = grip.onlostpointercapture = grip.onpointerup = null;
-        if (ev.type === "pointerup" && patch) change(patch);
+      grip.onpointerup = grip.onlostpointercapture = grip.onpointercancel = ev=>{
+        if (ev.pointerId!==e.pointerId) return;
+        snap?.end();
+        grip.onpointermove = grip.onlostpointercapture = grip.onpointerup = grip.onpointercancel = null;
+        if (ev.type === "pointerup" && patch && selected===id && Object.keys(patch).some(k=>patch[k]!==b[k])) change(patch);
         else { place(node,b); geometry(); }
       };
     };
@@ -392,6 +400,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     } else {
       context.update(false);
       stage.classList.toggle("dr-zoom",!!draft.zoom);
+      if (!slides && selected) page=byId.get(selected)?.page || page;
       const i = pages.findIndex(p=>p.n===page);
       go(Math.max(i,0));
       nodes.clear();

@@ -21,8 +21,11 @@ async function exercise(browser, phone) {
     if (url.origin !== root.origin) return route.abort();
     if (url.pathname === "/api/chat") {
       sent.push(request.postDataJSON());
-      const files = sent.length === 1 ? [{ name, data }] : [];
-      const frames = [{ type: "answer", content: phone ? "Here are the sales." : "Voici les ventes.", stop_reason: "answer", files },
+      const report = phone ? "Sales report.xlsx" : "Suivi des ventes.xlsx";
+      const files = [{ name: sent.length === 1 ? name : report, data }];
+      const widgets = sent.length === 1 ? [] : [{ id: "report", type: "workbook", name: report, lang,
+        made: { file: report }, sheets: [{ name: "Ventes" }], stats: { sheets: 2 } }];
+      const frames = [{ type: "answer", content: phone ? "Here are the sales." : "Voici les ventes.", stop_reason: "answer", files, widgets },
         { type: "final" }, { type: "done" }];
       return route.fulfill({ contentType: "text/event-stream", body: frames.map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
     }
@@ -133,6 +136,24 @@ async function exercise(browser, phone) {
   await next;
   assert.deepEqual(sent[1].attachments[0].patches.map(p => p.ops[0].op), ["add_sheet", "set_values"]);
   assert.equal(sent[1].attachments[0].content === data, true);
+  await page.setViewportSize({ width: phone ? 360 : 920, height: 620 });
+  const menu = page.locator(".wb-card .wb-dl");
+  await menu.waitFor();
+  if (await page.locator(".wb-viewer").count()) await page.locator(".wb-close").click();
+  await activate(menu.locator("summary"));
+  const items = menu.getByRole("menuitem");
+  await items.last().waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "download-" + lang + ".png") });
+  // Visibility alone doesn't catch a rounded card clipping the bottom of its menu.
+  assert.deepEqual(await items.evaluateAll(nodes => nodes.map(node => {
+    const r = node.getBoundingClientRect();
+    return [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y =>
+      node.contains(document.elementFromPoint(x, y))));
+  })), [true, true]);
+  const download = page.waitForEvent("download");
+  await activate(phone ? items.last() : items.first());
+  assert.ok((await download).suggestedFilename().endsWith(phone ? ".csv" : ".xlsx"));
+  assert.equal(await menu.evaluate(el => el.open), false);
   await page.evaluate(async () => {
     const { __test: { Viewer } } = await import("/static/workbook.js");
     const csv = new Viewer({ name: "test.csv", content: "Item,Price\nA,42\n" }, "fr");
@@ -142,7 +163,7 @@ async function exercise(browser, phone) {
   assert.equal(await page.locator(".wb-add").count(), 0, "CSV cannot contain multiple sheets");
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(lang, "XLSX create, cancel, reject, retry, undo, redo, edit, reload, export and model context passed");
+  console.log(lang, "XLSX create, cancel, reject, retry, undo, redo, edit, reload, export, model context and download menu passed");
 }
 
 (async () => {

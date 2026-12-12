@@ -15,11 +15,17 @@ microsoft365/*
 !microsoft365/panel.js
 !microsoft365/word.js
 !microsoft365/excel.js
+!microsoft365/office-chat.js
+!microsoft365/chat-reply.js
+!microsoft365/excel-context.js
 !microsoft365/powerpoint.js
 !microsoft365/action-preview.js
 !microsoft365/excel-actions.js
 !microsoft365/word-actions.js
 !microsoft365/powerpoint-actions.js
+!microsoft365/install-windows.ps1
+!microsoft365/launch-windows.cmd
+!microsoft365/install-mac.command
 site/screenshots
 site/COPY.md
 birds/synth

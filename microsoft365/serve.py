@@ -17,6 +17,7 @@ ORIGIN = "https://localhost:3000"
 SOURCE = "https://www.askbird.io/api/v1/run"
 PUBLIC = {"index.html", "panel.js", "panel.css", "word.js", "excel.js", "powerpoint.js", "manifest.xml"}
 PUBLIC |= {"action-preview.js", "excel-actions.js", "word-actions.js", "powerpoint-actions.js"}
+PUBLIC |= {"office-chat.js", "chat-reply.js", "excel-context.js"}
 INTENTS = {
     "clarify": "Reformule plus clairement.",
     "shorten": "Raccourcis en gardant les informations essentielles.",

@@ -122,6 +122,36 @@ test("Word.run inspects the selection, writes once and verifies the returned ran
   const page = await browser.newPage();
   await page.route("**/*", route => route.abort());
   await page.evaluate(async url => { globalThis.lib = await import(url); }, moduleUrl);
+  await t.test("verify rereads identity, text and style without editing or consuming the Word snapshot", async () => {
+    const changes = [
+      { id: "5600dbee-f24e-48ae-bb88-5719f4171acc" }, { created: 1700000000000 },
+      { prefix: "Ailleurs " }, { text: "Autre" }, { text: "" }, { list: true },
+      { properties: "<w:rPr><w:i/></w:rPr>" }, { hostFailure: true },
+    ];
+    const result = await page.evaluate(async changes => {
+      const api = lib.fakeWord();
+      const snapshot = await lib.readWord(api);
+      const initial = { ...api.state };
+      await snapshot.verify();
+      await snapshot.verify();
+      const failures = [];
+      for (const change of changes) {
+        Object.assign(api.state, change);
+        try { await snapshot.verify(); } catch (e) { failures.push(e.message); }
+        for (const key of Object.keys(change)) api.state[key] = initial[key];
+      }
+      await snapshot.verify();
+      const before = structuredClone(api.calls);
+      const value = await snapshot.apply("Oiseau");
+      try { await snapshot.verify(); } catch (e) { failures.push(e.message); }
+      return { before, failures, value, writes: api.calls.writes };
+    }, changes);
+    const reads = 4 + changes.length;
+    assert.deepEqual(result.before, { runs: reads, selections: reads, syncs: reads, writes: [] });
+    assert.deepEqual(result.failures, Array(changes.length + 1).fill("changed"));
+    assert.equal(result.value, "Oiseau");
+    assert.deepEqual(result.writes, [["Oiseau", "Replace"]]);
+  });
   const scenario = (before = {}, changes = {}, value = "Oiseau") => page.evaluate(async ({ before, changes, value }) => {
     const api = globalThis.Word = lib.fakeWord(before);
     const out = { calls: api.calls };

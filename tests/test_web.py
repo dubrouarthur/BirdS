@@ -765,6 +765,12 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in revisions) < 17_500
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
     assert sum(p.stat().st_size for p in direct) < 54_600
+    target = {STATIC_DIR / name for name in ("native-target.js", "native-target.css")}
+    assert sum(p.stat().st_size for p in target) < 5_800
+    revisions |= target
+    guides = {STATIC_DIR / name for name in ("native-guides.js", "native-guides.css")}
+    assert sum(p.stat().st_size for p in guides) < 4_500
+    revisions |= guides
     context_bar = {STATIC_DIR / name for name in ("native-context.js", "native-context.css")}
     assert sum(p.stat().st_size for p in context_bar) < 9_000
     revisions |= context_bar
@@ -791,6 +797,9 @@ def test_static_payload_budget():
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}
     assert sum(p.stat().st_size for p in install) < 9_000  # on demand, including Office account linking
     revisions |= install
+    for module in ("workbook-selection.js", "office-steps.js"):
+        assert (STATIC_DIR / module).stat().st_size < 4_500
+        revisions.add(STATIC_DIR / module)
     revisions |= direct
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"

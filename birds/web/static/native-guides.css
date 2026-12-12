@@ -1,0 +1,6 @@
+.ne-slide > .ne-guide {
+  position:absolute; z-index:6; pointer-events:none; user-select:none;
+  background:#da216f; box-shadow:0 0 0 1px #ffffff80;
+}
+.ne-guide-x {top:0; bottom:0; width:1px}
+.ne-guide-y {left:0; right:0; height:1px}

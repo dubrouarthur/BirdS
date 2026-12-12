@@ -5,6 +5,7 @@ import { renderChart2 } from "./charts2.js";
 import { retryAfter } from "./errors.js";
 import * as lazy from "./lazy.js"; // the canvas, which hosts the grid beside the chat
 import * as K from "./workbook-core.js";
+import { showSelection } from "./workbook-selection.js";
 
 const { L, fill } = K;
 const ROW_H = 28;
@@ -891,6 +892,7 @@ class Viewer {
   }
 
   gone() {
+    clearTimeout(this.status?._batch);
     this.openRead?.abort();
     this.rowRequest?.abort();
     clearTimeout(this.rowTimer);
@@ -1000,6 +1002,8 @@ class Viewer {
 
   // The row map identifies a single workbook version or preview.
   resetRows(switching = false) {
+    clearTimeout(this.status?._batch);
+    if (this.status) this.status.textContent = "";
     if (!switching) this.sheetWindows = new Map();
     this.openRead?.abort();
     this.rowRequest?.abort();
@@ -1159,7 +1163,7 @@ class Viewer {
     this.grid.addEventListener("dblclick", (e) => this.pointer(e, true));
     this.tabs = h("div", { class: "wb-tabs", role: "tablist", "aria-label": w.sheetsTabs, onkeydown: (e) => this.tabKey(e) });
     this.tabSel = h("select", { class: "wb-tabsel", "aria-label": w.sheetsTabs, onchange: (e) => this.switchSheet(e.target.value) });
-    this.status = h("p", { class: "wb-status", "aria-live": "polite" });
+    this.status = h("p", { class: "wb-status", role: "status", "aria-atomic": "true" });
     this.live = h("p", { class: "wb-live", "aria-live": "polite" });
     const add = this.lang === "en" ? "Add sheet" : "Ajouter une feuille";
     const foot = h("footer", { class: "wb-vfoot" }, this.tabs, this.tabSel,
@@ -2062,30 +2066,7 @@ class Viewer {
   }
 
   stats() {
-    const w = this.w;
-    const vals = [];
-    const ranges = this.ranges();
-    if (ranges.reduce((n, r) => n + (r.r1 - r.r0 + 1) * (r.c1 - r.c0 + 1), 0) > 50000) {
-      this.status.textContent = this.lang === "en" ? "Selection too large for totals" : "Sélection trop grande pour les totaux";
-      return;
-    }
-    if (!ranges.every(x => this.loaded(x))) {
-      this.status.textContent = this.lang === "en" ? "Some rows are not loaded" : "Certaines lignes ne sont pas chargées";
-      return;
-    }
-    K.eachCell(ranges, (r, c) => {
-      const cell = this.cell(r, c);
-      if (!cell) return;
-      const x = cell[2].includes("n") ? K.cellNumber(cell[1], this.lang) : null;
-      vals.push(x ?? cell[1]);
-    });
-    const st = K.selectionStats(vals);
-    const parts = [];
-    if (st.sum !== null && st.count > 1) {
-      parts.push(`${w.sum} ${K.fmtNumber(st.sum, this.lang)}`, `${w.mean} ${K.fmtNumber(st.mean, this.lang)}`);
-    }
-    if (st.count > 1) parts.push(`${w.count} ${st.count}`);
-    this.status.textContent = parts.join(" · ");
+    showSelection(this.status, this.rows, this.ranges(), this.lang);
   }
 
   filled(r, c) {

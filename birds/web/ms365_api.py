@@ -1,10 +1,11 @@
-"""The Office pane can ask for one text proposal. It cannot run generic chat or write to Office."""
+"""Bounded Office dialogue and proposals. Only the pane can apply approved changes."""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import hmac
+import math
 import re
 import secrets
 import threading
@@ -14,7 +15,7 @@ from typing import Literal
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import accounts as account_types
 from . import tokens
@@ -35,7 +36,61 @@ class Selection(Instruction):
     selection: str = Field(min_length=1, max_length=2000)
 
 
-def _line(text, host=None, limit=2000):
+class Message(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class Cells(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    address: str = Field(min_length=1, max_length=160)
+    values: list[list[str | int | float | bool | None]] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        width = len(self.values[0])
+        if (not _line(self.address, limit=160) or not 1 <= width * len(self.values) <= 100
+                or any(len(row) != width for row in self.values)):
+            raise ValueError("invalid range")
+        # Worksheet text is quoted data, including empty cells, line breaks and formula-like text.
+        total = 0
+        for row in self.values:
+            for value in row:
+                if type(value) in (int, float):
+                    try:
+                        if not math.isfinite(value):
+                            raise ValueError("invalid number")
+                    except OverflowError:
+                        raise ValueError("invalid number") from None
+                text = "" if value is None else str(value)
+                total += len(text.encode("utf-16-le")) // 2
+                if total > 6000 or any(unicodedata.category(c)[0] == "C" and c not in "\r\n\t" for c in text):
+                    raise ValueError("invalid cells")
+        return self
+
+
+class Chat(Instruction):
+    history: list[Message] = Field(default_factory=list, max_length=6)
+    selection: Cells | str | None = None
+
+    @model_validator(mode="after")
+    def contextual(self):
+        if "selection" in self.model_fields_set:
+            if self.host == "excel":
+                if not isinstance(self.selection, Cells):
+                    raise ValueError("expected an Excel range")
+            elif not _line(self.selection, self.host):
+                raise ValueError("expected plain selected text")
+        if any(not _line(item.content, multiline=True) for item in self.history):
+            raise ValueError("invalid history")
+        return self
+
+
+def _line(text, host=None, limit=2000, *, multiline=False):
+    # Only the dialogue can contain LF. Count each one against the same UTF-16 budget.
+    if multiline and isinstance(text, str):
+        text = text.replace("\n", " ")
     if (not isinstance(text, str) or not text.strip() or len(text) > limit
             or any(unicodedata.category(c)[0] == "C" or c in "\u2028\u2029\ufffc" for c in text)
             or len(text.encode("utf-16-le")) > limit * 2):
@@ -130,16 +185,20 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
         accepted = False
         try:
             try:
-                rewrite = isinstance(body, Selection)
-                run = ms365_turn.propose if rewrite else ms365_turn.plan
+                run = {Selection: ms365_turn.propose, Chat: ms365_turn.chat, Instruction: ms365_turn.plan}[type(body)]
                 result = run(settings=settings, state=state, owner="user:" + member.id,
-                             cancel=cancel, **body.model_dump())
-                if rewrite:
+                             cancel=cancel, **body.model_dump(exclude_none=True))
+                if isinstance(body, Chat):
+                    valid = ms365_turn.valid_reply(result, body.host)
+                    payload = result
+                elif isinstance(body, Selection):
                     valid = _line(result, body.host)
+                    payload = {"proposal": result}
                 else:
                     from . import ms365_plan
 
                     valid = ms365_plan.validate(result, body.host)
+                    payload = {"actions": result}
             except ms365_turn.Unavailable as exc:
                 code = exc.code if exc.code in ("paused", "invalid", "limited") else "unavailable"
                 raise error({"limited": 429, "invalid": 422}.get(code, 503), code, "no proposal") from None
@@ -147,8 +206,7 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
                 raise error(503, "unavailable", "no proposal") from None
             if cancel.is_set() or not valid:
                 raise error(422, "invalid", "no applicable proposal")
-            response = JSONResponse({"proposal" if rewrite else "actions": result, "engine": "qwen-code"},
-                                    headers=_HEADERS)
+            response = JSONResponse({**payload, "engine": "qwen-code"}, headers=_HEADERS)
             accepted = True
             return response
         finally:
@@ -165,8 +223,12 @@ def register(app, settings, *, accounts, guard, ip, mode, selector, streams, err
     async def plan(body: Instruction, request: Request):
         return await dispatch(body, request)
 
+    @app.post("/api/microsoft365/chat")
+    async def chat(body: Chat, request: Request):
+        return await dispatch(body, request)
+
     async def dispatch(body, request):
-        if not _line(body.instruction, limit=500):
+        if not _line(body.instruction, limit=500, multiline=isinstance(body, Chat)):
             raise error(422, "invalid", "invalid instruction")
         member, admin = await asyncio.to_thread(authenticate, request)
         client = ip(request)

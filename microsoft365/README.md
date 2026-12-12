@@ -1,19 +1,70 @@
 # Bird dans Word, Excel et PowerPoint
 
-Le volet Office.js s’ouvre sur **Réécrire**. L’onglet **Agir dans Excel**, **Agir dans Word** ou **Agir dans PowerPoint** permet de préparer plusieurs modifications ensemble. L’agent propose, puis vous vérifiez l’aperçu et décidez d’appliquer ou d’annuler. Le volet s’adapte à la langue d’Office en français ou en anglais.
+Le complément Office.js hébergé par Bird propose deux usages dans le document ouvert. **Discussion** permet de poser une question et de préparer plusieurs modifications. **Réécrire** permet de comparer un texte avec une proposition avant de le remplacer. Le volet suit la langue d’Office en français ou en anglais.
 
 ## Installer le pilote hébergé
 
-1. Télécharger le [manifeste Bird pour Microsoft 365](https://www.askbird.io/microsoft365/manifest.xml) depuis Bird.
-2. Ouvrir un document de test. Sur Office pour le web, choisir **Compléments** puis **Charger mon complément** et sélectionner le fichier XML. La disponibilité du chargement manuel dépend des règles de l’organisation. Microsoft documente le chargement sur [le web](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-office-add-ins-for-testing), [Windows](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins) et [Mac](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-an-office-add-in-on-mac).
-3. Vérifier l’autorisation `ReadWriteDocument` avant d’accepter. Elle porte sur le document ouvert. Les limites de sélection sont appliquées par le complément.
-4. Ouvrir **Bird pour Microsoft 365**. Choisir **Lire la sélection** pour examiner le texte sur l’appareil. Le volet charge Office.js depuis Microsoft. Cette étape ne demande aucune proposition à Bird.
+Essayer d’abord sur une copie. Le complément demande à Office l’autorisation `ReadWriteDocument` de lire et modifier le document ouvert. Les limites de sélection sont appliquées par le complément. Le volet charge Office.js depuis Microsoft et son interface depuis `www.askbird.io`. Une connexion Internet reste nécessaire après installation.
 
-Le pilote peut être chargé individuellement. Les tests du dépôt simulent Office et le modèle. Ils ne valident ni une installation dans un tenant Microsoft 365 ni une diffusion dans le catalogue Microsoft.
+### Windows et Mac
+
+1. Enregistrer ses documents et quitter Word, Excel et PowerPoint. Sur Mac, ouvrir chaque application installée au moins une fois pour initialiser son profil, puis la quitter avec **⌘Q**.
+2. Télécharger et extraire l’archive correspondant au poste, puis ouvrir le lanceur avec le compte utilisateur habituel.
+
+   | Système | Archive | Lanceur |
+   | --- | --- | --- |
+   | Windows avec Windows PowerShell 5.1 | [Bird-Windows.zip](https://www.askbird.io/microsoft365/windows.zip) | Double-cliquer sur `Bird-Windows.cmd`. Garder `Bird-Windows.ps1` dans le même dossier. |
+   | macOS | [Bird-Mac.zip](https://www.askbird.io/microsoft365/mac.zip) | Dans le Finder, ouvrir `Bird-Mac.command`. Le menu s’affiche dans Terminal. |
+
+3. Taper **1** puis **Entrée** pour installer. Sur Mac, confirmer avec **O** puis **Entrée** en français ou **Y** en anglais. Le script ignore les applications sans profil accessible.
+4. Rouvrir l’application, ouvrir la copie du fichier et choisir **Accueil → Ouvrir Bird**. Selon la version d’Office, chercher **Bird pour Microsoft 365** dans **Mes compléments**.
+
+Les scripts sont **non signés**. Une règle de sécurité Windows, PowerShell ou macOS peut bloquer leur lancement. Garder les protections du poste actives. Demander l’aide de l’administrateur ou utiliser Office pour le web si le chargement manuel est autorisé. L’installation concerne uniquement le compte courant. Ne pas lancer le programme en administrateur.
+
+Pour vérifier l’installation locale hors ligne, relancer le même programme et choisir **2**. Ce diagnostic ne teste pas la connexion à Bird. Choisir **3** pour désinstaller le pilote ou **0** pour quitter. Sur Mac, confirmer aussi la désinstallation. Relancer Office après un changement.
+
+### Office pour le web
+
+Télécharger le [manifeste public XML](https://www.askbird.io/microsoft365/manifest.xml). Dans un document de test, choisir **Compléments → Charger mon complément**, sélectionner le XML et vérifier les autorisations. Le chargement manuel dépend des règles de l’organisation. Consulter le [guide Microsoft pour le web](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-office-add-ins-for-testing).
+
+### Ce que les scripts installent
+
+Les scripts téléchargent le manifeste public si nécessaire et vérifient son empreinte SHA-256 avant de l’installer. Un fichier différent au même emplacement est laissé intact. Conserver l’archive d’origine pour désinstaller ce manifeste avant d’en installer une autre version.
+
+- **Windows** conserve `%LOCALAPPDATA%\Bird\Microsoft365\bird-microsoft365.xml` et inscrit son chemin sous `HKCU\SOFTWARE\Microsoft\Office\16.0\Wef\Developer` avec l’identifiant du complément. Cette méthode de test suit [l’outil Microsoft office-addin-dev-settings](https://www.npmjs.com/package/office-addin-dev-settings/v/4.0.1). Elle ne crée aucun partage réseau.
+- **Mac** dépose le XML dans `Data/Documents/wef/` du conteneur de chaque application disponible, selon le [guide Microsoft pour Mac](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-an-office-add-in-on-mac).
+
+Le manifeste public porte l’identifiant `0264b839-7b44-42ac-b713-61cc3600fe69`. Le pilote est individuel. Les tests du dépôt simulent Office et le modèle. Ils ne valident ni une installation dans un tenant Microsoft 365 ni une diffusion dans le catalogue Microsoft.
+
+## Se connecter à Bird
+
+La discussion et les suggestions hébergées nécessitent un compte Bird connecté.
+
+Si Office ne partage pas la session du navigateur, suivre **Obtenir un code dans Bird**. Dans [Bird](https://www.askbird.io/?office=1), se connecter puis choisir **Copier un code de connexion**. Coller ce code temporaire dans le champ masqué du volet et renvoyer la demande. Le code est réservé à cet usage pendant 15 minutes. Il est transmis dans l’en-tête `X-Bird-Office-Code` et reste en mémoire dans le volet. **Oublier** le retire du volet. Le volet le retire aussi à la fermeture ou après un refus d’authentification. Ne jamais coller de clé API.
+
+## Discuter avec Bird
+
+**Discussion** s’ouvre par défaut dans Word, Excel et PowerPoint. Écrire une question ou une consigne, puis choisir **Envoyer** ou appuyer sur **Entrée**. **Maj + Entrée** ajoute une ligne. Pour poser une question générale, laisser la sélection vide dans le volet.
+
+Le volet envoie à `POST /api/microsoft365/chat` le nom de l’application, la langue, le message et au maximum les trois derniers échanges. Chaque message utilisateur peut contenir 500 unités UTF-16 et chaque réponse 2 000, retours à la ligne compris. Certains caractères comme les emoji comptent pour deux unités. Les limites de texte ci-dessous utilisent la même mesure.
+
+Le bouton d’historique permet de relire les messages précédents du volet ouvert. Le volet conserve la discussion en mémoire, sans archive persistante. **Nouvelle discussion** permet de repartir sans les échanges précédents.
+
+### Joindre une sélection
+
+Sélectionner le contenu dans Office, choisir **Joindre la sélection**, vérifier la sélection indiquée et cliquer sur **Envoyer**. La lecture initiale est locale. Le volet contrôle de nouveau la sélection avant l’envoi. Le volet ne transmet jamais le fichier complet à Bird.
+
+| Application | Contenu joint au message |
+| --- | --- |
+| Excel | L’adresse de la plage, nom de feuille compris, et les valeurs affichées de 100 cellules visibles au maximum dans un seul rectangle. Limite totale de 6 000 unités. Les formules sous-jacentes ne sont pas lues. |
+| Word | Un extrait de texte simple dans un paragraphe, sur une ligne de 2 000 unités maximum. |
+| PowerPoint | Le texte simple d’une zone entière, sur une ligne de 2 000 unités maximum. |
+
+Tant que la sélection reste jointe, elle peut accompagner les messages suivants. Utiliser **Retirer la sélection** avant l’envoi pour l’exclure. Après application des changements, le volet la retire automatiquement. Pour éviter de reprendre des informations déjà citées dans les réponses, commencer une nouvelle discussion.
 
 ## Réviser un texte
 
-Sélectionner un texte simple sur une seule ligne de 2 000 caractères maximum. Contrôler le texte et l’emplacement indiqués dans le volet.
+Dans **Réécrire**, sélectionner un texte simple sur une seule ligne de 2 000 unités maximum, puis cliquer sur **Lire la sélection**. Cette lecture reste locale. Contrôler le texte et l’emplacement indiqués dans le volet.
 
 | Application et API | Essai sur une copie | Cas à refuser |
 | --- | --- | --- |
@@ -23,18 +74,15 @@ Sélectionner un texte simple sur une seule ligne de 2 000 caractères maximum. 
 
 **Votre version** permet une saisie manuelle, même sans compte ou si le modèle est indisponible.
 
-**Proposer une version** demande une suggestion à l’agent Bird avec un compte connecté. Choisir une action ou **Autre consigne** pour donner une instruction de 500 caractères maximum. Le volet hébergé envoie à `POST /api/microsoft365/agent` la sélection affichée, la consigne, la langue et le nom de l’application. Le fichier, son nom, son emplacement et le brouillon en cours restent sur l’appareil. Le volet accepte uniquement une réponse complète de l’agent Qwen Code identifiée par `engine: "qwen-code"`. Une erreur, une annulation ou un délai dépassé laisse le brouillon intact. L’annulation interrompt l’attente dans le volet. Le traitement déjà reçu par le serveur peut se poursuivre.
-
-Si Office ne partage pas la session du navigateur, suivre **Obtenir un code dans Bird**. Dans [Bird](https://www.askbird.io/?office=1), se connecter puis choisir **Copier un code de connexion**. Coller ce code temporaire dans le champ masqué du volet et redemander la proposition. Le code est réservé à cet usage pendant 15 minutes. Il est transmis dans l’en-tête `X-Bird-Office-Code` et reste en mémoire dans le volet. **Oublier** le retire du volet. Le volet le retire aussi à la fermeture ou après un refus d’authentification. Ne jamais coller de clé API.
+**Proposer une version** demande une suggestion à l’agent Bird avec un compte connecté. Choisir une action ou **Autre consigne** pour donner une instruction de 500 unités maximum. Le volet hébergé envoie à `POST /api/microsoft365/agent` la sélection affichée, la consigne, la langue et le nom de l’application. Le volet ne transmet à Bird ni le fichier, ni son nom, ni son emplacement, ni le brouillon en cours. Le volet accepte uniquement une réponse complète de l’agent Qwen Code identifiée par `engine: "qwen-code"`. Une erreur, une annulation ou un délai dépassé laisse le brouillon intact. L’annulation interrompt l’attente dans le volet. Le traitement déjà reçu par le serveur peut se poursuivre.
 
 **Remplacer la sélection** contrôle à nouveau le texte et sa destination avant l’écriture, puis relit le résultat dans Office. Tester aussi un déplacement de la sélection avant validation. La modification doit être refusée et la proposition conservée. Si la relecture échoue, vérifier le document dans Office avant une autre modification. Aucun retour en arrière automatique n’est effectué.
 
 ## Préparer des actions dans le document ouvert
 
-1. Dans le volet hébergé, ouvrir **Agir** et décrire la modification en une ligne de 500 caractères maximum. **Voir des exemples** propose deux consignes adaptées à l’application. Choisir un exemple le copie dans le champ sans démarrer le traitement.
-2. Cliquer sur **Préparer les actions**. Le compte Bird et le code temporaire fonctionnent comme pour une réécriture. La route `POST /api/microsoft365/plan` reçoit uniquement l’application, la langue et la consigne. Aucune sélection, valeur de cellule ni pièce jointe n’est envoyée par le volet. Inclure dans la consigne les informations nécessaires au résultat.
-3. Le volet contrôle localement les destinations dans Office. Relire l’aperçu des 1 à 8 actions, notamment les valeurs des tableaux, les adresses de cellules et les styles. Faire défiler les grands tableaux pour examiner toutes les lignes et colonnes.
-4. Cliquer sur **Appliquer** pour vérifier à nouveau les destinations, effectuer les écritures et relire le résultat. **Annuler**, un changement d’onglet ou une modification de la consigne retire l’aperçu. Une nouvelle préparation est alors nécessaire.
+1. Dans **Discussion**, décrire la modification et l’envoyer. **Exemples** permet de reprendre une consigne adaptée à l’application.
+2. Bird peut répondre directement ou proposer de 1 à 8 actions. Le volet contrôle localement leurs destinations dans Office. Relire l’aperçu, notamment les valeurs des tableaux, les adresses de cellules et les styles. Faire défiler les grands tableaux pour examiner toutes les lignes et colonnes.
+3. Choisir **Appliquer** pour vérifier à nouveau les destinations, effectuer les écritures et relire le résultat. **Annuler**, un changement d’onglet ou une modification de la consigne retire l’aperçu. Une nouvelle préparation est alors nécessaire.
 
 | Application | Exemple de consigne | Limites du pilote |
 | --- | --- | --- |
@@ -44,9 +92,11 @@ Si Office ne partage pas la session du navigateur, suivre **Obtenir un code dans
 
 Chaque tableau tient dans 50 lignes et 12 colonnes. Après une erreur, le volet retire le plan et conserve la consigne. Une interruption pendant l’écriture peut laisser une partie des changements dans Office. Vérifier le document avant de recommencer.
 
+La route distincte `POST /api/microsoft365/plan` reste disponible pour préparer des actions à partir de la seule consigne, avec l’application et la langue. Elle ne reçoit ni sélection ni historique.
+
 ## Développer en local
 
-Ce parcours utilise un manifeste distinct. Il convient pour les essais de réécriture dans Office en local. L’agent, l’onglet **Agir** et le code de connexion sont disponibles uniquement avec le manifeste hébergé.
+Ce parcours utilise un manifeste distinct. Il convient pour les essais de réécriture dans Office en local. L’agent, l’onglet **Discussion** et le code de connexion sont disponibles uniquement avec le manifeste hébergé.
 
 1. Depuis la racine du dépôt, préparer Python 3.11 ou plus récent avec les dépendances du projet et le groupe `dev`.
 2. Préparer un certificat TLS approuvé pour `localhost`. Sur un poste autorisé, `npx office-addin-dev-certs install` installe une autorité de développement locale. Le serveur cherche `localhost.crt` et `localhost.key` sous `~/.office-addin-dev-certs/`. Pour utiliser une autre paire, définir les chemins `BIRD_OFFICE_CERT` et `BIRD_OFFICE_KEY`. Garder la clé privée hors du dépôt.
@@ -60,9 +110,11 @@ Le mode manuel fonctionne sans clé. Pour tester les trois actions de suggestion
 Prévoir Node.js, Playwright et Chromium pour les tests navigateur. Les tests interceptent les requêtes. Aucun serveur local, clé ou compte Microsoft n’est requis. Pour activer aussi le test du véritable exécutable Qwen Code avec un modèle simulé, définir `BIRD_TEST_QWEN_CLI` avec le chemin absolu de `cli-entry.js` pour `@qwen-code/qwen-code@0.29.9`.
 
 ```sh
-.venv/bin/python -I -m pytest -q tests/test_ms365*.py
+.venv/bin/python -I -m pytest -q tests/test_ms365*.py tests/test_office_windows_install.py tests/test_office_mac_install.py
 node --test tests/js/ms365-*.test.mjs
 node tests/e2e/ms365.spec.js
 ```
+
+Certaines vérifications du script Windows nécessitent PowerShell. Tester chaque archive sur le système cible avec un compte standard. Vérifier l’installation, la présence du bouton dans les trois applications, le diagnostic hors ligne et la désinstallation. Sur des données fictives, contrôler les envois sans sélection puis avec sélection, le refus après déplacement de la sélection, son retrait après application et la disparition de l’historique à la réouverture.
 
 Avant une diffusion collective, valider le [manifeste](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/add-in-manifests) et les versions d’API sur chaque hôte cible. Vérifier les styles après réouverture, les conflits de coédition, la connexion par code, l’annulation et les erreurs réseau sur des copies de test. Faire valider les règles de traitement des données et la diffusion par l’administrateur Microsoft 365.

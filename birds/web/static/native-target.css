@@ -1,0 +1,12 @@
+.dr:has(.nt-selection) :is(.nc-dock,.ne-info,.nc-floating) {display:none}
+.dr .nt-selection {grid-column:1/-1; grid-row:4; margin:4px auto 10px; padding:6px 12px 10px;
+ width:min(94%,600px); border-radius:15px; border:1px solid var(--line); background:var(--surface);
+ box-shadow:0 3px 14px #121c3415}
+.nt-selection div {display:flex; align-items:center; gap:5px; justify-content:space-between}
+.nt-selection q {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-2);
+ padding-left:9px; border-left:2px solid var(--accent); font-size:.86rem}
+.dr .nt-selection textarea {display:block; width:100%; height:58px; min-height:48px; border:0; color:var(--ink);
+ background:var(--surface-2); font:inherit; resize:vertical; max-height:20dvh; padding:6px; margin:4px 0 9px}
+.dr .nt-selection textarea:focus {outline:1px solid var(--accent)}
+.nt-selection small {color:var(--ink-2); overflow-wrap:anywhere}
+.nt-selection .btn-primary {flex:none}

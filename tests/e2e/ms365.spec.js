@@ -12,32 +12,49 @@ const mime={html:"text/html",js:"text/javascript",css:"text/css"};
 const valid={json:{engine:"qwen-code",proposal:suggestion}};
 const serveLocal=!!(process.env.BIRD_OFFICE_CERT && process.env.BIRD_OFFICE_KEY);
 
-async function pane(browser,origin,host,width,language="fr-FR"){
+async function pane(browser,origin,host,width,language="fr-FR",boot="normal",chat=false){
   const loopback=serveLocal && origin===local;
   const p=await browser.newPage({serviceWorkers:"block",viewport:{width,height:780},ignoreHTTPSErrors:loopback,
-    hasTouch:width<=320,colorScheme:host==="Excel"?"dark":"light"});
+    locale:language,hasTouch:width<=320,colorScheme:host==="Excel"&&width<=320?"dark":"light"});
+  if (boot!=="normal") await p.clock.install();
   p.setDefaultTimeout(5000);
   const root=origin+"/microsoft365/", requests=[],errors=[];
-  const state={reply:origin===local?{json:{text:suggestion}}:valid};
+  const state={reply:origin===local?{json:{text:suggestion}}:valid,boot,loads:0};
   p.on("pageerror",err=>errors.push(err.message));
   await p.route("**/*",route=>{
     const req=route.request(), url=req.url();
     if (url==="https://appsforoffice.microsoft.com/lib/1/hosted/office.js") {
-      return route.fulfill({contentType:"text/javascript",body:
+      state.loads++;
+      if (state.boot==="blocked") return route.abort("blockedbyclient");
+      const onReady={
+        late:"cb=>{window.ready=cb;return new Promise(()=>{})}",
+        reject:"()=>Promise.reject(Error('internal detail'))",
+        throwing:"()=>{throw Error('internal detail')}",
+        outside:"cb=>cb({host:null})",
+      }[state.boot] || "cb=>cb({host:'"+host+"'})";
+      const serve=()=>route.fulfill({contentType:"text/javascript",body:
         "window.Office={DocumentMode:{ReadOnly:0,ReadWrite:1},context:{displayLanguage:'"+language+"',"+
         "document:{mode:1},requirements:{isSetSupported:(name,version)=>{window.checks.push([name,version]);return window.supported}}},"+
-        "HostType:{Word:'Word',PowerPoint:'PowerPoint',Excel:'Excel'},onReady:cb=>cb({host:'"+host+"'})};"+
+        "HostType:{Word:'Word',PowerPoint:'PowerPoint',Excel:'Excel'},onReady:"+onReady+"};"+
         "window."+host+"={run(){throw Error('unexpected document access')}};"+
         "window.writes=[]; window.reads=0; window.checks=[]; window.supported=true;"});
+      if (state.boot==="slow") return new Promise(resolve=>{state.release=()=>resolve(serve())});
+      return serve();
     }
     if (url===root+host.toLowerCase()+".js") return route.fulfill({contentType:"text/javascript",
       body:"export async function read"+host+"(){window.reads++;return {text:window.input??'"+sample+"',target:'Sélection "+host+
-        "',async apply(text){if(window.changed)throw new Error('changed');window.writes.push(text);return text}}}"});
+        "',async verify(){if(window.changed)throw new Error('changed')},"+
+        "async apply(text){if(window.changed)throw new Error('changed');window.writes.push(text);return text}}}"});
     if (url===root+host.toLowerCase()+"-actions.js") return route.fulfill({contentType:"text/javascript",
       body:"export async function prepare"+host+"(actions){ window.prepared=actions;"+
         "if(window.preparationError)throw Error(window.preparationError);"+
         "return async()=>{if(window.applyError)throw Error(window.applyError);window.writes.push(actions)};}"});
-    if (url===(origin===local?root+"propose":origin+"/api/microsoft365/agent") || url===hosted+"/api/microsoft365/plan"){
+    if (url===root+"excel-context.js") return route.fulfill({contentType:"text/javascript",body:
+      "export async function captureRange(){window.reads++;if(window.refuse)throw Error(window.refuse);"+
+      "return {address:'Budget!B2:B3',values:[['42,50 €'],['124 €']]}}"+
+      "export async function verifyRange(){if(window.changed)throw Error('changed')}"});
+    if (url===(origin===local?root+"propose":origin+"/api/microsoft365/agent") ||
+        url===hosted+"/api/microsoft365/plan" || url===hosted+"/api/microsoft365/chat"){
       requests.push({body:req.postDataJSON(),headers:req.headers(),method:req.method(),url});
       if (state.hold) return new Promise(resolve=>{
         state.release=()=>resolve(route.fulfill(state.reply).catch(()=>{}));
@@ -48,13 +65,19 @@ async function pane(browser,origin,host,width,language="fr-FR"){
     const asset=url.startsWith(root)?url.slice(root.length)||"index.html":"";
     if (loopback && req.method()==="GET" && /^(index\.html|panel\.css|mark\.svg|(panel|powerpoint|word|excel)\.js)$/.test(asset))
       return route.continue();
-    if (/^(index\.html|panel\.css|(panel|powerpoint|word|excel|action-preview)\.js)$/.test(asset))
+    if (/^(index\.html|panel\.css|(panel|powerpoint|word|excel|office-chat|chat-reply|action-preview)\.js)$/.test(asset))
       return route.fulfill({path:path.join(folder,asset),contentType:mime[asset.split(".")[1]]});
     if (asset==="mark.svg") return route.fulfill({path:path.join(folder,"../birds/web/static/brand/mark.svg"),contentType:"image/svg+xml"});
     errors.push(url); return route.abort();
   });
-  const page=await p.goto(root);
+  const page=await p.goto(root,{waitUntil:boot==="slow"?"domcontentloaded":"load"});
   if (loopback) assert.equal(page.headers()["cache-control"],"no-store");
+  if (boot!=="normal") return {p,requests,state,errors};
+  if(origin===hosted){
+    await p.waitForSelector("#goal:visible");
+    if(chat)return {p,requests,state,errors};
+    await p.click("#rewrite-tab");
+  }
   await p.waitForSelector("#read:enabled");
   assert.equal(await p.evaluate(()=>window.reads),0);
   assert.equal(requests.length,0);
@@ -65,6 +88,47 @@ async function view(p,name){
   if (!process.env.SHOTS) return;
   fs.mkdirSync(process.env.SHOTS,{recursive:true});
   await p.screenshot({path:path.join(process.env.SHOTS,"microsoft-"+name+".png"),fullPage:true});
+}
+async function exerciseStartup(browser){
+  for (const [mode,language,message] of [
+    ["blocked","fr-FR",/Impossible de charger Office\.js/],
+    ["slow","en-US",/Office\.js is taking a while/],
+    ["late","fr-FR",/l’application ne répond pas encore/],
+    ["reject","en-US",/failed to initialize/],
+    ["throwing","fr-FR",/initialisation du complément a échoué/],
+    ["outside","en-US",/Open a document in Word/],
+  ]){
+    const {p,state,requests,errors}=await pane(browser,hosted,"Excel",320,language,mode);
+    await p.clock.fastForward(13000);
+    await p.locator("#guide").filter({hasText:message}).waitFor();
+    assert.ok(await p.isDisabled("#read"));
+    assert.equal(await p.isVisible("#retry"),mode!=="outside");
+    assert.ok(!(await p.innerText("body")).includes("internal detail"));
+    await view(p,"startup-"+mode);
+    if (mode==="slow") state.release();
+    if (mode==="late") await p.evaluate(()=>{window.ready({host:"Excel"});window.ready({host:"Excel"})});
+    if (mode==="blocked"){
+      assert.match(await p.innerText("#guide"),/appsforoffice\.microsoft\.com/);
+      state.boot="normal";
+      await Promise.all([p.waitForEvent("load"),p.click("#retry")]);
+      assert.equal(state.loads,2);
+    }
+    if (["blocked","slow","late"].includes(mode)){
+      await p.click("#rewrite-tab");
+      await p.waitForSelector("#read:enabled");
+      await p.clock.fastForward(13000);
+      assert.ok(await p.isHidden("#retry"));
+      assert.equal(await p.locator("#intent option").count(),4);
+      assert.equal(await p.locator("#examples button").count(),2);
+      await p.click("#read");
+      await p.waitForSelector("#source:visible");
+      assert.equal(await p.evaluate(()=>window.reads),1);
+    }
+    assert.equal(requests.length,0);
+    assert.deepEqual(errors,[]);
+    await p.close();
+  }
+  console.log("Office startup: CDN blocked or slow, retry, late or rejected onReady and no host OK");
 }
 async function exercise(browser,origin,host,width){
   const {p,requests,errors}=await pane(browser,origin,host,width);
@@ -250,7 +314,7 @@ const actions={
     {op:"add_slide",title:"Déplacements 2027",body:"Le train est prioritaire.",style:"content"},
   ],
 };
-const actionReply=list=>({json:{engine:"qwen-code",actions:list}});
+const actionReply=list=>({json:{engine:"qwen-code",actions:list,message:list.length?"Voici ma proposition.":""}});
 async function exercisePlan(browser,host,width){
   const {p,requests,state,errors}=await pane(browser,hosted,host,width);
   state.reply=actionReply(actions[host]);
@@ -273,7 +337,7 @@ async function exercisePlan(browser,host,width){
   await p.click("#plan");
   await p.waitForSelector("#apply-plan:enabled");
   assert.equal(requests.length,1);
-  assert.equal(requests[0].url,hosted+"/api/microsoft365/plan");
+  assert.equal(requests[0].url,hosted+"/api/microsoft365/chat");
   assert.equal(requests[0].headers["x-bird-office"],"1");
   assert.deepEqual(requests[0].body,{host:host.toLowerCase(),lang:"fr",instruction});
   assert.deepEqual(await p.evaluate(()=>window.prepared),actions[host]);
@@ -309,7 +373,7 @@ async function exercisePlan(browser,host,width){
   assert.deepEqual(await p.evaluate(()=>window.writes),[]);
   await p.click("#plan");
   await p.click("#apply-plan");
-  await p.getByText(/Modifications relues/).waitFor();
+  await p.getByText(/Appliqué et vérifié/).waitFor();
   assert.deepEqual(await p.evaluate(()=>window.writes),[actions[host]]);
   assert.ok(await p.isDisabled("#apply-plan"));
   assert.equal(await p.inputValue("#goal"),"");
@@ -383,7 +447,7 @@ async function planEdges(browser){
   ]){
     state.reply=reply;
     await p.tap("#plan");
-    await p.getByText(/No applicable actions/).waitFor();
+    await p.getByText(/Bird could not verify/).waitFor();
     assert.ok(await p.isHidden("#preview"));
     assert.ok(await p.isDisabled("#apply-plan"));
   }
@@ -415,9 +479,136 @@ async function planEdges(browser){
   console.log("actions no-selection path, pairing, refusal, changed target, verify and abort OK");
 }
 
+async function testChat(browser,width){
+  const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,"fr-FR","normal",true);
+  assert.equal(await p.evaluate(()=>window.reads),0);
+  assert.equal(requests.length,0);
+  await view(p,"chat-"+width);
+  await p.click(".ec-attach");
+  await p.getByText("Budget!B2:B3",{exact:true}).waitFor();
+  assert.equal(requests.length,0);
+  const instruction="Quel est le total ?";
+  const message="La somme des deux dépenses est de 166,50 €.";
+  await p.fill("#goal",instruction);
+  state.reply={json:{engine:"qwen-code",message,actions:[]}};
+  await p.press("#goal","Enter");
+  await p.locator(".ec-reply").waitFor();
+  assert.deepEqual(requests[0].body,{host:"excel",lang:"fr",instruction,
+    selection:{address:"Budget!B2:B3",values:[["42,50 €"],["124 €"]]}});
+  assert.equal(await p.inputValue("#goal"),"");
+  assert.ok(await p.isHidden("#preview"));
+  const followup="Ajoute le total en B4.";
+  await p.fill("#goal",followup);
+  state.reply={json:{engine:"qwen-code",message:"Je propose une formule de somme dans la cellule B4.",actions:[actions.Excel[3]]}};
+  await p.click("#plan");
+  await p.waitForSelector("#apply-plan:enabled");
+  assert.deepEqual(requests[1].body.history,[{role:"user",content:instruction},{role:"assistant",content:message}]);
+  assert.match(await p.innerText("#steps"),/B4/);
+  assert.equal(await p.locator(".ec-reply .ec-cell").last().innerText(),"B4");
+  assert.ok(await p.evaluate(()=>document.querySelector("#apply-plan").getBoundingClientRect().bottom<=
+    document.querySelector(".ec-composer").getBoundingClientRect().top));
+  await p.click(".ec-jump");
+  assert.equal(await p.locator(".ec-history button").count(),2);
+  await p.keyboard.press("Escape");
+  assert.ok(await p.isHidden(".ec-history"));
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  await view(p,"conversation-"+width);
+  await p.evaluate(()=>window.changed=true);
+  await p.click("#apply-plan");
+  await p.getByText(/document a changé/).waitFor();
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  await p.click("#plan");
+  await p.getByText(/document a changé/).waitFor();
+  assert.equal(requests.length,2);
+  await p.click(".ec-attachment button");
+  await p.click(".ec-new");
+  await p.click("#continue");
+  assert.equal(await p.locator(".ec-turn").count(),0);
+  assert.equal(await p.inputValue("#goal"),"");
+  await p.fill("#goal","Comment fonctionne une somme ?");
+  state.reply={json:{engine:"qwen-code",message:"Explication de la somme.",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.locator(".ec-reply").waitFor();
+  assert.equal(requests.at(-1).body.history,undefined);
+  assert.equal(requests.at(-1).body.selection,undefined);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Excel chat",width,"range, follow-up, preview, stale data and clear OK");
+}
+
+async function textChat(browser,host){
+  const {p,state,errors,requests}=await pane(browser,hosted,host,340,"fr-FR","normal",true);
+  assert.equal(await p.evaluate(()=>window.reads),0);
+  assert.ok(await p.isVisible("#goal"));
+  await p.click(".ec-attach");
+  await p.waitForSelector(".ec-attachment:visible");
+  const instruction="Résume cette sélection.\nGarde les dates.";
+  await p.fill("#goal",instruction);
+  state.reply={json:{engine:"qwen-code",message:"Prochaine réunion\n- Date à retenir\n- Réserver une salle\n\n| Étape | Date |\n| --- | --- |\n| Réunion | 12 juin |",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.waitForSelector(".ec-table td");
+  assert.deepEqual(requests[0].body,{host:host.toLowerCase(),lang:"fr",instruction,selection:sample});
+  assert.equal(await p.locator(".ec-reply li").count(),2);
+  assert.equal(await p.locator(".ec-reply th").count(),2);
+  await view(p,"answer-"+host);
+  await p.evaluate(()=>window.changed=true);
+  await p.fill("#goal","Reprends la date dans un titre.");
+  await p.click("#plan");
+  await p.getByText(/document a changé/).waitFor();
+  assert.equal(requests.length,1);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log(host,"chat, explicit selection, bullets, table and stale target OK");
+}
+
+async function budgetChat(browser,width){
+  const {p,state,errors,requests}=await pane(browser,hosted,"Excel",width,"en-US","normal",true);
+  const instruction="cree un budjet courses d'un mois pour une famille de 4";
+  const sheet="Courses",rows=[["Poste","Montant (€)"],["Fruits et légumes",0],["Viandes et poissons",0],
+    ["Produits laitiers",0],["Épicerie sèche",0],["Boissons",0],["Hygiène et entretien",0],["Divers",0]];
+  const plan=[
+    {op:"add_sheet",name:sheet},{op:"write_table",sheet,address:"A1",rows},
+    {op:"write_table",sheet,address:"A9",rows:[["Total"]]},
+    {op:"sum",sheet,address:"B9",source:"B2:B8"},
+    ...[["A1:B1","header"],["B2:B9","currency"],["A9:B9","bold"],["A1:B9","autofit"]]
+      .map(([address,style])=>({op:"format_range",sheet,address,style})),
+  ];
+  state.reply={json:{engine:"qwen-code",message:"Voici un budget mensuel pour quatre personnes. Renseignez vos dépenses dans la colonne B. Le total en B9 se mettra à jour.",actions:plan}};
+  await p.fill("#goal",instruction);
+  await p.press("#goal","Enter");
+  await p.waitForSelector("#apply-plan:enabled");
+  assert.equal(requests[0].body.instruction,instruction);
+  assert.equal(await p.locator(".ec-budget tr").count(),9);
+  assert.equal(await p.locator("#steps li").count(),8);
+  await view(p,"budget-"+width);
+  await p.click(".ec-all summary");
+  assert.ok(await p.isVisible("#steps"));
+  assert.match(await p.innerText("#steps"),/B2:B8/);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+  await p.click("#apply-plan");
+  await p.waitForSelector(".ec-result:not(:empty)");
+  assert.deepEqual(await p.evaluate(()=>window.writes),[plan]);
+  assert.equal(await p.locator(".ec-log .ec-budget tr").count(),9);
+  await p.fill("#goal","Où est le total ?");
+  state.reply={json:{engine:"qwen-code",message:"Le total sera en B9.",actions:[]}};
+  await p.press("#goal","Enter");
+  await p.getByText("Le total sera en",{exact:false}).waitFor();
+  assert.match(requests.at(-1).body.history[1].content,/Applied and checked in Excel/);
+  assert.match(requests.at(-1).body.history[1].content,/B2:B8/);
+  assert.deepEqual(await p.evaluate(()=>window.writes),[plan]);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Budget",width,"French in English Office, review, apply and follow-up OK");
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try {
+    for (const width of [400,320]) await budgetChat(browser,width);
+    for (const host of ["Word","PowerPoint"]) await textChat(browser,host);
+    for (const width of [400,320]) await testChat(browser,width);
+    await exerciseStartup(browser);
     for (const origin of [local,hosted])
       for (const [host,width] of [["Word",360],["Excel",320],["PowerPoint",460]]) await exercise(browser,origin,host,width);
     for (const [host,width] of [["Excel",320],["Word",360],["PowerPoint",320]]) await exercisePlan(browser,host,width);

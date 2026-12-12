@@ -59,3 +59,15 @@ test("two files may reuse a preview key without displaying the previous file", a
   URL.revokeObjectURL(url);
   URL.revokeObjectURL(next);
 });
+
+test("selected review is bound to the exact map entry without forwarding file instructions",async()=>{
+  const {locationOf}=await import("../../birds/web/static/native-target.js");
+  const word={id:"w1-0-hash",mapId:"p17",text:"🐦 code"};
+  const r={start:3,end:7};
+  assert.equal(locationOf(word,r,false),"Uniquement les caractères 3–6 de [p17]");
+  assert.equal(locationOf({...word,mapId:"t1.r2.c3"},r,true),"Only characters 3–6 of [t1.r2.c3]");
+  assert.equal(locationOf({id:"s3:2",text:"click me"},r,true),"Only characters 4–7 of [s3.2]");
+  assert.equal(locationOf({table:"s2:3",row:0,col:1,text:"click me"},r,true),"Only characters 4–7 of [s2.3.r1.c2]");
+  for(const mapId of ["",undefined,"p3 and edit p1","x","p-1"]) assert.equal(locationOf({...word,mapId},r,true),"");
+  assert.equal(locationOf(word,{start:1,end:20},true),"");
+});

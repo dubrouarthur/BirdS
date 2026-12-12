@@ -4,6 +4,7 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from xml.dom import minidom
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
@@ -14,11 +15,20 @@ _BRAND = Path(__file__).parent / "static" / "brand"
 _BASE = "/microsoft365/"
 _PAGES = {_BASE, _BASE + "index.html"}
 _PRODUCTION = "https://www.askbird.io" + _BASE
+ICONS = {f"icon-{size}.png": size for size in (16, 32, 64, 80)}
+_INSTALLERS = {
+    "windows.zip": ("Bird-Windows", {"Bird-Windows.cmd": "launch-windows.cmd",
+                                     "Bird-Windows.ps1": "install-windows.ps1"}),
+    "mac.zip": ("Bird-Mac", {"Bird-Mac.command": "install-mac.command"}),
+}
 _FILES = {
     "panel.css": "text/css",
     "panel.js": "text/javascript",
     "word.js": "text/javascript",
     "excel.js": "text/javascript",
+    "office-chat.js": "text/javascript",
+    "chat-reply.js": "text/javascript",
+    "excel-context.js": "text/javascript",
     "powerpoint.js": "text/javascript",
     "action-preview.js": "text/javascript",
     "excel-actions.js": "text/javascript",
@@ -44,6 +54,50 @@ def panel_headers(headers) -> None:
     headers["Content-Security-Policy"] = _CSP
 
 
+def _commands():
+    # ShowTaskpane opens the same origin as the base manifest. No background command runtime.
+    icons = "".join(f'<bt:Image size="{n}" resid="Bird.Icon{n}"/>' for n in (16, 32, 80))
+    hosts = "".join(f"""
+      <Host xsi:type="{name}"><DesktopFormFactor>
+        <ExtensionPoint xsi:type="PrimaryCommandSurface">
+          <OfficeTab id="TabHome"><Group id="Bird.{name}.Group">
+            <Label resid="Bird.Name"/><Icon>{icons}</Icon>
+            <Control xsi:type="Button" id="Bird.{name}.Open">
+              <Label resid="Bird.Open"/>
+              <Supertip><Title resid="Bird.Open"/><Description resid="Bird.Help"/></Supertip>
+              <Icon>{icons}</Icon>
+              <Action xsi:type="ShowTaskpane">
+                <TaskpaneId>Bird.Pane</TaskpaneId><SourceLocation resid="Bird.URL"/>
+              </Action>
+            </Control>
+          </Group></OfficeTab>
+        </ExtensionPoint>
+      </DesktopFormFactor></Host>""" for name in ("Document", "Workbook", "Presentation"))
+    images = "".join(f'<bt:Image id="Bird.Icon{n}" DefaultValue="{_PRODUCTION}icon-{n}.png"/>'
+                     for n in (16, 32, 80))
+    return f"""<VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+      xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="VersionOverridesV1_0">
+      <Hosts>{hosts}</Hosts>
+      <Resources>
+        <bt:Images>{images}</bt:Images>
+        <bt:Urls><bt:Url id="Bird.URL" DefaultValue="{_PRODUCTION}"/></bt:Urls>
+        <bt:ShortStrings>
+          <bt:String id="Bird.Name" DefaultValue="Bird"/>
+          <bt:String id="Bird.Open" DefaultValue="Ouvrir Bird">
+            <bt:Override Locale="en-US" Value="Open Bird"/><bt:Override Locale="en-GB" Value="Open Bird"/>
+          </bt:String>
+        </bt:ShortStrings>
+        <bt:LongStrings>
+          <bt:String id="Bird.Help" DefaultValue="Réviser la sélection ou préparer des modifications avec Bird.">
+            <bt:Override Locale="en-US" Value="Review the selection or prepare changes with Bird."/>
+            <bt:Override Locale="en-GB" Value="Review the selection or prepare changes with Bird."/>
+          </bt:String>
+        </bt:LongStrings>
+      </Resources>
+    </VersionOverrides>"""
+
+
 @lru_cache(maxsize=1)
 def _manifest() -> bytes:
     # Keep the sideload manifest and ID independent of the installed localhost pilot.
@@ -53,6 +107,7 @@ def _manifest() -> bytes:
             return doc.getElementsByTagName(tag)[0]
 
         element("Id").firstChild.data = "0264b839-7b44-42ac-b713-61cc3600fe69"
+        element("Version").firstChild.data = "1.1.0.0"
         title = element("DisplayName")
         title.setAttribute("DefaultValue", "Bird pour Microsoft 365")
         for translation in title.getElementsByTagName("Override"):
@@ -60,15 +115,33 @@ def _manifest() -> bytes:
         element("SourceLocation").setAttribute("DefaultValue", _PRODUCTION)
         element("IconUrl").setAttribute("DefaultValue", _PRODUCTION + "icon-32.png")
         element("HighResolutionIconUrl").setAttribute("DefaultValue", _PRODUCTION + "icon-64.png")
+        with minidom.parseString(_commands()) as commands:
+            doc.documentElement.appendChild(doc.importNode(commands.documentElement, deep=True))
         return doc.toxml(encoding="UTF-8")
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=4)
 def _icon(size: int) -> bytes:
     with Image.open(_BRAND / "icon-192.png") as original:
         out = BytesIO()
         original.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS).save(out, format="PNG")
         return out.getvalue()
+
+
+@lru_cache(maxsize=2)
+def _archive(name: str) -> bytes:
+    _, files = _INSTALLERS[name]
+    out = BytesIO()
+    with ZipFile(out, "w") as archive:
+        for label, src in files.items():
+            raw = (_ROOT / src).read_bytes()
+            if name == "windows.zip":
+                raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            item = ZipInfo(label, (2026, 12, 12, 0, 0, 0))
+            item.create_system = 3
+            item.external_attr = (0o100755 if label.endswith(".command") else 0o100644) << 16
+            archive.writestr(item, raw, compress_type=ZIP_DEFLATED)
+    return out.getvalue()
 
 
 def register(app: FastAPI) -> None:
@@ -87,8 +160,13 @@ def register(app: FastAPI) -> None:
 
     @app.get(_BASE + "{name}", include_in_schema=False)
     def asset(name: str):
-        if name in ("icon-32.png", "icon-64.png"):
-            return Response(_icon(32 if name == "icon-32.png" else 64), media_type="image/png", headers=headers)
+        if name in ICONS:
+            return Response(_icon(ICONS[name]), media_type="image/png", headers=headers)
+        if name in _INSTALLERS:
+            filename = _INSTALLERS[name][0] + ".zip"
+            return Response(_archive(name), media_type="application/zip", headers={
+                **headers, "Content-Disposition": f'attachment; filename="{filename}"',
+            })
         if name not in _FILES:
             return Response(status_code=404)
         path = (_BRAND if name == "mark.svg" else _ROOT) / name

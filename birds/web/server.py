@@ -1136,7 +1136,7 @@ def create_app(
             frame_headers(headers)  # the sandboxed preview frame has its own, stricter-on-network policy
         if status == 200 and ms365.is_panel(request) and headers.get("content-type", "").startswith("text/html"):
             ms365.panel_headers(headers)
-        if status == 200 and path in ("/microsoft365/icon-32.png", "/microsoft365/icon-64.png"):
+        if status == 200 and path.startswith("/microsoft365/") and path.removeprefix("/microsoft365/") in ms365.ICONS:
             headers["Cross-Origin-Resource-Policy"] = "cross-origin"
 
     app.add_middleware(HTTPHeaders, guard=refuse_frame, update=security_headers)

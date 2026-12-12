@@ -18,7 +18,8 @@ SUITES = (
     "model_picker", "repo_picker", "session_web", "model_capabilities", "home_quick",
     "chat_recovery", "native_office_review", "native_coedit", "native_upload", "native_table", "native_size", "office_keep",
     "native_structure", "workbook_delivered_edit", "workbook_retry", "workbook_address", "image_progress", "chat_image_edit",
-    "office_install", "workbook_chart_move", "native_reading", "workbook_add_sheet",
+    "office_install", "workbook_chart_move", "native_reading", "workbook_add_sheet", "native_target",
+    "native_guides", "workbook_selection", "ms365",
 )
 
 

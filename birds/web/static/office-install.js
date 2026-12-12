@@ -1,3 +1,4 @@
+import {installers} from "./office-steps.js";
 import {button, h, icon, state} from "./core.js";
 import {sheet} from "./lazy.js";
 
@@ -14,7 +15,7 @@ export async function openOffice(){
     (nav.getClientRects().length && getComputedStyle(nav).visibility!=="hidden"?nav:document.getElementById("btn-menu"))?.focus();
   };
   const manifest="/microsoft365/manifest.xml";
-  const download=button("btn-primary","download",L("Télécharger le complément","Download add-in"),async()=>{
+  const download=button("btn-primary","download",L("Télécharger le XML","Download XML"),async()=>{
     download.disabled=true;
     try {
       const r=await fetch(manifest,{cache:"no-store"});
@@ -61,37 +62,29 @@ export async function openOffice(){
     try {await navigator.clipboard.writeText(url); status.textContent=L("Lien copié.","Link copied.")}
     catch {status.textContent=url}
   });
-  const step=(title,...body)=>h("li",{},h("strong",{text:title}),h("p",{},...body));
-  const help="https://learn.microsoft.com/"+L("fr-fr","en-us")+"/office/dev/add-ins/testing/sideload-office-add-ins-for-testing";
-  const unavailable=state.health?.models_off===true;
+  const unavailable=state.health?.models_off===true ||
+    state.health?.models?.length>0 && !state.health.models.some(m=>m.available);
+  const setup=installers({L,modal,status,restore,download,link});
   modal.append(
     h("header",{},h("span",{class:"oi-mark"},icon("make_document")),
       h("span",{text:L("Complément Bird · Pilote","Bird add-in · Pilot")}),close),
     h("h2",{id:"oi-title",text:L("Installer dans Microsoft 365","Install in Microsoft 365")}),
-    h("p",{text:L("Créez une feuille, ajoutez des diapositives ou corrigez un texte. Vérifiez les changements avant de les appliquer.",
-      "Create a sheet, add slides or revise text. Check the changes before applying them.")}),
+    h("p",{text:L("Choisissez où vous utilisez Office.",
+      "Choose where you use Office.")}),
     h("div",{class:"oi-apps"},[["Word","make_document"],["Excel","make_sheet"],["PowerPoint","make_slides"]]
       .map(([text,name])=>h("span",{},icon(name),text))),
-    h("ol",{},
-      step(L("Téléchargez le fichier d’installation","Download the installation file"),
-        L("Un seul fichier XML pour les trois applications.","One XML file for all three apps.")),
-      step(L("Ouvrez un fichier dans Office sur le web","Open a file in Office on the web"),
-        L("Dans Accueil → Compléments → Autres compléments → Mes compléments, choisissez « Charger mon complément » et sélectionnez le fichier XML.",
-          "Go to Home → Add-ins → More Add-ins → My Add-ins, choose Upload My Add-in and select the XML file.")),
-      step(L("Ouvrez Bird dans le ruban","Open Bird from the ribbon"),
-        L("Dans le volet, choisissez « Réécrire » pour une sélection ou « Agir » pour préparer des modifications.",
-          "Choose Rewrite for a selection or Act in to prepare changes in the pane."))),
+    ...setup,status,
     h("details",{},h("summary",{text:L("Se connecter à Bird dans Office","Sign in to Bird in Office")}),
       h("p",{},L("Si Office vous le demande, ce code autorise les suggestions avec votre compte pendant 15 minutes. Gardez-le privé.",
         "If prompted by Office, use this private code to allow suggestions on your account for 15 minutes.")),pair),
     h("details",{},h("summary",{text:L("Mon organisation bloque l’installation","My organization blocks installation")}),
       h("p",{},L("Votre administrateur peut déployer le complément dans les ","Your admin can deploy the add-in through "),
         link(L("applications intégrées","Integrated apps"),"https://admin.microsoft.com/#/Settings/IntegratedApps"),L(" de Microsoft 365."," in Microsoft 365.")),copy),
-    h("p",{class:"oi-privacy",text:L("Office demande l’accès en lecture et écriture. L’agent reçoit votre consigne, la langue et l’application. Le texte sélectionné est envoyé uniquement pour une réécriture.",
-      "Office requests read and write access. Bird receives your request, language and app. Only a rewrite sends the selected text.")}),
+    h("p",{class:"oi-privacy",text:L("Office demande l’accès en lecture et écriture. Bird reçoit vos messages récents et le texte sélectionné ou les cellules que vous joignez. Réécrire envoie le passage choisi.",
+      "Office requests read and write access. Bird receives recent messages and the selected text or cells you attach. Rewrite sends the selected passage.")}),
     unavailable ? h("p",{class:"oi-off",text:L("Suggestions IA momentanément indisponibles. L’édition manuelle reste accessible.",
       "AI suggestions are temporarily unavailable. Manual editing is still available.")}) : "",
-    status,h("footer",{},download,link(L("Guide Microsoft","Microsoft guide"),help)));
+  );
   document.body.append(modal);
   modal.showModal();
 }

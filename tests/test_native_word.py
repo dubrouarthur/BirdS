@@ -614,6 +614,67 @@ def test_word_font_and_spacing_are_validated_as_block_options_only():
             process(raw, [{"id": block["id"], **invalid}])
 
 
+def test_chat_addresses_target_the_selected_duplicate_and_cell_after_a_native_insertion():
+    from birds.canvas import officemap
+
+    doc = Document()
+    doc.add_paragraph("Même texte")
+    table = doc.add_table(rows=2, cols=3)
+    for cell in table._cells:
+        cell.text = "Même texte"
+    doc.add_page_break()
+    doc.add_paragraph("Même texte")
+    raw = saved(doc)
+    _, blocks = process(raw, [])
+    assert [(b["mapId"], b["page"]) for b in blocks if "cell" not in b] == [("p1", 1), ("p3", 2)]
+    raw, blocks = process(raw, [{"id": "new:before", "after": blocks[0]["id"], "text": "Inséré"}])
+    assert process(raw, [])[1] == blocks
+    last = next(b for b in blocks if b["page"] == 2)
+    cell = next(b for b in blocks if b.get("cell", {}).get("row") == 1 and b["cell"]["col"] == 2)
+    assert last["mapId"] == "p4" and cell["mapId"] == "t1.r2.c3"
+    items = {it["id"]: it for it in officemap.items_of(raw, "test.docx")[1]}
+    assert items["p4"]["text"] == last["text"] == items["t1.r2"]["cells"][2] == cell["text"]
+    out, _ = officemap.apply(raw, "test.docx", [
+        {"op": "set_text", "id": last["mapId"], "text": "Page deux"},
+        {"op": "set_text", "id": cell["mapId"], "text": "Cellule cible"},
+    ])
+    opened = Document(io.BytesIO(out))
+    assert [p.text for p in opened.paragraphs] == ["Même texte", "Inséré", "", "Page deux"]
+    assert [c.text for c in opened.tables[0]._cells] == ["Même texte"] * 5 + ["Cellule cible"]
+
+
+def test_no_chat_address_for_split_linked_or_incomplete_text_or_complex_grids():
+    doc = Document()
+    run = doc.add_paragraph().add_run("Avant")
+    run.add_break(WD_BREAK.PAGE)
+    run.add_text("Après")
+    p = doc.add_paragraph("Texte et ")
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), doc.part.relate_to("https://example.org", RT.HYPERLINK, is_external=True))
+    link.append(p.add_run("lien")._r)
+    p._p.append(link)
+    doc.add_paragraph("Trait").runs[0]._r.append(OxmlElement("w:noBreakHyphen"))
+    nested = doc.add_table(rows=1, cols=1).cell(0, 0)
+    nested.text = "Externe"
+    nested.add_table(rows=1, cols=1).cell(0, 0).text = "Interne"
+    horizontal = doc.add_table(rows=1, cols=2)
+    horizontal.cell(0, 0).merge(horizontal.cell(0, 1)).text = "Fusion"
+    vertical = doc.add_table(rows=2, cols=1)
+    vertical.cell(0, 0).merge(vertical.cell(1, 0)).text = "Vertical"
+    shifted = doc.add_table(rows=1, cols=1)
+    shifted.cell(0, 0).text = "Décalé"
+    before = OxmlElement("w:gridBefore")
+    before.set(qn("w:val"), "1")
+    shifted.rows[0]._tr.get_or_add_trPr().append(before)
+    simple = doc.add_table(rows=1, cols=2)
+    simple.cell(0, 0).text = "Un"
+    simple.cell(0, 0).add_paragraph("Deux")
+    simple.cell(0, 1).text = "Simple"
+    doc.add_paragraph("Fin")
+    _, blocks = process(saved(doc), [])
+    assert [(b["text"], b["mapId"]) for b in blocks if "mapId" in b] == [("Simple", "t5.r1.c2"), ("Fin", "p4")]
+
+
 def test_native_paragraph_styles_align_and_create_without_overwriting_other_properties():
     doc = Document()
     p = doc.add_heading("Rapport", 2)

@@ -96,8 +96,15 @@ function host(t) {
         calculate() {
           enqueue('calculate', () => {
             const target = cell(r, c, s);
-            assert.equal(target.formula, '=SUM(B2:B3)');
-            target.value = cell(1, 1, s).value + cell(2, 1, s).value;
+            // Deliberately support only a vertical native SUM in column B, never evaluate model text.
+            const source = /^=SUM\(B(\d+):B(\d+)\)$/.exec(target.formula);
+            assert.ok(source && +source[1] >= 1 && +source[1] <= +source[2] && +source[2] <= r);
+            target.value = 0;
+            for (let i = +source[1] - 1; i < +source[2]; i++) {
+              const value = cell(i, 1, s).value;
+              if (typeof value === 'number') target.value += value;
+            }
+            if (state.flatten) delete target.formula;
           });
         },
         format: {
@@ -138,6 +145,107 @@ function host(t) {
   globalThis.Excel = { run };
   return { state, cell, active, sheet };
 }
+
+// Standalone fixture, also exercised with the actual chat response from test_ms365_budget.py.
+const groceries = 'Courses du mois';
+const categories = ['Fruits et légumes', 'Épicerie', 'Produits laitiers', 'Pain'];
+function monthlyBudget() {
+  const expected = [
+    add(groceries),
+    table('A1', [['Catégorie', 'Montant (€)'], ...categories.map(name => [name, 0])], groceries),
+    table('A6', [['Total']], groceries), sum('B6', 'B2:B5', groceries),
+    fmt('A1:B1', 'header', groceries), fmt('B2:B6', 'currency', groceries),
+    fmt('A6:B6', 'bold', groceries), fmt('A1:B6', 'autofit', groceries),
+  ];
+  if (!process.env.BIRD_TEST_BUDGET_ACTIONS) return expected;
+  const actual = JSON.parse(process.env.BIRD_TEST_BUDGET_ACTIONS);
+  assert.deepEqual(actual, expected);
+  return actual;
+}
+
+test('monthly groceries: preview is inert, one approval writes eight steps and a live zero-valued total', async t => {
+  const { active, cell, state } = host(t);
+  cell(0, 0).value = 'Keep this cell';
+  const actions = monthlyBudget();
+  const apply = await prepareExcel(actions);
+  assert.deepEqual(state.writes, []);
+  assert.deepEqual(state.sheets, [active]);
+  // Another response or a changed preview must not modify the approved amounts or sum range.
+  actions[1].rows[1][1] = 900;
+  actions[3].source = 'B1:B6';
+  await apply();
+  const s = state.active;
+  assert.equal(s.name, groceries);
+  assert.deepEqual(state.sheets, [active, s]);
+  assert.equal(active.cells.size, 1);
+  assert.equal(cell(0, 0).value, 'Keep this cell');
+  assert.equal(s.cells.size, 12);
+  for (const [i, label] of ['Catégorie', ...categories, 'Total'].entries()) {
+    assert.equal(cell(i, 0, s).value, label);
+    assert.equal(cell(i, 1, s).value, i ? 0 : 'Montant (€)');
+    assert.equal(cell(i, 1, s).number, i ? '#,##0.00 "€"' : 'General');
+    assert.equal(cell(i, 1, s).formula, i === 5 ? '=SUM(B2:B5)' : undefined);
+    for (const j of [0, 1]) {
+      assert.equal(cell(i, j, s).bold, i === 0 || i === 5);
+      assert.equal(cell(i, j, s).fill, i === 0 ? '#153462' : '');
+      assert.equal(s.widths.get(j), 82);
+    }
+  }
+  assert.ok(state.reads >= 8, 'reread all native targets and the sum source');
+  assert.equal(state.writes.filter(op => op === 'formula').length, 1);
+  await assert.rejects(apply(), { message: 'changed' });
+  // User changes the first and last amounts. Excel must sum both, excluding the label and the total.
+  cell(1, 1, s).value = 18.75;
+  cell(4, 1, s).value = 1.50;
+  await Excel.run(async ctx => {
+    ctx.workbook.worksheets.getActiveWorksheet().getRangeByIndexes(5, 1, 1, 1).calculate();
+    await ctx.sync();
+  });
+  assert.equal(cell(5, 1, s).value, 20.25);
+});
+
+test('monthly groceries: changed workbook or newly occupied name cancels the whole proposal', async t => {
+  for (const drift of [
+    h => h.state.sheets.push(h.sheet(groceries.toUpperCase())),
+    h => h.state.created++, h => h.state.active = h.sheet('Other'),
+    h => h.state.protected = true, () => { globalThis.Excel = {}; },
+  ]) {
+    const h = host(t);
+    const apply = await prepareExcel(monthlyBudget());
+    drift(h);
+    await assert.rejects(apply(), { message: 'changed' });
+    assert.deepEqual(h.state.writes, []);
+  }
+});
+
+test('monthly groceries: a static zero is not a verified formula and the write cannot be retried', async t => {
+  const { state, cell } = host(t);
+  state.flatten = true;
+  const apply = await prepareExcel(monthlyBudget());
+  await assert.rejects(apply(), { message: 'verify' });
+  assert.equal(cell(5, 1, state.active).value, 0);
+  assert.equal(cell(5, 1, state.active).formula, undefined);
+  const writes = [...state.writes];
+  await assert.rejects(apply(), { message: 'changed' });
+  assert.deepEqual(state.writes, writes);
+});
+
+test('monthly groceries: reject injected cells, circular totals, model shorthand and other Office hosts', async t => {
+  const { state } = host(t);
+  for (const corrupt of [
+    a => a[1].rows[2][0] = "' ＝A1", a => a[1].rows[3][1] = '=1+2',
+    a => a[2].rows[0].push(0), a => a[3].source = 'B2:B6', a => a[3].source = 'Other!B2:B5',
+    a => a[7] = { op: 'append_text', text: 'X', style: 'body' },
+    a => a[7] = { op: 'add_slide', title: 'X', body: 'Y', style: 'cover' },
+    a => a.splice(0, a.length, { op: 'create_budget', name: groceries, headers: a[1].rows[0], rows: a[1].rows.slice(1) }),
+  ]) {
+    const actions = monthlyBudget();
+    corrupt(actions);
+    await assert.rejects(prepareExcel(actions), { message: 'invalid' });
+  }
+  assert.deepEqual(state.writes, []);
+  assert.equal(state.reads, 0);
+});
 
 test('one approved batch creates, types, styles, sums, fits, activates and checks the first new sheet', async t => {
   const { state, cell } = host(t);

@@ -556,6 +556,66 @@ def _thumbnails(z, blocks):
             block.info["thumbnail"] = url
 
 
+def _map_targets(body, blocks):
+    """Match officemap._docx_body and _TableEdits.target on the original nodes.
+
+    The native editor also sees partial paragraphs and nested tables. Only send a
+    chat target if set_text would replace precisely the visible text of this block.
+    """
+    visible = {b.paragraph: b.info for b in blocks.values() if b.info["kind"] == "text"}
+
+    def mark(p, address):
+        info = visible.get(p)
+        if not info or not info["text"].strip():
+            return
+        # Restrict to unambiguous python-docx Paragraph.text and Run.text semantics.
+        # Replacing a paragraph with a hyperlink or picture could drop its relationship.
+        text = []
+        for run in p:
+            if run.tag == _W + "pPr":
+                continue
+            if run.tag != _W + "r":
+                return
+            for node in run:
+                if node.tag == _W + "rPr":
+                    continue
+                if node.tag == _W + "br" and node.get(_W + "type", "textWrapping") != "textWrapping":
+                    return
+                if node.tag != _W + "t" and node.tag not in _BREAKS:
+                    return
+                text.append(_content(node))
+        if "".join(text) == info["text"]:
+            info["mapId"] = address
+
+    paragraph = table = 0
+    for child in body:
+        if not isinstance(child.tag, str):
+            continue
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            # Count even empty, protected or skipped paragraphs, separately from tables.
+            paragraph += 1
+            if child.tag == _W + "p":
+                mark(child, f"p{paragraph}")
+        elif tag == "tbl":
+            table += 1
+            if child.tag != _W + "tbl":
+                continue
+            cols = len(child.findall(f"{_W}tblGrid/{_W}gridCol"))
+            rows = child.findall(_W + "tr")
+            # A row's logical column number and its XML cell index can differ.
+            if (not cols or child.find(f".//{_W}tbl") is not None
+                    or any(child.find(".//" + _W + name) is not None
+                           for name in ("gridBefore", "gridAfter", "gridSpan", "hMerge", "vMerge"))
+                    or any(len(row.findall(_W + "tc")) != cols for row in rows)):
+                continue
+            for i, row in enumerate(rows, 1):
+                for j, cell in enumerate(row.iterchildren(_W + "tc"), 1):
+                    paras = cell.findall(_W + "p")
+                    if len(paras) == 1 and all(n.tag in (_W + "tcPr", _W + "p") for n in cell):
+                        mark(paras[0], f"t{table}.r{i}.c{j}")
+
+
 def _blocks(body, raw, styles):
     stamp = hashlib.sha256(raw).hexdigest()[:16]
     cells, grids = _cells(body)
@@ -627,6 +687,7 @@ def _blocks(body, raw, styles):
             if how is None or how.get(_VAL) in ("nextPage", "evenPage", "oddPage"):
                 page += 1
     _move_groups(blocks)
+    _map_targets(body, blocks)
     return blocks
 
 

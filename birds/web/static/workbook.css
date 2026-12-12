@@ -2,8 +2,12 @@
 /* Lazy workbook UI. Pair theme colours with visible change marks and error icons. */
 
 .wb-card {gap:0;padding:0}
+/* Let just the expanded format menu escape the rounded card, including a wrapped action row. */
+.wb-card:has(.wb-dl[open]) {overflow:visible}
+.wb-card .wb-actions {margin-inline-start:auto}
 .wb-card > * {padding-inline:14px}
 .wb-head {display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding-block:14px 12px;border-block-end:1px solid var(--line)}
+.wb-card .wb-head:has(+ .wb-live) {border-block-end:0}
 .wb-title {flex:1 1 160px;min-inline-size:0}
 .wb-name {margin:0}
 .wb-meta {margin:2px 0 0}
@@ -275,7 +279,9 @@
 .wb-tab {min-block-size:36px;padding:0 14px;border:0;border-block-start:2px solid transparent;background:none;color:var(--muted);font:inherit;font-size:0.85rem;white-space:nowrap;cursor:pointer}
 .wb-tab[aria-selected="true"] {border-block-start-color:var(--accent);background:var(--surface);color:var(--ink);font-weight:600}
 .wb-tabsel {display:none;min-inline-size:80px}
-.wb-status {margin:0 0 0 auto;color:var(--ink-2);font-size:0.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-status {display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:12px;min-inline-size:0;margin:0 0 0 auto;color:var(--ink-2);font-size:0.8rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wb-status:empty {display:none}
+.wb-status strong {color:var(--ink);font-weight:600}
 .wb-menu {z-index:40}
 
 @media (max-width:640px) {

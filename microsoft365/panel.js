@@ -1,4 +1,5 @@
 import {readExcel} from "./excel.js";
+import {officeChat} from "./office-chat.js";
 import {readWord} from "./word.js";
 import {readPowerPoint} from "./powerpoint.js";
 
@@ -46,7 +47,7 @@ export function agentRequest(host,selection,instruction,lang){
 
 export function planRequest(host,instruction,lang){
   if (!["word","excel","powerpoint"].includes(host) || !["fr","en"].includes(lang)) throw new Error("unsupported");
-  if (!validLine(instruction,500)) throw new Error("instruction");
+  if (typeof instruction!=="string" || !validLine(instruction.replaceAll("\n"," "),500)) throw new Error("instruction");
   return {host,instruction,lang};
 }
 
@@ -96,7 +97,7 @@ async function officeRequest({request,intent,code,signal,plan}){
   if (!hosted && (plan || !Object.hasOwn(instructions,intent) || code)) throw new Error("instruction");
   const headers={"Content-Type":"application/json","X-Bird-Office":"1"};
   if (code) headers["X-Bird-Office-Code"]=code;
-  const url=plan?"/api/microsoft365/plan":"/api/microsoft365/agent";
+  const url=plan?"/api/microsoft365/chat":"/api/microsoft365/agent";
   const response=await fetch(hosted?url:"/microsoft365/propose",{
     method:"POST",mode:"same-origin",credentials:hosted?"same-origin":"omit",
     cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal,headers,
@@ -111,10 +112,11 @@ async function officeRequest({request,intent,code,signal,plan}){
     throw new Error("invalid");
   const data=await response.json();
   if (hosted && data?.engine!=="qwen-code") throw new Error("invalid");
-  if (plan){
-    if (!Array.isArray(data.actions) || data.actions.length<1 || data.actions.length>8 ||
-        (code && JSON.stringify(data.actions).includes(code))) throw new Error("invalid");
-    return data.actions;
+  if(plan){
+    if(typeof data.message!=="string" || !data.message.trim() || data.message.length>2000 ||
+      !Array.isArray(data.actions) || data.actions.length>8 || (code && JSON.stringify(data).includes(code)))
+      throw new Error("invalid");
+    return data;
   }
   const text=hosted?data.proposal:data?.text;
   if (!validText(request.host,text) || (code && text.includes(code))) throw new Error("invalid");
@@ -134,9 +136,11 @@ function mount(host){
     [Office.HostType.PowerPoint]:[readPowerPoint,tr("Affiner une diapositive","Refine a slide"),
       tr("Sélectionnez un titre ou une zone de texte simple.","Select a title or a plain text box.")],
   };
-  if (!host || !Object.hasOwn(entries,host)) return;
+  if (!host || !Object.hasOwn(entries,host)) return false;
   const [capture,heading,hint]=entries[host];
   const app=host.toLowerCase(), lang=en?"en":"fr";
+  document.documentElement.lang=lang;
+  document.title=tr("Bird pour Microsoft 365","Bird for Microsoft 365");
   const messages={
     selection:tr("Sélectionnez un seul texte simple sur une ligne, de 2 000 caractères maximum.","Select plain text on one line, up to 2,000 characters."),
     login:tr("Connectez votre compte Bird pour demander une proposition.","Connect your Bird account to request a suggestion."),
@@ -156,6 +160,7 @@ function mount(host){
     invalid:tr("La réponse est incomplète ou inadaptée à la sélection. Votre texte est conservé.","The response is incomplete or unsuitable for this selection. Your text was kept."),
   };
   const planMessages={...messages,
+    instruction:tr("Saisissez une demande de 500 caractères maximum.","Enter a request up to 500 characters."),
     readonly:tr("Le document est en lecture seule. Ouvrez-le en mode modification pour utiliser ces actions.",
       "This document is read-only. Open it in editing mode to use these actions."),
     version:tr("Cette version d’Office ne prend pas en charge ces actions. Mettez Office à jour ou utilisez Microsoft 365 sur le web.",
@@ -166,16 +171,14 @@ function mount(host){
     verify:tr("Certaines actions ont pu être appliquées. Vérifiez le document avant de recommencer.",
       "Some changes may have been applied. Check the document before trying again."),
     cancelled:tr("Demande annulée. La consigne est conservée.","Request cancelled. Your instruction was kept."),
-    invalid:tr("Aucune action applicable. Précisez la destination et le contenu de votre demande.",
-      "No applicable actions. Specify the destination and content of your request."),
+    invalid:tr("Bird n’a pas pu vérifier cette proposition. Rien n’a été modifié. Votre demande est conservée, vous pouvez la renvoyer.",
+      "Bird could not verify this proposal. Nothing changed. Your message is ready to send again."),
     quota:tr("Limite quotidienne atteinte. Réessayez demain.","Daily limit reached. Try again tomorrow."),
     paused:tr("Le modèle est en pause. Réessayez plus tard.","The model is paused. Try again later."),
     unavailable:tr("L’agent est indisponible. Réessayez plus tard.","The agent is unavailable. Try again later."),
     access:tr("Votre compte n’a pas accès à ces actions.","Your account cannot use these actions."),
   };
   if (en){
-    document.documentElement.lang="en";
-    document.title="Bird for Microsoft 365";
     for (const [id,label] of Object.entries({read:"Read selection",reset:"Clear","intent-label":"Ask Bird",
       "rewrite-tab":"Rewrite","action-title":"What should Bird do?","goal-label":"Your instruction",
       "examples-label":"See examples",plan:"Prepare actions","plan-stop":"Cancel request","discard-plan":"Cancel",
@@ -213,7 +216,7 @@ function mount(host){
         $("examples").open=false;
         $("goal").dispatchEvent(new Event("input"));
         $("goal").focus();
-      },!!$("goal").value);
+      },!!$("goal").value || !!prepared);
       $("examples").append(button);
     }
     $("signin").onclick=event=>{
@@ -236,8 +239,9 @@ function mount(host){
   const actionPrivacy=$("action-privacy").textContent;
   $("action-guide").setAttribute("aria-live","polite");
   let selection, busy=false, spent=false, pending, controller, revision=0, expiry;
-  let planning=false, prepared=null, planRevision=0, hostIssue=null;
-  function invalidate(){
+  let planning=false, prepared=null, planRevision=0, hostIssue=null, chat, linked=false;
+  function invalidate(restore=false){
+    if(restore && chat && prepared && !$("goal").value)$("goal").value=prepared.instruction;
     prepared=null;
     planRevision++;
     $("preview").hidden=true;
@@ -245,7 +249,9 @@ function mount(host){
     $("apply-plan").disabled=true;
   }
   function forget(){
-    invalidate();
+    linked=false;
+    chat?.forget();
+    invalidate(true);
     clearTimeout(expiry);
     $("access").classList.remove("linked");
     $("access-title").textContent=accessTitle;
@@ -254,6 +260,8 @@ function mount(host){
   }
   $("forget").onclick=()=>{ forget(); $("code").focus() };
   $("code").oninput=()=>{
+    if(linked)chat?.forget();
+    linked=false;
     invalidate();
     clearTimeout(expiry);
     refresh();
@@ -285,12 +293,13 @@ function mount(host){
     $("actions-tab").disabled=$("rewrite-tab").disabled=locked;
     $("goal").disabled=locked;
     for (const button of $("examples").querySelectorAll("button")) button.disabled=locked;
-    $("plan").disabled=locked || !$("goal").value.trim() || !!hostIssue;
-    $("plan").hidden=!!controller || !!prepared;
+    $("plan").disabled=locked || !!prepared || !$("goal").value.trim() || !!hostIssue;
+    $("plan").hidden=!!controller;
     $("plan-stop").hidden=!controller || !planning;
     $("preview").hidden=!prepared;
     $("apply-plan").disabled=locked || !prepared;
     $("discard-plan").disabled=locked;
+    chat?.sync(locked,hostIssue,planning);
   }
   function clear(){
     revision++;
@@ -310,7 +319,7 @@ function mount(host){
     try { await fn(turn) }
     catch(e) {
       if (turn!==revision) return;
-      if (planning) invalidate();
+      if (planning) { invalidate(); chat?.abort() }
       const labels=planning?planMessages:messages;
       if (hosted && (e?.message==="login" || e?.message==="code")){
         forget();
@@ -331,7 +340,7 @@ function mount(host){
   }
   $("cancel").onclick=()=>{
     const button=pending?.button;
-    if (planning) invalidate();
+    if (planning && button!==document.querySelector(".ec-new")) invalidate(true);
     pending=null; refresh(); button?.focus();
   };
   $("continue").onclick=()=>{
@@ -360,22 +369,22 @@ function mount(host){
   };
   function checkHost(){
     hostIssue=actionIssue(app);
-    if (hostIssue) invalidate();
+    if (hostIssue) invalidate(true);
     $("action-guide").textContent=hostIssue?planMessages[hostIssue]:actionGuide;
     $("action-privacy").textContent=hostIssue?tr("Envoi désactivé. Aucun message ne sera décompté.",
       "Sending is disabled. Your message quota will not be charged."):actionPrivacy;
     refresh();
   }
   window.addEventListener("focus",()=>{ if (planning && !busy) checkHost() });
-  function switchMode(next){
+  function switchMode(next,focus=true){
     if (!hosted || busy || pending || planning===next) return;
-    invalidate();
+    invalidate(true);
     planning=next;
     if (planning) checkHost();
     for (const [tab,selected] of [[$("actions-tab"),planning],[$("rewrite-tab"),!planning]]){
       tab.setAttribute("aria-selected",String(selected));
       tab.tabIndex=selected?0:-1;
-      if (selected) tab.focus();
+      if (selected && focus) tab.focus();
     }
     status(""); refresh();
   }
@@ -384,12 +393,13 @@ function mount(host){
   $("modes").onkeydown=event=>{
     if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
     event.preventDefault();
-    switchMode(event.key==="Home"?false:event.key==="End"?true:!planning);
+    switchMode(event.key==="Home"?true:event.key==="End"?false:!planning);
   };
   $("goal").oninput=()=>{
     invalidate(); status(""); refresh();
   };
   $("discard-plan").onclick=()=>{
+    if(chat && prepared && !$("goal").value)$("goal").value=prepared.instruction;
     invalidate(); status(""); refresh(); $("goal").focus();
   };
   $("stop").onclick=$("plan-stop").onclick=()=>controller?.abort();
@@ -397,20 +407,23 @@ function mount(host){
   async function askAgent(request,turn,intent){
     const code=$("code").value.trim();
     if (code && (code.length>512 || !/^bo1_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(code) ||
-        request.selection?.includes(code) || request.instruction.includes(code))) throw new Error("code");
+        JSON.stringify(request).includes(code))) throw new Error("code");
     const task=new AbortController();
     controller=task;
     refresh();
     let timedOut=false;
     const timer=setTimeout(()=>{ timedOut=true; task.abort() },115000);
     try {
-      const result=await officeRequest({request,intent,code,signal:task.signal,plan:planning});
+      const response=await officeRequest({request,intent,code,signal:task.signal,plan:planning});
       if (turn!==revision || task.signal.aborted) throw new Error("cancelled");
       if (code && $("code").value.trim()===code){
+        linked=true;
         $("access").classList.add("linked");
         $("access-title").textContent=tr("Compte Bird associé","Bird account linked");
       } else if (!code) $("access").hidden=true;
-      if (!planning) return result;
+      if (!planning) return response;
+      const result=response.actions;
+      if(!result.length)return {message:response.message,count:0,actions:result};
       const {previewActions}=await import("./action-preview.js");
       const preview=previewActions(app,result,lang);
       if (task.signal.aborted) throw new Error("cancelled");
@@ -418,7 +431,7 @@ function mount(host){
       const apply=await prepare(app,result);
       if (typeof apply!=="function") throw new Error("unsupported");
       if (task.signal.aborted) throw new Error("cancelled");
-      return {apply,preview,count:result.length};
+      return {apply,preview,count:result.length,message:response.message,actions:result};
     } catch(e) {
       if (task.signal.aborted) throw new Error(timedOut?"unavailable":"cancelled");
       throw e;
@@ -428,22 +441,32 @@ function mount(host){
     }
   }
 
-  $("plan").onclick=()=>perform(tr("Préparation des actions…","Preparing actions…"),async turn=>{
+  $("plan").onclick=()=>perform(tr("Bird réfléchit…","Bird is thinking…"),async turn=>{
     invalidate();
     // The document may have switched to read-only while the pane stayed open.
     checkHost();
     if (hostIssue){ status(""); $("action-guide").scrollIntoView({block:"nearest"}); return }
     const generation=planRevision, goal=$("goal").value;
-    const result=await askAgent(planRequest(app,goal.trim(),lang),turn);
+    const body=planRequest(app,goal.trim(),lang);
+    if(chat){
+      chat.begin(goal);
+      await chat.request(body);
+      if(turn!==revision || generation!==planRevision)throw new Error("changed");
+    }
+    const result=await askAgent(body,turn);
     if (turn!==revision) return;
     if (generation!==planRevision || goal!==$("goal").value) throw new Error("changed");
-    prepared={apply:result.apply,goal};
+    chat.answer(body.instruction,result.message,result.actions);
+    if(!result.count){status("");return}
+    prepared={apply:result.apply,goal:$("goal").value,instruction:goal};
     const count=result.count+" action"+(result.count===1?"":"s");
     $("preview-title").textContent=tr("Aperçu","Preview")+" · "+count;
     $("apply-plan").textContent=tr("Appliquer ","Apply ")+count;
     $("steps").replaceChildren(result.preview);
     $("examples").open=false;
-    status(""); refresh(); $("preview-title").focus();
+    status(""); refresh();
+    $("preview-title").focus({preventScroll:true});
+    chat.revealPreview(result.actions);
   },"unavailable");
   $("apply-plan").onclick=()=>perform(tr("Application et relecture…","Applying and checking…"),async turn=>{
     // Consume this exact prepared function before the first write. A failed
@@ -451,10 +474,21 @@ function mount(host){
     const current=prepared;
     invalidate();
     if (!current || current.goal!==$("goal").value) throw new Error("changed");
-    await current.apply();
+    try {
+      if(chat)await chat.verify();
+      if(turn!==revision)return;
+      await current.apply();
+    } catch(e) {
+      if(chat && turn===revision){
+        $("goal").value=current.instruction;
+        if(e.message!=="changed")chat.uncertain();
+      }
+      throw e;
+    }
     if (turn!==revision) return;
     $("goal").value="";
-    status(tr("Modifications relues dans ","Changes verified in ")+host+".");
+    if(chat){chat.applied();status("")}
+    else status(tr("Modifications relues dans ","Changes verified in ")+host+".");
   },"verify");
   $("ask").onclick=()=>confirmDraft($("ask"),tr("Remplacer votre version si Bird répond ?","Replace your draft if Bird responds?"),()=>{
     perform(tr("Préparation d’une proposition…","Preparing a suggestion…"),async turn=>{
@@ -487,6 +521,80 @@ function mount(host){
     $("examples").open=false;
     refresh();
   });
+  if(hosted){
+    chat=officeChat({$,tr,app,host,capture,hint,check:checkHost,reset:run=>confirmDraft(document.querySelector(".ec-new"),
+      tr("Effacer la discussion et le brouillon ?","Clear chat and draft?"),run,true)});
+    switchMode(true,false);
+  }
   refresh();
+  return true;
 }
-if (typeof document!=="undefined" && window.Office) Office.onReady(({host})=>mount(host));
+
+// Keep the Microsoft script in <head>, but don't let a stalled CDN block the
+// pane's own HTML and recovery controls. A timeout is a notice, not a second
+// initialization. A late Office callback can still activate this same pane.
+function startOffice(){
+  const runtime=document.getElementById("office-runtime");
+  const cdn=new URL(runtime.src).hostname;
+  const heading=document.getElementById("heading"), guide=document.getElementById("guide");
+  const retry=document.getElementById("retry");
+  let started=false, mounting=false, mounted=false;
+  const timer=setTimeout(()=>show(started?"waiting":"loading"),12000);
+  function show(reason){
+    if (mounted) return;
+    let locale=navigator.language;
+    try { locale=window.Office?.context?.displayLanguage || locale } catch { /* not ready */ }
+    const en=locale?.toLowerCase().startsWith("en");
+    const tr=(fr,english)=>en?english:fr;
+    const messages={
+      initial:tr("Chargement du complément…","Loading the add-in…"),
+      loading:tr("Le chargement d’Office.js prend du temps. Vérifiez votre connexion à Internet.",
+        "Office.js is taking a while to load. Check your internet connection."),
+      blocked:tr("Impossible de charger Office.js. Vérifiez votre connexion et l’accès à "+cdn+".",
+        "Office.js could not load. Check your connection and access to "+cdn+"."),
+      waiting:tr("Office.js est chargé, mais l’application ne répond pas encore. Vous pouvez patienter ou réessayer.",
+        "Office.js has loaded, but the app has not responded yet. You can wait or try again."),
+      failed:tr("L’initialisation du complément a échoué. Réessayez ou rouvrez le document dans Office.",
+        "The add-in failed to initialize. Try again or reopen the document in Office."),
+      outside:tr("Ouvrez un document dans Word, Excel ou PowerPoint, puis choisissez Bird dans Accueil → Compléments.",
+        "Open a document in Word, Excel or PowerPoint, then choose Bird in Home → Add-ins."),
+    };
+    document.documentElement.lang=en?"en":"fr";
+    document.title=tr("Bird pour Microsoft 365","Bird for Microsoft 365");
+    heading.textContent=reason==="outside"?tr("Ouvrir Bird dans Office","Open Bird in Office"):
+      tr("Connexion à Microsoft 365","Connecting to Microsoft 365");
+    guide.textContent=messages[reason];
+    retry.textContent=tr("Réessayer","Try again");
+    retry.hidden=reason==="initial" || reason==="outside";
+    if (reason!=="initial") clearTimeout(timer);
+  }
+  function ready(info){
+    if (mounting || mounted) return;
+    if (!info?.host) return show("outside");
+    mounting=true;
+    try {
+      if (!mount(info.host)) return show("outside");
+      mounted=true;
+      clearTimeout(timer);
+      retry.hidden=true;
+    } catch { show("failed") }
+  }
+  function initialize(){
+    if (started || mounted) return;
+    if (typeof window.Office?.onReady!=="function") return show("blocked");
+    started=true;
+    try {
+      // Office.onReady accepts a callback and can also return a promise.
+      // Some builds resolve the promise with no host after the callback.
+      Office.onReady(ready)?.then?.(info=>{ if (info) ready(info) },()=>show("failed"));
+    } catch { show("failed") }
+  }
+  show("initial");
+  retry.onclick=()=>{ retry.disabled=true; location.reload() };
+  runtime.addEventListener("load",initialize,{once:true});
+  runtime.addEventListener("error",()=>show("blocked"),{once:true});
+  // The script may have already failed before this module was evaluated.
+  if (window.Office?.onReady || document.readyState==="complete") initialize();
+  else window.addEventListener("load",initialize,{once:true});
+}
+if (typeof document!=="undefined") startOffice();

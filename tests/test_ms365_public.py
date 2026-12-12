@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,7 @@ XML = "{http://schemas.microsoft.com/office/appforoffice/1.1}"
 PUBLIC = "https://www.askbird.io" + BASE
 FILES = {"panel.css", "panel.js", "excel.js", "word.js", "powerpoint.js"}
 FILES |= {"action-preview.js", "excel-actions.js", "word-actions.js", "powerpoint-actions.js"}
+FILES |= {"office-chat.js", "chat-reply.js", "excel-context.js"}
 FRAME = {"Sec-Fetch-Dest": "iframe"}
 
 
@@ -38,7 +40,19 @@ def test_hosted_manifest_is_a_download_without_local_urls_or_host_header_input(c
     assert UUID(root.findtext(XML + "Id")) != UUID(source.findtext(XML + "Id"))
     assert root.find(XML + "DisplayName").get("DefaultValue") == "Bird pour Microsoft 365"
     assert root.findtext(XML + "Permissions") == "ReadWriteDocument"
-    assert {e.get("Name") for e in root.findall(".//{*}Host")} == {"Document", "Presentation", "Workbook"}
+    assert {e.get("Name") for e in root.findall(f"{XML}Hosts/{XML}Host")} == {"Document", "Presentation", "Workbook"}
+    assert root.findtext(XML + "Version") == "1.1.0.0"
+    overrides = root.find("{*}VersionOverrides")
+    kind = "{http://www.w3.org/2001/XMLSchema-instance}type"
+    hosts = overrides.findall(".//{*}Host")
+    assert {host.get(kind) for host in hosts} == {"Document", "Presentation", "Workbook"}
+    for host in hosts:
+        assert host.find(".//{*}OfficeTab").get("id") == "TabHome"
+        assert [x.get(kind) for x in host.findall(".//{*}Action")] == ["ShowTaskpane"]
+        assert host.find(".//{*}SourceLocation").get("resid") == "Bird.URL"
+    assert overrides.find('.//{*}Url[@id="Bird.URL"]').get("DefaultValue") == PUBLIC
+    refs = {e.get("id") for e in overrides.find("{*}Resources").iter() if e.get("id")}
+    assert all(e.get("resid") in refs for e in overrides.iter() if e.get("resid"))
     for tag, name in (("SourceLocation", ""), ("IconUrl", "icon-32.png"), ("HighResolutionIconUrl", "icon-64.png")):
         assert root.find(".//" + XML + tag).get("DefaultValue") == PUBLIC + name
         assert source.find(".//" + XML + tag).get("DefaultValue") == "https://localhost:3000" + BASE + name
@@ -68,7 +82,7 @@ def test_only_the_office_page_can_be_framed_by_office(client, name):
 
 
 def test_public_files_are_only_the_static_addin_and_brand(client):
-    for name in FILES | {"mark.svg", "icon-32.png", "icon-64.png"}:
+    for name in FILES | {"mark.svg", "icon-16.png", "icon-32.png", "icon-64.png", "icon-80.png"}:
         r = client.get(BASE + name)
         assert r.status_code == 200
         assert r.headers["Cross-Origin-Resource-Policy"] == ("cross-origin" if name.endswith(".png") else "same-origin")
@@ -104,6 +118,30 @@ def test_vercel_uploads_only_the_public_files_of_the_local_pilot():
     assert lines.index("!microsoft365/") < lines.index("microsoft365/*")
     allowed = {line.removeprefix("!microsoft365/") for line in lines[lines.index("microsoft365/*") + 1:]
                if line.startswith("!microsoft365/")}
-    assert allowed == FILES | {"index.html", "manifest.xml"}
+    assert allowed == FILES | {"index.html", "manifest.xml", "launch-windows.cmd",
+                               "install-windows.ps1", "install-mac.command"}
     blocked = json.loads((ROOT / "vercel.json").read_text())["functions"]["app.py"]["excludeFiles"]
     assert {"microsoft365/*.py", "microsoft365/*.md"} <= set(blocked.strip("{}").split(","))
+
+
+@pytest.mark.parametrize("key,os_name", [("windows", "Windows"), ("mac", "Mac")])
+def test_desktop_zip_contains_only_the_reviewed_offline_launchers(client, key, os_name):
+    files = ({"Bird-Mac.command": "install-mac.command"} if key == "mac" else
+             {"Bird-Windows.cmd": "launch-windows.cmd", "Bird-Windows.ps1": "install-windows.ps1"})
+    r = client.get(BASE + key + ".zip")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert r.headers["content-disposition"] == f'attachment; filename="Bird-{os_name}.zip"'
+    assert client.get(BASE + key + ".zip").content == r.content
+    with ZipFile(io.BytesIO(r.content)) as z:
+        assert sorted(z.namelist()) == sorted(files)
+        for label, script in files.items():
+            assert client.get(BASE + script).status_code == 404
+            data = z.read(label)
+            assert data.replace(b"\r\n", b"\n") == (ROOT / "microsoft365" / script).read_bytes().replace(b"\r\n", b"\n")
+            if key == "windows":
+                assert b"\n" not in data.replace(b"\r\n", b"")
+                if label.endswith(".ps1"):
+                    assert data.startswith(b"\xef\xbb\xbf")
+            else:
+                assert z.getinfo(label).external_attr >> 16 & 0o111 == 0o111
+                assert data.startswith(b"#!") and b"\r" not in data

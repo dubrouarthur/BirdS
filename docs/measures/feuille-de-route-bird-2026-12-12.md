@@ -9,13 +9,13 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 | Chantier | État observé | Prochain résultat à démontrer |
 |---|---|---|
 | Chat et versions | Une carte ouvre le fichier Office dans un seul panneau. Le bandeau indique la version. Le chat reprend le fichier enregistré. | Comparer deux versions, retrouver précisément les zones modifiées par Bird et rétablir un seul changement. |
-| Word | Barre de sélection, six polices, quatre interlignes, styles, listes, tableaux et conservation de sauts de page explicites. Le texte peut se redistribuer. | Relier la consigne à une plage de texte précise, prendre en charge les commentaires et comparer le rendu à Word sur 20 pages avec images flottantes. |
-| PowerPoint | Texte et tableaux éditables, déplacement, duplication, ordre des diapos, présentation dans le panneau. Le code natif sait mettre des chiffres en regard. | Ajouter les repères d’alignement et la sélection multiple. Vérifier les groupes, les ombres et les graphiques dans PowerPoint. |
-| Excel | Une feuille XLSX peut être créée depuis la grille. Déplacement des graphiques au clavier, à la souris ou au doigt. | Refaire l’essai sur 50 000 lignes en isolant le coût du défilement. Tester un filtre, une modification, un recalcul et le déplacement du graphique sous zoom. |
+| Word | Barre de sélection, six polices, quatre interlignes, styles, listes, tableaux et conservation de sauts de page explicites. Bird peut cibler l’occurrence sélectionnée dans la version enregistrée. Le texte peut se redistribuer. | Prendre en charge les commentaires et comparer le rendu à Word sur 20 pages avec images flottantes. |
+| PowerPoint | Texte et tableaux éditables, déplacement, duplication, ordre des diapos, présentation dans le panneau. Des repères alignent les objets entre eux ou sur la diapositive. | Proposer des miniatures fidèles aux modifications et la sélection multiple. Vérifier les groupes, les ombres et les graphiques dans PowerPoint. |
+| Excel | Somme, moyenne et erreurs de sélection dans la grille. Menu de téléchargement utilisable quand les boutons reviennent à la ligne. Déplacement des graphiques au clavier, à la souris ou au doigt. | Refaire l’essai sur 50 000 lignes en isolant le coût du défilement. Tester un filtre, une modification, un recalcul et le déplacement du graphique sous zoom. |
 | PDF et sources | La révision désigne une page. Les possibilités de modification dépendent de la présence du fichier source. | Identifier le texte, les images ou le scan. Préserver les annotations et contrôler la page reconstruite par rapport à l’original. |
 | Code et images du document | L’agent peut réviser une version enregistrée. Un contrôle signale les livraisons vides ou incomplètes pendant son travail. | Modifier une illustration dans le chat puis remplacer uniquement son emplacement dans les trois formats, avec source et texte de remplacement. |
-| Microsoft 365 | Pilote à charger manuellement. Réécriture de sélection et séries de huit actions au plus, avec aperçu et confirmation. Hôtes Office simulés. | Essai sur un tenant Microsoft 365, d’abord Excel, puis Word et PowerPoint. Vérifier la connexion, les restrictions d’organisation, les erreurs partielles et les modifications simultanées. |
-| Agent | Le volet appelle Qwen Code 0.29.9. Les essais locaux utilisent le CLI réel et des réponses de modèle scénarisées. | Après reprise du Full, établir les taux de réussite par application sur des consignes inédites. Publier le temps jusqu’à la première proposition valide et jusqu’à sa relecture. |
+| Microsoft 365 | Installateurs de test pour Windows et Mac. Conversation, sélection explicite et historique dans le volet. Aperçu et confirmation des écritures. Hôtes Office simulés. | Essai sur un tenant Microsoft 365, d’abord Excel, puis Word et PowerPoint. Vérifier la connexion, les restrictions d’organisation, les erreurs partielles et les modifications simultanées. |
+| Agent | Le volet appelle Qwen Code 0.29.9. La [mesure du Full](endpoint-full-latence-2026-12-12.md) décrit le correctif de contexte et les tests avec le modèle réel. | Après reprise du Full, établir les taux de réussite par application sur des consignes inédites. Publier le temps jusqu’à la première proposition valide et jusqu’à sa relecture. |
 
 ### Nouveaux scénarios à intégrer aux contrôles de publication
 
@@ -27,6 +27,16 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 | 4 | Chiffres communs à trois livrables | Modifier un prix et renommer une feuille. Vérifier les valeurs, unités et dates du classeur, du tableau Word et de la présentation, sans toucher aux autres passages. |
 | 5 | Contrôle visuel avant livraison | Détecter titres coupés, textes hors cadre, visuels manquants, tableaux débordants et contrastes insuffisants. Présenter à l’agent la page ou la zone à corriger. |
 | 6 | Accessibilité de l’éditeur | Parcourir la barre contextuelle, annoncer la sélection et retrouver le point d’insertion au clavier, au lecteur d’écran et avec un zoom de 200 %. |
+
+### Incidents à suivre après le déploiement
+
+| Priorité | Contrôle | Critère |
+|---|---|---|
+| P0 | Budget de sortie Office | Détecter un plafond de réponse réduit à un jeton et enregistrer uniquement le plafond et le motif d’arrêt. |
+| P0 | Somme sur les montants affichés | Rejouer le cas de 42,50 € et 124 € dans Excel avec le calculateur et le Full. Obtenir 166,50 € sans écriture implicite. |
+| P1 | Correction du budget | Modifier un montant dans Excel, joindre les valeurs à nouveau, puis demander un ajustement. Préserver la saisie manuelle et la formule. |
+| P1 | Navigation PowerPoint | Montrer les miniatures après modification, sans recouvrir la diapositive ni confondre deux versions. |
+| P1 | Installation en entreprise | Signer et valider les programmes Windows et Mac, puis tester le déploiement par un administrateur de tenant. |
 
 ## Décision de production
 
