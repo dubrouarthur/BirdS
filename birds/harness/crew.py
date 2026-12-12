@@ -594,6 +594,13 @@ class Crew:
         self.steps: list[tuple[int, Step]] = []
         self.index = 0
         self.flagged, self.found, self.bytes, self.images = False, [], 0, []
+        from birds.harness import crew_native
+
+        if crew_native.available(self, self._tool_name()):
+            # A planner, both drafts and a correction can spend four calls (six with two readers).
+            # Reserve one repair of the native file, without extending the wall-clock deadline.
+            self.max_calls += 1
+        self.office_photos = []
         self.lanes: list[dict] = []
         self.trace: dict = {}  # what the team did, for « Ce que l'équipe a fait » (counts only, no text)
         self.n_drafts = DRAFTS
@@ -789,6 +796,13 @@ class Crew:
             sources=[],
             images=list(self.images),  # web pictures the research saw: a deck or document may use the free ones
         )
+        if name == "lookup_entity":
+            from birds.harness import crew_native
+
+            ctx.agent_first = True
+            ctx.office_subject = crew_native.NATIVE.get(self._tool_name(), "")
+            ctx.web_ok = ctx.search is not None and "web_search" in self.agent._allowed()
+            ctx.search_scope = getattr(self.agent, "_search_scope", None)
         sub = Run(lang=self.lang, flagged=self.flagged)
         clone = copy.copy(self.agent)
         clone.hooks = Hooks()  # the crew reports its own steps (with the lane id)
@@ -1114,6 +1128,7 @@ class Crew:
         site), keeps evidence windows; when fewer than 2 pages gave an extract and time is left, reads up to
         MORE_PAGES more pages of other sites. 0 model calls."""
         self._step(lane, "running", "brief", detail=" · ".join(queries))
+        self.trace["queries"] = len(queries)
         results = self._tools(lane, "web_search", [{"query": q, "max_results": 5} for q in queries])
         rows = [re.findall(r"^\s+(https?://\S+)\s*$", text, re.M) for _, step, text, _ in results if not step.error]
         urls, seen = [], set()
@@ -1150,15 +1165,14 @@ class Crew:
         from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: not asked again
 
         urls = [u for u in urls if not page_blocked(u)] or urls
-        self.trace["queries"] = len(queries)
         windows, total = [], 0
 
         def keep(read) -> None:
             nonlocal total
             for _, step, text, _ in read:
-                self.trace["read"] = self.trace.get("read", 0) + 1
                 if step.error:
                     continue
+                self.trace["read"] = self.trace.get("read", 0) + 1
                 url = (re.search(r"^URL: (\S+)", text, re.M) or [None, step.arguments.get("url")])[1]
                 title = (re.search(r"^Title: ([^\n]+)", text, re.M) or [None, ""])[1].strip()
                 body = text.split("\n\n", 1)[-1]
@@ -1452,12 +1466,12 @@ class Crew:
             data += ("\n\nConsignes de la conversation :\n" if self.lang == "fr" else
                      "\n\nInstructions from the conversation:\n") + "\n".join(f"- {w}" for w in self.standing)  # fmt: skip
         data += "\n\n" + self.pasted[:4000] if self.pasted else ""
-        from birds.harness import agentfirst, crew_native
+        from birds.harness import crew_native
 
         instruction = PROMPTS[self.lang]["planner"]
-        if (not self.pasted and not self.attached and self.agent.search and crew_native.available(self, tool)
-                and agentfirst.public_research_allowed(self.own)
-                and {"web_search", "read_page"} <= self.agent._allowed()):
+        native = crew_native.available(self, tool)
+        research = not native or crew_native.research_allowed(self)
+        if native and research:
             instruction += (
                 " Pour un sujet public sans sources fournies, propose une recherche sur le sujet et sa source "
                 "primaire, même pour des faits historiques. Respecte toute consigne de ne pas chercher. "
@@ -1475,12 +1489,14 @@ class Crew:
         if g:
             self._step("planificateur", "done", "brief", tokens=g["tokens"], seconds=g["seconds"],
                        detail=f"{len(b.points)} point(s)")  # fmt: skip
-        if searches and self.agent.search is not None and not self.pasted:
+        if research and searches and self.agent.search is not None and not self.pasted:
             head = [w for w in re.findall(r"[\wÀ-ÿ]{5,}", searches[0])][:1]
             try:
                 windows = self._research("chercheur", searches, None, head, 2)
             except _Fallback:
                 windows = []
+            if not windows and native:
+                windows = crew_native.entity_evidence(self, searches)
             for n, w in enumerate(windows, 1):
                 b.sources.append({"n": n, "url": w["url"], "title": w["title"]})
                 b.extracts.append({"n": n, "text": w["text"]})
@@ -2298,6 +2314,8 @@ class Crew:
                         else f"Research: {t['queries']} search(es), {t.get('read', 0)} page(s) read")
                        + (f", {len(sites)} source(s) retenue(s) ({', '.join(sites)})" if fr and sites
                           else f", {len(sites)} source(s) kept ({', '.join(sites)})" if sites else ""))  # fmt: skip
+        if t.get("entity"):
+            out.append("Fiche encyclopédique consultée." if fr else "Encyclopedia entry consulted.")
         if "facts" in t:
             d = t.get("dropped") or 0
             out.append((f"Lecture : {t['facts']} chiffre(s) vérifié(s) dans leur page" if fr

@@ -85,6 +85,37 @@ def cut(text: str, n: int) -> str:
     return head[: end + 1].strip() if end >= n // 3 else head.rsplit(" ", 1)[0] + " …"
 
 
+_FORMAT = set("""brief document presentation powerpoint slides diapositive diapositives fiche word docx illustre
+illustree illustrees images photos illustration illustres report rapport genere fais cree creer prepare preparez
+redige page pages one single create make write illustrated short history overview about explique explain describe
+quoi comment pourquoi dates cles sources source key dates points chiffres deux trois avec ainsi ecris donne
+diapos powerpoint pptx table tableau precis complete complet visuel visuelle""".split())
+
+
+def for_document(text: str, title: str, request: str, *, brief: bool = False) -> str:
+    """Reserve room for the specific subtopic. A 200-character excerpt often omits the cause or outcome."""
+    from birds.harness.office_media import words
+
+    terms = words(request) - words(title) - _FORMAT
+    if not terms:
+        return digest(text)
+    ranked = []
+    for section in tree(text):
+        for label, body in [(section["title"], section["lead"]), *section["subs"]]:
+            matched = words(label) & terms
+            if matched and body:
+                # Prefer narrative sections to short captions and lists. No request text enters the extract.
+                ranked.append((len(matched), min(len(body), 3200), label, body))
+    if not ranked:
+        return digest(text)
+    ranked.sort(key=lambda t: t[:2], reverse=True)
+    focused = "\n".join(f"## {label}\n{cut(body, 2900)}" for _, _, label, body in ranked[:2])
+    if brief:
+        return focused[:6000]  # the entity summary and Wikidata facts already supply general context
+    room = BUDGET - len(focused) - 1
+    return (focused + "\n" + digest(text, budget=max(0, room)))[:BUDGET]
+
+
 def digest(text: str, budget: int = BUDGET) -> str:
     """The article within ``budget`` characters: every top-level section gets its share (its lead, then each
     subsection's opening sentences, named), so history, geography, economy and heritage all come through."""

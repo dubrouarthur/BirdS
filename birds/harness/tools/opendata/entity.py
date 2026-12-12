@@ -534,7 +534,14 @@ def _agent_text(ctx, w: dict, extract: str, lines: str, fixed: str, lang: str, n
     body, asked = "", bool(getattr(ctx, "entity_article", False) and w.get("url"))
     if asked:
         try:
-            body = article.digest(article.fetch(ctx, w["title"], lang))
+            raw = article.fetch(ctx, w["title"], lang)
+            if getattr(ctx, "office_subject", "") in ("make_deck", "make_word"):
+                from birds.harness import docrender
+
+                brief = ctx.office_subject == "make_word" and docrender.pages_asked(ctx.request) == 1
+                body = article.for_document(raw, w["title"], ctx.request, brief=brief)
+            else:
+                body = article.digest(raw)
         except (ToolError, Blocked):
             body = ""
         ctx.entity_article = False

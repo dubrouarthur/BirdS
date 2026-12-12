@@ -95,6 +95,18 @@ def test_a_balanced_short_talk_needs_no_padding_but_alternating_list_slides_are_
     assert not issues(layouts, previous={"slides": []})
 
 
+def test_targeted_document_keeps_the_cause_and_consequence_in_a_long_article():
+    from birds.harness.tools.opendata import article
+
+    passage = "== Histoire ==\n=== Radio et télévision ===\n" + "Les essais se poursuivent. " * 34
+    passage += "La concession est prolongée.\n== Entretien ==\nLa peinture dure plusieurs années."
+    passage += "\n== Références ==\n=== Radio ===\nRéférence de bas de page."
+    text = article.for_document(passage, "Tour Eiffel", "Fiche sur la radio de la tour Eiffel", brief=True)
+    assert "concession est prolongée" in text and "peinture" not in text and "bas de page" not in text
+    assert article.for_document(passage, "Tour Eiffel", ASK) == article.digest(passage)
+    assert len(article.for_document(passage * 80, "Tour Eiffel", "Radio et télévision")) <= article.BUDGET
+
+
 def test_word_brief_is_not_an_encyclopedia_card():
     req = "Crée une fiche Word illustrée d’une page sur la tour Eiffel."
     assert agentfirst.hint(req, False, "fr", set(), docs=True)[1] == ["make_word"]

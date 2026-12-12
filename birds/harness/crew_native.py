@@ -49,6 +49,53 @@ def available(crew, tool) -> bool:
     return deckcode.offered(crew.cfg) if tool == "make_slides" else doccode.offered(crew.cfg)
 
 
+def research_allowed(crew) -> bool:
+    from birds.harness import person
+
+    return (not crew.pasted and not crew.attached and crew.agent.search is not None
+            and {"web_search", "read_page"} <= crew.agent._allowed()
+            and agentfirst.public_research_allowed(crew.own) and not person.private_ask(crew.own))
+
+
+def entity_evidence(crew, queries) -> list:
+    """One public encyclopedia entry when the planner's search found no usable evidence."""
+    from birds.harness import office_media
+
+    if (not research_allowed(crew) or "lookup_entity" not in crew.agent._allowed() or crew.flagged
+            or crew._left() < 90 or (getattr(crew.agent, "_search_scope", None) or {}).get("sources", "web") != "web"):
+        return []
+    excluded = crew.plan.exclude if crew.plan else []
+    if any(cp.matches("https://" + host + "/", excluded) for host in (
+            "fr.wikipedia.org", "en.wikipedia.org", "www.wikidata.org", "commons.wikimedia.org", "upload.wikimedia.org")):
+        return []
+    # Never derive another query from untrusted results. Ask only for a subject the user actually named
+    # and whose terms were already used in a public search.
+    topic, core, _ = crew._topic()
+    name = re.sub(r"^(?:la |le |les |l['’]|the )", "", core, flags=re.I).strip()
+    words = office_media.words(name)
+    if (topic == crew.instr or not re.fullmatch(r"[^\W\d_][\w '’\-]{1,79}", name)
+            or len(name.split()) > 7 or not words or not words <= office_media.words(" ".join(queries))):
+        return []
+    _, step, text, ctx = crew._tool("chercheur", "lookup_entity", {"name": name, "article": True})
+    info = step.info or {}
+    widget = info.get("widget") or {}
+    url = widget.get("url") or widget.get("wikidata")
+    title = widget.get("title") or ""
+    if (step.error or step.flags or info.get("found") != 1 or not url or url not in ctx.sources
+            or cp.matches(url, excluded) or not words <= office_media.words(title)):
+        return []
+    # Keep only the cited summary, facts and article. Photo instructions are not factual evidence.
+    prefix = guard.wrap_untrusted("", crew.lang)
+    body = re.sub(r"^Verified photo[^\n]*\n", "", text.removeprefix(prefix))
+    body = body.split("\nSource [", 1)[0].strip()
+    if not body:
+        return []
+    crew.trace["entity"] = True
+    crew.office_photos = list(getattr(ctx, "office_photos", None) or [])
+    crew._step("chercheur", "done", "brief", detail=title)
+    return [{"url": url, "title": title, "text": guard.wrap_untrusted(body[:2800], crew.lang), "flagged": False}]
+
+
 def _schema(deck: bool) -> dict:
     schema = deckcode.schema() if deck else doccode.schema("docx")
     p = schema["function"]["parameters"]
@@ -107,9 +154,11 @@ class Writer:
                            sources=[s["url"] for s in sources],
                            fetched=[["web", f"URL: {s['url']}\nTitle: {s.get('title', '')}"] for s in sources])
         self.ctx.agent_first = True
+        if sources and not crew.excluded_n:
+            self.ctx.office_photos = list(crew.office_photos)
         pictures = [f"img{i}: {m.alt or m.title or m.kind}" for i, m in enumerate(deckcode._media(self.ctx), 1)]
         plan = cp.constraint_lines(crew.plan, crew.lang)
-        data = {"verified_outline": args, "available_images": pictures}
+        data = {"verified_outline": args, "available_images": pictures, "sources": deckcode._sources(self.ctx)}
         self.prompt = guard.defang("\n".join([request, *crew.standing, *plan, guard.wrap_untrusted(
             json.dumps(data, ensure_ascii=False), crew.lang)]))
         self.instruction = (

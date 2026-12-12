@@ -190,3 +190,68 @@ def test_plan_and_sourced_drafts_reach_the_native_writer(tmp_path, monkeypatch):
     assert all(x in attempts[0] for x in crew_plan.constraint_lines(crew.plan, "fr"))
     assert any(s.tool == "make_deck" and s.error == "synthetic transport failure" for s in run.steps)
     assert run.files and "version simplifiée" in run.answer and crew.calls <= crew.max_calls
+
+
+def test_blocked_pages_use_sourced_entity_and_reserve_real_retry(tmp_path, monkeypatch):
+    from birds.harness import guard, office_media
+    from birds.harness.agent import TOOLS
+
+    ask = "Fais une présentation sur la tour Eiffel"
+    url = "https://fr.wikipedia.org/wiki/Tour_Eiffel"
+    photo = office_media.Media("tower", "web", b"fixture", alt="Tour Eiffel", credit="Commons")
+    seen = []
+
+    def fail_read(args, ctx):
+        raise guard.ToolError("Unavailable page")
+
+    def entity(args, ctx):
+        assert args == {"name": "tour Eiffel"} and ctx.entity_article
+        assert ctx.agent_first and ctx.office_subject == "make_deck" and ctx.web_ok
+        ctx.sources.append(url)
+        ctx.office_photos = [photo]
+        ctx.step_info = {"found": 1, "widget": {"title": "Tour Eiffel", "url": url}}
+        return "Verified photo of this entry available in make_deck\nLa tour Eiffel mesure 330 mètres."
+
+    def respond(tools, user, deadline):
+        if not tools:
+            return '{"recherches":["Construction de la tour Eiffel"]}'
+        if tools == ["make_deck"]:
+            seen.append(user)
+            return call("make_deck", code=DECK)
+        assert "Verified photo" not in user and "La tour Eiffel mesure 330 mètres" in user
+        return call("make_slides", title="La tour Eiffel", slides=[
+            {"title": "Au sommet", "bullets": ["La tour Eiffel mesure 330 mètres [1]", "98765 visiteurs"]},
+            {"title": "Construction", "bullets": ["Le chantier", "Inauguration"]}])
+
+    def rejected(agent, args, run, ctx):
+        assert ctx.office_photos == [photo]
+        assert deckcode._sources(ctx) == [{"n": 1, "title": "Tour Eiffel", "url": url}]
+        raise guard.ToolError("synthetic verification failure")
+
+    monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setitem(TOOLS, "read_page", fail_read)
+    monkeypatch.setitem(TOOLS, "lookup_entity", entity)
+    monkeypatch.setattr(deckcode, "run", rejected)
+    crew, events = setup(tmp_path, respond, ask=ask)
+    run = crew.run(ask, ask)
+    assert any(s.tool == "read_page" and s.error for s in run.steps)
+    assert "0 page(s) lue(s)" in run.answer and "Fiche encyclopédique" in run.answer
+    assert len(seen) == 2 and "synthetic verification failure" in seen[1]
+    assert "img1: Tour Eiffel" in seen[0] and "330" in seen[0] and "98765" not in seen[0]
+    assert crew.calls == crew.max_calls == 6 and run.sources == [url]
+
+
+def test_entity_research_respects_scope_and_exclusions(tmp_path):
+    ask = "Fais une présentation sur la tour Eiffel"
+    crew, _ = setup(tmp_path, lambda *a: "", ask=ask)
+    crew.own = ask + " sans internet"
+    assert not crew_native.research_allowed(crew)
+    crew.own = ask
+    crew.agent._search_scope = {"sources": "academic"}
+    assert not crew_native.entity_evidence(crew, ["tour Eiffel"])
+    crew.agent._search_scope = None
+    crew.plan.exclude = ["wikipedia.org"]
+    assert not crew_native.entity_evidence(crew, ["tour Eiffel"])
+    crew.plan.exclude = []
+    assert not crew_native.entity_evidence(crew, ["châteaux de la Loire"])
+    assert not crew.steps
