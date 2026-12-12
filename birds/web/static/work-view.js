@@ -102,6 +102,17 @@ const FR = {
   "tool.project_run": "Commande",
   "tool.project_output": "Sortie de la commande",
   "tool.project_stop": "Arrêt d'une tâche",
+  // the Atelier machine's tools (birds/workshop/agent_tools.py)
+  "tool.run_shell_command": "Commande",
+  "tool.read_file": "Lecture d'un fichier",
+  "tool.write_file": "Écriture d'un fichier",
+  "tool.edit": "Modification",
+  "tool.glob": "Fichiers du projet",
+  "tool.grep_search": "Recherche dans le projet",
+  "tool.list_directory": "Contenu d'un dossier",
+  "tool.task_stop": "Arrêt d'une tâche",
+  "tool.screenshot_page": "Capture de la page",
+  "tool.convert_document": "Conversion d'un document",
 };
 const EN = {
   "wk.title": "Bird's work",
@@ -198,6 +209,17 @@ const EN = {
   "tool.project_run": "Command",
   "tool.project_output": "Command output",
   "tool.project_stop": "Task stopped",
+  // the Atelier machine's tools (birds/workshop/agent_tools.py)
+  "tool.run_shell_command": "Command",
+  "tool.read_file": "File read",
+  "tool.write_file": "File written",
+  "tool.edit": "Change",
+  "tool.glob": "Project files",
+  "tool.grep_search": "Search in the project",
+  "tool.list_directory": "Folder contents",
+  "tool.task_stop": "Task stopped",
+  "tool.screenshot_page": "Page capture",
+  "tool.convert_document": "Document conversion",
 };
 for (const [k, v] of Object.entries(FR)) STRINGS.fr[k] ??= v;
 for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;

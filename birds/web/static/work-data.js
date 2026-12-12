@@ -9,13 +9,15 @@
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
 
-const READS = new Set(["project_files", "project_read", "project_search", "project_diff", "project_output"]);
-const WRITES = new Set(["project_edit", "project_write", "project_delete", "project_move", "project_undo"]);
+// with the Atelier machine's tool names (birds/workshop/agent_tools.py, arm « qwen »: Qwen Code's words, same work)
+const READS = new Set(["project_files", "project_read", "project_search", "project_diff", "project_output",
+  "read_file", "glob", "grep_search", "list_directory"]);
+const WRITES = new Set(["project_edit", "project_write", "project_delete", "project_move", "project_undo", "write_file", "edit"]);
 const WORK_TOOL = /^(project_[a-z_]{2,24}|todo_write|check_page)$/;
 
 /** A step of the work loop (a project tool, the to-do list, the page check). */
 export const isWorkStep = (step) =>
-  !!step && !step.agent && (WORK_TOOL.test(step.tool || "") || !!step.info?.work || !!step.info?.pagecheck);
+  !!step && !step.agent && (WORK_TOOL.test(step.tool || "") || !!step.info?.work || !!step.info?.pagecheck || !!step.info?.atelier);
 
 /** A turn Bird spent working on files: its activity is drawn as a work view, not as a plain list of tools. */
 // (A to-do list alone does not make one: the chat's own agent keeps a `todo_write` plan too, shown as the plan
@@ -28,8 +30,8 @@ export function workKind(step) {
   const k = step?.info?.work?.kind;
   if (tool === "todo_write" || k === "todo") return "todo";
   if (tool === "check_page" || step?.info?.pagecheck) return "check";
-  if (tool === "project_run" || k === "run") return k === "bg" ? "bg" : "run";
-  if (k === "bg" || k === "bg_read" || k === "bg_stop" || tool === "project_stop") return "bg";
+  if (tool === "project_run" || tool === "run_shell_command" || k === "run") return k === "bg" ? "bg" : "run";
+  if (k === "bg" || k === "bg_read" || k === "bg_stop" || tool === "project_stop" || tool === "task_stop") return "bg";
   if (WRITES.has(tool) || ["edit", "write", "delete", "move", "undo"].includes(k)) return "edit";
   if (READS.has(tool) || k === "output_read") return "read";
   return "other";

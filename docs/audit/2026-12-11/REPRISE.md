@@ -307,3 +307,12 @@ Rien en production avant le verdict chiffré.
   `bird-qwencode-engine-adopt.js` (spike en cache) : Implement → chat → Measure → Review (tâche `wpjnu187q`).
 - Tableur : régression « ancienne version du tableur » en diagnostic (journaux de prod, bisect) : lot
   `wf_fd6fccc1-d31` (tâche `w1xbq9zhl`).
+
+## 00:35 UTC (12/12) — Qwen Code durci (télémétrie retirée du code)
+
+Propriétaire : « supprime la partie télémétrie de Qwen Code, il faut l'adapter à nos besoins de sécurité ». Le lot
+`wf_12fa98ef-da5` (tâche `wzmbx7xpt`) a une phase **Harden** avant l'intégration : 3 audits indépendants du code
+source (par hôtes, par API réseau, par fonctionnalité) → série de correctifs dans `deploy/atelier/engine/`
+(UPSTREAM épinglé, patches/, build.sh, NOTICE Apache-2.0 « modifié par Bird ») construite depuis les sources dans une
+machine de l'Atelier → preuves statique (aucun hôte retiré dans le bundle) et dynamique (journal de la porte : seul le
+relais) → contre-vérification adverse. L'intégration utilise ce build, jamais le paquet npm.

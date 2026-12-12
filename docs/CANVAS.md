@@ -1286,3 +1286,86 @@ harnais l'exécute, le rend, le contrôle et le livre.
   - Interrupteur : `BIRD_DECK_NATIVE=0`.
 
 Mesure avant / après : `docs/measures/decks-native-2026-12-11.md`.
+
+## 27. Documents Word et classeurs Excel écrits en code natif par Bird 35B (12/12/2026)
+
+Pourquoi : `make_document` versait des sections de texte dans un seul gabarit et `make_sheet` écrivait une grille
+d'une feuille. Un CV, une lettre, un contrat et un rapport sortaient avec la même page (titre, intertitres,
+paragraphes) ; un budget sortait sans hypothèses, sans graphique ni tableau Excel nommé
+(`docs/measures/documents-native-2026-12-11.md`). Avec ce chemin, Bird 35B **conçoit** le fichier comme il conçoit un
+deck (§ 26) : un court script Python sur la bibliothèque de Bird, que le harnais exécute, rend, contrôle et livre.
+
+- **La bibliothèque `birddoc`** (`birds/canvas/birddoc.py`, python-docx, plus python-pptx pour écrire les
+  graphiques) :
+  - des styles Word réels : Titre, Sous-titre, Titre 1 à 3, Sommaire 1 et 2, Légende, une échelle de tailles fixe ;
+    Arial, dont Liberation Sans est le jumeau métrique sur le runner ;
+  - un genre de document par `kind`, chacun avec ses marges et sa mise en page :
+    - `report` / `memo` : `cover` (bandeau sombre, accroche, faits), `toc` (sommaire avec numéros de page),
+      `heading`, `para`, `bullets`, `kpis`, `table` (en-tête répété, zébrage, chiffres alignés, ligne de total,
+      légende « Tableau n — »), `chart` (graphique Word **natif**, avec son classeur incorporé, modifiable), `callout`,
+      `quote`, `image` ;
+    - `letter` : expéditeur, destinataire, lieu et date, objet, formule d'appel, corps, politesse, signature, sur
+      une page à la française ;
+    - `cv` : bandeau, colonne latérale (compétences, langues), colonne principale (expériences, formation) ;
+    - `contract` : parties (« ENTRE LES SOUSSIGNÉS »), articles numérotés « Article n — », signatures, paraphes en
+      pied de page ;
+  - en-tête (titre) et pied de page (« Page X sur Y » en champs Word) ;
+  - les palettes des decks (`birddeck.THEMES`), égales et vérifiées par un test ;
+  - **champs** : un fait sur la personne qui n'a pas été donné (nom, adresse, entreprise, dates) s'écrit
+    `{{Nom de la société}}`. Il apparaît surligné « [Nom de la société] » et il est listé dans le manifeste. Il n'est
+    jamais inventé ; au-delà de 30, la bibliothèque refuse.
+  - Contrôles : bouche-trous (« à compléter », « [X] »), niveau de titre sauté, tableau aux cellules vides, série de
+    graphique non numérique, image ou source inconnue. Chaque problème revient **à la fois** dans une `DocError`
+    écrite pour le modèle, avec le bloc et la correction.
+- **La bibliothèque `birdsheet`** (`birds/canvas/birdsheet.py`, openpyxl) :
+  - `inputs` : un onglet d'hypothèses, chaque valeur une cellule bleue nommée (nom Excel) que les formules lisent ;
+  - `table` : un vrai tableau Excel (objet Table) dont les formules s'écrivent avec les noms de colonnes : `[Col]`
+    pour la ligne, `[^Col]` pour la ligne du dessus, `Tableau[Col]` pour une colonne entière, les noms
+    d'hypothèses. Le harnais les traduit en références Excel à l'enregistrement. Viennent avec : formats de nombre
+    (€, %, entiers, dates), ligne de total en formules, mises en forme conditionnelles (négatif en rouge, barres,
+    échelle), volets figés ;
+  - `chart` : graphiques Excel natifs (colonnes, barres, courbes, aires, empilés, secteurs) ;
+  - `kpis` : chiffres clés en formules sur une feuille de synthèse ;
+  - mise en page d'impression (A4, ajusté à la largeur, pied de page avec le nom de l'onglet) ;
+  - contrôles : nom inconnu dans une formule, parenthèses, nombre écrit en texte, hypothèse jamais lue, colonne
+    inconnue. Tout revient à la fois dans une `BookError`.
+- **Le tour** (`birds/harness/doccode.py`, outils `make_word` et `make_excel`) :
+  - le script est contrôlé : liste blanche avec la bibliothèque, python-docx ou openpyxl et des modules standard
+    inoffensifs ; ni `open`, ni dunder, ni les attributs refusés par `deckcode` ;
+  - il s'exécute **sur le Bird Runner**, jamais sur le serveur de Bird, sans réseau ;
+  - le fichier est validé (`officecode.validate`), puis passé à `package_problems` : aucune partie liée de
+    l'extérieur, aucun objet incorporé hors des graphiques ;
+  - il est rendu sur le runner par du code du harnais (`birds/harness/docrender.py`) : LibreOffice durci, dans la
+    langue de la personne (« 760 375 € » en français), puis `pdftoppm` (pages en images) et `pdftotext` (texte par
+    page). Un classeur est aussi **recalculé** par LibreOffice.
+- **Contrôles du rendu** (`docrender.check_doc` / `check_book`, sans modèle) :
+  - page vide ;
+  - lettre de plus d'une page, CV de plus d'une page (ou une deuxième page presque vide) ;
+  - nombre de pages demandé non tenu ;
+  - rapport long sans sommaire, rapport trop maigre ;
+  - trop de champs ;
+  - chiffres de la demande absents ;
+  - pour un classeur : **cellules en erreur après recalcul** (#DIV/0!, #NAME?…, avec la formule écrite), tout à
+    zéro, graphiques demandés absents.
+
+  La liste revient **une fois** au modèle, puis le fichier est livré et ce qui reste est dit.
+- **Le sommaire** : chaque ligne porte un champ `PAGEREF` vers le signet de son titre. Le harnais lit sur le rendu la
+  page de chaque titre et l'écrit dans le fichier : Word affiche les bons numéros dès l'ouverture et peut les mettre
+  à jour.
+- **Ce que la personne voit** : les **pages telles que rendues** (aperçu `document` v2 avec `pages` : une image par
+  page, son texte en texte alternatif, le nom de l'onglet pour un classeur ; `previews.js` `docPreview`). Elle a
+  aussi le .docx ou le .xlsx à télécharger et, avec `pdf=true`, le PDF rendu (rangé sous `bird_out/runner/`, pour
+  que l'aperçu reste celui du fichier).
+- **Continuité** : comme pour les decks, le script et le manifeste sont rangés **dans** le fichier (partie XML
+  personnalisée reliée depuis la partie principale, que Word et Excel conservent). La note de contexte du tour
+  suivant redonne le script. « Ajoute une section », « plus formel », « ajoute un onglet » deviennent
+  `make_word(path=…, replace=[…])` ou `make_excel(path=…, …)`, et le harnais fait `…-v2.docx`. Le script n'est
+  repris que d'un fichier **fait par Bird et inchangé depuis** (empreinte), jamais d'un fichier joint.
+- **Qui prend quel chemin** :
+  - Bird 35B avec un runner : `make_word` et `make_excel`. `make_document` et `make_sheet` restent chargeables par
+    leur nom, comme replis : un seul outil par genre de fichier en vue. L'indice du tour, la recherche d'outils et le
+    canevas pointent vers les nouveaux outils, et le contrôle « document demandé, pas fait » (`docturn`) les compte.
+  - Bird S 4B, ou un déploiement sans runner : `make_document`, `make_sheet` et le canevas, sans changement.
+  - Interrupteur : `BIRD_DOCS_NATIVE=0`.
+
+Mesure avant / après : `docs/measures/documents-native-2026-12-11.md`.
