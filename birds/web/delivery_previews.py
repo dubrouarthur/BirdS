@@ -1,0 +1,85 @@
+"""Associate previews by the file actually written, even among images, scripts, PDFs and multiple versions."""
+from __future__ import annotations
+
+import base64
+import secrets
+from pathlib import Path
+
+_TYPES = {".docx": "document", ".pptx": "slides", ".xlsx": "sheet"}
+_NATIVE = {"make_word": "document", "make_excel": "workbook", "make_deck": "deck"}
+_LEGACY = {"make_document": ".docx", "make_sheet": ".xlsx", "make_slides": ".pptx"}
+
+
+def delivered_previews(run) -> tuple[dict, str | None]:
+    from .backends import written_preview
+
+    files = {str(f) for f in run.files if Path(f).parent == Path("bird_out")}
+    matched, legacy, revision = {}, {}, None
+    for step in run.steps:
+        if step.error:
+            continue
+        tool, info = step.tool, getattr(step, "info", None) or {}
+        if tool in ("edit_office_file", "run_office_script"):
+            name = (info.get("office") or {}).get("file")
+            if name and f"bird_out/{name}" in files and Path(name).suffix.lower() in (".docx", ".pptx"):
+                revision = f"bird_out/{name}"
+            continue
+        if tool not in _LEGACY and tool not in _NATIVE:
+            continue
+        name = info.get("preview_file") or (info.get(_NATIVE.get(tool)) or {}).get("file")
+        preview = written_preview(tool, step.arguments, info)
+        if not name and tool in _LEGACY:
+            legacy.setdefault(_LEGACY[tool], []).append(preview)
+        elif name:
+            rel = f"bird_out/{name}"
+            # Later attempts invalidate earlier previews, even if a renderer failed.
+            matched.pop(rel, None)
+            kind = (preview or {}).get("kind")
+            ext = Path(name).suffix.lower()
+            if rel in files and (kind == _TYPES.get(ext) or (ext == ".xlsx" and kind == "document")) and preview:
+                matched[rel] = preview
+    # Older saved turns did not name the output in their step metadata. Only an unambiguous pair is safe.
+    for ext, candidates in legacy.items():
+        possible = [f for f in files if f.lower().endswith(ext)]
+        if len(candidates) == len(possible) == 1 and possible[0] != revision and candidates[0]:
+            matched.setdefault(possible[0], candidates[0])
+    return matched, revision
+
+
+def render_revision(entry, cfg, ctx, lang) -> dict | None:
+    """At most one new rendering per turn, only for a native Office edit that has no preview of its own."""
+    from birds.harness import runner
+
+    if (not runner.configured(cfg) or getattr(cfg, "runner_ask", None) is not False
+            or ctx.cancel.is_set() or ctx.seconds_left() < 60):
+        return None
+    try:
+        from birds.canvas import officecode
+        from birds.harness import deckrender, docrender
+
+        ext = Path(entry["name"]).suffix.lower().lstrip(".")
+        if ext not in ("docx", "pptx"):
+            return None
+        raw = base64.b64decode(entry["data"], validate=True)
+        if officecode.validate(raw, ext):
+            return None
+        # A fresh isolated directory prevents collisions with previous generations, uploads or console jobs.
+        session, src = secrets.token_hex(20), "out." + ext
+        runner.put_file(cfg, session, src, raw)
+        if ctx.cancel.is_set() or ctx.seconds_left() < 45:
+            return None
+        res = runner.execute(cfg, docrender.program(src, lang, keep_pdf=False), session=session, timeout=25)
+        if res.get("exit_code") != 0 or ctx.cancel.is_set():
+            return None
+        render = docrender.unpack(runner.get_file(cfg, session, "render.zip"))
+        if not render.jpegs or len(render.jpegs) != min(render.pages, docrender.MAX_PAGES):
+            return None
+        title = Path(entry["name"]).stem
+        if ext == "pptx":
+            slides = [{"title": " ".join(t.split())[:160]} for t in render.texts]
+            preview = deckrender.preview({"title": title, "slides": slides}, render.jpegs)
+            preview["total"] = render.pages
+            return preview
+        return docrender.preview({"title": title}, render, ext)
+    except Exception:  # noqa: BLE001 - a missing preview cannot block the verified original download
+        return None

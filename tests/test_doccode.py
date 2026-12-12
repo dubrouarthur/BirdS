@@ -274,7 +274,11 @@ def test_the_agent_offers_make_word_and_make_excel_with_a_runner(cfg, tmp_path):
     assert hinted4b == ["make_document"]
     tool = {"type": "function", "function": {"name": "make_sheet", "description": "Make a sheet.",
                                              "parameters": {"type": "object", "properties": {}}}}  # fmt: skip
-    assert agentfirst.adapt([tool], ctx)[0]["function"]["description"].startswith("Bird's one-table template")
+    # Rebuilding the catalogue after search or resume must still expose only the native workbook.
+    assert agentfirst.adapt([tool], ctx) == []
+    legacy = agentfirst.adapt([tool], SimpleNamespace(docs_native=False))
+    assert legacy[0]["function"]["name"] == "make_sheet"
+    assert agentfirst.SHEET_FORMULAS in legacy[0]["function"]["description"]
     canvas = [t for t in agentfirst.schemas([], True, None, docs=True) if t["function"]["name"] == "create_in_canvas"]
     assert "make_word" in canvas[0]["function"]["description"]
     os.environ[doccode.ENV] = "0"

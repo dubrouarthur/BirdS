@@ -447,6 +447,8 @@ def _new_path(ctx, title: str, suffix: str) -> Path:
 def _done(ctx, p: Path, summary: str) -> str:
     rel = str(p.relative_to(ctx.workspace.resolve()))
     ctx.files.append(rel)
+    if getattr(ctx, "step_info", None) and "preview" in ctx.step_info:
+        ctx.step_info["preview_file"] = p.name
     return f"File created and shown to the user as a download card: {p.name} ({summary}). Do not write its path."
 
 

@@ -548,7 +548,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
             raise guard.ToolError("No file was delivered. " + "; ".join(problems) +
                                   ". Correct the script with replace without path or resend the full code.")
     try:
-        rendered = docrender.render(ctx.config, session, out_name, str(getattr(ctx, "lang", "fr") or "fr"))
+        rendered = docrender.render(ctx.config, session, out_name, str(getattr(ctx, "lang", "fr") or "fr"),
+                                    keep_pdf=bool(args.get("pdf")))
     except Exception as e:  # noqa: BLE001 - a render that fails never loses the file; the other checks still run
         rendered = docrender.Rendered()
         st["render_error"] = f"{type(e).__name__}: {str(e)[:160]}"

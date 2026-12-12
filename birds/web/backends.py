@@ -4659,20 +4659,20 @@ class HarnessBackend:
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
                                        request.canvas, agent=agent)  # with its pictures (header, figures)
             report = run.report or {}
-            previews = iter(
-                written_preview(s.tool, s.arguments, getattr(s, "info", None))
-                for s in run.steps
-                if s.tool.startswith("make_") and s.tool != "make_chart" and not s.error
-            )  # a chart is not a file: it is drawn from answer.charts
+            from .delivery_previews import delivered_previews, render_revision
+
+            previews, revision = delivered_previews(run)
             files, runner_books = [], []
             for rel in run.files:
                 # A console output has no make_* arguments. Workbook previews come from the delivered bytes below.
-                preview = None if rel.startswith("bird_out/runner/") else next(previews, None)
                 path = output_file(workspace, rel)
                 if (
                     path is not None and path.is_file()
                 ):  # files made before a pause were already delivered with the confirm event
+                    preview = previews.get(rel)
                     entry = inline_file(path, preview, ctx.max_inline_file_bytes)
+                    if rel == revision and not preview and entry.get("data"):
+                        entry["preview"] = render_revision(entry, cfg, ctx, out)
                     if rel.startswith("bird_out/runner/") and path.suffix.lower() in (".xlsx", ".xlsm"):
                         if path.parent != workspace.resolve() / "bird_out" / "runner" or Path(rel).name != path.name:
                             continue
@@ -5174,6 +5174,7 @@ class HarnessBackend:
         preview, code = "", None
         info = dict(getattr(step, "info", {}) or {})
         info.pop("preview", None)  # the file preview travels once, with the file (answer event)
+        info.pop("preview_file", None)
         own_project = isinstance(info.get("studio"), dict) and bool(info["studio"].get("project"))
         if own_project:
             # Bird's own project tool, not a remote server: the page draws it as a change to the project, and says

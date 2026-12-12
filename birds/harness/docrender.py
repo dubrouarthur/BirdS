@@ -72,11 +72,16 @@ r = subprocess.run(["pdftoppm", "-jpeg", "-jpegopt", "quality=80", "-scale-to-x"
                     "-l", str(MAXP), "out.pdf", "page"], capture_output=True, text=True, timeout=90)
 if r.returncode:
     sys.exit("pdftoppm failed: " + last(r))
-texts = []
-for i in range(1, min(n, 40) + 1):
-    t = subprocess.run(["pdftotext", "-layout", "-f", str(i), "-l", str(i), "out.pdf", "-"], capture_output=True,
-                       text=True, timeout=30).stdout
-    texts.append(t[:8000])
+# Poppler emits one form feed per page, including empty pages. Keep the indexes
+# aligned with the JPEGs without reopening the same PDF up to forty times.
+limit = min(n, 40)
+texts = [""] * limit
+if limit:
+    t = subprocess.run(["pdftotext", "-layout", "-f", "1", "-l", str(limit), "out.pdf", "-"],
+                       capture_output=True, text=True, timeout=30)
+    if not t.returncode:
+        for i, page in enumerate(t.stdout.split("\f")[:limit]):
+            texts[i] = page[:8000]
 with open("pages.json", "w", encoding="utf-8") as fh:
     json.dump({"pages": n, "text": texts}, fh)
 names = sorted(glob.glob("page-*.jpg"), key=lambda s: int(re.sub(r"\D", "", s) or 0))
@@ -84,7 +89,8 @@ with zipfile.ZipFile("render.zip", "w") as z:
     for f in names:
         z.write(f)
     z.write("pages.json")
-    z.write("out.pdf")
+    if {keep_pdf!r}:
+        z.write("out.pdf")
     if RECALC and os.path.isfile("recalc/out.xlsx"):
         z.write("recalc/out.xlsx", "recalc.xlsx")
 print("OK", n)
@@ -102,11 +108,11 @@ def _profile(lang: str) -> str:
     return LO_PROFILE.replace("</oor:items>", extra + "</oor:items>")
 
 
-def program(src: str, lang: str = "fr") -> str:
+def program(src: str, lang: str = "fr", *, keep_pdf: bool = True) -> str:
     """The render program for ``src`` (out.docx / out.xlsx) in the session folder."""
     return (_PROGRAM.replace("{src!r}", repr(src)).replace("{recalc!r}", repr(src.endswith(".xlsx")))
             .replace("{width!r}", repr(PREVIEW_W)).replace("{maxp!r}", repr(MAX_PAGES))
-            .replace("{profile!r}", repr(_profile(lang))))  # fmt: skip
+            .replace("{keep_pdf!r}", repr(keep_pdf)).replace("{profile!r}", repr(_profile(lang))))  # fmt: skip
 
 
 class Rendered:
@@ -122,11 +128,11 @@ class Rendered:
         self.calc_complete = False
 
 
-def render(cfg, session: str, src: str, lang: str = "fr") -> Rendered:
+def render(cfg, session: str, src: str, lang: str = "fr", *, keep_pdf: bool = True) -> Rendered:
     """Render ``src`` of the session folder on the runner (harness code), and read the archive back."""
     from birds.harness import runner
 
-    res = runner.execute(cfg, program(src, lang), timeout=RENDER_SECONDS, session=session)
+    res = runner.execute(cfg, program(src, lang, keep_pdf=keep_pdf), timeout=RENDER_SECONDS, session=session)
     if res.get("exit_code") != 0:
         raise runner.RunnerError("render: " + str(res.get("stderr") or res.get("stdout") or "")[-200:])
     return unpack(runner.get_file(cfg, session, "render.zip"))
