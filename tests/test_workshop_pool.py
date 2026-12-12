@@ -298,6 +298,19 @@ def test_keepalive_on_a_machine_the_provider_took_says_so():
     assert m.keepalive("visitor-123", "proj") is False
 
 
+def test_a_machine_a_caller_saw_stop_answering_is_asked_again_before_it_is_handed_out():
+    m, drv, db, alice = rig(pool=0)
+    got = m.ensure(alice, "proj", POL)
+    dead = next(k for k, v in drv.machines.items() if v["url"] == got.url)
+    drv.vanish(dead)
+    assert m.ensure(alice, "proj", POL).url == got.url  # used a moment ago: trusted without asking (check_s)
+    m.doubt(alice, "proj")
+    m.doubt("visitor-123", "proj")  # nobody's machine: nothing to doubt, nothing raised
+    again = m.ensure(alice, "proj", POL)
+    assert again.ready and again.url != got.url and creates(drv) == 2
+    assert m.ensure(alice, "proj", POL).url == again.url  # one doubt, one check: the new machine is trusted again
+
+
 def test_the_heartbeat_helper_runs_in_the_background_and_stops():
     db = store.MemoryStore()
     drv = FakeDriver()

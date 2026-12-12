@@ -139,7 +139,19 @@ export function renderCard(card, ui, act = {}, local = {}) {
   const tail = card.done && h("div", { class: `wfc-done wfc-end-${card.done.end}`, role: "status" },
     h("p", { class: "wfc-done-line", text: card.done.end === "done" ? t("studio.wf.done.done", { secs: fmtMs(card.done.ms, ui.locale) }) : t(`studio.wf.done.${["stopped", "failed", "budget"].includes(card.done.end) ? card.done.end : "failed"}`) }),
     deliverables(card, ui, act));
-  return h("section", { class: "wfc", "aria-label": t("studio.wf.card.title"), "aria-busy": running ? "true" : "false" }, head, bar, list, tail || null);
+  // the turn's budget reached (no step waits): « Continuer » resumes from the step that did not run
+  const more = card.pause && !card.pause.id && card.pause.reason === "budget" && budgetBox(card, ui, act);
+  return h("section", { class: "wfc", "aria-label": t("studio.wf.card.title"), "aria-busy": running ? "true" : "false" }, head, bar, list, tail || null, more || null);
+}
+
+function budgetBox(card, ui, act) {
+  const { h, t } = ui;
+  const disabled = card.sent ? "true" : null;
+  return h("div", { class: "wfc-pause wfc-budget", role: "group", "aria-label": card.pause.ask },
+    h("p", { class: "wfc-ask", text: card.pause.ask }),
+    h("div", { class: "wfc-actions" },
+      h("button", { class: "btn btn-primary btn-small", type: "button", disabled, onclick: () => act.decide?.("ok"), text: t("studio.wf.pause.continue") }),
+      h("button", { class: "btn btn-quiet btn-small wfc-stop", type: "button", disabled, onclick: () => act.decide?.("stop"), text: t("studio.wf.pause.stop") })));
 }
 
 function stepItem(card, s, i, ui, act, local) {

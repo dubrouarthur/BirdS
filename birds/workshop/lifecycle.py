@@ -8,6 +8,7 @@
                                            refill the warm pool
     peek(owner, project_key)            -> what exists now, creating nothing (the Session panel)
     keepalive(owner, project_key)       -> one heartbeat at the provider, at most every ``keepalive_s`` per machine
+    doubt(owner, project_key)           -> a caller saw the machine stop answering: the next ``ensure`` asks it again
     heartbeat(owner, project_key)       -> a context manager that keeps the machine alive during a long command
 
 THE WARM POOL (``pool`` machines, ``BIRD_ATELIER_POOL``, default 2, 0 disables): machines started from the golden
@@ -262,6 +263,7 @@ class Manager:
         self.check_s = float(check_s)
         self._beats: dict[str, float] = {}  # ws -> last heartbeat sent or seen by THIS process (the row is the truth)
         self._beats_lock = threading.Lock()
+        self._doubts: set[str] = set()  # ws whose machine a caller of THIS process saw stop answering (``doubt``)
         self.pool = max(0, min(10, int(pool)))
         self.pool_policy = pool_policy or policy_mod.BUILTIN["atelier"]
         # a pool machine lives idle_min at the provider from its start: replace it well before, so that a taken one
@@ -506,7 +508,12 @@ class Manager:
         provider every ``keepalive_s``. None: it is gone."""
         now = self.clock()
         token = self._token(row)
-        if now - (row.get("last_used_at") or 0) >= self.check_s:
+        with self._beats_lock:
+            doubted = row["ws"] in self._doubts
+            self._doubts.discard(row["ws"])
+        # a use younger than check_s is trusted, unless a caller saw the machine stop answering since (measured live
+        # 12/12/2026: destroyed under its project, the same dead machine came back to the next two commands)
+        if doubted or now - (row.get("last_used_at") or 0) >= self.check_s:
             # asked twice: one lost answer must not cost a machine and the tasks running in it
             if not any(serving(self.health(row["url"], token)) for _ in range(2)):
                 return None
@@ -770,6 +777,15 @@ class Manager:
             return True
         except store_mod.StoreError:
             return False
+
+    def doubt(self, owner: str, project_key: str) -> None:
+        """A caller saw the machine of (account, project) stop answering (a refused connection, a dropped call): the
+        next ``ensure`` of this process asks the machine again before handing it out, and prepares another if it
+        does not answer. Asks nobody now, never raises."""
+        acct, ws = self._ws(owner, project_key)
+        if acct is not None:
+            with self._beats_lock:
+                self._doubts.add(ws)
 
     def heartbeat(self, owner: str, project_key: str, *, every_s: float | None = None) -> Heartbeat:
         """``with manager.heartbeat(owner, project): runner.execute(…)`` — a daemon thread asks ``keepalive`` every

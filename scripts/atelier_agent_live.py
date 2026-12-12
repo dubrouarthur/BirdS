@@ -245,7 +245,7 @@ def main(argv=None) -> int:
             "python3 -u -c \"import time\nfor i in range(14):\n    print('étape', i + 1, 'sur 14', flush=True)\n"
             "    time.sleep(5)\""))) # fmt: skip
         live_hooks.pop("on_output", None)
-        out["long_command"] = {"s": round(time.monotonic() - t, 1), "exit": (res[0].split("Exit code: ")[1][:3].strip() if res and "Exit code: " in res[0] else None),
+        out["long_command"] = {"s": round(time.monotonic() - t, 1), "exit": (m_.group(1) if res and (m_ := re.search(r"Exit code: (-?\d+)", res[0])) else None),
                                "heartbeats_while_running": len([b for b in beats[before:] if b <= t + 75]),
                                "console_chunks": len(chunks), "slow_hint": bool(res and "is_background" in res[0])}  # fmt: skip
         mid = by_url[ws.target().runner_url]

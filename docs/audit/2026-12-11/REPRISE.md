@@ -444,3 +444,16 @@ Propriétaire : « l'Atelier et le moteur Qwen Code sont prioritaires ».
 - Mis en pause pour libérer le serveur du modèle : documents en code natif (wf_582009b8-f03, reprise plus tard) ;
   code multi-tours retiré du lot multi-tours (le moteur prend les tours de code), la partie documents passe en revue.
 - Atelier (wf_00b07c5b-04d), boîte à outils, moteur partout (wf_1a92147b-9b2) : continuent en tête.
+
+## 12/12 03:40 — Correction : le moteur a bien un runtime hébergé (sans SearXNG)
+
+- Vérifié dans sa source : `deploy/kubernetes/` = « Managed Agent on Kubernetes », **expérimental** : chart Helm,
+  plan de contrôle Java (`packages/managed-agent-server`), pods « Hosted Harness » Node, MySQL, fichiers de projet et
+  shell au premier plan en option, passerelle WebShell. Image `runtime.Dockerfile` : Node 22 slim + 18 paquets apt + Java 21.
+- Ses limites (étude du 11/12) : il faut Kubernetes + MySQL ; outils exécutés avec les droits du serveur ; pas de
+  `bwrap` ; aucune `NetworkPolicy` ; pas de limites de ressources ; approbation `yolo` par défaut côté serveur.
+- **Pas de SearXNG** : sa recherche web n'a que deux fournisseurs, tous deux dans le cloud de l'éditeur. SearXNG est
+  celui de Bird ; le plan le met dans chaque machine (fournisseur « bird » du moteur).
+- Décision : la machine reste l'Atelier de Bird (confinement, quotas, réserve chaude, outils documents), le moteur
+  tourne dedans. On reprend du runtime hébergé : ses 18 paquets de base comme plancher de la boîte à outils, ses
+  contrôles au build, les vérifications d'état privé de son lanceur. Lot Toolbox v2 corrigé et relancé (wf_d5f53904-386).

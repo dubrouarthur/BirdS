@@ -40,6 +40,14 @@
        }
       },
       {
+       "kind": "art",
+       "key": "tour-serveurs",
+       "caption": {
+        "fr": "Un centre de données, ce sont des serveurs empilés par milliers.",
+        "en": "A data centre is servers stacked by the thousand."
+       }
+      },
+      {
        "kind": "p",
        "text": {
         "fr": "Selon l'Agence internationale de l'énergie, l'électricité d'un centre de données moderne se répartit à peu près ainsi :",
@@ -3051,6 +3059,14 @@
        "text": {
         "fr": "Cette liberté repose sur la légèreté. Un géant exige un centre de données hors norme ; un modèle léger tient dans un centre plus modeste, au plus près d'un parc solaire, d'un parc éolien ou d'une centrale hydraulique, ou même sur votre propre ordinateur. La légèreté n'est pas une contrainte : c'est ce qui rend le choix possible.",
         "en": "This freedom rests on lightness. A giant demands an outsized data centre; a light model fits in a more modest centre, as close as possible to a solar farm, a wind farm or a hydro plant, or even on your own computer. Lightness is not a constraint: it is what makes the choice possible."
+       }
+      },
+      {
+       "kind": "art",
+       "key": "bandeau-main",
+       "caption": {
+        "fr": "Un modèle léger se pose là où l'énergie est disponible.",
+        "en": "A light model settles wherever energy is available."
        }
       }
      ]

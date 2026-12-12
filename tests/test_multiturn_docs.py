@@ -257,6 +257,11 @@ def test_a_column_formula_reading_another_row_is_refused_with_the_first_rows_for
     _, log = officemap.apply(data, "v.xlsx", [{"op": "set_value", "id": "Ventes!D2:D13", "value": "=B4+C4"}])
     assert log == ["refused set_value on Ventes!D2:D13: the formula is written for the first cell D2 and filled "
                    "down, but it reads row 4: write =B2+C2"]  # fmt: skip
+    # the file's card says it in the person's language (review 12/12/2026: it was shown in English)
+    assert officetools.refused_lines({"refused": log}, "fr") == [
+        "Ventes!D2:D13 : la formule est celle de la première cellule D2, recopiée vers le bas, mais elle lit la "
+        "ligne 4 (formule attendue : =B2+C2)"]  # fmt: skip
+    assert officetools.refused_lines({"refused": log}, "en")[0].endswith("but it reads row 4: write =B2+C2")
     # the right one, a total row (=SUM over a range), a fixed cell ($) and a difference with the row above pass
     for f, rg in (("=B2+C2", "D2:D13"), ("=SUM(B2:B13)", "D2:D3"), ("=B2*$B$4", "D2:D13"), ("=B3-B2", "D2:D12")):
         _, log = officemap.apply(data, "v.xlsx", [{"op": "set_value", "id": f"Ventes!{rg}", "value": f}])

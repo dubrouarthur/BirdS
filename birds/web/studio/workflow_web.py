@@ -181,7 +181,7 @@ def state_token(sign, flow: dict, state: dict, agent: dict, text_inputs: dict) -
     hashes = {sid: digest(v) for sid, v in state["outputs"].items()}
     small = {sid: v for sid, v in state["outputs"].items() if len(json.dumps(v, ensure_ascii=False, default=str)) <= SMALL}
     keep = {k: state[k] for k in ("run", "i", "status", "reasons", "tokens", "seconds", "wh", "flagged", "goto", "edited",
-                                  "metrics", "paused") if k in state}  # fmt: skip
+                                  "metrics", "paused", "end") if k in state}  # fmt: skip
     return sign({"k": "workflow", "agent": digest(flow), "agent_id": agent.get("id"), "state": keep, "hashes": hashes,
                  "small": small, "inputs": text_inputs})  # fmt: skip
 
@@ -505,13 +505,11 @@ CHIPS = {
     "fr": {"export": ("Exporter « {t} » en {fmt}", "Exporte « {t} » en {fmt}."),
            "redo": ("Refaire l'étape {n} plus détaillée", "Refais l'étape {n} « {t} » du déroulé, plus détaillée."),
            "column": ("Ajouter une colonne au tableau", "Ajoute une colonne « Commentaire » au tableau de l'étape {n} « {t} »."),
-           "continue": ("Continuer le déroulé", "Continue le déroulé là où il s'est arrêté."),
            "retry": ("Réessayer l'étape {n}", "Réessaie l'étape {n} « {t} » du déroulé."),
            "explain": ("Expliquer la décision", "Explique la décision de l'étape {n} « {t} » en 3 points.")},
     "en": {"export": ("Export « {t} » as {fmt}", "Export « {t} » as {fmt}."),
            "redo": ("Redo step {n} in more detail", "Redo step {n} « {t} » of the workflow, in more detail."),
            "column": ("Add a column to the table", "Add a « Comment » column to the table of step {n} « {t} »."),
-           "continue": ("Continue the workflow", "Continue the workflow where it stopped."),
            "retry": ("Retry step {n}", "Retry step {n} « {t} » of the workflow."),
            "explain": ("Explain the decision", "Explain the decision of step {n} « {t} » in 3 points.")},
 }  # fmt: skip
@@ -520,7 +518,8 @@ FORMAT = {"document": "Word", "deck": "PowerPoint", "table": "Excel", "sheet": "
 
 def chips(flow: dict, state: dict, lang: str) -> list[dict]:
     """2-3 next steps from the run itself (the harness's, never the model's wording): export the deliverable, redo
-    a step in more detail, add a column, continue or retry."""
+    a step in more detail, add a column, or retry. After the turn's budget the card's « Continuer » goes on (a chip
+    would only send words, the run would not resume)."""
     lg = "en" if lang == "en" else "fr"
     c = CHIPS[lg]
     idx = {s["id"]: i + 1 for i, s in enumerate(flow["steps"])}
@@ -534,8 +533,6 @@ def chips(flow: dict, state: dict, lang: str) -> list[dict]:
     failed = next((s for s in flow["steps"] if state["status"].get(s["id"]) == "failed"), None)
     if failed:
         add("retry", n=idx[failed["id"]], t=failed["title"])
-    if state.get("end") == "budget":
-        add("continue")
     done = [d for d in flow["deliverable"] if state["status"].get(d) == "done"]
     for d in done:
         kind = by[d]["output"]["kind"]
@@ -617,8 +614,8 @@ def _pause_event(flow, state, sign, agent, given, lang) -> dict:
     ask = (step or {}).get("check", {}).get("ask") or ("Vérifiez cette sortie avant de continuer." if lang != "en"
                                                          else "Check this output before going on.")  # fmt: skip
     if state.get("end") == "budget":
-        ask = ("Le budget de ce tour est atteint : continuer lance la suite (une nouvelle mission)." if lang != "en"
-               else "This turn's budget is reached: continuing runs the rest (a new mission).")  # fmt: skip
+        ask = ("Le budget de ce tour est atteint : « Continuer » lance la suite du déroulé." if lang != "en"
+               else "This turn's budget is reached: « Continue » runs the rest of the workflow.")  # fmt: skip
     return {"type": "workflow_pause", "run": state["run"], "id": sid, "ask": ask, "reason": state.get("end"),
             "output": {"kind": step["output"]["kind"], "value": state["outputs"].get(sid)} if step else None,
             "token": token,

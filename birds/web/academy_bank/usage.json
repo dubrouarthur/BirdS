@@ -3,7 +3,7 @@
  "questions": [
   {
    "q": {
-    "fr": "Vous demandez « Écris un mail pour mon client ». Que manque-t-il surtout à cette consigne ?",
+    "fr": "Vous demandez « Écris un mail pour mon client ». Que manque-t-il surtout à cette consigne ?",
     "en": "You ask \"Write an email for my client\". What is this prompt mostly missing?"
    },
    "choices": [
@@ -35,7 +35,7 @@
   },
   {
    "q": {
-    "fr": "Quel ajout aide le plus un modèle à reproduire le style de vos comptes rendus ?",
+    "fr": "Quel ajout aide le plus un modèle à reproduire le style de vos comptes rendus ?",
     "en": "Which addition best helps a model reproduce the style of your minutes?"
    },
    "choices": [
@@ -44,7 +44,7 @@
      "en": "A short extract from a good set of minutes, saying what to imitate"
     },
     {
-     "fr": "La mention « fais de ton mieux »",
+     "fr": "La mention « fais de ton mieux »",
      "en": "The words \"do your best\""
     },
     {
@@ -63,7 +63,7 @@
   },
   {
    "q": {
-    "fr": "Une tâche comporte plusieurs étapes : rassembler des idées, les classer, puis rédiger. Que faire ?",
+    "fr": "Une tâche comporte plusieurs étapes : rassembler des idées, les classer, puis rédiger. Que faire ?",
     "en": "A task has several steps: gathering ideas, sorting them, then writing. What should you do?"
    },
    "choices": [
@@ -91,20 +91,20 @@
   },
   {
    "q": {
-    "fr": "La deuxième version d'un texte est meilleure, mais un paragraphe a perdu une information importante. Le meilleur retour ?",
+    "fr": "La deuxième version d'un texte est meilleure, mais un paragraphe a perdu une information importante. Le meilleur retour ?",
     "en": "The second version of a text is better, but one paragraph has lost an important piece of information. The best feedback?"
    },
    "choices": [
     {
-     "fr": "« Recommence tout »",
+     "fr": "« Recommence tout »",
      "en": "\"Start again from scratch\""
     },
     {
-     "fr": "« Garde cette version, mais remets dans le deuxième paragraphe la date de livraison »",
+     "fr": "« Garde cette version, mais remets dans le deuxième paragraphe la date de livraison »",
      "en": "\"Keep this version, but put the delivery date back in the second paragraph\""
     },
     {
-     "fr": "« Ce n'est pas bien »",
+     "fr": "« Ce n'est pas bien »",
      "en": "\"That's not good\""
     }
    ],
@@ -119,20 +119,20 @@
   },
   {
    "q": {
-    "fr": "Vous hésitez entre plusieurs titres pour une affiche. Quelle demande est la plus utile ?",
+    "fr": "Vous hésitez entre plusieurs titres pour une affiche. Quelle demande est la plus utile ?",
     "en": "You are torn between several titles for a poster. Which request is most useful?"
    },
    "choices": [
     {
-     "fr": "« Donne-moi le titre parfait »",
+     "fr": "« Donne-moi le titre parfait »",
      "en": "\"Give me the perfect title\""
     },
     {
-     "fr": "« Propose trois variantes de ton différent, puis dis-moi les points forts de chacune »",
+     "fr": "« Propose trois variantes de ton différent, puis dis-moi les points forts de chacune »",
      "en": "\"Suggest three variants in different tones, then tell me each one's strengths\""
     },
     {
-     "fr": "« Écris n'importe quoi »",
+     "fr": "« Écris n'importe quoi »",
      "en": "\"Write anything\""
     }
    ],
@@ -147,7 +147,7 @@
   },
   {
    "q": {
-    "fr": "Après quarante échanges, l'assistant semble négliger vos premières consignes. Pourquoi ?",
+    "fr": "Après quarante échanges, l'assistant semble négliger vos premières consignes. Pourquoi ?",
     "en": "After forty exchanges, the assistant seems to neglect your first instructions. Why?"
    },
    "choices": [
@@ -166,7 +166,7 @@
    ],
    "answer": 1,
    "why": {
-    "fr": "Un modèle a une fenêtre de contexte limitée : un résumé et une nouvelle conversation aident à repartir sur de bonnes bases.",
+    "fr": "Un modèle a une fenêtre de contexte limitée : un résumé et une nouvelle conversation aident à repartir sur de bonnes bases.",
     "en": "A model has a limited context window: a summary and a new conversation help you start afresh."
    },
    "id": "usage-q06",
@@ -175,8 +175,8 @@
   },
   {
    "q": {
-    "fr": "Une réponse affirme : « Les Français mangent en moyenne 27,4 kg de fromage par an, selon une étude de 2021. » Que faire avant de la reprendre ?",
-    "en": "An answer states: \"The French eat an average of 27.4 kg of cheese a year, according to a 2021 study.\" What should you do before reusing it?"
+    "fr": "Une réponse affirme : « Les Français mangent en moyenne 27,4 kg de fromage par an, selon une étude de 2021. » Que faire avant de la reprendre ?",
+    "en": "An answer states: \"The French eat an average of 27.4 kg of cheese a year, according to a 2021 study.\" What should you do before reusing it?"
    },
    "choices": [
     {
@@ -188,8 +188,8 @@
      "en": "Find the study and check the figure"
     },
     {
-     "fr": "Arrondir à 30 kg",
-     "en": "Round it to 30 kg"
+     "fr": "Arrondir à 30 kg",
+     "en": "Round it to 30 kg"
     }
    ],
    "answer": 1,
@@ -203,7 +203,7 @@
   },
   {
    "q": {
-    "fr": "Quelle méthode permet de tester rapidement la fiabilité d'un assistant sur un sujet ?",
+    "fr": "Quelle méthode permet de tester rapidement la fiabilité d'un assistant sur un sujet ?",
     "en": "Which method quickly tests an assistant's reliability on a topic?"
    },
    "choices": [
@@ -231,7 +231,7 @@
   },
   {
    "q": {
-    "fr": "Une réponse contient « ce médicament n'a jamais d'effet secondaire ». Pourquoi s'en méfier ?",
+    "fr": "Une réponse contient « ce médicament n'a jamais d'effet secondaire ». Pourquoi s'en méfier ?",
     "en": "An answer contains \"this medicine never has side effects\". Why be wary of it?"
    },
    "choices": [
@@ -250,7 +250,7 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "« Jamais » et « toujours » signalent une affirmation à vérifier, a fortiori sur la santé.",
+    "fr": "« Jamais » et « toujours » signalent une affirmation à vérifier, a fortiori sur la santé.",
     "en": "\"Never\" and \"always\" signal a claim to check, all the more so on health."
    },
    "id": "usage-q09",
@@ -259,7 +259,7 @@
   },
   {
    "q": {
-    "fr": "Vous voulez connaître le texte exact d'une loi française en vigueur. Où chercher en premier ?",
+    "fr": "Vous voulez connaître le texte exact d'une loi française en vigueur. Où chercher en premier ?",
     "en": "You want the exact text of a French law in force. Where should you look first?"
    },
    "choices": [
@@ -282,7 +282,7 @@
    ],
    "answer": 1,
    "why": {
-    "fr": "Pour le droit, la source primaire est le texte officiel ; les commentaires viennent ensuite.",
+    "fr": "Pour le droit, la source primaire est le texte officiel ; les commentaires viennent ensuite.",
     "en": "For law, the primary source is the official text; commentaries come afterwards."
    },
    "id": "usage-q10",
@@ -291,7 +291,7 @@
   },
   {
    "q": {
-    "fr": "Un article de blog cite une étude. Pourquoi remonter à l'étude elle-même quand l'enjeu est important ?",
+    "fr": "Un article de blog cite une étude. Pourquoi remonter à l'étude elle-même quand l'enjeu est important ?",
     "en": "A blog post cites a study. Why go back to the study itself when the stakes are high?"
    },
    "choices": [
@@ -319,24 +319,24 @@
   },
   {
    "q": {
-    "fr": "Parmi ces quatre questions, laquelle sert à repérer un éventuel intérêt commercial derrière une source ?",
+    "fr": "Parmi ces quatre questions, laquelle sert à repérer un éventuel intérêt commercial derrière une source ?",
     "en": "Of these four questions, which one helps spot a possible commercial interest behind a source?"
    },
    "choices": [
     {
-     "fr": "Qui ?",
+     "fr": "Qui ?",
      "en": "Who?"
     },
     {
-     "fr": "Quand ?",
+     "fr": "Quand ?",
      "en": "When?"
     },
     {
-     "fr": "Quoi ?",
+     "fr": "Quoi ?",
      "en": "What?"
     },
     {
-     "fr": "Pourquoi ?",
+     "fr": "Pourquoi ?",
      "en": "Why?"
     }
    ],
@@ -351,7 +351,7 @@
   },
   {
    "q": {
-    "fr": "Vous voulez relever la date, le montant et le fournisseur de vingt factures. Quel usage choisir ?",
+    "fr": "Vous voulez relever la date, le montant et le fournisseur de vingt factures. Quel usage choisir ?",
     "en": "You want to record the date, amount and supplier of twenty invoices. Which use should you choose?"
    },
    "choices": [
@@ -370,7 +370,7 @@
    ],
    "answer": 1,
    "why": {
-    "fr": "L'extraction range des informations précises ; la phrase d'appui permet de contrôler chacune.",
+    "fr": "L'extraction range des informations précises ; la phrase d'appui permet de contrôler chacune.",
     "en": "Extraction organises precise information; the supporting sentence lets you check each one."
    },
    "id": "usage-q13",
@@ -379,7 +379,7 @@
   },
   {
    "q": {
-    "fr": "Dans un rapport de deux cents pages, comment obtenir une réponse fiable sur un point précis ?",
+    "fr": "Dans un rapport de deux cents pages, comment obtenir une réponse fiable sur un point précis ?",
     "en": "In a two-hundred-page report, how do you get a reliable answer on a precise point?"
    },
    "choices": [
@@ -388,7 +388,7 @@
      "en": "Ask a targeted question on the relevant part"
     },
     {
-     "fr": "Demander « dis-moi tout »",
+     "fr": "Demander « dis-moi tout »",
      "en": "Ask \"tell me everything\""
     },
     {
@@ -398,7 +398,7 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "Les modèles exploitent moins bien le milieu des longs textes : découper et cibler améliore la fiabilité.",
+    "fr": "Les modèles exploitent moins bien le milieu des longs textes : découper et cibler améliore la fiabilité.",
     "en": "Models make less use of the middle of long texts: splitting and targeting improve reliability."
    },
    "id": "usage-q14",
@@ -407,7 +407,7 @@
   },
   {
    "q": {
-    "fr": "Vous voulez de l'aide pour répondre au courriel d'un patient. Que faire d'abord ?",
+    "fr": "Vous voulez de l'aide pour répondre au courriel d'un patient. Que faire d'abord ?",
     "en": "You want help replying to a patient's email. What should you do first?"
    },
    "choices": [
@@ -426,7 +426,7 @@
    ],
    "answer": 1,
    "why": {
-    "fr": "Des données de santé d'un tiers sont sensibles : on anonymise réellement, ou on s'abstient.",
+    "fr": "Des données de santé d'un tiers sont sensibles : on anonymise réellement, ou on s'abstient.",
     "en": "A third party's health data is sensitive: you truly anonymise it, or you refrain."
    },
    "id": "usage-q15",
@@ -435,7 +435,7 @@
   },
   {
    "q": {
-    "fr": "Selon le RGPD, à qui s'adresser d'abord pour obtenir une copie de ses données auprès d'un service d'IA ?",
+    "fr": "Selon le RGPD, à qui s'adresser d'abord pour obtenir une copie de ses données auprès d'un service d'IA ?",
     "en": "Under the GDPR, whom do you contact first to get a copy of your data from an AI service?"
    },
    "choices": [
@@ -454,7 +454,7 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "Le droit d'accès s'exerce auprès du responsable du traitement ; la CNIL intervient en cas de difficulté.",
+    "fr": "Le droit d'accès s'exerce auprès du responsable du traitement ; la CNIL intervient en cas de difficulté.",
     "en": "The right of access is exercised with the data controller; CNIL steps in if there is a problem."
    },
    "id": "usage-q16",
@@ -463,7 +463,7 @@
   },
   {
    "q": {
-    "fr": "Une collectivité veut que les réponses de Bird soient calculées sur sa propre machine, alimentée par l'énergie disponible sur place, tout en gardant la recherche web. Quel mode ?",
+    "fr": "Une collectivité veut que les réponses de Bird soient calculées sur sa propre machine, alimentée par l'énergie disponible sur place, tout en gardant la recherche web. Quel mode ?",
     "en": "A local authority wants Bird's answers computed on its own machine, powered by the energy available on site, while keeping web search. Which mode?"
    },
    "choices": [
@@ -491,7 +491,7 @@
   },
   {
    "q": {
-    "fr": "Pourquoi le hors-ligne du mode sécurisé est-il plus solide qu'une simple promesse ?",
+    "fr": "Pourquoi le hors-ligne du mode sécurisé est-il plus solide qu'une simple promesse ?",
     "en": "Why is secure mode's offline status stronger than a mere promise?"
    },
    "choices": [
@@ -510,7 +510,7 @@
    ],
    "answer": 0,
    "why": {
-    "fr": "Le mode sécurisé est isolé d'internet par le système lui-même : ses conversations ne sortent jamais.",
+    "fr": "Le mode sécurisé est isolé d'internet par le système lui-même : ses conversations ne sortent jamais.",
     "en": "Secure mode is isolated from the internet by the system itself: its conversations never leave."
    },
    "id": "usage-q18",

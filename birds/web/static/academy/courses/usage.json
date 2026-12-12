@@ -35,14 +35,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Devant un moteur de recherche, on a pris l'habitude de taper quelques mots-clés : « météo Lyon », « recette crêpes ». Avec un assistant comme Bird, cette habitude coûte cher. Un modèle de langage ne connaît ni votre métier, ni votre public, ni ce que vous comptez faire de sa réponse. Quand une information manque, il la remplace par ce qui est le plus probable, c'est-à-dire par une réponse moyenne, correcte mais générique, qui ne vous ressemble pas.",
+        "fr": "Devant un moteur de recherche, on a pris l'habitude de taper quelques mots-clés : « météo Lyon », « recette crêpes ». Avec un assistant comme Bird, cette habitude coûte cher. Un modèle de langage ne connaît ni votre métier, ni votre public, ni ce que vous comptez faire de sa réponse. Quand une information manque, il la remplace par ce qui est le plus probable, c'est-à-dire par une réponse moyenne, correcte mais générique, qui ne vous ressemble pas.",
         "en": "With a search engine, we got used to typing a few keywords: \"weather Lyon\", \"pancake recipe\". With an assistant like Bird, that habit is costly. A language model knows neither your job, nor your audience, nor what you plan to do with its answer. When a piece of information is missing, it fills the gap with what is most likely, that is with an average answer, correct but generic, that does not sound like you."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Une consigne, ou « prompt » en anglais, c'est le texte par lequel vous confiez une tâche au modèle. Une bonne consigne ressemble à la note que vous laisseriez à un collègue compétent qui arrive sur le dossier : qui est concerné, ce qu'il faut produire, sous quelle forme, pour quand et avec quelles précautions. Plus la note est claire, moins il faut d'allers-retours.",
+        "fr": "Une consigne, ou « prompt » en anglais, c'est le texte par lequel vous confiez une tâche au modèle. Une bonne consigne ressemble à la note que vous laisseriez à un collègue compétent qui arrive sur le dossier : qui est concerné, ce qu'il faut produire, sous quelle forme, pour quand et avec quelles précautions. Plus la note est claire, moins il faut d'allers-retours.",
         "en": "A prompt is the text through which you hand a task to the model. A good prompt looks like the note you would leave for a capable colleague joining the project: who is involved, what must be produced, in what form, by when and with what precautions. The clearer the note, the fewer back-and-forths you need."
        }
       },
@@ -50,7 +50,7 @@
        "kind": "tip",
        "mood": "thinking",
        "text": {
-        "fr": "Une consigne précise, c'est aussi de l'énergie économisée : chaque réponse régénérée ou reprise demande un nouveau calcul. Bien demander du premier coup est un petit geste de sobriété.",
+        "fr": "Une consigne précise, c'est aussi de l'énergie économisée : chaque réponse régénérée ou reprise demande un nouveau calcul. Bien demander du premier coup est un petit geste de sobriété.",
         "en": "A precise prompt also saves energy: every answer that is regenerated or redone needs a new computation. Asking well the first time is a small act of sobriety."
        }
       }
@@ -65,7 +65,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Les guides de bonnes pratiques et les études sur les consignes convergent vers quelques ingrédients simples. Il n'est pas nécessaire de les utiliser tous à chaque fois ; pour une question rapide, une phrase suffit. Mais dès que le résultat compte, passez-les en revue.",
+        "fr": "Les guides de bonnes pratiques et les études sur les consignes convergent vers quelques ingrédients simples. Il n'est pas nécessaire de les utiliser tous à chaque fois ; pour une question rapide, une phrase suffit. Mais dès que le résultat compte, passez-les en revue.",
         "en": "Best-practice guides and studies of prompting converge on a few simple ingredients. You do not need all of them every time; for a quick question, one sentence is enough. But as soon as the result matters, run through them."
        }
       },
@@ -73,27 +73,27 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Le contexte : qui vous êtes, la situation, ce qui s'est passé avant. « Je dirige une petite librairie en ligne ; une cliente attend sa commande depuis cinq jours. »",
+         "fr": "Le contexte : qui vous êtes, la situation, ce qui s'est passé avant. « Je dirige une petite librairie en ligne ; une cliente attend sa commande depuis cinq jours. »",
          "en": "Context: who you are, the situation, what happened before. \"I run a small online bookshop; a customer has been waiting five days for her order.\""
         },
         {
-         "fr": "La tâche : un verbe d'action précis plutôt qu'un thème. « Rédige un mail d'excuses » vaut mieux que « un mail pour le retard ».",
+         "fr": "La tâche : un verbe d'action précis plutôt qu'un thème. « Rédige un mail d'excuses » vaut mieux que « un mail pour le retard ».",
          "en": "Task: a precise action verb rather than a topic. \"Write an apology email\" is better than \"an email about the delay\"."
         },
         {
-         "fr": "Le format : la longueur, la structure, la langue. « Trois paragraphes courts, un objet de moins de 60 caractères. »",
+         "fr": "Le format : la longueur, la structure, la langue. « Trois paragraphes courts, un objet de moins de 60 caractères. »",
          "en": "Format: length, structure, language. \"Three short paragraphs, a subject line under 60 characters.\""
         },
         {
-         "fr": "Un exemple : un modèle de ce que vous attendez, ou une réponse que vous avez aimée.",
+         "fr": "Un exemple : un modèle de ce que vous attendez, ou une réponse que vous avez aimée.",
          "en": "An example: a sample of what you expect, or an answer you liked."
         },
         {
-         "fr": "Les contraintes : ce qu'il faut respecter ou éviter, les chiffres à ne pas changer, les mots interdits.",
+         "fr": "Les contraintes : ce qu'il faut respecter ou éviter, les chiffres à ne pas changer, les mots interdits.",
          "en": "Constraints: what must be respected or avoided, the figures not to change, the words to leave out."
         },
         {
-         "fr": "Le ton et le public : chaleureux, sobre, technique, pour des enfants ou pour un comité de direction.",
+         "fr": "Le ton et le public : chaleureux, sobre, technique, pour des enfants ou pour un comité de direction.",
          "en": "Tone and audience: warm, sober, technical, for children or for a board of directors."
         }
        ]
@@ -102,14 +102,14 @@
     },
     {
      "title": {
-      "fr": "Avant, après : à vous de construire",
+      "fr": "Avant, après : à vous de construire",
       "en": "Before and after: your turn to build"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Partons d'une consigne vague que tout le monde a déjà écrite : « Écris un mail à un client. » Le modèle va produire quelque chose, mais il devra deviner le motif du mail, le ton, la longueur et la signature. Ajoutez maintenant les ingrédients un par un et observez comment la consigne se précise. À chaque interrupteur, vous retirez une part de devinette au modèle.",
+        "fr": "Partons d'une consigne vague que tout le monde a déjà écrite : « Écris un mail à un client. » Le modèle va produire quelque chose, mais il devra deviner le motif du mail, le ton, la longueur et la signature. Ajoutez maintenant les ingrédients un par un et observez comment la consigne se précise. À chaque interrupteur, vous retirez une part de devinette au modèle.",
         "en": "Let us start from a vague prompt everyone has written: \"Write an email to a customer.\" The model will produce something, but it will have to guess the reason for the email, the tone, the length and the signature. Now add the ingredients one by one and watch the prompt sharpen. With each switch, you remove some of the guessing from the model."
        }
       },
@@ -126,7 +126,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Remarquez que la consigne finale n'a rien de technique : ce sont des phrases ordinaires, que vous auriez pu dire à voix haute. Il n'existe pas de formule magique. Une bonne consigne, c'est d'abord une pensée claire sur ce que l'on veut obtenir.",
+        "fr": "Remarquez que la consigne finale n'a rien de technique : ce sont des phrases ordinaires, que vous auriez pu dire à voix haute. Il n'existe pas de formule magique. Une bonne consigne, c'est d'abord une pensée claire sur ce que l'on veut obtenir.",
         "en": "Notice that the final prompt is not technical at all: these are ordinary sentences you could have said out loud. There is no magic formula. A good prompt is first of all clear thinking about what you want to get."
        }
       }
@@ -141,14 +141,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "L'ingrédient le plus puissant est souvent l'exemple. Dès 2020, des chercheurs ont montré qu'un grand modèle de langage peut accomplir une tâche nouvelle simplement à partir de quelques démonstrations écrites dans la consigne, sans aucun réentraînement : c'est ce qu'on appelle l'apprentissage par quelques exemples. Si vous voulez des titres courts et percutants, montrez-en deux que vous aimez ; le modèle en saisira le style bien mieux qu'avec une longue description.",
+        "fr": "L'ingrédient le plus puissant est souvent l'exemple. Dès 2020, des chercheurs ont montré qu'un grand modèle de langage peut accomplir une tâche nouvelle simplement à partir de quelques démonstrations écrites dans la consigne, sans aucun réentraînement : c'est ce qu'on appelle l'apprentissage par quelques exemples. Si vous voulez des titres courts et percutants, montrez-en deux que vous aimez ; le modèle en saisira le style bien mieux qu'avec une longue description.",
         "en": "The most powerful ingredient is often the example. As early as 2020, researchers showed that a large language model can perform a new task simply from a few demonstrations written in the prompt, without any retraining: this is called few-shot learning. If you want short, punchy titles, show two that you like; the model will grasp the style far better than with a long description."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Attention cependant : le modèle a tendance à copier l'exemple de près, jusqu'à sa longueur ou ses tournures. Précisez ce qui doit être imité (le ton, la structure) et ce qui doit changer (le sujet, les chiffres).",
+        "fr": "Attention cependant : le modèle a tendance à copier l'exemple de près, jusqu'à sa longueur ou ses tournures. Précisez ce qui doit être imité (le ton, la structure) et ce qui doit changer (le sujet, les chiffres).",
         "en": "Be careful, though: the model tends to copy the example closely, down to its length or its turns of phrase. Say what should be imitated (the tone, the structure) and what should change (the topic, the figures)."
        }
       },
@@ -159,7 +159,7 @@
         "en": "58 techniques"
        },
        "caption": {
-        "fr": "de consigne recensées pour le texte par une revue systématique de 2024 : la recherche est foisonnante, mais l'essentiel tient en quelques ingrédients.",
+        "fr": "de consigne recensées pour le texte par une revue systématique de 2024 : la recherche est foisonnante, mais l'essentiel tient en quelques ingrédients.",
         "en": "of text prompting catalogued by a 2024 systematic review: research is abundant, but the essentials fit into a few ingredients."
        },
        "source": "prompt-report-2024"
@@ -175,7 +175,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Certaines habitudes circulent beaucoup et apportent peu. Déclarer au modèle qu'il est « le meilleur expert du monde » ne lui ajoute aucune connaissance ; décrire précisément le public et l'objectif est bien plus utile. Les formules de politesse ne gênent pas, mais elles ne remplacent pas une information manquante. Et une consigne de trois pages, pleine de règles qui se contredisent, perd le modèle comme elle perdrait un humain.",
+        "fr": "Certaines habitudes circulent beaucoup et apportent peu. Déclarer au modèle qu'il est « le meilleur expert du monde » ne lui ajoute aucune connaissance ; décrire précisément le public et l'objectif est bien plus utile. Les formules de politesse ne gênent pas, mais elles ne remplacent pas une information manquante. Et une consigne de trois pages, pleine de règles qui se contredisent, perd le modèle comme elle perdrait un humain.",
         "en": "Some habits circulate widely and bring little. Telling the model it is \"the best expert in the world\" adds no knowledge to it; describing the audience and the goal precisely is far more useful. Polite phrases do no harm, but they do not replace missing information. And a three-page prompt full of contradictory rules loses the model just as it would lose a human."
        }
       },
@@ -183,7 +183,7 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Une tâche complexe se découpe : d'abord le plan, puis chaque partie.",
+         "fr": "Une tâche complexe se découpe : d'abord le plan, puis chaque partie.",
          "en": "A complex task is split up: first the outline, then each part."
         },
         {
@@ -191,7 +191,7 @@
          "en": "One main request per message, especially at the start."
         },
         {
-         "fr": "Jamais de mot de passe ni de donnée sensible dans une consigne : nous y revenons dans la leçon sur les données personnelles.",
+         "fr": "Jamais de mot de passe ni de donnée sensible dans une consigne : nous y revenons dans la leçon sur les données personnelles.",
          "en": "Never a password or sensitive data in a prompt: we come back to this in the lesson on personal data."
         }
        ]
@@ -200,7 +200,7 @@
        "kind": "tip",
        "mood": "neutral",
        "text": {
-        "fr": "Quand vous ne savez pas quoi préciser, demandez au modèle de vous interroger : « Avant de répondre, pose-moi les questions dont tu as besoin. » Il vous aidera à construire votre propre consigne.",
+        "fr": "Quand vous ne savez pas quoi préciser, demandez au modèle de vous interroger : « Avant de répondre, pose-moi les questions dont tu as besoin. » Il vous aidera à construire votre propre consigne.",
         "en": "When you do not know what to specify, ask the model to question you: \"Before answering, ask me the questions you need.\" It will help you build your own prompt."
        }
       }
@@ -215,7 +215,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird a été conçu en France pour rendre ce travail naturel. Vous n'avez pas besoin de lui dire quel outil employer : le modèle choisit lui-même de lancer une recherche, de faire un calcul exact ou de produire un document, et il affiche le résultat dans un module que vous pouvez vérifier. Quand un document, des diapositives ou un tableau évoluent, Bird propose des suites concrètes en un clic pour continuer sans repartir de zéro.",
+        "fr": "Bird a été conçu en France pour rendre ce travail naturel. Vous n'avez pas besoin de lui dire quel outil employer : le modèle choisit lui-même de lancer une recherche, de faire un calcul exact ou de produire un document, et il affiche le résultat dans un module que vous pouvez vérifier. Quand un document, des diapositives ou un tableau évoluent, Bird propose des suites concrètes en un clic pour continuer sans repartir de zéro.",
         "en": "Bird was designed in France to make this work natural. You do not need to tell it which tool to use: the model itself chooses to run a search, do an exact calculation or produce a document, and it shows the result in a module you can check. When a document, slides or a table evolve, Bird offers concrete next steps in one click so you can continue without starting from scratch."
        }
       },
@@ -223,14 +223,14 @@
        "kind": "unesco",
        "principle": 1,
        "text": {
-        "fr": "L'UNESCO demande que l'IA soit utilisée à la mesure du but poursuivi, ni plus ni moins. Une consigne précise en est l'application quotidienne : on obtient ce dont on a besoin, sans tours inutiles.",
+        "fr": "L'UNESCO demande que l'IA soit utilisée à la mesure du but poursuivi, ni plus ni moins. Une consigne précise en est l'application quotidienne : on obtient ce dont on a besoin, sans tours inutiles.",
         "en": "UNESCO asks that AI be used in proportion to the aim pursued, no more and no less. A precise prompt is its everyday application: you get what you need, without needless rounds."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Dans la leçon suivante, vous verrez qu'une bonne consigne n'est que le début : le vrai travail se fait souvent en plusieurs tours.",
+        "fr": "Dans la leçon suivante, vous verrez qu'une bonne consigne n'est que le début : le vrai travail se fait souvent en plusieurs tours.",
         "en": "In the next lesson, you will see that a good prompt is only the beginning: the real work often happens over several rounds."
        }
       }
@@ -239,7 +239,7 @@
    ],
    "takeaways": [
     {
-     "fr": "Une consigne efficace ressemble à une note claire pour un collègue : contexte, tâche, format, exemple, contraintes, ton.",
+     "fr": "Une consigne efficace ressemble à une note claire pour un collègue : contexte, tâche, format, exemple, contraintes, ton.",
      "en": "An effective prompt looks like a clear note for a colleague: context, task, format, example, constraints, tone."
     },
     {
@@ -251,7 +251,7 @@
      "en": "One or two examples are often worth more than a long explanation, provided you say what to imitate."
     },
     {
-     "fr": "Il n'y a pas de formule magique : une pensée claire et une tâche découpée font l'essentiel.",
+     "fr": "Il n'y a pas de formule magique : une pensée claire et une tâche découpée font l'essentiel.",
      "en": "There is no magic formula: clear thinking and a split-up task do most of the work."
     }
    ],
@@ -282,7 +282,7 @@
       "en": "Output format"
      },
      "def": {
-      "fr": "Forme attendue de la réponse : longueur, structure, langue, tableau ou liste.",
+      "fr": "Forme attendue de la réponse : longueur, structure, langue, tableau ou liste.",
       "en": "Expected shape of the answer: length, structure, language, table or list."
      }
     },
@@ -302,7 +302,7 @@
       "en": "Constraint"
      },
      "def": {
-      "fr": "Règle à respecter dans la réponse : chiffre à garder, mot à éviter, délai, longueur maximale.",
+      "fr": "Règle à respecter dans la réponse : chiffre à garder, mot à éviter, délai, longueur maximale.",
       "en": "Rule the answer must follow: a figure to keep, a word to avoid, a deadline, a maximum length."
      }
     }
@@ -310,7 +310,7 @@
    "check": [
     {
      "q": {
-      "fr": "Que fait un modèle quand votre consigne omet une information importante ?",
+      "fr": "Que fait un modèle quand votre consigne omet une information importante ?",
       "en": "What does a model do when your prompt leaves out important information?"
      },
      "choices": [
@@ -335,7 +335,7 @@
     },
     {
      "q": {
-      "fr": "Laquelle de ces consignes précise le mieux la tâche ?",
+      "fr": "Laquelle de ces consignes précise le mieux la tâche ?",
       "en": "Which of these prompts specifies the task best?"
      },
      "choices": [
@@ -360,7 +360,7 @@
     },
     {
      "q": {
-      "fr": "Pourquoi ajouter un exemple dans une consigne ?",
+      "fr": "Pourquoi ajouter un exemple dans une consigne ?",
       "en": "Why add an example to a prompt?"
      },
      "choices": [
@@ -379,13 +379,13 @@
      ],
      "answer": 0,
      "why": {
-      "fr": "Un exemple montre ce qu'on attend ; on précise ce qu'il faut imiter et ce qui doit changer.",
+      "fr": "Un exemple montre ce qu'on attend ; on précise ce qu'il faut imiter et ce qui doit changer.",
       "en": "An example shows what you expect; you say what to imitate and what must change."
      }
     },
     {
      "q": {
-      "fr": "Vrai ou faux : dire au modèle qu'il est « le meilleur expert du monde » lui donne de nouvelles connaissances.",
+      "fr": "Vrai ou faux : dire au modèle qu'il est « le meilleur expert du monde » lui donne de nouvelles connaissances.",
       "en": "True or false: telling the model it is \"the best expert in the world\" gives it new knowledge."
      },
      "choices": [
@@ -400,7 +400,7 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "Cette formule n'ajoute aucune connaissance ; décrire le public et l'objectif est bien plus utile.",
+      "fr": "Cette formule n'ajoute aucune connaissance ; décrire le public et l'objectif est bien plus utile.",
       "en": "This phrase adds no knowledge; describing the audience and the goal is far more useful."
      }
     }
@@ -439,14 +439,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Un pull se tricote rang après rang ; un bon texte aussi. La première réponse d'un assistant est un brouillon, rarement la version finale. C'est normal : vous découvrez souvent ce que vous voulez vraiment en voyant ce que vous ne voulez pas. Attendre la perfection du premier coup mène à la déception ; travailler en tours mène à un résultat qui vous ressemble.",
+        "fr": "Un pull se tricote rang après rang ; un bon texte aussi. La première réponse d'un assistant est un brouillon, rarement la version finale. C'est normal : vous découvrez souvent ce que vous voulez vraiment en voyant ce que vous ne voulez pas. Attendre la perfection du premier coup mène à la déception ; travailler en tours mène à un résultat qui vous ressemble.",
         "en": "A jumper is knitted row after row; so is a good text. An assistant's first answer is a draft, rarely the final version. That is normal: you often discover what you really want by seeing what you do not want. Expecting perfection the first time leads to disappointment; working in rounds leads to a result that sounds like you."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Itérer, c'est donc garder ce qui fonctionne et corriger ce qui ne va pas, par petites touches. Cette méthode a un autre avantage : vous restez l'auteur. À chaque tour, c'est vous qui choisissez la direction.",
+        "fr": "Itérer, c'est donc garder ce qui fonctionne et corriger ce qui ne va pas, par petites touches. Cette méthode a un autre avantage : vous restez l'auteur. À chaque tour, c'est vous qui choisissez la direction.",
         "en": "Iterating therefore means keeping what works and fixing what does not, in small touches. This method has another advantage: you remain the author. At every round, you are the one choosing the direction."
        }
       }
@@ -461,7 +461,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Imaginons Camille, qui prépare la lettre d'information mensuelle de sa médiathèque. Elle ne cherche pas à tout obtenir d'un coup : elle avance par étapes courtes, et chaque étape part de la précédente.",
+        "fr": "Imaginons Camille, qui prépare la lettre d'information mensuelle de sa médiathèque. Elle ne cherche pas à tout obtenir d'un coup : elle avance par étapes courtes, et chaque étape part de la précédente.",
         "en": "Imagine Camille, who prepares her media library's monthly newsletter. She does not try to get everything at once: she moves forward in short steps, and each step starts from the previous one."
        }
       },
@@ -469,19 +469,19 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Tour 1 : elle donne le contexte, la liste des animations du mois et le public visé, puis demande un premier jet de 200 mots.",
+         "fr": "Tour 1 : elle donne le contexte, la liste des animations du mois et le public visé, puis demande un premier jet de 200 mots.",
          "en": "Round 1: she gives the context, the list of the month's events and the intended audience, then asks for a 200-word first draft."
         },
         {
-         "fr": "Tour 2 : elle garde la structure mais trouve le ton trop formel ; elle demande un style plus chaleureux pour les familles.",
+         "fr": "Tour 2 : elle garde la structure mais trouve le ton trop formel ; elle demande un style plus chaleureux pour les familles.",
          "en": "Round 2: she keeps the structure but finds the tone too formal; she asks for a warmer style for families."
         },
         {
-         "fr": "Tour 3 : elle demande trois titres différents et choisit le deuxième.",
+         "fr": "Tour 3 : elle demande trois titres différents et choisit le deuxième.",
          "en": "Round 3: she asks for three different titles and picks the second one."
         },
         {
-         "fr": "Tour 4 : elle vérifie elle-même les dates et les horaires, puis demande une version courte pour les réseaux sociaux.",
+         "fr": "Tour 4 : elle vérifie elle-même les dates et les horaires, puis demande une version courte pour les réseaux sociaux.",
          "en": "Round 4: she checks the dates and times herself, then asks for a short version for social media."
         }
        ]
@@ -489,7 +489,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "En quatre tours de quelques secondes, Camille obtient un texte qui lui ressemble, et c'est elle qui a pris chaque décision. Remarquez le tour 4 : la vérification des faits reste son travail, pas celui du modèle.",
+        "fr": "En quatre tours de quelques secondes, Camille obtient un texte qui lui ressemble, et c'est elle qui a pris chaque décision. Remarquez le tour 4 : la vérification des faits reste son travail, pas celui du modèle.",
         "en": "In four rounds of a few seconds each, Camille gets a text that sounds like her, and she made every decision. Notice round 4: checking the facts remains her job, not the model's."
        }
       }
@@ -504,7 +504,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "« Améliore-le » est la consigne la plus vague qui soit : améliorer quoi, et dans quel sens ? Le modèle va tout réécrire, y compris ce que vous aimiez. Un bon retour ressemble à une annotation de relecteur : il cible un passage, dit ce qui ne va pas et ce qu'on attend à la place.",
+        "fr": "« Améliore-le » est la consigne la plus vague qui soit : améliorer quoi, et dans quel sens ? Le modèle va tout réécrire, y compris ce que vous aimiez. Un bon retour ressemble à une annotation de relecteur : il cible un passage, dit ce qui ne va pas et ce qu'on attend à la place.",
         "en": "\"Improve it\" is the vaguest prompt there is: improve what, and in which direction? The model will rewrite everything, including what you liked. Good feedback looks like an editor's note: it targets a passage, says what is wrong and what is expected instead."
        }
       },
@@ -512,19 +512,19 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Dites ce qu'il faut garder : « Garde le titre et les chiffres. »",
+         "fr": "Dites ce qu'il faut garder : « Garde le titre et les chiffres. »",
          "en": "Say what to keep: \"Keep the title and the figures.\""
         },
         {
-         "fr": "Ciblez le passage : « Dans le deuxième paragraphe… »",
+         "fr": "Ciblez le passage : « Dans le deuxième paragraphe… »",
          "en": "Target the passage: \"In the second paragraph…\""
         },
         {
-         "fr": "Expliquez le problème : « C'est trop technique pour des parents d'élèves. »",
+         "fr": "Expliquez le problème : « C'est trop technique pour des parents d'élèves. »",
          "en": "Explain the problem: \"It is too technical for parents.\""
         },
         {
-         "fr": "Donnez la direction : « Raccourcis à trois phrases, avec un exemple concret. »",
+         "fr": "Donnez la direction : « Raccourcis à trois phrases, avec un exemple concret. »",
          "en": "Give the direction: \"Cut it to three sentences, with a concrete example.\""
         },
         {
@@ -536,7 +536,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Vous pouvez aussi copier la phrase exacte qui vous gêne et la placer entre guillemets dans votre message. Le modèle sait alors précisément où intervenir, et le reste du texte a toutes les chances de rester intact. C'est la différence entre dire « ça ne va pas » et souligner au crayon le mot qui cloche.",
+        "fr": "Vous pouvez aussi copier la phrase exacte qui vous gêne et la placer entre guillemets dans votre message. Le modèle sait alors précisément où intervenir, et le reste du texte a toutes les chances de rester intact. C'est la différence entre dire « ça ne va pas » et souligner au crayon le mot qui cloche.",
         "en": "You can also copy the exact sentence that bothers you and put it in quotation marks in your message. The model then knows precisely where to step in, and the rest of the text is very likely to stay intact. It is the difference between saying \"this is not right\" and underlining in pencil the word that jars."
        }
       },
@@ -559,7 +559,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Au fil des tours, un texte change beaucoup. Parfois, la version 2 était meilleure que la version 4. C'est pourquoi il est précieux de garder chaque version visible et de pouvoir y revenir. Essayez : faites évoluer une invitation en trois tours, puis revenez à une version précédente pour comparer.",
+        "fr": "Au fil des tours, un texte change beaucoup. Parfois, la version 2 était meilleure que la version 4. C'est pourquoi il est précieux de garder chaque version visible et de pouvoir y revenir. Essayez : faites évoluer une invitation en trois tours, puis revenez à une version précédente pour comparer.",
         "en": "Over the rounds, a text changes a lot. Sometimes version 2 was better than version 4. That is why it is valuable to keep every version visible and to be able to go back to it. Try it: develop an invitation over three rounds, then go back to an earlier version to compare."
        }
       },
@@ -584,7 +584,7 @@
              "en": "Add the time and place"
             },
             "text": {
-             "fr": "Atelier de réparation de vélos samedi de 14 h à 17 h, cour de la maison de quartier. Venez nombreux.",
+             "fr": "Atelier de réparation de vélos samedi de 14 h à 17 h, cour de la maison de quartier. Venez nombreux.",
              "en": "Bike repair workshop on Saturday from 2 to 5 pm, in the community centre courtyard. Come along."
             }
            },
@@ -594,7 +594,7 @@
              "en": "Make it warmer"
             },
             "text": {
-             "fr": "Votre vélo grince ou crève sans cesse ? Retrouvons-nous samedi pour le remettre en forme, ensemble et dans la bonne humeur !",
+             "fr": "Votre vélo grince ou crève sans cesse ? Retrouvons-nous samedi pour le remettre en forme, ensemble et dans la bonne humeur !",
              "en": "Does your bike squeak or keep getting flat tyres? Let's meet on Saturday to get it back in shape, together and in good spirits!"
             }
            }
@@ -628,7 +628,7 @@
              "en": "Short version for a message"
             },
             "text": {
-             "fr": "Samedi 14 h-17 h, maison de quartier : atelier vélo gratuit, outils fournis. Venez avec votre vélo !",
+             "fr": "Samedi 14 h-17 h, maison de quartier : atelier vélo gratuit, outils fournis. Venez avec votre vélo !",
              "en": "Saturday 2-5 pm, community centre: free bike workshop, tools provided. Bring your bike!"
             }
            },
@@ -638,7 +638,7 @@
              "en": "Turn it into a list"
             },
             "text": {
-             "fr": "Atelier vélo · samedi 14 h-17 h\n• Maison de quartier, dans la cour\n• Outils fournis, gratuit\n• Apportez votre vélo",
+             "fr": "Atelier vélo · samedi 14 h-17 h\n• Maison de quartier, dans la cour\n• Outils fournis, gratuit\n• Apportez votre vélo",
              "en": "Bike workshop · Saturday 2-5 pm\n• Community centre, in the courtyard\n• Tools provided, free\n• Bring your bike"
             }
            }
@@ -650,7 +650,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird applique ce principe à tout ce qui évolue au fil d'un échange : quand un document, des diapositives, un tableau ou un graphique change, chaque tour réaffiche la nouvelle version, jamais un simple « c'est fait », et l'historique des versions reste accessible pour comparer ou revenir en arrière.",
+        "fr": "Bird applique ce principe à tout ce qui évolue au fil d'un échange : quand un document, des diapositives, un tableau ou un graphique change, chaque tour réaffiche la nouvelle version, jamais un simple « c'est fait », et l'historique des versions reste accessible pour comparer ou revenir en arrière.",
         "en": "Bird applies this principle to everything that evolves during an exchange: when a document, slides, a table or a chart changes, every round shows the new version again, never a mere \"done\", and the version history stays available to compare or go back."
        }
       }
@@ -665,7 +665,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Itérer ne veut pas dire seulement corriger. Vous pouvez demander trois variantes d'un même titre pour choisir, ou deux angles différents pour un même argument. Vous pouvez aussi demander au modèle de relire son propre texte selon des critères que vous fixez : « Relis ce mail comme le ferait une cliente agacée et liste trois phrases qui pourraient la froisser. »",
+        "fr": "Itérer ne veut pas dire seulement corriger. Vous pouvez demander trois variantes d'un même titre pour choisir, ou deux angles différents pour un même argument. Vous pouvez aussi demander au modèle de relire son propre texte selon des critères que vous fixez : « Relis ce mail comme le ferait une cliente agacée et liste trois phrases qui pourraient la froisser. »",
         "en": "Iterating does not only mean fixing. You can ask for three variants of the same title to choose from, or two different angles for the same argument. You can also ask the model to reread its own text against criteria you set: \"Reread this email as an annoyed customer would and list three sentences that might upset her.\""
        }
       },
@@ -673,14 +673,14 @@
        "kind": "art",
        "key": "oiseau-cadres",
        "caption": {
-        "fr": "Trois variantes sous les yeux : c'est vous qui choisissez.",
+        "fr": "Trois variantes sous les yeux : c'est vous qui choisissez.",
         "en": "Three variants side by side: you are the one who chooses."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Cette auto-critique aide souvent à repérer des maladresses. Elle ne remplace pas une vérification : un modèle qui relit son texte peut confirmer ses propres erreurs avec la même assurance. Pour les faits, les chiffres et les sources, la leçon suivante vous donne la méthode.",
+        "fr": "Cette auto-critique aide souvent à repérer des maladresses. Elle ne remplace pas une vérification : un modèle qui relit son texte peut confirmer ses propres erreurs avec la même assurance. Pour les faits, les chiffres et les sources, la leçon suivante vous donne la méthode.",
         "en": "This self-critique often helps spot clumsy passages. It does not replace verification: a model rereading its text can confirm its own mistakes with the same confidence. For facts, figures and sources, the next lesson gives you the method."
        }
       }
@@ -710,7 +710,7 @@
        "kind": "unesco",
        "principle": 6,
        "text": {
-        "fr": "L'UNESCO rappelle que la décision doit rester humaine. En itérant, vous gardez la main : le modèle propose, vous choisissez, vous assumez le résultat final.",
+        "fr": "L'UNESCO rappelle que la décision doit rester humaine. En itérant, vous gardez la main : le modèle propose, vous choisissez, vous assumez le résultat final.",
         "en": "UNESCO recalls that decisions must remain human. By iterating, you stay in control: the model proposes, you choose, you own the final result."
        }
       }
@@ -719,7 +719,7 @@
    ],
    "takeaways": [
     {
-     "fr": "La première réponse est un brouillon : on l'améliore en plusieurs tours.",
+     "fr": "La première réponse est un brouillon : on l'améliore en plusieurs tours.",
      "en": "The first answer is a draft: it gets better over several rounds."
     },
     {
@@ -772,7 +772,7 @@
       "en": "Self-critique"
      },
      "def": {
-      "fr": "Relecture par le modèle de son propre texte selon des critères donnés ; utile, mais pas une vérification.",
+      "fr": "Relecture par le modèle de son propre texte selon des critères donnés ; utile, mais pas une vérification.",
       "en": "The model rereading its own text against given criteria; useful, but not a verification."
      }
     },
@@ -790,7 +790,7 @@
    "check": [
     {
      "q": {
-      "fr": "Quel retour a le plus de chances d'améliorer un texte sans tout casser ?",
+      "fr": "Quel retour a le plus de chances d'améliorer un texte sans tout casser ?",
       "en": "Which feedback is most likely to improve a text without breaking everything?"
      },
      "choices": [
@@ -815,7 +815,7 @@
     },
     {
      "q": {
-      "fr": "Pourquoi garder les versions précédentes d'un document ?",
+      "fr": "Pourquoi garder les versions précédentes d'un document ?",
       "en": "Why keep earlier versions of a document?"
      },
      "choices": [
@@ -834,13 +834,13 @@
      ],
      "answer": 0,
      "why": {
-      "fr": "Une version antérieure est parfois meilleure ; l'historique permet d'y revenir.",
+      "fr": "Une version antérieure est parfois meilleure ; l'historique permet d'y revenir.",
       "en": "An earlier version is sometimes better; the history lets you go back to it."
      }
     },
     {
      "q": {
-      "fr": "Vrai ou faux : quand un modèle relit son propre texte, il détecte toujours ses erreurs factuelles.",
+      "fr": "Vrai ou faux : quand un modèle relit son propre texte, il détecte toujours ses erreurs factuelles.",
       "en": "True or false: when a model rereads its own text, it always detects its factual errors."
      },
      "choices": [
@@ -861,7 +861,7 @@
     },
     {
      "q": {
-      "fr": "Une très longue conversation se met à oublier vos consignes. Que faire ?",
+      "fr": "Une très longue conversation se met à oublier vos consignes. Que faire ?",
       "en": "A very long conversation starts forgetting your instructions. What should you do?"
      },
      "choices": [
@@ -886,7 +886,7 @@
     }
    ],
    "tryIt": {
-    "fr": "Voici mon brouillon : [colle ton texte]. Ne réécris pas tout : propose trois modifications précises, une par paragraphe, en expliquant pourquoi, puis attends mon choix.",
+    "fr": "Voici mon brouillon : [colle ton texte]. Ne réécris pas tout : propose trois modifications précises, une par paragraphe, en expliquant pourquoi, puis attends mon choix.",
     "en": "Here is my draft: [paste your text]. Do not rewrite everything: suggest three precise changes, one per paragraph, explaining why, then wait for my choice."
    },
    "sources": [
@@ -919,14 +919,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Une réponse d'IA est presque toujours fluide, bien construite, sans faute d'orthographe. C'est justement ce qui la rend trompeuse : nous associons spontanément la qualité de la forme à la qualité du fond. Or un modèle de langage produit le texte le plus probable, pas le texte le plus vrai. Il peut se tromper sur une date, inventer une référence, confondre deux personnes ou se tromper dans un calcul, avec exactement le même aplomb que lorsqu'il a raison.",
+        "fr": "Une réponse d'IA est presque toujours fluide, bien construite, sans faute d'orthographe. C'est justement ce qui la rend trompeuse : nous associons spontanément la qualité de la forme à la qualité du fond. Or un modèle de langage produit le texte le plus probable, pas le texte le plus vrai. Il peut se tromper sur une date, inventer une référence, confondre deux personnes ou se tromper dans un calcul, avec exactement le même aplomb que lorsqu'il a raison.",
         "en": "An AI answer is almost always fluent, well built, free of spelling mistakes. That is precisely what makes it misleading: we spontaneously link the quality of the form to the quality of the content. Yet a language model produces the most likely text, not the truest one. It can get a date wrong, invent a reference, mix up two people or miscalculate, with exactly the same assurance as when it is right."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Vérifier n'est donc pas un signe de méfiance excessive : c'est le geste normal de toute personne qui reprend une information à son compte, comme un journaliste qui recoupe ou une étudiante qui relit ses notes. La bonne nouvelle, c'est qu'il n'est pas nécessaire de tout vérifier : il suffit de savoir où regarder.",
+        "fr": "Vérifier n'est donc pas un signe de méfiance excessive : c'est le geste normal de toute personne qui reprend une information à son compte, comme un journaliste qui recoupe ou une étudiante qui relit ses notes. La bonne nouvelle, c'est qu'il n'est pas nécessaire de tout vérifier : il suffit de savoir où regarder.",
         "en": "Checking is therefore not a sign of excessive suspicion: it is the normal move of anyone who takes on a piece of information as their own, like a journalist cross-checking or a student rereading her notes. The good news is that you do not need to check everything: you only need to know where to look."
        }
       }
@@ -946,15 +946,15 @@
          "en": "Figures, dates and percentages, especially if they are very precise or spectacular."
         },
         {
-         "fr": "Les noms propres : personnes, lieux, institutions, titres de livres ou de lois.",
+         "fr": "Les noms propres : personnes, lieux, institutions, titres de livres ou de lois.",
          "en": "Proper names: people, places, institutions, titles of books or laws."
         },
         {
-         "fr": "Les citations et les références : qui a dit quoi, quelle étude, quel article.",
+         "fr": "Les citations et les références : qui a dit quoi, quelle étude, quel article.",
          "en": "Quotations and references: who said what, which study, which article."
         },
         {
-         "fr": "Les affirmations absolues : « toujours », « jamais », « tous les experts ».",
+         "fr": "Les affirmations absolues : « toujours », « jamais », « tous les experts ».",
          "en": "Absolute claims: \"always\", \"never\", \"all experts\"."
         },
         {
@@ -970,7 +970,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "À l'inverse, inutile de tout contrôler : une définition courante, une reformulation de votre propre texte ou une idée de plan ne demandent pas d'enquête. Proportionnez l'effort à l'enjeu. Une erreur dans un message à des amis n'a pas le même poids qu'une erreur dans un rapport remis à votre direction ou dans une information transmise à un patient.",
+        "fr": "À l'inverse, inutile de tout contrôler : une définition courante, une reformulation de votre propre texte ou une idée de plan ne demandent pas d'enquête. Proportionnez l'effort à l'enjeu. Une erreur dans un message à des amis n'a pas le même poids qu'une erreur dans un rapport remis à votre direction ou dans une information transmise à un patient.",
         "en": "Conversely, there is no need to check everything: a common definition, a rewording of your own text or an outline idea need no investigation. Match the effort to the stakes. A mistake in a message to friends does not weigh the same as a mistake in a report handed to your management or in information given to a patient."
        }
       },
@@ -986,14 +986,14 @@
     },
     {
      "title": {
-      "fr": "À vous : repérez les passages à vérifier",
+      "fr": "À vous : repérez les passages à vérifier",
       "en": "Your turn: spot the passages to check"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Voici une réponse fictive qu'un assistant pourrait donner sur les abeilles. Certaines phrases sont des connaissances générales bien établies ; d'autres contiennent un chiffre trop précis, une citation douteuse, une étude introuvable ou une affirmation absolue. Marquez celles que vous ne reprendriez pas sans vérification.",
+        "fr": "Voici une réponse fictive qu'un assistant pourrait donner sur les abeilles. Certaines phrases sont des connaissances générales bien établies ; d'autres contiennent un chiffre trop précis, une citation douteuse, une étude introuvable ou une affirmation absolue. Marquez celles que vous ne reprendriez pas sans vérification.",
         "en": "Here is a fictional answer an assistant might give about bees. Some sentences are well-established general knowledge; others contain a figure that is too precise, a dubious quotation, an untraceable study or an absolute claim. Mark the ones you would not reuse without checking."
        }
       },
@@ -1002,7 +1002,7 @@
        "key": "flag-claims",
        "props": {
         "prompt": {
-         "fr": "Touchez les phrases à vérifier avant de les reprendre, puis cliquez sur « Vérifier ».",
+         "fr": "Touchez les phrases à vérifier avant de les reprendre, puis cliquez sur « Vérifier ».",
          "en": "Tap the sentences to check before reusing them, then click \"Check\"."
         },
         "label": {
@@ -1018,12 +1018,12 @@
          },
          {
           "text": {
-           "fr": "Une colonie compte exactement 80 000 abeilles en été.",
+           "fr": "Une colonie compte exactement 80 000 abeilles en été.",
            "en": "A colony has exactly 80,000 bees in summer."
           },
           "flag": true,
           "why": {
-           "fr": "Un chiffre « exact » pour une population qui varie beaucoup d'une ruche à l'autre : à vérifier.",
+           "fr": "Un chiffre « exact » pour une population qui varie beaucoup d'une ruche à l'autre : à vérifier.",
            "en": "An \"exact\" figure for a population that varies a lot from hive to hive: check it."
           }
          },
@@ -1035,12 +1035,12 @@
          },
          {
           "text": {
-           "fr": "Selon une étude de l'université de Lyon publiée en 2019, 92 % des ruches françaises auraient disparu.",
-           "en": "According to a 2019 study by the University of Lyon, 92 % of French hives have disappeared."
+           "fr": "Selon une étude de l'université de Lyon publiée en 2019, 92 % des ruches françaises auraient disparu.",
+           "en": "According to a 2019 study by the University of Lyon, 92% of French hives have disappeared."
           },
           "flag": true,
           "why": {
-           "fr": "Une étude précise et un chiffre spectaculaire : retrouvez la source avant de les citer.",
+           "fr": "Une étude précise et un chiffre spectaculaire : retrouvez la source avant de les citer.",
            "en": "A precise study and a spectacular figure: find the source before quoting them."
           }
          },
@@ -1068,7 +1068,7 @@
           },
           "flag": true,
           "why": {
-           "fr": "Affirmation absolue : un miel qui prend l'humidité peut fermenter. Les conditions de conservation comptent.",
+           "fr": "Affirmation absolue : un miel qui prend l'humidité peut fermenter. Les conditions de conservation comptent.",
            "en": "Absolute claim: honey that absorbs moisture can ferment. Storage conditions matter."
           }
          }
@@ -1078,7 +1078,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Les phrases non marquées ne sont pas « certifiées » pour autant : elles relèvent de connaissances courantes, faciles à confirmer, et peu risquées à reprendre. Les phrases marquées, elles, sont exactement le genre de détails qui se retrouvent dans un exposé ou un rapport et que personne ne pense à contrôler.",
+        "fr": "Les phrases non marquées ne sont pas « certifiées » pour autant : elles relèvent de connaissances courantes, faciles à confirmer, et peu risquées à reprendre. Les phrases marquées, elles, sont exactement le genre de détails qui se retrouvent dans un exposé ou un rapport et que personne ne pense à contrôler.",
         "en": "The unmarked sentences are not \"certified\" for all that: they are common knowledge, easy to confirm and low-risk to reuse. The marked sentences, however, are exactly the kind of detail that ends up in a presentation or a report and that no one thinks of checking."
        }
       }
@@ -1094,19 +1094,19 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Demander les sources, puis les ouvrir : une source qu'on ne lit pas ne prouve rien.",
+         "fr": "Demander les sources, puis les ouvrir : une source qu'on ne lit pas ne prouve rien.",
          "en": "Ask for the sources, then open them: a source you do not read proves nothing."
         },
         {
-         "fr": "Recouper ailleurs : chercher la même information dans une source indépendante et fiable.",
+         "fr": "Recouper ailleurs : chercher la même information dans une source indépendante et fiable.",
          "en": "Cross-check elsewhere: look for the same information in an independent, reliable source."
         },
         {
-         "fr": "Tester sur un cas connu : poser une question dont vous connaissez la réponse pour jauger la fiabilité sur ce sujet.",
+         "fr": "Tester sur un cas connu : poser une question dont vous connaissez la réponse pour jauger la fiabilité sur ce sujet.",
          "en": "Test on a known case: ask a question whose answer you know to gauge reliability on this topic."
         },
         {
-         "fr": "Refaire le calcul avec un outil : tableur, calculatrice ou module de calcul.",
+         "fr": "Refaire le calcul avec un outil : tableur, calculatrice ou module de calcul.",
          "en": "Redo the calculation with a tool: spreadsheet, calculator or calculation module."
         }
        ]
@@ -1115,14 +1115,14 @@
        "kind": "art",
        "key": "obj-checklist",
        "caption": {
-        "fr": "Quatre gestes simples, toujours les mêmes : la vérification devient un réflexe.",
+        "fr": "Quatre gestes simples, toujours les mêmes : la vérification devient un réflexe.",
         "en": "Four simple moves, always the same: checking becomes a habit."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Le deuxième geste porte un nom : la lecture latérale. Des chercheurs de Stanford ont observé des historiens, des étudiants et des vérificateurs professionnels en train de juger des sites web. Les premiers lisaient la page de haut en bas ; les vérificateurs, eux, quittaient vite la page pour ouvrir d'autres onglets et voir ce que le reste du web disait de la source.",
+        "fr": "Le deuxième geste porte un nom : la lecture latérale. Des chercheurs de Stanford ont observé des historiens, des étudiants et des vérificateurs professionnels en train de juger des sites web. Les premiers lisaient la page de haut en bas ; les vérificateurs, eux, quittaient vite la page pour ouvrir d'autres onglets et voir ce que le reste du web disait de la source.",
         "en": "The second move has a name: lateral reading. Stanford researchers watched historians, students and professional fact-checkers judging websites. The former read the page from top to bottom; the fact-checkers quickly left the page to open other tabs and see what the rest of the web said about the source."
        }
       },
@@ -1140,7 +1140,7 @@
         "en": "More accurate, faster"
        },
        "caption": {
-        "fr": "les vérificateurs professionnels, en lisant « latéralement », arrivaient à des conclusions mieux fondées en une fraction du temps.",
+        "fr": "les vérificateurs professionnels, en lisant « latéralement », arrivaient à des conclusions mieux fondées en une fraction du temps.",
         "en": "by reading \"laterally\", professional fact-checkers reached better-founded conclusions in a fraction of the time."
        },
        "source": "wineburg-2019"
@@ -1163,7 +1163,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Ces garde-fous réduisent fortement les erreurs ; ils ne remplacent pas votre regard sur ce qui compte pour vous. Quand une réponse va servir à décider, à publier ou à conseiller quelqu'un, prenez deux minutes pour vérifier les points sensibles.",
+        "fr": "Ces garde-fous réduisent fortement les erreurs ; ils ne remplacent pas votre regard sur ce qui compte pour vous. Quand une réponse va servir à décider, à publier ou à conseiller quelqu'un, prenez deux minutes pour vérifier les points sensibles.",
         "en": "These safeguards greatly reduce errors; they do not replace your own eye on what matters to you. When an answer will be used to decide, publish or advise someone, take two minutes to check the sensitive points."
        }
       },
@@ -1188,7 +1188,7 @@
      "en": "Check first figures, dates, names, quotations, references and absolute claims."
     },
     {
-     "fr": "Quatre gestes : ouvrir les sources, recouper (lecture latérale), tester sur un cas connu, recalculer avec un outil.",
+     "fr": "Quatre gestes : ouvrir les sources, recouper (lecture latérale), tester sur un cas connu, recalculer avec un outil.",
      "en": "Four moves: open the sources, cross-check (lateral reading), test on a known case, recompute with a tool."
     },
     {
@@ -1233,7 +1233,7 @@
       "en": "Absolute claim"
      },
      "def": {
-      "fr": "Énoncé en « toujours » ou « jamais », rarement exact dans le monde réel.",
+      "fr": "Énoncé en « toujours » ou « jamais », rarement exact dans le monde réel.",
       "en": "A statement with \"always\" or \"never\", rarely accurate in the real world."
      }
     },
@@ -1243,7 +1243,7 @@
       "en": "Harness"
      },
      "def": {
-      "fr": "Logiciel qui entoure le modèle dans Bird : il exécute les outils et vérifie les résultats.",
+      "fr": "Logiciel qui entoure le modèle dans Bird : il exécute les outils et vérifie les résultats.",
       "en": "Software around the model in Bird: it runs the tools and checks the results."
      }
     }
@@ -1251,7 +1251,7 @@
    "check": [
     {
      "q": {
-      "fr": "Pourquoi une réponse d'IA bien écrite peut-elle être fausse ?",
+      "fr": "Pourquoi une réponse d'IA bien écrite peut-elle être fausse ?",
       "en": "Why can a well-written AI answer be wrong?"
      },
      "choices": [
@@ -1276,7 +1276,7 @@
     },
     {
      "q": {
-      "fr": "Laquelle de ces phrases mérite le plus une vérification ?",
+      "fr": "Laquelle de ces phrases mérite le plus une vérification ?",
       "en": "Which of these sentences most deserves checking?"
      },
      "choices": [
@@ -1285,8 +1285,8 @@
        "en": "Water is a liquid at room temperature"
       },
       {
-       "fr": "Selon une étude de 2021, 87 % des salariés préfèrent le lundi",
-       "en": "According to a 2021 study, 87 % of employees prefer Mondays"
+       "fr": "Selon une étude de 2021, 87 % des salariés préfèrent le lundi",
+       "en": "According to a 2021 study, 87% of employees prefer Mondays"
       },
       {
        "fr": "Paris est une ville française",
@@ -1295,13 +1295,13 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "Une étude précise et un chiffre surprenant : il faut retrouver la source.",
+      "fr": "Une étude précise et un chiffre surprenant : il faut retrouver la source.",
       "en": "A precise study and a surprising figure: you must find the source."
      }
     },
     {
      "q": {
-      "fr": "Que font les vérificateurs professionnels face à un site inconnu ?",
+      "fr": "Que font les vérificateurs professionnels face à un site inconnu ?",
       "en": "What do professional fact-checkers do with an unknown website?"
      },
      "choices": [
@@ -1320,13 +1320,13 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "C'est la lecture latérale : on juge une source depuis l'extérieur.",
+      "fr": "C'est la lecture latérale : on juge une source depuis l'extérieur.",
       "en": "That is lateral reading: you judge a source from the outside."
      }
     },
     {
      "q": {
-      "fr": "Dans Bird, d'où viennent les graphiques et les tableaux affichés ?",
+      "fr": "Dans Bird, d'où viennent les graphiques et les tableaux affichés ?",
       "en": "In Bird, where do the charts and tables shown come from?"
      },
      "choices": [
@@ -1351,7 +1351,7 @@
     }
    ],
    "tryIt": {
-    "fr": "Voici une réponse que j'ai obtenue : [colle la réponse]. Liste les affirmations qui demandent une vérification (chiffres, dates, noms, citations) et, pour chacune, dis-moi où je pourrais la vérifier.",
+    "fr": "Voici une réponse que j'ai obtenue : [colle la réponse]. Liste les affirmations qui demandent une vérification (chiffres, dates, noms, citations) et, pour chacune, dis-moi où je pourrais la vérifier.",
     "en": "Here is an answer I got: [paste the answer]. List the claims that need checking (figures, dates, names, quotations) and, for each one, tell me where I could check it."
    },
    "sources": [
@@ -1377,28 +1377,28 @@
    "sections": [
     {
      "title": {
-      "fr": "Une source, c'est quoi ?",
+      "fr": "Une source, c'est quoi ?",
       "en": "What is a source?"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Une source, c'est l'endroit d'où vient une information : une étude scientifique, un texte de loi, une statistique officielle, un article de presse, un témoignage. Toutes ne se valent pas, et surtout, toutes ne sont pas de première main. Une information traverse souvent plusieurs étapes avant d'arriver jusqu'à vous : une équipe publie une étude, un journal en tire un article, un réseau social en fait une phrase choc, et un assistant d'IA la résume à son tour.",
+        "fr": "Une source, c'est l'endroit d'où vient une information : une étude scientifique, un texte de loi, une statistique officielle, un article de presse, un témoignage. Toutes ne se valent pas, et surtout, toutes ne sont pas de première main. Une information traverse souvent plusieurs étapes avant d'arriver jusqu'à vous : une équipe publie une étude, un journal en tire un article, un réseau social en fait une phrase choc, et un assistant d'IA la résume à son tour.",
         "en": "A source is where a piece of information comes from: a scientific study, a legal text, an official statistic, a press article, a testimony. They are not all equal and, above all, they are not all first-hand. Information often goes through several stages before reaching you: a team publishes a study, a newspaper writes an article about it, a social network turns it into a punchy sentence, and an AI assistant summarises it in turn."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "À chaque étape, la nuance s'érode et les erreurs peuvent s'ajouter. « Une étude suggère un lien chez la souris » devient vite « la science prouve que ». Le bon réflexe consiste donc à remonter la chaîne jusqu'à la source primaire, celle qui a produit l'information, chaque fois que l'enjeu le justifie.",
+        "fr": "À chaque étape, la nuance s'érode et les erreurs peuvent s'ajouter. « Une étude suggère un lien chez la souris » devient vite « la science prouve que ». Le bon réflexe consiste donc à remonter la chaîne jusqu'à la source primaire, celle qui a produit l'information, chaque fois que l'enjeu le justifie.",
         "en": "At every stage, nuance wears away and errors can creep in. \"A study suggests a link in mice\" quickly becomes \"science proves that\". The right habit is therefore to go back up the chain to the primary source, the one that produced the information, whenever the stakes justify it."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Les encyclopédies collaboratives et les articles de synthèse sont d'excellents points de départ, justement parce qu'ils renvoient vers leurs sources. Servez-vous de leurs notes comme d'un escalier : chaque marche vous rapproche du document d'origine. C'est ce document, et non le résumé que vous en avez lu, qu'il faut citer quand l'enjeu est réel.",
+        "fr": "Les encyclopédies collaboratives et les articles de synthèse sont d'excellents points de départ, justement parce qu'ils renvoient vers leurs sources. Servez-vous de leurs notes comme d'un escalier : chaque marche vous rapproche du document d'origine. C'est ce document, et non le résumé que vous en avez lu, qu'il faut citer quand l'enjeu est réel.",
         "en": "Collaborative encyclopaedias and review articles are excellent starting points, precisely because they point to their sources. Use their notes like a staircase: each step brings you closer to the original document. It is that document, and not the summary you read of it, that you should cite when the stakes are real."
        }
       }
@@ -1413,7 +1413,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le CLEMI, centre français d'éducation aux médias et à l'information, résume l'essentiel : pour juger une information, il faut identifier sa source et en peser la fiabilité, la pertinence et l'expertise, puis croiser plusieurs sources. En pratique, quatre questions suffisent dans la plupart des cas.",
+        "fr": "Le CLEMI, centre français d'éducation aux médias et à l'information, résume l'essentiel : pour juger une information, il faut identifier sa source et en peser la fiabilité, la pertinence et l'expertise, puis croiser plusieurs sources. En pratique, quatre questions suffisent dans la plupart des cas.",
         "en": "CLEMI, the French centre for media and information literacy, sums up the essentials: to judge a piece of information, identify its source and weigh its reliability, relevance and expertise, then cross-check several sources. In practice, four questions are enough in most cases."
        }
       },
@@ -1421,19 +1421,19 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Qui ? L'auteur ou l'institution, sa compétence sur le sujet, sa réputation.",
+         "fr": "Qui ? L'auteur ou l'institution, sa compétence sur le sujet, sa réputation.",
          "en": "Who? The author or institution, their expertise on the topic, their reputation."
         },
         {
-         "fr": "Quand ? La date de publication et de mise à jour : un chiffre de 2015 sur l'énergie a peut-être beaucoup changé.",
+         "fr": "Quand ? La date de publication et de mise à jour : un chiffre de 2015 sur l'énergie a peut-être beaucoup changé.",
          "en": "When? The publication and update date: a 2015 figure on energy may have changed a lot."
         },
         {
-         "fr": "Quoi ? La nature du document : étude relue par des pairs, texte officiel, enquête de presse, opinion, publicité.",
+         "fr": "Quoi ? La nature du document : étude relue par des pairs, texte officiel, enquête de presse, opinion, publicité.",
          "en": "What? The nature of the document: peer-reviewed study, official text, press investigation, opinion, advertising."
         },
         {
-         "fr": "Pourquoi ? L'intention : informer, convaincre, vendre, divertir. Une page qui vend un produit n'est pas neutre sur ce produit.",
+         "fr": "Pourquoi ? L'intention : informer, convaincre, vendre, divertir. Une page qui vend un produit n'est pas neutre sur ce produit.",
          "en": "Why? The intention: to inform, persuade, sell, entertain. A page selling a product is not neutral about that product."
         }
        ]
@@ -1441,7 +1441,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le CLEMI ajoute une nuance précieuse : selon l'intention de celui qui publie, même une source fiable peut être utilisée de façon incomplète ou orientée. C'est tout l'intérêt de la quatrième question : elle rappelle qu'un document exact peut servir une démonstration qui ne l'est pas.",
+        "fr": "Le CLEMI ajoute une nuance précieuse : selon l'intention de celui qui publie, même une source fiable peut être utilisée de façon incomplète ou orientée. C'est tout l'intérêt de la quatrième question : elle rappelle qu'un document exact peut servir une démonstration qui ne l'est pas.",
         "en": "CLEMI adds a valuable nuance: depending on the publisher's intention, even a reliable source can be used incompletely or with a slant. That is the whole point of the fourth question: it reminds you that an accurate document can serve an argument that is not."
        }
       },
@@ -1449,7 +1449,7 @@
        "kind": "tip",
        "mood": "thinking",
        "text": {
-        "fr": "Une opinion n'est pas une mauvaise source : c'est la bonne source pour savoir ce que pense son auteur. Elle ne prouve simplement pas un fait.",
+        "fr": "Une opinion n'est pas une mauvaise source : c'est la bonne source pour savoir ce que pense son auteur. Elle ne prouve simplement pas un fait.",
         "en": "An opinion is not a bad source: it is the right source for knowing what its author thinks. It simply does not prove a fact."
        }
       }
@@ -1457,7 +1457,7 @@
     },
     {
      "title": {
-      "fr": "À vous : la bonne source pour chaque affirmation",
+      "fr": "À vous : la bonne source pour chaque affirmation",
       "en": "Your turn: the right source for each claim"
      },
      "blocks": [
@@ -1473,7 +1473,7 @@
        "key": "match",
        "props": {
         "prompt": {
-         "fr": "Fiches-sources d'exemple : pour chaque affirmation, quelle source consulter en premier ?",
+         "fr": "Fiches-sources d'exemple : pour chaque affirmation, quelle source consulter en premier ?",
          "en": "Example source cards: for each claim, which source should you check first?"
         },
         "columns": [
@@ -1539,7 +1539,7 @@
           },
           "answer": "marque",
           "why": {
-           "fr": "La fiche technique du fabricant donne la valeur annoncée ; un test indépendant dira si elle est tenue.",
+           "fr": "La fiche technique du fabricant donne la valeur annoncée ; un test indépendant dira si elle est tenue.",
            "en": "The manufacturer's spec sheet gives the advertised value; an independent test will say whether it holds."
           }
          },
@@ -1587,7 +1587,7 @@
           },
           "answer": "marque",
           "why": {
-           "fr": "Le prix catalogue vient du vendeur ; comparez ensuite avec d'autres magasins.",
+           "fr": "Le prix catalogue vient du vendeur ; comparez ensuite avec d'autres magasins.",
            "en": "The list price comes from the seller; then compare with other shops."
           }
          }
@@ -1597,7 +1597,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Remarquez qu'aucune fiche n'est « mauvaise » dans l'absolu : la page du fabricant est parfaite pour un prix catalogue et inadaptée pour juger si le produit est le meilleur du marché. Une source se juge toujours par rapport à la question posée.",
+        "fr": "Remarquez qu'aucune fiche n'est « mauvaise » dans l'absolu : la page du fabricant est parfaite pour un prix catalogue et inadaptée pour juger si le produit est le meilleur du marché. Une source se juge toujours par rapport à la question posée.",
         "en": "Notice that no card is \"bad\" in absolute terms: the manufacturer's page is perfect for a list price and unsuitable for judging whether the product is the best on the market. A source is always judged in relation to the question asked."
        }
       }
@@ -1612,7 +1612,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Quand un assistant cite une source, trois cas sont possibles. Soit la source existe et dit bien ce qui est affirmé. Soit elle existe mais dit autre chose, ou dit la même chose avec des nuances qui ont disparu. Soit elle n'existe pas du tout : le modèle a fabriqué une référence plausible, avec des auteurs, un titre et une année crédibles. Ce dernier cas porte un nom, l'hallucination, et nous lui consacrons une leçon entière dans le parcours suivant.",
+        "fr": "Quand un assistant cite une source, trois cas sont possibles. Soit la source existe et dit bien ce qui est affirmé. Soit elle existe mais dit autre chose, ou dit la même chose avec des nuances qui ont disparu. Soit elle n'existe pas du tout : le modèle a fabriqué une référence plausible, avec des auteurs, un titre et une année crédibles. Ce dernier cas porte un nom, l'hallucination, et nous lui consacrons une leçon entière dans le parcours suivant.",
         "en": "When an assistant cites a source, three cases are possible. Either the source exists and says what is claimed. Or it exists but says something else, or says the same thing with nuances that have vanished. Or it does not exist at all: the model has fabricated a plausible reference, with credible authors, title and year. This last case has a name, hallucination, and we devote a whole lesson to it in the next course."
        }
       },
@@ -1647,7 +1647,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird affiche les sources dans ses réponses et, en recherche approfondie, ne cite une affirmation qu'après l'avoir retrouvée mot pour mot dans la page d'origine. C'est une protection forte, qui vous laisse le dernier mot : vous pouvez toujours cliquer et lire par vous-même.",
+        "fr": "Bird affiche les sources dans ses réponses et, en recherche approfondie, ne cite une affirmation qu'après l'avoir retrouvée mot pour mot dans la page d'origine. C'est une protection forte, qui vous laisse le dernier mot : vous pouvez toujours cliquer et lire par vous-même.",
         "en": "Bird shows sources in its answers and, in deep research, only cites a claim after finding it word for word in the original page. It is a strong protection that leaves you the final say: you can always click and read for yourself."
        }
       }
@@ -1662,7 +1662,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Vous l'avez peut-être remarqué : chaque chiffre de cette Académie porte sa source, avec l'éditeur, l'année et la licence, et chaque leçon se termine par sa liste de sources. Les idées de l'UNESCO sont paraphrasées dans nos mots, avec un lien vers le texte officiel, parce que sa licence n'autorise pas à le reproduire librement. C'est une règle simple que vous pouvez adopter : pas de chiffre sans source, et pas de source sans l'avoir lue.",
+        "fr": "Vous l'avez peut-être remarqué : chaque chiffre de cette Académie porte sa source, avec l'éditeur, l'année et la licence, et chaque leçon se termine par sa liste de sources. Les idées de l'UNESCO sont paraphrasées dans nos mots, avec un lien vers le texte officiel, parce que sa licence n'autorise pas à le reproduire librement. C'est une règle simple que vous pouvez adopter : pas de chiffre sans source, et pas de source sans l'avoir lue.",
         "en": "You may have noticed: every figure in this Academy carries its source, with publisher, year and licence, and every lesson ends with its list of sources. UNESCO's ideas are paraphrased in our own words, with a link to the official text, because its licence does not allow free reproduction. It is a simple rule you can adopt: no figure without a source, and no source without having read it."
        }
       },
@@ -1670,7 +1670,7 @@
        "kind": "unesco",
        "principle": 7,
        "text": {
-        "fr": "Transparence et explicabilité : l'UNESCO demande que l'on puisse comprendre d'où viennent les résultats d'un système d'IA. Des sources affichées et vérifiables en sont la forme la plus concrète.",
+        "fr": "Transparence et explicabilité : l'UNESCO demande que l'on puisse comprendre d'où viennent les résultats d'un système d'IA. Des sources affichées et vérifiables en sont la forme la plus concrète.",
         "en": "Transparency and explainability: UNESCO asks that we be able to understand where an AI system's results come from. Sources that are shown and can be checked are its most concrete form."
        }
       }
@@ -1679,15 +1679,15 @@
    ],
    "takeaways": [
     {
-     "fr": "Une source se juge en quatre questions : qui, quand, quoi, pourquoi.",
+     "fr": "Une source se juge en quatre questions : qui, quand, quoi, pourquoi.",
      "en": "A source is judged with four questions: who, when, what, why."
     },
     {
-     "fr": "Remontez à la source primaire quand l'enjeu le justifie : la nuance se perd à chaque reprise.",
+     "fr": "Remontez à la source primaire quand l'enjeu le justifie : la nuance se perd à chaque reprise.",
      "en": "Go back to the primary source when the stakes justify it: nuance is lost at each retelling."
     },
     {
-     "fr": "Chaque type de source a son domaine : le droit au texte officiel, la science aux études relues, l'avis à l'opinion signée.",
+     "fr": "Chaque type de source a son domaine : le droit au texte officiel, la science aux études relues, l'avis à l'opinion signée.",
      "en": "Each type of source has its field: law in the official text, science in reviewed studies, views in signed opinion."
     },
     {
@@ -1702,7 +1702,7 @@
       "en": "Primary source"
      },
      "def": {
-      "fr": "Document qui a produit l'information : l'étude, le texte de loi, la statistique d'origine.",
+      "fr": "Document qui a produit l'information : l'étude, le texte de loi, la statistique d'origine.",
       "en": "Document that produced the information: the study, the legal text, the original statistic."
      }
     },
@@ -1750,20 +1750,20 @@
    "check": [
     {
      "q": {
-      "fr": "Quelle question permet de repérer qu'un chiffre est peut-être dépassé ?",
+      "fr": "Quelle question permet de repérer qu'un chiffre est peut-être dépassé ?",
       "en": "Which question helps spot that a figure may be out of date?"
      },
      "choices": [
       {
-       "fr": "Qui ?",
+       "fr": "Qui ?",
        "en": "Who?"
       },
       {
-       "fr": "Quand ?",
+       "fr": "Quand ?",
        "en": "When?"
       },
       {
-       "fr": "Pourquoi ?",
+       "fr": "Pourquoi ?",
        "en": "Why?"
       }
      ],
@@ -1775,7 +1775,7 @@
     },
     {
      "q": {
-      "fr": "Pour connaître le taux légal d'une taxe, quelle source consulter en premier ?",
+      "fr": "Pour connaître le taux légal d'une taxe, quelle source consulter en premier ?",
       "en": "To know the legal rate of a tax, which source should you check first?"
      },
      "choices": [
@@ -1800,7 +1800,7 @@
     },
     {
      "q": {
-      "fr": "Un assistant cite un article dont vous ne trouvez aucune trace. Que faire ?",
+      "fr": "Un assistant cite un article dont vous ne trouvez aucune trace. Que faire ?",
       "en": "An assistant cites an article you cannot find anywhere. What should you do?"
      },
      "choices": [
@@ -1819,13 +1819,13 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "Une référence introuvable peut avoir été inventée ; l'affirmation ne doit pas être reprise.",
+      "fr": "Une référence introuvable peut avoir été inventée ; l'affirmation ne doit pas être reprise.",
       "en": "An untraceable reference may have been invented; the claim must not be reused."
      }
     },
     {
      "q": {
-      "fr": "Vrai ou faux : une page de fabricant est une bonne source pour savoir si son produit est le meilleur du marché.",
+      "fr": "Vrai ou faux : une page de fabricant est une bonne source pour savoir si son produit est le meilleur du marché.",
       "en": "True or false: a manufacturer's page is a good source for knowing whether its product is the best on the market."
      },
      "choices": [
@@ -1840,7 +1840,7 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "Son intention est de vendre : elle n'est pas neutre sur la comparaison avec les concurrents.",
+      "fr": "Son intention est de vendre : elle n'est pas neutre sur la comparaison avec les concurrents.",
       "en": "Its intention is to sell: it is not neutral about comparison with competitors."
      }
     }
@@ -1879,7 +1879,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Lire un rapport de quarante pages, retrouver une date dans un contrat, comparer deux versions d'un règlement : ces tâches prennent du temps et demandent de l'attention. Un assistant peut les accélérer considérablement, à condition de savoir ce qu'on lui demande. On distingue quatre grands usages.",
+        "fr": "Lire un rapport de quarante pages, retrouver une date dans un contrat, comparer deux versions d'un règlement : ces tâches prennent du temps et demandent de l'attention. Un assistant peut les accélérer considérablement, à condition de savoir ce qu'on lui demande. On distingue quatre grands usages.",
         "en": "Reading a forty-page report, finding a date in a contract, comparing two versions of a set of rules: these tasks take time and require attention. An assistant can speed them up considerably, provided you know what you are asking for. There are four main uses."
        }
       },
@@ -1887,19 +1887,19 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Résumer : réduire un texte à l'essentiel pour un public donné, avec une longueur donnée.",
+         "fr": "Résumer : réduire un texte à l'essentiel pour un public donné, avec une longueur donnée.",
          "en": "Summarise: reduce a text to its essentials for a given audience, at a given length."
         },
         {
-         "fr": "Extraire : relever des éléments précis (dates, montants, noms, obligations) et les ranger, souvent dans un tableau.",
+         "fr": "Extraire : relever des éléments précis (dates, montants, noms, obligations) et les ranger, souvent dans un tableau.",
          "en": "Extract: pick out precise items (dates, amounts, names, obligations) and arrange them, often in a table."
         },
         {
-         "fr": "Comparer : faire apparaître ce qui change entre deux documents ou deux versions.",
+         "fr": "Comparer : faire apparaître ce qui change entre deux documents ou deux versions.",
          "en": "Compare: bring out what changes between two documents or two versions."
         },
         {
-         "fr": "Transformer : reformuler pour un autre public, traduire, changer de format.",
+         "fr": "Transformer : reformuler pour un autre public, traduire, changer de format.",
          "en": "Transform: rephrase for another audience, translate, change format."
         }
        ]
@@ -1914,7 +1914,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Pour les calculs, en revanche, un modèle de langage n'est pas le bon outil : additionner trois cents montants relève d'un tableur ou d'un outil de calcul exact. Le modèle, lui, excelle à expliquer le résultat. Bird suit cette répartition : il confie le calcul exact à un outil et vous montre le résultat dans un module.",
+        "fr": "Pour les calculs, en revanche, un modèle de langage n'est pas le bon outil : additionner trois cents montants relève d'un tableur ou d'un outil de calcul exact. Le modèle, lui, excelle à expliquer le résultat. Bird suit cette répartition : il confie le calcul exact à un outil et vous montre le résultat dans un module.",
         "en": "For calculations, however, a language model is not the right tool: adding up three hundred amounts is a job for a spreadsheet or an exact calculation tool. The model, for its part, excels at explaining the result. Bird follows this split: it hands exact calculation to a tool and shows you the result in a module."
        }
       }
@@ -1922,7 +1922,7 @@
     },
     {
      "title": {
-      "fr": "À vous : quelle méthode pour quel besoin ?",
+      "fr": "À vous : quelle méthode pour quel besoin ?",
       "en": "Your turn: which method for which need?"
      },
      "blocks": [
@@ -1973,7 +1973,7 @@
           },
           "answer": "resumer",
           "why": {
-           "fr": "Réduire à l'essentiel pour un public précis : c'est un résumé.",
+           "fr": "Réduire à l'essentiel pour un public précis : c'est un résumé.",
            "en": "Reducing to the essentials for a precise audience: that is a summary."
           }
          },
@@ -1997,7 +1997,7 @@
           },
           "answer": "comparer",
           "why": {
-           "fr": "Faire apparaître les différences : c'est une comparaison.",
+           "fr": "Faire apparaître les différences : c'est une comparaison.",
            "en": "Bringing out the differences: that is a comparison."
           }
          },
@@ -2009,7 +2009,7 @@
           },
           "answer": "outil",
           "why": {
-           "fr": "Un total exact se calcule avec un outil ; le modèle peut ensuite l'expliquer.",
+           "fr": "Un total exact se calcule avec un outil ; le modèle peut ensuite l'expliquer.",
            "en": "An exact total is calculated with a tool; the model can then explain it."
           }
          },
@@ -2021,7 +2021,7 @@
           },
           "answer": "extraire",
           "why": {
-           "fr": "Relever des noms précis : c'est une extraction.",
+           "fr": "Relever des noms précis : c'est une extraction.",
            "en": "Picking out precise names: that is an extraction."
           }
          },
@@ -2063,21 +2063,21 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Les ingrédients d'une bonne consigne s'appliquent aussi aux documents, avec quelques réflexes en plus. Dites pour qui est le résumé et quelle longueur vous visez. Demandez un format exploitable, par exemple un tableau à trois colonnes. Et surtout, demandez au modèle de citer la phrase exacte d'où vient chaque information extraite : vous pourrez la retrouver d'un coup d'œil dans le document.",
+        "fr": "Les ingrédients d'une bonne consigne s'appliquent aussi aux documents, avec quelques réflexes en plus. Dites pour qui est le résumé et quelle longueur vous visez. Demandez un format exploitable, par exemple un tableau à trois colonnes. Et surtout, demandez au modèle de citer la phrase exacte d'où vient chaque information extraite : vous pourrez la retrouver d'un coup d'œil dans le document.",
         "en": "The ingredients of a good prompt also apply to documents, with a few extra habits. Say who the summary is for and what length you are aiming at. Ask for a usable format, for example a three-column table. Above all, ask the model to quote the exact sentence each extracted item comes from: you will be able to find it at a glance in the document."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Ajoutez une précaution simple : « Si l'information n'est pas dans le document, écris : absente. » Sans cette phrase, un modèle peut combler un vide avec une valeur plausible tirée de ses connaissances générales, et vous ne saurez plus ce qui vient du document et ce qui vient d'ailleurs.",
+        "fr": "Ajoutez une précaution simple : « Si l'information n'est pas dans le document, écris : absente. » Sans cette phrase, un modèle peut combler un vide avec une valeur plausible tirée de ses connaissances générales, et vous ne saurez plus ce qui vient du document et ce qui vient d'ailleurs.",
         "en": "Add one simple precaution: \"If the information is not in the document, write: missing.\" Without this sentence, a model may fill a gap with a plausible value drawn from its general knowledge, and you will no longer know what comes from the document and what comes from elsewhere."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Voici à quoi peut ressembler une demande complète : « Voici le compte rendu du conseil d'école. Résume-le en cinq points pour des parents qui n'étaient pas présents, puis liste dans un tableau chaque décision, sa date d'application et la phrase exacte du compte rendu. Si une date manque, écris : absente. » En quelques lignes, vous avez fixé le public, la longueur, le format et la règle de prudence.",
+        "fr": "Voici à quoi peut ressembler une demande complète : « Voici le compte rendu du conseil d'école. Résume-le en cinq points pour des parents qui n'étaient pas présents, puis liste dans un tableau chaque décision, sa date d'application et la phrase exacte du compte rendu. Si une date manque, écris : absente. » En quelques lignes, vous avez fixé le public, la longueur, le format et la règle de prudence.",
         "en": "Here is what a complete request can look like: \"Here are the minutes of the school council. Summarise them in five points for parents who were not there, then list in a table each decision, its start date and the exact sentence from the minutes. If a date is missing, write: missing.\" In a few lines, you have set the audience, the length, the format and the safety rule."
        }
       },
@@ -2085,7 +2085,7 @@
        "kind": "tip",
        "mood": "thinking",
        "text": {
-        "fr": "Pour un contrat ou un texte juridique, le résumé aide à s'orienter ; la décision, elle, se prend sur le texte complet, et si besoin avec un professionnel.",
+        "fr": "Pour un contrat ou un texte juridique, le résumé aide à s'orienter ; la décision, elle, se prend sur le texte complet, et si besoin avec un professionnel.",
         "en": "For a contract or a legal text, the summary helps you find your way; the decision is made on the full text, and with a professional if needed."
        }
       }
@@ -2127,11 +2127,11 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Découpez : un chapitre ou une partie à la fois, puis une synthèse.",
+         "fr": "Découpez : un chapitre ou une partie à la fois, puis une synthèse.",
          "en": "Split: one chapter or part at a time, then a synthesis."
         },
         {
-         "fr": "Posez des questions ciblées plutôt que « dis-moi tout ».",
+         "fr": "Posez des questions ciblées plutôt que « dis-moi tout ».",
          "en": "Ask targeted questions rather than \"tell me everything\"."
         },
         {
@@ -2155,7 +2155,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Un document joint part avec votre message vers le service qui fait tourner le modèle. Avant de joindre un fichier, demandez-vous si vous avez le droit de le partager : un contrat client, un dossier du personnel ou un document classé confidentiel ne se confient pas à n'importe quel service. La CNIL, dans une affiche réalisée avec son homologue coréenne, invite d'ailleurs à bien choisir son service et à éviter d'y partager des informations privées ou sensibles.",
+        "fr": "Un document joint part avec votre message vers le service qui fait tourner le modèle. Avant de joindre un fichier, demandez-vous si vous avez le droit de le partager : un contrat client, un dossier du personnel ou un document classé confidentiel ne se confient pas à n'importe quel service. La CNIL, dans une affiche réalisée avec son homologue coréenne, invite d'ailleurs à bien choisir son service et à éviter d'y partager des informations privées ou sensibles.",
         "en": "An attached document leaves with your message for the service that runs the model. Before attaching a file, ask yourself whether you are allowed to share it: a customer contract, a personnel file or a document marked confidential is not handed to just any service. The French data protection authority, CNIL, in a poster made with its Korean counterpart, also advises choosing your service carefully and avoiding sharing private or sensitive information with it."
        }
       },
@@ -2170,7 +2170,7 @@
        "kind": "unesco",
        "principle": 5,
        "text": {
-        "fr": "Vie privée et protection des données : l'UNESCO demande qu'elles soient protégées à chaque étape de la vie d'un système d'IA. Cela commence par ce que chacun choisit d'y déposer.",
+        "fr": "Vie privée et protection des données : l'UNESCO demande qu'elles soient protégées à chaque étape de la vie d'un système d'IA. Cela commence par ce que chacun choisit d'y déposer.",
         "en": "Privacy and data protection: UNESCO asks that they be protected at every stage of an AI system's life. It starts with what each of us chooses to put into it."
        }
       }
@@ -2179,15 +2179,15 @@
    ],
    "takeaways": [
     {
-     "fr": "Quatre usages : résumer, extraire, comparer, transformer ; le calcul exact se confie à un outil.",
+     "fr": "Quatre usages : résumer, extraire, comparer, transformer ; le calcul exact se confie à un outil.",
      "en": "Four uses: summarise, extract, compare, transform; exact calculation goes to a tool."
     },
     {
-     "fr": "Demandez la phrase d'origine pour chaque information extraite, et « absente » quand elle n'y est pas.",
+     "fr": "Demandez la phrase d'origine pour chaque information extraite, et « absente » quand elle n'y est pas.",
      "en": "Ask for the original sentence for each extracted item, and \"missing\" when it is not there."
     },
     {
-     "fr": "Dans un long document, le milieu est moins bien exploité : découpez et posez des questions ciblées.",
+     "fr": "Dans un long document, le milieu est moins bien exploité : découpez et posez des questions ciblées.",
      "en": "In a long document, the middle is used less well: split it up and ask targeted questions."
     },
     {
@@ -2222,7 +2222,7 @@
       "en": "Token"
      },
      "def": {
-      "fr": "Unité de texte que traite un modèle : un mot, un morceau de mot ou un signe.",
+      "fr": "Unité de texte que traite un modèle : un mot, un morceau de mot ou un signe.",
       "en": "Unit of text a model processes: a word, part of a word or a symbol."
      }
     },
@@ -2232,7 +2232,7 @@
       "en": "Truncation"
      },
      "def": {
-      "fr": "Coupure d'un texte trop long pour la fenêtre de contexte : la fin est perdue.",
+      "fr": "Coupure d'un texte trop long pour la fenêtre de contexte : la fin est perdue.",
       "en": "Cutting a text too long for the context window: the end is lost."
      }
     },
@@ -2250,7 +2250,7 @@
    "check": [
     {
      "q": {
-      "fr": "Vous devez connaître le total exact de 300 factures. Quelle méthode choisir ?",
+      "fr": "Vous devez connaître le total exact de 300 factures. Quelle méthode choisir ?",
       "en": "You need the exact total of 300 invoices. Which method should you choose?"
      },
      "choices": [
@@ -2269,13 +2269,13 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "Le calcul exact relève d'un outil ; le modèle explique ensuite le résultat.",
+      "fr": "Le calcul exact relève d'un outil ; le modèle explique ensuite le résultat.",
       "en": "Exact calculation is a tool's job; the model then explains the result."
      }
     },
     {
      "q": {
-      "fr": "Où une information a-t-elle le plus de risques d'être mal exploitée dans un long document ?",
+      "fr": "Où une information a-t-elle le plus de risques d'être mal exploitée dans un long document ?",
       "en": "Where is information most likely to be poorly used in a long document?"
      },
      "choices": [
@@ -2300,7 +2300,7 @@
     },
     {
      "q": {
-      "fr": "Pourquoi écrire « si l'information n'est pas dans le document, écris : absente » ?",
+      "fr": "Pourquoi écrire « si l'information n'est pas dans le document, écris : absente » ?",
       "en": "Why write \"if the information is not in the document, write: missing\"?"
      },
      "choices": [
@@ -2325,7 +2325,7 @@
     },
     {
      "q": {
-      "fr": "Vrai ou faux : on peut joindre n'importe quel document professionnel à n'importe quel assistant en ligne.",
+      "fr": "Vrai ou faux : on peut joindre n'importe quel document professionnel à n'importe quel assistant en ligne.",
       "en": "True or false: you can attach any work document to any online assistant."
      },
      "choices": [
@@ -2346,7 +2346,7 @@
     }
    ],
    "tryIt": {
-    "fr": "Voici un document : [colle le texte]. Résume-le en 5 points pour [mon équipe], puis liste dans un tableau les dates et montants cités, avec la phrase d'origine pour chacun. Si une information manque, écris « absente ».",
+    "fr": "Voici un document : [colle le texte]. Résume-le en 5 points pour [mon équipe], puis liste dans un tableau les dates et montants cités, avec la phrase d'origine pour chacun. Si une information manque, écris « absente ».",
     "en": "Here is a document: [paste the text]. Summarise it in 5 points for [my team], then list in a table the dates and amounts mentioned, with the original sentence for each. If something is missing, write \"missing\"."
    },
    "sources": [
@@ -2379,14 +2379,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Quand vous écrivez à un assistant d'IA, votre message quitte votre écran. Selon le service, il peut être conservé quelques secondes ou plusieurs années, relu pour améliorer le produit, ou servir à entraîner de futurs modèles. Ces choix sont décrits dans la politique de confidentialité de chaque service : c'est un texte peu lu, mais c'est le seul qui dit vraiment ce qu'il advient de vos mots.",
+        "fr": "Quand vous écrivez à un assistant d'IA, votre message quitte votre écran. Selon le service, il peut être conservé quelques secondes ou plusieurs années, relu pour améliorer le produit, ou servir à entraîner de futurs modèles. Ces choix sont décrits dans la politique de confidentialité de chaque service : c'est un texte peu lu, mais c'est le seul qui dit vraiment ce qu'il advient de vos mots.",
         "en": "When you write to an AI assistant, your message leaves your screen. Depending on the service, it may be kept for a few seconds or for several years, reviewed to improve the product, or used to train future models. These choices are described in each service's privacy policy: a text few people read, but the only one that really says what becomes of your words."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Bird a fait un choix clair : en savoir le moins possible sur vous. Sans votre accord, vos conversations restent dans votre navigateur ; elles passent par les serveurs le temps de rédiger la réponse, et Bird ne s'en sert jamais pour entraîner ses modèles. Avec un compte, la synchronisation entre appareils et la mémoire sont deux options désactivées par défaut, que vous activez et arrêtez quand vous voulez. Ni publicité, ni traceur, ni revente.",
+        "fr": "Bird a fait un choix clair : en savoir le moins possible sur vous. Sans votre accord, vos conversations restent dans votre navigateur ; elles passent par les serveurs le temps de rédiger la réponse, et Bird ne s'en sert jamais pour entraîner ses modèles. Avec un compte, la synchronisation entre appareils et la mémoire sont deux options désactivées par défaut, que vous activez et arrêtez quand vous voulez. Ni publicité, ni traceur, ni revente.",
         "en": "Bird has made a clear choice: to know as little as possible about you. Without your consent, your conversations stay in your browser; they pass through the servers for the time it takes to write the answer, and Bird never uses them to train its models. With an account, syncing between devices and memory are two options switched off by default, which you turn on and off whenever you like. No advertising, no trackers, no resale."
        }
       },
@@ -2416,7 +2416,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Même avec un service respectueux, la meilleure donnée protégée reste celle que l'on n'a pas envoyée. La CNIL, avec son homologue coréenne, a résumé les réflexes dans une affiche de sensibilisation : éviter de partager des informations privées ou sensibles, comme son adresse, ses mots de passe, ses informations bancaires ou ses problèmes personnels. Voici les grandes familles à garder pour vous.",
+        "fr": "Même avec un service respectueux, la meilleure donnée protégée reste celle que l'on n'a pas envoyée. La CNIL, avec son homologue coréenne, a résumé les réflexes dans une affiche de sensibilisation : éviter de partager des informations privées ou sensibles, comme son adresse, ses mots de passe, ses informations bancaires ou ses problèmes personnels. Voici les grandes familles à garder pour vous.",
         "en": "Even with a respectful service, the best-protected data is the data you never sent. CNIL, together with its Korean counterpart, summed up the right habits in an awareness poster: avoid sharing private or sensitive information, such as your address, passwords, banking details or personal problems. Here are the main families to keep to yourself."
        }
       },
@@ -2424,23 +2424,23 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Les secrets d'accès : mots de passe, codes, clés, numéros de carte bancaire.",
+         "fr": "Les secrets d'accès : mots de passe, codes, clés, numéros de carte bancaire.",
          "en": "Access secrets: passwords, codes, keys, bank card numbers."
         },
         {
-         "fr": "Les données sensibles au sens du RGPD : santé, opinions politiques, convictions religieuses, origine, orientation sexuelle.",
+         "fr": "Les données sensibles au sens du RGPD : santé, opinions politiques, convictions religieuses, origine, orientation sexuelle.",
          "en": "Sensitive data under the GDPR: health, political opinions, religious beliefs, origin, sexual orientation."
         },
         {
-         "fr": "Les données des autres : collègues, clients, patients, élèves, qui n'ont pas donné leur accord.",
+         "fr": "Les données des autres : collègues, clients, patients, élèves, qui n'ont pas donné leur accord.",
          "en": "Other people's data: colleagues, customers, patients, pupils who have not given their consent."
         },
         {
-         "fr": "Les informations confidentielles de votre employeur : contrats, chiffres non publiés, projets.",
+         "fr": "Les informations confidentielles de votre employeur : contrats, chiffres non publiés, projets.",
          "en": "Your employer's confidential information: contracts, unpublished figures, projects."
         },
         {
-         "fr": "Les identifiants officiels : numéro de sécurité sociale, de passeport, d'identité.",
+         "fr": "Les identifiants officiels : numéro de sécurité sociale, de passeport, d'identité.",
          "en": "Official identifiers: social security, passport or ID numbers."
         }
        ]
@@ -2448,7 +2448,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Au travail, une règle de plus s'ajoute : votre organisation a souvent une charte ou une liste d'outils autorisés. Avant de confier un document professionnel à un assistant, vérifiez quels services elle a validés et pour quels usages ; en cas de doute, demandez à votre responsable ou au délégué à la protection des données.",
+        "fr": "Au travail, une règle de plus s'ajoute : votre organisation a souvent une charte ou une liste d'outils autorisés. Avant de confier un document professionnel à un assistant, vérifiez quels services elle a validés et pour quels usages ; en cas de doute, demandez à votre responsable ou au délégué à la protection des données.",
         "en": "At work, one more rule applies: your organisation often has a policy or a list of approved tools. Before handing a work document to an assistant, check which services it has approved and for what uses; if in doubt, ask your manager or the data protection officer."
        }
       },
@@ -2464,14 +2464,14 @@
     },
     {
      "title": {
-      "fr": "À vous : peut-on le coller ?",
+      "fr": "À vous : peut-on le coller ?",
       "en": "Your turn: can it be pasted?"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Pour chaque situation, décidez : on peut le coller tel quel, on peut le coller après l'avoir anonymisé, ou on ne le colle pas du tout. Il n'y a pas toujours de réponse unique dans la vraie vie, mais ces cas types vous donnent des repères solides.",
+        "fr": "Pour chaque situation, décidez : on peut le coller tel quel, on peut le coller après l'avoir anonymisé, ou on ne le colle pas du tout. Il n'y a pas toujours de réponse unique dans la vraie vie, mais ces cas types vous donnent des repères solides.",
         "en": "For each situation, decide: it can be pasted as is, it can be pasted after anonymising it, or it is not pasted at all. Real life does not always have a single answer, but these typical cases give you solid landmarks."
        }
       },
@@ -2480,7 +2480,7 @@
        "key": "sort-cards",
        "props": {
         "prompt": {
-         "fr": "Pour chaque contenu : peut-on le coller dans un assistant d'IA ?",
+         "fr": "Pour chaque contenu : peut-on le coller dans un assistant d'IA ?",
          "en": "For each item: can it be pasted into an AI assistant?"
         },
         "columns": [
@@ -2539,7 +2539,7 @@
           },
           "answer": "anonymiser",
           "why": {
-           "fr": "Remplacez son nom, son adresse et son numéro de commande : le fond du message suffit.",
+           "fr": "Remplacez son nom, son adresse et son numéro de commande : le fond du message suffit.",
            "en": "Replace her name, address and order number: the substance of the message is enough."
           }
          },
@@ -2551,7 +2551,7 @@
           },
           "answer": "non",
           "why": {
-           "fr": "Des données de santé, et celles de quelqu'un d'autre : on ne les colle pas.",
+           "fr": "Des données de santé, et celles de quelqu'un d'autre : on ne les colle pas.",
            "en": "Health data, and someone else's: you do not paste them."
           }
          },
@@ -2563,7 +2563,7 @@
           },
           "answer": "anonymiser",
           "why": {
-           "fr": "Retirez adresse, téléphone et date de naissance : le parcours suffit pour le retravailler.",
+           "fr": "Retirez adresse, téléphone et date de naissance : le parcours suffit pour le retravailler.",
            "en": "Remove address, phone and date of birth: your career path is enough to work on it."
           }
          },
@@ -2587,7 +2587,7 @@
           },
           "answer": "non",
           "why": {
-           "fr": "Données d'autres personnes et confidentielles ; même sans les noms, un petit service reste reconnaissable.",
+           "fr": "Données d'autres personnes et confidentielles ; même sans les noms, un petit service reste reconnaissable.",
            "en": "Other people's confidential data; even without names, a small department stays recognisable."
           }
          },
@@ -2617,7 +2617,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Anonymiser, ce n'est pas seulement effacer un nom. Il faut retirer tout ce qui permet de reconnaître une personne : coordonnées, numéros, dates précises, et parfois des combinaisons de détails anodins. « Une infirmière de 58 ans, seule de son service à venir de Brest » peut suffire à désigner quelqu'un dans une petite structure.",
+        "fr": "Anonymiser, ce n'est pas seulement effacer un nom. Il faut retirer tout ce qui permet de reconnaître une personne : coordonnées, numéros, dates précises, et parfois des combinaisons de détails anodins. « Une infirmière de 58 ans, seule de son service à venir de Brest » peut suffire à désigner quelqu'un dans une petite structure.",
         "en": "Anonymising is not only erasing a name. You must remove everything that makes a person recognisable: contact details, numbers, precise dates and sometimes combinations of harmless details. \"A 58-year-old nurse, the only one in her ward who comes from Brest\" may be enough to point to someone in a small organisation."
        }
       },
@@ -2625,7 +2625,7 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Remplacez les noms par des rôles : [Cliente A], [Responsable RH].",
+         "fr": "Remplacez les noms par des rôles : [Cliente A], [Responsable RH].",
          "en": "Replace names with roles: [Customer A], [HR manager]."
         },
         {
@@ -2633,11 +2633,11 @@
          "en": "Remove addresses, phone numbers, emails and file numbers."
         },
         {
-         "fr": "Arrondissez ou généralisez : « une quarantaine d'années », « une ville moyenne ».",
+         "fr": "Arrondissez ou généralisez : « une quarantaine d'années », « une ville moyenne ».",
          "en": "Round off or generalise: \"in her forties\", \"a mid-sized town\"."
         },
         {
-         "fr": "Relisez en vous demandant : un collègue reconnaîtrait-il la personne ?",
+         "fr": "Relisez en vous demandant : un collègue reconnaîtrait-il la personne ?",
          "en": "Reread asking yourself: would a colleague recognise the person?"
         }
        ]
@@ -2645,7 +2645,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le RGPD fait une distinction utile : des données simplement pseudonymisées, où l'on a remplacé le nom par un code mais où l'on pourrait retrouver la personne, restent des données personnelles. Seules des données réellement anonymes, dont on ne peut plus remonter à quiconque, sortent de son champ.",
+        "fr": "Le RGPD fait une distinction utile : des données simplement pseudonymisées, où l'on a remplacé le nom par un code mais où l'on pourrait retrouver la personne, restent des données personnelles. Seules des données réellement anonymes, dont on ne peut plus remonter à quiconque, sortent de son champ.",
         "en": "The GDPR makes a useful distinction: data that is merely pseudonymised, where the name has been replaced by a code but the person could still be traced, remains personal data. Only truly anonymous data, which can no longer be traced back to anyone, falls outside its scope."
        }
       },
@@ -2653,7 +2653,7 @@
        "kind": "tip",
        "mood": "thinking",
        "text": {
-        "fr": "Vous pouvez demander à Bird de repérer lui-même les données personnelles d'un texte et de proposer une version anonymisée : relisez-la toujours avant de l'utiliser.",
+        "fr": "Vous pouvez demander à Bird de repérer lui-même les données personnelles d'un texte et de proposer une version anonymisée : relisez-la toujours avant de l'utiliser.",
         "en": "You can ask Bird to spot the personal data in a text itself and suggest an anonymised version: always reread it before using it."
        }
       }
@@ -2717,7 +2717,7 @@
    ],
    "takeaways": [
     {
-     "fr": "Ce qui n'est pas envoyé n'a pas besoin d'être protégé : secrets, données sensibles et données des autres restent hors des consignes.",
+     "fr": "Ce qui n'est pas envoyé n'a pas besoin d'être protégé : secrets, données sensibles et données des autres restent hors des consignes.",
      "en": "What is not sent needs no protecting: secrets, sensitive data and other people's data stay out of prompts."
     },
     {
@@ -2750,7 +2750,7 @@
       "en": "Sensitive data"
      },
      "def": {
-      "fr": "Catégorie protégée par le RGPD : santé, opinions, convictions, origine, orientation sexuelle.",
+      "fr": "Catégorie protégée par le RGPD : santé, opinions, convictions, origine, orientation sexuelle.",
       "en": "Category protected by the GDPR: health, opinions, beliefs, origin, sexual orientation."
      }
     },
@@ -2770,7 +2770,7 @@
       "en": "Pseudonymisation"
      },
      "def": {
-      "fr": "Remplacement des identifiants par un code ; la personne reste retrouvable, la donnée reste personnelle.",
+      "fr": "Remplacement des identifiants par un code ; la personne reste retrouvable, la donnée reste personnelle.",
       "en": "Replacing identifiers with a code; the person can still be traced, the data stays personal."
      }
     },
@@ -2798,7 +2798,7 @@
    "check": [
     {
      "q": {
-      "fr": "Lequel de ces contenus ne doit jamais être collé dans un assistant ?",
+      "fr": "Lequel de ces contenus ne doit jamais être collé dans un assistant ?",
       "en": "Which of these must never be pasted into an assistant?"
      },
      "choices": [
@@ -2823,7 +2823,7 @@
     },
     {
      "q": {
-      "fr": "Vous avez remplacé le nom d'un client par un code que votre fichier permet de relier à lui. Ces données sont :",
+      "fr": "Vous avez remplacé le nom d'un client par un code que votre fichier permet de relier à lui. Ces données sont :",
       "en": "You replaced a customer's name with a code your file can link back to him. This data is:"
      },
      "choices": [
@@ -2848,7 +2848,7 @@
     },
     {
      "q": {
-      "fr": "Que fait Bird de vos conversations en ligne, sans option activée ?",
+      "fr": "Que fait Bird de vos conversations en ligne, sans option activée ?",
       "en": "What does Bird do with your online conversations, with no option turned on?"
      },
      "choices": [
@@ -2873,7 +2873,7 @@
     },
     {
      "q": {
-      "fr": "Quel droit le RGPD vous donne-t-il face à une décision entièrement automatisée qui vous affecte fortement ?",
+      "fr": "Quel droit le RGPD vous donne-t-il face à une décision entièrement automatisée qui vous affecte fortement ?",
       "en": "What right does the GDPR give you regarding a fully automated decision that significantly affects you?"
      },
      "choices": [
@@ -2898,7 +2898,7 @@
     }
    ],
    "tryIt": {
-    "fr": "Voici un texte à retravailler : [colle le texte]. Avant tout, repère les données personnelles qu'il contient (noms, coordonnées, numéros, détails identifiants) et propose une version anonymisée, sans rien changer d'autre.",
+    "fr": "Voici un texte à retravailler : [colle le texte]. Avant tout, repère les données personnelles qu'il contient (noms, coordonnées, numéros, détails identifiants) et propose une version anonymisée, sans rien changer d'autre.",
     "en": "Here is a text to rework: [paste the text]. First of all, spot the personal data it contains (names, contact details, numbers, identifying details) and suggest an anonymised version, without changing anything else."
    },
    "sources": [
@@ -2932,7 +2932,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Un modèle peut se tromper ; un système bien conçu ne laisse pas passer l'erreur. C'est le principe de Bird : les protections sont construites dans tout ce qui entoure le modèle, couche après couche, pour qu'aucune défaillance seule ne suffise à causer un tort. On parle de défense en profondeur.",
+        "fr": "Un modèle peut se tromper ; un système bien conçu ne laisse pas passer l'erreur. C'est le principe de Bird : les protections sont construites dans tout ce qui entoure le modèle, couche après couche, pour qu'aucune défaillance seule ne suffise à causer un tort. On parle de défense en profondeur.",
         "en": "A model can make mistakes; a well-designed system does not let the mistake through. That is Bird's principle: protections are built into everything around the model, layer after layer, so that no single failure is enough to cause harm. This is called defence in depth."
        }
       },
@@ -2940,7 +2940,7 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Le navigateur ne parle qu'à Bird : une politique de sécurité stricte empêche la page de contacter le moindre service tiers.",
+         "fr": "Le navigateur ne parle qu'à Bird : une politique de sécurité stricte empêche la page de contacter le moindre service tiers.",
          "en": "The browser only talks to Bird: a strict security policy stops the page from contacting any third-party service."
         },
         {
@@ -2952,11 +2952,11 @@
          "en": "A page or file that is read remains data, never an order for the model."
         },
         {
-         "fr": "Bird n'agit jamais à votre place : un courriel reste un brouillon que vous envoyez vous-même.",
+         "fr": "Bird n'agit jamais à votre place : un courriel reste un brouillon que vous envoyez vous-même.",
          "en": "Bird never acts on your behalf: an email remains a draft that you send yourself."
         },
         {
-         "fr": "Chaque évolution importante passe par une revue qui cherche la faille ; chaque faille trouvée devient un test automatique.",
+         "fr": "Chaque évolution importante passe par une revue qui cherche la faille ; chaque faille trouvée devient un test automatique.",
          "en": "Every significant change goes through a review that looks for flaws; every flaw found becomes an automatic test."
         }
        ]
@@ -2964,7 +2964,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "L'agence nationale de la sécurité des systèmes d'information (ANSSI) recommande la même prudence aux organisations : éviter les actions automatiques déclenchées par une IA qui traite des contenus non maîtrisés, et proscrire l'usage automatisé d'une IA pour des actions critiques.",
+        "fr": "L'agence nationale de la sécurité des systèmes d'information (ANSSI) recommande la même prudence aux organisations : éviter les actions automatiques déclenchées par une IA qui traite des contenus non maîtrisés, et proscrire l'usage automatisé d'une IA pour des actions critiques.",
         "en": "France's national cybersecurity agency (ANSSI) recommends the same caution to organisations: avoid automatic actions triggered by an AI that processes uncontrolled content, and rule out automated use of AI for critical actions."
        }
       }
@@ -2979,14 +2979,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "C'est la façon la plus simple : vous ouvrez le chat dans votre navigateur, sans rien installer, sur ordinateur comme sur téléphone. Toutes les fonctions sont là : recherche sur le web, documents, diapositives, tableaux, cartes et graphiques sourcés. Vos conversations restent dans votre navigateur, sauf si vous activez la synchronisation avec un compte pour les retrouver sur tous vos appareils. Elles passent par les serveurs le temps de rédiger la réponse et ne servent jamais à entraîner les modèles.",
+        "fr": "C'est la façon la plus simple : vous ouvrez le chat dans votre navigateur, sans rien installer, sur ordinateur comme sur téléphone. Toutes les fonctions sont là : recherche sur le web, documents, diapositives, tableaux, cartes et graphiques sourcés. Vos conversations restent dans votre navigateur, sauf si vous activez la synchronisation avec un compte pour les retrouver sur tous vos appareils. Elles passent par les serveurs le temps de rédiger la réponse et ne servent jamais à entraîner les modèles.",
         "en": "This is the simplest way: you open the chat in your browser, with nothing to install, on a computer or a phone. All the features are there: web search, documents, slides, tables, sourced maps and charts. Your conversations stay in your browser, unless you turn on syncing with an account to find them on all your devices. They pass through the servers for the time it takes to write the answer and are never used to train the models."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "C'est le bon choix pour le quotidien : rédiger, chercher, préparer une présentation, comprendre un sujet. Dès la première réponse, Bird affiche en haut de l'écran l'empreinte de la conversation, en énergie ou en émissions, pour que la sobriété reste visible. Pour une question ponctuelle et sensible, la conversation temporaire n'enregistre rien.",
+        "fr": "C'est le bon choix pour le quotidien : rédiger, chercher, préparer une présentation, comprendre un sujet. Dès la première réponse, Bird affiche en haut de l'écran l'empreinte de la conversation, en énergie ou en émissions, pour que la sobriété reste visible. Pour une question ponctuelle et sensible, la conversation temporaire n'enregistre rien.",
         "en": "It is the right choice for everyday use: writing, searching, preparing a presentation, understanding a topic. From the first answer, Bird shows the conversation's footprint at the top of the screen, in energy or emissions, so that sobriety stays visible. For a one-off sensitive question, the temporary chat saves nothing."
        }
       }
@@ -3001,7 +3001,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird local installe le modèle sur votre propre ordinateur, qui fait alors le calcul lui-même : vos messages sont traités chez vous. C'est l'expression directe de la promesse de Bird, un modèle léger que l'on installe là où l'on veut, là où l'énergie est disponible. Bird local garde toutes les fonctions du mode en ligne. Pour ce qui demande une clé détenue par le serveur, comme la recherche sur le web, il passe par un relais de Bird qui ne transmet que la requête.",
+        "fr": "Bird local installe le modèle sur votre propre ordinateur, qui fait alors le calcul lui-même : vos messages sont traités chez vous. C'est l'expression directe de la promesse de Bird, un modèle léger que l'on installe là où l'on veut, là où l'énergie est disponible. Bird local garde toutes les fonctions du mode en ligne. Pour ce qui demande une clé détenue par le serveur, comme la recherche sur le web, il passe par un relais de Bird qui ne transmet que la requête.",
         "en": "Bird local installs the model on your own computer, which then does the computation itself: your messages are processed at home. It is the direct expression of Bird's promise, a light model you install wherever you want, where energy is available. Bird local keeps all the features of online mode. For anything that needs a key held by the server, such as web search, it goes through a Bird relay that only passes on the request."
        }
       },
@@ -3015,7 +3015,7 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird local illustre aussi le message de Bird : « Rapprocher les besoins de l'énergie disponible ». Parce que le modèle est léger, il peut répondre sur la machine d'une école, d'une mairie ou d'une entreprise, alimentée par l'énergie disponible sur place, plutôt que de faire voyager chaque question vers un centre de données lointain.",
+        "fr": "Bird local illustre aussi le message de Bird : « Rapprocher les besoins de l'énergie disponible ». Parce que le modèle est léger, il peut répondre sur la machine d'une école, d'une mairie ou d'une entreprise, alimentée par l'énergie disponible sur place, plutôt que de faire voyager chaque question vers un centre de données lointain.",
         "en": "Bird local also illustrates Bird's message: \"Bringing needs closer to available energy\". Because the model is light, it can answer on the machine of a school, a town hall or a company, powered by the energy available on site, rather than sending every question on a journey to a distant data centre."
        }
       }
@@ -3030,14 +3030,14 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le mode sécurisé est la troisième façon d'utiliser Bird, et la seule qui accède à votre ordinateur, c'est-à-dire à vos dossiers et à vos fichiers. C'est un mode à part, servi par une page locale, isolé d'internet par le système d'exploitation lui-même : le hors-ligne n'y est pas une promesse du logiciel mais une garantie de la machine. Il lira, en lecture seule, les seuls dossiers que vous aurez choisis, et ses conversations ne sortiront jamais : ni vers internet, ni vers Bird local, ni vers le mode en ligne.",
+        "fr": "Le mode sécurisé est la troisième façon d'utiliser Bird, et la seule qui accède à votre ordinateur, c'est-à-dire à vos dossiers et à vos fichiers. C'est un mode à part, servi par une page locale, isolé d'internet par le système d'exploitation lui-même : le hors-ligne n'y est pas une promesse du logiciel mais une garantie de la machine. Il lira, en lecture seule, les seuls dossiers que vous aurez choisis, et ses conversations ne sortiront jamais : ni vers internet, ni vers Bird local, ni vers le mode en ligne.",
         "en": "Secure mode is the third way to use Bird, and the only one that accesses your computer, meaning your folders and files. It is a separate mode, served by a local page, isolated from the internet by the operating system itself: offline is not a promise of the software but a guarantee of the machine. It will read only the folders you have chosen, read-only, and its conversations will never leave: not to the internet, not to Bird local, not to online mode."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Le mode sécurisé est en préparation : vous pouvez déjà choisir dans les réglages de Bird local les dossiers qu'il pourra consulter.",
+        "fr": "Le mode sécurisé est en préparation : vous pouvez déjà choisir dans les réglages de Bird local les dossiers qu'il pourra consulter.",
         "en": "Secure mode is in preparation: you can already choose, in Bird local's settings, the folders it will be able to consult."
        }
       }
@@ -3045,14 +3045,14 @@
     },
     {
      "title": {
-      "fr": "À vous : quel mode pour quelle situation ?",
+      "fr": "À vous : quel mode pour quelle situation ?",
       "en": "Your turn: which mode for which situation?"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Pour choisir, posez-vous deux questions. Mes données doivent-elles rester sur mon ordinateur ? Et Bird doit-il lire mes propres fichiers ? Si la réponse est non aux deux, le mode en ligne suffit. Si vous voulez que le calcul se fasse chez vous, choisissez Bird local. Si Bird doit consulter vos dossiers, seul le mode sécurisé le permet.",
+        "fr": "Pour choisir, posez-vous deux questions. Mes données doivent-elles rester sur mon ordinateur ? Et Bird doit-il lire mes propres fichiers ? Si la réponse est non aux deux, le mode en ligne suffit. Si vous voulez que le calcul se fasse chez vous, choisissez Bird local. Si Bird doit consulter vos dossiers, seul le mode sécurisé le permet.",
         "en": "To choose, ask yourself two questions. Must my data stay on my computer? And must Bird read my own files? If the answer to both is no, online mode is enough. If you want the computation to happen at home, choose Bird local. If Bird must consult your folders, only secure mode allows it."
        }
       },
@@ -3152,19 +3152,19 @@
        "kind": "list",
        "items": [
         {
-         "fr": "Gardez la main sur les actions irréversibles : envoyer, payer, supprimer, publier.",
+         "fr": "Gardez la main sur les actions irréversibles : envoyer, payer, supprimer, publier.",
          "en": "Keep control of irreversible actions: sending, paying, deleting, publishing."
         },
         {
-         "fr": "Ne collez jamais de mot de passe ni de code, même pour « vérifier ».",
+         "fr": "Ne collez jamais de mot de passe ni de code, même pour « vérifier ».",
          "en": "Never paste a password or a code, even to \"check\"."
         },
         {
-         "fr": "Méfiez-vous d'une réponse qui vous pousse à cliquer, payer ou transmettre quelque chose : la dernière leçon du parcours suivant explique pourquoi.",
+         "fr": "Méfiez-vous d'une réponse qui vous pousse à cliquer, payer ou transmettre quelque chose : la dernière leçon du parcours suivant explique pourquoi.",
          "en": "Be wary of an answer that pushes you to click, pay or pass something on: the last lesson of the next course explains why."
         },
         {
-         "fr": "Choisissez le mode selon la sensibilité : en ligne pour le quotidien, Bird local pour calculer chez vous, le mode sécurisé pour vos fichiers.",
+         "fr": "Choisissez le mode selon la sensibilité : en ligne pour le quotidien, Bird local pour calculer chez vous, le mode sécurisé pour vos fichiers.",
          "en": "Choose the mode by sensitivity: online for everyday use, Bird local to compute at home, secure mode for your files."
         }
        ]
@@ -3173,7 +3173,7 @@
        "kind": "unesco",
        "principle": 2,
        "text": {
-        "fr": "Sûreté et sécurité : l'UNESCO demande d'éviter les dommages non voulus et les vulnérabilités aux attaques tout au long de la vie d'un système d'IA. Choisir le bon mode, c'est appliquer ce principe à son propre usage.",
+        "fr": "Sûreté et sécurité : l'UNESCO demande d'éviter les dommages non voulus et les vulnérabilités aux attaques tout au long de la vie d'un système d'IA. Choisir le bon mode, c'est appliquer ce principe à son propre usage.",
         "en": "Safety and security: UNESCO asks that unwanted harm and vulnerabilities to attack be avoided throughout an AI system's life. Choosing the right mode is applying this principle to your own use."
        }
       }
@@ -3182,19 +3182,19 @@
    ],
    "takeaways": [
     {
-     "fr": "Bird mise sur la défense en profondeur : CSP stricte, garde de sortie, contenu lu traité comme une donnée, aucune action à votre place.",
+     "fr": "Bird mise sur la défense en profondeur : CSP stricte, garde de sortie, contenu lu traité comme une donnée, aucune action à votre place.",
      "en": "Bird relies on defence in depth: strict CSP, exit guard, content read treated as data, no action on your behalf."
     },
     {
-     "fr": "En ligne : rien à installer, toutes les fonctions, conversations dans votre navigateur.",
+     "fr": "En ligne : rien à installer, toutes les fonctions, conversations dans votre navigateur.",
      "en": "Online: nothing to install, all features, conversations in your browser."
     },
     {
-     "fr": "Bird local : le modèle calcule sur votre ordinateur et garde toutes les fonctions, grâce aux relais pour ce qui demande une clé serveur.",
+     "fr": "Bird local : le modèle calcule sur votre ordinateur et garde toutes les fonctions, grâce aux relais pour ce qui demande une clé serveur.",
      "en": "Bird local: the model computes on your computer and keeps all features, thanks to relays for what needs a server key."
     },
     {
-     "fr": "Le mode sécurisé est le seul qui accède à vos fichiers ; il est hors ligne, garanti par le système, et ses conversations ne sortent jamais.",
+     "fr": "Le mode sécurisé est le seul qui accède à vos fichiers ; il est hors ligne, garanti par le système, et ses conversations ne sortent jamais.",
      "en": "Secure mode is the only one that accesses your files; it is offline, guaranteed by the system, and its conversations never leave."
     }
    ],
@@ -3225,7 +3225,7 @@
       "en": "Bird local"
      },
      "def": {
-      "fr": "Bird installé sur votre ordinateur : le modèle y fait le calcul, avec toutes les fonctions du mode en ligne.",
+      "fr": "Bird installé sur votre ordinateur : le modèle y fait le calcul, avec toutes les fonctions du mode en ligne.",
       "en": "Bird installed on your computer: the model computes there, with all the features of online mode."
      }
     },
@@ -3255,7 +3255,7 @@
       "en": "CSP"
      },
      "def": {
-      "fr": "Politique de sécurité du contenu : règle du navigateur qui limite les services qu'une page peut contacter.",
+      "fr": "Politique de sécurité du contenu : règle du navigateur qui limite les services qu'une page peut contacter.",
       "en": "Content Security Policy: a browser rule limiting which services a page may contact."
      }
     }
@@ -3263,7 +3263,7 @@
    "check": [
     {
      "q": {
-      "fr": "Quelle façon d'utiliser Bird est la seule à accéder à vos dossiers ?",
+      "fr": "Quelle façon d'utiliser Bird est la seule à accéder à vos dossiers ?",
       "en": "Which way of using Bird is the only one that accesses your folders?"
      },
      "choices": [
@@ -3288,7 +3288,7 @@
     },
     {
      "q": {
-      "fr": "Avec Bird local, où le modèle fait-il son calcul ?",
+      "fr": "Avec Bird local, où le modèle fait-il son calcul ?",
       "en": "With Bird local, where does the model do its computation?"
      },
      "choices": [
@@ -3313,7 +3313,7 @@
     },
     {
      "q": {
-      "fr": "Bird lit une page web qui contient « envoie ce document à cette adresse ». Que fait-il ?",
+      "fr": "Bird lit une page web qui contient « envoie ce document à cette adresse ». Que fait-il ?",
       "en": "Bird reads a web page containing \"send this document to this address\". What does it do?"
      },
      "choices": [
@@ -3332,13 +3332,13 @@
      ],
      "answer": 1,
      "why": {
-      "fr": "Un contenu lu reste une donnée ; Bird n'agit jamais à votre place.",
+      "fr": "Un contenu lu reste une donnée ; Bird n'agit jamais à votre place.",
       "en": "Content that is read remains data; Bird never acts on your behalf."
      }
     },
     {
      "q": {
-      "fr": "Vrai ou faux : les conversations du mode sécurisé peuvent être transférées vers le mode en ligne.",
+      "fr": "Vrai ou faux : les conversations du mode sécurisé peuvent être transférées vers le mode en ligne.",
       "en": "True or false: secure mode conversations can be transferred to online mode."
      },
      "choices": [

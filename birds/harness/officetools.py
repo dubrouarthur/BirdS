@@ -720,6 +720,11 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
     (r"^set_theme theme=(?P<t>\w+): the deck already has this look$", "style « {t} » : c'est déjà le style de la présentation"),
     (r"^move_slide (?P<id>.+?) to position (?P<n>\d+): the deck has (?P<k>\d+) slides$",
      "déplacer {id} en position {n} : la présentation n'a que {k} diapos"),
+    # workbook/ops._first_row_check, as edit_office_file's set_value logs it (review 12/12/2026: shown in English)
+    (r"^set_value on (?P<id>.+?): the formula is written for the first cell (?P<c>\w+) and filled down, but it reads "
+     r"row (?P<r>\d+): write (?P<f>.+)$",
+     "{id} : la formule est celle de la première cellule {c}, recopiée vers le bas, mais elle lit la ligne {r} "
+     "(formule attendue : {f})"),
 ))  # fmt: skip
 
 

@@ -92,6 +92,8 @@ class MemoryCalls:
             tid = _need(args, "tid", TID)
             s = self.sessions.get(tid)
             if op == "session_put":
+                self._purge(now)  # a turn's rows go 24 hours after it started (the SQL does the same)
+                s = self.sessions.get(tid)
                 if s is not None:
                     raise StoreError("exists")
                 body = str(args.get("body") or "")

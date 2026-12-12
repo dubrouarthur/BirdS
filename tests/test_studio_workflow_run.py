@@ -373,3 +373,30 @@ def test_a_file_with_spaces_and_accents_is_read_and_its_run_resumes():
         assert r.status_code == 400 and r.json()["detail"]["code"] == "workflow_token_invalid"
         done = sse(c.post("/api/chat", json={**body, "workflow": resume}).text)
         assert next(e for e in done if e["type"] == "workflow_done")["end"] == "done"
+
+
+def test_continue_after_the_turns_budget_goes_on(monkeypatch):
+    # the budget is the turn's: « Continuer » (the budget pause's token, decision ok) runs the steps left, instead of
+    # an internal error (no step was waiting) or a new budget stop before its first step
+    flow = flow_of("monthly")
+    outs = {"s1": {"rows": [{"indicateur": "CA", "mois": 412, "m1": 388, "ecart": 6.2}]},
+            "s2": {"type": "bar", "title": "CA", "labels": ["CA"], "series": [{"name": "Mois", "values": [412]}]},
+            "s3": "Le chiffre d'affaires progresse.", "s4": {"title": "R", "doc": {"blocks": [{"id": "b1"}]}}}  # fmt: skip
+    small = hw.Limits(tokens=100)  # the scripted model counts 150 tokens a step
+    state = hw.run(flow, execute=scripted(outs), emit=lambda e: None, inputs={}, state=hw.new_state("wf-b"), limits=small)
+    assert state["end"] == "budget" and state["status"]["s2"] == "not_run"
+    assert hw.apply_decision(flow, state, "ok") == [] and state["status"]["s2"] == "pending"
+    state = hw.run(flow, execute=scripted(outs), emit=lambda e: None, inputs={}, state=state, limits=small)
+    assert state["status"]["s2"] == "done" and state["end"] == "budget"  # one more step, then this turn's budget
+
+    monkeypatch.setenv("BIRD_STUDIO_WF_TOKENS", "1000")  # the demo counts 2 220 tokens a step
+    with TestClient(create_app(settings())) as c:
+        body, events = start(c, agent_of("monthly"))
+        pause = next(e for e in events if e["type"] == "workflow_pause")
+        assert pause["reason"] == "budget" and pause["id"] is None
+        assert not any(i.get("kind") == "workflow_continue" for e in events if e["type"] == "suggestions" for i in e.get("items") or [])
+        r = c.post("/api/chat", json={**body, "workflow": {"resume": pause["token"], "decision": "ok", "outputs": outputs_of(events)}})
+        assert r.status_code == 200
+        done = sse(r.text)
+        assert not any(e["type"] == "error" for e in done)
+        assert any(e["type"] == "workflow_step" and e["id"] == "s2" and e["status"] == "done" for e in done)

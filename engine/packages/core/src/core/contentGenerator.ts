@@ -541,71 +541,26 @@ export async function createContentGenerator(
   let loadBaseGenerator: () => Promise<ContentGenerator>;
 
   try {
-    if (authType === AuthType.USE_OPENAI) {
-      loadBaseGenerator = async () => {
-        const { createOpenAIContentGenerator } = await import(
-          './openaiContentGenerator/index.js'
-        );
-        return createOpenAIContentGenerator(generatorConfig, config);
-      };
-    } else if (authType === AuthType.USE_OPENAI_RESPONSES) {
-      loadBaseGenerator = async () => {
-        const { createOpenAIResponsesContentGenerator } = await import(
-          './openaiResponsesContentGenerator/index.js'
-        );
-        return createOpenAIResponsesContentGenerator(generatorConfig, config);
-      };
-    } else if (authType === AuthType.QWEN_SUBSCRIPTION) {
-      loadBaseGenerator = async () => {
-        const { createSubscriptionContentGenerator } = await import(
-          '../qwen/subscription-content-generator.js'
-        );
-        return createSubscriptionContentGenerator(generatorConfig, config);
-      };
-    } else if (authType === AuthType.QWEN_OAUTH) {
-      const { getQwenOAuthClient: getQwenOauthClient } = await import(
-        '../qwen/qwenOAuth2.js'
-      );
-
-      try {
-        const qwenClient = await getQwenOauthClient(
-          config,
-          isInitialAuth ? { requireCachedCredentials: true } : undefined,
-        );
-        loadBaseGenerator = async () => {
-          const { QwenContentGenerator } = await import(
-            '../qwen/qwenContentGenerator.js'
-          );
-          return new QwenContentGenerator(qwenClient, generatorConfig, config);
-        };
-      } catch (error) {
-        if (getModuleNotFoundError(error)) {
-          throw error;
-        }
-        throw new Error(error instanceof Error ? error.message : String(error));
-      }
-    } else if (authType === AuthType.USE_ANTHROPIC) {
-      loadBaseGenerator = async () => {
-        const { createAnthropicContentGenerator } = await import(
-          './anthropicContentGenerator/index.js'
-        );
-        return createAnthropicContentGenerator(generatorConfig, config);
-      };
-    } else if (
-      authType === AuthType.USE_GEMINI ||
-      authType === AuthType.USE_VERTEX_AI
-    ) {
-      loadBaseGenerator = async () => {
-        const { createLlmContentGenerator } = await import(
-          './llm-content-generator/index.js'
-        );
-        return createLlmContentGenerator(generatorConfig, config);
-      };
-    } else {
+    // Bird: the hardened engine speaks to one OpenAI-compatible endpoint, the
+    // base URL given by Bird's settings (its relay). The vendor account flows
+    // (OAuth, subscription), the Responses API and the Anthropic, Gemini and
+    // Vertex generators were removed with their SDKs.
+    if (authType !== AuthType.USE_OPENAI) {
       throw new Error(
-        `Error creating contentGenerator: Unsupported authType: ${authType}`,
+        `Unsupported authType in Bird's engine: ${authType} (only "openai" with a configured base URL)`,
       );
     }
+    if (!generatorConfig.baseUrl) {
+      throw new Error(
+        "Bird's engine needs a model base URL (model.generationConfig.baseUrl or OPENAI_BASE_URL); it never falls back to a public endpoint.",
+      );
+    }
+    loadBaseGenerator = async () => {
+      const { createOpenAIContentGenerator } = await import(
+        './openaiContentGenerator/index.js'
+      );
+      return createOpenAIContentGenerator(generatorConfig, config);
+    };
   } catch (error) {
     throw wrapProviderLoadError(error, authType);
   }

@@ -152,7 +152,7 @@ def open_session(store: EngineStore, secret: bytes, *, owner: str, cid: str, tur
         "tools": clean_tools(tools), "engine_tools": clean_tools(engine_tools),
         "web": web if web in WEB else "engine",
         "request": _text(request, MAX_WORDS), "message": _text(message if message is not None else request, MAX_WORDS),
-        "said": _text(said, MAX_WORDS),
+        "said": _text(said or (message if message is not None else request), MAX_WORDS),
         "runner_ask": runner_ask if isinstance(runner_ask, bool) else None,
         "context": context if isinstance(context, dict) else {},
         "limits": {"calls": b.calls, "per_minute": b.per_minute, "file_bytes": b.file_bytes},

@@ -38,7 +38,8 @@ export const MODEL_CATALOG_PROJECTION_VERSION = 3;
 
 /** `QWEN_CODE_MODELS_DEV=off` restores the regex-only model tables. */
 export const MODEL_CATALOG_ENV = 'QWEN_CODE_MODELS_DEV';
-export const MODELS_DEV_URL = 'https://models.dev/api.json';
+/** Bird: kept as the snapshot's provenance label only; never fetched. */
+export const MODELS_DEV_URL = 'bundled-snapshot';
 /** Replaces the models.dev URL, e.g. with a corporate mirror. */
 export const MODEL_CATALOG_URL_ENV = 'QWEN_CODE_MODELS_DEV_URL';
 
@@ -279,30 +280,13 @@ const CATALOG_CONTEXT_CORRECTIONS: Readonly<Record<string, number>> = {
 const CATALOG_CONTEXT_GENERATION_CORRECTIONS: ReadonlyArray<[RegExp, number]> =
   [[KIMI_K3_GENERATION, 1_000_000]];
 
-/**
- * The refreshed cache wins only when it is newer than the snapshot bundled
- * with this build, so upgrading the CLI never serves stale cached data.
- */
+/** The snapshot bundled with this build, with Bird's context corrections. */
 export function loadModelCatalog(): ModelCatalog {
   if (!loaded) {
+    // Bird: the catalogue is the snapshot bundled at build time; there is no
+    // online refresh and no cache written from the network.
     const bundled = bundledCatalog as ModelCatalog;
-    const cached = readCache(getModelCatalogCachePath());
-    const source = process.env[MODEL_CATALOG_URL_ENV] || MODELS_DEV_URL;
-    // A cache written before the projection's guards can hold keys no
-    // normalized spelling reaches (deepseek-v3 did) or no usable entries at
-    // all; neither may displace the bundled snapshot.
-    const usableEntries = Object.entries(cached?.models ?? {}).filter(([key]) =>
-      isModelCatalogKey(key),
-    );
-    const usable =
-      cached &&
-      cached.projection === MODEL_CATALOG_PROJECTION_VERSION &&
-      cached.source === source &&
-      usableEntries.length > 0
-        ? { ...cached, models: Object.fromEntries(usableEntries) }
-        : undefined;
-    let base =
-      usable && usable.fetchedAt > bundled.fetchedAt ? usable : bundled;
+    let base: ModelCatalog = bundled;
     const models = { ...base.models };
     let corrected = false;
     for (const [id, context] of Object.entries(CATALOG_CONTEXT_CORRECTIONS)) {

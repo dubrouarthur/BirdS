@@ -126,7 +126,9 @@ un téléphone), le filtre d'état devient trois segments, chaque nombre sous so
 long de « À la une » passe sur deux lignes au lieu d'être coupé. Le catalogue arrive en JSON et les logos se chargent
 à l'affichage. La carte de connecteur du chat montre le même logo, et sa date de vérification en toutes lettres
 (« vérifié le 9 décembre 2026 »). Captures regardées (1280 et 360 px, clair et sombre, FR et EN) :
-`docs/screenshots/connectors-library-2026-12-11/`.
+`docs/screenshots/connectors-library-2026-12-11/` ; la revue du 12/12/2026 y ajoute le pied de crédits refait
+(`*-13-credits`), les noms de produits relus (`*-15-renamed-cloudinary`) et la licence « marque de l'éditeur »
+d'un logo Simple Icons « custom » (`*-16-sheet-qase-licence`).
 
 ## 4. Sécurité et confidentialité
 

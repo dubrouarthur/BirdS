@@ -289,7 +289,7 @@ export function mount(box, uc, deps) {
     const hist = runs.length > 1 && !st.view ? h("div", { class: "uc-field uc-hist" }, h("label", { for: "uc-hist", class: "uc-flabel", text: t("case.r.history") }),
       h("select", { id: "uc-hist", class: "uc-input", onchange: (e) => ((st.run = runs.find((x) => x.run_id === e.target.value) || null), drawResults(), resBox.querySelector("#uc-hist")?.focus()) },
         ...runs.map((x) => h("option", { value: x.run_id, selected: x.run_id === r.run_id ? true : null, text: t("case.r.run.label", { date: new Date((x.at || 0) * 1000).toLocaleString(deps.locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), rate: x.metrics.pass_rate === null ? t("case.r.rate.none") : `${num(x.metrics.pass_rate, 1)} %` }) })))) : null;
-    resBox.replaceChildren(h("h3", { class: "uc-sub", text: t("case.r.title") }), hist, kpis, cmpLine, agree, gng, h("div", { class: "uc-res" }, head, rowsEl), h("div", { class: "uc-row" }, csv));
+    resBox.replaceChildren(...[h("h3", { class: "uc-sub", text: t("case.r.title") }), hist, kpis, cmpLine, agree, gng, h("div", { class: "uc-res" }, head, rowsEl), csv ? h("div", { class: "uc-row" }, csv) : null].filter(Boolean));
   }
 
   function pill(status) {
@@ -327,7 +327,7 @@ export function mount(box, uc, deps) {
             x.evidence ? h("blockquote", { class: "uc-evidence", text: t("case.r.evidence", { q: String(x.evidence).slice(0, 200) }) }) : null),
           thumbs(k.id, g.thumbs?.criteria?.[k.id]));
       })),
-      h("div", { class: "uc-row" }, h("span", { class: "uc-hint", text: t("case.r.case") }), thumbs(null, g.thumbs?.case)),
+      h("div", { class: "uc-row" }, h("span", { class: "uc-hint", text: t("case.r.case.rate") }), thumbs(null, g.thumbs?.case)),
       h("details", { class: "uc-output" }, h("summary", { text: t("case.r.output") }), text ? h("pre", { class: "uc-out", text: text.slice(0, 20_000) }) : h("p", { class: "uc-hint", text: t("case.r.output.none") })));
   }
 

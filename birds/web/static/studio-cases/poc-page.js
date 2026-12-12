@@ -85,7 +85,7 @@ function draw() {
   el.form = h("form", { class: "poc-composer", id: "poc-composer", onsubmit: (e) => (e.preventDefault(), send()) },
     h("div", { class: "poc-box" }, el.input, h("div", { class: "poc-box-row" }, el.attach, el.picker, h("span", { class: "poc-files-hint", text: t("poc.try.files.hint") }), el.stop, el.send)),
     el.fileList);
-  zone.replaceChildren(h("h2", { class: "poc-try-title", id: "poc-try-h", lang: ui, text: t("poc.try.title") }), flow ? launchBox() : null, el.thread, el.starters, flow ? h("p", { class: "poc-or", lang: ui, text: t("poc.try.ask") }) : null, el.form, el.status);
+  zone.replaceChildren(...[h("h2", { class: "poc-try-title", id: "poc-try-h", lang: ui, text: t("poc.try.title") }), flow ? launchBox() : null, el.thread, el.starters, flow ? h("p", { class: "poc-or", lang: ui, text: t("poc.try.ask") }) : null, el.form, el.status].filter(Boolean));
   paintStarters();
   paintFiles();
 }

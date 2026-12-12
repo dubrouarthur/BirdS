@@ -218,7 +218,7 @@ def test_skill_names_are_the_engine_s_valid_names():
 
 def test_image_files_match_the_code():
     for name, text in voice.image_files().items():
-        assert (voice.IMAGE_DIR / name).read_text(encoding="utf-8") == text, f"python -m birds.engine.voice --write-image"
+        assert (voice.IMAGE_DIR / name).read_text(encoding="utf-8") == text, "python -m birds.engine.voice --write-image"
 
 
 def test_settings_keep_the_workspace_out_of_the_voice():

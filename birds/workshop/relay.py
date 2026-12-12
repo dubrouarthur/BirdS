@@ -1,0 +1,686 @@
+"""The model relay of Bird's engine: an OpenAI-compatible ``/v1/chat/completions`` for Atelier machines, served by
+Bird's own server (``birds/web/engine_relay_web.py``: ``POST /api/atelier/relay/v1/chat/completions``). docs/ENGINE.md
+« Relais ».
+
+The engine inside a machine's jail never holds the model endpoint or its key. It is given this relay's address and a
+TOKEN that is:
+
+- SHORT-LIVED: minted by Bird's server for one turn, at most ``MAX_TTL`` (2 h);
+- BOUND: to one machine (``m``), one account (``a``, an HMAC: no account id travels), one turn (``t``) and one mode
+  (``k``); the turn's usage is counted under ``t`` (DESIGN C3: no header the jail could forge);
+- REVOCABLE: a revoked turn or machine is refused within one request (a counter in the shared store), and the turn's
+  end revokes its token;
+- RATE-LIMITED: requests per minute and tokens per hour per machine, tokens per day per account, one generation at a
+  time per machine and ``slots`` generations of the engine at a time in all (DESIGN C4: the chat keeps a slot of the
+  model server). Above a concurrency cap the request WAITS (``slot_wait_s``, keep-alive comments on a stream) before
+  it is refused.
+
+Token: ``bt1.<payload>.<sig>``: payload = base64url of compact JSON {m, a, t, k, e (expiry), i (issued)}, sig =
+HMAC-SHA256(relay key, "bt1." + payload), 32 hex. The relay key is derived from the server's signing secret
+(``relay_key``): no new secret anywhere.
+
+The request is reshaped before it leaves (``shape``): the model alias becomes the served model, ``max_tokens`` is
+bounded, the usage is asked for on a stream, the reasoning mode is set by the relay (``thinking``), Bird 35B's « code »
+sampling applies when the client gives none. The model's key is added here and only here.
+
+The log is one JSON line per request WITHOUT content (``Relay.log``): counts, sizes, times, statuses; never a message,
+an argument, a result, a token or an address.
+
+Counters (``Counters``) live in the shared store of the quotas (``birds/web/quota.store_from``: Supabase's
+``bird_quota`` or Upstash; INCRBY / EXPIREAT / GET), or in memory for one process (tests, a local server).
+
+Pure standard library apart from the default upstream (httpx, lazily). The upstream is a callable, so that a test,
+or the live harness that has no key on Railway (``scripts/engine_live.py``), can put its own.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import math
+import queue
+import re
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+
+PREFIX = "bt1"
+MAX_TTL = 2 * 3600  # seconds a token may live, whatever the turn's budget says
+SKEW = 30  # seconds of clock difference tolerated on « issued »
+KEEPALIVE_S = 10.0  # a comment on the stream while the model server is silent (prefill, a slot to wait for)
+BUSY_TTL = 330  # seconds a concurrency hold lives without being refreshed (a request lasts 300 s at most on Vercel)
+MAX_BODY = 4_000_000  # bytes of one request (Vercel takes 4.5 MB)
+ALIAS = "bird-code"  # the model name the engine uses; the relay sends the served one
+KEY_PREFIX = "eng"
+_TOKEN = re.compile(r"^bt1\.([A-Za-z0-9_-]{16,400})\.([0-9a-f]{32})$")
+_HEX16 = re.compile(r"^[0-9a-f]{16}$")
+_TURN = re.compile(r"^[A-Za-z0-9_-]{8,48}$")
+_MODE = re.compile(r"^[a-z][a-z-]{0,15}$")
+THINKING = ("off", "low", "high", "client")
+# Bird 35B's « code » sampling (birds/harness/models.py BIRD_35B.sampling["code"]), when the client sends none
+CODE_SAMPLING = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}
+THINKING_KEYS = ("enable_thinking", "thinking_budget", "reasoning", "reasoning_effort", "thinking")
+
+
+class Refused(Exception):
+    """A request the relay turns down: ``status`` (401, 404, 413, 400, 429, 502, 503, 504) and a short ``code`` the
+    engine prints (``relay: <code>``) and the driver maps to a calm sentence (``engine.failure``)."""
+
+    def __init__(self, status: int, code: str):
+        super().__init__(f"{status} {code}")
+        self.status, self.code = status, code
+
+    def body(self) -> dict:
+        kind = {401: "authentication_error", 429: "rate_limit_error", 413: "invalid_request_error",
+                400: "invalid_request_error", 404: "not_found_error"}.get(self.status, "api_error")  # fmt: skip
+        return {"error": {"message": f"relay: {self.code}", "type": kind, "code": self.code}}
+
+
+# ------------------------------------------------------------------ tokens
+
+
+def _hkdf(secret: bytes, info: bytes) -> bytes:
+    prk = hmac.new(b"bird-engine-relay", bytes(secret), hashlib.sha256).digest()
+    return hmac.new(prk, info + b"\x01", hashlib.sha256).digest()
+
+
+def relay_key(secret: bytes) -> bytes:
+    """The key of the machine tokens, derived from the server's signing secret (no secret of its own)."""
+    if not secret:
+        raise ValueError("the relay needs the server's key")
+    return _hkdf(secret, b"relay-token-v1")
+
+
+def account_key(secret: bytes, account: str) -> str:
+    """The opaque account name the token and the counters carry (16 hex): never the account id."""
+    return hmac.new(bytes(secret), b"engine-account:" + str(account).encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def machine_key(address: str) -> str:
+    """The opaque machine name of a runner address (16 hex)."""
+    return hashlib.sha256(b"engine-machine:" + str(address).encode()).hexdigest()[:16]
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _unb64(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _sig(key: bytes, payload: str) -> str:
+    return hmac.new(key, f"{PREFIX}.{payload}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+@dataclass(frozen=True)
+class Claims:
+    machine: str
+    account: str
+    turn: str
+    mode: str
+    exp: int
+    issued: int
+
+
+def mint(key: bytes, *, machine: str, account: str, turn: str, mode: str = "atelier", ttl_s: float = 3600,
+         now: float | None = None) -> str:  # fmt: skip
+    """A token for one turn of one machine; ``ttl_s`` is bounded by ``MAX_TTL``."""
+    if not _HEX16.match(machine or "") or not _HEX16.match(account or ""):
+        raise ValueError("machine and account are 16 hex characters (machine_key, account_key)")
+    if not _TURN.match(turn or "") or not _MODE.match(mode or ""):
+        raise ValueError("a turn id of 8 to 48 characters [A-Za-z0-9_-] and a mode word are required")
+    now = time.time() if now is None else now
+    ttl = max(60, min(int(ttl_s), MAX_TTL))
+    payload = _b64(json.dumps({"m": machine, "a": account, "t": turn, "k": mode, "e": int(now) + ttl, "i": int(now)},
+                              separators=(",", ":")).encode())  # fmt: skip
+    return f"{PREFIX}.{payload}.{_sig(key, payload)}"
+
+
+def verify(key: bytes, token: str, *, now: float | None = None) -> Claims:
+    """The claims of a valid token, else Refused(401, bad_token | bad_signature | expired | too_long)."""
+    m = _TOKEN.match(str(token or ""))
+    if not m:
+        raise Refused(401, "bad_token")
+    payload, sig = m.group(1), m.group(2)
+    if not hmac.compare_digest(_sig(key, payload), sig):
+        raise Refused(401, "bad_signature")
+    try:
+        c = json.loads(_unb64(payload))
+        claims = Claims(str(c["m"]), str(c["a"]), str(c["t"]), str(c["k"]), int(c["e"]), int(c["i"]))
+    except (ValueError, KeyError, TypeError):
+        raise Refused(401, "bad_token") from None
+    now = time.time() if now is None else now
+    if claims.exp <= now:
+        raise Refused(401, "expired")
+    if claims.exp - claims.issued > MAX_TTL or claims.issued > now + SKEW:
+        raise Refused(401, "too_long")
+    return claims
+
+
+def bearer(header: str | None) -> str:
+    h = str(header or "")
+    return h[7:].strip() if h[:7].lower() == "bearer " else ""
+
+
+# ------------------------------------------------------------------ counters (shared store)
+
+
+class MemoryCounters:
+    """The quota store's contract in one process (INCRBY, EXPIREAT, GET): tests and a local server."""
+
+    def __init__(self, clock=time.time):
+        from birds.web.quota import MemoryStore
+
+        self.store = MemoryStore(now=clock)
+
+    def pipeline(self, commands: list[list]) -> list:
+        return self.store.pipeline(commands)
+
+
+class Counters:
+    """The relay's counters over a quota store (``pipeline([[cmd, key, …], …]) -> results``). A store that fails
+    lets the request through on the in-process counters (never a refusal for a failed store), and says so in the
+    log (``store: false``)."""
+
+    def __init__(self, store, *, clock=time.time):
+        self.store = store
+        self.local = MemoryCounters(clock)
+        self.clock = clock
+        self.failed = 0
+
+    def run(self, commands: list[list]) -> list:
+        try:
+            got = self.store.pipeline(commands) if self.store is not None else None
+            if got is not None:
+                return got
+        except Exception:  # noqa: BLE001 - network, timeout, odd answer: the local counters decide
+            self.failed += 1
+        return self.local.pipeline(commands)
+
+    @staticmethod
+    def k(*parts) -> str:
+        return ":".join((KEY_PREFIX, *(str(p) for p in parts)))
+
+    @staticmethod
+    def _int(v) -> int:
+        try:
+            return int(v or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    # --- revocation
+    def revoke(self, *, machine: str = "", turn: str = "", until: float | None = None) -> None:
+        """Refuse every token of ``machine`` and/or ``turn`` until ``until`` (default: the longest a token lives)."""
+        exp = int(until or self.clock() + MAX_TTL) + 60
+        cmds = []
+        for kind, name in (("m", machine), ("t", turn)):
+            if name:
+                key = self.k("rev", kind, name)
+                cmds += [["INCRBY", key, 1], ["EXPIREAT", key, exp]]
+        if cmds:
+            self.run(cmds)
+
+    # --- admission: revocation, requests per minute, tokens per hour (machine) and per day (account)
+    def admit(self, c: Claims, *, rpm: int, tokens_hour: int, tokens_day: int) -> None:
+        now = self.clock()
+        minute, hour, day = int(now // 60), int(now // 3600), time.strftime("%Y%m%d", time.gmtime(now))
+        rk = self.k("rpm", c.machine, minute)
+        got = self.run([["GET", self.k("rev", "m", c.machine)], ["GET", self.k("rev", "t", c.turn)],
+                        ["INCRBY", rk, 1], ["EXPIREAT", rk, minute * 60 + 120],
+                        ["GET", self.k("tph", c.machine, hour)], ["GET", self.k("tpd", c.account, day)]])  # fmt: skip
+        if self._int(got[0]) > 0 or self._int(got[1]) > 0:
+            raise Refused(401, "revoked")
+        if rpm and self._int(got[2]) > rpm:
+            raise Refused(429, "requests_per_minute")
+        if tokens_hour and self._int(got[4]) >= tokens_hour:
+            raise Refused(429, "tokens_per_hour")
+        if tokens_day and self._int(got[5]) >= tokens_day:
+            raise Refused(429, "tokens_per_day")
+
+    # --- concurrency: a hold that expires by itself (a request that died never blocks for long)
+    def acquire(self, key: str, limit: int) -> bool:
+        if limit <= 0:
+            return True
+        got = self.run([["INCRBY", key, 1]])
+        if self._int(got[0]) <= limit:
+            self.run([["EXPIREAT", key, int(self.clock()) + BUSY_TTL]])
+            return True
+        self.run([["INCRBY", key, -1]])  # the expiry is not refreshed by a refusal: a stale hold ends on its own
+        return False
+
+    def refresh(self, key: str) -> None:
+        self.run([["EXPIREAT", key, int(self.clock()) + BUSY_TTL]])
+
+    def release(self, key: str) -> None:
+        got = self.run([["INCRBY", key, -1]])
+        v = self._int(got[0])
+        if v < 0:  # the hold had expired meanwhile: never below zero
+            self.run([["INCRBY", key, -v]])
+
+    # --- usage of a turn (read by the driver at the turn's end) and the quotas' totals
+    def record(self, c: Claims, usage: dict) -> None:
+        now = self.clock()
+        hour, day = int(now // 3600), time.strftime("%Y%m%d", time.gmtime(now))
+        total = int(usage.get("prompt", 0)) + int(usage.get("completion", 0))
+        u = lambda f: self.k("u", c.turn, f)  # noqa: E731
+        cmds = []
+        for f in ("prompt", "cached", "completion", "requests", "ms", "prompt_ms", "predicted_ms"):
+            if int(usage.get(f, 0) or 0):
+                cmds += [["INCRBY", u(f), int(usage[f])], ["EXPIREAT", u(f), int(now) + 6 * 3600]]
+        if total:
+            th, td = self.k("tph", c.machine, hour), self.k("tpd", c.account, day)
+            cmds += [["INCRBY", th, total], ["EXPIREAT", th, (hour + 2) * 3600],
+                     ["INCRBY", td, total], ["EXPIREAT", td, int(now) + 2 * 86400]]  # fmt: skip
+        for i in range(0, len(cmds), 30):
+            self.run(cmds[i : i + 30])
+
+    def usage(self, turn: str) -> dict:
+        """{prompt, cached, completion, requests, ms, prompt_ms, predicted_ms} of one turn (tokens and ms)."""
+        fields = ("prompt", "cached", "completion", "requests", "ms", "prompt_ms", "predicted_ms")
+        got = self.run([["GET", self.k("u", turn, f)] for f in fields])
+        return {f: self._int(v) for f, v in zip(fields, got, strict=False)}
+
+
+# ------------------------------------------------------------------ the request
+
+
+@dataclass
+class Config:
+    """The relay's settings (``from_env``). ``upstream``: the model endpoint (birds.harness.models.Endpoint); the
+    key in it never leaves this process."""
+
+    key: bytes = field(repr=False)
+    upstream: object = field(default=None, repr=False)
+    alias: str = ALIAS
+    max_tokens: int = 8192
+    rpm: int = 30
+    tokens_hour: int = 1_500_000
+    tokens_day: int = 10_000_000
+    per_machine: int = 1
+    slots: int = 1
+    slot_wait_s: float = 90.0
+    thinking: str = "off"
+    read_timeout_s: float = 280.0
+    sampling: dict = field(default_factory=lambda: dict(CODE_SAMPLING))
+
+
+def _env_int(env, name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(str(env.get(name) or default).strip())))
+    except ValueError:
+        return default
+
+
+def config_from(env, secret: bytes, upstream=None) -> Config:
+    """The relay's settings from the environment (names in docs/ENGINE.md « Variables »)."""
+    if upstream is None:
+        from birds.harness import models
+
+        upstream = models.endpoint(models.spec("bird-35b-fast"), env) or models.endpoint(models.spec("bird-35b"), env)
+    thinking = str(env.get("BIRD_ENGINE_THINKING") or "off").strip().lower()
+    return Config(key=relay_key(secret), upstream=upstream, max_tokens=_env_int(env, "BIRD_ENGINE_MAX_OUTPUT", 8192, 256, 65536),
+                  rpm=_env_int(env, "BIRD_ENGINE_RPM", 30, 1, 600),
+                  tokens_hour=_env_int(env, "BIRD_ENGINE_TOKENS_HOUR", 1_500_000, 10_000, 100_000_000),
+                  tokens_day=_env_int(env, "BIRD_ENGINE_TOKENS_DAY", 10_000_000, 10_000, 1_000_000_000),
+                  per_machine=_env_int(env, "BIRD_ENGINE_PER_MACHINE", 1, 1, 8),
+                  slots=_env_int(env, "BIRD_ENGINE_SLOTS", 1, 0, 64),
+                  slot_wait_s=float(_env_int(env, "BIRD_ENGINE_SLOT_WAIT_S", 90, 0, 200)),
+                  thinking=thinking if thinking in THINKING else "off")  # fmt: skip
+
+
+def shape(req: dict, cfg: Config, served_model: str) -> tuple[dict, dict]:
+    """The request sent to the model server, and what the log may say of it (names and numbers only)."""
+    msgs = req.get("messages") or []
+    tools = req.get("tools") or []
+    asked = req.get("max_tokens") or req.get("max_completion_tokens")
+    meta = {"stream": bool(req.get("stream")), "n_msgs": len(msgs), "n_tools": len(tools),
+            "roles": "".join(str((m or {}).get("role") or "?")[:1] for m in msgs if isinstance(m, dict))[-40:],
+            "msgs_chars": len(json.dumps(msgs)), "tools_chars": len(json.dumps(tools)),
+            "asked_max_tokens": asked if isinstance(asked, int) else None}  # fmt: skip
+    out = {k: v for k, v in req.items() if k not in ("max_completion_tokens", "user", "store", "metadata")}
+    out["model"] = served_model
+    out["max_tokens"] = min(int(asked), cfg.max_tokens) if isinstance(asked, int) and asked > 0 else cfg.max_tokens
+    if out.get("stream"):
+        out["stream_options"] = {"include_usage": True}
+    if cfg.thinking != "client":
+        for k in THINKING_KEYS:
+            out.pop(k, None)
+        kw = dict(out.get("chat_template_kwargs") or {}) if isinstance(out.get("chat_template_kwargs"), dict) else {}
+        kw.update({"enable_thinking": False, "reasoning_effort": "off"} if cfg.thinking == "off"
+                  else {"enable_thinking": True, "reasoning_effort": cfg.thinking})  # fmt: skip
+        out["chat_template_kwargs"] = kw
+    if "temperature" not in req:
+        out.update(cfg.sampling)
+        meta["sampling"] = "relay"
+    meta["max_tokens"] = out["max_tokens"]
+    return out, meta
+
+
+def usage_of(chunk: dict) -> dict:
+    """Tokens and times from an answer or the last chunk of a stream (OpenAI usage, llama.cpp timings)."""
+    u = chunk.get("usage") if isinstance(chunk.get("usage"), dict) else {}
+    t = chunk.get("timings") if isinstance(chunk.get("timings"), dict) else {}
+    ptd = u.get("prompt_tokens_details") if isinstance(u.get("prompt_tokens_details"), dict) else {}
+    cached = ptd.get("cached_tokens") if ptd.get("cached_tokens") is not None else t.get("cache_n")
+    out = {"prompt": u.get("prompt_tokens"), "completion": u.get("completion_tokens"), "cached": cached,
+           "prompt_ms": t.get("prompt_ms"), "predicted_ms": t.get("predicted_ms")}  # fmt: skip
+    return {k: int(round(v)) for k, v in out.items() if isinstance(v, int | float) and not isinstance(v, bool) and v >= 0}
+
+
+# ------------------------------------------------------------------ the upstream
+
+
+@dataclass
+class Upstream:
+    """One answer of the model server: ``status``, and either ``body`` (a whole JSON answer) or ``lines`` (the SSE
+    lines of a stream, bytes, ``b""`` at the end). ``close`` frees the connection."""
+
+    status: int
+    body: bytes = b""
+    lines: Iterator[bytes] | None = None
+    close: Callable[[], None] = lambda: None
+
+
+def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None):
+    """The default upstream: POST {base}/chat/completions with the endpoint's key (httpx)."""
+    import httpx
+
+    url = str(endpoint.base_url).rstrip("/") + "/chat/completions"
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if getattr(endpoint, "api_key", None):
+        headers["Authorization"] = "Bearer " + endpoint.api_key
+
+    def call(body: dict) -> Upstream:
+        http = client or httpx.Client(timeout=httpx.Timeout(read_timeout_s, connect=10.0), follow_redirects=False)
+        try:
+            req = http.build_request("POST", url, json=body, headers=headers)
+            r = http.send(req, stream=True)
+        except httpx.HTTPError as e:
+            if client is None:
+                http.close()
+            raise Refused(502, "upstream_unreachable") from e
+
+        def close():
+            r.close()
+            if client is None:
+                http.close()
+
+        if r.status_code != 200 or not body.get("stream"):
+            data = r.read()
+            close()
+            return Upstream(r.status_code, body=data)
+
+        def lines():
+            try:
+                for ln in r.iter_lines():
+                    yield ln.encode() if isinstance(ln, str) else ln
+            except httpx.HTTPError:
+                pass
+            yield b""
+
+        return Upstream(200, lines=lines(), close=close)
+
+    return call
+
+
+# ------------------------------------------------------------------ the relay
+
+
+@dataclass
+class Reply:
+    """What the web route sends back: a JSON ``body`` with ``status``, or a ``stream`` of SSE bytes (status 200)."""
+
+    status: int
+    body: dict | None = None
+    stream: Iterator[bytes] | None = None
+
+
+class Relay:
+    def __init__(self, cfg: Config, counters: Counters, *, upstream=None, log=None, clock=time.time,
+                 monotonic=time.monotonic, sleep=time.sleep):  # fmt: skip
+        self.cfg, self.counters = cfg, counters
+        ep = cfg.upstream
+        self.served = str(getattr(ep, "model", "") or "bird-35b-fast")
+        self.upstream = upstream or (http_upstream(ep, read_timeout_s=cfg.read_timeout_s) if ep is not None else None)
+        self._log = log or (lambda line: print(line, flush=True))
+        self.clock, self.monotonic, self.sleep = clock, monotonic, sleep
+
+    def __repr__(self) -> str:  # never the endpoint, never a key
+        return f"<engine relay alias={self.cfg.alias} slots={self.cfg.slots}>"
+
+    def log(self, **kw) -> None:
+        kw = {"event": "engine_relay", **kw}
+        kw["store"] = self.counters.failed == 0
+        self._log(json.dumps(kw, separators=(",", ":"), sort_keys=True, default=str))
+
+    def health(self) -> dict:
+        return {"ok": True, "upstream": self.upstream is not None, "model": self.cfg.alias}
+
+    def claims(self, authorization: str | None) -> Claims:
+        return verify(self.cfg.key, bearer(authorization), now=self.clock())
+
+    def models(self, authorization: str | None) -> Reply:
+        try:
+            self.claims(authorization)
+        except Refused as e:
+            return Reply(e.status, e.body())
+        return Reply(200, {"object": "list", "data": [{"id": self.cfg.alias, "object": "model", "owned_by": "bird"}]})
+
+    def complete(self, authorization: str | None, raw: bytes) -> Reply:
+        t0 = self.monotonic()
+        rec: dict = {}
+        try:
+            c = self.claims(authorization)
+            rec.update(m=c.machine, t=c.turn, k=c.mode)
+            if self.upstream is None:
+                raise Refused(503, "upstream_not_configured")
+            if not 0 < len(raw or b"") <= MAX_BODY:
+                raise Refused(413, "request_too_large")
+            try:
+                req = json.loads(raw)
+            except ValueError:
+                raise Refused(400, "bad_request") from None
+            if not isinstance(req, dict) or not isinstance(req.get("messages"), list) or not req["messages"]:
+                raise Refused(400, "bad_request")
+            self.counters.admit(c, rpm=self.cfg.rpm, tokens_hour=self.cfg.tokens_hour, tokens_day=self.cfg.tokens_day)
+            out, meta = shape(req, self.cfg, self.served)
+            rec.update(meta)
+        except Refused as e:
+            self.log(status=e.status, refused=e.code, ms=int((self.monotonic() - t0) * 1000), **rec)
+            return Reply(e.status, e.body())
+        if out.get("stream"):
+            return Reply(200, stream=self._stream(c, out, rec, t0))
+        return self._whole(c, out, rec, t0)
+
+    # --- concurrency holds: one generation per machine, ``slots`` in all
+    def _holds(self, c: Claims) -> list[tuple[str, int]]:
+        holds = [(Counters.k("busy", c.machine), self.cfg.per_machine)]
+        if self.cfg.slots:
+            holds.append((Counters.k("slots"), self.cfg.slots))
+        return holds
+
+    def _try_hold(self, c: Claims) -> list[str] | None:
+        got = []
+        for key, limit in self._holds(c):
+            if not self.counters.acquire(key, limit):
+                for k in got:
+                    self.counters.release(k)
+                return None
+            got.append(key)
+        return got
+
+    def _release(self, keys: list[str]) -> None:
+        for k in keys:
+            try:
+                self.counters.release(k)
+            except Exception:  # noqa: BLE001 - a hold expires by itself
+                pass
+
+    def _whole(self, c: Claims, out: dict, rec: dict, t0: float) -> Reply:
+        deadline = self.monotonic() + self.cfg.slot_wait_s
+        held = self._try_hold(c)
+        while held is None and self.monotonic() < deadline:
+            self.sleep(1.0)
+            held = self._try_hold(c)
+        rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
+        if held is None:
+            self.log(status=429, refused="busy", **rec)
+            return Reply(429, Refused(429, "busy").body())
+        usage: dict = {}
+        try:
+            up = self.upstream(out)
+            try:
+                ans = json.loads(up.body or b"{}")
+            except ValueError:
+                ans = {}
+            if up.status != 200 or not isinstance(ans, dict):
+                err = (ans.get("error") if isinstance(ans, dict) else None) or {}
+                rec.update(status=up.status, upstream_error=str((err or {}).get("type") or "")[:40])
+                return Reply(up.status if 400 <= up.status < 600 else 502,
+                             ans if isinstance(ans, dict) and ans.get("error") else Refused(502, "upstream_error").body())  # fmt: skip
+            usage = usage_of(ans)
+            ans.pop("timings", None)
+            ans["model"] = self.cfg.alias
+            ch = (ans.get("choices") or [{}])[0] if isinstance(ans.get("choices"), list) else {}
+            msg = ch.get("message") or {}
+            rec.update(finish=ch.get("finish_reason"), n_tool_calls=len(msg.get("tool_calls") or []))
+            return Reply(200, ans)
+        except Refused as e:
+            rec.update(status=e.status, refused=e.code)
+            return Reply(e.status, e.body())
+        finally:
+            self._release(held)
+            self._account(c, usage, t0, rec)
+
+    def _account(self, c: Claims, usage: dict, t0: float, rec: dict) -> None:
+        ms = int((self.monotonic() - t0) * 1000)
+        try:
+            self.counters.record(c, {**usage, "requests": 1, "ms": ms})
+        except Exception:  # noqa: BLE001 - the answer is sent whatever the count did
+            pass
+        status = rec.pop("status", 200)
+        self.log(status=status, ms=ms, **{f"{k}_tokens" if k in ("prompt", "completion", "cached") else k: v
+                                          for k, v in usage.items()}, **rec)  # fmt: skip
+
+    def _stream(self, c: Claims, out: dict, rec: dict, t0: float) -> Iterator[bytes]:
+        """The SSE answer: keep-alive comments while waiting for a slot and during the prefill, the model server's
+        lines passed through as they come, an error event if anything breaks after the headers were sent."""
+        held: list[str] | None = None
+        usage: dict = {}
+        up = None
+        keepalives = 0
+        try:
+            deadline = self.monotonic() + self.cfg.slot_wait_s
+            held = self._try_hold(c)
+            last = self.monotonic()
+            while held is None and self.monotonic() < deadline:
+                self.sleep(1.0)
+                if self.monotonic() - last >= KEEPALIVE_S:
+                    keepalives += 1
+                    last = self.monotonic()
+                    yield b": keep-alive\n\n"
+                held = self._try_hold(c)
+            rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
+            if held is None:
+                rec["status"] = 429
+                rec["refused"] = "busy"
+                yield _sse_error(Refused(429, "busy"))
+                return
+            try:
+                up = self.upstream(out)
+            except Refused as e:
+                rec.update(status=e.status, refused=e.code)
+                yield _sse_error(e)
+                return
+            if up.status != 200 or up.lines is None:
+                try:
+                    err = (json.loads(up.body or b"{}").get("error") or {}) if up.body else {}
+                except (ValueError, AttributeError):
+                    err = {}
+                rec.update(status=up.status, upstream_error=str(err.get("type") or "")[:40] if isinstance(err, dict) else "")
+                yield b"data: " + json.dumps({"error": err if isinstance(err, dict) and err else
+                                              Refused(502, "upstream_error").body()["error"]}).encode() + b"\n\n"  # fmt: skip
+                return
+            q: queue.Queue = queue.Queue(maxsize=8192)
+
+            def pump(lines=up.lines):
+                try:
+                    for ln in lines:
+                        q.put(ln)
+                        if not ln:
+                            return
+                except Exception:  # noqa: BLE001 - the stream ends; the client sees it end
+                    pass
+                q.put(b"")
+
+            threading.Thread(target=pump, daemon=True).start()
+            first = None
+            finish, tools = None, set()
+            while True:
+                try:
+                    ln = q.get(timeout=KEEPALIVE_S)
+                except queue.Empty:
+                    keepalives += 1
+                    for k in held:
+                        self.counters.refresh(k)
+                    yield b": keep-alive\n\n"
+                    continue
+                if not ln:
+                    break
+                s = ln.strip()
+                if s.startswith(b"data:") and s[5:].strip() != b"[DONE]":
+                    try:
+                        j = json.loads(s[5:])
+                    except ValueError:
+                        j = None
+                    if isinstance(j, dict):
+                        if j.get("usage") or j.get("timings"):
+                            usage.update(usage_of(j))
+                        if "model" in j:
+                            j["model"] = self.cfg.alias
+                            j.pop("timings", None)
+                            ln = b"data: " + json.dumps(j, separators=(",", ":")).encode()
+                        for ch in j.get("choices") or []:
+                            d = ch.get("delta") or {}
+                            if first is None and (d.get("content") or d.get("reasoning_content") or d.get("tool_calls")):
+                                first = self.monotonic()
+                            for tc in d.get("tool_calls") or []:
+                                tools.add(tc.get("index", 0))
+                            if ch.get("finish_reason"):
+                                finish = ch["finish_reason"]
+                if s:
+                    yield ln + b"\n\n"
+            rec.update(status=200, finish=finish, n_tool_calls=len(tools),
+                       ttft_ms=int((first - t0) * 1000) if first else None)  # fmt: skip
+        finally:
+            if up is not None:
+                try:
+                    up.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if held:
+                self._release(held)
+            rec["keepalives"] = keepalives
+            ms = int((self.monotonic() - t0) * 1000)
+            if held:
+                try:
+                    self.counters.record(c, {**usage, "requests": 1, "ms": ms})
+                except Exception:  # noqa: BLE001
+                    pass
+            status = rec.pop("status", 200)
+            self.log(status=status, ms=ms, prompt_tokens=usage.get("prompt"), completion_tokens=usage.get("completion"),
+                     cached_tokens=usage.get("cached"), prompt_ms=usage.get("prompt_ms"),
+                     predicted_ms=usage.get("predicted_ms"), **rec)  # fmt: skip
+
+
+def _sse_error(e: Refused) -> bytes:
+    return b"data: " + json.dumps(e.body()).encode() + b"\n\n"
+
+
+def tokens_estimate(chars: int) -> int:
+    """Rough tokens of ``chars`` characters (3.5 a token, conservative for French)."""
+    return int(math.ceil(max(0, chars) / 3.5))

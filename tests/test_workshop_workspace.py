@@ -154,6 +154,35 @@ def test_the_project_machine_comes_from_the_manager_pool_first(project):
         manager_connect(m, "anon:0123456789abcdef", "cp_" + "a" * 32)()
 
 
+def test_a_machine_destroyed_under_its_project_is_replaced_at_the_next_command(project, monkeypatch):
+    # live 12/12/2026 (scripts/atelier_agent_live.py): the machine was destroyed under the project; the manager,
+    # trusting a use younger than check_s, gave the same dead machine to the next TWO commands
+    monkeypatch.setattr(runner, "_sleep", lambda s: None)
+    st, token, _ = project
+    db, drv, now = store.MemoryStore(), FakeDriver(), [1000.0]
+    m = Manager(db, drv, SECRET, health=drv.health, wait_s=5, poll_s=0.01, clock=lambda: now[0])
+    owner, key = f"user:{store.new_account()}", "cp_" + "b" * 32
+    first = m.ensure(owner, key)
+    dead = next(iter(drv.machines))
+    drv.vanish(dead)
+    assert m.ensure(owner, key).url == first.url  # younger than check_s: trusted without asking (the defect's cause)
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        if request.url.host in first.url:
+            raise httpx.ConnectError("gone", request=request)
+        return httpx.Response(200, json={"ok": True, "exit_code": 0, "stdout": "", "stderr": "", "files": []})
+
+    ws = Workspace(manager_connect(m, owner, key), session="s" * 40, store=st, token=token, state={},
+                   client=httpx.Client(transport=httpx.MockTransport(answer)))  # fmt: skip
+    with pytest.raises(WorkspaceError, match="down"):  # the first command meets the dead machine, says it
+        ws.run("ls", harvest=False)
+    t = ws.target()  # the next one: the manager asked the machine again, and prepared another
+    assert t.runner_url != first.url and dead not in drv.machines and len(drv.machines) == 1
+    assert ("destroy", dead) in drv.calls or dead not in drv.machines
+
+
 def test_the_harness_checks_the_bytes_it_shows():
     png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + (360).to_bytes(4, "big") + (640).to_bytes(4, "big") + b"\x08\x06"
     assert png_size(png) == (360, 640) and png_size(b"GIF89a....") is None

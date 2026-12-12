@@ -99,3 +99,25 @@ test("the card draws from the event values only (a fake DOM): statuses, output, 
   assert.deepEqual(calls, ["ok", "edit", "stop"]);
   assert.ok(texts.includes("Vérifiez la matrice"));
 });
+
+test("the turn's budget reached (no step waits): the card offers « Continuer » and « Arrêter », with the token", () => {
+  const made = [];
+  const h = (tag, attrs, ...kids) => {
+    const el = { tag, attrs: attrs || {}, kids: kids.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== "") };
+    made.push(el);
+    return el;
+  };
+  const ui = { h, icon: (n) => ({ tag: "icon", n }), t: (k) => k, locale: "fr-FR" };
+  let c = C.reduce(null, start);
+  c = C.reduce(c, { type: "workflow_step", run: "wf-1", id: "s1", status: "done", output: { kind: "table", value: { rows: [{ a: 1 }] } } });
+  c = C.reduce(c, { type: "workflow_step", run: "wf-1", id: "s2", status: "not_run" });
+  c = C.reduce(c, { type: "workflow_done", run: "wf-1", end: "budget", deliverable: [], ms: 30000, wh: 0.4 });
+  c = C.reduce(c, { type: "workflow_pause", run: "wf-1", id: null, ask: "Budget atteint", token: "tok-b", expires: 0, reason: "budget" });
+  const calls = [];
+  C.renderCard(c, ui, { decide: (d) => calls.push(d) }, {});
+  const btns = made.filter((e) => e.tag === "button" && e.attrs.onclick);
+  assert.deepEqual(btns.map((b) => b.attrs.text), ["studio.wf.pause.continue", "studio.wf.pause.stop"]);
+  for (const b of btns) b.attrs.onclick();
+  assert.deepEqual(calls, ["ok", "stop"]);
+  assert.deepEqual(C.resumeBody(c, "ok"), { resume: "tok-b", decision: "ok" });
+});

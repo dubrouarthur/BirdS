@@ -2782,6 +2782,17 @@ def create_app(
                          store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
     # the Session panel's snapshot (birds/web/session_web.py, docs/ENVIRONMENTS.md): 404 with BIRD_SESSION_PANEL=0
     session_web.register(app, s, guard_request=guard_request, check_access=check_access, client_ip=client_ip)
+    # moteur (engine-everywhere): Bird's tools for the engine over MCP (birds/web/engine_web.py, birds/engine/):
+    # 404 while BIRD_ENGINE_MODES is empty; the turn's model gives the chat's configuration of its tools
+    from . import engine_web
+
+    engine_web.register(app, s, backend_of=lambda key: (selector.backend(key) if key else None) or side or server,
+                        store=getattr(app.state, "engine_store", None), client_ip=client_ip)  # fmt: skip
+    # moteur (Atelier): the engine's model relay, machine tokens only, the model's key stays here (docs/ENGINE.md):
+    # 404 while the engine's « atelier » mode is off
+    from . import engine_relay_web
+
+    engine_relay_web.register(app, s, relay=getattr(app.state, "engine_relay_obj", None))
     # Bird Academy (docs/ACADEMY.md): /academie, /en/academy, quizzes graded here, signed certificates
     academy_mod.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(30))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

@@ -41,6 +41,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from birds.canvas import work as workmod
 from birds.engine import modes as _modes
 from birds.harness import agentfirst, brandguard, models
 from birds.harness.capacity import CHARS_PER_TOKEN
@@ -326,11 +327,17 @@ def frame(mode: str, lang: str = "fr", *, model: str = DEFAULT_MODEL, tools: Ite
 def compose(mode: str, lang: str = "fr", *, model: str = DEFAULT_MODEL, tools: Iterable[str] | None = None,
             machine: bool | None = None, web: str = "on", date_line: str = "", studio=None) -> str:
     """The system prompt of one engine turn. ``studio``: the turn's ``StudioRun`` (``web/studio/runner.py``): its
-    role and instructions first, then Bird's frame under its heading (Bird's frame wins), then its chosen skills."""
+    role and instructions first, then Bird's frame under its heading (Bird's frame wins), then its chosen skills;
+    a ``<bird-harness>`` marker in the agent's own text is broken (``canvas.work.unforge``)."""
     base = frame(mode, lang, model=model, tools=tools, machine=machine, web=web, date_line=date_line)
-    if studio is not None:
-        return studio.system(base, _lang(lang))
-    return base
+    if studio is None:
+        return base
+    text = studio.system(base, _lang(lang))
+    i = text.find(base)
+    if i < 0:  # never: the runner keeps the frame whole
+        return workmod.unforge(text)
+    # the agent's text (its role, instructions, sources, skills) never carries Bird's harness marker
+    return workmod.unforge(text[:i]) + base + workmod.unforge(text[i + len(base):])
 
 
 def args(prompt: str) -> list[str]:

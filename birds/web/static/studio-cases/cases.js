@@ -639,13 +639,13 @@ async function paintEnergy() {
     const got = await api("/api/studio/cadrage/score", { method: "POST", body: { case: { cadrage: uc.cadrage }, metrics: run?.metrics || null, flow: agent?.workflow || null, lang: lang() } });
     const e = got.energy;
     const wh = (x) => num(x, x < 1 ? 2 : 1);
-    ui.energy.replaceChildren(
+    ui.energy.replaceChildren(...[
       h("p", { class: "uc-energy-title" }, icon("leaf"), h("span", { text: t("case.energy.title") })),
       h("p", { class: "uc-energy-v" }, h("span", { class: "num", text: t("case.energy.run", { c: wh(e.wh_per_run.central), lo: wh(e.wh_per_run.low), hi: wh(e.wh_per_run.high) }) })),
       e.wh_per_month ? h("p", { class: "uc-energy-v" }, h("span", { class: "num", text: t("case.energy.month", { c: num(e.wh_per_month.central, 1), runs: num(e.runs_per_month, 1) }) })) : null,
       typeof e.credits_per_month === "number" ? h("p", { class: "uc-energy-v num", text: t("case.energy.credits", { n: num(e.credits_per_month) }) }) : null,
       h("p", { class: "uc-hint", text: t(e.tokens_kind === "measured" ? "case.energy.measured" : "case.energy.estimated") }),
-      h("p", { class: "uc-src", text: t("case.energy.source", { src: e.source }) }));
+      h("p", { class: "uc-src", text: t("case.energy.source", { src: e.source }) })].filter(Boolean)); // replaceChildren writes « null » for a null child
   } catch {
     ui.energy.replaceChildren();
   }
@@ -713,14 +713,14 @@ function paintPoc() {
   const go = button(agent ? "btn-outline" : "btn-primary", "spark", t(agent ? "case.poc.again" : "case.poc.go"), (e) => makePoc(e.currentTarget), { id: "uc-poc-go", "aria-disabled": blocked ? "true" : null });
   const live = h("p", { class: "uc-live", id: "uc-poc-live", role: "status", "aria-live": "polite" });
   ui.pocLive = live;
-  ui.poc.replaceChildren(
+  ui.poc.replaceChildren(...[
     blocked ? h("p", { class: "uc-banner is-bad", role: "alert" }, icon("alert"), h("span", { text: t("case.poc.blocked") })) : null,
     agent ? h("div", { class: "uc-agent" },
       h("span", { class: `sd-tile sd-c-${agent.color || "sky"}`, "aria-hidden": "true" }, icon(agent.workflow ? "branch" : "spark")),
       h("div", { class: "uc-agent-text" }, h("p", { class: "uc-agent-name", text: t("case.poc.agent", { name: agent.name }) }), h("p", { class: "uc-hint", text: agent.description || "" })),
       button("btn-outline btn-small", "edit", t("case.poc.open"), () => ctx.openAgent(agent.id), { id: "uc-open-agent" })) : uc.agent_id ? h("p", { class: "uc-hint", text: t("case.poc.missing") }) : null,
     ...(ui.pocNotes || []).map((n) => h("p", { class: "uc-hint" }, icon("info"), h("span", { text: n }))),
-    blocked ? null : h("div", { class: "uc-row" }, go, live));
+    blocked ? null : h("div", { class: "uc-row" }, go, live)].filter(Boolean));
 }
 
 async function makePoc(btn) {
@@ -744,6 +744,7 @@ async function makePoc(btn) {
       ctx.note(t("case.poc.made", { name: saved.name, n: uc.evals.cases.length }), "ok");
       paint();
       ui.evals?.refresh?.();
+      ui.share?.refresh?.(); // « Partager » needs the agent: it can be offered now
     } catch (e) {
       ui.pocLive.textContent = "";
       ctx.note(errText(e), "error");
@@ -757,6 +758,6 @@ function evaluerStep(uc) {
   const evBox = h("div", { class: "uc-eval", id: "uc-eval" });
   const shareBox = h("div", { class: "uc-share", id: "uc-share" });
   import("./evals.js").then((m) => model.open === uc && (ui.evals = m.mount(evBox, uc, { api, ctx, save: () => ((model.dirty = true), flush()), saveRun, paint, locale, errText })));
-  import("./share.js").then((m) => model.open === uc && m.mount(shareBox, uc, { api, ctx, locale, errText, shareOn, storage, flush }));
+  import("./share.js").then((m) => model.open === uc && (ui.share = m.mount(shareBox, uc, { api, ctx, locale, errText, shareOn, storage, flush })));
   return step("evaluer", t("case.stage.evaluer"), evBox, shareBox);
 }

@@ -22,7 +22,6 @@ import {
 import { QwenSubscriptionSession } from '../qwen/subscription-session.js';
 import { getToolApprovalMode } from '../core/permissionFlow.js';
 import { QWEN_SUBSCRIPTION_BASE_URL } from '../qwen/oauth-config.js';
-import { refreshModelCatalog } from '../models/model-catalog-refresh.js';
 import {
   getModelPreferenceKey,
   resolveModelPreferenceReasoning,
@@ -4294,9 +4293,8 @@ export class Config {
   ): Promise<void> {
     this.debugLogger.info('Config initialization started');
     await this.proxyDispatcherReady;
-    if (this.modelCatalogRefreshEnabled && this.usageStatisticsEnabled) {
-      void refreshModelCatalog();
-    }
+    // Bird: the online model catalogue refresh was removed; only the snapshot
+    // bundled at build time is read.
     options?.signal?.throwIfAborted();
     // Omni multimodal support declares ffmpeg/ffprobe as hard runtime
     // prerequisites: fail fast at startup with an actionable message

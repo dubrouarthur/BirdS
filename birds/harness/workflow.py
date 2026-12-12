@@ -218,7 +218,10 @@ def run(flow: dict, *, execute: Callable[[StepContext], Outcome], emit: Callable
     (a human check: ``state["paused"]`` names the step), ``done``, ``stopped`` (a condition's « stop » or the
     person), ``failed`` (a step), ``budget`` (tokens or time). Never raises for a step's failure."""
     limits = limits or Limits()
-    t0 = clock() - float(state.get("seconds") or 0.0)
+    t0 = clock() - float(state.get("seconds") or 0.0)  # the run's working time, all turns together (the receipt)
+    # the budget is this turn's (one request, one deadline): « Continuer » after a budget stop gets a fresh one and
+    # goes on, instead of stopping again before its first step
+    turn_t0, turn_tokens = clock(), int(state.get("tokens") or 0)
     steps = flow["steps"]
     total = len(steps)
     state["end"] = None
@@ -268,7 +271,7 @@ def run(flow: dict, *, execute: Callable[[StepContext], Outcome], emit: Callable
                 state["goto"] = other[5:]
             i += 1
             continue
-        if state["tokens"] >= limits.tokens or clock() - t0 >= limits.seconds:
+        if state["tokens"] - turn_tokens >= limits.tokens or clock() - turn_t0 >= limits.seconds:
             return finish("budget", i)
         state["status"][sid] = "running"
         emit({"type": "workflow_step", "run": state["run"], "id": sid, "status": "running"})
@@ -370,6 +373,14 @@ def apply_decision(flow: dict, state: dict, decision: str, edited=None) -> list[
     by its schema; returns the errors if it does not hold), ``stop``. The state is then given back to ``run``."""
     sid = state.get("paused") or next((k for k, v in state["status"].items() if v == "waiting"), None)
     step = next((s for s in flow["steps"] if s["id"] == sid), None)
+    if step is None and state.get("end") == "budget" and decision in ("ok", "stop"):
+        # « Continuer » after the turn's budget: the steps left run again from where it stopped (or it stops)
+        for s in flow["steps"][int(state.get("i") or 0) :]:
+            if state["status"].get(s["id"]) == "not_run":
+                state["status"][s["id"]] = "pending"
+        if decision == "stop":
+            state["stop"] = True
+        return []
     if step is None:
         return ["no step is waiting"]
     if decision == "edit":

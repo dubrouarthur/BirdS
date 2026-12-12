@@ -272,6 +272,15 @@ def _images(result) -> list[tuple[str, str]]:
     return out
 
 
+def _renamed(text: str, turn: Turn) -> str:
+    """A Bird tool the engine knows under another name (``catalog.RENAMES``): its result names it that way too
+    (« Call read_file again… » would send the model to the engine's own read_file)."""
+    for t in turn.tools:
+        if t.name != t.bird:
+            text = re.sub(rf"\b{re.escape(t.bird)}\b", t.name, text)
+    return text
+
+
 def _status(step) -> str:
     if step.decision == "pause":
         return "pending"
@@ -428,7 +437,7 @@ class Executor:
             self.store.update_session(session["tid"], hold)
             return Outcome(call_id, text, False, "pending")
         images = _images(result)
-        text = guard.truncate(str(result), int(turn.cfg.max_result_chars or 6000))
+        text = guard.truncate(_renamed(str(result), turn), int(turn.cfg.max_result_chars or 6000))
         step.chars, step.result = len(text), text[:200]
         try:
             files = _harvest(self.store, session, turn, files_before)

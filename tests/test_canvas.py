@@ -772,17 +772,19 @@ def test_ordinary_turn_keeps_the_trained_tool_block_and_ignores_the_canvas(monke
     assert not [e for e in events if e["type"] == "canvas"]
 
 
-def test_file_from_a_trained_tool_is_offered_in_the_canvas():
+def test_a_table_from_a_trained_tool_opens_in_the_classeur_never_in_the_canvas():
     from fastapi.testclient import TestClient
 
     app, llm = _app([_tool_call("make_sheet", title="Congés", columns=["Nom", "Jours"], rows=[["Ana", 3]]), "Voilà."])
     with TestClient(app) as client:
         events = _chat(client, "fais-moi un tableur des congés de l'équipe")
     answer = next(e for e in events if e["type"] == "answer")
-    # a sheet opens in the canvas like a deck or a document: one deliverable, one card (the file card is replaced)
-    assert answer["files"] and answer["canvas"]["open"] is True
-    assert answer["canvas"]["files"] == [answer["files"][0]["name"]]
-    assert answer["canvas"]["doc"]["sheet"] == {"columns": ["Nom", "Jours"], "rows": [["Ana", "3"]]}
+    # one spreadsheet system (docs/measures/tableur-2026-12-12.md): a table is an Excel workbook shown by the Classeur
+    # card, never adopted by the canvas mini-sheet (kept read-only for conversations saved before)
+    assert answer["files"] and answer.get("canvas") is None
+    card = next(w for w in answer["widgets"] if w.get("type") == "workbook")
+    assert card["made"] == {"file": answer["files"][0]["name"], "version": 1, "tool": "make_sheet", "title": "Congés"}
+    assert card["sample"] is True and card["missing"] == []
 
 
 def test_invalid_canvas_is_ignored_and_oversized_refused():

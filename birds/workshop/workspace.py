@@ -88,6 +88,7 @@ def manager_connect(manager, owner: str, project_key: str, policy=None, *, wait_
             raise WorkspaceError("unavailable", got.reason or got.state)
         return Target(got.url, got.token, machine=got.url, pooled=got.pooled)
 
+    connect.lost = lambda: manager.doubt(owner, project_key)  # the Workspace saw it stop answering
     return connect
 
 
@@ -155,8 +156,13 @@ class Workspace:
         return self._target
 
     def _lost(self) -> None:
-        """The machine stopped answering: forget it (the next call prepares another and copies everything)."""
+        """The machine stopped answering: forget it, and tell whoever gave it (the next call has it checked, then
+        prepares another and copies everything)."""
         self._target = None
+        lost = getattr(self._connect, "lost", None)
+        if callable(lost):
+            with contextlib.suppress(Exception):  # telling must never hide the refusal the model reads
+                lost()
         self.st["sync"].update(sync.new_state())
         for task in self.st["tasks"].values():
             if task.get("status") == "running":
