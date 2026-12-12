@@ -560,8 +560,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
 
     fr = lang != "en"
     last: dict = {}
+    # One report local to this tool in this turn. Never persist it in a project or a paused turn.
+    inconclusive: tuple[str, list[dict], bool, str] | None = None
 
     def run(args: dict) -> str:
+        nonlocal inconclusive
         repo = codegit_web.STORE.open(token)
         doc = page_doc(_tree_text(repo, page_only=True), lang=lang)
         if extra:
@@ -584,6 +587,11 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         st["checks_rewritten"] = sorted(set(st.get("checks_rewritten") or [])
                                         | {k for k in st.get("checks_failed") or [] if k not in now})
         sees = canvas_web.page_sees(agent)
+        if inconclusive and inconclusive[:3] == (head, checks, sees):
+            last["reused"] = True
+            return ("Same revision and checks, not run again. Correct the inconclusive check or the page before "
+                    "retrying. Previous browser report:\n" + inconclusive[3])
+        inconclusive = None
         session = rn.session_of(agent.cfg, ctx)
         c = pagecheck.check(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), session=session,
                             shots=sees)  # fmt: skip
@@ -595,17 +603,33 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
             return f"The page could not be checked ({c.reason}). Carry on; say it was not checked in a browser."
         problems = c.problems(8)
         defects: list[str] = []
-        if sees and c.shots:
-            lk = pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)
+        can, why_not = acceptance.offered(agent.cfg)  # a runner older than v10 plays none: said, never owed
+
+        def play():
+            if not checks:
+                return acceptance.unavailable("none" if can else why_not)
+            if not c.rendered:
+                return acceptance.unavailable("not_rendered")
+            return acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session=session)
+
+        def look():
+            return pagecheck.look(agent.llm, c, words, source=doc, deadline=time.monotonic() + pagecheck.LOOK_S)
+
+        if sees and c.shots and can and checks and c.rendered:
+            # The first browser has finished. Only the model reading its screenshots overlaps the next browser.
+            from concurrent.futures import ThreadPoolExecutor
+            from contextvars import copy_context
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                playing = pool.submit(copy_context().run, play)
+                lk = look()
+                acc = playing.result()
+        else:
+            lk = look() if sees and c.shots else None
+            acc = play()
+        if lk is not None:
             defects = list(lk.defects)
             last["looked"] = bool(lk.looked)
-        can, why_not = acceptance.offered(agent.cfg)  # a runner older than v10 plays none: said, never owed
-        if not checks:
-            acc = acceptance.unavailable("none" if can else why_not)
-        elif not c.rendered:
-            acc = acceptance.unavailable("not_rendered")
-        else:
-            acc = acceptance.run(agent.cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session=session)
         failed = acc.failures() if acc.ran else []
         if acc.ran:  # ``acc.outcomes`` follow ``checks`` in order (acceptance.run)
             lost = {_check_key(k) for k, o in zip(checks, acc.outcomes, strict=False) if not o.timed and not o.passed}
@@ -635,6 +659,12 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
                 text += "\n" + ON_FAILED
         elif owed:
             text += "\nNot done yet: " + NO_CHECKS + "."
+        # A check for text already there before any action proves nothing. Repeating that exact request on
+        # the same commit is not a correction. Never reuse a real defect, a timeout or an incomplete check.
+        if (head and c.ok and not problems and not defects and (not sees or last.get("looked")) and failed
+                and len(acc.outcomes) == len(checks)
+                and all(o.ran and not o.timed and (o.passed or o.vacuous) for o in acc.outcomes)):
+            inconclusive = (head, checks, sees, text)
         return text
 
     def wrap(args: dict) -> str:

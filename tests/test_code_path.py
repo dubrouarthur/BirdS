@@ -10,11 +10,12 @@ tests/test_runner_accept.py)."""
 
 from __future__ import annotations
 
+import dataclasses
 import time
 
 import pytest
 
-from birds.canvas import acceptance, turn
+from birds.canvas import acceptance, pagecheck, turn
 from birds.canvas import code as codefiles
 from birds.web import canvas_web, canvas_work, codegit_web
 from tests.test_work_loop import SECRET, call, fake_runner  # noqa: F401 - the fixture, used by name
@@ -164,6 +165,78 @@ def test_a_page_whose_checks_still_fail_is_said_with_the_failing_scenario_never_
     notes = [m["content"] for m in run.messages if m["role"] == "user"]
     assert any("acceptance check « Entrée ajoute la tâche » failed" in n for n in notes)
     assert run.stop_reason == "answer"
+
+
+@pytest.mark.parametrize("sees", [False, True])
+def test_identical_uninformative_check_keeps_its_report_until_a_new_check_commit_or_turn(store, tmp_path, monkeypatch, sees):
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    looks = []
+
+    def look(*args, **kwargs):
+        looks.append(True)
+        return pagecheck.Look(looked=True)
+
+    monkeypatch.setattr(canvas_web, "page_sees", lambda agent: sees)
+    monkeypatch.setattr(pagecheck, "look", look)
+    shots = (pagecheck.Shot(360, "light", "x"),) if sees else ()
+    seen = script_checks(monkeypatch, [dataclasses.replace(checked(), shots=shots)])
+    inconclusive = acceptance.parse({"ok": True, "accept": [
+        {"name": c["name"], "ran": True, "pass": True, "facts": {"text_at_start": not i}}
+        for i, c in enumerate(CHECKS)]}, checks=CHECKS)
+    played = script_accept(monkeypatch, [inconclusive] * 3 + [result(False, True), result(True, True)])
+    st = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", Ctx(), st, "Crée une liste")
+    first = tool.run({"checks": CHECKS})
+    report = st["last_page"]
+    assert "proves nothing" in first and not report["ok"]
+    assert tool.run({"checks": CHECKS}).endswith(first) and tool.after() == {"reused": True}
+    assert "not run again" in tool.run({})
+    assert st["last_page"] is report and len(seen) == len(played) == 1
+    assert len(looks) == int(sees)
+    repo.commit({"index.html": PAGE.replace("Tâches", "Mes tâches").encode()}, "Titre")
+    tool.run({})
+    assert len(seen) == len(played) == 2
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", Ctx(), st, "Revérifie")
+    tool.run({})
+    assert len(seen) == len(played) == 3
+    corrected = [{**CHECKS[0], "expect": {"changed": True}}, CHECKS[1]]
+    assert "1/2 passed" in tool.run({"checks": corrected})
+    assert "2/2 passed" in tool.run({})  # a genuine failure is always retried
+    assert len(seen) == len(played) == 5 and st["last_page"]["ok"]
+    assert len(looks) == (5 if sees else 0)
+
+
+def test_acceptance_overlaps_only_the_visual_review_and_both_failures_reach_the_model(store, tmp_path, monkeypatch):
+    import threading
+
+    token, repo = store.new("Liste", {"kind": "bird"})
+    repo.commit({"index.html": PAGE.encode()}, "Liste")
+    seen = script_checks(monkeypatch, [dataclasses.replace(checked(), shots=(pagecheck.Shot(360, "light", "x"),))])
+    monkeypatch.setattr(canvas_web, "page_sees", lambda agent: True)
+    together = threading.Barrier(2, timeout=3)
+    calls = []
+
+    def look(*args, source, **kwargs):
+        assert seen == [source]
+        calls.append("look")
+        together.wait()
+        return pagecheck.Look(looked=True, defects=["overlapping labels"])
+
+    def play(cfg, doc, frame, checks, **kwargs):
+        assert seen == [doc]
+        calls.append("play")
+        together.wait()
+        return result(False, True)
+
+    monkeypatch.setattr(pagecheck, "look", look)
+    monkeypatch.setattr(acceptance, "run", play)
+    st = {}
+    tool = canvas_work.check_tool(agent_for(tmp_path, []), token, "fr", Ctx(), st, "Crée une liste")
+    report = tool.run({"checks": CHECKS})
+    assert sorted(calls) == ["look", "play"] and tool.after()["looked"]
+    assert "overlapping labels" in report and "1/2 passed" in report
+    assert not st["last_page"]["ok"] and not st["last_page"]["browser_ok"]
 
 
 @pytest.mark.usefixtures("fake_runner")
