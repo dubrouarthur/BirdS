@@ -1421,7 +1421,7 @@ class Run:
     # the retry ladder run before a « not found » reached the user (persist.py): its rungs, how they were chosen,
     # or why none ran ({"skipped": reason}); empty when the answer never gave up
     persist: dict = field(default_factory=dict)
-    correction: str = ""  # a turn that rejected the previous answer: replay_refused | research | clarified (correction.py)
+    correction: str = ""  # rejected answer: replay_refused | revise | research | clarified (correction.py)
     inline_edit: str = ""  # « sent_back »: a changed table came back without its rows, or not at all (inline_edit.py)
     gather_guard: str = ""  # « repeat » | « public_data » | « replaced »: the answer was sent back (_gather_check)
     privacy: bool = False  # a person's private contact details were asked: nothing looked up (person.py)
@@ -3999,21 +3999,30 @@ class Agent:
                         not ladder.stop_reason()  # fmt: skip
                     gave_up = run.stop_reason == "answer" and not canvas and (
                         (refusal.insufficient(content) and not attached and not laddered and not af)
-                        or (correcting and correction.similar(content, correction.previous_answer(history))))
-                    if gave_up and not correction_nudged and "web_search" in self._allowed() and \
-                            gen < cfg.max_steps + spare and time.monotonic() < deadline - 10:  # fmt: skip
-                        # « Je ne peux pas répondre avec les seuls éléments fournis … une requête autonome » (the
-                        # grounded-QA fallback), or the rejected answer again: once, search on a rewritten query
+                        or (correcting and turnchecks.correction_replayed(
+                            content, correction.previous_answer(history), req)))
+                    # A correction to text in the conversation needs no new sources. Retry it even offline,
+                    # without forcing a lookup or overriding the privacy guard.
+                    revise = gave_up and correcting and (
+                        run.privacy or attached or "web_search" not in self._allowed()
+                        or not (any(name in correction.RESEARCH for name, _ in before_calls)
+                                or any(s.tool in correction.RESEARCH for s in run.steps)))
+                    if (gave_up and not correction_nudged and (revise or "web_search" in self._allowed())
+                            and gen < cfg.max_steps + spare and time.monotonic() < deadline - 10):  # fmt: skip
                         correction_nudged = True
                         spare = max(spare, gen + 2 - cfg.max_steps)
-                        withdrawn.discard("web_search")
-                        routed.discard("web_search")
+                        if revise:
+                            note = turnchecks.REVISE_NUDGE[run.lang]
+                        else:
+                            withdrawn.discard("web_search")
+                            routed.discard("web_search")
+                            note = correction.nudge(run.lang, correcting)
                         if stream is not None and stream.streamed and hooks.on_reset:
                             self._reset("check")
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
-                        messages.append({"role": "tool", "content": correction.nudge(run.lang, correcting)})
-                        run.correction = "research"
+                        messages.append({"role": "tool", "content": note})
+                        run.correction = "revise" if revise else "research"
                         gen += 1
                         continue
                     if gave_up:
@@ -4021,7 +4030,10 @@ class Agent:
                         # never the internal sentence, never the rejected answer word for word
                         if stream is not None and stream.streamed and hooks.on_reset:
                             self._reset("check")
-                        content, run.chips = correction.clarify(req, history, run.lang, rejected=correcting)
+                        if revise:
+                            content, run.chips = turnchecks.REVISE_QUESTION[run.lang], []
+                        else:
+                            content, run.chips = correction.clarify(req, history, run.lang, rejected=correcting)
                         run.correction = "clarified"
                     elif run.stop_reason == "answer" and not attached and refusal.LEAK.search(content or ""):
                         # a file attached: « les éléments fournis » are the user's own, the sentence stays (review 2)

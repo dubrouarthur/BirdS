@@ -19,8 +19,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
-from birds.harness import Agent, Config, FakeClient, catalog, correction, grounding, history, refusal
+from birds.harness import Agent, Config, FakeClient, catalog, correction, grounding, history, refusal, turnchecks
 from birds.harness import router as R
 from birds.harness.tools import StaticBackend
 
@@ -273,6 +274,61 @@ def test_turn3_the_same_calls_are_not_replayed_from_the_cache(tmp_path):
     run = agent.run(TURN3, history=HIST2)
     assert not [s for s in run.steps if s.tool == "lookup_entity"]
     assert run.correction == "clarified" and run.chips
+
+
+@pytest.mark.parametrize("agent_first", [False, True])
+@pytest.mark.parametrize("lang,previous,edit,corrected", [
+    ("fr", "Notre réunion de vendredi commencera à 14 h dans la salle bleue.",
+     "Non, à 15 h. Garde le reste à l’identique.",
+     "Notre réunion de vendredi commencera à 15 h dans la salle bleue."),
+    ("en", "The next review session will be in room A with the team.",
+     "No, I meant room B. Keep the rest unchanged.",
+     "The next review session will be in room B with the team."),
+], ids=["fr-hour", "en-room"])
+def test_a_targeted_replacement_is_a_real_correction(tmp_path, lang, previous, edit, corrected, agent_first):
+    h = [{"role": "user", "content": "Invitation"}, {"role": "assistant", "content": previous}]
+    agent, llm = _make(tmp_path, [corrected, previous])
+    agent.cfg.agent_first = agent_first
+    run = agent.run(edit, history=h, lang=lang)
+    assert len(llm.prompts) == 1
+    assert run.answer == corrected and not run.correction and not run.steps
+
+
+def test_only_a_replacement_from_the_user_can_override_the_replay_guard():
+    previous = "Notre réunion de vendredi commencera à 14 h dans la salle bleue [1]."
+    revised = previous.replace("14", "15")
+    assert not turnchecks.correction_replayed(revised, previous, "Non, à 15 h.")
+    assert not turnchecks.correction_replayed(revised, previous, "Non, à 15h.")
+    assert turnchecks.correction_replayed(revised, previous, "Non, à 16 h.")
+    assert turnchecks.correction_replayed(revised, previous, "Non, le devis est de 115 euros.")
+    assert turnchecks.correction_replayed(revised, previous, "Non.")
+    assert turnchecks.correction_replayed(previous.replace("[1]", "[2]"), previous, "Non, salle 2.")
+    assert turnchecks.correction_replayed(previous + " 15", previous, "Non, à 15 h.")
+
+
+@pytest.mark.parametrize("web", [False, True])
+def test_a_repeated_local_answer_gets_one_edit_without_a_web_detour(tmp_path, web):
+    previous = "Notre réunion de vendredi commencera à 14 h dans la salle bleue."
+    corrected = previous.replace("14", "15")
+    h = [{"role": "user", "content": "Rédige une invitation."}, {"role": "assistant", "content": previous}]
+    agent, llm = _make(tmp_path, [previous, corrected])
+    agent.cfg.agent_first = True
+    if not web:
+        agent.search = None
+    run = agent.run("Non, à 15 h. Garde le reste à l’identique.", history=h)
+    assert len(llm.prompts) == 2 and run.answer == corrected and not run.steps and run.correction == "revise"
+    reminder = json.loads(llm.prompts[-1])["messages"][-1]["content"]
+    assert "web_search" not in reminder and "sources" not in reminder
+
+
+def test_repeated_local_error_never_promises_a_web_search(tmp_path):
+    previous = "Notre réunion de vendredi commencera à 14 h dans la salle bleue."
+    h = [{"role": "user", "content": "Rédige une invitation."}, {"role": "assistant", "content": previous}]
+    agent, llm = _make(tmp_path, [previous, previous])
+    agent.cfg.agent_first = True
+    run = agent.run("Non, à 15 h.", history=h)
+    assert len(llm.prompts) == 2 and run.correction == "clarified"
+    assert run.answer.count("?") == 1 and not run.chips and "recherche" not in run.answer
 
 
 def test_an_ordinary_follow_up_is_untouched(tmp_path):

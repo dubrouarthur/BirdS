@@ -737,6 +737,48 @@ def _answer_text(text: str) -> str:
     return cc.fold(_MEMO_TAIL.sub("", str(text or "")))
 
 
+def correction_replayed(content: str, previous: str, request: str) -> bool:
+    """A rejected answer repeated, except for a replacement the person supplied (« non, à 15 h »).
+
+    The similarity check ignores short words and numbers. Compare the changed span with the request before
+    discarding a near-identical answer. A citation renumbering, an addition alone or a bare « non » never counts.
+    """
+    from birds.harness import correction
+
+    if not correction.similar(content, previous):
+        return False
+    if correction.bare(request):
+        return True
+
+    def words(text: str) -> list[str]:
+        # « 15h » and « 15 h » both supply 15. « 115 » does not.
+        return re.findall(r"\d+|[^\W\d_]+", re.sub(r"\[\d{1,3}\]", "", text).casefold())
+
+    old, new = words(previous), words(content)
+    start = 0
+    while start < min(len(old), len(new)) and old[start] == new[start]:
+        start += 1
+    while min(len(old), len(new)) > start and old[-1] == new[-1]:
+        old.pop()
+        new.pop()
+    if start == min(len(old), len(new)):
+        return True
+    replacement = " ".join(new[start:])
+    return f" {replacement} " not in f" {' '.join(words(request))} "
+
+
+REVISE_NUDGE = {
+    "fr": "Tu as répété ta réponse. Applique la dernière correction en gardant les autres consignes et le format "
+          "demandé. Si un détail indispensable manque, pose une seule question précise.",
+    "en": "You repeated your answer. Apply the latest correction, preserving the other instructions and the "
+          "requested format. If a necessary detail is missing, ask one focused question.",
+}
+REVISE_QUESTION = {
+    "fr": "Je n’ai pas réussi à appliquer la correction. Quel passage dois-je modifier exactement ?",
+    "en": "I couldn’t apply the correction. Which part should I change?",
+}
+
+
 def repeat_of(content: str, previous: str) -> bool:
     """The answer is (almost) the previous assistant answer again: 6-word shingles (crew_checks.near_duplicate,
     Jaccard ≥ 0.8), or a short answer ≥ 90 % the same. Live 04/12/2026: the same « Ce que je vous demande » block
