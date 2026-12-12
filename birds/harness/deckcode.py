@@ -233,7 +233,7 @@ def _media(ctx) -> list:
 
 def _image_args(code: str, *, word=False):
     """Literal picture references only. A title, caption or note never requests a file."""
-    slots = {"cover": 2, "image": 0} if word else {"cover": 0, "image_text": 1}
+    slots = {"cover": 2, "lead": 2, "image": 0} if word else {"cover": 0, "image_text": 1}
     for call in ast.walk(ast.parse(code)):
         if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in slots):
             continue
@@ -559,6 +559,55 @@ def _unfence(code: str) -> str:
     return m.group(1) if m else code
 
 
+def finish_draft(ctx, code: str, *, word=False) -> str:
+    """Complete only straightforward new scripts, before validation. Keep the executable source for revision."""
+    try:
+        body = ast.parse(code).body
+    except (SyntaxError, ValueError):
+        return code
+    library, cls = ("birddoc", "Doc") if word else ("birddeck", "Deck")
+    if len(body) < 3 or not isinstance(body[0], ast.ImportFrom) or body[0].module != library:
+        return code
+    ctor = body[1]
+    if (not isinstance(ctor, ast.Assign) or len(ctor.targets) != 1 or not isinstance(ctor.targets[0], ast.Name)
+            or ctor.targets[0].id != "d" or not isinstance(ctor.value, ast.Call)
+            or not isinstance(ctor.value.func, ast.Name) or ctor.value.func.id != cls):
+        return code
+    calls = {}
+    for stmt in body[2:]:
+        if (not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call)
+                or not isinstance(stmt.value.func, ast.Attribute)
+                or not isinstance(stmt.value.func.value, ast.Name) or stmt.value.func.value.id != "d"):
+            return code
+        calls.setdefault(stmt.value.func.attr, stmt.value)
+    if "save" not in calls and (word or ("cover" in calls and len(calls) >= 2)):
+        code = code.rstrip() + "\nd.save()"
+    # One verified subject photo, no other picture requested, no explicit choice of image or absence.
+    # Bind the ID in the source, not a temporary path. A revision must replay it without the network.
+    photos = getattr(ctx, "office_photos", None)
+    target = calls.get("lead" if word else "cover")
+    if (not photos or len(photos) != 1 or not target or "image" in calls or "image_text" in calls
+            or "custom" in calls or (word and "cover" in calls) or len(target.args) > (2 if word else 0)
+            or any(k.arg in ("image", None) for k in target.keywords)
+            or any(isinstance(a, ast.Starred) for a in target.args)):
+        return code
+    if not word and re.search(r"\b(?:couverture|cover|titre seul|title only|plain|minimaliste|sobre)\b",
+                              str(getattr(ctx, "request", "")), re.I):
+        return code
+    # Use AST byte positions, including any accents and nested strings. Never reformat model-written code.
+    raw = code.encode()
+    offset = sum(map(len, raw.splitlines(keepends=True)[:target.end_lineno - 1])) + target.end_col_offset - 1
+    if raw[offset:offset + 1] != b")":
+        return code
+    prefix = b"" if raw[:offset].rstrip().endswith((b"(", b",")) else b", "
+    updated = (raw[:offset] + prefix + b'image="img1"' + raw[offset:]).decode()
+    try:
+        ast.parse(updated)
+    except SyntaxError:
+        return code
+    return updated
+
+
 def _replace(code: str, edits: list[dict]) -> str:
     for i, e in enumerate(edits, 1):
         old, new = str(e.get("old") or ""), str(e.get("new") or "")
@@ -669,6 +718,8 @@ def run(agent, args: dict, run_, ctx) -> str:
     code = _unfence(code)
     if not code.strip():
         raise guard.ToolError("give the deck's script in `code`")
+    if base is None and not edits and not runs:
+        code = finish_draft(ctx, code)
     problems = check(code)
     if problems:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
@@ -727,6 +778,8 @@ def run(agent, args: dict, run_, ctx) -> str:
     request = str(getattr(ctx, "request", "") or "")
     previous = base[4] if base is not None else None
     problems = deckrender.structure_problems(request, manifest, previous)
+    before = set(deckrender.conflicts(previous)) if previous else set()
+    problems.extend(p for p in deckrender.conflicts(manifest) if p not in before)
     if previous is None and (year_issue := deckrender.unsupported_cover_year(ctx, manifest)):
         problems.append(year_issue)
     if problems:

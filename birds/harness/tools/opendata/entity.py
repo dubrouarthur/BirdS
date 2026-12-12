@@ -518,7 +518,8 @@ def _office_photo(ctx, w: dict) -> str:
         return ""
     ctx.office_photos = [*photos, media]
     ref = f"img{len(ctx.office_photos)}"
-    use = f'd.cover(image="{ref}") or d.image_text(title, "{ref}", text=...)' if writer == "make_deck" else f'd.image("{ref}")'
+    use = (f'd.cover(image="{ref}") or d.image_text(title, "{ref}", text=...)' if writer == "make_deck"
+           else f'd.lead(text, image="{ref}") on a brief or d.image("{ref}") in a report')
     return f"\nVerified photo of this entry available in {writer}: {use}. Credit is automatic."
 
 
@@ -545,6 +546,9 @@ def _agent_text(ctx, w: dict, extract: str, lines: str, fixed: str, lang: str, n
     if body:
         head += ("\nArticle Wikipédia, par sections (matière pour un document ; même source) :\n" if fr else
                  "\nWikipedia article, by sections (material for a document; same source):\n") + body  # fmt: skip
+    if getattr(ctx, "office_subject", "") in ("make_deck", "make_word"):
+        # A document needs selected evidence, not the chat card's short-answer or exhaustive-copy prompt.
+        return head + f"\nSource [{n_src}] (source={n_src})."
     if fr:
         return head + ("\nUne fiche est affichée sous ta réponse (résumé, image, faits, sources). Dans une réponse de "
                        "chat : 2 ou 3 phrases à partir de ces éléments seulement, sans tout recopier. Pour un "

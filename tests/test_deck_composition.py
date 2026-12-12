@@ -11,6 +11,31 @@ from birds.canvas import birddeck
 from birds.harness import deckcode, deckrender
 
 
+def test_single_takeaway_does_not_require_padding(tmp_path):
+    d = birddeck.Deck("Les horaires du musée", folder=tmp_path)
+    d.cover()
+    d.closing("Les horaires s’allongent le samedi", ["Les visites sont possibles jusqu’à 20 heures."])
+    d.save()
+    _, meta = _read(tmp_path)
+    roles = [b["role"] for b in meta["slides"][1]["boxes"]]
+    assert "index" not in roles and "takeaway" in roles
+    assert not deckrender.conflicts(meta)
+
+
+def test_incompatible_counts_are_caught_in_the_actual_shapes(tmp_path):
+    d = birddeck.Deck("Le chantier", folder=tmp_path)
+    d.cover()
+    d.closing("Bilan du chantier", ["Un seul accident mortel durant la construction",
+                                   "Aucun accident mortel durant la construction"])
+    d.save()
+    _, meta = _read(tmp_path)
+    assert "slide 2: conflicting counts" in deckrender.conflicts(meta)[0]
+    for b in meta["slides"][1]["boxes"]:
+        if b.get("text", "").startswith("Aucun"):
+            b["text"] = "Aucun accident mortel durant la rénovation"
+    assert not deckrender.conflicts(meta)
+
+
 def _read(folder):
     data = (folder / "out.pptx").read_bytes()
     manifest = json.loads((folder / "deck.json").read_text())

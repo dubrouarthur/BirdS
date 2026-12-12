@@ -214,7 +214,8 @@ def fill_toc(data: bytes, pages: dict[str, str]) -> bytes:
 # ---------------------------------------------------------------- the checks
 
 
-_PAGES_ASKED = re.compile(r"(?i)\b(\d{1,2}|une|deux|trois|quatre|cinq|one|two|three|four|five)\s+pages?\b")
+_PAGES_ASKED = re.compile(r"(?i)\b(\d{1,2}|une|deux|trois|quatre|cinq|one|two|three|four|five)"
+                           r"(?:\s+(?:(?:seule|single)\s+)?|[-‑])pages?\b")
 _NUM = {"une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _CHARTS_ASKED = re.compile(r"(?i)\b(?:graphiques?|graphes?|courbes?|camemberts?|histogrammes?|diagrammes?|charts?|"
                            r"graphs?|plots?)\b")  # fmt: skip
@@ -333,7 +334,13 @@ def check_doc(manifest: dict, r: Rendered, request: str = "", *, revision: bool 
             out.append(f"document: the CV fills {round(down * 100)} % of its page — fill it: a projects section, "
                        "2-3 achievements per role (a verb, a result), the tools, interests")  # fmt: skip
     asked = pages_asked(request)
-    if asked and kind not in ("letter",) and abs(n - asked) > max(1, asked // 3):
+    if (asked == 1 and n > 1 and not revision and kind in ("report", "memo")
+            and not re.search(r"\b(?:ajoute\w*|ins[èe]re\w*|add|insert|at least|au moins|minimum|"
+                              r"par|per|each|de garde|de couverture|de titre)\b", request, re.I)):
+        out.append(f"document: {n} pages for a one-page brief. Keep facts and sources. Use kind='memo', "
+                   "remove cover and contents. Put the picture beside the introduction with "
+                   "d.lead(text, image='img1') if available. Shorten repeated explanations.")
+    elif n and asked and kind != "letter" and abs(n - asked) > max(1, asked // 3):
         out.append(f"document: {n} pages for the {asked} asked — " + ("shorten it" if n > asked else "develop the "
                    "sections the request needs"))  # fmt: skip
     heads = [b for b in manifest.get("blocks") or [] if b.get("kind") == "heading" and b.get("level") == 1]

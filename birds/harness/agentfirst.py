@@ -462,6 +462,11 @@ def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = 
                     tool, allowed = DOCS_TOOL[tool], {*allowed, DOCS_TOOL[tool]}
                 if tool and tool in allowed and tool not in names:
                     names.append(tool)
+            # "Fiche Word" is easily mistaken for an encyclopedia card.
+            if (docs and not names and re.search(r"\b(?:word|docx)\b", req, re.I)
+                    and re.search(r"\b(?:cr[ée]e[rz]?|r[ée]dige[rz]?|fais|pr[ée]pare[rz]?|g[ée]n[èe]re[rz]?|"
+                                  r"create|write|prepare|make|draft|produce)\b", req, re.I)):
+                names.append("make_word")
     except Exception:  # noqa: BLE001 - a hint never breaks a turn
         names = []
     try:

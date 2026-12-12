@@ -37,7 +37,7 @@ from decimal import Decimal
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
-from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
@@ -78,6 +78,7 @@ PAGE_W, PAGE_H = 21.0, 29.7
 MAX = {"title": 16, "heading": 14, "para": 170, "item": 45, "items": 10, "cell": 40, "cols": 8, "rows": 60,
        "kpis": 4, "fields": 30, "quote": 70, "callout": 80}  # fmt: skip
 FIELD = re.compile(r"\{\{\s*([^{}]{1,60}?)\s*\}\}")
+REFERENCE = re.compile(r"\[([0-9]{1,5})\]")
 PLACEHOLDER = re.compile(
     r"(?i)\b(?:[àa]\s+(?:pr[ée]ciser|compl[ée]ter|chiffrer|d[ée]finir|confirmer|venir|d[ée]terminer|remplir)|tbd|tbc|"
     r"todo|lorem ipsum|xxx+|to be (?:defined|confirmed|completed))\b|\[[^\]]{0,40}\]|\?\?|_{3,}|\.{5,}|…{2,}")
@@ -390,6 +391,7 @@ class Doc:
         self.images: dict[str, dict] = {}
         self.cited: list[int] = []
         self.credited: list[str] = []
+        self._lead_credits: set[str] = set()
         self.fields: list[str] = []
         self.toc_entries: list[dict] = []
         self._toc_at = None
@@ -553,6 +555,12 @@ class Doc:
 
     def _check(self, where: str, what: str, text, max_words: int) -> None:
         t = FIELD.sub("F", str(text or ""))
+        # A reference belongs to its sentence, even in the middle of a paragraph. Keep the
+        # marker there, register its source and exclude only numeric markers from placeholder checks.
+        if "[" in t:
+            for ref in dict.fromkeys(REFERENCE.findall(t)):
+                self._cite(where, int(ref), inline=True)
+            t = REFERENCE.sub("", t)
         m = PLACEHOLDER.search(t)
         if self.editorial and not m:
             m = re.fullmatch(r"\s*(?:\.{3,}|…)\s*", t)
@@ -596,6 +604,8 @@ class Doc:
         for s in source if isinstance(source, (list, tuple)) else [source] if source not in (None, "") else []:
             if isinstance(s, bool):
                 continue
+            if isinstance(s, str) and (ref := REFERENCE.fullmatch(s.strip())):
+                s = int(ref[1])
             if isinstance(s, int) or (isinstance(s, str) and s.strip().isdecimal()):
                 n = int(s)
                 if n not in self.sources:
@@ -609,8 +619,33 @@ class Doc:
                 # after every sentence. Keep plain-text attributions (e.g. data supplied by the user).
                 out.append(f"[{n}]" if inline else f"[{n}] {self.sources[n]['title']}")
             else:
+                if "[" in str(s) or "]" in str(s):
+                    self.problems.append(f"{where}: use a source number or a list of numbers for references")
+                    continue
                 out.append(str(s)[:140])
         return " ; ".join(out)
+
+    def _attribution(self, p, where: str, text, source) -> None:
+        """Append only references not already placed in this paragraph by the author."""
+        if source is None or source == "":
+            return
+        seen = {int(n) for n in REFERENCE.findall(FIELD.sub("", str(text)))}
+        refs = []
+        for item in source if isinstance(source, (list, tuple)) else [source]:
+            token = str(item).strip()
+            match = REFERENCE.fullmatch(token)
+            if match or token.isdecimal():
+                item = int(match[1] if match else token)
+                if item in seen:
+                    continue
+                seen.add(item)
+            refs.append(item)
+        inline = self.editorial and all(isinstance(n, int) for n in refs)
+        cite = self._cite(where, refs, inline=inline)
+        if cite:
+            r = p.add_run(" " + cite if inline else f"  ({cite})")
+            r.font.size = Pt(SIZE["meta"])
+            r.font.color.rgb = _rgb(self.c["muted"])
 
     def _source_line(self, text: str, align=WD_ALIGN_PARAGRAPH.LEFT) -> None:
         if not text:
@@ -795,16 +830,39 @@ class Doc:
             self.toc_entries.append({"text": p.text, "level": level, "bookmark": mark})
         self._block("heading", level=level, text=str(text))
 
-    def lead(self, text: str, source=None) -> None:
+    def lead(self, text: str, source=None, image: str | None = None) -> None:
         """A short opening statement. Still a paragraph in the manifest, for introduction-preserving edits."""
-        self._para(text, source, "left", lead=True)
+        self._para(text, source, "left", lead=True, image=image)
+
+    def _illustrated_lead(self, m: dict):
+        """One editable row. A portrait beside its explanation leaves room for evidence on a one-page brief."""
+        t = self.doc.add_table(rows=1, cols=2)
+        t.alignment = WD_TABLE_ALIGNMENT.CENTER
+        _cell_margins(t, 90, 90, 0, 0)
+        _widths(t, [self.text_w - 5.6, 5.6])
+        _borders(t._tbl.tblPr, "tblBorders", dict.fromkeys(("top", "bottom", "left", "right", "insideH", "insideV")))
+        _no_split(t.rows[0])
+        left, right = t.rows[0].cells
+        left.vertical_alignment = right.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        p, pic = left.paragraphs[0], right.paragraphs[0]
+        p.style = "Lead"
+        p.paragraph_format.right_indent = Cm(0.45)
+        pic.paragraph_format.space_after = Pt(3)
+        try:
+            place_picture(pic, m["path"], Cm(5.1), Cm(5.4), m.get("alt", ""))
+        except Exception:  # noqa: BLE001 - a corrupt image must reach the script repair loop
+            self.problems.append("lead: the picture could not be placed")
+        if m.get("credit"):
+            self._credit_line(m, right.add_paragraph())
+            self._lead_credits.add(str(m["id"]))
+        return p
 
     def para(self, text: str, source=None, align: str = "left") -> None:
         """A paragraph of real sentences (≤ 170 words): **bold** for the key words, {{field}} for what the person
         fills in. ``align``: left | justify | center."""
         self._para(text, source, align, lead=False)
 
-    def _para(self, text, source, align, *, lead: bool) -> None:
+    def _para(self, text, source, align, *, lead: bool, image=None) -> None:
         where = self._where("lead" if lead else "para")
         self._check(where, "paragraph", text, 70 if lead else MAX["para"])
         if not str(text or "").strip():
@@ -817,20 +875,17 @@ class Doc:
             style.paragraph_format.keep_together = True
             style.paragraph_format.space_before = Pt(7)
             style.paragraph_format.space_after = Pt(12)
-        p = self._p("Lead" if lead else None)
+        media = self._image(where, image) if image else None
+        p = self._illustrated_lead(media) if media else self._p("Lead" if lead else None)
         p.alignment = {"justify": WD_ALIGN_PARAGRAPH.JUSTIFY, "center": WD_ALIGN_PARAGRAPH.CENTER}.get(
             align, WD_ALIGN_PARAGRAPH.LEFT)
         self._runs(p, text)
-        refs = source if isinstance(source, (list, tuple)) else [source]
-        inline = self.editorial and all(str(n).strip().isdecimal() for n in refs)
-        cite = self._cite(where, source, inline=inline)
-        if cite:
-            r = p.add_run(" " + cite if inline else f"  ({cite})")
-            r.font.size = Pt(SIZE["meta"])
-            r.font.color.rgb = _rgb(self.c["muted"])
+        self._attribution(p, where, text, source)
         block = self._block("para", text=str(text), words=_words(text))
         if lead:
             block["style"] = "lead"
+            if media:
+                block["image"] = str(image)
 
     def timeline(self, events: list, source=None) -> None:
         """Paired dates and events in the author's order. Each milestone stays together across page breaks."""
@@ -881,7 +936,7 @@ class Doc:
         self._source_line(self._cite(where, source))
         self._block("bullets", items=texts, words=_written_words(texts))
 
-    def callout(self, text: str, kind: str = "key", title: str = "") -> None:
+    def callout(self, text: str, kind: str = "key", title: str = "", source=None) -> None:
         """A framed box: ``kind`` key (the message to remember) | note | warning; ≤ 80 words."""
         where = self._where("callout")
         self._check(where, "callout", f"{title} {text}", MAX["callout"])
@@ -900,6 +955,7 @@ class Doc:
             self._runs(p, title, SIZE["body"] + 0.5, color, bold=True)
             p = cell.add_paragraph()
         self._runs(p, text)
+        self._attribution(p, where, f"{title} {text}", source)
         self._p().paragraph_format.space_after = Pt(2)
         self._block("callout", text=f"{title} {text}".strip(), style=kind)
 
@@ -1236,10 +1292,10 @@ class Doc:
             self.credited.append(str(image))
         return m
 
-    def _credit_line(self, m: dict) -> None:
+    def _credit_line(self, m: dict, paragraph=None) -> None:
         credit = str(m.get("credit") or "").strip()
         if credit:
-            p = self._p()
+            p = self._p() if paragraph is None else paragraph
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.space_after = Pt(10)
             label = self.w["credit"]
@@ -1596,7 +1652,8 @@ class Doc:
     def _sources_part(self) -> None:
         cited = [n for n in self.cited if n in self.sources]
         # A generated illustration is labelled immediately below the picture. It is not a cited source.
-        credits = [i for i in self.credited if self.images[i].get("credit") and self.images[i].get("kind") != "generated"]
+        credits = [i for i in self.credited if i not in self._lead_credits and self.images[i].get("credit")
+                   and self.images[i].get("kind") != "generated"]
         if not cited and not credits:
             return
         p = self._p("Heading 2" if self.kind != "report" else "Heading 1")

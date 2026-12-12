@@ -273,3 +273,106 @@ def test_conversion_replay_is_opt_in_and_local(monkeypatch, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["results"]["conversion"]["error"] == "verification"
     with pytest.raises(SystemExit):
         bench.main(["--replay", str(path)])
+
+
+def eiffel_file(root, defect=""):
+    from birds.canvas.birddeck import Deck
+    from birds.harness import deckcode, deckrender
+
+    picture = root / "photo.jpg"
+    Image.new("RGB", (480, 640), "green").save(picture)
+    photo = {"id": "img1", "file": "photo.jpg", "kind": "web", "credit": "Auteur — CC BY 4.0"}
+    (root / "images.json").write_text(json.dumps([photo]))
+    deck = Deck("La tour Eiffel", folder=str(root))
+    deck.source(1, "Tour Eiffel", "https://example.org/tour")
+    deck.cover(image="img1")
+    deck.big_number("330 m", "Hauteur avec antenne", title="Le sommet a changé", source=1)
+    deck.timeline("Du chantier à l’ouverture", [("1887", "Fondations"), ("1889", "Inauguration")])
+    deck.steps("Le montage des pièces", [("Préparer", "Percer les trous"), ("Assembler", "Poser les rivets")])
+    raw = (root / deck.save(sources_slide=False)).read_bytes()
+    if defect in ("placeholder", "contradiction"):
+        pptx = Presentation(io.BytesIO(raw))
+        box = pptx.slides[0].shapes.add_textbox(Inches(1), Inches(3), Inches(2), Inches(1))
+        box.text = "…" if defect == "placeholder" else "Une seule alerte au lancement\nAucune alerte au lancement."
+        raw = bench._save(pptx)
+    meta = json.loads((root / "deck.json").read_text())
+    shots = []
+    for i in range(len(meta["slides"])):
+        buf = io.BytesIO()
+        Image.new("RGB", (160, 90), (70, i * 40, 100)).save(buf, "JPEG")
+        shots.append(buf.getvalue())
+    preview = deckrender.preview(meta, shots)
+    meta["preview_keys"] = [s["shapes"][0]["img"] for s in preview["slides"]]
+    meta["fp"] = deckcode.fingerprint(raw)
+    meta["pictures"] = [deckcode.picture_meta(photo, picture.read_bytes())]
+    if defect == "stale":
+        meta["fp"] = "previous-version"
+    elif defect == "preview":
+        preview["slides"].reverse()
+    elif defect == "credit":
+        meta["pictures"][0]["credit"] = "Unrelated photographer"
+    elif defect == "photo":
+        meta["pictures"][0]["sha"] = "different-bytes"
+    elif defect == "sources":
+        meta["sources"]["1"]["url"] = "https://example.org/absent"
+    elif defect == "titles":
+        meta["slides"][1]["title"] = "Introduction"
+    elif defect == "variety":
+        for slide in meta["slides"][1:]:
+            slide["layout"] = "bullets"
+    return {"name": "synthetic.pptx", "data": encoded(deckcode.embed(raw, "d.save()", meta)), "preview": preview}
+
+
+@pytest.mark.parametrize(
+    ("defect", "key"),
+    [
+        ("stale", "native"),
+        ("preview", "preview"),
+        ("photo", "embedded_photo"),
+        ("credit", "visible_credit"),
+        ("sources", "sources"),
+        ("titles", "specific_titles"),
+        ("variety", "variety"),
+        ("placeholder", "no_placeholders"),
+        ("contradiction", "consistent_counts"),
+    ],
+)
+def test_eiffel_does_not_trust_a_file_extension_or_detached_evidence(tmp_path, defect, key):
+    assert not bench.checks("eiffel", [eiffel_file(tmp_path, defect)])[key]
+
+
+@pytest.mark.parametrize(
+    "text,valid",
+    [
+        ("Un seul accident mortel durant la construction\nAucun accident mortel durant la construction", False),
+        ("• Pas d’incident à l'ouverture. [2]\n1 incident à l’ouverture", False),
+        ("No service outage in 2024.\nOne single service outage in 2024", False),
+        ("0 interruption ce mois\nUne interruption ce mois", False),
+        ("Aucune alerte en 2025\nUne alerte en 2026", True),
+        ("Aucun accident mortel\nUn seul accident sans gravité", True),
+        ("Aucune erreur\n0 erreur", True),
+        ("Aucune panne\nIl y a un an, une panne", True),
+    ],
+)
+def test_opposite_counts_require_the_same_claim_and_period(text, valid):
+    assert bench._consistent_counts(text) is valid
+
+
+def test_eiffel_replay_uses_an_open_brief_and_never_calls_bird(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(bench.httpx, "Client", lambda **kw: pytest.fail("unexpected network"))
+    with pytest.raises(SystemExit):
+        bench.main(["--case", "eiffel"])
+    data = bench.payload("eiffel")
+    assert data["messages"] == [{"role": "user", "content": "Fais une présentation sur la tour Eiffel"}]
+    assert data["temporary"] and not data["made"]
+    path = tmp_path / "synthetic.jsonl"
+    rows = [
+        {"type": "answer", "files": [eiffel_file(tmp_path)]},
+        {"type": "usage", "model_id": bench.MODEL},
+        {"type": "done"},
+    ]
+    path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    assert bench.main(["--case", "eiffel", "--replay", str(path)]) == 0
+    report = capsys.readouterr().out
+    assert "Auteur" not in report and "example.org" not in report and "synthetic.pptx" not in report
+    assert all(json.loads(report)["results"]["eiffel"]["checks"].values())

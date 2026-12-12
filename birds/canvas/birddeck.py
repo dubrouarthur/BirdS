@@ -1591,7 +1591,7 @@ class Deck:
         self._footer(e)
 
     def closing(self, title: str, takeaways: list, call: str = "", notes: str | None = None, source=None) -> None:
-        """The last slide: 2-4 takeaways on the dark colour and, if useful, one call to action (a decision, a next
+        """The last slide: 1-4 takeaways on the dark colour and, if useful, one call to action (a decision, a next
         step, a contact)."""
         # A bare field label is not an action. Keep any specific instruction, including
         # ones beginning with these words, and never strip the speaker's own notes.
@@ -1603,16 +1603,23 @@ class Deck:
         e = self._new("closing", title, notes, source, bg="dark")
         e["_dark"] = True
         s = e["_slide"]
-        self._title(e, title, M, 0.7, W - 2 * M, 1.0, "FFFFFF", (36, 34, 32))
+        tall = ART_VERSION >= 2 and text_height([title], W - 2 * M, 32, True) > 1.0
+        self._title(e, title, M, 0.50 if tall else 0.7, W - 2 * M, 1.42 if tall else 1.0, "FFFFFF", (36, 34, 32))
         tk = list(takeaways or [])
-        if not 2 <= len(tk) <= MAX_ITEMS["closing"]:
-            self.problems.append(f"{e['_where']}: {len(tk)} takeaways, 2 to 4")
+        if not 1 <= len(tk) <= MAX_ITEMS["closing"]:
+            self.problems.append(f"{e['_where']}: {len(tk)} takeaways, 1 to 4")
             tk = tk[:4]
         y = 2.1
         avail = 3.3 if call else 4.2
         hh = avail / max(1, len(tk))
         for i, t in enumerate(tk):
             self._check_text(e["_where"], "takeaway", t, MAX_WORDS["item"])
+            if len(tk) == 1:
+                if not str(t).strip() or _copy_key(t) == _copy_key(title):
+                    self.problems.append(f"{e['_where']}: give the reason behind the title or drop this slide")
+                self._text(e, M, y, W - 2 * M, avail, str(t), (36, 32, 28, 24), self.c["on-dark"],
+                           anchor="m", role="takeaway")
+                continue
             self._text(e, M, y + i * hh, 0.8, 0.6, f"{i + 1:02d}", (26, 24), self.c["accent2"], True, role="index")
             self._text(e, M + 1.0, y + i * hh + 0.04, W - 2 * M - 1.0, hh - 0.12, str(t), (24, 22, 20, 18), "FFFFFF",
                        role="takeaway")  # fmt: skip

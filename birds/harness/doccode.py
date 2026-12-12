@@ -103,6 +103,8 @@ editorial headings, accent="RRGGBB" for a distinctive readable colour.
 # d.cover(kicker="…", summary="Main finding", facts=[("Période", "…")], image="img1")  # all optional
 # d.toc() for navigation in 5+ pages.
 d.lead("The most important insight in one or two precise sentences.", source=1)
+# On a one-page illustrated brief use kind="memo", d.lead(text, source=1, image="img1") with a real supplied \
+photo beside the text, 2-4 dated events or short sections, no cover, no contents, no repeated image.
 d.heading("A title that says the point", 1)   # levels 1-3
 d.para("Full sentences, **bold** key words, a {{field}}.", source=1)
 d.timeline([("Date", "What changed"), ("Date", "What followed")], source=1)
@@ -540,6 +542,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         raise guard.ToolError(f"give the {k['what']}'s script in `code`")
     if kind == "xlsx" and base is not None and code.strip() == base[3].strip() and not args.get("pdf"):
         return _show_again(ctx, base)  # « ajoute une ligne Total » to a workbook that has one: shown as it is
+    if kind == "docx" and base is None and not edits and not st["runs"]:
+        code = deckcode.finish_draft(ctx, code, word=True)
     problems = check(code, kind)
     if problems:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")

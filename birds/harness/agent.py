@@ -2902,13 +2902,20 @@ class Agent:
             # Attachments, prior versions and explicit image requests keep their chosen sources.
             if not (picture_task or editing or review_focus or run.privacy or attached or ctx.office):
                 ctx.office_subject = next((name for name in af_hinted if name in ("make_deck", "make_word")), "")
-                if (ctx.office_subject == "make_deck" and ctx.search is not None
+                if (ctx.office_subject and ctx.search is not None
                         and {"web_search", "lookup_entity"} <= self._allowed()
                         and agentfirst.public_research_allowed(req)):
                     messages[-1]["content"] += (
                         "\n(For a public subject use lookup_entity(article=true) for evidence and a credited picture. "
-                        "Build a visual explanation with make_deck. Cite the source numbers in source=, give the "
-                        "speaker one specific insight per slide in notes=. Follow the user's source constraints.)")
+                        "Respect the user's source constraints. Cite source numbers in source=.)")
+                if ctx.office_subject == "make_word":
+                    from birds.harness import docrender
+
+                    if docrender.pages_asked(req) == 1:
+                        messages[-1]["content"] += (
+                            "\n(One page including references. Use make_word, kind='memo', no front matter. "
+                            "Address the precise question first, 120-180 words, d.lead and a short d.timeline. "
+                            "Do not repeat the same fact in the text, a table and a callout.)")
             if deck_native and not editing and not review_focus:
                 from birds.harness import deckrender
 
@@ -4612,6 +4619,26 @@ class Agent:
                     cut = guard.truncate_both if (step.tool in _CODE_TOOLS and getattr(ctx, "agent_first", False)) \
                         else guard.truncate  # fmt: skip
                     result = cut(result, min(cfg.max_result_chars, budget))
+                if (af and step.tool == "lookup_entity" and not step.error and getattr(ctx, "office_subject", "")
+                        and (step.info.get("widget") or {}).get("type") == "entity"):
+                    # Append trusted directions after the wrapped external article. No article text enters this note.
+                    photo = bool(getattr(ctx, "office_photos", None))
+                    if ctx.office_subject == "make_deck":
+                        result += ("\n(Bird: select the facts that explain one question. Call make_deck. "
+                                   + ('Use d.cover(image="img1"). ' if photo else "")
+                                   + "Use a progression of specific, supported titles. Prefer a chart to show "
+                                   "different heights or quantities. Use a single conclusion if useful. No unrelated "
+                                   "facts, invented advice or repeated summary. Include source= on factual slides, "
+                                   "notes= for extra context. Finish with d.save(sources_slide=False) to keep "
+                                   "references in notes unless a separate sources slide is requested.)")
+                    else:
+                        from birds.harness import docrender
+
+                        short = docrender.pages_asked(req) == 1
+                        result += ("\n(Bird: make_word. Answer the requested question. "
+                                   + ("One page with sources, kind='memo', 120–180 words. " if short else "")
+                                   + ('Use d.lead(text, image="img1") for the introduction. ' if photo else "")
+                                   + "Use source= for references. Avoid copying or repeating facts. End with d.save().)")
                 if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
                     result += "\n\n" + reps.note(rkey)
                 budget = max(0, budget - len(result))

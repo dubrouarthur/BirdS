@@ -118,6 +118,24 @@ def _overlap(a: dict, b: dict) -> float:
     return x * y
 
 
+def conflicts(manifest: dict) -> list[str]:
+    """Catch incompatible counts of the same event on a slide. Keep qualifiers, dates and subjects distinct."""
+    out = []
+    for i, slide in enumerate(manifest.get("slides", []), 1):
+        counts = {}
+        for box in slide.get("boxes", []):
+            if box.get("role") not in {"title", "takeaway", "item", "message", "text"}:
+                continue
+            text = " ".join(str(box.get("text", "")).casefold().split()).rstrip(".")
+            m = re.fullmatch(r"(aucune?|zéro|zero|no|0|une?(?: seule?)?|one|a single|[1-9]\d*)\s+(.+)", text)
+            if m and len(m[2].split()) >= 2:
+                negative = m[1] in ("aucun", "aucune", "zéro", "zero", "no", "0")
+                if counts.setdefault(m[2], negative) != negative:
+                    out.append(f"slide {i}: conflicting counts for « {m[2][:75]} ». Check the source, "
+                               "keep the supported statement only, or omit it if uncertain.")
+    return out
+
+
 def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *, previous: dict | None = None) -> list[str]:
     """The defects of the rendered deck, each « slide N (layout): what — expected fix ». [] = nothing seen."""
     out: list[str] = []

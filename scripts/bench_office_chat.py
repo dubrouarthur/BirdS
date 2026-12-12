@@ -1,14 +1,15 @@
-"""Reopen synthetic Office revisions or a spreadsheet-to-slides conversion. Nothing leaves the machine unless --live is set.
+"""Reopen Office revisions, spreadsheet conversions or an open presentation brief. Only --live contacts Bird.
 
     .venv/bin/python scripts/bench_office_chat.py
     .venv/bin/python scripts/bench_office_chat.py --replay WORD.jsonl DECK.jsonl
     .venv/bin/python scripts/bench_office_chat.py --case conversion
     .venv/bin/python scripts/bench_office_chat.py --case conversion --replay SALES.jsonl
+    .venv/bin/python scripts/bench_office_chat.py --case eiffel --replay EIFFEL.jsonl
     .venv/bin/python scripts/bench_office_chat.py --live --out counters.json
 
 The default pair stays word + slides. Offline uses the editor or a deterministic
 BirdDeck script, LibreOffice and Poppler on local files only. It tests the file
-pipeline and verifier. Replay a recorded conversation to evaluate model choices.
+pipeline and verifier. The eiffel brief requires --replay or --live to evaluate model choices.
 Live makes exactly one anonymous, temporary Bird 35B Fast chat per case. The first
 token time comes from Bird's usage event. Headers, first answer delta, answer and
 done times use the client's monotonic clock and cannot be recovered from JSONL.
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import math
@@ -36,6 +38,7 @@ from docx import Document
 from openpyxl import Workbook, load_workbook
 from PIL import Image
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.util import Inches
 
 BASE = "https://www.askbird.io"
@@ -97,6 +100,9 @@ def payload(case):
             source("rapport-v1.docx", _word("Version de référence. Service AZUR."), 1),
             source("rapport-v2.docx", _word("Projet annexe. Service NACRE."), 2),
         ]
+    elif case == "eiffel":
+        prompt = "Fais une présentation sur la tour Eiffel"
+        made = []
     elif case == "conversion":
         book = Workbook()
         book.active.title = "Ventes"
@@ -122,8 +128,8 @@ def payload(case):
     }
 
 
-def _preview(case, p):
-    expected = {"word": 1, "slides": 3, "conversion": 4}[case]
+def _preview(case, p, keys=None):
+    expected = len(keys) if case == "eiffel" else {"word": 1, "slides": 3, "conversion": 4}[case]
     # New decks can use the native slide viewer in place of rendered JPEGs.
     if case == "conversion" and not p.get("rendered"):
         slides = p["slides"]
@@ -138,14 +144,16 @@ def _preview(case, p):
     shots = p["pages"] if case == "word" else [s["shapes"][0] for s in p["slides"]]
     if len(shots) != expected or len({s["img"] for s in shots}) != expected:
         return False
-    for shot in shots:
+    for i, shot in enumerate(shots):
         raw = base64.b64decode(p["media"][shot["img"]], validate=True)
+        if case == "eiffel" and keys[i] != "d" + hashlib.sha1(raw).hexdigest()[:12]:
+            return False
         with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
             if image.width * image.height > 8_000_000:
                 return False
             image.load()
     alt = shots[-1]["alt"]
-    if case == "conversion":
+    if case in ("conversion", "eiffel"):
         return all(s["alt"].strip() for s in shots)
     return ("17 %" in alt and "AZUR" in alt and "NACRE" not in alt) if case == "word" else "Operations" in alt
 
@@ -216,6 +224,89 @@ def _conversion_checks(deck):
     }
 
 
+def _project_path():
+    project = str(Path(__file__).resolve().parents[1])
+    if project not in sys.path:
+        sys.path.insert(0, project)
+
+
+_COUNT_CLAIM = re.compile(
+    r"^(?:(?P<zero>(?:aucune?|zéro|zero|no|0)\s+|pas\s+d(?:e\s+|['’]))"
+    r"|(?:une?(?: seule?)?|one(?: single)?|a single|[1-9]\d*)\s+)"
+    r"(?P<fact>[^\W\d_].+)$"
+)
+
+
+def _consistent_counts(text):
+    """Flag direct zero/positive contradictions on one slide. Preserve periods and other qualifiers."""
+    seen = {True: set(), False: set()}
+    for line in text.splitlines():
+        line = " ".join(line.casefold().split()).lstrip("•−–- ")
+        line = re.sub(r"\[\d+\]$", "", line.rstrip(".!")).rstrip(".! ")
+        match = _COUNT_CLAIM.fullmatch(line)
+        if match:
+            seen[bool(match["zero"])].add(match["fact"].replace("’", "'"))
+    return seen[True].isdisjoint(seen[False])
+
+
+def _eiffel_checks(deck, raw, preview, result):
+    """Inspect the actual PPTX. A stored script is evidence only, never executed, even during replay."""
+    _project_path()
+    from birds.harness import deckcode
+
+    texts = ["\n".join(sh.text for sh in s.shapes if sh.has_text_frame and sh.text.strip()) for s in deck.slides]
+    result["subject"] = bool(re.search(r"\btour\s+eiffel\b", "\n".join(texts), re.I))
+    result["consistent_counts"] = bool(texts) and all(_consistent_counts(text) for text in texts)
+    # A title pasted over a screenshot is insufficient. Require editable body copy or native data as well.
+    result["editable"] = (
+        bool(texts)
+        and all(re.search(r"[^\W\d_]{3}", text) for text in texts)
+        and any(
+            len(re.findall(r"(?m)^[^\n]*[^\W\d_]{3}", text)) >= 3
+            or any(s.has_chart or s.has_table for s in slide.shapes)
+            for slide, text in zip(deck.slides, texts, strict=True)
+        )
+    )
+    package = deckcode.embedded(raw)
+    if not package or package[1].get("fp") != deckcode.fingerprint(raw):
+        return
+    meta = package[1]
+    slides = meta.get("slides", [])
+    if not slides or len(slides) != len(texts):
+        return
+    result["native"] = True
+    layouts = [s["layout"] for s in slides if s["layout"] not in ("cover", "section", "sources", "closing")]
+    result["variety"] = len(set(layouts)) >= 3 and layouts.count("bullets") * 2 < len(layouts)
+    generic = r"introduction|conclusion|présentation|avant\s*/\s*après|diapositive\s*\d+|ce qu.il faut retenir"
+    result["specific_titles"] = not any(re.fullmatch(generic, s["title"].strip(), re.I) for s in slides)
+    result["no_placeholders"] = not any(
+        re.fullmatch(r"\.{3,}|…|le prochain pas|à compléter|lorem ipsum", line.strip(), re.I)
+        for text in texts
+        for line in text.splitlines()
+    )
+    notes = [s.notes_slide.notes_text_frame.text for s in deck.slides if s.has_notes_slide]
+    content = " ".join("\n".join(texts + notes).split())
+    result["sources"] = any(
+        src.get("url", "").startswith(("http://", "https://")) and src["url"] in content
+        for src in meta.get("sources", {}).values()
+    )
+    # Decorative shapes, chart PNGs, generated illustrations and detached credits are not a sourced photo.
+    photos = {p["sha"]: p for p in meta.get("pictures", []) if p.get("kind") == "web"}
+    for slide, text in zip(deck.slides, texts, strict=True):
+        for shape in slide.shapes:
+            if shape.shape_type != MSO_SHAPE_TYPE.PICTURE:
+                continue
+            image = shape.image
+            pic = photos.get(hashlib.sha256(image.blob).hexdigest()[:20])
+            if pic and min(image.size) >= 260:
+                result["embedded_photo"] = True
+                credit = " ".join(pic.get("credit", "").split())
+                if credit and credit in " ".join(text.split()):
+                    result["visible_credit"] = True
+    keys = meta.get("preview_keys", [])
+    result["preview"] = len(keys) == len(slides) and _preview("eiffel", preview, keys)
+
+
 def checks(case, files):
     """Treat the Office package and preview as separate evidence. Never trust an answer's prose."""
     result = {
@@ -227,13 +318,26 @@ def checks(case, files):
         "header" if case == "word" else "notes": False,
         "preview": False,
     }
-    if case == "conversion":
+    if case in ("conversion", "eiffel"):
         result = {"pptx": False, "opened": False, "preview": False}
+    if case == "eiffel":
+        result.update(
+            native=False,
+            subject=False,
+            consistent_counts=False,
+            editable=False,
+            variety=False,
+            specific_titles=False,
+            no_placeholders=False,
+            embedded_photo=False,
+            visible_credit=False,
+            sources=False,
+        )
     try:
         if len(files) != 1:
             return result
         file = files[0]
-        if case == "conversion":
+        if case in ("conversion", "eiffel"):
             result["pptx"] = file["name"].lower().endswith(".pptx")
         else:
             result["version"] = file["name"] == EXPECTED[case]
@@ -253,9 +357,12 @@ def checks(case, files):
                 ["Lyon", "120"],
                 ["", ""],
             ]
-        elif case == "conversion":
+        elif case in ("conversion", "eiffel"):
             deck = Presentation(io.BytesIO(raw))
             result["opened"] = True
+            if case == "eiffel":
+                _eiffel_checks(deck, raw, file.get("preview", {}), result)
+                return result
             result.update(_conversion_checks(deck))
         else:
             deck = Presentation(io.BytesIO(raw))
@@ -374,9 +481,7 @@ def _convert(root):
 
 def offline(case, data):
     """Run the synthetic edit or conversion and the same page-render program as the hosted runner."""
-    project = str(Path(__file__).resolve().parents[1])
-    if project not in sys.path:
-        sys.path.insert(0, project)
+    _project_path()
     from birds.harness import deckrender, docrender, officetools
     from birds.harness.config import Config, Context
     from birds.web.made import write
@@ -449,6 +554,8 @@ def run(case, *, live=False, replay=None, transport=None):
                     result["error"] = (
                         measure(case, response.iter_lines(), result, start) if response.status_code == 200 else "http"
                     )
+        elif case == "eiffel":
+            result["error"] = "needs_replay_or_live"
         else:
             start = time.monotonic()
             result["checks"] = checks(case, offline(case, payload(case)))
@@ -471,11 +578,13 @@ def run(case, *, live=False, replay=None, transport=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
-    parser.add_argument("--case", choices=(*CASES, "conversion"), help="Run one case only (default: word and slides)")
+    parser.add_argument("--case", choices=(*CASES, "conversion", "eiffel"), help="One case (default: word and slides)")
     mode.add_argument("--live", action="store_true", help="Send one synthetic request per selected case to Bird")
     mode.add_argument("--replay", type=Path, nargs="+", metavar="JSONL", help="One local JSONL per selected case")
     parser.add_argument("--out", type=Path, help="Save only anonymous counters and check results")
     args = parser.parse_args(argv)
+    if args.case == "eiffel" and not (args.live or args.replay):
+        parser.error("--case eiffel needs --replay or --live")
     cases = (args.case,) if args.case else CASES
     if args.replay and len(args.replay) != len(cases):
         parser.error("--replay needs one JSONL per selected case")

@@ -95,6 +95,30 @@ def test_a_balanced_short_talk_needs_no_padding_but_alternating_list_slides_are_
     assert not issues(layouts, previous={"slides": []})
 
 
+def test_word_brief_is_not_an_encyclopedia_card():
+    req = "Crée une fiche Word illustrée d’une page sur la tour Eiffel."
+    assert agentfirst.hint(req, False, "fr", set(), docs=True)[1] == ["make_word"]
+    assert not agentfirst.hint(req, False, "fr", set(), docs=False)[1]
+    assert not agentfirst.hint(req, True, "fr", set(), docs=True)[1]
+    assert not agentfirst.hint("Comment ouvrir Word ?", False, "fr", set(), docs=True)[1]
+
+
+def test_first_draft_binds_verified_photo_and_missing_save_to_the_editable_script():
+    ctx = SimpleNamespace(office_photos=[object()], request=ASK)
+    deck = 'from birddeck import Deck\nd = Deck("Le musée")\nd.cover(kicker="Été")\nd.steps("Plan", [])'
+    finished = deckcode.finish_draft(ctx, deck)
+    assert 'd.cover(kicker="Été", image="img1")' in finished
+    assert finished.endswith("\nd.save()") and deckcode.finish_draft(ctx, finished) == finished
+    assert "img1" not in deckcode.finish_draft(ctx, deck.replace("d.cover(", "d.cover(image=None, "))
+    assert "img1" not in deckcode.finish_draft(ctx, deck + '\nd.image_text("Hall", "img2")')
+    assert deckcode.finish_draft(ctx, deck + "\nd.save(") == deck + "\nd.save("
+    assert deckcode.finish_draft(ctx, "import os\nos.remove('x')") == "import os\nos.remove('x')"
+    ctx.request = "Une couverture sobre, uniquement du texte"
+    assert "img1" not in deckcode.finish_draft(ctx, deck)
+    note = 'from birddoc import Doc\nd = Doc("Le musée")\nd.lead("Une idée.", source=1)'
+    assert 'source=1, image="img1")\nd.save()' in deckcode.finish_draft(ctx, note, word=True)
+
+
 def _photo(tmp_path, monkeypatch, license_name="CC BY-SA 4.0", restricted=False):
     ctx = Context(config=Config(workspace=tmp_path), http=None, request=ASK, web_ok=True)
     ctx.office_subject = "make_deck"

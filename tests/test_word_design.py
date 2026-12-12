@@ -80,6 +80,43 @@ def test_bibliography_does_not_add_two_pages_to_a_short_brief(tmp_path):
     assert "Sommaire" in [p.text for p in Document(tmp_path / "toc.docx").paragraphs]
 
 
+@pytest.mark.parametrize("request_text", ["Crée une fiche d’une page", "Un mémo sur une seule page",
+                                          "A one-page memo", "Prepare a 1 page summary"])
+def test_one_page_means_one_rendered_page(request_text):
+    note = {"kind": "memo"}
+    assert not docrender.check_doc(note, docrender.Rendered(pages=1), request_text)
+    assert not docrender.check_doc(note, docrender.Rendered(), request_text)
+    assert any("one-page brief" in s for s in docrender.check_doc(note, docrender.Rendered(pages=2), request_text))
+    assert not docrender.check_doc(note, docrender.Rendered(pages=2), "Une page par service")
+    assert not docrender.check_doc(note, docrender.Rendered(pages=2), "Une page de garde et une synthèse")
+
+
+def test_photo_and_lead_are_editable_and_credited_once(tmp_path):
+    from PIL import Image
+
+    from birds.harness import deckcode
+
+    image = {"file": "img1.png", "id": "img1", "kind": "web", "alt": "Les arches", "credit": "Auteur — CC BY 4.0"}
+    Image.new("RGB", (410, 900), "navy").save(tmp_path / image["file"])
+    (tmp_path / "images.json").write_text(json.dumps([image]))
+    d = birddoc.Doc("Le pont", kind="memo", folder=tmp_path)
+    d.source(1, "Archives")
+    intro = "Une série de cinq arches relie les rives."
+    d.lead(intro, source=1, image="img1")
+    d.heading("Les travaux")
+    d.para("La construction débute en avril.")
+    doc = Document(d.save())
+    assert intro in doc.tables[0].cell(0, 0).text
+    assert "Auteur" in doc.tables[0].cell(0, 1).text
+    assert doc._element.xml.count("Auteur") == 1
+    assert len(doc.inline_shapes) == 1 and doc.inline_shapes[0].height.cm <= 5.41
+    meta = json.loads((tmp_path / "doc.json").read_text())
+    assert meta["blocks"][0]["image"] == meta["images"][0]["id"] == "img1"
+    assert docrender._intro(meta) == [intro]
+    script = 'd.lead("Le pont", source=1, image="pont.png")'
+    assert 'image="img1"' in deckcode.bind_aliases(script, [({**image, "alias": "pont.png"}, b"")], word=True)
+
+
 def test_front_page_uses_flowing_word_text(tmp_path):
     d = birddoc.Doc("Financer les travaux", kind="report", folder=tmp_path)
     d.cover(kicker="Bureau municipal", summary="Le calendrier dépend de la notification des aides.")
