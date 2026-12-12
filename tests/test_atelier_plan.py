@@ -10,12 +10,26 @@ from birds.canvas.turn import Plan
 from birds.web import atelier_plan, atelier_resume, atelier_turn, canvas_work, codegit_web
 from birds.workshop.workspace import Workspace
 from tests.test_atelier_qwen_cli import CLI, SECRET, _isolated_project, local_machine, local_request  # noqa: F401
+from tests.test_atelier_turn import _stream, scenario  # noqa: F401
 from tests.test_codegit_store import ALICE, instance
 
 
 def _tasks(*statuses):
     return ("todo_write", {"todos": [{"id": str(i), "content": f"private-task-{i}", "status": status}
                                      for i, status in enumerate(statuses)]})
+
+
+def test_atelier_offers_plan_even_without_tool_search_and_rejects_failed_completion(scenario):  # noqa: F811
+    args, spec, _, ws = scenario
+    actions = [(*_tasks("completed", "pending"), False), (*_tasks("completed", "completed"), True)]
+    _stream(ws, actions, "Done. Check the latest edit.")
+    run, _ = atelier_turn.drive(**{**args, "lang": "en"})
+    tools = spec["settings"]["tools"]
+    assert not tools["toolSearch"]["enabled"]
+    assert tools["todoWrite"]["enabled"] and "todo_write" in tools["eager"]
+    assert run.report["atelier_plan_open"] and run.report["atelier_incomplete"]
+    assert "1 of 2" in run.answer and "Check the latest edit." in run.answer
+    assert "Done." not in run.answer and "private-task-" not in str([run.steps, run.answer, run.report])
 
 
 @pytest.mark.skipif(not CLI, reason="set BIRD_TEST_QWEN_CLI to the pinned Qwen Code entry")
