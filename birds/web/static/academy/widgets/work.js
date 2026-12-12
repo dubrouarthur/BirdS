@@ -151,7 +151,7 @@ function framing(el, props, ctx, t) {
   const lang = ctx.lang;
   const sc = { value: 3, data: 3, risk: 3, energy: 3, measure: 3 };
   const say = live(el);
-  const svg = s("svg", { viewBox: "-120 -110 240 220", class: "aw-radar", "aria-hidden": "true" });
+  const svg = s("svg", { viewBox: "-160 -122 320 236", class: "aw-radar", "aria-hidden": "true" });
   const adv = h("ul", { class: "aw-advice" });
   const pt = (i, v) => {
     const a = (Math.PI * 2 * i) / 5 - Math.PI / 2;
@@ -160,7 +160,11 @@ function framing(el, props, ctx, t) {
   const draw = () => {
     fill(svg, ...[1, 2, 3, 4, 5].map((r) => s("polygon", { points: CRITERIA.map((_, i) => pt(i, r).join(",")).join(" "), class: "aw-radar-grid" })),
       s("polygon", { points: CRITERIA.map((c, i) => pt(i, sc[c]).join(",")).join(" "), class: "aw-radar-shape" }),
-      ...CRITERIA.map((c, i) => { const [x, y] = pt(i, 5.9); return s("text", { x, y, "text-anchor": "middle", class: "aw-axis-label", text: t(c).split(" ")[0] }); }));
+      ...CRITERIA.map((c, i) => {
+        const [x, y] = pt(i, 5.6);
+        const anchor = Math.abs(x) < 5 ? "middle" : x > 0 ? "start" : "end";
+        return s("text", { x: x + Math.sign(Math.round(x)) * 6, y: y < -90 ? y - 6 : y > 0 ? y + 14 : y + 4, "text-anchor": anchor, class: "aw-axis-label", text: t(c).split(" ")[0] });
+      }));
     fill(adv, ...advise(sc).map((k) => h("li", { text: t(k) })));
   };
   add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("sliders") }),

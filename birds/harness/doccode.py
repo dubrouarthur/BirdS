@@ -455,6 +455,12 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         raise guard.ToolError(f"{k['tool']} already ran {MAX_RUNS} times in this turn: tell the person what could "
                               "not be done")  # fmt: skip
     path = str(args.get("path") or "").strip()
+    if not path:  # a file of this kind edited in place in this turn: a new one would lose the person's (no_rebuild)
+        edited = next((e["name"] for e in getattr(ctx, "office_reports", None) or [] if isinstance(e, dict)
+                       and str(e.get("name") or "").lower().endswith("." + kind)), "")  # fmt: skip
+        if edited:
+            raise guard.ToolError(f"« {edited} » is being edited in place in this turn (edit_office_file): finish "
+                                  f"the change on that file; {k['tool']} makes a NEW {k['what']}")  # fmt: skip
     code = str(args.get("code") or "")
     edits = list(args.get("replace") or [])
     base = None
@@ -616,7 +622,8 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
     if not rendered.jpegs:
         lines.append(f"The pages could not be rendered for the preview: the .{kind} is the result.")
     lines.append(f"Describe the {k['what']} from this list only, in two or three sentences, then offer 2-3 concrete "
-                 "next changes (a section, a table, a chart, a style) the person can ask for.")  # fmt: skip
+                 "next changes the person can ask for (" + ("a section, a table, a chart, the tone" if kind == "docx"
+                                                            else "a sheet, a column, a chart, a scenario") + ").")  # fmt: skip
     return "\n".join(lines)
 
 

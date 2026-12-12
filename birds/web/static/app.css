@@ -5601,6 +5601,35 @@ body.is-page-drop .page-drop {
   font-weight: 650;
   line-height: 1.2;
 }
+/* a document or workbook rendered by Bird (make_word / make_excel): its true pages, one under the other */
+.a4-pages {
+  display: grid;
+  gap: 14px;
+  max-inline-size: 794px;
+  margin-inline: auto;
+}
+.a4-page {
+  margin: 0;
+}
+.a4-page img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  background: #fff;
+  box-shadow:
+    0 1px 3px rgb(11 27 63 / 0.12),
+    0 10px 30px -12px rgb(11 27 63 / 0.3);
+}
+.a4-page-n {
+  margin-block-start: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+.a4-pages + .a4-cut,
+.a4-pages > .a4-cut {
+  color: var(--muted);
+}
 .a4-cut {
   margin-block-start: 1.5em;
   padding-block-start: 0.8em;

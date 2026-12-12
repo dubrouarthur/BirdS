@@ -1,0 +1,94 @@
+"""birdsheet (birds/canvas/birdsheet.py): Bird's Excel library for make_excel (docs/CANVAS.md § 27). A workbook a
+person works with: named inputs the formulas read, real Excel tables whose formulas are written with column names,
+totals in formulas, number formats, conditional formats, native charts, key figures; LibreOffice recalculates it
+with no error; every problem comes back at once, with the cell and the fix."""
+
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from birds.canvas import birddeck, birdsheet
+from birds.canvas.birdsheet import Book, BookError
+
+MOIS = ["Janvier", "Février", "Mars", "Avril"]
+
+
+def _book(folder) -> Book:
+    b = Book("Plan de ventes 2027", theme="modern", folder=str(folder))
+    syn = b.sheet("Synthèse", title="Le plan en un coup d'œil")
+    b.inputs("Hypothèses", [("prix_unitaire", "Prix unitaire", 12.5, "eur2", "exemple à remplacer"),
+                            ("taux_tva", "Taux de TVA", 0.2, "pct"), ("charges", "Charges fixes mensuelles", 900, "eur")])
+    v = b.sheet("Ventes", title="Ventes par mois", note="Quantités estimées ; montants en euros")
+    rows = [[m, q, "=[Quantité]*prix_unitaire", "=[CA HT]*(1+taux_tva)", "=[CA HT]-charges"]
+            for m, q in zip(MOIS, [40, 90, 120, 60], strict=True)]
+    v.table("Ventes", ["Mois", "Quantité", "CA HT", "CA TTC", "Résultat"], rows,
+            formats={"Quantité": "int", "CA HT": "eur", "CA TTC": "eur", "Résultat": "eur"}, total=True,
+            highlight={"Résultat": "negative"})
+    v.chart("column", "Ventes", x="Mois", y=["CA HT"], title="Le printemps porte les ventes")
+    v.chart("line", "Ventes", x="Mois", y="Résultat", title="Résultat mensuel", where="below")
+    syn.kpis([("CA HT de la période", "=SUM(Ventes[CA HT])", "eur"), ("Mois en perte", '=COUNTIF(Ventes[Résultat],"<0")',
+                                                                         "int")])
+    syn.text("Le résultat devient positif dès 72 unités vendues par mois.")
+    return b
+
+
+def test_formulas_are_written_with_names_tables_and_totals(tmp_path):
+    out = _book(tmp_path).save()
+    wb = openpyxl.load_workbook(out)
+    assert wb.sheetnames == ["Synthèse", "Hypothèses", "Ventes"]
+    assert {"prix_unitaire", "taux_tva", "charges"} <= set(wb.defined_names)
+    ws = wb["Ventes"]
+    assert "Ventes" in ws.tables
+    flat = [c.value for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith("=")]
+    assert any("prix_unitaire" in f for f in flat) and any("SUM(" in f for f in flat)  # rows and the total row
+    assert not any("[" in f for f in flat if "Ventes[" not in f)  # [Col] became a cell reference
+    assert len(ws._charts) == 2 and ws.conditional_formatting  # native charts, the negative results in red
+    assert ws.freeze_panes
+    kpi = [c.value for row in wb["Synthèse"].iter_rows() for c in row if isinstance(c.value, str)
+           and c.value.startswith("=")]  # fmt: skip
+    assert kpi and all("'Ventes'!" in f or "Ventes!" in f for f in kpi)  # Table[Col]: an absolute range
+
+
+def test_every_problem_comes_back_at_once_with_its_cell(tmp_path):
+    b = Book("Suivi", folder=str(tmp_path))
+    b.inputs("Hypothèses", [("A1", "Taux", 0.1, "pct"), ("loyer", "Loyer", "1 200 €", "eur"),
+                            ("inutile", "Jamais lu", 3, "int")])
+    s = b.sheet("Détail", title="Détail")
+    s.table("Lignes", ["Mois", "Montant"], [["Janvier", "=[Montant]*coef"], ["Février", "12 €"]],
+            formats={"Montant": "eur", "Autre": "int"})
+    s.chart("pie", "Lignes", x="Mois", y=["Montant", "Mois"])
+    with pytest.raises(BookError) as e:
+        b.save()
+    text = str(e.value)
+    assert "not like a cell" in text and "is text" in text and "never used" in text
+    assert "coef" in text and "not a column" in text and "one column of numbers" in text
+    assert text.count("\n") >= 4
+
+
+def test_the_workbook_palettes_are_the_decks():
+    for name, deck in birddeck.THEMES.items():
+        if name == "night":
+            continue  # a sheet's cells stay light in « night »
+        for k in ("ink", "head", "accent", "muted", "soft", "tint", "hair", "chart"):
+            assert birdsheet.THEMES[name][k] == deck[k], (name, k)
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice is not here")
+def test_libreoffice_recalculates_every_formula_without_an_error(tmp_path):
+    out = Path(_book(tmp_path).save())
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["soffice", "--headless", "--norestore", f"-env:UserInstallation=file://{tmp}/lo",
+                        "--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir", tmp, str(out)],
+                       capture_output=True, timeout=120, check=False)  # fmt: skip
+        wb = openpyxl.load_workbook(Path(tmp) / out.name, data_only=True)
+    values = [c.value for ws in wb.worksheets for row in ws.iter_rows() for c in row if c.value is not None]
+    assert not [v for v in values if isinstance(v, str) and v.startswith("#")]
+    ventes = wb["Ventes"]
+    ca = [c.value for row in ventes.iter_rows() for c in row if isinstance(c.value, (int, float))]
+    assert 500.0 in ca and 1500.0 in ca  # 40 × 12,5 and 120 × 12,5
+    syn = [c.value for row in wb["Synthèse"].iter_rows() for c in row if isinstance(c.value, (int, float))]
+    assert 3875.0 in syn and 2 in syn  # the period's CA, the months in loss (40 and 60 units)

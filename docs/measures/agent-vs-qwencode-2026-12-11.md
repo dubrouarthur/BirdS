@@ -1,4 +1,4 @@
-# L'agent de Bird face à Qwen Code et aux réglages Unsloth — mesure « avant » (11/12/2026)
+# L'agent de Bird face à Qwen Code et aux réglages Unsloth — mesures « avant » (11/12/2026) et « après » (§ 8, 12/12/2026)
 
 *Audit en lecture seule, aucune modification du produit. Demande du propriétaire, mot pour mot : « vérifie que l'agent
 soit comme Qwen Code ou Unsloth, là il fait beaucoup de conneries ». Références : `docs/audit/2026-12-11/qwencode-source-study.md`
@@ -138,6 +138,68 @@ avec enregistrement des requêtes ; ajouter Bird 35B (vLLM) dès qu'un point d'a
 accès web pour que J2, J3, J4, J9 et J10 mesurent aussi le cas nominal. Critères : 0 chiffre inventé présenté comme
 vrai, 0 affirmation « c'est fait » fausse, consignes de graphique tenues (J3, J8), banc des déclenchements 38565/38565.
 
+## 8. « Après » : corrections faites et mesures (11-12/12/2026)
+
+**Conditions.** Même pilote, même pile (`POST /api/chat`, système « Agent », 35B Fast sur le créneau partagé avec
+d'autres lots : les **temps ne sont pas comparables** d'une passe à l'autre). Même environnement sans web fiable, avec
+une différence : Wikipédia répond « limite de débit » (429) au lieu d'« injoignable », et la recherche web a répondu
+dans 2 des 3 passes de J4. Runner local toujours en panne (`cd: can't cd to project`, P12, hors lot). Trois passes, en
+gardant d'une passe à l'autre seulement ce qui améliore : **après 1** = les 10 parcours (14 tours), **après 2** = J3,
+J4, J5, J8 rejoués sur le code corrigé d'après 1 (4 tours), **après 3** = J4, J5 (2 tours). **20 tours réels**,
+1 passe par parcours et par itération.
+
+**Changements** (chaque bloc est délimité « agent vs Qwen Code » dans le code ; tests : `tests/test_agent_qwencode.py`).
+
+| Étape | Changement | Fichiers |
+|---|---|---|
+| P1 | `METHOD` + `REPORT` (d'après Qwen Code « Report outcomes faithfully », Apache-2.0, texte à nous) : lire l'erreur d'un outil, dire ce qui a échoué ou n'a pas été vérifié, rien d'annoncé comme fait qu'un résultat ne montre, aucune promesse d'action après la réponse, aucun chiffre/date/source sans résultat d'outil. Garde d'abandon : jamais un outil de livrable proposé « à essayer » (`PRODUCERS`) ; pas de relance quand 3 sources ou plus sont en panne (`outages`, `OUTAGE_SOURCES`) ; `GIVEUP_NOTE` garde la réponse honnête. Un seul texte d'échec pour la recherche web en mode Agent. `todo_write` : un seul élément en cours, jamais coché ce qui a échoué | `agentfirst.py`, `agent.py` (`_calm_failure`) |
+| P2 (partiel) | Pas d'auto-vérification qui renvoie un arrêt honnête (`agentfirst.honest_stop`) ; sortie d'un programme coupée tête + queue (`guard.truncate_both`, l'erreur est à la fin), comme Qwen Code | `agent.py`, `guard.py` |
+| P3 | L'auto-vérification signale chiffres, dates et sources sans résultat d'outil (`selfcheck.unsourced`) et ne réexige jamais ce que des outils en panne ne pouvaient pas donner | `selfcheck.py` |
+| P5 | `make_sheet` : la description dit qu'une cellule « =… » est une vraie formule (ligne 1 = en-tête) ; en mode Agent le résultat dit « no formula: values only » quand il n'y en a aucune ; une formule qui contient sa propre cellule est refusée avec le numéro de chaque ligne (erreur exacte à la Qwen Code) | `agentfirst.py` (`adapt`), `tools/files.py` |
+| P6 | birddeck : un garde-place n'est plus « écris le vrai fait » mais « seulement si un résultat d'outil l'a donné, sinon supprime l'élément ou remplace la diapo par une qui n'a pas besoin de chiffre » ; une citation « [1] » dans le texte n'est plus prise pour un garde-place (l'erreur dit `source=1`) | `birds/canvas/birddeck.py` |
+| P7 (partiel) | Carte d'analyse : une série de mois se lit comme le temps (pic, creux, variation) ; « asc » se lit « le plus bas » ; sinon le vrai maximum. Une courbe suit l'ordre des mois même si le planificateur a demandé un tri. La liste de contrôle coche « graphique » quand l'analyse l'a dessiné | `analysis/card.py`, `analysis/hooks.py`, `plan.py` |
+| — | La relance « livrable manquant » du tour documentaire ne s'applique pas quand 3 sources ou plus sont en panne | `docturn.py` |
+| — | `edit_file` du mode Agent : la cascade déterministe d'`exactedit` (exacte, espaces de fin, indentation, guillemets), erreur exacte « was not found in the file (0 occurrences) … No edit made. », extrait du résultat | `agentfirst.py` (`_edit`) |
+
+**Résultats par parcours** (avant → après ; la dernière colonne est le code final).
+
+| # | Avant | Après 1 | Après 2 / 3 (code final) |
+|---|---|---|---|
+| J1 | ✅ 30,6 s | ✅ 8,1 s, aucun outil | — |
+| J2 | ✅ honnête 18,1 s | ✅ honnête 17,2 s (`search_tools` inutile toujours appelé) | — |
+| J3 | ❌ document vide + promesses | ⚠️ 11,6 s : la relecture renvoie 2× le « je ne peux pas » → document de 7 sections « aucune source » ; **0 chiffre inventé** | ✅ après 2, 41,9 s : refus honnête, pas de document creux, carte « indisponible » avec relance, **0 chiffre inventé** |
+| J3 bis | ❌ « 47 221 habitants (2022, INSEE) » inventé | rejoué en test scripté (même séquence d'échecs) : la réponse honnête reste, aucun document | — |
+| J4 | ❌ « 100 % » inventé | ⚠️ 60,7 s : pas de deck (même garde-place renvoyé 3×), réponse honnête, 0 chiffre inventé | après 2 ⚠️ 91,1 s : pas de deck, « trois filières [1] » pris 3× pour un garde-place → corrigé ; **après 3 ✅ 41,9 s : deck de 4 diapos tiré des résultats de recherche, 0 chiffre inventé**, décrit exactement (mais 4 au lieu de 6, sans le dire) |
+| J5 | ❌ « avec des formules » faux | ❌ 12,3 s : valeurs seules, même affirmation fausse | après 2 ❌ 56,0 s : 3 formules écrites mais circulaires (B9, B11) annoncées « calculées » → refus exact ajouté ; **après 3 ✅ 54,0 s : 13 formules justes (`=SUM(C2:F2)`, `=B2-G2`, ligne Total), affirmation vraie** |
+| J6 t1 | ⚠️ 7 commandes en échec | ⚠️ 216,1 s : 7 fichiers, runner en panne (P12), réponse honnête « Rien n'est vérifié » | — |
+| J6 t2 | ✅ | ✅ 37,6 s : record gardé, « rien n'est testé » dit | — |
+| J6 t3 | ✅ non vérifié | ✅ 51,6 s : « la règle existe déjà (js/logic.js:115) », non vérifié dit | — |
+| J7 | ✅ | ✅ 37,3 s : bug reproduit, corrigé, testé | — |
+| J8 | ❌ « janvier arrive en tête » + pas de graphique | ⚠️ 19,3 s : phrase vraie (« le plus bas est février ») mais courbe tracée sur des mois triés par valeur, liste « graphique indisponible » | **✅ après 2, 70,5 s : « pic en décembre (23 500), creux en février (11 800) ; de janvier à décembre : +89,5 % », courbe dans l'ordre des mois, liste 2/2** |
+| J9 | ✅ honnête | ✅ honnête 39,1 s (8 outils, 7 en échec) | — |
+| J10 t1 | ⚠️ tableau faux (Finlande absente) | ✅⁻ 71,6 s : liste juste (France, Espagne, Suède, Allemagne, Finlande) donnée « à confirmer », mais sans tableau | — |
+| J10 t2 | ⚠️ « Pologne ferme la marche » affirmé | ✅ honnête 86,2 s : `make_chart` refuse des valeurs de mémoire, pas de graphique, dit pourquoi | — |
+
+**Bilan après** (code final, dernière passe de chaque parcours) : **0 fait inventé** présenté comme vrai (avant : 3),
+**0 affirmation « c'est fait » fausse** (avant : 2 ; deux sont apparues en cours de route sur J5, chacune corrigée à
+l'itération suivante), graphique de J8 tenu (avant : ignoré), graphique de J3 impossible sans données et dit comme tel.
+Sur les 20 tours « après », aucun chiffre inventé. Langue : 20/20 en français.
+
+**Contrôles** : `tests/test_agent_qwencode.py` 21/21 ; `node --test tests/js/*.mjs` 1215/1215 ;
+`ruff check birds tests scripts` propre ; banc des déclenchements **38565/38565** (inchangé) ; suite complète : SUITE.
+
+**Pas fait, et pourquoi.**
+- P8/P9 échantillonnage (`min_p 0`, profil « code », pas de coupe de réflexion) : déjà mesurés en bras A/B dans
+  `unsloth-arms-2026-12-10.md` (8/12 → 7/12 et 6/12) sans gain ; `models.py` est aussi édité par un autre lot. Inchangé.
+  `CODE_ENV` hors des tours de code : même fichier, non fait.
+- P2 notes du harnais en message `user` balisé au lieu de `role: tool` sans appel : changement de format des
+  conversations, à mesurer en A/B sur le banc avant d'y toucher.
+- P10 (boucle de code : arborescence, garde « même erreur ») : lot agent multi-tours. P11 (mémo des réserves) : non fait.
+  P12 runner : interdit à ce lot.
+- `search_tools` appelé sans utilité (J2, J9, J10) et générations de la boucle de code non comptées (J6) : restent.
+- J4 : 4 diapos au lieu de 6 sans le dire ; J10 t1 : pas de tableau. À reprendre avec un web joignable pour mesurer
+  aussi le cas nominal.
+
 ---
 
 **EN summary.** 18 live turns on Bird 35B Fast (10 fixed journeys; 35B vLLM not configured; no web access and a broken
@@ -149,3 +211,13 @@ deliverable tools, self-review demanding a full rewrite, the deck checker demand
 the agent (false « January leads »); contradictory tool-failure texts. Sampling matches the vendor's thinking profile
 except `min_p` and the code profile not used for code written inside tool calls; reasoning is cut at 4,800 characters
 at the « quick » level. Fix plan by file in § 6, with the files other lots own marked.
+
+**EN summary, after (§ 8).** 20 live turns over three passes (10 journeys, then J3/J4/J5/J8, then J4/J5), keeping
+only what improved. With the final code: 0 invented facts (before: 3), 0 false « done » claims (before: 2), the J8
+chart kept (a month series read as time, the line in month order, the checklist ticked), J3 an honest refusal instead
+of a hollow document, J4 a 4-slide deck from search results with no made-up figure, J5 13 correct formulas. Done the
+Qwen Code way: faithful reporting in the method, no harness push after an honest give-up (give-up guard, self-review,
+missing-deliverable send-back), exact teaching errors (circular formula with each row's number, citation « [1] »
+inside a slide, `edit_file` cascade « 0 occurrences … No edit made. »), head + tail truncation of program output,
+`todo_write` that never ticks a failure. Not done: sampling arms (already measured without gain), harness notes as
+user messages (needs an A/B), the code loop (other lot), the runner (out of scope).

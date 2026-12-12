@@ -216,16 +216,20 @@ function giantVsBird(el, props, ctx, t) {
   const st = { big: props.big ?? 1000, small: props.small ?? 10 };
   const say = live(el);
   const beam = s("g", {});
-  const svg = s("svg", { viewBox: "0 0 320 150", class: "aw-balance", "aria-hidden": "true" },
-    s("path", { d: "M160 40 V135 M130 140 h60", class: "aw-balance-post" }), beam);
+  const svg = s("svg", { viewBox: "0 0 320 160", class: "aw-balance", "aria-hidden": "true" },
+    s("path", { d: "M160 40 V150 M130 152 h60", class: "aw-balance-post" }), beam);
   const out = h("p", { class: "aw-result" });
   const draw = () => {
     const r = ratio(st.big, st.small);
     const tilt = clamp(Math.log10(Math.max(1, r)) * 9, 0, 22);
-    beam.setAttribute("transform", `rotate(${tilt} 160 40)`); // the heavier side, the giant's, goes down
-    fill(beam, s("path", { d: "M40 40 H280", class: "aw-balance-beam" }),
-      s("circle", { cx: 280, cy: 52 + 8 + Math.sqrt(st.big) * 0.6, r: 8 + Math.sqrt(st.big) * 0.6, class: "aw-giant" }),
-      s("circle", { cx: 40, cy: 52 + 5 + Math.sqrt(st.small) * 0.6, r: 5 + Math.sqrt(st.small) * 0.6, class: "aw-bird" }));
+    // The heavier side, the giant's, goes down; each pan hangs straight under its end of the beam.
+    const a = (tilt * Math.PI) / 180;
+    const left = [160 - 120 * Math.cos(a), 40 - 120 * Math.sin(a)];
+    const right = [160 + 120 * Math.cos(a), 40 + 120 * Math.sin(a)];
+    const pan = ([x, y], r, cls) => [s("path", { d: `M${x} ${y} V${y + 10}`, class: "aw-balance-post" }),
+      s("circle", { cx: x, cy: y + 10 + r, r, class: cls })];
+    fill(beam, s("path", { d: `M${left[0]} ${left[1]} L${right[0]} ${right[1]}`, class: "aw-balance-beam" }),
+      ...pan(right, 8 + Math.sqrt(st.big) * 0.6, "aw-giant"), ...pan(left, 5 + Math.sqrt(st.small) * 0.6, "aw-bird"));
     fill(out, h("strong", { text: t("ratio", num(r, lang, 0)) }), " ",
       h("span", { class: "aw-muted", text: t("perWord", num(FLOPS.per_param * st.big * 1e9, lang), num(FLOPS.per_param * st.small * 1e9, lang)) }));
   };

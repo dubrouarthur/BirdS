@@ -268,6 +268,10 @@ const ICONS = {
     '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M8 9h4.500M8 11.500h4.500M8 14h3"/>',
   make_sheet:
     '<rect x="3.500" y="4" width="13" height="12" rx="1.200"/><path d="M3.500 8h13M3.500 12h13M8 4v12"/>',
+  make_word:
+    '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M8 9h4.500M8 11.500h4.500M8 14h3"/>',
+  make_excel:
+    '<rect x="3.500" y="4" width="13" height="12" rx="1.200"/><path d="M3.500 8h13M3.500 12h13M8 4v12"/>',
   make_chart:
     '<path d="M3.500 16.500h13"/><path d="M5.500 16.500V10.500M10 16.500V5M14.500 16.500V8.500" stroke-width="2.400"/>',
   edit_chart:

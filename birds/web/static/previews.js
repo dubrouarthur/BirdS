@@ -585,10 +585,37 @@ const runsOf = (el, runs) => {
   return el;
 };
 
+/** A document or workbook rendered by Bird (docrender.py, make_word / make_excel): its true pages, as pictures. */
+function renderedPages(p, pages) {
+  const box = h("div", { class: "a4-pages" });
+  const total = Math.max(num(p.total), pages.length);
+  pages.forEach((pg, i) => {
+    const n = t("files.doc.page", { n: i + 1, total });
+    const label = pg.label ? `${pg.label} · ${n}` : n;
+    box.append(
+      h(
+        "figure",
+        { class: "a4-page" },
+        h("img", {
+          src: mediaUrl(p.media, pg.img),
+          alt: `${label}. ${String(pg.alt || "")}`.trim(),
+          decoding: "async",
+          loading: i > 1 ? "lazy" : null,
+        }),
+        h("figcaption", { class: "a4-page-n num", text: label }),
+      ),
+    );
+  });
+  return box;
+}
+
 export function docPreview(p, { onDownload, onEdit } = {}) {
-  const page = h("div", { class: "a4", "data-office": ["modern", "warm"].includes(p.theme) ? p.theme : null });
+  const shots = (Array.isArray(p.pages) ? p.pages : []).filter((x) => x && mediaUrl(p.media, x.img));
+  const page = shots.length
+    ? renderedPages(p, shots)
+    : h("div", { class: "a4", "data-office": ["modern", "warm"].includes(p.theme) ? p.theme : null });
   let list = null;
-  for (const b of Array.isArray(p.blocks) ? p.blocks : []) {
+  for (const b of shots.length ? [] : Array.isArray(p.blocks) ? p.blocks : []) {
     if (!b || typeof b !== "object") continue;
     if (b.k !== "li") list = null;
     if (b.k === "title")
@@ -647,7 +674,9 @@ export function docPreview(p, { onDownload, onEdit } = {}) {
     else if (b.k === "p") page.append(runsOf(h("p", { class: "a4-p" }), b.r));
   }
   if (num(p.more) > 0)
-    page.append(h("p", { class: "a4-cut", text: t("files.doc.more", { n: num(p.more) }) }));
+    page.append(
+      h("p", { class: "a4-cut", text: t(shots.length ? "files.doc.morepages" : "files.doc.more", { n: num(p.more) }) }),
+    );
   const wrap = h(
     "div",
     { class: "a4-wrap is-clipped" },

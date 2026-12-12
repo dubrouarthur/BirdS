@@ -272,3 +272,36 @@ def test_honest_axes_in_the_shared_layout_and_the_word_image():
     for lk in (cut, zero):
         png = office_media.chart_png({**part, "look": lk, "unit": "hab."}, ["1E5BD8"])
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_the_agent_gathering_a_document_has_room_for_an_entry_its_article_and_a_series(monkeypatch):
+    """Live bench 11/12/2026 (after2): lookup_entity took the 6 open-data requests of the answer, get_statistics was
+    refused and the document lost its chart. The agent loop has 12; the 4B keeps 6."""
+    from birds.harness import guard
+    from birds.harness.tools.opendata import http as odhttp
+
+    monkeypatch.setattr(guard, "fetch_bytes", lambda *a, **k: (200, "application/json", b"{}", {}))
+    monkeypatch.setattr(odhttp.geo.POLICY, "get", lambda *a, **k: None)
+    monkeypatch.setattr(odhttp.geo.POLICY, "put", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(odhttp.geo.POLICY, "wait_turn", lambda *a, **k: None)
+    for agent_first, room in ((True, odhttp.MAX_CALLS_AGENT), (False, odhttp.MAX_CALLS)):
+        ctx = _ctx(agent_first=agent_first)
+        for i in range(room):
+            odhttp.get(ctx, f"https://fr.wikipedia.org/w/api.php?n={i}", store=False)
+        with pytest.raises(odhttp.ToolError, match="lookup limit"):
+            odhttp.get(ctx, "https://fr.wikipedia.org/w/api.php?n=last", store=False)
+    assert odhttp.MAX_CALLS_AGENT >= 8 > odhttp.MAX_CALLS
+
+
+def test_on_a_document_turn_the_entry_brings_its_article_unless_the_model_says_no():
+    ctx = _ctx()
+    ctx.request = "crée un document sur la ville de Saint-Cloud et mets-y des graphiques"
+    assert docturn.take("lookup_entity", {"name": "Saint-Cloud"}, ctx) == {"name": "Saint-Cloud"}
+    assert ctx.entity_article is True
+    ctx.entity_article = False
+    docturn.take("lookup_entity", {"name": "Saint-Cloud", "article": False}, ctx)
+    assert ctx.entity_article is False  # the model's explicit choice stands
+    chat = _ctx()
+    chat.request = "qui est le maire de Saint-Cloud ?"
+    docturn.take("lookup_entity", {"name": "Saint-Cloud"}, chat)
+    assert not getattr(chat, "entity_article", False)

@@ -18,7 +18,7 @@ export const STR = {
     prob: (w, p) => `${w} : ${p} %`,
     capacity: (u, c) => `${u} / ${c} jetons dans la fenêtre`, addMsg: "Ajouter un message", summarize: "Résumer les anciens",
     out_of: "Sorti de la fenêtre", summary: "Résumé des premiers échanges", full: "La conversation est complète.",
-    params: "Taille du modèle (paramètres)", perWord: (x) => `≈ ${x} opérations par mot produit`, bn: (x) => `${x} milliards`,
+    params: "Taille du modèle (paramètres)", perWord: (x) => `≈ ${x} opérations par mot produit`, bn: (x) => `${x} ${x === 1 || x === "1" ? "milliard" : "milliards"}`,
     vs1: (r) => `${r} fois le calcul d'un modèle d'un milliard de paramètres, à chaque mot.`,
     include: "Dans le jeu d'entraînement", train: "Le « modèle » compte les candidatures retenues de chaque groupe",
     rate: (g, p) => `${g} : ${p} % retenu(e)s dans le jeu`, predict: (g, p) => `Prédiction pour ${g} : ${p} %`,
@@ -219,8 +219,8 @@ function neuralToy(el, props, ctx, t) {
   };
   const drawSliders = () => {
     fill(sliders, 
-      slider(t("input", names[0]), 0, 1, 0.05, () => x[0], (v) => (x[0] = v)),
-      slider(t("input", names[1]), 0, 1, 0.05, () => x[1], (v) => (x[1] = v)),
+      slider(props.inputs ? t("input", names[0]) : names[0], 0, 1, 0.05, () => x[0], (v) => (x[0] = v)),
+      slider(props.inputs ? t("input", names[1]) : names[1], 0, 1, 0.05, () => x[1], (v) => (x[1] = v)),
       ...[0, 1].flatMap((j) => [0, 1].map((i) => slider(t("weight", names[i], t("hidden", j + 1)), -6, 6, 0.5, () => W.w1[j][i], (v) => (W.w1[j][i] = v)))),
       ...[0, 1].map((j) => slider(t("weight", t("hidden", j + 1), outName), -6, 6, 0.5, () => W.w2[j], (v) => (W.w2[j] = v))));
   };
@@ -434,15 +434,15 @@ function sizeSlider(el, props, ctx, t) {
   let exp = 1;
   const id = `aw-size-${Math.random().toString(36).slice(2, 8)}`;
   const out = h("output", { for: id });
-  const svg = s("svg", { viewBox: "0 0 320 160", class: "aw-discs", "aria-hidden": "true" });
+  const svg = s("svg", { viewBox: "0 0 320 190", class: "aw-discs", "aria-hidden": "true" });
   const result = h("p", { class: "aw-result" });
   const draw = () => {
     const bn = Math.round(10 ** exp);
     const r = Math.sqrt(bn / 1000) * 70 + 3;
-    fill(svg, s("circle", { cx: 60, cy: 80, r: Math.sqrt(1 / 1000) * 70 + 3, class: "aw-disc is-ref" }),
-      s("text", { x: 60, y: 150, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", 1) }),
-      s("circle", { cx: 210, cy: 80, r, class: "aw-disc" }),
-      s("text", { x: 210, y: 155, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", num(bn, lang)) }));
+    fill(svg, s("circle", { cx: 60, cy: 82, r: Math.sqrt(1 / 1000) * 70 + 3, class: "aw-disc is-ref" }),
+      s("text", { x: 60, y: 180, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", 1) }),
+      s("circle", { cx: 210, cy: 82, r, class: "aw-disc" }),
+      s("text", { x: 210, y: 180, "text-anchor": "middle", class: "aw-axis-label", text: t("bn", num(bn, lang)) }));
     out.textContent = t("bn", num(bn, lang));
     fill(result, h("strong", { text: t("perWord", num(flopsPerToken(bn * 1e9), lang)) }), " ",
       h("span", { text: t("vs1", num(bn, lang)) }));

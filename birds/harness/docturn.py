@@ -91,11 +91,25 @@ def take(name: str, raw_args, ctx):
         v = args.pop("article")
         ctx.entity_article = v is True or str(v).strip().lower() in ("true", "1", "yes", "oui")
         return args
+    if name == "lookup_entity" and asks_document(ctx):
+        # the model left ``article`` out on a turn that asks for a document: its material comes by default (live
+        # bench 11/12/2026: 2 lookups out of 4 without it gave 53- and 59-word documents); « false » stays false
+        ctx.entity_article = True
+        return raw_args
     if name == "make_document" and "next_steps" in raw_args:
         args = dict(raw_args)
         ctx.doc_next = next_steps(args.pop("next_steps"))
         return args
     return raw_args
+
+
+def asks_document(ctx) -> bool:
+    """The turn's request names a document to make (the task plan's reading, the same as ``missing``), read once."""
+    got = getattr(ctx, "doc_asked", None)
+    if got is None:
+        got = missing(str(getattr(ctx, "request", "") or ""), [], False, getattr(ctx, "lang", "fr") or "fr")
+        ctx.doc_asked = got
+    return bool(got)
 
 
 _JUNK = re.compile(r"https?://|[<>{}\[\]]|\bc\d{1,2}\b")
@@ -121,7 +135,8 @@ def next_steps(raw) -> list[dict]:
 # ------------------------------------------------------------------ the deliverable asked, not made
 
 # the tools that make or change a deliverable: one of them in the turn and the document is not missing
-MAKERS = frozenset({"make_document", "make_slides", "make_deck", "make_sheet", "create_in_canvas", "write_file",
+MAKERS = frozenset({"make_document", "make_slides", "make_deck", "make_sheet", "make_word", "make_excel",
+                    "create_in_canvas", "write_file",
                     "edit_file", "edit_office_file", "run_office_script", "edit_workbook", "draft_email"})  # fmt: skip
 MISSING = {
     "fr": ("La personne a demandé un document : il n'est pas encore fait, ta réponse ne le remplace pas. Fais-le "

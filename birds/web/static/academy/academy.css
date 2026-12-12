@@ -541,7 +541,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .aw-principles, .aw-pledges { display: flex; flex-wrap: wrap; gap: 8px; }
 .aw-dilemma-w .aw-chip.is-answer, .aw-chip.is-answer { border-color: var(--eco); background: var(--eco-soft); }
 .aw-chip.is-wrong { border-color: var(--danger-line); background: var(--danger-bg); }
-.aw-pledge { min-height: 44px; }
+.aw-pledges { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+button.aw-pledge { display: flex; gap: 10px; align-items: center; text-align: left; min-height: 48px; padding: 10px 14px; border-radius: var(--radius-sm);
+  border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; font-size: 0.94rem; line-height: 1.35; }
+button.aw-pledge svg { flex: none; width: 18px; height: 18px; color: #a87400; }
+button.aw-pledge:hover:not(:disabled) { border-color: var(--control-line); }
+button.aw-pledge[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+button.aw-pledge[aria-pressed="true"] svg { color: var(--accent); }
+button.aw-pledge:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* machine learning (ml.js) */
 .aw-ml { display: grid; gap: 12px; }
@@ -614,10 +621,16 @@ circle.aw-spot.is-on { fill: var(--s5); }
 .aw-radar-grid { fill: none; stroke: var(--line-strong); stroke-width: 1; }
 .aw-radar-shape { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 2; }
 .aw-advice { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--accent-soft); }
-.aw-people { display: flex; flex-wrap: wrap; gap: 6px; }
-.aw-person { width: 22px; height: 22px; border-radius: 50%; background: var(--line-strong); }
-.aw-person-g { background: var(--s2); }
-.aw-person-o { background: var(--s1); }
+.aw-people { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; }
+.aw-person { width: 100%; min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 2px; padding: 6px 4px; border-radius: 10px;
+  border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; font-size: 0.78rem; line-height: 1.2; }
+.aw-person.is-a { border-color: color-mix(in srgb, var(--s0) 55%, var(--line)); }
+.aw-person.is-b { border-color: color-mix(in srgb, var(--s1) 55%, var(--line)); }
+.aw-person[aria-pressed="false"] { opacity: 0.45; border-style: dashed; }
+.aw-person-g { font-weight: 600; color: var(--muted); }
+.aw-person-o { font-weight: 800; font-size: 1.05rem; color: var(--danger-ink); }
+.aw-person.is-hired .aw-person-o { color: var(--eco); }
+.aw-bar-fill.is-b { background: var(--s1); }
 .aw-calib .aw-cursor { fill: var(--accent); }
 
 /* ------------------------------------------------------------------ motion and print */
@@ -693,3 +706,17 @@ button.aw-tl-dot .aw-tl-title { font-size: 0.82rem; font-weight: 500; color: var
 .aw-map-bird { fill: #ffffff; stroke: #0d0d10; stroke-width: 1.2; }
 .aw-result { flex-wrap: wrap; }
 .aw-result > p { margin: 0; }
+div.aw-result { display: grid; gap: 4px; }
+.aw-result:empty { display: none; }
+rect.aw-cell:not(.is-0):not(.is-1):not(.is-2) { fill: var(--bg); }
+ol.aw-calib { max-width: none; margin: 0; padding-left: 1.4em; display: grid; gap: 16px; }
+ol.aw-calib li > p { margin: 0 0 8px; font-weight: 600; }
+ol.aw-calib .aw-slider { margin-top: 8px; }
+.aw-slider { grid-template-columns: minmax(0, 1fr) minmax(3.5em, max-content); }
+pre.aw-doc { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 14px 16px; border-radius: var(--radius-sm);
+  background: var(--bg); border: 1px solid var(--line); font-size: 0.95rem; line-height: 1.6; }
+.aw-frame-row { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 16px 24px; }
+.aw-frame-row .aw-sliders { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 640px) { .aw-frame-row { grid-template-columns: minmax(0, 1fr); } }
+ul.aw-advice { list-style: none; margin: 0; display: grid; gap: 6px; }
+.aw-radar .aw-axis-label { font-size: 13px; }
