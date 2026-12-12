@@ -1,0 +1,34 @@
+{
+  "skills": {
+    "disabledLevels": [
+      "project",
+      "bundled",
+      "extension"
+    ],
+    "directories": [
+      "~/.bird/skills"
+    ]
+  },
+  "context": {
+    "fileName": [
+      ".bird-engine-context.md"
+    ]
+  },
+  "memory": {
+    "enableManagedAutoMemory": false,
+    "enableManagedAutoDream": false,
+    "enableAutoSkill": false
+  },
+  "ui": {
+    "enableFollowupSuggestions": false
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "general": {
+    "enableAutoUpdate": false
+  }
+}

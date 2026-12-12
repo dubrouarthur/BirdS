@@ -1,0 +1,3 @@
+Bird engine packages Qwen Code 0.29.9 (https://github.com/QwenLM/qwen-code).
+Copyright Alibaba Cloud and Qwen Code contributors. Apache License 2.0.
+Bird provides its own launcher, settings, tool gateway, system instructions and isolation.

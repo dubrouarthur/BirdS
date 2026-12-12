@@ -1,31 +1,36 @@
 """The Railway driver of the Atelier: one Railway Sandbox (a virtual machine) per account + project, in which the
 same Bird Runner runs and is reached over its own HTTPS domain (env-DECISION § 3.2, § 3.3).
 
-WRITTEN FROM THE DOCUMENTATION, NEVER RUN AGAINST RAILWAY (11/12/2026). What each call rests on:
+CONFIRMED AGAINST RAILWAY ON 11/12/2026 (project « bird-atelier », environment « sandboxes », project token; GraphQL
+introspection + real calls; the recorded answers are in tests/test_workshop_railway_live.py, docs/ATELIER.md):
 
-  [V] documented (docs.railway.com, read through the documentation search on 11/12/2026):
-      - GraphQL ``mutation sandboxCreate($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status
-        region image } }``                                                    sandboxes#create-from-the-api
-      - ``SandboxCreateInput.publicDomains``; SDK shape ``domains: [{port}, {prefix, port}]`` answered as
-        ``[{prefix, port, domain}]``; a published domain needs the PRIVATE network mode   sandboxes#public-domains
-      - ``resources`` on the mutation: ``cpu`` and ``memoryGB``                          sandboxes#sandbox-size
-      - ``sandboxCreate`` returns while CREATING; poll ``sandbox(environmentId, id)`` until RUNNING or FAILED
-      - idle timeout 1–120 min on paid plans (CLI ``--idle-timeout-minutes``); the timer resets when a command
-        runs; a sandbox that timed out is destroyed with its disk               sandboxes#idle-timeout
-      - ``POST https://backboard.railway.com/api/v1/shell-sessions`` with ``{"environmentId", "instanceId",
-        "kind": "sandbox", "scope": "shell"}`` and ``Authorization: Bearer <API token>`` returns a session token
-        (5 minutes, one sandbox) and the gateway URL                   sandboxes/http-api#get-a-session-token
-      - ``POST <gateway>/http/exec`` with ``{"command", "cwd"?, "wait": true}`` and the session token; a command
-        left running must redirect its output (``… > file 2>&1 &``)   sandboxes/http-api#run-a-command
-      - a project token is scoped to one environment                            sandboxes/quickstart
-  [U] NOT confirmed (the full pages could not be read; each name is in ``FIELDS`` below, one place to correct
-      after the spike of WP-E5): the input names for the network mode, the idle timeout, the variables and the
-      checkpoint; the name of the destroy mutation; the names of the two fields of the shell-session answer; the
-      header a project token travels in on the HTTP API.
+  sandboxCreate(input: SandboxCreateInput!) -> Sandbox!                       answers CREATING, RUNNING ≈ 2 s later
+      SandboxCreateInput { environmentId!, networkIsolation: ISOLATED | PRIVATE, publicDomains: [{port!, prefix}],
+                           idleTimeoutMinutes, resources: {cpu, memoryGB}, variables (scalar EnvironmentVariables),
+                           region, template: {name, instructions, region, variables}, image, registryCredentials,
+                           sourceSandboxId }
+      a checkpoint is restored with ``template: {name: <checkpoint name>}`` (no ``checkpoint`` field exists); the
+      restored machine boots in the checkpoint's region; the published domain is answered by ``sandbox`` once RUNNING
+  sandbox(environmentId, id) -> Sandbox | null       { id status region failureReason domains {domain port prefix} }
+      status: CREATING | RUNNING | FAILED | DESTROYING | DESTROYED; an unknown id answers null (no error)
+  sandboxDestroy(environmentId, id) -> Sandbox       { id status }: null for an unknown id; DESTROYED ≈ 0.2 s later
+  sandboxHeartbeat(environmentId, id) -> Sandbox     resets the idle timer (traffic on the published domain does NOT)
+  sandboxCheckpointCreate(environmentId, name, sandboxId) -> { id key createdAt }      the golden machine (scripts/)
+  sandboxExec(environmentId, id, command, timeoutSec) -> { exitCode stdout stderr timedOut truncated }
+      DEPRECATED but answering, on port 443; ≈ 0.75 s a round trip; a command of 16 000 characters passes, 34 000 is
+      refused; a call held more than ~100 s comes back without JSON: keep commands short
+  POST https://backboard.railway.com/api/v1/shell-sessions  with ``Project-Access-Token``
+      -> { token, baseUrl, expiresInSec }; baseUrl was ``https://ssh.railway.com:2226`` (a non-443 port: the
+      development session's proxy cannot reach it, so the HTTP exec path is written but NOT run end to end)
+  rate limit: ``RateLimit-Policy: "default";q=1000;w=3600``
+
+Exec transport: ``graphql`` (default: the one proven end to end) or ``http`` (the documented replacement, through the
+gateway's port 2226: to switch to once a deployment proves it reaches that port).
 
 Safety: the driver works in ONE environment, given by id, that must contain nothing but these machines. It refuses
 to be built for Bird's own production project (``PROTECTED``), and its token is read from a variable by NAME: the
-value is never in a file, a log, a ``repr`` or an error message. A machine receives no Bird secret: only the
+value is never in a file, a log, a ``repr`` or an error message. A project token opens only its own environment
+(asked about another environment, Railway answered « Not Authorized »). A machine receives no Bird secret: only the
 runner's settings and its own token.
 """
 
@@ -40,37 +45,63 @@ GRAPHQL_URL = "https://backboard.railway.com/graphql/v2"
 SESSIONS_URL = "https://backboard.railway.com/api/v1/shell-sessions"
 TOKEN_VAR = "BIRD_ATELIER_RAILWAY_TOKEN"  # the server variable that holds the project token of the fleet's environment
 ENVIRONMENT_VAR = "BIRD_ATELIER_RAILWAY_ENVIRONMENT"  # the id of the environment that holds the machines, and only them
-CHECKPOINT_VAR = "BIRD_ATELIER_CHECKPOINT"  # the toolchain checkpoint the machines boot from (bird-toolchain-<version>)
+CHECKPOINT_VAR = "BIRD_ATELIER_CHECKPOINT"  # the golden checkpoint the machines boot from (scripts/atelier_golden.py)
+REGION_VAR = "BIRD_ATELIER_REGION"  # region of a machine made WITHOUT a checkpoint (a checkpoint boots where captured)
+DEFAULT_REGION = "europe-west4-drams3a"  # confirmed: sandboxes run there (Netherlands)
+# Memory (measured 11/12/2026, scripts/atelier_memory.py): a Sandbox boots with about HALF its size visible
+# (MemTotal 467 / 979 / 2003 / 3795 MiB for 1 / 2 / 4 / 8 GB asked) and memory is added as it is used, up to the size
+# asked (cgroup memory.max = the size; a program held 950 MiB of 1 GB, 1 800-1 950 of 2 GB, 4 050 of 4 GB before the
+# kernel stopped it). The plan's maximum is 8 GB and 8 vCPU (« at most 8 GB », « at most 8 vCPU »: Railway's refusal).
+# Railway bills the memory IN USE, not the size: 4 GB costs what the runner and its runs really hold, and leaves room
+# for npm, a Vite build and the page check's browser. The runner's own per-process ceiling (RUNNER_MEM_MB in
+# workshop.RUNNER_ENV) stays well under it, so that its runs, not the runner, meet the limit first.
+DEFAULT_MEMORY_GB = 4.0
+MEMORY_VAR = "BIRD_ATELIER_MEMORY_GB"
 
 # Bird's own production project (« prolific-happiness »: bird-runner, SearXNG, Redis). Never a fleet target.
 PROTECTED = frozenset({"0c2a498d-677a-498d-93d7-e459188f64b7"})
 
+# every name below was confirmed by introspection AND a real call on 11/12/2026, except where marked
 FIELDS = {
-    "network": ("networkIsolation", "PRIVATE"),  # [U] name on the GraphQL input ([V] on the SDK)
-    "idle": "idleTimeoutMinutes",  # [U] (CLI flag --idle-timeout-minutes)
-    "env": "env",  # [U] ([V] on the SDK: « env at create, available to every command »)
-    "checkpoint": "checkpoint",  # [U] (CLI --checkpoint <name>)
-    "destroy": "sandboxDestroy",  # [U] mutation name
-    "session_token": ("token", "sessionToken"),  # [U] first present wins
-    "session_url": ("url", "gatewayUrl", "baseUrl"),  # [U]
+    "network": ("networkIsolation", "PRIVATE"),  # a published domain was served in PRIVATE mode
+    "idle": "idleTimeoutMinutes",  # 2 min set -> destroyed ≈ 2 min after the last command or heartbeat
+    "env": "variables",  # present in every command's environment (and so in the runner's)
+    "checkpoint": ("template", "name"),  # restore = template {name: <checkpoint>}
+    "region": "region",
+    "destroy": "sandboxDestroy",
+    "heartbeat": "sandboxHeartbeat",
+    "exec": "sandboxExec",  # deprecated, still answering
+    "session_token": ("token",),  # shell-sessions answer: {token, baseUrl, expiresInSec}
+    "session_url": ("baseUrl",),
 }
 
-CREATE = "mutation sandboxCreate($input: SandboxCreateInput!) { sandboxCreate(input: $input) { id status } }"
-STATUS = ("query sandbox($environmentId: String!, $id: String!) { sandbox(environmentId: $environmentId, id: $id) "
-          "{ id status domains { port domain } } }")  # fmt: skip
-START = "nohup python3 /opt/bird-runner/runner.py > /var/log/bird-runner.log 2>&1 &"
+SANDBOX = "id status region failureReason domains { port domain }"
+CREATE = f"mutation sandboxCreate($input: SandboxCreateInput!) {{ sandboxCreate(input: $input) {{ {SANDBOX} }} }}"
+STATUS = f"query sandbox($environmentId: String!, $id: String!) {{ sandbox(environmentId: $environmentId, id: $id) {{ {SANDBOX} }} }}"  # fmt: skip
+DESTROY = ("mutation sandboxDestroy($environmentId: String!, $id: String!) "
+           "{ sandboxDestroy(environmentId: $environmentId, id: $id) { id status } }")  # fmt: skip
+HEARTBEAT = ("mutation sandboxHeartbeat($environmentId: String!, $id: String!) "
+             "{ sandboxHeartbeat(environmentId: $environmentId, id: $id) { id status } }")  # fmt: skip
+EXEC = ("mutation sandboxExec($environmentId: String!, $id: String!, $command: String!, $timeoutSec: Int) "
+        "{ sandboxExec(environmentId: $environmentId, id: $id, command: $command, timeoutSec: $timeoutSec) "
+        "{ exitCode stdout stderr timedOut truncated } }")  # fmt: skip
+# The golden checkpoint holds /opt/bird-atelier/start.sh (deploy/atelier/start.sh): it puts back the kernel rule that
+# lets only root (the runner and its package gate) send out of eth0, then starts the runner detached, output
+# redirected, and waits for its /healthz. Neither the rule nor the process survives a checkpoint: one exec per boot.
+START = "/opt/bird-atelier/start.sh"
+START_TIMEOUT_S = 30
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _DOMAIN = re.compile(r"^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$")
-_STATUS = {"CREATING": CREATING, "STARTING": CREATING, "PENDING": CREATING, "RUNNING": RUNNING, "FAILED": FAILED,
-           "DESTROYED": GONE, "DESTROYING": GONE, "STOPPED": GONE}  # fmt: skip
+_REGION = re.compile(r"^[a-z0-9-]{3,40}$")
+_STATUS = {"CREATING": CREATING, "RUNNING": RUNNING, "FAILED": FAILED, "DESTROYING": GONE, "DESTROYED": GONE}
 
 
 class RailwayDriver:
     name = "railway"
 
     def __init__(self, token: str, environment_id: str, *, project_id: str = "", checkpoint: str = "",
-                 cpu: float = 2, memory_gb: float = 4, token_kind: str = "project", client=None,
-                 timeout: float = 20.0):  # fmt: skip
+                 region: str = DEFAULT_REGION, cpu: float = 2, memory_gb: float = DEFAULT_MEMORY_GB, token_kind: str = "project",
+                 exec_via: str = "graphql", client=None, timeout: float = 20.0):  # fmt: skip
         if not token:
             raise ValueError(f"the Railway driver needs the token of {TOKEN_VAR}")
         if not _UUID.match(environment_id or ""):
@@ -79,8 +110,12 @@ class RailwayDriver:
             raise DriverError("protected", "Bird's own project is never a fleet target")
         if token_kind not in ("project", "bearer"):
             raise ValueError("token_kind: project | bearer")
-        self._token, self.environment_id, self.checkpoint = token, environment_id, checkpoint
-        self.cpu, self.memory_gb, self.token_kind = cpu, memory_gb, token_kind
+        if exec_via not in ("graphql", "http"):
+            raise ValueError("exec_via: graphql | http")
+        if region and not _REGION.match(region):
+            raise ValueError("region: a Railway region identifier")
+        self._token, self.environment_id, self.checkpoint, self.region = token, environment_id, checkpoint, region
+        self.cpu, self.memory_gb, self.token_kind, self.exec_via = cpu, memory_gb, token_kind, exec_via
         self._client, self.timeout = client, timeout
 
     def __repr__(self) -> str:  # never the token
@@ -94,7 +129,15 @@ class RailwayDriver:
         token, environment = env.get(TOKEN_VAR) or "", (env.get(ENVIRONMENT_VAR) or "").strip().lower()
         if not token or not environment:
             return None
-        return cls(token, environment, checkpoint=(env.get(CHECKPOINT_VAR) or "").strip(), **kw)
+        kw.setdefault("region", (env.get(REGION_VAR) or DEFAULT_REGION).strip().lower())
+        try:
+            kw.setdefault("memory_gb", max(1.0, min(8.0, float(env.get(MEMORY_VAR) or DEFAULT_MEMORY_GB))))
+        except ValueError:
+            kw.setdefault("memory_gb", DEFAULT_MEMORY_GB)
+        drv = cls(token, environment, checkpoint=(env.get(CHECKPOINT_VAR) or "").strip(), **kw)
+        # without the golden checkpoint a machine boots the bare image: no runner, no start.sh, never « ready ».
+        # Every turn would then create a machine that bills until its idle timeout and serves nothing: not configured.
+        return drv if drv.checkpoint else None
 
     # --- transport
     def _http(self):
@@ -109,9 +152,9 @@ class RailwayDriver:
             return {"Project-Access-Token": self._token}
         return {"Authorization": f"Bearer {self._token}"}
 
-    def _post(self, url: str, body: dict, headers: dict) -> dict:
+    def _post(self, url: str, body: dict, headers: dict, timeout: float | None = None) -> dict:
         try:
-            r = self._http().post(url, json=body, headers=headers, timeout=self.timeout)
+            r = self._http().post(url, json=body, headers=headers, timeout=timeout or self.timeout)
         except Exception as e:
             if type(e).__module__.split(".")[0] in ("httpx", "httpcore"):
                 raise DriverError("down", type(e).__name__) from None  # never the request: it carries the token
@@ -130,12 +173,12 @@ class RailwayDriver:
             raise DriverError("refused", _message(out) or str(r.status_code))
         return out
 
-    def _gql(self, query: str, variables: dict) -> dict:
-        out = self._post(GRAPHQL_URL, {"query": query, "variables": variables}, self._auth())
+    def _gql(self, query: str, variables: dict, timeout: float | None = None) -> dict:
+        out = self._post(GRAPHQL_URL, {"query": query, "variables": variables}, self._auth(), timeout)
         if out.get("errors"):
             msg = _message(out)
             low = msg.lower()
-            if "not found" in low:
+            if "not found" in low or "is destroyed" in low:  # « Sandbox is destroyed, cannot exec » (seen 11/12/2026)
                 raise DriverError("gone", msg)
             raise DriverError("quota" if ("limit" in low or "maximum" in low or "quota" in low) else "refused", msg)
         data = out.get("data")
@@ -143,9 +186,12 @@ class RailwayDriver:
             raise DriverError("bad_answer")
         return data
 
+    def _ids(self, machine_id: str) -> dict:
+        return {"environmentId": self.environment_id, "id": machine_id}
+
     # --- the interface
     def create_input(self, spec: MachineSpec) -> dict:
-        """The ``SandboxCreateInput`` of a machine (public: the tests and the spike read it)."""
+        """The ``SandboxCreateInput`` of a machine (public: the tests and the golden script read it)."""
         net_name, net_value = FIELDS["network"]
         body = {
             "environmentId": self.environment_id,
@@ -155,9 +201,21 @@ class RailwayDriver:
             "resources": {"cpu": self.cpu, "memoryGB": self.memory_gb},
             FIELDS["env"]: {str(k): str(v) for k, v in spec.env.items()},
         }
-        if self.checkpoint:
-            body[FIELDS["checkpoint"]] = self.checkpoint
+        if self.checkpoint:  # boots where the checkpoint was captured: asking for another region is an error
+            key, name = FIELDS["checkpoint"]
+            body[key] = {name: self.checkpoint}
+        elif self.region:
+            body[FIELDS["region"]] = self.region
         return body
+
+    def _info(self, got) -> MachineInfo:
+        url = None
+        for d in got.get("domains") or []:
+            name = str((d or {}).get("domain") or "").lower()
+            if _DOMAIN.match(name):  # a name only: never a scheme, a path or a port from an answer
+                url = "https://" + name
+                break
+        return MachineInfo(str(got["id"]), _STATUS.get(str(got.get("status") or "").upper(), CREATING), url)
 
     def create(self, spec: MachineSpec) -> MachineInfo:
         try:
@@ -167,54 +225,71 @@ class RailwayDriver:
             raise DriverError(e.code, _scrub(e.detail, spec.env.values())) from None
         if not isinstance(got, dict) or not got.get("id"):
             raise DriverError("bad_answer", "sandboxCreate")
-        return MachineInfo(str(got["id"]), _STATUS.get(str(got.get("status") or "").upper(), CREATING))
+        return self._info(got)
 
     def status(self, machine_id: str) -> MachineInfo:
         try:
-            got = self._gql(STATUS, {"environmentId": self.environment_id, "id": machine_id}).get("sandbox")
+            got = self._gql(STATUS, self._ids(machine_id)).get("sandbox")
         except DriverError as e:
             if e.code == "gone":
                 return MachineInfo(machine_id, GONE)
             raise
-        if not isinstance(got, dict):
-            return MachineInfo(machine_id, GONE)
-        url = None
-        for d in got.get("domains") or []:
-            name = str((d or {}).get("domain") or "").lower()
-            if _DOMAIN.match(name):  # a name only: never a scheme, a path or a port from an answer
-                url = "https://" + name
-                break
-        return MachineInfo(machine_id, _STATUS.get(str(got.get("status") or "").upper(), CREATING), url)
+        if not isinstance(got, dict) or not got.get("id"):
+            return MachineInfo(machine_id, GONE)  # an unknown id answers null
+        return self._info(got)
 
-    def _exec(self, machine_id: str, command: str) -> dict:
+    def exec(self, machine_id: str, command: str, timeout_s: int = 20) -> dict:
+        """Run one shell command as root in the machine, OUTSIDE the runner's jail: for Bird's own start and
+        maintenance commands only, never for a person's or the model's code (that goes to the runner's /v1/exec).
+        -> {"exit_code", "stdout", "stderr", "timed_out"}."""
+        if self.exec_via == "http":
+            return self._exec_http(machine_id, command, timeout_s)
+        got = self._gql(EXEC, {**self._ids(machine_id), "command": command, "timeoutSec": int(timeout_s)},
+                        timeout=timeout_s + 15).get("sandboxExec")  # fmt: skip
+        if not isinstance(got, dict) or not isinstance(got.get("exitCode"), int):
+            raise DriverError("bad_answer", "sandboxExec")
+        return {"exit_code": got["exitCode"], "stdout": got.get("stdout") or "", "stderr": got.get("stderr") or "",
+                "timed_out": bool(got.get("timedOut"))}  # fmt: skip
+
+    def _exec_http(self, machine_id: str, command: str, timeout_s: int) -> dict:
         sess = self._post(SESSIONS_URL, {"environmentId": self.environment_id, "instanceId": machine_id,
-                                         "kind": "sandbox", "scope": "shell"},
-                          {"Authorization": f"Bearer {self._token}"})  # fmt: skip
+                                         "kind": "sandbox", "scope": "shell"}, self._auth())  # fmt: skip
         token = next((sess[k] for k in FIELDS["session_token"] if sess.get(k)), None)
         base = next((sess[k] for k in FIELDS["session_url"] if sess.get(k)), None)
         if not token or not isinstance(base, str) or not base.lower().startswith("https://"):
             raise DriverError("bad_answer", "shell-sessions")
-        return self._post(base.rstrip("/") + "/http/exec", {"command": command, "wait": True},
-                          {"Authorization": f"Bearer {token}"})  # fmt: skip
+        got = self._post(base.rstrip("/") + "/http/exec", {"command": command, "wait": True},
+                         {"Authorization": f"Bearer {token}"}, timeout=timeout_s + 15)  # fmt: skip
+        code = got.get("exitCode", got.get("exit_code"))
+        if not isinstance(code, int):
+            raise DriverError("bad_answer", "http/exec")
+        return {"exit_code": code, "stdout": got.get("stdout") or "", "stderr": got.get("stderr") or "",
+                "timed_out": bool(got.get("timedOut"))}  # fmt: skip
 
     def start(self, machine_id: str, spec: MachineSpec) -> None:
         # the runner reads its settings (its token among them) from the machine's own variables, given at create:
-        # the command carries no value. Output redirected: a daemon that holds the command's output would keep
-        # the command « running » and the machine alive for ever (sandboxes/http-api#run-a-command-in-the-background)
-        self._exec(machine_id, f"pgrep -f bird-runner/runner.py >/dev/null || {START}")
+        # the command carries no value. Measured: ≈ 2 s on a machine restored from the golden checkpoint.
+        got = self.exec(machine_id, START, START_TIMEOUT_S)
+        if got["exit_code"] != 0:
+            raise DriverError("refused", "start: " + _last_line(got["stdout"] + "\n" + got["stderr"]))
 
     def keepalive(self, machine_id: str) -> None:
-        self._exec(machine_id, "true")  # « a sandbox's idle timer resets when you run commands »
+        # proven: heartbeats every 40 s kept a 2-minute machine alive 5 minutes; HTTPS traffic to its domain did not
+        got = self._gql(HEARTBEAT, self._ids(machine_id)).get("sandboxHeartbeat")
+        if not isinstance(got, dict) or _STATUS.get(str(got.get("status") or "").upper()) != RUNNING:
+            raise DriverError("gone", "heartbeat")
 
     def destroy(self, machine_id: str) -> None:
-        name = FIELDS["destroy"]
         try:
-            self._gql(f"mutation {name}($environmentId: String!, $id: String!) "
-                      f"{{ {name}(environmentId: $environmentId, id: $id) }}",
-                      {"environmentId": self.environment_id, "id": machine_id})  # fmt: skip
+            self._gql(DESTROY, self._ids(machine_id))  # null for an unknown id: already gone is a success
         except DriverError as e:
             if e.code != "gone":
                 raise
+
+
+def _last_line(text: str) -> str:
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
+    return (lines[-1] if lines else "")[:120]
 
 
 def _scrub(text: str, values) -> str:

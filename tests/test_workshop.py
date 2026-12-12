@@ -1,7 +1,7 @@
 """Environment policies, the resolver and the life of Atelier machines (birds/workshop, docs/ENVIRONMENTS-POLICY.md).
 
 The store's contract is run twice when a throwaway Postgres is offered (``BIRD_TEST_PG="-h <socket dir> -p <port>
--d <db>"``, migration 0022 applied, roles anon / authenticated / service_role and ``auth.users`` present): once on
+-d <db>"``, migrations 0022 and 0023 applied, roles anon / authenticated / service_role and ``auth.users`` present): once on
 ``MemoryStore`` and once on the real SQL function, so the two cannot drift. Without it, memory only.
 Nothing here talks to Railway: the driver is the fake one, or the real one over a mock transport.
 """
@@ -252,7 +252,11 @@ class PgStore:
         self.sql(f"delete from auth.users where id = '{acct}'")
 
     def clean(self) -> None:
-        self.sql("delete from auth.users")
+        self.sql("delete from auth.users; delete from bird.environment_pool")
+
+    def shift_pool(self, seconds: float) -> None:
+        self.sql(f"update bird.environment_pool set created_at = created_at - interval '{seconds} seconds', "
+                 f"updated_at = updated_at - interval '{seconds} seconds'")  # fmt: skip
 
 
 class Mem(store.MemoryStore):
@@ -264,6 +268,9 @@ class Mem(store.MemoryStore):
         return store.new_account()
 
     def shift(self, seconds: float) -> None:
+        self.now.t += seconds
+
+    def shift_pool(self, seconds: float) -> None:
         self.now.t += seconds
 
     def clean(self) -> None:
@@ -464,6 +471,18 @@ def creates(drv) -> int:
     return sum(1 for c in drv.calls if c[0] == "create")
 
 
+def test_a_runner_that_will_not_start_costs_a_bounded_number_of_provider_calls():
+    class NoStart(FakeDriver):
+        def start(self, machine_id, spec):
+            self.calls.append(("start", machine_id))
+            raise lifecycle.DriverError("refused", "start: runner-not-ready")
+
+    m, drv, db, alice = rig(driver=NoStart())
+    got = m.ensure(alice, "proj-1", atelier())
+    assert not got.ready and got.state == "preparing"
+    assert sum(1 for c in drv.calls if c[0] == "start") == lifecycle.START_TRIES  # not one per poll for 25 s
+
+
 def test_ensure_creates_one_machine_with_its_own_token():
     m, drv, db, alice = rig(boot_polls=3)
     got = m.ensure(alice, "proj-1", atelier())
@@ -595,6 +614,66 @@ def test_the_idle_timeout_puts_machines_away_and_use_keeps_them():
     assert m.reap() == 1 and list(drv.machines) == ["m0001"] and m.peek(bob, "p").state == "stored"
     db.shift(1801)
     assert m.reap() == 1 and drv.machines == {} and m.reap() == 0
+
+
+def test_a_runner_that_answers_but_does_not_isolate_is_never_ready():
+    # what the first machine on Railway did: /healthz 200, « REFUSING: no network isolation ». And a runner whose
+    # network is open must not serve either: the turn falls back to « Calcul »
+    for answer in ({"ok": True, "ready": False, "network": "open", "sessions": "shared"},
+                   {"ok": True, "ready": True, "network": "open", "sessions": "separated"},
+                   {"ok": True, "ready": True, "network": "isolated", "sessions": "shared"},
+                   {"ok": True}):  # fmt: skip
+        assert not lifecycle.serving(answer)
+        m, drv, db, alice = rig(health=lambda url, token, a=answer: a, wait_s=3)
+        got = m.ensure(alice, "p", atelier())
+        assert (got.state, got.ready, got.url, got.token) == ("preparing", False, None, None)
+        res = resolver.resolve(SimpleNamespace(runner_url="https://calcul.invalid", runner_token="t" * 32), owner=alice,
+                               project_key="p", policy=atelier(), manager=m, wait_s=1)  # fmt: skip
+        assert (res.level, res.url, res.packages) == ("calcul", "https://calcul.invalid", False)
+    assert lifecycle.serving({"ok": True, "ready": True, "network": "isolated", "sessions": "separated"})
+
+
+def test_a_machine_created_but_not_recorded_is_destroyed():
+    m, drv, db, alice = rig()
+    real = db.call
+
+    def call(op, owner, args):
+        if op == "machine_update":
+            raise store.StoreError("store_down")
+        return real(op, owner, args)
+
+    db.call = call
+    got = m.ensure(alice, "p", atelier())
+    assert (got.state, got.reason) == ("unavailable", "store")
+    assert creates(drv) == 1 and drv.machines == {} and ("destroy", "m0001") in drv.calls
+
+
+def test_a_full_cap_first_puts_away_what_is_idle():
+    # no scheduled reaper: the rows of machines the provider took long ago must not hold the cap for ever
+    m, drv, db, alice = rig(cap=2, fleet_cap=3, idle_min=30)
+    assert m.ensure(alice, "p1", atelier()).ready and m.ensure(alice, "p2", atelier()).ready
+    assert m.ensure(alice, "p3", atelier()).reason == "cap"  # both in use: nothing to put away
+    db.shift(1801)
+    drv.vanish("m0001")  # the provider's own idle timeout took one; the other is still there
+    assert m.ensure(alice, "p3", atelier()).ready
+    assert list(drv.machines) == ["m0003"] and m.peek(alice, "p1").state == "stored" == m.peek(alice, "p2").state
+    bob, carol = f"user:{db.new_account()}", f"user:{db.new_account()}"
+    assert m.ensure(bob, "p", atelier()).ready and m.ensure(bob, "q", atelier()).ready
+    assert m.ensure(carol, "p", atelier()).reason == "fleet"
+    db.shift(1801)
+    assert m.ensure(carol, "p", atelier()).ready and list(drv.machines) == ["m0006"]
+
+
+def test_a_refused_destroy_of_a_machine_already_gone_still_puts_the_row_away():
+    m, drv, db, alice = rig()
+    m.ensure(alice, "p", atelier())
+    drv.vanish("m0001")
+
+    def refuse(machine_id):
+        raise lifecycle.DriverError("refused", "unknown")
+
+    drv.destroy = refuse
+    assert m.sleep(alice, "p") and m.peek(alice, "p").state == "stored"
 
 
 def test_a_provider_that_will_not_destroy_leaves_the_row_honest():
@@ -804,7 +883,7 @@ def test_session_facts_say_the_fallback_honestly():
     assert "Compute" in facts.session_facts(r, "en")["note"]
     base = facts.session_facts(resolver.resolve(CFG), "en")
     assert (base["name"], base["place"], base["note"]) == ("Compute", "Shared computer, no network", "")
-    assert set(facts.NOTES) == set(resolver.FALLBACKS) - {""}
+    assert set(facts.NOTES) == set(resolver.FALLBACKS) - {""} | {"atelier_queued_cap", "atelier_queued_fleet"}
     assert facts.network_label("hosts", ["a.example.com"]) == "Paquets + 1 site autorisé"
 
 
@@ -829,9 +908,14 @@ def railway_rig(answers=None):
             if q.startswith("query sandbox"):
                 return httpx.Response(200, json={"data": {"sandbox": {"id": "sbx_1", "status": "RUNNING", "domains": [
                     {"port": 8080, "domain": "Bird-abc-8080.up.railway.app"}]}}})  # fmt: skip
-            return httpx.Response(200, json={"data": {"sandboxDestroy": True}})
+            if "sandboxExec" in q:
+                return httpx.Response(200, json={"data": {"sandboxExec": {"exitCode": 0, "stdout": "{}", "stderr": "",
+                                                                          "timedOut": False, "truncated": False}}})  # fmt: skip
+            if "sandboxHeartbeat" in q:
+                return httpx.Response(200, json={"data": {"sandboxHeartbeat": {"id": "sbx_1", "status": "RUNNING"}}})
+            return httpx.Response(200, json={"data": {"sandboxDestroy": {"id": "sbx_1", "status": "RUNNING"}}})
         if url == railway.SESSIONS_URL:
-            return httpx.Response(200, json={"token": "session-token", "url": "https://gateway.invalid/s/1"})
+            return httpx.Response(200, json={"token": "session-token", "baseUrl": "https://gateway.invalid:2226"})
         return httpx.Response(200, json={"exitCode": 0})
 
     drv = railway.RailwayDriver("rw-project-token", ENV_ID, checkpoint="bird-toolchain-10",
@@ -843,7 +927,7 @@ def spec_of(token="machine-token-0123456789"):
     return lifecycle.MachineSpec("bird-abcdef012345", {"PORT": "8080", "RUNNER_TOKEN": token}, idle_min=30, packages=True)
 
 
-def test_railway_driver_calls_follow_the_documentation():
+def test_railway_driver_calls_follow_the_confirmed_api():
     drv, seen = railway_rig()
     info = drv.create(spec_of())
     assert (info.id, info.status, info.url) == ("sbx_1", "creating", None)
@@ -852,22 +936,21 @@ def test_railway_driver_calls_follow_the_documentation():
     assert "authorization" not in headers and "sandboxCreate($input: SandboxCreateInput!)" in body["query"]
     assert body["variables"]["input"] == {
         "environmentId": ENV_ID, "publicDomains": [{"port": 8080}], "networkIsolation": "PRIVATE",
-        "idleTimeoutMinutes": 30, "resources": {"cpu": 2, "memoryGB": 4},
-        "env": {"PORT": "8080", "RUNNER_TOKEN": "machine-token-0123456789"}, "checkpoint": "bird-toolchain-10"}  # fmt: skip
+        "idleTimeoutMinutes": 30, "resources": {"cpu": 2, "memoryGB": 4.0},
+        "variables": {"PORT": "8080", "RUNNER_TOKEN": "machine-token-0123456789"},
+        "template": {"name": "bird-toolchain-10"}}  # fmt: skip
     st = drv.status("sbx_1")
     assert (st.status, st.url) == ("running", "https://bird-abc-8080.up.railway.app")
     assert seen[1][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
     drv.start("sbx_1", spec_of())
-    (s_url, s_headers, s_body), (x_url, x_headers, x_body) = seen[2], seen[3]
-    assert s_url == "https://backboard.railway.com/api/v1/shell-sessions" and s_headers["authorization"] == "Bearer rw-project-token"
-    assert s_body == {"environmentId": ENV_ID, "instanceId": "sbx_1", "kind": "sandbox", "scope": "shell"}
-    assert x_url == "https://gateway.invalid/s/1/http/exec" and x_headers["authorization"] == "Bearer session-token"
-    assert x_body["wait"] is True and "> /var/log/bird-runner.log 2>&1 &" in x_body["command"]
-    assert "machine-token" not in x_body["command"]  # the command carries no value
+    x_url, x_headers, x_body = seen[2]
+    assert x_url == railway.GRAPHQL_URL and x_headers["project-access-token"] == "rw-project-token"
+    assert "sandboxExec(" in x_body["query"] and x_body["variables"]["command"] == "/opt/bird-atelier/start.sh"
+    assert "machine-token" not in json.dumps(x_body)  # the command carries no value
     drv.keepalive("sbx_1")
-    assert seen[5][2] == {"command": "true", "wait": True}
+    assert "sandboxHeartbeat(" in seen[3][2]["query"] and seen[3][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
     drv.destroy("sbx_1")
-    assert "sandboxDestroy" in seen[6][2]["query"] and seen[6][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
+    assert "sandboxDestroy" in seen[4][2]["query"] and seen[4][2]["variables"] == {"environmentId": ENV_ID, "id": "sbx_1"}
     assert "rw-project-token" not in repr(drv)
 
 
@@ -883,8 +966,11 @@ def test_railway_driver_refuses_birds_own_project_and_bad_configuration():
             railway.RailwayDriver(token, env)
     assert railway.RailwayDriver.from_env({}) is None
     assert railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t"}) is None
-    got = railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: ENV_ID.upper()})
-    assert got.environment_id == ENV_ID
+    # no golden checkpoint: a bare machine never serves, so the fleet is not configured
+    assert railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: ENV_ID}) is None
+    got = railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: ENV_ID.upper(),
+                                          railway.CHECKPOINT_VAR: "bird-runner-v10-x"})  # fmt: skip
+    assert got.environment_id == ENV_ID and got.checkpoint == "bird-runner-v10-x"
     with pytest.raises(lifecycle.DriverError):
         railway.RailwayDriver.from_env({railway.TOKEN_VAR: "t", railway.ENVIRONMENT_VAR: prod})
 
@@ -915,9 +1001,14 @@ def test_railway_driver_errors_are_codes_and_never_carry_a_token():
     gone.destroy("sbx_9")  # already gone: a success
     odd, _ = railway_rig(gql({"data": {"sandbox": {"status": "RUNNING", "domains": [{"domain": "evil.example.com/x?y"}]}}}))
     assert odd.status("sbx_1").url is None  # an answer never supplies a path
-    bad_session, _ = railway_rig({railway.SESSIONS_URL: lambda body: httpx.Response(200, json={"token": "t", "url": "http://x"})})
+    bad_session, _ = railway_rig({railway.SESSIONS_URL: lambda body: httpx.Response(200, json={"token": "t", "baseUrl": "http://x"})})
+    bad_session.exec_via = "http"
     with pytest.raises(lifecycle.DriverError):
-        bad_session.keepalive("sbx_1")
+        bad_session.exec("sbx_1", "true")
+    failed, _ = railway_rig(gql({"data": {"sandboxExec": {"exitCode": 1, "stdout": "runner-not-ready", "stderr": ""}}}))
+    with pytest.raises(lifecycle.DriverError) as e:
+        failed.start("sbx_1", spec_of())
+    assert e.value.code == "refused" and "runner-not-ready" in str(e.value)
 
 
 def test_the_manager_drives_the_railway_driver_end_to_end_on_the_mock():
@@ -925,10 +1016,11 @@ def test_the_manager_drives_the_railway_driver_end_to_end_on_the_mock():
     db = Mem()
     alice = f"user:{db.new_account()}"
     m = Manager(db, drv, SECRET, clock=db.now, sleep=db.now.sleep,
-                health=lambda url, token: {"ok": True} if url == "https://bird-abc-8080.up.railway.app" else None)  # fmt: skip
+                health=lambda url, token: ({"ok": True, "ready": True, "network": "isolated", "sessions": "separated"}
+                                           if url == "https://bird-abc-8080.up.railway.app" else None))  # fmt: skip
     got = m.ensure(alice, "p", atelier())
     assert got.ready and got.url == "https://bird-abc-8080.up.railway.app"
-    sent = seen[0][2]["variables"]["input"]["env"]
+    sent = seen[0][2]["variables"]["input"]["variables"]
     assert sent["RUNNER_TOKEN"] == got.token and sent["RUNNER_PACKAGES"] == "pypi,npm" and sent["PORT"] == "8080"
     assert not [k for k in sent if k.startswith("BIRD_") or "SUPABASE" in k or "RAILWAY" in k]  # no secret of Bird's
 
@@ -963,9 +1055,15 @@ def test_migration_is_private_and_for_the_service_role_only():
     assert "to anon" not in sql and "to authenticated" not in sql
     assert "check (level = 'atelier' or (network = 'none' and setup = ''))" in sql  # the hard gate, in the table too
     assert ">= 20" in sql and policy.MAX_POLICIES == store.MAX_POLICIES == 20
+    pool = (ROOT / "deploy/supabase/migrations/0023_environment_pool.sql").read_text(encoding="utf-8")
     for op in store.OPS:
-        assert f"'{op}'" in sql, op
-    code = "\n".join(ln.split("--")[0] for ln in sql.lower().splitlines())  # the statements, without the comments
+        assert f"'{op}'" in pool, op  # 0023 re-creates the one function in full
+        assert f"'{op}'" in sql or op in store.POOL_OPS, op
+    assert pool.count("security definer") == 1 and "alter table bird.environment_pool enable row level security" in pool
+    assert "revoke all on bird.environment_pool from public, anon, authenticated" in pool and "create policy" not in pool
+    assert "grant execute on function public.bird_environments(text, uuid, jsonb) to service_role" in pool
+    assert "to anon" not in pool and "to authenticated" not in pool
+    code = "\n".join(ln.split("--")[0] for ln in (sql + pool).lower().splitlines())  # the statements, no comments
     for column in ("token", "secret", "password", "sealed"):  # no secret is stored
         assert column not in code, column
 

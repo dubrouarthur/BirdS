@@ -117,7 +117,8 @@ class Policy:
 
 BUILTIN = {
     "calcul": Policy("calcul", "calcul", "calcul"),
-    "atelier": Policy("atelier", "atelier", "atelier"),
+    # the owner (11/12/2026): inside an Atelier machine anything goes, its only way out is the package registries
+    "atelier": Policy("atelier", "atelier", "atelier", "packages"),
 }
 
 
