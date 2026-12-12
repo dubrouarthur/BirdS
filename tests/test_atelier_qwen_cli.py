@@ -222,6 +222,8 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
             assert repo.files_at(None)["main.py"] == expected.encode()
             canvases = [e for e in events if e["type"] == "canvas"]
             if i < 2:
+                assert "1 commande terminée sans erreur" in run.answer and "aucun test ni programme" not in run.answer
+                assert "python3 main.py" not in run.answer
                 assert len(canvases) == 1 and canvases[0]["phase"] == "final"
                 assert code.files_of(canvases[0]["doc"])[0]["text"] == expected
                 assert run.canvas["version"] == i + 1

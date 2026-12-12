@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from birds.harness.agent import Run, Step
+from birds.web import canvas_work
 from birds.workshop.engine import Mapper, classify
 
 
@@ -38,3 +40,23 @@ def test_one_line_write_uses_the_project_path(lang, one):
 def test_a_crashed_process_never_reports_a_success():
     assert classify(0, {"ok": True}) == ""
     assert classify(137, {"ok": True}) == "crash"
+
+
+@pytest.mark.parametrize("lang,passed,failed", [
+    ("fr", "1 commande terminée sans erreur", "1 échec sur 2 commandes"),
+    ("en", "1 command completed without errors", "1 of 2 commands failed"),
+])
+def test_summary_uses_private_shell_statuses_without_claiming_browser_or_test_coverage(lang, passed, failed):
+    from types import SimpleNamespace
+
+    repo = SimpleNamespace(ref=lambda: "head")
+    run = Run(steps=[Step(0, "run_shell_command", {"command": "private"}, result="secret output")])
+    summary = canvas_work.summary(repo, {"base": "head"}, run, lang, page=False, checker=False)
+    assert passed in summary and "test" not in summary and "private" not in summary and "secret" not in summary
+    run.steps.append(Step(1, "run_shell_command", {}, error="engine_tool"))
+    summary = canvas_work.summary(repo, {"base": "head"}, run, lang, page=True, checker=False)
+    assert failed in summary and passed not in summary and "Runner" not in summary
+    assert ("Non vérifié dans le navigateur." if lang == "fr" else "Not verified in the browser.") in summary
+    run.steps.pop(0)
+    summary = canvas_work.summary(repo, {"base": "head"}, run, lang, page=False, checker=False)
+    assert ("La commande a échoué" if lang == "fr" else "The command failed") in summary

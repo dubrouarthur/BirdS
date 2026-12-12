@@ -1078,7 +1078,8 @@ _WHY_NOT = {
 }  # fmt: skip
 
 
-def verified_lines(project: dict, head: str | None, lang: str, page: bool = True, checker: bool = True) -> list[str]:
+def verified_lines(project: dict, head: str | None, lang: str, page: bool = True, checker: bool = True,
+                   *, commands=()) -> list[str]:
     """What was verified this turn and what was not, as the harness saw it (never the model's words):
 
     - the last command, named as a command with its exit state. Until 11/12/2026 any command that exited 0 was
@@ -1098,6 +1099,20 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
             state = ("délai dépassé" if fr else "timed out") if last.get("timed_out") else f"exit {last.get('exit')}"
             said = f"Dernière commande : `{cmd}` échoue ({state})" if fr else f"Last command: `{cmd}` fails ({state})"
         out.append(said + ((" (sur une version antérieure)" if fr else " (on an earlier version)") if stale else "") + ".")
+    elif commands:
+        # Atelier only retains a status per finished shell step. The command, its output and the exact file
+        # revision it ran against are private to the VM. Never call this a test of the final version.
+        n = len(commands)
+        s = "s" if n > 1 else ""
+        failed = sum(bool(step.error) for step in commands)
+        if failed and n == 1:
+            out.append("La commande a échoué dans l’Atelier." if fr else "The command failed in Atelier.")
+        elif failed:
+            out.append(f"{failed} échec{'s' if failed > 1 else ''} sur {n} commandes dans l’Atelier."
+                       if fr else f"{failed} of {n} commands failed in Atelier.")
+        else:
+            out.append(f"{n} commande{s} terminée{s} sans erreur dans l’Atelier."
+                       if fr else f"{n} command{s} completed without errors in Atelier.")
     pg = project.get("last_page") or {}
     if pg.get("checked"):
         stale = bool(head) and pg.get("head") != head
@@ -1144,9 +1159,9 @@ def verified_lines(project: dict, head: str | None, lang: str, page: bool = True
                        else "No usage check played in the browser.")  # fmt: skip
     elif page:
         # ``checker``: check_page was offered this turn (Bird Runner configured); a check that could not run says why
-        why = _WHY_NOT["fr" if fr else "en"].get(str(pg.get("reason") or ("" if checker else "runner_off")), "")
+        why = _WHY_NOT["fr" if fr else "en"].get(str(pg.get("reason") or ("" if checker or commands else "runner_off")), "")
         out.append(("Non vérifié dans le navigateur" if fr else "Not verified in the browser") + (f" ({why})." if why else "."))
-    elif not last:
+    elif not last and not commands:
         out.append("Non vérifié : aucun test ni programme lancé." if fr else "Not verified: no test or program was run.")
     return out
 
@@ -1169,8 +1184,9 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
                  for c in ch], fr) + _saved(made, fr))  # fmt: skip
     elif not (project.get("made") or []):
         lines.append("Aucun fichier modifié." if fr else "No file changed.")
-    if changed or project.get("last_run") or project.get("last_page"):
-        lines.extend(verified_lines(project, head, lang, page, checker))
+    commands = [s for s in getattr(run, "steps", None) or [] if s.tool == "run_shell_command"]
+    if changed or project.get("last_run") or project.get("last_page") or commands:
+        lines.extend(verified_lines(project, head, lang, page, checker, commands=commands))
     left = [t["text"] for t in project.get("todos") or [] if t.get("status") != "done"]
     if left:
         lines.append(("Reste à faire : " if fr else "Left to do: ") + "; ".join(left[:5]) + ".")
