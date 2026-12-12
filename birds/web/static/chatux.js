@@ -225,24 +225,17 @@ export function setRunAsk(on) {
 export const runAskPayload = () => (runAsk() === null ? {} : { runner_ask: runAsk(), run_ask: runAsk() });
 
 /** The « Bird Runner » row at the foot of « + Outils »: one switch, off by default. */
-export function runAskRow({ onLeave } = {}) {
+export function runAskRow() {
   const sw = h(
     "button",
     { class: "switch", type: "button", role: "switch", id: "ra-switch", "aria-checked": String(runAsk() === true), "aria-labelledby": "ra-label", "aria-describedby": "ra-hint", "data-act": "run-ask" },
     h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })),
   );
-  sw.addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
   sw.addEventListener("click", () => {
     const on = sw.getAttribute("aria-checked") !== "true";
     setRunAsk(on);
     sw.setAttribute("aria-checked", String(on));
     announce(t(on ? "ra.on" : "ra.off"));
-  });
-  sw.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    onLeave?.();
   });
   const row = h(
     "div",
@@ -251,13 +244,12 @@ export function runAskRow({ onLeave } = {}) {
     h("div", { class: "ra-row" }, h("span", { class: "ra-label", id: "ra-label", text: t("ra.label") }), sw),
     h("p", { class: "ss-note", id: "ra-hint", text: t("ra.hint") }),
   );
-  row.addEventListener("mousedown", (e) => e.preventDefault());
   return row;
 }
 
 /** Keep the catalogue separate from slash commands so opening it never changes the draft. */
 export function toolsHeader(title, onOpen, onLeave) {
-  const browse = button("btn-outline btn-small", "connect_mcp", t("ss.connectors"), onOpen, {
+  const browse = button("btn-quiet ss-connect", "connect_mcp", t("nav.connectors"), onOpen, {
     "data-act": "cn-catalog", "aria-haspopup": "dialog",
     onmousedown: (e) => e.preventDefault(),
     onkeydown: (e) => {
@@ -267,13 +259,32 @@ export function toolsHeader(title, onOpen, onLeave) {
       onLeave();
     },
   });
-  return h("div", { class: "ss-head" }, h("p", { class: "eyebrow", text: title }), browse);
+  browse.append(h("span", { class: "ss-copy", text: t("ss.apps") }), icon("chevron"));
+  return h("div", { class: "ss-head" }, browse, title && h("p", { class: "eyebrow", text: title }));
 }
 
-/** The « Recherche » part at the foot of « + Outils »: two small groups of radios (sources, speed) and one line
- * saying that the model still decides. Mouse and touch keep the message box focused; from the keyboard,
- * Shift+Tab from the message box reaches it, the arrows move within a group, Escape goes back. */
-export function scopeFooter({ onChange, onLeave, runner = false } = {}) {
+/** Follow the rendered rows, including saved requests and an incomplete last row. */
+export function moveAction(list, index, key) {
+  const cells = [...list.querySelectorAll("[role=option]")];
+  if (key === "ArrowRight" || key === "ArrowLeft")
+    return (index + (key === "ArrowRight" ? 1 : -1) + cells.length) % cells.length;
+  const step = key === "ArrowDown" ? 1 : -1;
+  const start = cells[index].getBoundingClientRect();
+  let best = index, row;
+  for (let n = 1; n < cells.length; n++) {
+    const i = (index + step * n + cells.length) % cells.length;
+    const r = cells[i].getBoundingClientRect();
+    if (r.top === start.top) continue;
+    if (row !== undefined && r.top !== row) break;
+    row = r.top;
+    best = i;
+    if (step * (r.left - start.left) >= 0) break;
+  }
+  return best;
+}
+
+/** Search and execution retain their own radio/switch keyboard controls when expanded. */
+export function scopeFooter({ onChange, onLeave, runner = false, notes } = {}) {
   const group = (key, values, field) => {
     const id = `ss-${key}`;
     const buttons = values.map((v) => {
@@ -288,7 +299,6 @@ export function scopeFooter({ onChange, onLeave, runner = false } = {}) {
         },
         t(`ss.${field === "sources" ? "src" : "depth"}.${v}`),
       );
-      b.addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
       b.addEventListener("click", () => pick(field, v));
       b.addEventListener("keydown", (e) => {
         const i = values.indexOf(v);
@@ -298,10 +308,6 @@ export function scopeFooter({ onChange, onLeave, runner = false } = {}) {
           const next = values[(i + step + values.length) % values.length];
           pick(field, next);
           box.querySelector(`[data-ss="${field}:${next}"]`)?.focus();
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          onLeave?.();
         }
       });
       return b;
@@ -329,16 +335,27 @@ export function scopeFooter({ onChange, onLeave, runner = false } = {}) {
     announce(t("ss.changed", { what: SS.label(scope, t) }));
     onChange?.(scope);
   };
-  const box = h(
-    "div",
-    { class: "ss-box", role: "group", "aria-labelledby": "ss-title" },
-    h("p", { class: "eyebrow ss-title", id: "ss-title", text: t("ss.title") }),
+  const details = h(
+    "details", null,
+    h("summary", { class: "btn btn-quiet btn-small", id: "ss-toggle" },
+      icon("gear"), t(runner ? "ss.settings" : "ss.title"), icon("chevron")),
     group("sources", SS.SOURCES, "sources"),
     group("speed", SS.DEPTHS, "depth"),
     h("p", { class: "ss-note", text: t("ss.note") }),
-    runner ? runAskRow({ onLeave }) : null,
+    runner ? runAskRow() : null,
   );
-  box.addEventListener("mousedown", (e) => e.preventDefault()); // a tap on its words keeps the menu open
+  const box = h("div", { class: "ss-box" }, details, notes);
+  box.addEventListener("mousedown", (e) => e.preventDefault());
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    onLeave?.();
+  });
+  details.addEventListener("toggle", () => {
+    const menu = box.parentElement;
+    if (menu) menu.scrollTop = details.open ? box.offsetTop : 0;
+  });
   sync();
   return box;
 }

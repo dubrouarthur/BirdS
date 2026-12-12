@@ -5,7 +5,8 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Parts: the message queue while Bird answers (queue), editing a sent question makes a branch « ‹ 2/3 › » (branch),
 // an answer that picks up after a dropped connection or a reload (resume), importing a ChatGPT / Claude export
-// (import), the search sources and speed in « + Outils » (scope). At 360 px and 1280 px, light and dark, French and
+// (import), direct catalogue access (connectors), the actions and search settings in « + Outils » (scope).
+// At 360 px and 1280 px, light and dark, French and
 // English. No third-party request, no CSP or script error, no native dialog, no horizontal scroll.
 // ONLY=<config part> narrows the configs, PART=<name,name> the parts.
 const { chromium } = require("playwright");
@@ -377,10 +378,53 @@ async function openToolsMenu(page) {
   await page.waitForSelector("#slash-menu:not([hidden]) .ss-box", { timeout: 8000 });
 }
 
+part("connectors", async (page, name, fail, shot) => {
+  await newChat(page);
+  const phone = await page.locator("#btn-tools").isHidden();
+  const draft = "Mon brouillon…";
+  await page.fill("#composer-input", draft);
+  const checkCatalog = async (target) => {
+    await page.waitForSelector('.cn-catalog[open] input[type="search"]', { timeout: 8000 });
+    if (phone && await page.locator("body.side-open, #photo-menu:not([hidden])").count()) fail("mobile menu did not close");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".cn-catalog", { state: "detached", timeout: 3000 });
+    if (!(await page.locator(target + ":focus").count())) fail("focus did not return to " + target);
+    if ((await page.inputValue("#composer-input")) !== draft) fail("opening the catalogue changed the draft");
+  };
+  if (phone) await page.click("#btn-menu");
+  await page.waitForSelector("#nav-connectors");
+  await page.press("#nav-connectors", "Enter");
+  await checkCatalog(phone ? "#btn-menu" : "#nav-connectors");
+  if (phone) {
+    await page.tap("#btn-photo");
+    await shot("5-mobile-actions");
+    await page.tap("#plus-connectors");
+    await checkCatalog("#btn-photo");
+  }
+  await page.fill("#composer-input", "");
+});
+
 part("scope", async (page, name, fail, shot) => {
   await newChat(page);
   await page.evaluate(() => localStorage.removeItem("bird.searchScope"));
   await openToolsMenu(page);
+  if (await page.locator(".ss-box details[open]").count()) fail("scope: settings expanded on open");
+  const visible = await page.locator("#slash-menu").evaluate((menu) => {
+    const r = menu.getBoundingClientRect();
+    return [...menu.querySelectorAll(".ss-connect, [role=option], #ss-toggle, .nt-menu-open")].every((item) => {
+      const { top, bottom, left, right, width } = item.getBoundingClientRect();
+      return width && top >= r.top && bottom <= r.bottom && left >= r.left && right <= r.right;
+    });
+  });
+  if (!visible) fail("scope: clipped quick actions");
+  await shot("5-tools");
+  const phone = await page.locator("#btn-tools").isHidden();
+  for (const [arrow, key] of [["Right", "site"], ["Left", "deck"], ["Down", phone ? "brief" : "recipe"], ["Up", "deck"]]) {
+    await page.keyboard.press("Arrow" + arrow);
+    if ((await page.getAttribute("#composer-input", "aria-activedescendant")) !== "slash-" + key)
+      fail("scope: Arrow" + arrow + " did not move to " + key);
+  }
+  await page.press("#ss-toggle", "Enter");
   const checked = (sel) => page.getAttribute(`[data-ss="${sel}"]`, "aria-checked");
   if ((await checked("sources:web")) !== "true" || (await checked("depth:fast")) !== "true")
     fail("scope: the default is not Web · Quick");
@@ -406,6 +450,8 @@ part("scope", async (page, name, fail, shot) => {
   await page.keyboard.press("Shift+Tab");
   if (!(await page.locator('[data-ss="sources:public"]:focus').count())) fail("scope: the selected source is not reachable");
   await page.keyboard.press("Shift+Tab");
+  if (!(await page.locator("#ss-toggle:focus").count())) fail("scope: cannot collapse the settings");
+  await page.keyboard.press("Shift+Tab");
   if (!(await page.locator('#slash-menu [data-act="cn-catalog"]:focus').count())) fail("scope: the connector catalogue is not reachable");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
@@ -429,6 +475,7 @@ part("scope", async (page, name, fail, shot) => {
   if (!first || first.sources !== "public" || first.depth !== "deep") fail(`scope: sent ${JSON.stringify(first)}`);
   // back to the default: nothing kept, nothing sent
   await openToolsMenu(page);
+  await page.click("#ss-toggle");
   await page.click('[data-ss="sources:web"]');
   await page.click('[data-ss="depth:fast"]');
   if (await page.evaluate(() => localStorage.getItem("bird.searchScope"))) fail("scope: the default is stored");
@@ -488,5 +535,5 @@ part("scope", async (page, name, fail, shot) => {
     console.log(problems.join("\n"));
     process.exit(1);
   }
-  console.log("ok: chat comforts (queue, branch, resume, import, search scope); no third-party request, no CSP error");
+  console.log("ok: chat comforts (queue, branch, resume, import, connectors, search scope); no third-party request, no CSP error");
 })();

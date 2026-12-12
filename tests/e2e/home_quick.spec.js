@@ -133,6 +133,8 @@ async function home(browser, opts) {
   const p = await page(browser, opts);
   const fr = opts.lang === "fr";
   // the welcome: its own title (the energy philosophy), real buttons, « Site & mini-app » first
+  await p.waitForSelector("#welcome[open] .w-title", { timeout: 8000 });
+  await p.locator("#welcome").evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished.catch(() => null))));
   const w = await p.evaluate(() => {
     const d = document.querySelector("#welcome");
     const r = d.getBoundingClientRect();
@@ -524,7 +526,7 @@ async function settings(browser, opts) {
   await backToChat(p);
   p.plan = ["ok"];
   await p.fill("#composer-input", "Bonjour");
-  await p.keyboard.press("Control+Enter");
+  await Promise.all([p.waitForResponse("**/api/chat"), p.keyboard.press("Control+Enter")]);
   await p.waitForFunction(
     () => !document.querySelector('.turn-bird[aria-busy="true"]'),
     null,

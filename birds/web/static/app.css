@@ -13198,15 +13198,16 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 #starters > li {
   grid-column: auto;
   grid-row: auto;
-  flex: none;
+  flex: 1 0 auto;
 }
 #starters .starter {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  inline-size: auto;
+  inline-size: 100%;
   block-size: auto;
-  min-block-size: 38px;
+  min-block-size: 44px;
   padding: 0 14px 0 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -13257,8 +13258,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
     gap: 8px;
   }
   #starters .starter {
-    inline-size: 100%;
-    min-block-size: 44px;
+    justify-content: start;
     border-radius: var(--radius);
     padding-inline: 12px 10px;
   }
@@ -13302,8 +13302,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 .main.is-home .slash {
   max-block-size: min(60vh, calc(6 * 44px + 48px));
 }
-/* one scroll only: the actions scroll inside the menu, the search choice (« + Outils ») stays fixed at its foot;
-   the menu itself never scrolls (two nested scrollbars, 10/12/2026) */
+/* Typed commands scroll in the list. The tools grid scrolls as one menu (chatux.css). */
 .slash:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -13316,16 +13315,6 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 .slash > :not(#slash-list) {
   flex: none;
 }
-.main.is-home .slash:has(> [role="group"]) {
-  max-block-size: min(72vh, calc(6 * 44px + 220px));
-}
-@media (max-height: 660px) {
-  /* Leave room for the header, message box and send button with browser controls visible. */
-  .main.is-home .slash:has(> [role="group"]) {
-    max-block-size: min(66dvh, max(120px, 100dvh - 180px));
-  }
-}
-
 /* ---- C10: one composer layout on a phone: [+] [Auto] … [model] [Send] */
 .photo-ic-plus,
 .plus-opt {

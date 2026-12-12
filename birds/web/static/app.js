@@ -2623,7 +2623,7 @@ function updateSlash() {
       h("ul", { role: "none" }, list.map((a, k) => row(a, from + k))),
     );
   const title = t(withDoc() ? "qa.withdoc" : "qa.title");
-  const header = slashBrowse && CU ? CU.toolsHeader(title, openChatConnectors, closeTools)
+  const header = slashBrowse && CU ? CU.toolsHeader(mine ? "" : title, () => openChatConnectors(input()), closeTools)
     : mine ? null : h("p", { class: "eyebrow", text: title });
   menu.replaceChildren(
     ...(header ? [header] : []),
@@ -2638,22 +2638,22 @@ function updateSlash() {
         : matches.map(row),
     ),
   );
-  // « + Outils » (not a « / » typed): the search sources and speed at its foot (chatux.js, tools/scope.py)
-  // + « Bird Runner › Demander avant chaque exécution » where code can run (a runner tool is offered, or a code
-  // project is attached to the conversation: its work loop runs commands there)
-  const runner = (state.health?.tools || []).some((x) => ["run_python", "run_command", "file_job"].includes(x)) || !!state.health?.runner || !!state.conv?.repo;
-  if (slashBrowse && CU) menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools, runner }));
+  if (slashBrowse && CU) {
+    const runner = (state.health?.tools || []).some((x) => ["run_python", "run_command", "file_job"].includes(x)) || !!state.health?.runner || !!state.conv?.repo;
+    menu.append(CU.scopeFooter({ onChange: markScope, onLeave: closeTools, runner, notes: NT?.menuRow(closeTools) }));
+  }
   input().setAttribute(
     "aria-activedescendant",
     `slash-${matches[slashIndex].key}`,
   );
   menu.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
 }
-async function openChatConnectors() {
-  closeTools();
+async function openChatConnectors(trigger) {
+  const view = state.view;
+  if (slashBrowse) closeTools();
   try {
     const [, connectors] = await Promise.all([loadConnectorsData(), import("./connectors.js")]);
-    if (state.view === "chat") await connectors.openConnectorCatalog(input());
+    if (state.view === view) await connectors.openConnectorCatalog(trigger);
   } catch {
     toast(t("lazy.failed"), "error", { action: { label: t("lazy.reload"), run: () => location.reload() } });
   }
@@ -2684,6 +2684,7 @@ function openTools() {
   slashBrowse = !$("slash-menu").hidden && slashBrowse ? false : true;
   slashIndex = 0;
   updateSlash();
+  $("slash-menu").scrollTop = 0;
   input().focus();
 }
 /** An action fills the message box with its request and selects the part to make one's own (never sent as is,
@@ -5267,6 +5268,11 @@ function bind() {
   el.addEventListener("keydown", (e) => {
     const matches = !$("slash-menu").hidden && slashMatches();
     if (matches && matches.length) {
+      if (slashBrowse && CU && /^Arrow(Down|Up|Right|Left)$/.test(e.key)) {
+        e.preventDefault();
+        slashIndex = CU.moveAction($("slash-list"), slashIndex, e.key);
+        return updateSlash();
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         slashIndex =
@@ -5376,6 +5382,15 @@ function bind() {
     setPhotoMenu(false);
     openTools();
   });
+  for (const id of ["nav-connectors", "plus-connectors"]) $(id).prepend(icon("connect_mcp"));
+  $("nav-connectors").addEventListener("click", () => {
+    closeDrawer();
+    openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
+  });
+  $("plus-connectors").addEventListener("click", () => {
+    setPhotoMenu(false);
+    openChatConnectors($("btn-photo"));
+  });
   $("photo-pick").addEventListener("click", () => $("photo-library").click());
   // the scrim takes the tap that closes the sheet, so it never reaches the example card under it
   $("photo-scrim").addEventListener("click", (e) => {
@@ -5443,6 +5458,7 @@ function bind() {
       m.setNotesHooks({ conv: () => state.conv, temporary: (c) => !!pz.isTemp(c), save: (c) => saveConv(c) });
       $("btn-notes")?.addEventListener("click", (e) => m.openNotes(e.currentTarget));
       m.syncTop();
+      if (slashBrowse) updateSlash();
     })
     .catch(() => {});
   import("./chatux.js")

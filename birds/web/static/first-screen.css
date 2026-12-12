@@ -2627,15 +2627,16 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 #starters > li {
   grid-column: auto;
   grid-row: auto;
-  flex: none;
+  flex: 1 0 auto;
 }
 #starters .starter {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  inline-size: auto;
+  inline-size: 100%;
   block-size: auto;
-  min-block-size: 38px;
+  min-block-size: 44px;
   padding: 0 14px 0 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -2682,8 +2683,7 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
       gap: 8px;
     }
   #starters .starter {
-      inline-size: 100%;
-      min-block-size: 44px;
+      justify-content: start;
       border-radius: var(--radius);
       padding-inline: 12px 10px;
     }
@@ -2733,9 +2733,6 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 }
 .slash > :not(#slash-list) {
   flex: none;
-}
-.main.is-home .slash:has(> [role="group"]) {
-  max-block-size: min(72vh, calc(6 * 44px + 220px));
 }
 .photo-ic-plus, .plus-opt {
   display: none;
@@ -3504,32 +3501,6 @@ body.rp-open {
   content: "·";
   margin-inline-end: 4px;
   color: var(--muted);
-}
-.nt-menu {
-  margin-block-start: 10px;
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--line);
-}
-.nt-menu-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  min-block-size: 36px;
-}
-.nt-menu-hint {
-  flex: 1 1 12rem;
-  font-size: var(--fs-xs, 12px);
-  color: var(--muted);
-}
-.nt-menu-open {
-  flex: none;
-}
-@media (max-width: 640px) {
-  .nt-menu-foot {
-      position: static;
-    }
 }
 #btn-notes .icon {
   color: var(--ink-2, var(--ink));

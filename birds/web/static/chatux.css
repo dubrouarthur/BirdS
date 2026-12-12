@@ -159,14 +159,122 @@
   }
 }
 
-/* ------------------------------------------------------------ « + Outils » › Recherche: sources and speed */
+/* Browse uses a single scroll surface. Typing / keeps the compact command list. */
+#slash-menu:has(> .ss-head) {
+  container-type: inline-size;
+  max-block-size: clamp(120px, 100dvh - 174px, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ss-head {
+  padding: 2px;
+}
+.ss-head .ss-connect {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  width: 100%;
+  gap: 4px 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  text-align: start;
+  background: var(--surface-2);
+  font-weight: 650;
+}
+.ss-connect:hover {
+  background: var(--hover);
+}
+.ss-connect .icon:first-child {
+  font-size: 1.2rem;
+  color: var(--accent);
+}
+.ss-copy {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--muted);
+  white-space: normal;
+}
+.ss-head .eyebrow {
+  padding-block-start: 12px;
+}
+@media (max-height: 610px) {
+  .ss-head .eyebrow {
+    display: none;
+  }
+}
+#slash-menu .ss-head + #slash-list,
+.ss-head + #slash-list .slash-group ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
+  max-block-size: none;
+  overflow: visible;
+}
+.ss-head + #slash-list .slash-group {
+  grid-column: 1 / -1;
+}
+.ss-head + #slash-list .slash-name {
+  display: none;
+}
+.ss-head + #slash-list [role=option] {
+  display: flex;
+  gap: 6px;
+  padding: 4px 6px;
+  overflow-wrap: anywhere;
+}
+.ss-head + #slash-list .chip-icon {
+  flex: none;
+}
 .ss-box {
-  position: sticky;
-  inset-block-end: -6px;
-  margin: 6px -6px -6px;
-  padding: 8px 12px 10px;
-  border-block-start: 1px solid var(--line);
-  background: var(--surface);
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+.ss-box details[open] {
+  width: 100%;
+}
+#ss-toggle {
+  width: fit-content;
+  list-style: none;
+  white-space: normal;
+}
+#ss-toggle::-webkit-details-marker {
+  display: none;
+}
+.ss-box details[open] #ss-toggle {
+  margin-bottom: 6px;
+}
+.ss-box details[open] #ss-toggle .icon:last-child {
+  transform: rotate(90deg);
+}
+@container (max-width: 555px) {
+  .ss-head .ss-connect {
+    grid-template-columns: auto 1fr auto;
+    row-gap: 0;
+  }
+  .ss-connect .icon {
+    grid-row: span 2;
+  }
+  .ss-copy {
+    grid-area: 2 / 2;
+  }
+  #slash-menu .ss-head + #slash-list,
+  .ss-head + #slash-list .slash-group ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ss-head + #slash-list .chip-icon {
+    inline-size: 19px;
+  }
+  .ss-head + #slash-list .slash-title {
+    font-size: .825rem;
+    line-height: 1.25;
+  }
+  .ss-box .btn {
+    padding-inline: 6px;
+  }
 }
 .ss-box .ss-title {
   padding: 0 0 6px;
@@ -222,16 +330,12 @@
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);
 }
-.ss-head,
 .ra-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-block-size: 36px;
-}
-.ss-head {
-  margin-block-end: 6px;
 }
 .ra-label {
   font-size: 0.9rem;
@@ -262,31 +366,5 @@
   }
   .ss-opt {
     min-block-size: 36px;
-  }
-}
-/* On short screens the search, notepad and runner controls can consume the whole menu.
-   Give quick actions and settings one scroll area. A typed slash keeps its compact list. */
-@media (max-width: 760px), (max-height: 700px) {
-  #slash-menu:not([hidden]):has(> .ss-head) {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scroll-padding-block-start: 56px;
-  }
-  #slash-menu > .ss-head {
-    position: sticky;
-    inset-block-start: -6px;
-    background: var(--surface);
-    z-index: 1;
-    margin: -6px -6px 6px;
-    padding: 6px;
-    border-block-end: 1px solid var(--line);
-  }
-  #slash-menu > .ss-head + #slash-list {
-    flex: none;
-    max-block-size: none;
-    overflow: visible;
-  }
-  #slash-menu > .ss-box {
-    position: static;
   }
 }
