@@ -94,6 +94,17 @@ def test_other_turns_keep_transcription_without_an_edit_instruction(monkeypatch,
     assert "Texte lu." in str(calls[-1]["messages"][-1]["content"])
 
 
+def test_previous_attachment_does_not_trigger_transcription_for_a_new_render(monkeypatch):
+    text = "fais un rendu ultra realiste de cette personne assise a un café a paris :"
+    uploads, calls, events = run(monkeypatch, text=text, model=models.BIRD_35B, auto=True, attachments=[
+        {"name": "ancien.txt", "content": "Document du tour précédent.", "fresh": False},
+    ])
+    assert len(calls) == 1 and "sans search_tools" in calls[0]["messages"][0]["content"]
+    parts = calls[0]["messages"][-1]["content"]
+    assert [p["image_url"]["url"] for p in parts if p["type"] == "image_url"] == [uploads[0]["url"]]
+    assert not any(e.get("tool") == "read_image" for e in events)
+
+
 def test_nonvision_edit_retains_transcription(monkeypatch):
     _, calls, events = run(monkeypatch, model=models.BIRD_S_4B, route="raw")
     assert len(calls) == 2
@@ -167,7 +178,8 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
         backend = HarnessBackend(client, tok, model=model.key, http=http,
                                  config={"agent_first": True, "router": "regex", "pin_dns": False})
         for i, (text, channel) in enumerate([
-            ("ameliore le met le dans un avion", 0), (followup, 2),
+            ("fais un rendu ultra realiste de cette personne assise a un café a paris :"
+             if model == models.BIRD_35B else "ameliore le met le dans un avion", 0), (followup, 2),
             ("Retouche cette image. Ajoute un bonnet.", 1), ("Reprends la version 1, ajoute des lunettes", 2),
         ]):
             calls.clear()

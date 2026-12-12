@@ -1,0 +1,23 @@
+.dr .ne-tools .na-toggle {order:-1; font-size:.82rem}
+.dr .ne-tools.na-selecting > :not(.nr-history,.wb-fsep,.na-toggle,.na-align) {display:none}
+.dr .ne-tools.na-selecting .na-align {margin-inline-start:auto; min-width:90px}
+.ne-slide .na-hit {
+  position:absolute; z-index:4; background:transparent; padding:0; border:1px dashed #476394a6;
+  cursor:pointer; touch-action:manipulation; border-radius:2px
+}
+.ne-slide .na-hit[aria-pressed=true] {
+  background:#1966ef12; border:2px solid #1763ec; box-shadow:0 0 0 1px #fff
+}
+.ne-slide .na-hit[aria-pressed=true]::after {
+  content:"✓"; position:absolute; right:-6px; top:-7px; color:white; background:#1453cf;
+  width:16px; height:16px; border-radius:50%; font:700 12px/16px var(--sans); pointer-events:none
+}
+.ne-slide .na-hit:focus-visible {outline:2px solid #214783; outline-offset:3px}
+@container office (max-width:440px) {
+  .ne-slide .na-hit[aria-pressed=true]::after {
+    width:12px; height:12px; top:-10px; right:-8px; font-size:10px; line-height:12px
+  }
+  .dr .ne-tools .na-toggle {padding-inline:5px}
+  .dr .ne-tools:has(.na-toggle) .nc-quick .btn-label {display:none}
+  .dr .ne-tools:has(.na-toggle) .ne-arrange {width:86px}
+}

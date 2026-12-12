@@ -761,10 +761,14 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in studio_ui) < 303_000
     # Keep the first-message transport separate from on-demand Office editors.
     # Native editing must never be fetched by a plain conversation.
-    revisions = {STATIC_DIR / "made-data.js", STATIC_DIR / "workbook-family.js"}
-    assert sum(p.stat().st_size for p in revisions) < 17_500
+    revisions = {STATIC_DIR / name for name in ("made-data.js", "workbook-family.js", "photo-intent.js")}
+    assert sum(p.stat().st_size for p in revisions) < 19_500
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
-    assert sum(p.stat().st_size for p in direct) < 54_600
+    # The multi-selection controls are only loaded with the native editor.
+    # Include the editor's undo/redo wiring in the same budget as the controls.
+    alignment = {STATIC_DIR / name for name in ("native-alignment.js", "native-alignment.css")}
+    assert sum(p.stat().st_size for p in direct | alignment) < 63_000
+    revisions |= alignment
     target = {STATIC_DIR / name for name in ("native-target.js", "native-target.css")}
     assert sum(p.stat().st_size for p in target) < 5_800
     revisions |= target

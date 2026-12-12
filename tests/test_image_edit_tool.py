@@ -38,6 +38,17 @@ def provider(monkeypatch):
     return Provider(fal_answer())
 
 
+@pytest.mark.parametrize(("lang", "expected"), [("fr", "Retoucher"), ("en", "click Edit")])
+def test_received_but_ambiguous_photo_never_prompts_reupload(tmp_path, provider, lang, expected):
+    token = IG.begin(IG.Caller("fixture", 1, upload_present=True))
+    try:
+        with pytest.raises(IG.ImageError, match=expected):
+            image.generate_image({"prompt": "Move them to a cafe", "edit": "change"}, ctx(tmp_path, provider, lang))
+        assert not provider.seen
+    finally:
+        IG.end(token)
+
+
 @pytest.mark.parametrize(("lang", "request_text", "prompt"), [
     ("fr", "Transforme-moi en personnage de BD", "Keep my expression, outfit and pose. Use a cartoon style."),
     ("en", "Redo this poster in English", "Replace “Soleil” with “Sun”. Preserve the layout and all other text."),

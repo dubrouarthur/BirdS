@@ -4321,7 +4321,7 @@ class HarnessBackend:
                 # scanned pages and document turns keep their searchable transcription.
                 pixels = None
                 model = getattr(agent.tok, "model", None)
-                if ((request.images or request.made) and not (api or pure_ocr or names) and cfg.widgets
+                if ((request.images or request.made) and not (api or pure_ocr or new_names) and cfg.widgets
                         and "generate_image" in cfg.allowed_tools):
                     from birds.harness import imagegen, vision
 

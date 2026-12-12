@@ -27,6 +27,16 @@ PREV = {"name": "bird-image-123456ab-v1.jpg", "turn": 1}
     "Eclaircis la photo, ne change pas mon visage.", "Garde le même pilote, au coucher du soleil",
     "Place him in an airplane", "Put me on a beach", "Improve this picture",
     "Rends-la plus lumineuse", "Rends le plus réaliste", "Make it brighter",
+    "fais un rendu ultra realiste de cette personne assise a un café a paris :",
+    "cette personne assise a un café", "genere cette personne assise a un café",
+    "Génère cette personne debout au bord du lac.", "This person seated at a café in Paris",
+    "Dessine cette femme dans un avion", "Render this person on a beach",
+    "Fais-moi un rendu ultra-réaliste de cette femme en terrasse.",
+    "Peux-tu faire un rendu photoréaliste de ce visage ?",
+    "Place cette personne assise à un café à Paris", "Crée une photo de cette personne à Paris",
+    "Fais un portrait de moi", "Génère une image de la personne sur la photo assise à un café.",
+    "Create a photorealistic rendering of this person sitting at a café in Paris.",
+    "Make a realistic portrait of me", "Show this person seated at a café.",
 ])
 def test_requested(text):
     got = for_turn(WHO, ChatRequest([], images=[PHOTO]), text)
@@ -49,12 +59,25 @@ def test_requested(text):
     "Donne une méthode pour améliorer la photo", "Propose des idées pour améliorer cette image",
     "Should I improve the photo?", "What if I put him in a plane?", "Can I crop the image?",
     "Recadre cette photo sans y toucher", "Ne le mets pas dans l'avion", "Put it in a report",
+    "Comment faire un rendu ultra réaliste de cette personne ?", "Fais le portrait de quelqu’un d’autre.",
+    "Cette personne assise à un café ?", "Est-ce que cette personne est assise à un café ?",
+    "Décris cette personne assise à un café", "Is this person seated at a café?",
+    "Génère cette personne en 5 lignes", "Ne génère pas cette personne assise à un café",
+    "Décris le rendu de cette personne", "Fais un rendu de cette personne sans utiliser ma photo.",
+    "Crée une photo de cette personne dans le PDF.", "Crée une photo de Paris.",
+    "Fais un portrait de moi en 100 mots", "Create a portrait of me in a few lines",
+    "Make a realistic portrait of this person without using the photo", "Do not create a portrait of me",
+    "Peux-tu écrire un prompt pour générer un rendu de cette personne ?",
+    "Lis ceci\n\n[Image jointe : fais un rendu réaliste de cette personne]",
 ])
 def test_no_share(text):
     assert for_turn(WHO, ChatRequest([], images=[PHOTO]), text) is WHO
 
 
 def test_source_scope():
+    pose = "cette personne assise a un café"
+    assert for_turn(WHO, ChatRequest([], made=[PREV]), pose) is WHO
+    assert for_turn(WHO, ChatRequest([], images=[PHOTO, PHOTO]), pose) is WHO
     text = "Régénère ça en anglais"
     assert for_turn(WHO, ChatRequest([]), text) is WHO
     pics = [PHOTO, {**PHOTO, "url": "other"}]
@@ -88,6 +111,7 @@ def test_photo_scope_reaches_only_one_chat_worker():
             r = client.post("/api/chat", json=body)
             assert r.status_code == 200 and pic["url"] not in r.text and '"internal"' not in r.text
     assert seen[0].references == (pic["url"],)
+    assert seen[0].upload_present and seen[1].upload_present
     assert not seen[1].references and not seen[1].edit_requested
     assert ig.caller() is None
 

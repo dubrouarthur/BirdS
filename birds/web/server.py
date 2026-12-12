@@ -2463,7 +2463,7 @@ def create_app(
 
         from birds.harness import imagegen as imagegen_mod
 
-        image_who = app.state.image_caller(request, member)  # read here: the request is this thread's
+        image_who = app.state.image_caller(request, member, upload_present=bool(images))
         if (images or made_in) and isinstance(last_user, str):
             image_who = images_web.for_turn(image_who, chat_request, last_user)
 

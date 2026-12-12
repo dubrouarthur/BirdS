@@ -20,7 +20,7 @@ function answer(version, jpeg) {
   };
 }
 
-async function scenario(browser, lang, typed = false) {
+async function scenario(browser, lang, typed = false, source = "") {
   const phone = lang === "fr";
   const p = await browser.newPage({ viewport: phone ? { width: 360, height: 780 } : { width: 1280, height: 840 },
     isMobile: phone, hasTouch: phone, colorScheme: phone ? "light" : "dark" });
@@ -66,6 +66,46 @@ async function scenario(browser, lang, typed = false) {
     const body = [turn, { type: "final", pending: [] }, { type: "done" }].map(e => `data: ${JSON.stringify(e)}\n\n`).join("");
     return route.fulfill({ contentType: "text/event-stream", body });
   });
+  if (source) {
+    const text = "fais un rendu ultra realiste de cette personne assise a un café a paris :";
+    await p.fill("#composer-input", text);
+    if (source === "paste") {
+      // Exercise the real composer paste handler with a synthetic clipboard only.
+      assert.equal(await p.locator("#composer-input").evaluate(async el => {
+        const c = document.createElement("canvas");
+        c.width = 920; c.height = 640;
+        const g = c.getContext("2d");
+        g.fillStyle = "#1f355a"; g.fillRect(0, 0, c.width, c.height);
+        const blob = await new Promise(resolve => c.toBlob(resolve, "image/png"));
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(new File([blob], "image.png", { type: blob.type }));
+        return !el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+      }), true);
+    } else {
+      await p.setInputFiles("#file-input", { name: "image.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64") });
+    }
+    await p.locator(".att-tray .att-card img").waitFor();
+    await p.click("#btn-send");
+    await p.locator(".image-picture").waitFor();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].messages.at(-1).content, text);
+    assert.equal(sent[0].images?.length, 1);
+    const [image] = sent[0].images;
+    assert.equal(image.name, source === "paste" ? "image.png" : "image.jpg");
+    assert.ok(image.url.startsWith("data:image/jpeg;base64,"));
+    const size = await p.evaluate(async url => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(url.split(",")[1]), c => c.charCodeAt(0))]));
+      return [bitmap.width, bitmap.height];
+    }, image.url);
+    assert.deepEqual(size, source === "paste" ? [920, 640] : [900, 900]);
+    assert.equal(sent[0].made, undefined);
+    assert.deepEqual(sent[0].attachments, []);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    console.log(lang, source, "one full-size reference, no duplicate made file");
+    await p.close();
+    return;
+  }
   await p.setInputFiles("#file-input", [
     { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Excluded private file") },
     { name: "poster.jpg", mimeType: "image/jpeg", buffer: Buffer.from(jpeg, "base64") },
@@ -167,6 +207,8 @@ async function scenario(browser, lang, typed = false) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    await scenario(browser, "fr", true, "paste");
+    await scenario(browser, "en", true, "picker");
     for (const lang of ["fr", "en"]) {
       await scenario(browser, lang);
       await scenario(browser, lang, true);

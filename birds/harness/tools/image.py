@@ -228,6 +228,14 @@ def generate_image(args: dict, ctx) -> str:
             # A tool call alone cannot consent to sending a past image (e.g. on a document analysis turn).
             picture = previous(ctx) if who is None or who.edit_requested else None
             if not picture:
+                if who and who.upload_present and not who.edit_requested:
+                    raise IG.ImageError(
+                        "bad_reference",
+                        "La photo a été reçue. Pour la modifier, invite la personne à cliquer sur « Retoucher » "
+                        "sous la bonne photo. Ne demande pas de la renvoyer et ne génère pas de remplacement."
+                        if lang == "fr" else "The photo was received. Ask the user to click Edit under the right "
+                        "photo. Do not request another upload or generate a substitute.",
+                    )
                 raise IG.ImageError(
                     "bad_reference",
                     "Demande à la personne de joindre la photo à modifier. Ne crée pas d’image de remplacement."

@@ -2,7 +2,7 @@
 /* Lazy workbook UI. Pair theme colours with visible change marks and error icons. */
 
 .wb-card {gap:0;padding:0}
-/* Let just the expanded format menu escape the rounded card, including a wrapped action row. */
+/* Escape card clipping. */
 .wb-card:has(.wb-dl[open]) {overflow:visible}
 .wb-card .wb-actions {margin-inline-start:auto}
 .wb-card > * {padding-inline:14px}
@@ -22,6 +22,7 @@
 .wb-dl-menu,
 .wb-menu {position:absolute;z-index:30;display:grid;min-inline-size:220px;padding:6px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--surface);box-shadow:var(--shadow-lg)}
 .wb-dl-menu {inset-inline-end:0;inset-block-start:calc(100% + 4px)}
+.wb-dl.wb-up .wb-dl-menu {inset-block:auto calc(100% + 4px)}
 .wb-dl-item,
 .wb-menu-item {padding:9px 10px;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
 .wb-dl-item:hover,

@@ -201,6 +201,21 @@ function downloadMenu(att, lang, sheet) {
         onclick: () => { menu.open = false; download(att, lang, "xlsx"); } }),
       h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.csv,
         onclick: () => { menu.open = false; download(att, lang, "csv", sheet); } }))); // prettier-ignore
+  menu.addEventListener("toggle", () => {
+    const scroll = menu.closest("#scroll");
+    if (!menu.open || !scroll) return;
+    const box = scroll.getBoundingClientRect(), pos = menu.getBoundingClientRect();
+    const end = Math.min(box.bottom, document.getElementById("composer")?.getBoundingClientRect().top ?? innerHeight);
+    const below = end - pos.bottom;
+    menu.classList.toggle("wb-up", below < menu.lastElementChild.offsetHeight + 8 && pos.top - box.top > below);
+  });
+  menu.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !menu.open) return;
+    e.stopPropagation();
+    e.preventDefault();
+    menu.open = false;
+    menu.firstElementChild.focus({ preventScroll: true });
+  });
   return menu;
 }
 

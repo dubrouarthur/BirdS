@@ -71,6 +71,36 @@ _SCENE = re.compile(
     r"(?:in|on|inside|into|behind|by|at|with|next to)\b|"
     r"(?:garde|conserve|keep) (?:le meme|la meme|the same) (?:pilote|personne|personnage|sujet|"
     r"visage|pilot|person|character|subject|face),? (?:au |dans |avec |sur |at |in |with |on ))")
+# A render of a specific person is an edit even when the user never says "photo".
+# Require an instruction, a visual output and an explicit connection to the reference.
+_RENDER = re.compile(
+    r"^(?:et |and )?(?:maintenant |now )?(?:stp |please )?(?:"
+    r"(?:(?:fais|faites|cree|genere|realise)(?:[ -]moi)?|"
+    r"(?:peux[ -]tu|pouvez[ -]vous) (?:me )?(?:faire|creer|generer|realiser)) "
+    r"une? (?:rendu|portrait|photo|image)(?: (?:(?:ultra|hyper|photo)[ -]?)?realiste)? de "
+    r"(?:moi|nous|cet homme|cette (?:personne|femme|photo)|ce (?:visage|portrait|sujet)|"
+    r"la personne (?:de|sur) (?:la|cette) photo)|"
+    r"(?:place|installe|mets?) (?:cette personne|cet homme|cette femme) (?:assise?|debout) (?:a|dans|devant|sur|au|en)|"
+    r"(?:(?:can|could) you )?(?:make|create|generate) an? (?:(?:(?:ultra|hyper|photo)[ -]?)?realistic )?"
+    r"(?:render(?:ing)?|portrait|photo|picture|image) of (?:me|us|this (?:person|man|woman|face|photo|subject)|"
+    r"the person in (?:the|this) (?:photo|picture))|"
+    r"(?:put|place|show) this person (?:(?:sitting|seated|standing) )?(?:at|in|on|by))\b")
+_NOT_RENDER = re.compile(
+    r"\b(?:sans|without|jamais|pas|aucun\w*|not|description|decrire|describing|texte?|"
+    r"mots?|words?|lignes?|lines?|ecrit\w*|psychologique|psychological|verbal|oral)\b")
+# A short visual brief with no verb needs a single current photo. A question
+# about what can be seen, or a filename from an older turn, is not that brief.
+_POSE = re.compile(
+    r"(?:(?:cette personne|cet homme|cette femme) (?:assise?|debout|allongee?|a genoux) "
+    r"(?:a|dans|devant|sur|au|aux|en|avec|sous|pres de)|"
+    r"this (?:person|woman|man) (?:sitting|seated|standing|lying) (?:in|on|at|by|with|under|near)) "
+    r"[a-z0-9][a-z0-9'-]*(?: [a-z0-9'-]+){0,7}[.! :]*")
+_DIRECT_SCENE = re.compile(
+    r"^(?:stp |please )?(?:(?:genere|dessine|represente|imagine|montre|illustre|cree) "
+    r"(?:cette personne|cet homme|cette femme|ce personnage|ce sujet)|"
+    r"(?:generate|draw|render|depict|illustrate) this (?:person|woman|man|character|subject)) "
+    r"(?:assise?|debout|allongee?|a|dans|devant|sur|au|aux|en|avec|sous|pres de|"
+    r"sitting|seated|standing|lying|in|on|at|by|with|under|near)\b")
 _ENHANCE = re.compile(
     r"\b(?:(?:ameliore[rz]?|embellis|eclaircis|recadre|agrandis|floute|accentue|corrige) "
     r"(?:(?:la|le|les|ma|mon|mes|cette|ce) |l')?(?:photos?|images?|portraits?|qualite(?! (?:du|des) )|nettete|"
@@ -143,6 +173,10 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
         return who
     photos = tuple(i["url"] for i in request.images)
     explicit = _EDIT.search(text) or _SCENE.search(text) or _ENHANCE.search(text) or _QUICK_EDIT.fullmatch(text)
+    if _RENDER.match(text) or _DIRECT_SCENE.match(text) or (len(photos) == 1 and _POSE.fullmatch(text)):
+        if _NOT_RENDER.search(text):
+            return who
+        explicit = True
     style = _STYLE.fullmatch(text)
     if style and (photos or _NOT_ART.search(text)):
         return who
@@ -252,7 +286,7 @@ def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> Non
     """Called once by the server. Nothing here opens a route (the owner's console is birds/web/admin_images.py)."""
     IG.install_quota(IG.Quota(total=int(getattr(s, "total_daily_images", 0) or 0), store=store))
 
-    def image_caller(request, member=None) -> IG.Caller:
+    def image_caller(request, member=None, *, upload_present=False) -> IG.Caller:
         now = app.state.quota_clock()
         day = quota_mod.day_of(now, quota_zone)
         limit, tier = limit_for(s, member)
@@ -262,6 +296,6 @@ def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> Non
             key = IG.caller_key(quota_key, "anon", quota_mod.fingerprint(quota_key, day, client_ip(request)))
         # a tier whose setting is 0 makes no picture (BIRD_ANON_DAILY_IMAGES=0: an account is needed); never « no cap »
         return IG.Caller(key=key, limit=limit, tier=tier, day=day, resets=quota_mod.reset_at(now, quota_zone),
-                         closed=limit <= 0 and tier != "admin")  # fmt: skip
+                         closed=limit <= 0 and tier != "admin", upload_present=upload_present)  # fmt: skip
 
     app.state.image_caller = image_caller

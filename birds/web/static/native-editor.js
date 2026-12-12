@@ -13,6 +13,7 @@ import { ribbon } from "./native-ribbon.js";
 import { contextBar } from "./native-context.js";
 import { targetBar } from "./native-target.js";
 import { guides } from "./native-guides.js";
+import { alignmentTools } from "./native-alignment.js";
 
 export async function inspect({name,data}, edits = [], sha256) {
   const {lang,access} = state.prefs, mode = activeMode();
@@ -58,9 +59,9 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const history = (from,to,label,symbol) => h("button",{type:"button",text:symbol,title:label,"aria-label":label,onclick:()=>{
     if (!from.length) return;
     typing = null;
-    const {id,before,n,order} = from.pop();
+    const {id,before,n,order,ids} = from.pop();
     if (order) {
-      to.push({id,order:new Map(edits),n});
+      to.push({id,order:new Map(edits),n,ids});
       restore(order);
     } else {
       to.push({id,before:edits.get(id),n});
@@ -68,7 +69,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     }
     page = n;
     draw();
-    select(id);
+    if (ids) multi.start(ids); else select(id);
   }});
   const back = history(undo,redo,L("Annuler","Undo"),"↶"), forward = history(redo,undo,L("Rétablir","Redo"),"↷");
   const controls = h("div",{class:"ne-tools"},back,forward,bold,italic,underline,size,color,add);
@@ -102,6 +103,22 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     outline(Array.from(ids,current),edits,page);
   }
   const context=contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change});
+  const multi=slides ? alignmentTools({h,L,box,controls,info,stage,nodes,current,place,select,
+    selected:()=>selected,apply(ids,changes){
+      if (saving || !changes.length) return;
+      if (new Set([...edits.keys(),...changes.map(b=>b.id)]).size>200)
+        return toast(L("Enregistrez avant de poursuivre.","Save before continuing."));
+      undo.push({ids,n:page,order:new Map(edits)});
+      if (undo.length>100) undo.shift();
+      redo.length=0;
+      for (const {id,...patch} of changes) {
+        const next={...edits.get(id),...patch};
+        for (const k in patch) if (Math.abs(next[k]-original(id)[k])<1e-10) delete next[k];
+        if (Object.keys(next).length) edits.set(id,next); else edits.delete(id);
+        paint(nodes.get(id),current(id));
+      }
+      updateOutline(); geometry(); refresh();
+    }}) : null;
   const field = () => nodes.get(selected)?.querySelector(":scope > .ne-text");
   targetBar({box,L,review,draft,prepare,get:()=>({b:selected && current(selected),range,field:field()})});
   function rememberRange(){
@@ -283,6 +300,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     node.append(grip);
   }
   function draw(){
+    multi?.stop();
     selected = null; typing = null; range = null; nodes.clear();
     const tables = new Map();
     draft.slide = page;
@@ -368,6 +386,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       (cell ? cellParent(surface,tables,cell) : nodes.get(b.table) || surface).append(node);
       paint(node,b);
     }
+    multi?.ready();
     geometry();
     updateOutline();
     stage.scrollTop = 0;
@@ -386,6 +405,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     input.focus(); highlight(input,{start:0,end:text.length});
   }
   function mode(on){
+    multi?.stop();
     editing = on;
     box.classList.toggle("ne-editing",on);
     if (rail) rail.hidden = on;
@@ -471,7 +491,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k=e.key.toLowerCase();
         if (k==="s") { e.preventDefault(); persist(); }
-        if (e.target.closest("input,select,textarea")) return true;
+        if (e.target.closest("input,select:not(.na-align),textarea")) return true;
         if (["b","i","u"].includes(k) && field()) {
           e.preventDefault(); rememberRange(); ({b:bold,i:italic,u:underline})[k].click();
         }
@@ -487,6 +507,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       return true;
     },
     dispose(){
+      multi?.dispose();
       context.dispose();
       outline.dispose?.();
       clearTimeout(outlineTimer);

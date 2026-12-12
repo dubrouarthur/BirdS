@@ -352,3 +352,42 @@ test("the initial uploaded photo is not duplicated as an earlier file on a concr
   lastUser.content = "Insère cette photo dans le document";
   assert.equal(madePayload(conv, turn, args).made.length, 2);
 });
+
+test("rendering a referenced person reuses one original without reviving unrelated files", async () => {
+  const { madePayload, photoFollowUp } = await import("../../birds/web/static/made-data.js");
+  const images = [{ name: "image.png", url: "data:image/jpeg;base64,QUJD" }];
+  const lastUser = { id: "pasted", role: "user", images: [{name:"image.png"}] };
+  const turn = { role: "assistant", id: "reply", files: [] };
+  const conv = { turns: [{ ...turnOf(W.file), role: "assistant" }, lastUser, turn] };
+  const sent = new WeakMap([[lastUser, images]]);
+  const args = { lastUser, images, docs: [], sent: t => sent.get(t) || [], health: { tools: ["generate_image"] } };
+  lastUser.content = "cette personne assise a un café";
+  assert.deepEqual(madePayload(conv,turn,args), {});
+  lastUser.content += " ?";
+  assert.ok(madePayload(conv,turn,args).made?.length);
+  for (const text of [
+    "fais un rendu ultra realiste de cette personne assise a un café a paris :",
+    "genere cette personne assise a un café",
+    "Fais-moi un rendu ultra-réaliste de cette personne à Paris",
+    "Peux-tu faire un rendu photoréaliste de cette personne ?",
+    "Crée une photo de cette personne", "Fais un portrait de moi",
+    "Place cette personne assise à un café", "Génère un portrait de la personne sur cette photo",
+    "Create a rendering of this person sitting at a café in Paris", "Place this person at a café",
+    "Could you make an ultra-realistic portrait of me?", "Generate a photo of the person in the picture",
+  ]) {
+    lastUser.content = text;
+    assert.deepEqual(madePayload(conv, turn, args), {}, text);
+    assert.equal(photoFollowUp(conv, text, sent)?.scope?.source, lastUser.id, text);
+  }
+  for (const text of [
+    "Fais un portrait d’une autre personne", "Fais un rendu réaliste de Paris",
+    "Comment faire un rendu réaliste de cette personne ?", "Décris cette personne assise à un café",
+    "Peux-tu décrire cette photo ?", "Fais une description de cette personne",
+    "Cette personne assise à un café ?", "cette personne assise a un café",
+    "Fais un portrait de moi en 100 mots", "Create a portrait of me in a few lines",
+    "Ne fais pas de rendu de moi", "Crée une photo de cette personne sans la transmettre",
+    "Fais un portrait de moi dans un document Word", "Crée une image de cette personne mais ne la génère pas",
+    "Create a photo of another person", "Show me how to make a portrait of this person",
+    "Don't create a portrait of me", "Make a rendering of me without using my photo",
+  ]) assert.equal(photoFollowUp(conv, text, sent), null, text);
+});

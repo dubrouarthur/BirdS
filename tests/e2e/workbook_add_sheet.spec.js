@@ -140,9 +140,34 @@ async function exercise(browser, phone) {
   const menu = page.locator(".wb-card .wb-dl");
   await menu.waitFor();
   if (await page.locator(".wb-viewer").count()) await page.locator(".wb-close").click();
-  await activate(menu.locator("summary"));
+  const trigger = menu.locator("summary");
   const items = menu.getByRole("menuitem");
-  await items.last().waitFor();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--vvh") === "620px" &&
+    !document.querySelector('.turn-bird[aria-busy="true"]'));
+  // Force the trigger just above the composer regardless of the previous auto-scroll.
+  const gap = await trigger.evaluate(el => {
+    const scroll = el.closest("#scroll");
+    const end = Math.min(scroll.getBoundingClientRect().bottom, document.querySelector("#composer").getBoundingClientRect().top);
+    scroll.scrollBy({top: el.getBoundingClientRect().bottom - end + 8, behavior: "instant"});
+    return end - el.getBoundingClientRect().bottom;
+  });
+  assert.ok(gap > 0 && gap < 12, "Download trigger must be at the bottom of the visible chat");
+  const openUp = async () => {
+    if (phone) {
+      // Tap the trigger in place, without locator.tap() auto-scrolling it into the centre.
+      const {x, y, width, height} = await trigger.boundingBox();
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+    } else await trigger.press("Enter");
+    await items.last().waitFor();
+    await page.waitForFunction(() => {
+      const trigger = document.querySelector(".wb-card .wb-dl[open] summary");
+      return trigger && trigger.nextElementSibling.getBoundingClientRect().bottom <= trigger.getBoundingClientRect().top;
+    });
+  };
+  await openUp();
+  await items.first().press("Escape");
+  assert.ok(await trigger.evaluate(el => !el.parentElement.open && document.activeElement === el));
+  await openUp();
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, "download-" + lang + ".png") });
   // Visibility alone doesn't catch a rounded card clipping the bottom of its menu.
   assert.deepEqual(await items.evaluateAll(nodes => nodes.map(node => {
