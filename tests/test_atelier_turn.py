@@ -35,7 +35,7 @@ def scenario(monkeypatch):
     monkeypatch.setattr(engine, "available", lambda *_: {"verified": True})
     monkeypatch.setattr(engine, "served_context", lambda *_: 32768)
     monkeypatch.setattr(turn.runner, "health", lambda *_: dict(ready=True, network="isolated",
-                                                               sessions="separated", background={"max_s": 7200}))
+                                                               sessions="separated", bird_relay=2, background={"max_s": 7200}))
     monkeypatch.setattr(turn.runner, "put_file", lambda t, sid, name, data, **kw: record.update(json.loads(data)))
     args = dict(settings=Obj(signing_secret=SECRET), owner=OWNER, projects=Obj(owner=lambda _: OWNER),
                 state=Obj(engine_relay=lambda: gw, engine={"store": db}), agent=Obj(_allowed=lambda: set()),

@@ -13,7 +13,7 @@ from birds.engine import extras, modes, session, skills, voice
 from birds.envs import route
 from birds.harness import guard, runner
 from birds.harness.agent import Run, Step
-from birds.workshop import engine, relay, store
+from birds.workshop import engine, relay, relay_gate, store
 from birds.workshop.workspace import Workspace, manager_connect
 
 ORIGIN = "https://www.askbird.io"
@@ -92,7 +92,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         target = ws.target()
         health = runner.health(target) or {}
         if not (health.get("ready") and health.get("network") == "isolated" and health.get("sessions") == "separated"
-                and health.get("background") and engine.available(ws)):
+                and health.get("background") and health.get("bird_relay") == relay_gate.VERSION and engine.available(ws)):
             return None
         budget = modes.budget("atelier")
         seconds = min(int(ctx.seconds_left()) - 40, budget.seconds)

@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from . import policy as policy_mod
+from . import relay_gate
 from . import store as store_mod
 
 RUNNER_PORT = 8080
@@ -283,6 +284,10 @@ class Manager:
         acct = store_mod.account_id(owner)
         if acct is None or not project_key:
             return None, ""
+        if self.runner_env.get("RUNNER_BIRD_RELAY") == "1":
+            # A rolling upgrade must not terminate the previous deployment's
+            # active turn. Leave that machine to its heartbeat and idle timeout.
+            project_key = f"bird-relay:{relay_gate.VERSION}\0{project_key}"
         return acct, workspace_key(self._secret, acct, project_key)
 
     def _call(self, op: str, acct: str | None, args: dict) -> dict:
@@ -290,6 +295,14 @@ class Manager:
 
     def _spec(self, ws: str, nonce: str, pol: policy_mod.Policy) -> MachineSpec:
         return self._make_spec("bird-" + ws[:12], machine_token(self._secret, ws, nonce), pol)
+
+    def _fingerprint(self, pol: policy_mod.Policy) -> str:
+        # A VM's environment is fixed at creation. Never give an engine turn a
+        # package-only VM (or the reverse), including machines in the warm pool.
+        key = policy_mod.fingerprint(pol)
+        if self.runner_env.get("RUNNER_BIRD_RELAY") == "1":
+            return hashlib.sha256(f"{key}:bird-relay:{relay_gate.VERSION}".encode()).hexdigest()[:24]
+        return key
 
     def _make_spec(self, label: str, token: str, pol: policy_mod.Policy) -> MachineSpec:
         env = {"PORT": str(RUNNER_PORT), "RUNNER_PACKAGES": "pypi,npm" if pol.packages else "", **self.runner_env,
@@ -351,7 +364,7 @@ class Manager:
         if pol.level != "atelier":
             return Ensured("none", reason="not_atelier")
         deadline = self.clock() + (self.wait_s if wait_s is None else float(wait_s))
-        want = policy_mod.fingerprint(pol)
+        want = self._fingerprint(pol)
         try:
             row = self._call("machine_get", acct, {"ws": ws}).get("machine")
             force = False
@@ -370,7 +383,7 @@ class Manager:
                     return self._settle(acct, row, pol, deadline)
             args = {"ws": ws, "policy": want, "cap": self.cap, "fleet_cap": self.fleet_cap,
                     "stale_s": self.stale_s, "force": force,
-                    "pool": bool(self.pool) and want == policy_mod.fingerprint(self.pool_policy),
+                    "pool": bool(self.pool) and want == self._fingerprint(self.pool_policy),
                     "pool_max_age_s": self.pool_max_age_s}  # fmt: skip
             claim = self._call("machine_claim", acct, {**args, "nonce": secrets.token_hex(16)})
             if not claim.get("claimed") and claim.get("reason") in ("cap", "fleet"):
@@ -644,7 +657,7 @@ class Manager:
         missing, within the fleet cap; start their runner and check it, at most ``wait_s``. Never raises.
         -> {"dropped", "added", "ready", "pending", "refused"}."""
         out = {"dropped": 0, "added": 0, "ready": 0, "pending": 0, "refused": ""}
-        want = policy_mod.fingerprint(self.pool_policy)
+        want = self._fingerprint(self.pool_policy)
         try:
             rows = self._call("pool_list", None, {}).get("pool") or []
             now, keep = self.clock(), []

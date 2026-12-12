@@ -14,6 +14,7 @@ birds/synth
 !scripts/
 scripts/*
 !scripts/atelier_golden.py
+!scripts/atelier_chat_smoke.py
 !scripts/atelier_engine_image.py
 !deploy/
 deploy/*

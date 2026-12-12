@@ -39,6 +39,7 @@ from __future__ import annotations
 import os
 import re
 
+from . import relay_gate
 from .lifecycle import CREATING, FAILED, GONE, RUNNING, DriverError, MachineInfo, MachineSpec
 
 GRAPHQL_URL = "https://backboard.railway.com/graphql/v2"
@@ -269,7 +270,8 @@ class RailwayDriver:
     def start(self, machine_id: str, spec: MachineSpec) -> None:
         # the runner reads its settings (its token among them) from the machine's own variables, given at create:
         # the command carries no value. Measured: ≈ 2 s on a machine restored from the golden checkpoint.
-        got = self.exec(machine_id, START, START_TIMEOUT_S)
+        command = relay_gate.prepare(START) if spec.env.get("RUNNER_BIRD_RELAY") == "1" else START
+        got = self.exec(machine_id, command, START_TIMEOUT_S)
         if got["exit_code"] != 0:
             raise DriverError("refused", "start: " + _last_line(got["stdout"] + "\n" + got["stderr"]))
 
