@@ -22,9 +22,13 @@ test("a tool id never reaches the screen", () => {
   state.prefs.lang = "fr";
   assert.equal(toolLabel("lookup_entity"), "Fiche encyclopédique");
   assert.equal(toolLabel("web_search"), "Recherche web");
+  assert.equal(toolLabel("generate_image"), "Bird Image");
+  assert.match(ANSWER_STRINGS.fr["live.generate_image"], /Bird Image/);
   assert.equal(toolLabel("some_new_tool"), "Outil");
   state.prefs.lang = "en";
   assert.equal(toolLabel("lookup_entity"), "Encyclopedia card");
+  assert.equal(toolLabel("generate_image"), "Bird Image");
+  assert.match(ANSWER_STRINGS.en["live.generate_image"], /Bird Image/);
   assert.equal(toolLabel("some_new_tool"), "Tool");
   state.prefs.lang = "fr";
 });

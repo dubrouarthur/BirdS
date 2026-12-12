@@ -348,7 +348,7 @@ PAGE = """<!doctype html>
     <meta name="color-scheme" content="light dark" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
     <meta name="referrer" content="no-referrer" />
-    <title>Bird · Génération d'image</title>
+    <title>Bird Image · Administration</title>
     <link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/admin/assets/admin.css" />
     <link rel="stylesheet" href="/admin/images/assets/admin-images.css" />

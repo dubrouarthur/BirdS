@@ -6,7 +6,7 @@
 const TEXT = {
   fr: {
     pill: "Administration", back: "← Console", other: "English", loading: "Chargement…",
-    title: "Génération d'image — endpoints",
+    title: "Bird Image · Services de génération",
     intro: "Le service auquel Bird demande ses images. Un seul est utilisé à la fois : celui par défaut, s'il est activé et que sa clé est présente. La clé n'est jamais saisie ici : indiquez le nom de la variable d'environnement qui la contient.",
     "src.console": "Liste enregistrée depuis cette page", "src.env": "Liste fournie par l'environnement (BIRD_IMAGE_*)",
     "src.default": "Configuration par défaut", "src.off": "Génération d'image coupée (BIRD_IMAGE=0)",
@@ -22,7 +22,8 @@ const TEXT = {
     "test.ok": "Image reçue en {s} s · {w}×{h} · {kb} Ko · {provider}", "test.alt": "Image de test générée par IA",
     "form.add": "Nouvel endpoint", "form.edit": "Modifier « {label} »", id: "Identifiant", "id.hint": "minuscules, chiffres, tirets",
     label: "Nom affiché", "url.hint": "https uniquement ; laissé vide : le routeur Hugging Face",
-    "model.hint": "ex. Qwen/Qwen-Image-2512", "key.hint": "HF_TOKEN ou un nom commençant par BIRD_IMAGE_",
+    "model.hint": "Identifiant technique indiqué par le fournisseur", "model.change": "Changer l’identifiant du modèle",
+    "key.hint": "HF_TOKEN ou un nom commençant par BIRD_IMAGE_",
     "provider.hint": "Inference Providers seulement ; vide : choisi automatiquement", "steps.hint": "0 : réglage du service",
     "license.hint": "affichée sous l'image, ex. Apache-2.0", enabled: "Activé", save: "Enregistrer", cancel: "Annuler",
     saved: "Enregistré.", "signed_out": "Connectez-vous d'abord à la console.", "signin": "Ouvrir la console", closed: "Console fermée.",
@@ -44,7 +45,7 @@ const TEXT = {
   },
   en: {
     pill: "Administration", back: "← Console", other: "Français", loading: "Loading…",
-    title: "Image generation — endpoints",
+    title: "Bird Image · Generation services",
     intro: "The service Bird asks its pictures from. One is used at a time: the default one, when it is enabled and its key is present. A key is never typed here: give the name of the environment variable that holds it.",
     "src.console": "List saved from this page", "src.env": "List given by the environment (BIRD_IMAGE_*)",
     "src.default": "Default configuration", "src.off": "Image generation switched off (BIRD_IMAGE=0)",
@@ -60,7 +61,8 @@ const TEXT = {
     "test.ok": "Picture received in {s} s · {w}×{h} · {kb} KB · {provider}", "test.alt": "AI-generated test picture",
     "form.add": "New endpoint", "form.edit": "Edit “{label}”", id: "Identifier", "id.hint": "lowercase letters, digits, hyphens",
     label: "Display name", "url.hint": "https only; empty: the Hugging Face router",
-    "model.hint": "e.g. Qwen/Qwen-Image-2512", "key.hint": "HF_TOKEN or a name starting with BIRD_IMAGE_",
+    "model.hint": "Use the technical identifier from your provider", "model.change": "Change model identifier",
+    "key.hint": "HF_TOKEN or a name starting with BIRD_IMAGE_",
     "provider.hint": "Inference Providers only; empty: chosen automatically", "steps.hint": "0: the service's setting",
     "license.hint": "shown under the picture, e.g. Apache-2.0", enabled: "Enabled", save: "Save", cancel: "Cancel",
     saved: "Saved.", "signed_out": "Sign in to the console first.", "signin": "Open the console", closed: "Console closed.",
@@ -159,6 +161,10 @@ function resultNode(ep) {
   );
 }
 
+const brand = "Bird Image";
+const legacy = value => /qwen/i.test(value || "");
+const endpointLabel = ep => legacy(ep.label) ? brand : ep.label;
+
 function endpointCard(ep) {
   const off = !ep.enabled;
   const tags = [
@@ -171,12 +177,12 @@ function endpointCard(ep) {
   return h(
     "li",
     { class: "card img-ep", "data-id": ep.id, "data-off": off ? "1" : null },
-    h("div", { class: "img-ep-head" }, h("h2", { class: "img-ep-title", text: ep.label }), tags),
+    h("div", { class: "img-ep-head" }, h("h2", { class: "img-ep-title", text: endpointLabel(ep) }), tags),
     h(
       "dl",
       { class: "img-facts" },
       fact(t("kind"), kindLabel(ep.kind)),
-      fact(t("model"), ep.model || "—", true),
+      fact(t("model"), brand),
       fact(t("url"), ep.base_url, true),
       fact(t("key"), ep.key_env, true),
       ep.kind === "hf_providers" && fact(t("provider"), ep.provider || t("auto")),
@@ -206,6 +212,21 @@ function field(name, label, hint, value, attrs = {}) {
   );
 }
 
+// A change of steps, licence, etc. must keep the actual provider identifier.
+// Only ask for a different id when the administrator explicitly replaces it.
+function modelField(ep) {
+  const input = value => field("model", t("model"), t("model.hint"), value, { maxlength: 160 });
+  if (!legacy(ep.model)) return input(ep.model);
+  const group = h("div", { class: "field" }, h("strong", { text: brand }),
+    h("input", { type: "hidden", name: "model", value: ep.model }),
+    h("button", { class: "btn btn-outline btn-small", type: "button", text: t("model.change"), onclick: () => {
+      const replacement = input("");
+      group.replaceWith(replacement);
+      replacement.querySelector("input").focus();
+    } }));
+  return group;
+}
+
 function formNode() {
   const f = state.form;
   if (!f) return null;
@@ -215,7 +236,7 @@ function formNode() {
     { name: "kind" },
     (state.data.kinds || []).map((k) => h("option", { value: k.id, selected: (ep.kind || "hf_providers") === k.id, text: k[state.lang] || k.fr })),
   );
-  const title = f.ep ? t("form.edit", { label: f.ep.label }) : t("form.add");
+  const title = f.ep ? t("form.edit", { label: endpointLabel(f.ep) }) : t("form.add");
   return h(
     "form",
     { class: "card img-form", id: "img-form", novalidate: true, "aria-labelledby": "img-form-title", onsubmit: submit },
@@ -223,11 +244,12 @@ function formNode() {
     h(
       "div",
       { class: "img-form-grid" },
-      field("id", t("id"), t("id.hint"), ep.id, { required: true, readonly: Boolean(f.ep), maxlength: 32, pattern: "[a-z0-9][a-z0-9-]*" }),
-      field("label", t("label"), "", ep.label, { required: true, maxlength: 60 }),
+      f.ep && legacy(ep.id) ? h("input", { type: "hidden", name: "id", value: ep.id }) :
+        field("id", t("id"), t("id.hint"), ep.id, { required: true, readonly: Boolean(f.ep), maxlength: 32, pattern: "[a-z0-9][a-z0-9-]*" }),
+      field("label", t("label"), "", endpointLabel(ep), { required: true, maxlength: 60 }),
       h("label", { class: "field" }, h("span", { text: t("kind") }), kinds),
       field("base_url", t("url"), t("url.hint"), ep.base_url, { type: "url", inputmode: "url", maxlength: 300, placeholder: state.data.hf_router }),
-      field("model", t("model"), t("model.hint"), ep.model, { maxlength: 160 }),
+      modelField(ep),
       field("key_env", t("key"), t("key.hint"), ep.key_env || state.data.default_key_env, { required: true, maxlength: 60 }),
       field("provider", t("provider"), t("provider.hint"), ep.provider, { maxlength: 40 }),
       field("steps", t("steps"), t("steps.hint"), String(ep.steps ?? 0), { type: "number", min: 0, max: 100, inputmode: "numeric" }),
@@ -246,7 +268,7 @@ function formNode() {
 
 function render() {
   document.documentElement.lang = state.lang;
-  document.title = `Bird · ${t("title")}`;
+  document.title = t("title");
   document.getElementById("pill").textContent = t("pill");
   document.getElementById("back").textContent = t("back");
   const lang = document.getElementById("btn-lang");
@@ -336,7 +358,7 @@ function toggle(ep) {
 }
 
 function remove(ep) {
-  if (window.confirm(t("remove.ask", { label: ep.label }))) act("DELETE", `/api/admin/images/${ep.id}`);
+  if (window.confirm(t("remove.ask", { label: endpointLabel(ep) }))) act("DELETE", `/api/admin/images/${ep.id}`);
 }
 
 function reset() {

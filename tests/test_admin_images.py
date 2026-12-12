@@ -104,6 +104,7 @@ def test_routes_and_page_are_for_the_admin_session_only():
     page = c.get("/admin/images")
     assert page.status_code == 200 and "no-store" in page.headers["cache-control"]
     assert "noindex" in page.headers["x-robots-tag"] and "/admin/images/assets/admin-images.js" in page.text
+    assert "Bird Image" in page.text
     assert c.get("/admin/images/assets/admin-images.js").status_code == 200
     assert c.get("/admin/images/assets/admin-images.css").headers["content-type"].startswith("text/css")
     assert c.get("/admin/images/assets/admin.py").status_code == 404
@@ -114,6 +115,8 @@ def test_the_default_list_and_what_the_page_is_told(monkeypatch):
     got = c.get("/api/admin/images").json()
     assert got["source"] == "default" and got["active"] == "hf-qwen-image" and got["shared"] is False
     ep = got["endpoints"][0]
+    assert ep["label"] == ep["model_label"] == "Bird Image"
+    assert ep["license"] == "Apache-2.0"
     assert (ep["kind"], ep["base_url"], ep["model"], ep["key_env"], ep["enabled"], ep["default"], ep["key_set"]) == (
         "hf_providers", "https://router.huggingface.co", "Qwen/Qwen-Image-2512", "HF_TOKEN", True, True, True)  # fmt: skip
     assert [k["id"] for k in got["kinds"]] == ["hf_providers", "openai_images", "hf_endpoint"]
