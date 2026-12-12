@@ -20,6 +20,7 @@ never a secret).
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 
@@ -30,6 +31,11 @@ MAX_CANDIDATES = 3
 ACTIONS = ("add", "remove", "list")
 _URL = re.compile(r"\bhttps?://[^\s<>\"'`]{3,300}", re.I)
 _WORD = re.compile(r"[a-z0-9]+")
+
+
+def connector_id(url: str) -> str:
+    """The same address is the same connector (connecting it again replaces the old one)."""
+    return "c-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
 def _fold(text: str) -> str:
@@ -283,8 +289,14 @@ def connect_mcp(args: dict, ctx) -> str:
     w: dict = {"type": "connector", "mode": action, "query": (address or name)[:120], "mine": mine}
     if action in ("remove", "list"):
         if action == "remove":
-            hits = [c for c in mine if _score(name, c["label"], c["host"].split(".")[-2] if "." in c["host"] else c["host"]) >= 2]
-            w["match"] = hits[:1]
+            # A host may serve several distinct connectors, e.g. Wix and Wixel.
+            ids = {connector_id(e["url"]) for e in _catalogue() if _score(name, e["name"], e["id"]) == 3}
+            hits = [c for c in mine if c["id"] in ids]
+            if not hits:
+                hits = [c for c in mine if _score(name, c["label"]) >= (3 if ids else 2)]
+            if not hits and not ids:
+                hits = [c for c in mine if _score(name, c["host"].split(".")[-2] if "." in c["host"] else c["host"]) >= 2]
+            w["match"] = hits if len(hits) == 1 else []
         w["asks"] = _asks(action, name, lang)
         ctx.step_info = {"widget": w, "action": action}
         return _result(w, lang)
@@ -292,11 +304,12 @@ def connect_mcp(args: dict, ctx) -> str:
     if address:
         found.append(from_address(address, lang))
     else:
-        cat = [(_score(name, e["name"], e["id"], e["publisher"]), e) for e in _catalogue()]
+        # A product name takes precedence over another product from the same publisher.
+        cat = [(max(_score(name, e["name"], e["id"]), min(2, _score(name, e["publisher"]))), e) for e in _catalogue()]
         cat = [(s, e) for s, e in cat if s >= 2]
         cat.sort(key=lambda x: -x[0])
         found += [_from_catalogue(e, lang) for _, e in cat[:2]]
-        if name and not any(s == 3 for s, _ in cat):
+        if name and not any(s == 3 or _score(name, e["publisher"]) == 3 for s, e in cat):
             hosts = {c["host"] for c in found}
             got = search_registry(ctx, name, lang)
             if got is None:
@@ -305,9 +318,9 @@ def connect_mcp(args: dict, ctx) -> str:
         if not name:  # « ajoute un connecteur »: the checked catalogue, as suggestions
             found = [_from_catalogue(e, lang) for e in _catalogue() if e["status"] == "available"][:MAX_CANDIDATES]
             w["suggest"] = True
-    linked = {c["host"] for c in mine}
+    linked = {c["id"] for c in mine}
     for c in found:
-        if c.get("host") in linked:
+        if c.get("url") and connector_id(c["url"]) in linked:
             c["linked"] = True  # already one of the person's connectors: the card says so, no second « Connecter »
     w["candidates"] = found[:MAX_CANDIDATES]
     w["asks"] = _asks("add", found[0]["name"] if found and not found[0].get("refused") else "", lang)

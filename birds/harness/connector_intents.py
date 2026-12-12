@@ -15,13 +15,17 @@ from birds.harness.intents import Intent
 # services people connect by name (the checked catalogue and well-known MCP publishers): a name alone is not enough,
 # a connecting verb must go with it (« Linear vs Jira » is a comparison, « régression linéaire » is maths)
 KNOWN = (
+    "jira et confluence", "monday.com", "data.gouv.fr", "cloudflare docs", "documentation openai",
+    "langchain docs", "firecrawl docs", "perplexity docs",
     "notion", "linear", "sentry", "github", "gitlab", "stripe", "slack", "jira", "confluence", "atlassian", "asana",
     "hubspot", "figma", "canva", "context7", "hugging face", "huggingface", "cloudflare", "deepwiki", "airtable",
     "monday", "todoist", "intercom", "paypal", "square", "dropbox", "box", "zapier", "google drive", "gmail",
     "google agenda", "google calendar", "outlook", "supabase", "vercel", "netlify", "neon", "shopify", "webflow",
     "clickup", "trello", "miro", "zendesk", "salesforce", "pipedrive", "attio", "plaid", "data.gouv", "microsoft learn", "exa",
     "openai docs", "langchain", "firecrawl", "perplexity", "postman", "railway", "amplitude", "posthog",
-    "mermaid chart", "tavily",
+    "mermaid chart", "tavily", "granola", "typeform", "gamma", "wix", "wixel", "make", "openalex", "resend",
+    "ahrefs", "fireflies.ai", "fireflies", "cloudinary", "beehiiv", "jotform", "padlet", "productboard", "pandadoc",
+    "typefully", "fathom", "calendly", "cal.com", "calcom", "aws knowledge", "wolfram",
 )  # fmt: skip
 _KNOWN = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in KNOWN) + r")\b", re.I)
 CUE = re.compile(r"\b(?:connecteurs?|connectors?|serveurs?\s+mcp|mcp\s+servers?|mcp)\b", re.I)
@@ -37,6 +41,11 @@ _REMOVE = re.compile(
     r"oublie[rz]?|remove|disconnect|delete|unlink|uninstall|disable|drop)\b",
     re.I,
 )
+# In "add a task in Todoist" the object is the task. Avoid intercepting normal
+# work, particularly for ambiguous product names like Make, Resend or Granola.
+_EDIT = re.compile(r"\b(?:r?ajoute[rz]?|retire[rz]?|supprime[rz]?|enl[èe]ve[rz]?|add|remove|delete|drop)\s+", re.I)
+_SERVICE_PREFIX = re.compile(r"(?:(?:le|la|l'|mon|ma|notre|un|une|the|my|our|a|an)\s*)?"
+                             r"(?:(?:compte|int[ée]gration|service|application|plugin|account|integration)\s+)?", re.I)
 _LIST = re.compile(
     r"\b(?:mes\s+connecteurs|nos\s+connecteurs|connecteurs\s+(?:connect[ée]s|actifs|install[ée]s|branch[ée]s)|"
     r"(?:quels?|liste[rz]?|montre[rz]?(?:-moi)?|affiche[rz]?)\s+(?:sont\s+)?(?:les\s+|mes\s+)?connecteurs|"
@@ -142,6 +151,10 @@ def veto(text: str) -> str:
         return "connectors false trigger (a part of a document or a deck to edit)"
     if _MATHS.search(t) and not named:
         return "connectors false trigger (maths or a figure of speech)"
+    if not named and (edit := _EDIT.search(t)):
+        service = _KNOWN.search(t, edit.end())
+        if not service or not _SERVICE_PREFIX.fullmatch(t[edit.end():service.start()]):
+            return "connectors false trigger (adding or removing an item in a service)"
     if not named and not (_KNOWN.search(t) and (_ADD.search(t) or _REMOVE.search(t))):
         return "connectors: no connector, MCP server or service to connect named in the user's words"
     return ""

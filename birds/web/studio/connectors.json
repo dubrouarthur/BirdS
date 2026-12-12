@@ -4,13 +4,43 @@
   "categories": [
     {
       "id": "productivity",
-      "fr": "Travail en équipe",
-      "en": "Teamwork"
+      "fr": "Projets et tâches",
+      "en": "Projects and tasks"
+    },
+    {
+      "id": "scheduling",
+      "fr": "Agenda et réunions",
+      "en": "Calendar and meetings"
+    },
+    {
+      "id": "communication",
+      "fr": "E-mails et publications",
+      "en": "Email and publishing"
+    },
+    {
+      "id": "files",
+      "fr": "Fichiers et médias",
+      "en": "Files and media"
     },
     {
       "id": "design",
-      "fr": "Création",
-      "en": "Design"
+      "fr": "Création et sites web",
+      "en": "Design and websites"
+    },
+    {
+      "id": "collaboration",
+      "fr": "Tableaux et formulaires",
+      "en": "Boards and forms"
+    },
+    {
+      "id": "business",
+      "fr": "Clients et paiements",
+      "en": "Customers and payments"
+    },
+    {
+      "id": "analysis",
+      "fr": "Analyse et suivi",
+      "en": "Analytics"
     },
     {
       "id": "public-data",
@@ -18,14 +48,9 @@
       "en": "Search and data"
     },
     {
-      "id": "documentation",
-      "fr": "Documentation",
-      "en": "Documentation"
-    },
-    {
       "id": "development",
-      "fr": "Développement",
-      "en": "Development"
+      "fr": "Code, IA et automatisation",
+      "en": "Code, AI and automation"
     },
     {
       "id": "platforms",
@@ -33,24 +58,9 @@
       "en": "Cloud and databases"
     },
     {
-      "id": "ai",
-      "fr": "IA et modèles",
-      "en": "AI and models"
-    },
-    {
-      "id": "business",
-      "fr": "Relation client",
-      "en": "Customer support"
-    },
-    {
-      "id": "payments",
-      "fr": "Paiements",
-      "en": "Payments"
-    },
-    {
-      "id": "analysis",
-      "fr": "Analyse et suivi",
-      "en": "Analytics"
+      "id": "documentation",
+      "fr": "Documentation",
+      "en": "Documentation"
     }
   ],
   "connectors": [
@@ -198,6 +208,188 @@
         "what": {
           "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
           "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "publisher": "Dropbox",
+      "monogram": "Db",
+      "category": "files",
+      "description": {
+        "fr": "Retrouver des fichiers dans vos dossiers partagés et consulter leur contenu.",
+        "en": "Find files in your shared folders and review their contents."
+      },
+      "example": {
+        "fr": "Retrouve les deux derniers devis dans le dossier Travaux et compare les montants.",
+        "en": "Find the two latest quotes in the Renovations folder and compare their totals."
+      },
+      "url": "https://mcp.dropbox.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+      "sends": {
+        "fr": "les termes recherchés, les chemins de fichiers et le contenu à enregistrer",
+        "en": "search terms, file paths and content to save"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "calendly",
+      "name": "Calendly",
+      "publisher": "Calendly",
+      "monogram": "Ca",
+      "category": "scheduling",
+      "description": {
+        "fr": "Consulter vos rendez-vous et trouver des créneaux libres selon le type de rencontre.",
+        "en": "Check appointments and find available times by meeting type."
+      },
+      "example": {
+        "fr": "Quels créneaux de découverte de 30 minutes sont libres mardi après-midi ?",
+        "en": "Which 30-minute discovery call slots are available on Tuesday afternoon?"
+      },
+      "url": "https://mcp.calendly.com",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://developer.calendly.com/docs/mcp/calendly-mcp-server.md",
+      "sends": {
+        "fr": "les dates, le type de rendez-vous et, pour une réservation, les coordonnées des invités",
+        "en": "dates, meeting type and guest details when booking a meeting"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "todoist",
+      "name": "Todoist",
+      "publisher": "Doist",
+      "monogram": "To",
+      "category": "productivity",
+      "description": {
+        "fr": "Organiser vos tâches par projet, priorité et date limite.",
+        "en": "Organize tasks by project, priority and due date."
+      },
+      "example": {
+        "fr": "Parmi mes tâches en retard, lesquelles dois-je traiter en priorité aujourd’hui ?",
+        "en": "Which of my overdue tasks should I tackle first today?"
+      },
+      "url": "https://ai.todoist.net/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "net.todoist/mcp",
+      "docs_url": "https://www.todoist.com/help/todoist/todoist-and-ai/connect-todoist-to-an-ai-assistant-xMSzFfHng",
+      "sends": {
+        "fr": "les filtres, les noms de projets, le détail des tâches et les échéances",
+        "en": "filters, project names, task details and due dates"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "gamma",
+      "name": "Gamma",
+      "publisher": "Gamma",
+      "monogram": "Ga",
+      "category": "design",
+      "description": {
+        "fr": "Créer des présentations et des documents illustrés dans Gamma.",
+        "en": "Create presentations and illustrated documents in Gamma."
+      },
+      "example": {
+        "fr": "Transforme ce bilan en six diapositives avec un graphique de synthèse.",
+        "en": "Turn this report into six slides with a summary chart."
+      },
+      "url": "https://mcp.gamma.app/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://developers.gamma.app/mcp/gamma-mcp-server.md",
+      "sends": {
+        "fr": "les consignes de création, le texte fourni, les liens et le thème choisi",
+        "en": "design instructions, supplied text, links and the selected theme"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "wolfram",
+      "name": "Wolfram",
+      "publisher": "Wolfram Research",
+      "monogram": "Wo",
+      "category": "public-data",
+      "description": {
+        "fr": "Vérifier un calcul, convertir des unités et interroger Wolfram|Alpha.",
+        "en": "Check calculations, convert units and query Wolfram|Alpha."
+      },
+      "example": {
+        "fr": "Convertis 12 kWh en mégajoules et détaille le calcul.",
+        "en": "Convert 12 kWh to megajoules and show the calculation."
+      },
+      "url": "https://agenttools.wolfram.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": "com.wolfram/mcp",
+      "docs_url": "https://www.wolfram.com/ai/mcp/cloud/wolfram-mcp-cloud/index.en.md",
+      "sends": {
+        "fr": "les questions, les expressions mathématiques et les valeurs nécessaires au calcul",
+        "en": "queries, mathematical expressions and values needed for the calculation"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Wolfram",
+        "tools": 3,
+        "read_only": 3,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
         }
       }
     },
@@ -382,7 +574,7 @@
       "name": "Miro",
       "publisher": "Miro",
       "monogram": "Mi",
-      "category": "design",
+      "category": "collaboration",
       "description": {
         "fr": "Explorer les idées et les notes de tableaux collaboratifs.",
         "en": "Explore ideas and notes on shared boards."
@@ -669,7 +861,7 @@
       "name": "Hugging Face",
       "publisher": "Hugging Face",
       "monogram": "HF",
-      "category": "ai",
+      "category": "development",
       "description": {
         "fr": "Le Hub Hugging Face : modèles, jeux de données, Spaces et articles.",
         "en": "The Hugging Face Hub: models, datasets, Spaces and papers."
@@ -820,7 +1012,7 @@
       "name": "Stripe",
       "publisher": "Stripe",
       "monogram": "St",
-      "category": "payments",
+      "category": "business",
       "description": {
         "fr": "Clients, produits, paiements et plus dans Stripe.",
         "en": "Customers, products, payments and more in Stripe."
@@ -1276,7 +1468,7 @@
       "name": "PayPal",
       "publisher": "PayPal",
       "monogram": "PP",
-      "category": "payments",
+      "category": "business",
       "description": {
         "fr": "Consulter ses transactions et ses factures PayPal.",
         "en": "Review PayPal transactions and invoices."
@@ -1338,6 +1530,706 @@
         "what": {
           "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
           "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "calcom",
+      "name": "Cal.com",
+      "publisher": "Cal.com",
+      "monogram": "Cal",
+      "category": "scheduling",
+      "description": {
+        "fr": "Croiser les disponibilités de votre équipe et organiser des rendez-vous.",
+        "en": "Compare team availability and schedule meetings."
+      },
+      "example": {
+        "fr": "Propose trois horaires communs à l’équipe cette semaine, sans rien réserver.",
+        "en": "Suggest three times the whole team is available this week without booking anything."
+      },
+      "url": "https://mcp.cal.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://cal.com/mcp",
+      "sends": {
+        "fr": "les dates, les fuseaux horaires, les participants et les détails du rendez-vous",
+        "en": "dates, time zones, participants and meeting details"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "granola",
+      "name": "Granola",
+      "publisher": "Granola",
+      "monogram": "Gr",
+      "category": "scheduling",
+      "description": {
+        "fr": "Retrouver une discussion dans vos notes de réunion et en extraire les décisions.",
+        "en": "Find discussions in your meeting notes and extract decisions."
+      },
+      "example": {
+        "fr": "Quelles décisions sur le budget figurent dans les comptes rendus du mois dernier ?",
+        "en": "What budget decisions were recorded in last month’s meeting notes?"
+      },
+      "url": "https://mcp.granola.ai/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://docs.granola.ai/help-center/sharing/integrations/mcp",
+      "sends": {
+        "fr": "les recherches, les dates et les références des réunions",
+        "en": "search terms, dates and meeting identifiers"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "fireflies",
+      "name": "Fireflies.ai",
+      "publisher": "Fireflies.ai",
+      "monogram": "Fi",
+      "category": "scheduling",
+      "description": {
+        "fr": "Explorer les transcriptions de vos appels et retrouver les passages importants.",
+        "en": "Search your call transcripts and find key moments."
+      },
+      "example": {
+        "fr": "Retrouve les objections du client pendant la dernière démo et cite les passages.",
+        "en": "Find the customer’s objections during the last demo and quote the relevant passages."
+      },
+      "url": "https://api.fireflies.ai/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "ai.fireflies/fireflies",
+      "docs_url": "https://docs.fireflies.ai/mcp-tools/overview",
+      "sends": {
+        "fr": "les termes recherchés, les références des appels et les extraits à traiter",
+        "en": "search terms, call identifiers and excerpts to process"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "fathom",
+      "name": "Fathom",
+      "publisher": "Fathom",
+      "monogram": "Fa",
+      "category": "scheduling",
+      "description": {
+        "fr": "Consulter les résumés de visioconférences, les transcriptions et les actions à suivre.",
+        "en": "Review video meeting summaries, transcripts and follow-up tasks."
+      },
+      "example": {
+        "fr": "Liste les actions convenues pendant la dernière réunion et les personnes responsables.",
+        "en": "List the action items from the last meeting and who is responsible for each one."
+      },
+      "url": "https://api.fathom.ai/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "ai.fathom.api/mcp",
+      "docs_url": "https://developers.fathom.ai/mcp-docs/index.md",
+      "sends": {
+        "fr": "les recherches, les dates et les références des réunions",
+        "en": "search terms, dates and meeting identifiers"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "resend",
+      "name": "Resend",
+      "publisher": "Resend",
+      "monogram": "Re",
+      "category": "communication",
+      "description": {
+        "fr": "Suivre vos e-mails transactionnels et vérifier vos domaines d’envoi.",
+        "en": "Track transactional emails and check your sending domains."
+      },
+      "example": {
+        "fr": "Quels domaines d’envoi de mon application restent à vérifier ?",
+        "en": "Which of my app’s sending domains still need verification?"
+      },
+      "url": "https://mcp.resend.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.resend/mcp",
+      "docs_url": "https://resend.com/docs/mcp-server",
+      "sends": {
+        "fr": "les domaines recherchés et, pour un envoi, les destinataires, l’objet et le contenu du message",
+        "en": "requested domains and, when sending, the recipients, subject and message body"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "beehiiv",
+      "name": "beehiiv",
+      "publisher": "beehiiv",
+      "monogram": "Be",
+      "category": "communication",
+      "description": {
+        "fr": "Gérer votre newsletter, suivre les abonnements et analyser les dernières éditions.",
+        "en": "Manage newsletters, track subscriptions and analyze recent issues."
+      },
+      "example": {
+        "fr": "Compare les taux d’ouverture de nos cinq dernières newsletters.",
+        "en": "Compare open rates across our last five newsletters."
+      },
+      "url": "https://mcp.beehiiv.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.beehiiv/beehiiv",
+      "docs_url": "https://registry.modelcontextprotocol.io/v0.1/servers/com.beehiiv%2Fbeehiiv/versions/latest",
+      "sends": {
+        "fr": "les filtres d’audience, les références des éditions et les textes à publier",
+        "en": "audience filters, issue identifiers and content to publish"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "typefully",
+      "name": "Typefully",
+      "publisher": "Typefully",
+      "monogram": "Ty",
+      "category": "communication",
+      "description": {
+        "fr": "Préparer et programmer vos publications sur LinkedIn, X ou Threads.",
+        "en": "Draft and schedule social posts for LinkedIn, X or Threads."
+      },
+      "example": {
+        "fr": "Prépare un brouillon LinkedIn à partir de ces notes, sans le publier.",
+        "en": "Turn these notes into a LinkedIn draft without publishing it."
+      },
+      "url": "https://mcp.typefully.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.typefully/mcp",
+      "docs_url": "https://typefully.com/.well-known/mcp/server-card.json",
+      "sends": {
+        "fr": "le texte, les liens, le compte de destination et la date de publication",
+        "en": "text, links, target account and publishing date"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "cloudinary",
+      "name": "Cloudinary",
+      "publisher": "Cloudinary",
+      "monogram": "Cl",
+      "category": "files",
+      "description": {
+        "fr": "Rechercher vos images et vidéos et organiser votre médiathèque.",
+        "en": "Search images and videos and organize your media library."
+      },
+      "example": {
+        "fr": "Retrouve les photos en format paysage dans le dossier de la campagne d’été.",
+        "en": "Find landscape photos in the summer campaign folder."
+      },
+      "url": "https://asset-management.mcp.cloudinary.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.cloudinary/asset-management-mcp",
+      "docs_url": "https://cloudinary.com/documentation/cloudinary_llm_mcp",
+      "sends": {
+        "fr": "les critères de recherche, les dossiers, les références des médias et les métadonnées à modifier",
+        "en": "search criteria, folder names, media identifiers and metadata to update"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "wix",
+      "name": "Wix",
+      "publisher": "Wix",
+      "monogram": "Wi",
+      "category": "design",
+      "description": {
+        "fr": "Consulter et gérer le contenu de vos sites Wix.",
+        "en": "Review and manage content on your Wix websites."
+      },
+      "example": {
+        "fr": "Quels sont mes sites Wix et lesquels sont publiés ?",
+        "en": "Which Wix websites do I have and which ones are published?"
+      },
+      "url": "https://mcp.wix.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.wix/mcp",
+      "docs_url": "https://dev.wix.com/docs/overview/ai-the-wix-platform/the-wix-mcp.md",
+      "sends": {
+        "fr": "les références des sites, les recherches et les contenus à modifier",
+        "en": "site identifiers, search terms and content to update"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "wixel",
+      "name": "Wixel",
+      "publisher": "Wix",
+      "monogram": "Wx",
+      "category": "design",
+      "description": {
+        "fr": "Créer des images, logos et supports visuels avec le studio graphique de Wix.",
+        "en": "Create images, logos and visual assets in the Wix design studio."
+      },
+      "example": {
+        "fr": "Crée une affiche de concert au format portrait à partir de ce programme.",
+        "en": "Create a portrait concert poster from this program."
+      },
+      "url": "https://mcp.wix.com/wixel",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.wix/wixel",
+      "docs_url": "https://registry.modelcontextprotocol.io/v0.1/servers/com.wix%2Fwixel/versions/latest",
+      "sends": {
+        "fr": "les consignes graphiques, les textes et les médias fournis pour la création",
+        "en": "design instructions, text and media provided for the design"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "padlet",
+      "name": "Padlet",
+      "publisher": "Padlet",
+      "monogram": "Pa",
+      "category": "collaboration",
+      "description": {
+        "fr": "Organiser les contributions d’une classe ou d’une équipe sur un mur collaboratif.",
+        "en": "Organize class or team contributions on a shared board."
+      },
+      "example": {
+        "fr": "Regroupe les idées du tableau de l’atelier par thème, sans modifier le tableau.",
+        "en": "Group workshop board ideas by theme without changing the board."
+      },
+      "url": "https://mcp.padlet.com/",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.padlet/padlet",
+      "docs_url": "https://registry.modelcontextprotocol.io/v0.1/servers/com.padlet%2Fpadlet/versions/latest",
+      "sends": {
+        "fr": "les recherches, les références des tableaux et le contenu des publications ou commentaires",
+        "en": "search terms, board identifiers and the content of posts or comments"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "typeform",
+      "name": "Typeform",
+      "publisher": "Typeform",
+      "monogram": "Tf",
+      "category": "collaboration",
+      "description": {
+        "fr": "Créer des questionnaires et analyser les réponses à vos sondages.",
+        "en": "Create questionnaires and analyze survey responses."
+      },
+      "example": {
+        "fr": "Quels sont les trois reproches les plus fréquents dans la dernière enquête ?",
+        "en": "What are the three most frequent complaints in the latest survey?"
+      },
+      "url": "https://api.typeform.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.typeform/typeform",
+      "docs_url": "https://www.typeform.com/developers/mcp/",
+      "sends": {
+        "fr": "les références des formulaires, les filtres de réponse et les questions à ajouter",
+        "en": "form identifiers, response filters and questions to add"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "jotform",
+      "name": "Jotform",
+      "publisher": "Jotform",
+      "monogram": "Jf",
+      "category": "collaboration",
+      "description": {
+        "fr": "Créer des formulaires et consulter les inscriptions et demandes reçues.",
+        "en": "Build forms and review registrations and requests."
+      },
+      "example": {
+        "fr": "Compte les inscriptions de cette semaine par atelier, sans afficher les noms.",
+        "en": "Count this week’s registrations by workshop without displaying names."
+      },
+      "url": "https://mcp.jotform.com/",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.jotform/mcp",
+      "docs_url": "https://www.jotform.com/mcp/",
+      "sends": {
+        "fr": "les critères de recherche, les formulaires visés et la définition des champs à créer",
+        "en": "search criteria, form identifiers and definitions of new fields"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "productboard",
+      "name": "Productboard",
+      "publisher": "Productboard",
+      "monogram": "Pb",
+      "category": "productivity",
+      "description": {
+        "fr": "Rapprocher les retours des clients des fonctionnalités prévues dans votre feuille de route.",
+        "en": "Match customer feedback with features on your product roadmap."
+      },
+      "example": {
+        "fr": "Quelles demandes récentes concernent la prochaine version mobile ?",
+        "en": "Which recent requests relate to the next mobile release?"
+      },
+      "url": "https://mcp.productboard.com",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.productboard/productboard",
+      "docs_url": "https://developer.productboard.com/reference/mcp-server",
+      "sends": {
+        "fr": "les recherches, les références produit et le contenu des notes ou fonctionnalités à modifier",
+        "en": "search terms, product identifiers and the notes or feature details to update"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "pandadoc",
+      "name": "PandaDoc",
+      "publisher": "PandaDoc",
+      "monogram": "Pd",
+      "category": "business",
+      "description": {
+        "fr": "Préparer vos propositions commerciales et suivre la signature de vos contrats.",
+        "en": "Prepare proposals and track contract signatures."
+      },
+      "example": {
+        "fr": "Quels devis envoyés ce mois-ci attendent encore une signature ?",
+        "en": "Which quotes sent this month are still awaiting a signature?"
+      },
+      "url": "https://mcp.pandadoc.com/v1/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.pandadoc.mcp/mcp",
+      "docs_url": "https://developers.pandadoc.com/docs/getting-started-with-mcp",
+      "sends": {
+        "fr": "les filtres, les références des documents et, lors de la création, les textes et les coordonnées des signataires",
+        "en": "filters, document identifiers and, when creating documents, content and signer details"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "ahrefs",
+      "name": "Ahrefs",
+      "publisher": "Ahrefs",
+      "monogram": "Ah",
+      "category": "analysis",
+      "description": {
+        "fr": "Analyser le référencement naturel, les mots-clés et les liens vers un site.",
+        "en": "Analyze SEO, keywords and links to a website."
+      },
+      "example": {
+        "fr": "Quelles pages de notre site ont perdu le plus de trafic naturel en un mois ?",
+        "en": "Which pages on our website lost the most organic traffic over the past month?"
+      },
+      "url": "https://api.ahrefs.com/mcp/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.ahrefs/mcp",
+      "docs_url": "https://ahrefs.com/seo-mcp",
+      "sends": {
+        "fr": "les noms de domaine, les URL, les mots-clés et les filtres géographiques ou temporels",
+        "en": "domain names, URLs, keywords, locations and date ranges"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "openalex",
+      "name": "OpenAlex",
+      "publisher": "OurResearch",
+      "monogram": "OA",
+      "category": "public-data",
+      "description": {
+        "fr": "Trouver des articles scientifiques, leurs auteurs et les publications qui les citent.",
+        "en": "Find research papers, their authors and the publications that cite them."
+      },
+      "example": {
+        "fr": "Trouve cinq études récentes en accès libre sur les îlots de chaleur urbains et indique leurs DOI.",
+        "en": "Find five recent open-access studies on urban heat islands and include their DOIs."
+      },
+      "url": "https://mcp.openalex.org/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "org.openalex/openalex",
+      "docs_url": "https://help.openalex.org/access/connector/",
+      "sends": {
+        "fr": "les mots-clés, les filtres et les références des publications ou des auteurs",
+        "en": "keywords, search filters and publication or author identifiers"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "make",
+      "name": "Make",
+      "publisher": "Make",
+      "monogram": "Mk",
+      "category": "development",
+      "description": {
+        "fr": "Retrouver et déclencher les scénarios d’automatisation partagés avec Bird.",
+        "en": "Find and run the automation scenarios you share with Bird."
+      },
+      "example": {
+        "fr": "Quels scénarios peuvent classer les demandes reçues par formulaire ? Ne lance rien.",
+        "en": "Which scenarios can sort incoming form submissions? Do not run any of them."
+      },
+      "url": "https://mcp.make.com/v2",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.make/mcp-server",
+      "docs_url": "https://developers.make.com/mcp-server",
+      "sends": {
+        "fr": "les références des scénarios et les données d’entrée à transmettre aux services reliés",
+        "en": "scenario identifiers and inputs to pass to connected services"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "aws-knowledge",
+      "name": "AWS Knowledge",
+      "publisher": "Amazon Web Services",
+      "monogram": "AWS",
+      "category": "documentation",
+      "description": {
+        "fr": "Consulter la documentation AWS et vérifier les services disponibles dans chaque région.",
+        "en": "Search AWS documentation and check service availability by region."
+      },
+      "example": {
+        "fr": "Dans quelles régions européennes Amazon Bedrock est-il disponible ?",
+        "en": "Which European regions support Amazon Bedrock?"
+      },
+      "url": "https://knowledge-mcp.global.api.aws",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "docs_url": "https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server",
+      "sends": {
+        "fr": "les termes de recherche, les liens vers la documentation, les noms de services et de régions",
+        "en": "search terms, documentation links, service names and regions"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "AWSKnowledgeMCP",
+        "tools": 5,
+        "read_only": 5,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
         }
       }
     }

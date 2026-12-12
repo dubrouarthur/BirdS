@@ -72,9 +72,9 @@ test("permissions follow the tools just returned, including a change since revie
 test("categories: only those with an entry are offered, in the catalogue's order, in the person's language", () => {
   const shown = C.categoriesOf({ ...CAT, categories: [...CAT.categories, { id: "unused" }] }).map((c) => c.id);
   assert.ok(!shown.includes("unused"));
-  assert.deepEqual(shown, ["productivity", "design", "public-data", "documentation", "development", "platforms", "ai", "business", "payments", "analysis"]);
-  assert.equal(C.categoryLabel(CAT, "ai", "fr"), "IA et modèles");
-  assert.equal(C.categoryLabel(CAT, "ai", "en"), "AI and models");
+  assert.deepEqual(shown, ["productivity", "scheduling", "communication", "files", "design", "collaboration", "business", "analysis", "public-data", "development", "platforms", "documentation"]);
+  assert.equal(C.categoryLabel(CAT, "scheduling", "fr"), "Agenda et réunions");
+  assert.equal(C.categoryLabel(CAT, "scheduling", "en"), "Calendar and meetings");
   assert.equal(C.categoryLabel(CAT, "nope", "fr"), "");
 });
 

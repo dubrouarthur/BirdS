@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -101,6 +102,8 @@ def test_clear_asks_prefill_connect_mcp(words, action, name):
     "comment connecter mon imprimante en wifi ?", "Linear vs Jira, lequel choisir ?", "régression linéaire en python",
     "ajoute une section sur Notion dans le document", "retire 50 euros du budget", "how do I build an MCP server?",
     "le connecteur USB-C de mon téléphone est cassé", "j'ai une notion de l'anglais",
+    "Ajoute une tâche dans Todoist", "Supprime ma réunion Calendly de vendredi", "Ajoute du granola au panier",
+    "add sugar to make a cake", "delete the old form in Typeform", "add a comment to this GitHub issue",
 ])  # fmt: skip
 def test_known_look_alikes_are_vetoed(words):
     assert CI.connectors(words) is None and CI.veto(words)
@@ -121,6 +124,42 @@ def test_the_router_entry_is_in_the_catalogue_and_grounded():
 
 
 # ---------------------------------------------------------------- the card: found, signed, nothing connected
+
+
+def test_every_reviewed_service_is_found_by_name_without_contacting_the_registry(monkeypatch):
+    from birds.harness.tools import connectors as tool
+
+    monkeypatch.delenv("BIRD_STUDIO_LIBRARY", raising=False)
+    monkeypatch.setattr(tool, "search_registry", lambda *_: pytest.fail("unexpected registry request"))
+    for entry in connectors.load():
+        for lang, phrase in (("fr", "Connecte-moi à "), ("en", "Connect me to ")):
+            ctx = SimpleNamespace(lang=lang, request=phrase + entry["name"], connectors=[])
+            intent = CI.connectors(ctx.request, lang)
+            assert intent and intent.args["name"] == entry["name"], entry["id"]
+            tool.connect_mcp(intent.args, ctx)
+            first = ctx.step_info["widget"]["candidates"][0]
+            assert first["url"] == entry["url"] and first["auth"] == entry["auth"]["kind"]
+            assert first["description"] == entry["description"][lang] and first["sends"] == entry["sends"][lang]
+
+
+def test_two_connectors_from_one_host_link_and_remove_independently(monkeypatch):
+    from birds.harness.tools import connectors as tool
+
+    monkeypatch.setenv("BIRD_STUDIO_LIBRARY", "wix,wixel")
+    records = {e["id"]: {"id": CC.connector_id(e["url"]), "label": e["name"], "host": "mcp.wix.com"}
+               for e in connectors.public()["connectors"]}
+    ctx = SimpleNamespace(lang="fr", request="Connecte Wix", connectors=[records["wixel"]])
+    tool.connect_mcp({"action": "add", "name": "Wix"}, ctx)
+    candidates = ctx.step_info["widget"]["candidates"]
+    assert candidates[0]["name"] == "Wix" and not candidates[0].get("linked")
+    tool.connect_mcp({"action": "add", "name": "Wixel"}, ctx)
+    assert ctx.step_info["widget"]["candidates"][0]["linked"]
+    ctx.request = "Retire Wix"
+    tool.connect_mcp({"action": "remove", "name": "Wix"}, ctx)
+    assert ctx.step_info["widget"]["match"] == []
+    ctx.connectors.append(records["wix"])
+    tool.connect_mcp({"action": "remove", "name": "Wix"}, ctx)
+    assert [r["id"] for r in ctx.step_info["widget"]["match"]] == [records["wix"]["id"]]
 
 
 def test_the_card_finds_the_checked_catalogue_and_connects_nothing(world):

@@ -58,9 +58,9 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     connectors.catalogue.cache_clear()
     cat = connectors.catalogue()
     entries = cat["connectors"]
-    assert 30 <= len(entries) <= connectors.MAX_ENTRIES
+    assert 60 <= len(entries) <= connectors.MAX_ENTRIES
     assert all(e.get("example", {}).get("fr") and e["example"]["en"] for e in entries)
-    assert sum(e["verified"]["result"] == "open" for e in entries) >= 10
+    assert sum(e["verified"]["result"] == "open" for e in entries) >= 13
     assert len({e["id"] for e in entries}) == len(entries)
     raw = connectors.PATH.read_text(encoding="utf-8")
     assert connectors.validate(json.loads(raw)) == cat
@@ -85,7 +85,11 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     assert '"logo"' not in raw and '"icon"' not in raw and "Bearer " not in raw
     for needle in ("sk-", "ghp_", "hf_", "xoxb-", "secret_"):
         assert needle not in raw, needle
-    assert all(c["id"] in {e["category"] for e in entries} or c["id"] == "public-data" for c in cat["categories"])
+    assert {c["id"] for c in cat["categories"]} == {e["category"] for e in entries}
+    for e in entries:
+        assert e["sends"]["fr"] and e["sends"]["en"]
+        if e["category"] in {"scheduling", "files", "communication"}:
+            assert e["docs_url"].startswith("https://")
 
 
 def _broken(change) -> dict:
@@ -304,8 +308,7 @@ def test_the_per_agent_caps_are_unchanged(library):
 
 
 def test_the_check_script_compares_what_it_observes_with_the_catalogue(library, monkeypatch, capsys):
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import studio_connectors_check as check
+    from scripts import studio_connectors_check as check
 
     assert check.expected({"auth": {"kind": "none"}}) == "open"
     assert check.expected({"auth": {"kind": "bearer"}}) == check.expected({"auth": {"kind": "oauth"}}) == "unauthorized"
@@ -321,6 +324,27 @@ def test_the_check_script_compares_what_it_observes_with_the_catalogue(library, 
     refused = check.probe(fx.AGENDA, http, mcp.Policy(), seen)
     assert refused["result"] == "unauthorized" and refused["status"] == 401
     assert refused["www_authenticate"] == 'Bearer realm="OAuth"'
+
+
+def test_review_checks_oauth_metadata_without_registering_a_client(library, monkeypatch, capsys):
+    from fake_oauth_mcp import FakeOAuthMcp
+
+    from scripts import studio_connectors_check as check
+
+    server = FakeOAuthMcp()
+    real_client = httpx.Client
+    route = httpx.MockTransport(server.handle_request)
+    monkeypatch.setattr(check.httpx, "Client", lambda **kw: real_client(transport=route, **kw))
+    monkeypatch.setattr(check.connectors, "load", lambda: [fx.CATALOGUE["connectors"][2]])
+    monkeypatch.setattr(sys, "argv", ["studio_connectors_check.py", "--json", "--oauth"])
+    assert check.main() == 0
+    row, = json.loads(capsys.readouterr().out)
+    assert row["as_catalogued"] and row["oauth"] == "registration_advertised"
+    server.no_s256 = True
+    assert check.main() == 1
+    row, = json.loads(capsys.readouterr().out)
+    assert not row["as_catalogued"] and row["oauth"] == "oauth_pkce"
+    assert not server.clients and all(x.startswith(("POST /mcp", "GET /.well-known/")) for x in server.log)
 
 
 def test_page_logic_in_node():

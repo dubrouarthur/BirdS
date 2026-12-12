@@ -94,11 +94,35 @@ Captures (360 et 1280 px, clair et sombre, FR et EN) : `docs/screenshots/connect
 - Migration `0019` : appliquée deux fois puis `deploy/supabase/smoke/0019_chat_connectors_smoke.sql` sur un
   Postgres 16 local jetable ; **jamais appliquée en production**.
 
+### Vérification du 12 décembre 2026
+
+Le [catalogue](../birds/web/studio/connectors.json) regroupe 60 services dans 12 catégories.
+Les 24 nouvelles fiches comportent un exemple de demande, les données transmises et un lien vers la
+documentation de l’éditeur ou sa déclaration au registre MCP. Le chat et le Studio partagent la
+[recherche](../birds/web/static/connector-discovery.js). Les six services mis en avant sont choisis
+dans le code, indépendamment de l’historique de la personne.
+
+| Accès | Services | Contrôle effectué avec le client de Bird |
+| --- | ---: | --- |
+| Sans compte | 13 | Les serveurs ont répondu à `initialize` et `tools/list`. Bird a reconnu 47 outils dont 41 déclarés en lecture seule. |
+| Autorisation OAuth | 46 | Chaque service a demandé une autorisation. La découverte a confirmé l’émetteur, la prise en charge de PKCE S256 et la présence d’une adresse d’enregistrement dynamique. |
+| Jeton GitHub | 1 | Le serveur a refusé la connexion anonyme avec le statut HTTP 401. |
+
+Deux appels publics en lecture ont également abouti. AWS Knowledge a retourné les régions via
+`aws___list_regions`. Wolfram a renvoyé 12 pour `sqrt(144)` via `WolframAlpha`.
+
+Pour refaire le contrôle de découverte, lancer
+`.venv/bin/python scripts/studio_connectors_check.py --oauth --json`.
+La commande ne crée aucun client OAuth, ne demande aucun jeton et n’exécute aucun outil.
+Les services OAuth se connectent depuis le chat. Le statut interne `soon` concerne la configuration de
+ces serveurs dans un agent du Studio.
+
 ## 6. Limites connues
 
-- OAuth n'a été essayé que contre le serveur factice (`tests/fixtures/fake_oauth_mcp.py`), jamais contre un vrai
-  service : à vérifier avec Notion, Linear, Sentry avant de l'annoncer. `BIRD_PUBLIC_URL` doit être réglé en production
-  pour l'adresse de retour.
+- Les vérifications distantes s’arrêtent avant l’inscription du client OAuth. Les tests de consentement,
+  d’échange du code et de renouvellement utilisent le [serveur de test](../tests/fixtures/fake_oauth_mcp.py).
+  Les droits et outils privés dépendent du compte et de l’abonnement. Régler `BIRD_PUBLIC_URL` en production
+  pour l’adresse de retour.
 - Retirer un connecteur oublie son accès chez Bird mais ne le révoque pas chez le service (pas d'appel de révocation
   RFC 7009) : la personne peut le faire dans les réglages du service.
 - Connecté·e, les connecteurs gardés dans ce navigateur avant la connexion au compte ne sont pas migrés.
@@ -112,7 +136,7 @@ Chaque marque a sa propre vue. Le texte nomme le service. Les lecteurs d’écra
 
 [La liste locale](../birds/web/static/connector-marks.js) associe chaque marque à l’adresse exacte du service.
 Quand une liste du chat contient seulement l’hôte et l’identifiant du serveur, les deux doivent correspondre.
-Le service ne choisit jamais l’URL d’une image. Les 35 marques servent à identifier les services, sans indiquer
+Le service ne choisit jamais l’URL d’une image. Les marques servent à identifier les services, sans indiquer
 de partenariat, de connexion active ou de droits d’accès. Le badge « FR » de data.gouv.fr est propre à Bird.
 Le [dépôt du site](https://github.com/datagouv/cdata/blob/9afc465f8b8d8809bf31606721e5dc36bffe8e39/LICENSE)
 exclut explicitement les images de son dossier public de sa licence.

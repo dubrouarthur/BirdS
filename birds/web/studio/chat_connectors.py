@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from birds.harness import guard, mcp_github
 from birds.harness.extras import ExtraTool
+from birds.harness.tools.connectors import connector_id as connector_id
 
 from . import chat_store as store_mod
 from . import identity, mcp, oauth, runner, seal, spec
@@ -94,11 +95,6 @@ def message(code: str, lang: str = "fr") -> str:
         fr, en = MESSAGES[code]
         return en if lang == "en" else fr
     return oauth.message(code, lang)
-
-
-def connector_id(url: str) -> str:
-    """The same address is the same connector (connecting it again replaces the old one)."""
-    return "c-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
 def _short(v, n: int) -> str:
