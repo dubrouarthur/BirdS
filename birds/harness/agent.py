@@ -2898,6 +2898,10 @@ class Agent:
                                                    office=bool(ctx.office), deck=deck_native, docs=docs_native)
             if hint_line:
                 messages[-1]["content"] += hint_line
+            if deck_native and not editing and not review_focus:
+                from birds.harness import deckrender
+
+                messages[-1]["content"] += deckrender.draft_hint(req)
             if hooks.on_picture_search and not run.privacy:
                 messages[-1]["content"] += (
                     "\n(Bird : web_search recherche aussi des photos avec leurs crédits. Vérifie son résultat.)"

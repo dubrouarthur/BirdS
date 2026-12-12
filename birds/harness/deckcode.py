@@ -655,15 +655,22 @@ def run(agent, args: dict, run_, ctx) -> str:
     problems = check(code)
     if problems:
         raise guard.ToolError("the script may not run: " + "; ".join(problems)[:800] + ". Fix it and call again.")
-    ctx._deck_runs = runs + 1
-    ctx._deck_code = code
-    ctx._deck_path = path
-    session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
     srcs = _sources(ctx) if base is None else _with_deck_sources(base[4], _sources(ctx))
     pics = _pictures(ctx, base, code)
+    original = code
     code = bind_aliases(code, pics)
     metas = [meta for meta, _ in pics]
+    # A model sometimes echoes the whole script with the path it just received. This changes
+    # the tool arguments but not the deck. Reuse only a checked delivery from this very turn.
+    inputs = (getattr(ctx, "request", ""), code, srcs, metas, [_sha(pic) for _, pic in pics])
+    if base and getattr(ctx, "_last_deck", None) == (base[0].name, base[4].get("fp"), inputs):
+        return (f"{base[0].name} is already delivered and checked. The script and data are unchanged. "
+                "No extra version was created. Report the existing file and its main finding now.")
+    ctx._deck_runs = runs + 1
+    ctx._deck_code = original
+    ctx._deck_path = path
+    session = runner.session_of(ctx.config, ctx)
     try:
         runner.put_file(ctx.config, session, "birddeck.py", LIB.read_bytes())
         runner.put_file(ctx.config, session, "sources.json", json.dumps(srcs, ensure_ascii=False).encode())
@@ -702,6 +709,8 @@ def run(agent, args: dict, run_, ctx) -> str:
     request = str(getattr(ctx, "request", "") or "")
     previous = base[4] if base is not None else None
     problems = deckrender.structure_problems(request, manifest, previous)
+    if previous is None and (year_issue := deckrender.unsupported_cover_year(ctx, manifest)):
+        problems.append(year_issue)
     if problems:
         # A requested count or order is not a cosmetic warning. Keep the source editable but never publish
         # the wrong deck, even on a second attempt. Check before the expensive PDF/JPEG conversion.
@@ -727,10 +736,11 @@ def run(agent, args: dict, run_, ctx) -> str:
         raise guard.ToolError("Bird found these defects in the deck (nothing was delivered yet). Fix "
                               "them in the script and call make_deck again now (whole `code`, or `replace` without "
                               "path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
-    return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0, pics, checked=checked)
+    return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0, pics,
+                    checked=checked, inputs=inputs)
 
 
-def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pics=(), *, checked=True) -> str:
+def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pics=(), *, checked=True, inputs=None) -> str:
     from birds.harness import deckrender
 
     # Never associate a partial set of page images or a previous version's preview with this file.
@@ -768,6 +778,7 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     if not prev:
         ctx.step_info.pop("preview", None)
     ctx.deck_built = True
+    ctx._last_deck = (path.name, manifest["fp"], inputs) if checked and not defects and rendered else None
     ctx._deck_runs, ctx._deck_fixed = 0, False
     lines = [f"File created: {path.name}"
              + (f" (version {n} of the same deck; the earlier versions are kept)" if n > 1 else "")
@@ -790,7 +801,8 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
         lines.append(f"Compared with the preceding version, changed slide images {changes['changed_slides']}, "
                      f"changed speaker notes {changes['changed_notes']}. "
                      "If a requested visible edit is absent, say so plainly.")
-    lines.append("Briefly describe the requested change or the main finding, using only the facts above.")
+    lines.append("The file is already delivered. Do not rebuild it for verification. Briefly describe "
+                 "the requested change or the main finding, using only the facts above.")
     return "\n".join(lines)
 
 

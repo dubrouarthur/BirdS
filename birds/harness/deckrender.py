@@ -303,6 +303,78 @@ def _quarter_at_end(text, slides):
     return hit[1].upper() + hit[2]
 
 
+def _exact_count(text: str, revision: bool = False) -> int | None:
+    """Same slide budget for the first draft and the post-render structure check."""
+    matches = list(_SIZE.finditer(text))
+    if len(matches) != 1 or _ADD.search(text):
+        return None
+    m = matches[0]
+    left, right = text[:m.start()], text[m.end():]
+    flexible = (re.search(r"(?:\d|\b(?:" + "|".join(_COUNTS) + r"))\s*(?:à|to|and|et|[-–])\s*$", left)
+                or re.search(r"(?:environ|maximum|minimum|au moins|au plus|about|around|up to|at least|at most)\s*$", left)
+                or re.match(r"\s*(?:max\b|min\b|maximum|minimum|environ|de contenu|hors |of content|excluding)", right))
+    total = re.search(r"\b(?:au total|in total|total of|exactement|exactly)\b", text)
+    if flexible or (revision and not total) or (m["n"] == "une" and not total and left.strip()):
+        return None
+    return _quantity(m)
+
+
+def draft_hint(request: str) -> str:
+    """Budget the slides before the first tool call. Never carry excerpts of the input into this hint."""
+    text = " ".join(request.lower().split())
+    if not _SIZE.search(text) or not re.search(
+        r"\b(?:crée[rz]?|fais|prépare[rz]?|génère[sz]?|produis|transforme[rz]?|convertis|"
+        r"create|make|prepare|build|draft|generate|turn|convert)\b", text,
+    ):
+        return ""
+    n = _exact_count(text)
+    if not n or n < 2:
+        return ""
+    conclusion = _CONCLUSION.search(text)
+    period = f" for {conclusion[1].upper()}{conclusion[2]}" if conclusion else ""
+    closing = ""
+    if conclusion or re.search(r"\b(?:conclus|concluez|termine[rz]?|finish|end|conclude) (?:avec|par|with)\b", text):
+        closing = (f" Put the requested conclusion{period} on slide {n}. When space is tight, use message= "
+                   "on the last data slide for a concrete action in 15 words or fewer instead of adding d.closing().")
+    comparison = ""
+    if (re.search(r"\b(?:écarts?|gaps?|variances?|deltas?)\b", text)
+            and re.search(r"\b(?:objectifs?|targets?|budgets?|prévisions?|forecasts?)\b", text)
+            and re.search(r"\b(?:tot(?:al|als|aux)|cumul\w*|overall|aggregate)\b", text)):
+        comparison = (" For additive measures, show total actual, total target and signed difference together "
+                      "in a single summary or total row, with units. Label the chart by the series plotted. "
+                      "Keep periods as supplied. Never add a year to undated data, even on the cover. "
+                      "Do not repeat the headline in the message. Give a decision-maker a next step tied to "
+                      "an observed gap: what to check, when and how the finding changes a decision. No invented "
+                      "causes or targets. Avoid vague advice like 'confirm the target' or 'maintain momentum'.")
+    return (f"\n(For a new make_deck presentation: exactly {n} slides. With a cover, only {n-1} more slide "
+            f"calls fit.{closing}{comparison} Keep sources in notes with d.save(sources_slide=False).)")
+
+
+def unsupported_cover_year(ctx, manifest: dict) -> str:
+    """A new report from an undated quarterly sheet must not acquire a fictional reporting year."""
+    request = str(getattr(ctx, "request", "") or "")
+    if not re.search(r"\.xlsx?\b|\b(?:excel|classeur|workbook|spreadsheet)\b", request, re.I):
+        return ""
+    data = getattr(ctx, "fetched", ()) or ()
+    if not any(k == "file" and re.search(r"\b(?:[qt]\s?[1-4]|trimestre|quarter)\b", text, re.I)
+               for k, text in data):
+        return ""
+    slides = manifest.get("slides") or []
+    if not slides or slides[0].get("layout") != "cover":
+        return ""
+    cover = slides[0]
+    labels = [str(cover.get("title", "")), str(manifest.get("subtitle", ""))]
+    labels += [str(b.get("text", "")) for b in cover.get("boxes", ()) if b.get("role") in ("kicker", "subtitle")]
+    years = re.findall(r"(?<![\w$€£])(?:19|20)\d{2}\b(?!\s*(?:[km]?[€£$%]|usd\b|eur\b))", " ".join(labels), re.I)
+    if years:
+        evidence = [request, str(getattr(ctx, "said", "")), *(text for _, text in data)]
+        for year in years:
+            if not any(year in text for text in evidence):
+                return (f"The cover adds {year}, a year absent from the request and data read. "
+                        "Remove the unsupported year or check the source. Keep the original period labels")
+    return ""
+
+
 def structure_problems(request: str, manifest: dict, previous: dict | None = None) -> list[str]:
     """Only enforce unambiguous lengths. An insertion is relative to the original, including its cover."""
     slides = manifest.get("slides") or []
@@ -323,15 +395,8 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
             title = old[i].get("title")
             if title and slides[i].get("title") == title:
                 problems.append(f"insert the requested slide immediately after slide {i}, before « {title[:80]} »")
-    elif not adds and len(matches := list(_SIZE.finditer(text))) == 1:
-        m = matches[0]
-        left, right = text[:m.start()], text[m.end():]
-        flexible = (re.search(r"(?:\d|\b(?:" + "|".join(_COUNTS) + r"))\s*(?:à|to|and|et|[-–])\s*$", left)
-                    or re.search(r"(?:environ|maximum|minimum|au moins|au plus|about|around|up to|at least|at most)\s*$", left)
-                    or re.match(r"\s*(?:max\b|min\b|maximum|minimum|environ|de contenu|hors |of content|excluding)", right))
-        total = re.search(r"\b(?:au total|in total|total of|exactement|exactly)\b", text)
-        if not flexible and (not old or total) and not (m["n"] == "une" and not total and left.strip()):
-            target = _quantity(m)
+    elif not adds:
+        target = _exact_count(text, revision=bool(old))
     if target and len(slides) != target:
         hint = (" Keep credits and references in notes with d.save(sources_slide=False)."
                 if any(s.get("layout") == "sources" for s in slides) else "")
@@ -340,14 +405,14 @@ def structure_problems(request: str, manifest: dict, previous: dict | None = Non
             # Changing save(sources_slide=False) cannot remove an authored slide.
             period = _quarter_at_end(text, slides[:-1])
             keep = f" for {period} (name {period} explicitly)" if period else ""
-            hint = (f" Move the key recommendation{keep} into message= on d.{slides[-2]['layout']}() "
-                    f"(slide {target}) and delete the d.closing() call (slide {target + 1}). "
+            hint = (f" Replace message= on d.{slides[-2]['layout']}() (slide {target}) with the proposed "
+                    f"action{keep} in 15 words or fewer, then delete the d.closing() call (slide {target + 1}). "
                     "Keep the data. Changing d.save() alone cannot fix this.")
         problems.append(f"expected exactly {target} slides including the cover and any sources, got {len(slides)}. "
                         + (hint.strip() if hint else "Do not pad the deck or add an unrequested d.closing()."))
     elif not old and (period := _quarter_at_end(text, slides)):
         problems.append(f"Keep the recommendation for {period} visible on the final content slide. Name {period} "
-                        "and state the proposed action in its message or title. Do not add a slide")
+                        "and state a concrete action in 15 words or fewer in its message or title. Do not add a slide")
     if last and slides and last not in str(slides[-1].get("title") or "").lower():
         hint = ("Use d.save(sources_slide=False) to keep credits and references in notes"
                 if slides[-1].get("layout") == "sources" else "Remove a redundant trailing d.closing()")

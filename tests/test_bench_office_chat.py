@@ -189,6 +189,8 @@ def conversion_file(defect=""):
     """Build the evidence independently of the offline BirdDeck script."""
     deck = Presentation()
     titles = ["Ventes cumulées", "Réalisé et objectif", "Écarts en k€", "Suivre les ventes au T4"]
+    if defect == "year":
+        titles[0] += " 2024"
     for title in titles:
         deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = title
     box = (Inches(1), Inches(2), Inches(8), Inches(4))
@@ -244,6 +246,7 @@ def test_conversion_payload_uses_the_original_synthetic_workbook():
         ("sign", {"quarterly_gaps"}),
         ("percent", {"quarterly_gaps"}),
         ("totals", {"totals"}),
+        ("year", {"no_invented_year"}),
     ],
 )
 def test_conversion_checks_native_objects_and_data_separately(defect, failed):

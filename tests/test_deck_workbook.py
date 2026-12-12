@@ -2,6 +2,7 @@
 
 import io
 import json
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -68,6 +69,58 @@ def test_bad_workbook_data_fails_with_a_repairable_error(tmp_path, number):
     deck.chart("Ventes", "column", ["T1", "T2"], {"CA": [12, number]})
     with pytest.raises(birddeck.DeckError, match="finite numbers"):
         deck.save()
+
+
+def test_single_kpi_uses_the_full_slide_without_losing_detail_or_notes(tmp_path):
+    deck = birddeck.Deck("Ventes", folder=str(tmp_path))
+    deck.cover()
+    deck.kpis("380 k€ réalisés sur 370 k€ visés", [("+10 k€", "écart à l’objectif cumulé", "+2,7 %")],
+              message="Le T3 compense le recul observé au T2.", notes="Vérifier en décembre.", kicker="Bilan")
+    deck.save()
+    slides = Presentation(tmp_path / "out.pptx").slides
+    assert len(slides) == 2
+    text = " ".join(s.text for s in slides[1].shapes if s.has_text_frame).lower()
+    assert all(x in text for x in ("380 k€", "+10 k€", "+2,7 %", "bilan", "écart à l’objectif", "compense"))
+    assert "Vérifier en décembre." in slides[1].notes_slide.notes_text_frame.text
+    assert json.loads((tmp_path / "deck.json").read_text())["slides"][1]["layout"] == "big_number"
+
+
+def test_single_kpi_rejects_text_without_a_figure(tmp_path):
+    deck = birddeck.Deck("Ventes", folder=str(tmp_path))
+    deck.cover()
+    deck.kpis("Bilan", [("beaucoup", "clients")])
+    with pytest.raises(birddeck.DeckError, match="holds no figure"):
+        deck.save()
+
+
+def test_new_report_does_not_invent_a_year_for_an_undated_workbook():
+    ctx = SimpleNamespace(request="Create a deck from accounts.xlsx", fetched=[["file", "Q1 105 Q2 125 Q3 150"]])
+    cover = {"layout": "cover", "title": "Quarterly update 2024"}
+    manifest = {"slides": [cover]}
+    assert "2024" in deckrender.unsupported_cover_year(ctx, manifest)
+    cover["title"] = "Quarterly update 2024 k€"
+    assert not deckrender.unsupported_cover_year(ctx, manifest)
+    cover.update(title="Sales", boxes=[{"role": "kicker", "text": "T1 2025"}])
+    assert "2025" in deckrender.unsupported_cover_year(ctx, manifest)
+    ctx.said = "Reporting period 2025"
+    assert not deckrender.unsupported_cover_year(ctx, manifest)
+    ctx.said = ""
+    ctx.fetched[0][1] += " T4 2025"
+    assert not deckrender.unsupported_cover_year(ctx, manifest)
+
+
+def test_draft_budget_matches_count_guard_and_keeps_conclusion():
+    hint = deckrender.draft_hint("Prépare cinq diapositives. Termine avec une action pour T2.")
+    assert "exactly 5 slides" in hint and "only 4 more" in hint and "T2" in hint and "message=" in hint
+    hint = deckrender.draft_hint("Create a six-slide presentation. End with a recommendation for Q1.")
+    assert "Q1" in hint and "on slide 6" in hint and "total target" not in hint
+    for ask in ("Prépare 5 diapositives avec l’écart au budget total.",
+                "Make seven slides on the overall variance against our forecast."):
+        assert "total target and signed difference" in deckrender.draft_hint(ask)
+    for ask in ("Crée 4 à 6 diapositives", "Fais environ 6 diapos", "Make up to 5 slides",
+                "Make 5 slides of content", "Corrige les 2 diapositives", "Fais une diapo de plus",
+                "Crée un titre et ajoute 3 diapos", "Summarize these 8 slides"):
+        assert not deckrender.draft_hint(ask), ask
 
 
 def test_four_slide_report_fits_french_punctuation_without_losing_data(tmp_path):

@@ -910,11 +910,18 @@ class Deck:
 
     def kpis(self, title: str, items: list, message: str = "", kicker: str = "", source=None,
              notes: str | None = None) -> None:  # fmt: skip
-        """2-4 key figures side by side: items = [(value, label)] or [(value, label, detail)]."""
+        """2-4 key figures side by side. A single figure uses the full big_number layout."""
+        items = [tuple(i) for i in items or []]
+        if len(items) == 1 and len(items[0]) in (2, 3):
+            # A single metric can result from revising a group of KPIs. Keep all supporting
+            # text visible and run the same fit, number and source checks as big_number.
+            value, label, *detail = items[0]
+            context = " · ".join(str(t).strip() for t in [*detail, message] if t is not None and str(t).strip())
+            return self.big_number(str(value), str(label), context=context, title=title, kicker=kicker,
+                                   source=source, notes=notes)
         e = self._new("kpis", title, notes, source, kicker)
         self._kicker(e, kicker)
         self._title(e, title)
-        items = [tuple(i) for i in items or []]
         if not 2 <= len(items) <= MAX_ITEMS["kpis"]:
             self.problems.append(f"{e['_where']}: {len(items)} figures, 2 to 4 (one figure: big_number)")
             items = items[:4]

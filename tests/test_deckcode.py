@@ -108,6 +108,19 @@ def test_the_script_rides_inside_the_pptx_and_powerpoint_parts_stay_valid(tmp_pa
     assert deckcode.embedded((tmp_path / "out.pptx").read_bytes()) is None
 
 
+def test_unverified_year_stops_delivery_and_can_be_repaired_in_place(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Fais une présentation sur les ventes de ventes.xlsx.")
+    ctx.fetched.append(["file", "Trimestre | Ventes\nT1 | 2,0\nT2 | 2,2\nT3 | 2,4"])
+    with pytest.raises(guard.ToolError, match="cover adds 2026"):
+        deckcode.run(None, {"code": SCRIPT}, _Run(), ctx)
+    assert not ctx.files
+    fix = {"replace": [{"old": "T3 2026", "new": "T3"}]}
+    deckcode.run(None, fix, _Run(), ctx)
+    assert len(ctx.files) == 1
+    slide = Presentation(tmp_path / ctx.files[0]).slides[0]
+    assert not any("2026" in s.text for s in slide.shapes if s.has_text_frame)
+
+
 @pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
 def test_a_deck_is_made_rendered_checked_and_then_edited_as_its_next_version(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path)
@@ -122,6 +135,16 @@ def test_a_deck_is_made_rendered_checked_and_then_edited_as_its_next_version(cfg
     assert prev["v"] == 2 and prev["rendered"] and len(prev["slides"]) == len(prs.slides)
     assert all(prev["media"][s["shapes"][0]["img"]] for s in prev["slides"])  # the rendered pictures themselves
     assert ctx.step_info["deck"]["layouts"] >= 6
+    # A model may replay the same code with the filename it just learned. No second VM
+    # run, and no identical v2 in the user's list of deliverables.
+    from unittest.mock import patch
+
+    from birds.harness import runner
+
+    with patch.object(runner, "execute", side_effect=AssertionError("unexpected rebuild")):
+        repeated = deckcode.run(None, {"path": Path(ctx.files[0]).name, "code": SCRIPT}, _Run(), ctx)
+    assert "already delivered" in repeated and len(ctx.files) == 1
+    assert ctx._deck_runs == 0
     # the conversation's context now names the deck with its script; a follow-up changes it as its next version
     ctx2 = _ctx(cfg, tmp_path, "mets la diapo des indicateurs en premier")
     ctx2.deck_native = True

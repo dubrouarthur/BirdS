@@ -211,6 +211,8 @@ def _conversion_checks(deck):
         "quarterly_gaps": any(_gaps_match(grid) for grid in grids),
         "totals": any({380, 370, 10}.issubset(_amounts(text)) for text in totals),
         "t4_mention": bool(texts and re.search(r"\b(?:T\s*4|4e trimestre|quatrième trimestre)\b", texts[-1], re.I)),
+        # This workbook has no year. Metadata and PowerPoint timestamps are not reporting periods.
+        "no_invented_year": not any(re.search(r"\b(?:19|20)\d{2}\b", text) for text in texts),
     }
 
 
