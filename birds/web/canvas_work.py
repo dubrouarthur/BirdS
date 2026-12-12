@@ -737,6 +737,12 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     body = ask + "\n\n" + guard.wrap_untrusted(overview, lg)
     if not page and entry_of(_tree_text(repo)):
         body += "\n\n" + NO_RUNNER[lg]
+    from . import atelier_turn
+
+    managed = atelier_turn.attempt(agent, request, ctx, extra, body.removesuffix("\n\n" + NO_RUNNER[lg]),
+                                   history, lg, bool(guard.scan_injection(overview)))
+    if managed is not None:
+        return managed
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
                             sys_text=_system(system, lg, PAGE_RULE[lg] if page else ""),
                             tainted=bool(guard.scan_injection(overview)), shown=overview)  # fmt: skip
@@ -803,6 +809,12 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
         body += "\n\n" + guard.wrap_untrusted(note, lg)
     if not page:
         body += "\n\n" + NO_RUNNER[lg]
+    from . import atelier_turn
+
+    managed = atelier_turn.attempt(agent, request, ctx, extra, body.removesuffix("\n\n" + NO_RUNNER[lg]),
+                                   history, lg, tainted)
+    if managed is not None:
+        return managed
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
                             sys_text=_system(system, lg, BUILD[lg], PAGE_RULE[lg] if page else ""),
                             tainted=tainted, shown=overview)  # fmt: skip

@@ -372,6 +372,7 @@ class ChatRequest:
     # who owns a code project this turn creates (codegit_web.WHO on the HTTP request, called only when one is made:
     # canvas_work.run_new); None outside the web app
     code_owner: object = None
+    atelier_turn: object = field(default=None, repr=False)
     # the files Bird delivered earlier in the conversation ([{"name", "content": base64, "turn"}], birds/web/made.py)
     # and the open deliverable's pictures ({media id: base64}), both sent back by the app, both untrusted
     made: list[dict] = field(default_factory=list)

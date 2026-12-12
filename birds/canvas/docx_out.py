@@ -39,6 +39,31 @@ def _heading_key(text: object) -> str:
     return re.sub(r"^\s*\d+(?:\.\d+)*[.)]?\s+", "", str(text or "")).strip().casefold()
 
 
+# a table of contents only where it helps (owner's report 11/12/2026: a « Sommaire » of 4 entries all on page 2, over
+# 93 words): 5 sections and 900 words at least, the same rule in the canvas (canvas-doc.js TOC_SECTIONS, docWords)
+TOC_SECTIONS, TOC_WORDS = 5, 900
+_TOKEN = re.compile(r"\S+")
+
+
+def words(doc: dict) -> int:
+    """The words of a document's body (every part's text, every list item): canvas-doc.js docWords counts the same."""
+    n = 0
+    for b in doc.get("blocks") or []:
+        for p in (b.get("parts") or []) if isinstance(b, dict) else []:
+            if not isinstance(p, dict):
+                continue
+            if isinstance(p.get("text"), str):
+                n += len(_TOKEN.findall(p["text"]))
+            if p.get("t") == "list":
+                n += sum(len(_TOKEN.findall(x)) for x in p.get("items") or [] if isinstance(x, str))
+    return n
+
+
+def long_enough(doc: dict) -> bool:
+    """A table of contents earns its page: 5 sections and 900 words at least."""
+    return len(doc.get("blocks") or []) >= TOC_SECTIONS and words(doc) >= TOC_WORDS
+
+
 def look(doc: dict) -> dict:
     """The page look of a document: its template's flags (cover, table of contents, numbering, letter)."""
     tpl = templates.TEMPLATES.get(doc.get("template") or "") or templates.TEMPLATES[templates.DEFAULT]
@@ -47,14 +72,15 @@ def look(doc: dict) -> dict:
         return {"template": tpl.id, "name": "Word document" if doc.get("lang") == "en" else "Document Word",
                 "cover": False, "toc": False, "numbered": False, "letter": False}  # fmt: skip
     out = {"template": tpl.id, "name": tpl.en if doc.get("lang") == "en" else tpl.fr, "cover": tpl.cover,
-           "toc": tpl.toc and n >= 3 and not tpl.letter, "numbered": tpl.numbered, "letter": tpl.letter}  # fmt: skip
+           "toc": tpl.toc and long_enough(doc) and not tpl.letter, "numbered": tpl.numbered,
+           "letter": tpl.letter}  # fmt: skip
     pages = doc.get("pages") if isinstance(doc.get("pages"), dict) else {}
     if pages and not tpl.letter:  # the free canvas: the pages the model chose (free.apply_pages), never on a letter
         for k in ("cover", "numbered"):
             if isinstance(pages.get(k), bool):
                 out[k] = pages[k]
         if isinstance(pages.get("toc"), bool):
-            out["toc"] = pages["toc"] and n >= 3
+            out["toc"] = pages["toc"] and n >= 3  # the model's own choice of pages (free canvas) stands
     return out
 
 

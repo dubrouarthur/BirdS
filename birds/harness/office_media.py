@@ -589,6 +589,15 @@ def fmt_num(v: float, lang: str = "fr") -> str:
     return s
 
 
+def _uneven_years(labels: list[str]) -> list[int] | None:
+    """The years of a yearly axis whose points are unevenly spaced (censuses: 1968, 1975 … 2006, 2007 …), else None."""
+    if len(labels) < 3 or not all(len(x) == 4 and x.isdigit() for x in labels):
+        return None
+    ys = [int(x) for x in labels]
+    gaps = [b - a for a, b in zip(ys, ys[1:], strict=False)]
+    return ys if all(g > 0 for g in gaps) and len(set(gaps)) > 1 else None
+
+
 def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "586078", hair: str = "D9DEE8",
               lang: str = "fr", w: int = 1600, h: int = 820) -> bytes:  # fmt: skip
     """A clean chart image (bar, line or pie as a doughnut) at print resolution, PNG. Values labelled, light grid."""
@@ -671,7 +680,26 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
         g += step
     n, k = len(rows), len(series)
     slot = (right - left) / max(1, n)
-    for i, lab in enumerate(labels):
+    years = _uneven_years(labels) if kind == "line" else None
+
+    def x_of(i):  # census years (1968, 1975 … 2006, 2007 …) at their distance in time, never one slot each
+        if years:
+            return left + slot / 2 + (years[i] - years[0]) / (years[-1] - years[0]) * (right - left - slot)
+        return left + slot * (i + 0.5)
+
+    if years:  # labels left to right while they do not touch, the last year always shown
+        wid = [d.textlength(lab, font=f_lab) for lab in labels]
+        kept: list[int] = []
+        for i in range(n):
+            if not kept or x_of(i) - wid[i] / 2 >= x_of(kept[-1]) + wid[kept[-1]] / 2 + 16:
+                kept.append(i)
+        while kept and kept[-1] != n - 1 and x_of(n - 1) - wid[-1] / 2 < x_of(kept[-1]) + wid[kept[-1]] / 2 + 16:
+            kept.pop()
+        if not kept or kept[-1] != n - 1:
+            kept.append(n - 1)
+        for i in kept:
+            d.text((min(x_of(i), right) - wid[i] / 2, bottom + 18), labels[i], fill=_hex(ink), font=f_lab)
+    for i, lab in enumerate(labels if not years else []):
         t = (
             lab
             if d.textlength(lab, font=f_lab) <= slot - 8
@@ -680,11 +708,11 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
         d.text((left + slot * (i + 0.5) - d.textlength(t, font=f_lab) / 2, bottom + 18), t, fill=_hex(ink), font=f_lab)
     if kind == "line":
         for j in range(k):
-            pts = [(i, left + slot * (i + 0.5), y_of(values[i][j])) for i in range(n) if values[i][j] is not None]
+            pts = [(i, x_of(i), y_of(values[i][j])) for i in range(n) if values[i][j] is not None]
             run: list = []  # a missing value breaks the line (never drawn as zero, never bridged)
             for i in range(n + 1):
                 if i < n and values[i][j] is not None:
-                    run.append((left + slot * (i + 0.5), y_of(values[i][j])))
+                    run.append((x_of(i), y_of(values[i][j])))
                     continue
                 if len(run) > 1:
                     d.line(run, fill=pal[j % len(pal)], width=6, joint="curve")
@@ -710,6 +738,11 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
                         (x0 + (bw - 4) / 2 - d.textlength(t, font=f_val) / 2, y0 - 38), t, fill=_hex(ink), font=f_val
                     )
     d.line((left, y_of(max(lo, 0.0)), right, y_of(max(lo, 0.0))), fill=_hex(muted), width=2)
+    if lo > 0:  # the value axis does not start at zero: two slanted strokes cut its foot (chart.js breakMark)
+        yb, xb = y_of(lo), left + 22  # on the lowest grid line, clear of its tick label
+        d.rectangle((xb - 16, yb - 18, xb + 16, yb + 6), fill=(255, 255, 255))
+        for dx in (-14, 0):
+            d.line((xb + dx, yb + 4, xb + dx + 12, yb - 16), fill=_hex(muted), width=3)
     if unit:  # the axis title, above the value labels and inside the picture
         d.text((16, max(2, top - 40)), unit[:12], fill=_hex(muted), font=f_lab)
     out = io.BytesIO()

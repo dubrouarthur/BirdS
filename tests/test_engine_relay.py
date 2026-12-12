@@ -1,0 +1,424 @@
+"""The engine's model relay (birds/workshop/relay.py, birds/web/engine_relay_web.py; docs/ENGINE.md « Relais »).
+
+Tokens (format, signature, expiry, lifetime, revocation by turn and by machine), the limits (requests per minute,
+tokens per hour and per day, one generation per machine, the engine's slots with a wait), the request's reshaping
+(alias, output bound, reasoning off, sampling), the stream passed through with its keep-alive comments, the usage of a
+turn, a log without content, and the web routes (404 while the switch is off, 401, a stream end to end).
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from birds.harness.models import Endpoint
+from birds.web import engine_relay_web
+from birds.workshop import relay as R
+
+SECRET = b"s" * 32
+KEY = R.relay_key(SECRET)
+M = R.machine_key("https://machine-1.example")
+A = R.account_key(SECRET, "00000000-0000-4000-8000-000000000001")
+
+
+class Clock:
+    def __init__(self, t: float = 1_800_000_000.0):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, s: float) -> None:
+        self.t += s
+
+
+def tok(turn="turn-0001", ttl=3600, now=None, machine=M, account=A):
+    return R.mint(KEY, machine=machine, account=account, turn=turn, mode="atelier", ttl_s=ttl, now=now)
+
+
+def answer(text="ok", usage=None, tool_calls=None):
+    msg = {"role": "assistant", "content": text}
+    if tool_calls:
+        msg["tool_calls"] = tool_calls
+    return {"id": "x", "object": "chat.completion", "model": "bird-35b-fast",
+            "choices": [{"index": 0, "message": msg, "finish_reason": "tool_calls" if tool_calls else "stop"}],
+            "usage": usage or {"prompt_tokens": 100, "completion_tokens": 5, "total_tokens": 105},
+            "timings": {"cache_n": 60, "prompt_ms": 12.5, "predicted_ms": 40.0}}  # fmt: skip
+
+
+class FakeUpstream:
+    """The model server: records what it was sent, answers whole or as SSE lines (optionally slowly)."""
+
+    def __init__(self, status=200, body=None, lines=None, delay=0.0):
+        self.sent, self.status, self.body, self.lines, self.delay = [], status, body, lines, delay
+
+    def __call__(self, out: dict) -> R.Upstream:
+        self.sent.append(out)
+        if out.get("stream") and self.status == 200:
+            def gen():
+                for ln in self.lines or []:
+                    if self.delay:
+                        time.sleep(self.delay)
+                    yield ln
+                yield b""
+
+            return R.Upstream(200, lines=gen())
+        return R.Upstream(self.status, body=json.dumps(self.body if self.body is not None else answer()).encode())
+
+
+def make(upstream=None, clock=None, logs=None, **cfg):
+    clock = clock or Clock()
+    c = R.Config(key=KEY, upstream=Endpoint("https://model.invalid/v1", "bird-35b-fast", "sk-hidden"), **cfg)
+    r = R.Relay(c, R.Counters(None, clock=clock), upstream=upstream or FakeUpstream(), clock=clock,
+                monotonic=clock, sleep=clock.sleep, log=(logs.append if logs is not None else lambda _l: None))  # fmt: skip
+    return r, clock
+
+
+BODY = json.dumps({"model": "bird-code", "messages": [{"role": "user", "content": "secret words"}],
+                   "max_tokens": 32000}).encode()  # fmt: skip
+
+
+# ------------------------------------------------------------------ tokens
+
+
+def test_token_round_trip_and_claims():
+    now = 1_800_000_000
+    c = R.verify(KEY, tok(now=now), now=now + 5)
+    assert (c.machine, c.account, c.turn, c.mode) == (M, A, "turn-0001", "atelier")
+    assert c.exp == now + 3600 and c.issued == now
+    assert len(M) == len(A) == 16 and "00000000" not in A  # never the account id
+
+
+@pytest.mark.parametrize("mutate,code", [
+    (lambda t: t[:-1] + ("0" if t[-1] != "0" else "1"), "bad_signature"),
+    (lambda t: "bt1.x.y", "bad_token"),
+    (lambda t: "", "bad_token"),
+    (lambda t: t.replace("bt1.", "bt2."), "bad_token"),
+])  # fmt: skip
+def test_bad_tokens(mutate, code):
+    with pytest.raises(R.Refused) as e:
+        R.verify(KEY, mutate(tok(now=1_800_000_000)), now=1_800_000_010)
+    assert (e.value.status, e.value.code) == (401, code)
+
+
+def test_expired_and_other_key():
+    t = tok(now=1_800_000_000, ttl=120)
+    with pytest.raises(R.Refused, match="expired"):
+        R.verify(KEY, t, now=1_800_000_121)
+    with pytest.raises(R.Refused, match="bad_signature"):
+        R.verify(R.relay_key(b"o" * 32), t, now=1_800_000_010)
+
+
+def test_lifetime_is_bounded():
+    now = 1_800_000_000
+    c = R.verify(KEY, tok(now=now, ttl=10 * 86400), now=now)
+    assert c.exp - c.issued == R.MAX_TTL  # mint caps it
+    # a token signed with a longer life (forged payload, right key) is still refused
+    payload = R._b64(json.dumps({"m": M, "a": A, "t": "turn-0001", "k": "atelier", "e": now + 86400, "i": now}).encode())
+    forged = f"bt1.{payload}.{R._sig(KEY, payload)}"
+    with pytest.raises(R.Refused, match="too_long"):
+        R.verify(KEY, forged, now=now)
+
+
+def test_mint_refuses_bad_ids():
+    with pytest.raises(ValueError):
+        R.mint(KEY, machine="not-hex", account=A, turn="turn-0001")
+    with pytest.raises(ValueError):
+        R.mint(KEY, machine=M, account=A, turn="bad turn id!")
+
+
+# ------------------------------------------------------------------ admission and limits
+
+
+def test_whole_answer_reshaped_and_counted():
+    up = FakeUpstream()
+    logs: list[str] = []
+    r, clock = make(up, logs=logs)
+    t = tok(now=clock())
+    rep = r.complete("Bearer " + t, BODY)
+    assert rep.status == 200 and rep.body["model"] == "bird-code" and "timings" not in rep.body
+    sent = up.sent[0]
+    assert sent["model"] == "bird-35b-fast" and sent["max_tokens"] == 8192  # 32 000 asked, bounded
+    assert sent["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "off"}
+    assert sent["temperature"] == 0.6 and sent["top_k"] == 20  # the « code » sampling when the client gives none
+    u = r.counters.usage("turn-0001")
+    assert u["prompt"] == 100 and u["completion"] == 5 and u["cached"] == 60 and u["requests"] == 1
+    line = logs[-1]
+    assert "secret words" not in line and t not in line and "sk-hidden" not in line and "model.invalid" not in line
+    rec = json.loads(line)
+    assert rec["status"] == 200 and rec["prompt_tokens"] == 100 and rec["n_msgs"] == 1 and rec["m"] == M
+
+
+def test_client_sampling_and_thinking_kept_when_asked():
+    up = FakeUpstream()
+    r, clock = make(up, thinking="client")
+    body = json.dumps({"messages": [{"role": "user", "content": "x"}], "temperature": 0.2,
+                       "chat_template_kwargs": {"enable_thinking": True}}).encode()  # fmt: skip
+    assert r.complete("Bearer " + tok(now=clock()), body).status == 200
+    assert up.sent[0]["temperature"] == 0.2 and "top_k" not in up.sent[0]
+    assert up.sent[0]["chat_template_kwargs"] == {"enable_thinking": True}
+
+
+def test_refusals():
+    r, clock = make()
+    assert r.complete(None, BODY).status == 401
+    assert r.complete("Bearer nope", BODY).status == 401
+    t = "Bearer " + tok(now=clock())
+    assert r.complete(t, b"").status == 413
+    assert r.complete(t, b"{not json").status == 400
+    assert r.complete(t, json.dumps({"messages": []}).encode()).status == 400
+    assert r.complete(t, b"x" * (R.MAX_BODY + 1)).status == 413
+
+
+def test_revocation_by_turn_and_by_machine():
+    r, clock = make()
+    t1, t2 = tok("turn-0001", now=clock()), tok("turn-0002", now=clock())
+    assert r.complete("Bearer " + t1, BODY).status == 200
+    r.counters.revoke(turn="turn-0001")
+    rep = r.complete("Bearer " + t1, BODY)
+    assert rep.status == 401 and rep.body["error"]["code"] == "revoked"
+    assert r.complete("Bearer " + t2, BODY).status == 200  # another turn of the machine still works
+    r.counters.revoke(machine=M)
+    assert r.complete("Bearer " + t2, BODY).status == 401
+
+
+def test_requests_per_minute():
+    r, clock = make(rpm=3)
+    t = "Bearer " + tok(now=clock())
+    assert [r.complete(t, BODY).status for _ in range(4)] == [200, 200, 200, 429]
+    clock.t += 61
+    assert r.complete(t, BODY).status == 200  # the next minute
+
+
+def test_tokens_per_hour_and_per_day():
+    r, clock = make(tokens_hour=200, tokens_day=10_000_000)
+    t = "Bearer " + tok(now=clock())
+    assert r.complete(t, BODY).status == 200  # 105
+    assert r.complete(t, BODY).status == 200  # 210 ≥ 200 after it
+    rep = r.complete(t, BODY)
+    assert rep.status == 429 and rep.body["error"]["code"] == "tokens_per_hour"
+    r2, clock2 = make(tokens_hour=10_000_000, tokens_day=100)
+    t2 = "Bearer " + tok(now=clock2())
+    assert r2.complete(t2, BODY).status == 200
+    assert r2.complete(t2, BODY).body["error"]["code"] == "tokens_per_day"
+
+
+def test_one_generation_per_machine_waits_then_refuses():
+    r, clock = make(slot_wait_s=3)
+    held = r._try_hold(R.verify(KEY, tok(now=clock()), now=clock()))
+    assert held is not None
+    rep = r.complete("Bearer " + tok(now=clock()), BODY)
+    assert rep.status == 429 and rep.body["error"]["code"] == "busy"
+    r._release(held)
+    assert r.complete("Bearer " + tok(now=clock()), BODY).status == 200
+
+
+def test_global_slots_and_stale_hold_expires():
+    r, clock = make(slots=1, slot_wait_s=0)
+    other = R.verify(KEY, tok(machine=R.machine_key("https://other.example"), now=clock()), now=clock())
+    held = r._try_hold(other)
+    assert held is not None
+    assert r.complete("Bearer " + tok(now=clock()), BODY).status == 429  # the engine's one slot is taken
+    clock.t += R.BUSY_TTL + 1  # the holder died without releasing: its hold ends on its own
+    assert r.complete("Bearer " + tok(now=clock()), BODY).status == 200
+    r2, c2 = make(slots=0)
+    assert r2._holds(R.verify(KEY, tok(now=c2()), now=c2())) == [(R.Counters.k("busy", M), 1)]  # 0: no global cap
+
+
+def test_upstream_error_passed_as_openai_error():
+    up = FakeUpstream(status=400, body={"error": {"type": "exceed_context_size_error", "n_ctx": 262144,
+                                                  "message": "the request exceeds the available context size"}})  # fmt: skip
+    r, clock = make(up)
+    rep = r.complete("Bearer " + tok(now=clock()), BODY)
+    assert rep.status == 400 and "context size" in rep.body["error"]["message"]  # the engine's own overflow handling
+
+
+def test_store_failure_lets_requests_through_on_local_counters():
+    class Broken:
+        def pipeline(self, cmds):
+            raise OSError("down")
+
+    clock = Clock()
+    c = R.Config(key=KEY, upstream=Endpoint("https://m.invalid/v1", "bird-35b-fast"))
+    logs: list[str] = []
+    r = R.Relay(c, R.Counters(Broken(), clock=clock), upstream=FakeUpstream(), clock=clock, monotonic=clock,
+                sleep=clock.sleep, log=logs.append)  # fmt: skip
+    assert r.complete("Bearer " + tok(now=clock()), BODY).status == 200
+    assert json.loads(logs[-1])["store"] is False
+
+
+# ------------------------------------------------------------------ streams
+
+
+def sse(obj) -> bytes:
+    return b"data: " + json.dumps(obj).encode()
+
+
+STREAM = [
+    sse({"id": "c", "model": "bird-35b-fast", "choices": [{"index": 0, "delta": {"role": "assistant"}}]}),
+    sse({"id": "c", "model": "bird-35b-fast", "choices": [{"index": 0, "delta": {"tool_calls": [
+        {"index": 0, "id": "call_1", "type": "function", "function": {"name": "write_file", "arguments": "{}"}}]}}]}),
+    sse({"id": "c", "model": "bird-35b-fast", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}),
+    sse({"id": "c", "model": "bird-35b-fast", "choices": [], "usage": {"prompt_tokens": 7838, "completion_tokens": 75,
+                                                                      "prompt_tokens_details": {"cached_tokens": 7000}},
+         "timings": {"prompt_ms": 2300.0, "predicted_ms": 660.0}}),
+    b"data: [DONE]",
+]  # fmt: skip
+
+
+def test_stream_passed_through_with_alias_and_usage(monkeypatch):
+    monkeypatch.setattr(R, "KEEPALIVE_S", 0.05)
+    up = FakeUpstream(lines=STREAM, delay=0.12)  # silent longer than the keep-alive period: comments in between
+    logs: list[str] = []
+    r, clock = make(up, logs=logs)
+    body = json.dumps({"model": "bird-code", "stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
+    rep = r.complete("Bearer " + tok(now=clock()), body)
+    assert rep.status == 200 and rep.stream is not None
+    out = b"".join(rep.stream)
+    assert b": keep-alive" in out
+    datas = [json.loads(x[5:]) for x in out.split(b"\n\n") if x.startswith(b"data: {")]
+    assert all(d["model"] == "bird-code" for d in datas) and not any("timings" in d for d in datas)
+    assert out.rstrip().endswith(b"data: [DONE]")
+    assert up.sent[0]["stream_options"] == {"include_usage": True}
+    u = r.counters.usage("turn-0001")
+    assert (u["prompt"], u["completion"], u["cached"], u["prompt_ms"]) == (7838, 75, 7000, 2300)
+    rec = json.loads(logs[-1])
+    assert rec["n_tool_calls"] == 1 and rec["finish"] == "tool_calls" and rec["keepalives"] >= 1
+    # the hold was released at the end: the next request goes straight through
+    assert r._try_hold(R.verify(KEY, tok(now=clock()), now=clock())) is not None
+
+
+def test_stream_busy_ends_with_an_error_event():
+    r, clock = make(slot_wait_s=0)
+    held = r._try_hold(R.verify(KEY, tok(now=clock()), now=clock()))
+    assert held
+    body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    assert json.loads(out.split(b"data: ", 1)[1])["error"]["code"] == "busy"
+
+
+def test_stream_upstream_refusal_is_an_error_event():
+    up = FakeUpstream(status=503, body={"error": {"type": "unavailable_error", "message": "Loading model"}})
+    r, clock = make(up)
+    body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    assert b"Loading model" in out
+    assert r._try_hold(R.verify(KEY, tok(now=clock()), now=clock())) is not None  # released
+
+
+def test_cancel_mid_stream_releases_the_hold(monkeypatch):
+    monkeypatch.setattr(R, "KEEPALIVE_S", 0.05)
+    up = FakeUpstream(lines=STREAM, delay=0.05)
+    r, clock = make(up)
+    body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
+    gen = r.complete("Bearer " + tok(now=clock()), body).stream
+    next(gen)  # the client reads one line, then goes away (the chat's stop: the engine is killed)
+    gen.close()
+    assert r._try_hold(R.verify(KEY, tok(now=clock()), now=clock())) is not None
+
+
+# ------------------------------------------------------------------ the web routes
+
+
+def app_with(env, relay=None):
+    app = FastAPI()
+    settings = SimpleNamespace(signing_secret=SECRET, supabase_url=None, supabase_secret_key=None,
+                               quota_store_url=None, quota_store_token=None)  # fmt: skip
+    engine_relay_web.register(app, settings, env=env, relay=relay)
+    return TestClient(app)
+
+
+def test_routes_are_404_while_the_switch_is_off():
+    c = app_with({})
+    assert c.get("/api/atelier/relay/healthz").status_code == 404
+    assert c.post("/api/atelier/relay/v1/chat/completions", content=BODY).status_code == 404
+    assert c.get("/api/atelier/relay/v1/models").status_code == 404
+
+
+def test_routes_when_on():
+    r, clock = make(FakeUpstream(lines=STREAM))
+    env = {"BIRD_ENGINE_MODES": "atelier"}
+    c = app_with(env, relay=r)
+    h = c.get("/api/atelier/relay/healthz").json()
+    assert h == {"ok": True, "upstream": True, "model": "bird-code"}
+    assert c.post("/api/atelier/relay/v1/chat/completions", content=BODY).status_code == 401
+    t = tok(now=clock())
+    got = c.get("/api/atelier/relay/v1/models", headers={"Authorization": "Bearer " + t}).json()
+    assert got["data"][0]["id"] == "bird-code"
+    body = json.dumps({"model": "bird-code", "stream": True, "messages": [{"role": "user", "content": "x"}]})
+    with c.stream("POST", "/api/atelier/relay/v1/chat/completions", content=body,
+                  headers={"Authorization": "Bearer " + t, "Content-Type": "application/json"}) as resp:  # fmt: skip
+        assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/event-stream")
+        text = "".join(resp.iter_text())
+    assert '"name":"write_file"' in text and text.rstrip().endswith("data: [DONE]")
+    assert app_with({"BIRD_ATELIER_ENGINE": "upstream"}, relay=r).get("/api/atelier/relay/healthz").status_code == 200
+
+
+def test_build_from_settings_derives_the_key_and_the_endpoint():
+    settings = SimpleNamespace(signing_secret=SECRET, supabase_url=None, supabase_secret_key=None,
+                               quota_store_url=None, quota_store_token=None)  # fmt: skip
+    env = {"BIRD_MODEL_35B_FAST_BASE_URL": "https://m.invalid/v1", "BIRD_MODEL_35B_FAST_API_KEY": "k",
+           "BIRD_ENGINE_SLOTS": "2", "BIRD_ENGINE_MAX_OUTPUT": "4096", "BIRD_ENGINE_THINKING": "bogus"}  # fmt: skip
+    r = engine_relay_web.build(settings, env=env)
+    assert r.cfg.key == KEY and r.cfg.slots == 2 and r.cfg.max_tokens == 4096 and r.cfg.thinking == "off"
+    assert r.served == "bird-35b-fast" and "k" not in repr(r) and "m.invalid" not in repr(r)
+
+
+def test_concurrent_requests_one_machine_serialised():
+    """Two requests of one machine at once: the second waits for the first (never two generations together)."""
+    import itertools
+
+    active, peak = [0], [0]
+    lock = threading.Lock()
+    clock = itertools.count()
+
+    def slow(out):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.2)
+        with lock:
+            active[0] -= 1
+        return R.Upstream(200, body=json.dumps(answer()).encode())
+
+    c = R.Config(key=KEY, upstream=Endpoint("https://m.invalid/v1", "bird-35b-fast"), slot_wait_s=5)
+    r = R.Relay(c, R.Counters(None), upstream=slow, sleep=lambda s: time.sleep(0.05))
+    t = "Bearer " + tok(now=time.time())
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(r.complete(t, BODY).status)) for _ in range(2)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert sorted(got) == [200, 200] and peak[0] == 1
+    assert next(clock) == 0
+
+
+def test_http_upstream_stream_keeps_every_event_past_the_blank_separators():
+    """The real model server separates SSE events with a blank line: the relay passes them ALL through (found live,
+    12/12/2026: a blank line was read as the stream's end, so the engine got only the first event and retried)."""
+    import httpx
+
+    raw = b"".join(x + b"\n\n" for x in STREAM)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=raw, headers={"content-type": "text/event-stream"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    ep = Endpoint("https://m.invalid/v1", "bird-35b-fast", "k")
+    r, clock = make(R.http_upstream(ep, client=client))
+    body = json.dumps({"model": "bird-code", "stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
+    out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
+    events = [x for x in out.split(b"\n\n") if x.startswith(b"data: ")]
+    assert len(events) == len(STREAM) and events[-1] == b"data: [DONE]"
+    assert seen[0]["stream"] is True
+    u = r.counters.usage("turn-0001")
+    assert (u["prompt"], u["completion"]) == (7838, 75)

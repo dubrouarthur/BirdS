@@ -27,9 +27,12 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 VERSION = b"\x01"
-KINDS = ("conv", "meta", "prefs", "mem", "share", "share_meta", "project", "code", "setting")
+KINDS = ("conv", "meta", "prefs", "mem", "share", "share_meta", "project", "code", "setting", "case", "eval", "poc",
+         "poc_docs", "poc_meta", "engine_session", "engine_call", "engine_file")
+# engine_*: one turn of Bird's engine, its tool calls and their files (birds/engine/store.py, 24 h)
 # share*: birds/web/share.py (docs/SHARE.md); code: a code project's repository (birds/web/codegit_store.py);
-# setting: the sealed settings of the console (birds/web/vault.py, docs/ADMIN.md)
+# setting: the sealed settings of the console (birds/web/vault.py, docs/ADMIN.md); case, eval: a Studio use case and its
+# evaluation grades (birds/web/studio/cases_store.py); poc*: a shared trial version (birds/web/studio/poc_share.py)
 _KEY_ID = re.compile(r"^[a-z0-9]{1,8}$")
 MAX_PLAIN = 16_000_000  # a decompressed record is never larger than this (a zlib bomb stops here)
 

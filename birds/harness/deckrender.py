@@ -1,0 +1,229 @@
+"""A deck written in code, rendered and checked by the harness (docs/CANVAS.md § 26).
+
+After the model's script (birds/harness/deckcode.py) has made ``out.pptx`` on the Bird Runner, HARNESS code — never
+the model's — renders it there: LibreOffice with the hardened profile of ``filejobs.office_to_pdf`` (no macro, no
+link followed, HOME inside the working folder), then ``pdftoppm`` makes one JPEG per slide. The pictures come back to
+Bird, which reads them as data (Pillow) next to the file reopened with python-pptx and the library's manifest
+(``deck.json``), and lists the defects a person would see, with no model:
+
+- text or drawing outside its box (ink of the rendered slide where no shape is), a shape off the slide;
+- two text boxes over each other; type under the floor;
+- an empty slide; the same layout three times in a row; a deck of five slides or more with no visual
+  (chart, picture, table, timeline, steps, big number or key figures);
+- a figure of the person's request that is nowhere in the deck.
+
+Each defect names its slide and the change expected: the model gets the list ONCE to fix its script, then the deck
+is delivered with what is left said plainly. The JPEGs are also what the person sees in the chat (the deck preview
+built from them): the true result, not a redraw.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import zipfile
+
+MIN_CONTENT = 5  # content slides of a deck the person gave no length for
+FLOOR_PT = 14  # body text; sources, credits and slide numbers (meta roles) may be smaller
+META_ROLES = {"source", "number", "credit", "kicker", "source-list"}
+VISUAL = {"chart", "image_text", "compare", "table", "timeline", "steps", "big_number", "kpis", "quote"}
+PREVIEW_W = 960
+SLIDE_W, SLIDE_H = 13.333, 7.5
+RENDER_SECONDS = 90.0
+
+# the second half of the render, after office_to_pdf: one JPEG per slide, zipped (one transfer back)
+_RASTER = """
+import glob, os, subprocess, sys, zipfile
+for old in glob.glob("slide-*.jpg"):
+    os.remove(old)
+r = subprocess.run(["pdftoppm", "-jpeg", "-jpegopt", "quality=78", "-scale-to-x", "{w}", "-scale-to-y", "-1",
+                    "out.pdf", "slide"], capture_output=True, text=True, timeout=60)
+if r.returncode:
+    sys.exit("pdftoppm failed: " + (r.stderr.strip().splitlines() or ["?"])[-1][:160])
+names = sorted(glob.glob("slide-*.jpg"), key=lambda n: int(n.rsplit("-", 1)[1].split(".")[0]))
+with zipfile.ZipFile("slides.zip", "w") as z:
+    for n in names:
+        z.write(n)
+print("OK", len(names))
+"""
+
+
+def render(cfg, session: str) -> list[bytes]:
+    """The slides of ``out.pptx`` in the session folder as JPEGs (PREVIEW_W wide), rendered on the runner."""
+    from birds.harness import filejobs, runner
+
+    res = runner.execute(cfg, filejobs.program("office_to_pdf", ["out.pptx"]), timeout=RENDER_SECONDS,
+                         session=session)  # fmt: skip
+    if res.get("exit_code") != 0:
+        raise runner.RunnerError("render: " + str(res.get("stderr") or res.get("stdout") or "")[-200:])
+    res = runner.execute(cfg, _RASTER.replace("{w}", str(PREVIEW_W)), timeout=60.0, session=session)
+    if res.get("exit_code") != 0:
+        raise runner.RunnerError("render: " + str(res.get("stderr") or "")[-200:])
+    data = runner.get_file(cfg, session, "slides.zip")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = sorted(z.namelist(), key=lambda n: int(re.sub(r"\D", "", n) or 0))
+        return [z.read(n) for n in names[:60]]
+
+
+# ---------------------------------------------------------------- the checks
+
+
+def _shapes(data: bytes) -> list[list[dict]]:
+    """Per slide, every shape's box in inches (python-pptx), group shapes as one box."""
+    from pptx import Presentation
+
+    prs = Presentation(io.BytesIO(data))
+    emu = 914400
+    out = []
+    for s in prs.slides:
+        boxes = []
+        for sh in s.shapes:
+            if sh.left is None or sh.width is None:
+                continue
+            boxes.append({"x": sh.left / emu, "y": sh.top / emu, "w": sh.width / emu, "h": sh.height / emu,
+                          "text": bool(getattr(sh, "has_text_frame", False) and sh.text_frame.text.strip())})
+        out.append(boxes)
+    return out
+
+
+def _ink_outside(jpeg: bytes, boxes: list[dict]) -> float:
+    """Share of the slide's pixels that differ from its background (its most frequent colour) and lie outside every
+    shape box (+ 0.06 in); a shape that covers the whole slide (the background) does not count as a box."""
+    from PIL import Image, ImageChops
+
+    im = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    w, h = im.size
+    small = im.resize((w // 4, h // 4))
+    sw, sh = small.size
+    bg = max(small.getcolors(sw * sh) or [(1, (255, 255, 255))])[1]
+    boxes = [b for b in boxes if b["w"] * b["h"] < 0.9 * SLIDE_W * SLIDE_H]
+    diff = ImageChops.difference(small, Image.new("RGB", small.size, bg)).convert("L").point(lambda v: 255 if v > 48
+                                                                                             else 0)  # fmt: skip
+    mask = Image.new("L", small.size, 255)
+    from PIL import ImageDraw
+
+    d = ImageDraw.Draw(mask)
+    pad = 0.06
+    for b in boxes:
+        d.rectangle([(b["x"] - pad) / SLIDE_W * sw, (b["y"] - pad) / SLIDE_H * sh,
+                     (b["x"] + b["w"] + pad) / SLIDE_W * sw, (b["y"] + b["h"] + pad) / SLIDE_H * sh], fill=0)  # fmt: skip
+    out = ImageChops.multiply(diff, mask)
+    return sum(out.histogram()[255:]) / float(sw * sh)
+
+
+def _overlap(a: dict, b: dict) -> float:
+    x = max(0.0, min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"]))
+    y = max(0.0, min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"]))
+    return x * y
+
+
+def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "") -> list[str]:
+    """The defects of the rendered deck, each « slide N (layout): what — expected fix ». [] = nothing seen."""
+    out: list[str] = []
+    slides = manifest.get("slides") or []
+    try:
+        shapes = _shapes(data)
+    except Exception:  # noqa: BLE001 - validated before; a reader error is not the model's to fix
+        shapes = [[] for _ in slides]
+    for i, s in enumerate(slides):
+        tag = f"slide {s.get('n', i + 1)} ({s.get('layout')})"
+        boxes = shapes[i] if i < len(shapes) else []
+        for b in boxes:
+            if b["x"] < -0.02 or b["y"] < -0.02 or b["x"] + b["w"] > SLIDE_W + 0.02 or b["y"] + b["h"] > SLIDE_H + 0.02:
+                out.append(f"{tag}: a shape goes past the edge of the slide — keep it inside d.area")
+                break
+        texts = [b for b in s.get("boxes") or [] if b.get("pt") and b.get("role") not in META_ROLES]
+        for j, a in enumerate(texts):
+            for b in texts[j + 1:]:
+                if _overlap(a, b) > 0.05 and a.get("role") != "step-number" and b.get("role") != "step-number":
+                    out.append(f"{tag}: the {a.get('role')} and {b.get('role')} texts overlap — move one of them")
+                    break
+        small = [b for b in texts if float(b.get("pt") or 99) < FLOOR_PT]
+        if small:
+            out.append(f"{tag}: text at {small[0]['pt']} pt, under {FLOOR_PT} pt — shorten it")
+        if i < len(jpegs) and boxes:
+            try:
+                ink = _ink_outside(jpegs[i], boxes)
+            except Exception:  # noqa: BLE001 - an unreadable picture: no verdict
+                ink = 0.0
+            if ink > 0.004:
+                out.append(f"{tag}: text or drawing spills outside its box — make the boxes larger or the text "
+                           "shorter")  # fmt: skip
+        if not any(b.get("role") not in ("background", "number", "source") for b in s.get("boxes") or []) \
+                and not s.get("charts") and not s.get("tables"):  # fmt: skip
+            out.append(f"{tag}: the slide is empty — give it content or remove it")
+    lays = [s.get("layout") for s in slides]
+    for i in range(len(lays) - 2):
+        if lays[i] == lays[i + 1] == lays[i + 2] and lays[i] not in ("custom",):
+            out.append(f"slides {i + 1}-{i + 3}: three {lays[i]} slides in a row — use another layout for one of "
+                       "them (big_number, chart, compare, timeline, steps, two_columns, quote…)")  # fmt: skip
+            break
+    content = [x for x in lays if x not in ("cover", "sources", "closing", "section")]
+    if len(content) < MIN_CONTENT and not asked_count(request):  # live 11/12/2026, after 1: 4-slide sketches
+        out.append(f"deck: only {len(content)} content slides — a presentation has 5 to 10 between the cover and "
+                   "the closing (unless the person asked for fewer): add the slides the topic needs, each with "
+                   "its own layout")  # fmt: skip
+    if len(content) >= 4 and not any(x in VISUAL for x in content):
+        out.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
+    if request:
+        missing = missing_figures(request, manifest)
+        if missing:
+            out.append("deck: figures of the request are missing — " + ", ".join(missing[:6])
+                       + " — put each where it belongs (big_number, kpis or chart)")  # fmt: skip
+    return list(dict.fromkeys(out))
+
+
+def asked_count(request: str) -> bool:
+    """The person named a number of slides (« en 3 diapos », « 5 slides »): the deck's length is theirs. A guard
+    against a false « too short » only, never a route."""
+    return bool(re.search(r"(?i)\b\d{1,2}\s*(?:diapo|diapositive|slide|page|transparent)s?\b", str(request or "")))
+
+
+def missing_figures(request: str, manifest: dict) -> list[str]:
+    """Figures of the person's request that are nowhere in the deck's text, notes included (office.missing_figures)."""
+    from birds.harness.office import missing_figures as _missing
+
+    slides = [{"title": s.get("title") or "", "bullets": [str(b.get("text") or "") for b in s.get("boxes") or []],
+               "notes": s.get("notes") or ""} for s in manifest.get("slides") or []]  # fmt: skip
+    try:
+        return _missing(request, slides, str(manifest.get("title") or ""))
+    except Exception:  # noqa: BLE001 - a reader error never blocks a deck
+        return []
+
+
+# ---------------------------------------------------------------- the chat preview: the rendered slides themselves
+
+
+def preview(manifest: dict, jpegs: list[bytes], max_slides: int = 30) -> dict:
+    """The deck preview the chat draws (previews.js deckPreview, ``v`` 2): each slide is its rendered picture, with
+    its title and its text as the picture's alternative text."""
+    import base64
+    import hashlib
+
+    slides, media = [], {}
+    man = manifest.get("slides") or []
+    for i, jpg in enumerate(jpegs[:max_slides]):
+        s = man[i] if i < len(man) else {}
+        # keyed by content: the page caches each picture by its key (previews.js mediaUrl), so version 2 of a deck
+        # must never reuse version 1's « s1 »
+        key = "d" + hashlib.sha1(jpg).hexdigest()[:12]
+        media[key] = base64.b64encode(jpg).decode("ascii")
+        alt = " — ".join(x for x in [str(s.get("title") or "")] + [str(b.get("text") or "") for b in
+                         s.get("boxes") or [] if b.get("role") not in ("title", "number", "background")
+                         and b.get("text")][:6] if x)[:400]  # fmt: skip
+        slides.append({"n": i + 1, "title": str(s.get("title") or "")[:160], "kind": str(s.get("layout") or ""),
+                       "shapes": [{"img": key, "x": 0, "y": 0, "w": 1280, "h": 720, "alt": alt}]})  # fmt: skip
+    return {"kind": "slides", "v": 2, "title": str(manifest.get("title") or "")[:160],
+            "subtitle": str(manifest.get("subtitle") or "")[:160], "total": len(jpegs),
+            "notes": sum(bool(s.get("notes")) for s in man), "slides": slides, "media": media, "rendered": True}
+
+
+def layouts_line(manifest: dict) -> str:
+    """« 9 slides, 8 layouts: cover, big_number, … » for the model and the measures."""
+    lays = [str(s.get("layout")) for s in manifest.get("slides") or []]
+    return f"{len(lays)} slides, {len(set(lays))} layouts: " + ", ".join(lays)
+
+
+def dumps(manifest: dict) -> str:
+    return json.dumps(manifest, ensure_ascii=False)

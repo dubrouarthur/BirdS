@@ -24,6 +24,10 @@ from birds.harness.guard import Blocked, ToolError
 
 USER_AGENT = "BirdS/1.0 (+https://www.askbird.io; open data client) httpx"
 MAX_CALLS = 6  # upstream requests per answer, all open-data providers together
+# the 35B's agent loop gathering a document's material (an entry and its article, a series, a commune: 8 requests or so
+# with Wikimedia's fallbacks): the live bench of 11/12/2026 saw the series refused after one entry (« lookup limit of
+# this answer reached »), so the document lost its chart. Still a cap per answer, cached answers not counted
+MAX_CALLS_AGENT = 12
 MAX_BYTES = 2_500_000
 TIMEOUT = 12.0
 RETRY_AFTER = 1.2
@@ -130,7 +134,7 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
     if hit is not None:
         return hit
     used = getattr(ctx, "opendata_calls", 0)
-    if used >= MAX_CALLS:
+    if used >= (MAX_CALLS_AGENT if getattr(ctx, "agent_first", False) else MAX_CALLS):
         raise ToolError("lookup limit of this answer reached")
     ctx.opendata_calls = used + 1
     geo.POLICY.wait_turn(lane or host)

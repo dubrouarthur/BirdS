@@ -2713,7 +2713,8 @@ class Agent:
                 self._meta = agentfirst.schemas([t for t in self.tools if t["function"]["name"] in
                                                  set(st.get("deferred_all") or [])],
                                                 bool(getattr(self, "_canvas_ok", False)),
-                                                ctx.office)  # fmt: skip
+                                                ctx.office, deck=agentfirst.deck_on(ctx, cfg),
+                                                docs=agentfirst.docs_on(ctx, cfg))  # fmt: skip
                 ctx.office_reports = [e for e in st.get("af_office") or [] if isinstance(e, dict)]
                 af_hinted, af_rounds = [str(x) for x in st.get("af_hinted") or []], int(st.get("af_rounds") or 0)
                 # the agent's step budget comes back with it (a long turn paused on a confirmation must not end
@@ -2787,15 +2788,19 @@ class Agent:
                 messages[-1]["content"] += _person.PRIVACY_NOTE[lg]
             # the catalogue: everything the deployment offers; past DEFER_CHARS, the core tools are shown and the
             # rest are loaded by search_tools (deferred tools, never refused: a direct call loads its tool)
-            _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed])
+            deck_native = agentfirst.deck_on(ctx, cfg)  # make_deck: new decks as native code (deckcode.py)
+            docs_native = agentfirst.docs_on(ctx, cfg)  # make_word / make_excel: native Word and Excel (doccode.py)
+            _shown, deferred = agentfirst.split([t for t in self.tools if t["function"]["name"] not in routed],
+                                                deck=deck_native, docs=docs_native)  # fmt: skip
             ctx.deferred = {t["function"]["name"] for t in deferred}
             self._deferred_all = sorted(ctx.deferred)
             ctx.todos = []
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
-            self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office)
+            self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
+                                            deck=deck_native, docs=docs_native)
             hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed,
-                                                   office=bool(ctx.office))
+                                                   office=bool(ctx.office), deck=deck_native, docs=docs_native)
             if hint_line:
                 messages[-1]["content"] += hint_line
             messages[-1]["content"] += agentfirst.context_note(ctx, run.lang)
@@ -3691,6 +3696,43 @@ class Agent:
                             messages.append({"role": "tool", "content": agentfirst.giveup_note(names, run.lang)})
                             gen += 1
                             continue
+                    # ---- a document asked and not made (docturn.py; owner's report 11/12/2026: « un document sur
+                    # l'évolution du chômage » answered by one sentence): sent back once, the model decides how
+                    if (af and run.stop_reason == "answer" and not canvas and not correcting and not run.privacy
+                            and "docturn:missing" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
+                        from birds.harness import docturn
+
+                        if docturn.missing(ctx.request, run.steps, bool(attached), run.lang):
+                            run.notes.append("docturn:missing")
+                            spare = max(spare, gen + 3 - cfg.max_steps)
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append({"role": "assistant", "content": parsed["content"],
+                                             "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                            note = docturn.missing_note(run.lang)
+                            if getattr(ctx, "docs_native", False):  # a new document is make_word (doccode.py)
+                                note = note.replace("make_document", "make_word")
+                            messages.append({"role": "tool", "content": note})
+                            gen += 1
+                            continue
+                    # ---- end docturn
+                    # ---- make_word / make_excel failed, answered as if made (doccode.py, live 12/12/2026): once
+                    if (af and run.stop_reason == "answer" and getattr(ctx, "docs_native", False)
+                            and "doccode:unfinished" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
+                        from birds.harness import doccode
+
+                        unfinished = doccode.unfinished(run.steps, ctx)
+                        if unfinished:
+                            run.notes.append("doccode:unfinished")
+                            spare = max(spare, gen + 3 - cfg.max_steps)
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append({"role": "assistant", "content": parsed["content"],
+                                             "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                            messages.append({"role": "tool", "content": doccode.unfinished_note(unfinished, run.lang)})
+                            gen += 1
+                            continue
+                    # ---- end doccode
                     if (critic.draft and run.stop_reason == "answer" and not critic.searching
                             and len((content or "").strip()) >= max(60, len(critic.draft) // 2)
                             and not persist.gives_up(content) and not content.rstrip().endswith("?")):  # fmt: skip

@@ -2325,6 +2325,8 @@ def create_app(
         recaller = recall_of(someone) if recall_of is not None and g["recall"] else None
         personal_norm = personal_mod.normalize(personal_in) if personal_in else None
         used_notes = [n["id"] for n in (personal_norm or {}).get("notes") or [] if n.get("id")]
+        from . import atelier_turn
+
         chat_request = ChatRequest(
             messages,
             thinking,
@@ -2349,6 +2351,7 @@ def create_app(
             canvas=canvas_in,
             repo=repo_in,
             code_owner=_code_owner(request),
+            atelier_turn=atelier_turn.bind(request, s),
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
@@ -2688,6 +2691,22 @@ def create_app(
                          store=getattr(app.state, "code_store", None), client_ip=client_ip)  # fmt: skip
     # the Session panel's snapshot (birds/web/session_web.py, docs/ENVIRONMENTS.md): 404 with BIRD_SESSION_PANEL=0
     session_web.register(app, s, guard_request=guard_request, check_access=check_access, client_ip=client_ip)
+    # moteur (engine-everywhere): Bird's tools for the engine over MCP (birds/web/engine_web.py, birds/engine/):
+    # 404 while BIRD_ENGINE_MODES is empty; the turn's model gives the chat's configuration of its tools; the person's
+    # connectors and a Studio agent's MCP servers are proxied here (birds/engine/extras.py: tokens stay on this server)
+    from birds.engine import extras as engine_extras
+
+    from . import engine_web
+
+    engine_web.register(app, s, backend_of=lambda key: (selector.backend(key) if key else None) or side or server,
+                        store=getattr(app.state, "engine_store", None), client_ip=client_ip,
+                        extras_of=engine_extras.Resolver(connectors_cfg, studio_cfg,
+                                                         http_factory=getattr(app.state, "engine_mcp_http", None)))  # fmt: skip
+    # moteur (Atelier): the engine's model relay, machine tokens only, the model's key stays here (docs/ENGINE.md):
+    # 404 while the engine's « atelier » mode is off
+    from . import engine_relay_web
+
+    engine_relay_web.register(app, s, relay=getattr(app.state, "engine_relay_obj", None))
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if SITE_DIR.is_dir():
         import mimetypes

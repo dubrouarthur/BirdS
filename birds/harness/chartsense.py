@@ -161,7 +161,12 @@ def look(part: dict) -> dict:
     long_labels = max((len(x) for x in labels), default=0) > LONG_LABEL or len(labels) > MAX_VERTICAL
     out["orient"] = "h" if kind == "bar" and long_labels else "v"
     lo, hi = min(vals), max(vals)
-    if kind == "bar" or lo <= 0 or lo < 0.5 * hi:
+    # a stock or a count the tool marked (``zero``: a population, a GDP) is drawn from zero, its true scale (owner's
+    # report 11/12/2026: 29 000 → 30 200 read as a collapse); the chat card follows the same rule (chart.js lineAxis)
+    zero = (part.get("look") or {}).get("zero") is True or part.get("zero") is True
+    if zero and lo >= 0:
+        out["zero"] = True
+    if kind == "bar" or lo <= 0 or lo < 0.5 * hi or zero:
         lo = min(0.0, lo)  # bars always start at zero; a line too when its lowest point is not far from it
     step = _nice((max(hi, 0.0) if kind == "bar" else hi) - lo or abs(hi) or 1.0)
     ymin = math.floor(lo / step) * step

@@ -94,6 +94,8 @@ refuse clairement ce qui ne peut pas réussir.
 |---|---|
 | `install_needs_atelier` | « L'installation de paquets (pip) n'est pas possible dans l'environnement « Calcul », qui travaille sans réseau. Elle demande un environnement de niveau « Atelier ». Passez ce projet au niveau « Atelier », puis relancez. » |
 | `install_needs_project` | Atelier demande un compte et un projet |
+| `install_atelier_full_account` | les 2 Atelier du compte (`BIRD_ATELIER_CAP`) sont en service sur d'autres projets : en ranger un depuis le panneau Session, ou attendre le rangement après inactivité |
+| `install_atelier_full_fleet` | tous les Atelier de Bird (`BIRD_ATELIER_FLEET_CAP`, réserve chaude comprise) sont occupés : réessayer dans quelques minutes |
 | `install_atelier_unavailable` | Atelier demandé mais momentanément indisponible |
 | `install_atelier_preparing` | Atelier en préparation : relancer dans un instant |
 | `install_needs_consent` | sur Atelier, mais la politique n'a pas ouvert les paquets : la personne autorise |
@@ -120,6 +122,13 @@ le code s'exécute (testé).
 - **Échecs** : attente croissante (30 s, 60 s, 120 s… 15 min au plus) sans redemander au fournisseur entre-temps.
 - **Politique modifiée** (niveau, réseau, variables, script) : nouvelle machine. Un simple renommage : la même.
 - **Machine rangée par le fournisseur** : le `/healthz` ne répond plus, une nouvelle est préparée.
+- **Machine qui répond mais n'isole pas** (revue du 11/12/2026) : une machine n'est « prête » que si son `/healthz`
+  dit `ready: true`, `network: "isolated"` et `sessions: "separated"` (`lifecycle.serving`). Un runner qui refuse
+  toute exécution, ou dont le réseau est ouvert, reste « en préparation » : le tour passe en « Calcul ».
+- **Machine créée mais non enregistrée** (base injoignable juste après la création) : elle est détruite aussitôt.
+- **Plafond atteint** : avant de répondre « en attente d'une place », les machines inactives du compte (ou de tous
+  les comptes pour le plafond global) sont rangées, puis la demande est refaite une fois. Le plafond ne dépend donc
+  plus de l'appel planifié de `reap()`.
 - **Maintien** : pendant l'usage, un signal au fournisseur toutes les 10 minutes.
 - La machine ne reçoit **aucun secret de Bird** : les réglages du runner et son propre jeton.
 
@@ -143,13 +152,16 @@ adresse, un jeton, un identifiant de machine, un fournisseur.
 
 | Variable | Rôle |
 |---|---|
-| `BIRD_ATELIER` | `0` / `owner` / `1` : qui reçoit l'Atelier (défaut `0`) |
+| `BIRD_ATELIER` | `0` / `owner` / `1` : qui reçoit l'Atelier (défaut `0`) ; `1` = **tous les comptes connectés**, jamais un visiteur sans compte (`resolver.atelier_open`) |
 | `BIRD_ATELIER_RAILWAY_TOKEN` | jeton de projet de l'environnement Railway qui ne contient **que** les machines (secret, jamais dans un fichier) |
 | `BIRD_ATELIER_RAILWAY_ENVIRONMENT` | identifiant de cet environnement |
-| `BIRD_ATELIER_CHECKPOINT` | nom du point de reprise « outils » dont démarrent les machines |
+| `BIRD_ATELIER_CHECKPOINT` | nom du point de reprise (machine dorée, `scripts/atelier_golden.py`) dont démarrent les machines |
+| `BIRD_ATELIER_REGION` | région d'une machine créée sans point de reprise (défaut `europe-west4-drams3a`) ; avec un point de reprise, celle de sa capture |
 | `BIRD_ATELIER_CAP` | machines vivantes par compte (défaut 2) |
 | `BIRD_ATELIER_FLEET_CAP` | machines vivantes au total (défaut 40) |
 | `BIRD_ATELIER_IDLE_MIN` | minutes d'inactivité avant rangement (défaut 30, de 1 à 120) |
+| `BIRD_ATELIER_POOL` | machines démarrées d'avance et attribuées à personne (réserve chaude, défaut 2, `0` la coupe) ; elles comptent dans le plafond de la flotte |
+| `BIRD_ATELIER_MEMORY_GB` | plafond de mémoire d'une machine (défaut 4, de 1 à 8 : le maximum de l'offre) ; facturé à l'usage réel |
 
 `workshop.build(settings)` rend le gestionnaire, ou `None` (interrupteur à 0, pas de base, pas de clé, pas de
 flotte) : `None` n'est pas une erreur, tout s'exécute alors en Calcul.

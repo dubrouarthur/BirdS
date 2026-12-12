@@ -1,0 +1,802 @@
+"""Bird's engine on the project's Atelier machine: one headless turn, its events turned into Bird's (docs/ENGINE.md).
+
+The engine (Bird's own build of an Apache-2.0 coding agent, ``engine/``; its notice stays in the repository and the
+machine image only) runs INSIDE the session's jail on the person's machine, never on Bird's server. It reaches the
+model through Bird's relay only (``birds/workshop/relay.py``): it holds a token minted for this turn, never the
+model's key. Its files come back through the Atelier's sync (``Workspace.harvest``: one commit per turn, paths and
+bytes checked by the server), never by trusting a path written in its stream.
+
+    turn = EngineTurn(ws, relay_url=…, token=relay.mint(…), turn_id=…, lang="fr", state=conv_state["engine"])
+    turn.start("crée un fichier hello.py qui affiche bonjour et exécute-le", system_prompt=voice.compose("atelier"))
+    while not turn.done:
+        for ev in turn.poll(wait_s=5):     # Bird's own events: step, step_output, widget, plan, thought, answer
+            emit(ev)
+    result = turn.finish()                 # answer, commit, usage read at the relay, failure in calm words
+
+How it runs (the machine image, ``deploy/atelier/engine``): ``bird-engine-turn <file>`` reads the turn's JSON file
+the driver put in the session's folder (prompt, Bird's system prompt, settings, the relay's address and the token),
+removes it, writes the settings where the engine reads them, and starts the engine headless with a machine-readable
+stream (``stream-json``) on its output. The driver starts it as a runner BACKGROUND task (``/v1/bg``): the turn
+outlives one serverless segment, its output is read by offset (``poll``), stop is the runner's (the whole process
+group). The image's launcher checks that the engine is the one whose manifest was verified at boot (sha256).
+
+Continuity: the engine keeps its own session on the machine (``--session-id`` the first time, ``--resume`` after):
+a second message continues the same work. A new machine (the old one put away), or a session the engine no longer
+finds, starts a new one with the conversation's recent exchanges in the prompt (``history``).
+
+Context: the served window is read from the model server (``/props``: ``default_generation_settings.n_ctx``), else
+``BIRD_MODEL_35B_FAST_CONTEXT``; ``BIRD_ENGINE_CONTEXT`` may lower it. The engine's compaction threshold and output
+budget follow it (``settings``). Nothing here assumes a size.
+
+Switch: the engine's mode « atelier » (``birds.engine.modes``; the older ``BIRD_ATELIER_ENGINE=upstream``). Off:
+Bird's own work loop runs the turn (the fallback, always there).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+
+from . import relay as relay_mod
+from .workspace import Workspace, WorkspaceError
+
+LAUNCHER = "/usr/local/bin/bird-engine-turn"  # the image's launcher (deploy/atelier/engine/bird-engine-turn)
+MANIFEST = "/opt/bird-engine/manifest.json"  # what the image installed (version, sha256), read once per machine
+SEAL = "/opt/bird-engine/.verified"  # written at boot (verify.sh, root) when the installed tree matches the manifest
+RELAY_PATH = "/api/atelier/relay/v1"  # the relay's base on Bird's server (birds/web/engine_relay_web.py)
+TURN_FILE = "bird_engine_turn.json"  # put in the session's folder by the driver, removed by the launcher at once
+ALIAS = relay_mod.ALIAS
+COMPACT_AT = 0.7  # of the window: the engine summarises its history there (spike § 2.3: 0.85 left ~1 900 tokens)
+OUTPUT_TOKENS = 8192  # the relay's bound too (BIRD_ENGINE_MAX_OUTPUT)
+PROPS_TTL_S = 300.0
+EXIT_BUDGET = (53, 55)  # the engine's own exits: session turns, tool calls / wall time
+NO_SESSION = "No saved session found"
+PROMPT_MAX = 100_000  # characters of one turn's prompt (an argument: the kernel takes 128 KiB)
+HISTORY_MAX = 12_000
+ARG_MAX = 20_000  # characters of a tool argument kept in an event (a whole file's content is not a step's label)
+PREVIEW = 200
+MACHINE_TOOLS = ("run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search", "list_directory",
+                 "read_many_files", "todo_write", "task_stop")  # fmt: skip
+WRITE_TOOLS = ("write_file", "edit")
+_PROPS: dict[str, tuple[float, int | None]] = {}
+
+
+# ------------------------------------------------------------------ switch, context, settings
+
+
+def enabled(*, owner: bool = False, env=None) -> bool:
+    """Does an Atelier code turn go to the engine? Its mode « atelier » (``BIRD_ENGINE_MODES``, or the older
+    ``BIRD_ATELIER_ENGINE=upstream``); ``owner``: the turn is the owner's (a mode opened ``:owner``)."""
+    from birds.engine import modes
+
+    return modes.on("atelier", owner=owner, env=env)
+
+
+def served_context(env=None, *, client=None, now=time.monotonic) -> int | None:
+    """The model server's window per request (tokens), read at run time: ``/props`` (llama.cpp:
+    ``default_generation_settings.n_ctx``, per slot) or ``/v1/models`` (vLLM: ``max_model_len``), kept
+    ``PROPS_TTL_S``; else ``BIRD_MODEL_35B_FAST_CONTEXT``. None when nothing says it."""
+    from birds.harness import capacity, models
+
+    env = os.environ if env is None else env
+    ep = models.endpoint(models.spec("bird-35b-fast"), env) or models.endpoint(models.spec("bird-35b"), env)
+    if ep is None:
+        return None
+    key = ep.base_url
+    hit = _PROPS.get(key)
+    if hit is not None and now() - hit[0] < PROPS_TTL_S and hit[1]:
+        return hit[1]
+    got = None
+    try:
+        import httpx
+
+        root = ep.base_url[:-3] if ep.base_url.rstrip("/").endswith("/v1") else ep.base_url
+        headers = {"Authorization": f"Bearer {ep.api_key}"} if ep.api_key else {}
+        http = client or httpx.Client(timeout=6.0, follow_redirects=False)
+        try:
+            r = http.get(root.rstrip("/") + "/props", headers=headers)
+            props = r.json() if r.status_code == 200 else None
+            got, _ = capacity.read_context(None, props, ep.model)
+            if got is None:
+                r = http.get(ep.base_url.rstrip("/") + "/models", headers=headers)
+                got, _ = capacity.read_context(r.json() if r.status_code == 200 else None, None, ep.model)
+        finally:
+            if client is None:
+                http.close()
+    except Exception:  # noqa: BLE001 - unreachable or odd: the configured value, else nothing
+        got = None
+    got = got or ep.context
+    _PROPS[key] = (now(), got)
+    return got
+
+
+def window(served: int | None, env=None) -> int:
+    """The engine's context window: the served one, lowered by ``BIRD_ENGINE_CONTEXT`` when set. Unknown: the
+    smallest window a tool loop runs in (``agentsystem.LOOP_CONTEXT``), never more than the server might hold."""
+    from birds.harness.agentsystem import LOOP_CONTEXT
+
+    env = os.environ if env is None else env
+    cap = str(env.get("BIRD_ENGINE_CONTEXT") or "").strip()
+    cap_n = int(cap) if cap.isdigit() and int(cap) >= 8192 else None
+    w = served or LOOP_CONTEXT
+    return min(w, cap_n) if cap_n else w
+
+
+def output_tokens(win: int, env=None) -> int:
+    """The engine's output budget per generation: the relay's bound, never more than a fifth of the window."""
+    env = os.environ if env is None else env
+    raw = str(env.get("BIRD_ENGINE_MAX_OUTPUT") or "").strip()
+    want = int(raw) if raw.isdigit() and int(raw) >= 256 else OUTPUT_TOKENS
+    return max(1024, min(want, win // 5))
+
+
+def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: str = "code",
+             voice_settings: dict | None = None, web_search: bool = False) -> dict:  # fmt: skip
+    """The engine's settings for one turn (the session's own file; the image's system file holds what never
+    changes: telemetry, updates, providers, ``deploy/atelier/engine/settings.system.json``).
+
+    ``profile``: « code » (shell, files, edits) or « chat » (no shell, no file tool: Bird's tools through MCP, todo,
+    skills). ``web``: the machine's « Accès à internet » (the Atelier's switch, read at the turn's start): off, the
+    engine's own web_search and web_fetch are not offered. ``mcp``: {"url", "token"} of Bird's MCP gateway for the
+    turn (the only MCP server). ``web_search``: the engine on the machine has Bird's search backend (its manifest's
+    feature ``web_search_bird``, searches made FROM the machine); without it the engine's web_search stays off
+    (its only other backends send the person's queries to its vendor's cloud), web_fetch alone follows ``web``."""
+    deny = [] if web else ["web_fetch", "web_search"]
+    if web and not web_search:
+        deny.append("web_search")
+    eager = ["run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search"]
+    if profile == "chat":
+        eager = []
+        deny += ["run_shell_command", "write_file", "edit", "read_file", "glob", "grep_search", "list_directory",
+                 "notebook_edit"]  # fmt: skip
+    if web:
+        eager += ["web_fetch", "web_search"] if web_search else ["web_fetch"]
+    out = {
+        "security": {"auth": {"selectedType": "openai"}},
+        "model": {"name": ALIAS, "catalogRefresh": False,
+                  "generationConfig": {"contextWindowSize": int(win), "timeout": 600000, "maxRetries": 2}},
+        "context": {"autoCompactThreshold": COMPACT_AT},
+        "tools": {"shell": {"enableInteractiveShell": False}, "eager": eager, "toolSearch": {"enabled": False}},
+        "permissions": {"deny": deny},
+        "privacy": {"usageStatisticsEnabled": False},
+        "telemetry": {"enabled": False},
+        "general": {"enableAutoUpdate": False},
+        "memory": {"enableManagedAutoMemory": False, "enableManagedAutoDream": False, "enableAutoSkill": False},
+        "ui": {"enableFollowupSuggestions": False},
+        "experimental": {"emitToolUseSummaries": False},
+    }  # fmt: skip
+    if mcp and mcp.get("url") and mcp.get("token"):
+        # Bird's tools always loaded; with ``more`` (the turn has connectors) a second, deferred server behind the
+        # engine's own tool search (birds/engine/session.mcp_settings)
+        from birds.engine.session import mcp_settings
+
+        gw = mcp_settings(str(mcp["url"]), str(mcp["token"]), more=bool(mcp.get("more")))
+        out["mcpServers"], out["mcp"] = gw["mcpServers"], gw["mcp"]
+        out["tools"]["toolSearch"] = gw["tools"]["toolSearch"]
+    for k, v in (voice_settings or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = {**out[k], **v}
+        else:
+            out[k] = v
+    return out
+
+
+def relay_base(public_url: str) -> str:
+    """The relay's OpenAI-compatible base for the engine: Bird's public address + ``RELAY_PATH``."""
+    return str(public_url).rstrip("/") + RELAY_PATH
+
+
+def turn_token(relay: relay_mod.Relay, *, secret: bytes, account: str, machine_address: str, turn: str,
+               mode: str = "atelier", budget_s: int = 1800, now: float | None = None) -> str:  # fmt: skip
+    """The token of ONE turn on ONE machine for ONE account (``relay.mint``): it lives the turn's budget plus a
+    margin (never more than the relay's ``MAX_TTL``) and is revoked when the turn ends (``EngineTurn.finish``)."""
+    return relay_mod.mint(relay.cfg.key, machine=relay_mod.machine_key(machine_address),
+                          account=relay_mod.account_key(secret, account), turn=turn, mode=mode,
+                          ttl_s=int(budget_s) + 600, now=now)  # fmt: skip
+
+
+def wall_time(seconds: int) -> str:
+    return f"{max(60, int(seconds))}s"
+
+
+# ------------------------------------------------------------------ the stream → Bird's events
+
+
+def _rel(path) -> str:
+    """A path of the engine's stream as the person reads it: relative to the project (never trusted for a write)."""
+    p = str(path or "")
+    m = re.search(r"/project/(.*)$", p)
+    if m:
+        return m.group(1) or "."
+    return p.rsplit("/work/", 1)[-1] if "/work/" in p else p
+
+
+def _clip(v, n: int = ARG_MAX):
+    if isinstance(v, str):
+        return v if len(v) <= n else v[:n] + "…"
+    if isinstance(v, dict):
+        return {str(k)[:64]: _clip(x, n) for k, x in list(v.items())[:40]}
+    if isinstance(v, list):
+        return [_clip(x, n) for x in v[:80]]
+    return v
+
+
+def _lines(text: str) -> int:
+    t = str(text or "")
+    return t.count("\n") + (1 if t and not t.endswith("\n") else 0)
+
+
+def _result_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+_EXIT = re.compile(r"(?:Command exited with code|Exit Code):\s*(-?\d+)")
+
+
+def shell_outcome(text: str, is_error: bool) -> dict:
+    """What a shell step's result says (the engine's own words): exit code, timed out, cancelled, the output."""
+    t = str(text or "")
+    timed_out = t.startswith("Command timed out")
+    cancelled = t.startswith(("Command was cancelled", "Command cancelled"))
+    m = _EXIT.search(t)
+    code = int(m.group(1)) if m else (124 if timed_out else 1 if is_error else 0)
+    out = t
+    if t.startswith("Command exited with code") and "\n" not in t:
+        out = ""
+    return {"exit_code": code, "timed_out": timed_out, "cancelled": cancelled, "stdout": out}
+
+
+def _step(index: int, tool: str, arguments: dict, status: str, summary: str = "", seconds: float = 0.0,
+          preview: str = "", info: dict | None = None, code: str | None = None) -> dict:  # fmt: skip
+    """A ``step`` event, the shape of ``birds.web.backends.step_event`` (held together by a test)."""
+    return {"flagged_excerpt": "", "info": dict(info or {}), "repairs": [], "code": code, "type": "step",
+            "index": index, "tool": tool, "arguments": arguments, "status": status, "summary": summary,
+            "seconds": round(float(seconds), 2), "flags": [], "preview": preview}  # fmt: skip
+
+
+SUMMARY = {
+    "fr": {"run": "Commande exécutée (code {code})", "run_fail": "La commande a échoué (code {code})",
+           "timeout": "Commande arrêtée : délai dépassé", "write": "{path} écrit ({lines} lignes)",
+           "edit": "{path} modifié (+{added} −{removed})", "read": "{path} lu", "search": "Recherche dans le projet",
+           "files": "Fichiers du projet listés", "error": "Étape en échec", "web": "Recherche sur le web",
+           "fetch": "Page lue", "done": "Étape terminée", "todo": "Plan mis à jour"},
+    "en": {"run": "Command ran (exit {code})", "run_fail": "The command failed (exit {code})",
+           "timeout": "Command stopped: time limit", "write": "{path} written ({lines} lines)",
+           "edit": "{path} edited (+{added} −{removed})", "read": "{path} read", "search": "Searched the project",
+           "files": "Listed the project's files", "error": "Step failed", "web": "Web search", "fetch": "Page read",
+           "done": "Step done", "todo": "Plan updated"},
+}  # fmt: skip
+
+
+class Mapper:
+    """The engine's stream-json lines → Bird's events (``feed``). Its whole state is plain JSON (``state``): a turn
+    that crosses a serverless segment carries it in the turn's saved state.
+
+    - ``system``/``init``: the engine's session id (kept for the next turn) and its tool count; nothing shown;
+    - ``assistant`` ``tool_use``: a ``step`` « running » (the tool's name and its arguments, paths relative to the
+      project, a file's content clipped); text before a tool call: a ``thought`` (never the answer);
+    - ``user`` ``tool_result``: the step « done » or « error » with Bird's summary; a shell step also gets its
+      console card (``terminal`` widget) built from what the machine printed, never from the model's text; a write
+      or an edit says its lines (+/−); ``todo_write``: a ``plan``;
+    - ``stream_event`` text deltas (``--include-partial-messages``): ``delta`` of the answer in progress;
+    - ``result``: the answer (``answer``), the engine's turn count and timings; usage is read at the relay.
+    """
+
+    def __init__(self, lang: str = "fr", state: dict | None = None, *, offset: int = 0, clock=time.monotonic):
+        self.lang = "en" if lang == "en" else "fr"
+        self.st = state if state is not None else {}
+        self.st.setdefault("calls", {})  # tool_use id -> {index, name, args, t}
+        self.st.setdefault("steps", 0)
+        self.st.setdefault("texts", [])
+        self.st.setdefault("result", None)
+        self.st.setdefault("session", "")
+        self.st.setdefault("tools", 0)
+        self.st.setdefault("partial", "")
+        self.st.setdefault("bad_lines", 0)
+        self.offset, self.clock = offset, clock
+
+    def t(self, key: str, **kw) -> str:
+        return SUMMARY[self.lang][key].format(**kw)
+
+    def feed(self, line: str | bytes) -> list[dict]:
+        if isinstance(line, bytes):
+            line = line.decode("utf-8", "replace")
+        line = line.strip()
+        if not line:
+            return []
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            self.st["bad_lines"] += 1  # a line that is not the stream (a warning): never shown, counted
+            return []
+        if not isinstance(ev, dict):
+            return []
+        kind = ev.get("type")
+        if kind == "system":
+            return self._system(ev)
+        if kind == "assistant":
+            return self._assistant(ev)
+        if kind == "user":
+            return self._user(ev)
+        if kind == "stream_event":
+            return self._partial(ev)
+        if kind == "result":
+            return self._result(ev)
+        if kind == "bird_exit":
+            self.st["exit"] = {"code": ev.get("code"), "error": str(ev.get("error") or "")[:60]}
+        return []
+
+    # --- kinds
+    def _system(self, ev: dict) -> list[dict]:
+        if ev.get("subtype") == "init":
+            self.st["session"] = str(ev.get("session_id") or "")[:64]
+            self.st["tools"] = len(ev.get("tools") or [])
+            return [{"type": "engine", "state": "started"}]
+        if ev.get("subtype") in ("compact_boundary", "compaction"):
+            return [{"type": "engine", "state": "compacted"}]
+        return []
+
+    def _assistant(self, ev: dict) -> list[dict]:
+        if ev.get("parent_tool_use_id"):
+            return []  # a sub-agent's inner steps: its call is the step the person sees
+        msg = ev.get("message") or {}
+        blocks = [b for b in msg.get("content") or [] if isinstance(b, dict)]
+        has_tool = any(b.get("type") == "tool_use" for b in blocks)
+        out: list[dict] = []
+        for b in blocks:
+            if b.get("type") == "text" and str(b.get("text") or "").strip():
+                if has_tool:  # thinking aloud before acting: a thought, never the answer
+                    out.append({"type": "thought", "at": self.st["steps"] + self.offset,
+                                "content": str(b["text"]).strip()[:4000], "seconds": 0, "tokens": len(b["text"]) // 4})  # fmt: skip
+                else:
+                    self.st["texts"].append(str(b["text"]))
+            elif b.get("type") == "tool_use":
+                out.extend(self._tool_use(b))
+        self.st["partial"] = ""
+        return out
+
+    def _tool_use(self, b: dict) -> list[dict]:
+        name = str(b.get("name") or "tool")[:64]
+        args = b.get("input") if isinstance(b.get("input"), dict) else {}
+        shown = {k: (_rel(v) if k in ("file_path", "path", "absolute_path", "directory", "dir_path") else v)
+                 for k, v in args.items()}  # fmt: skip
+        shown = _clip(shown, 2000 if name in WRITE_TOOLS else ARG_MAX)
+        index = self.st["steps"] + self.offset
+        self.st["steps"] += 1
+        cid = str(b.get("id") or f"call_{index}")[:80]
+        info: dict = {"engine": True}
+        if name == "run_shell_command":
+            info["runner"] = {"remote": True}
+        self.st["calls"][cid] = {"index": index, "name": name, "args": _clip(args, 200_000), "t": self.clock()}
+        return [_step(index, name, shown, "running", info=info)]
+
+    def _user(self, ev: dict) -> list[dict]:
+        if ev.get("parent_tool_use_id"):
+            return []
+        out: list[dict] = []
+        msg = ev.get("message") or {}
+        for b in msg.get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_result":
+                out.extend(self._tool_result(b))
+        return out
+
+    def _tool_result(self, b: dict) -> list[dict]:
+        cid = str(b.get("tool_use_id") or "")
+        call = self.st["calls"].pop(cid, None)
+        if call is None:
+            return []
+        name, args, index = call["name"], call["args"], call["index"]
+        secs = max(0.0, self.clock() - float(call.get("t") or self.clock()))
+        text = _result_text(b.get("content"))
+        failed = bool(b.get("is_error"))
+        shown = {k: (_rel(v) if k in ("file_path", "path", "absolute_path", "directory", "dir_path") else v)
+                 for k, v in args.items()}  # fmt: skip
+        shown = _clip(shown, 2000 if name in WRITE_TOOLS else ARG_MAX)
+        preview = " ".join(text.split())[:PREVIEW]
+        info: dict = {"engine": True}
+        events: list[dict] = []
+        if name == "run_shell_command":
+            from birds.harness.tools.actions import terminal_card
+
+            got = shell_outcome(text, failed)
+            failed = failed or got["timed_out"] or got["exit_code"] not in (0, None)
+            card = terminal_card(str(args.get("command") or "")[:4000],
+                                 {**got, "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh")  # fmt: skip
+            info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": got["exit_code"]})
+            summary = self.t("timeout") if got["timed_out"] else self.t("run_fail" if failed else "run", code=got["exit_code"])
+            events.append(_step(index, name, shown, "error" if failed else "done", summary, secs, preview, info))
+            events.append({"type": "widget", "index": index, "widgets": [card]})
+            return events
+        path = _rel(args.get("file_path") or args.get("path") or args.get("absolute_path") or "")
+        if failed:
+            summary = self.t("error")
+        elif name == "write_file":
+            lines = _lines(args.get("content"))
+            info["work"] = {"kind": "write", "path": path, "added": lines, "removed": 0}
+            summary = self.t("write", path=path, lines=lines)
+        elif name == "edit":
+            added, removed = _lines(args.get("new_string")), _lines(args.get("old_string"))
+            info["work"] = {"kind": "edit", "path": path, "added": added, "removed": removed}
+            summary = self.t("edit", path=path, added=added, removed=removed)
+        elif name in ("read_file", "read_many_files"):
+            info["work"] = {"kind": "read", "path": path}
+            summary = self.t("read", path=path or "…")
+        elif name in ("grep_search", "glob"):
+            summary = self.t("search")
+        elif name == "list_directory":
+            summary = self.t("files")
+        elif name == "web_search":
+            summary = self.t("web")
+        elif name == "web_fetch":
+            summary = self.t("fetch")
+        elif name == "todo_write":
+            summary = self.t("todo")
+            events.extend(self._plan(args))
+        else:
+            summary = self.t("done")
+        events.insert(0, _step(index, name, shown, "error" if failed else "done", summary, secs, preview, info,
+                               code="engine_tool" if failed else None))  # fmt: skip
+        return events
+
+    def _plan(self, args: dict) -> list[dict]:
+        todos = []
+        for t in args.get("todos") or []:
+            if isinstance(t, dict) and str(t.get("content") or "").strip():
+                todos.append({"text": str(t["content"])[:200], "status": str(t.get("status") or "pending")})
+        if not todos:
+            return []
+        try:
+            from birds.harness import agentfirst
+
+            return [{"type": "plan", **agentfirst.todo_plan(todos, self.lang)}]
+        except Exception:  # noqa: BLE001 - the plan card is a help, never a failure of the turn
+            return []
+
+    def _partial(self, ev: dict) -> list[dict]:
+        e = ev.get("event") or {}
+        if ev.get("parent_tool_use_id"):
+            return []
+        if e.get("type") == "content_block_delta" and (e.get("delta") or {}).get("type") == "text_delta":
+            piece = str(e["delta"].get("text") or "")
+            self.st["partial"] += piece
+            return [{"type": "delta", "content": piece}] if piece else []
+        if e.get("type") == "tool_progress":
+            c = e.get("content") or {}
+            call = self.st["calls"].get(str(e.get("tool_use_id") or ""))
+            if call and c.get("type") == "shell_progress":
+                return [{"type": "step_progress", "index": call["index"], "elapsed_ms": int(c.get("elapsedMs") or 0)}]
+        return []
+
+    def _result(self, ev: dict) -> list[dict]:
+        ok = ev.get("subtype") == "success" and not ev.get("is_error")
+        text = str(ev.get("result") or "").strip() if ok else ""
+        if not text and self.st["texts"]:
+            text = self.st["texts"][-1].strip()
+        err = ev.get("error") if isinstance(ev.get("error"), dict) else {}
+        self.st["result"] = {"ok": ok, "subtype": str(ev.get("subtype") or "")[:40], "turns": ev.get("num_turns"),
+                             "ms": ev.get("duration_ms"), "api_ms": ev.get("duration_api_ms"), "text": text,
+                             "error": str(err.get("message") or "")[:400],
+                             "denied": len(ev.get("permission_denials") or []), "usage": _usage(ev.get("usage"))}  # fmt: skip
+        return []
+
+
+def _usage(u) -> dict:
+    """The engine's own count of a turn's tokens (its ``result`` event): input, cached, output."""
+    u = u if isinstance(u, dict) else {}
+    out = {"prompt": u.get("input_tokens"), "cached": u.get("cache_read_input_tokens"), "completion": u.get("output_tokens")}
+    return {k: int(v) for k, v in out.items() if isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+
+
+# ------------------------------------------------------------------ failures in calm words
+
+FAILURES = {
+    "relay_down": ("Le modèle de Bird ne répond pas depuis l'espace de travail pour le moment. Vos fichiers sont "
+                   "enregistrés ; réessayez dans un instant.",
+                   "Bird's model is not answering the workspace right now. Your files are saved; try again in a "
+                   "moment."),
+    "quota": ("La limite d'usage de l'espace de travail est atteinte pour l'instant. Ce qui est fait est enregistré ; "
+              "réessayez dans quelques minutes.",
+              "The workspace's usage limit is reached for now. What is done is saved; try again in a few minutes."),
+    "busy": ("Le modèle de Bird est très demandé en ce moment. Ce qui est fait est enregistré ; réessayez dans un "
+             "instant.",
+             "Bird's model is very busy right now. What is done is saved; try again in a moment."),
+    "auth": ("L'accès de l'espace de travail au modèle a expiré. Relancez votre demande : un nouvel accès est créé.",
+             "The workspace's access to the model expired. Send your request again: a new access is made."),
+    "budget": ("J'ai atteint la limite de ce tour (nombre d'étapes ou durée). Ce qui est fait est enregistré ; "
+               "dites « continue » pour la suite.",
+               "I reached this turn's limit (steps or time). What is done is saved; say « continue » to go on."),
+    "context": ("Le travail est devenu trop long pour un seul tour. Ce qui est fait est enregistré ; dites « continue » "
+                "pour reprendre à partir de là.",
+                "The work grew too long for one turn. What is done is saved; say « continue » to pick up from there."),
+    "crash": ("Le travail s'est arrêté de façon inattendue. Ce qui a été fait est enregistré ; vous pouvez relancer "
+              "votre demande.",
+              "The work stopped unexpectedly. What was done is saved; you can send your request again."),
+    "stopped": ("Arrêté à votre demande. Ce qui a été fait est enregistré.",
+                "Stopped as you asked. What was done is saved."),
+    "save": ("Je n’ai pas pu confirmer la sauvegarde. Vérifiez la dernière version du projet.",
+             "I could not confirm the save. Check the latest project version."),
+    "unavailable": ("L'espace de travail n'est pas prêt pour le moment. Vos fichiers sont en sûreté ; réessayez dans "
+                    "un instant.",
+                    "The workspace is not ready right now. Your files are safe; try again in a moment."),
+    "timeout": ("Le travail a dépassé le temps prévu pour ce tour. Ce qui est fait est enregistré ; dites « continue » "
+                "pour la suite.",
+                "The work took longer than this turn allows. What is done is saved; say « continue » to go on."),
+}  # fmt: skip
+
+
+def failure(code: str, lang: str = "fr") -> str:
+    fr, en = FAILURES.get(code, FAILURES["crash"])
+    return en if lang == "en" else fr
+
+
+def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopped: bool = False) -> str:
+    """The calm reason of a turn that did not end well ('' when it did): stopped | budget | quota | busy | auth |
+    relay_down | context | crash. Read from the engine's own exit and words, never shown raw."""
+    if stopped:
+        return "stopped"
+    if result and result.get("ok") and exit_code in (0, None):
+        return ""
+    text = f"{(result or {}).get('error') or ''}\n{stderr or ''}".lower()
+    if exit_code in EXIT_BUDGET or (result or {}).get("subtype") == "error_max_turns":
+        return "budget"
+    if "relay: busy" in text:
+        return "busy"
+    if re.search(r"relay: (requests_per_minute|tokens_per_hour|tokens_per_day)|\b429\b", text):
+        return "quota"
+    if re.search(r"relay: (revoked|expired|bad_signature|bad_token|too_long)|\b401\b", text):
+        return "auth"
+    if re.search(r"context (size|length)|exceeds the available context|context_length", text):
+        return "context"
+    if re.search(r"econnrefused|enotfound|econnreset|etimedout|fetch failed|socket hang up|\b50[234]\b|"
+                 r"upstream_unreachable|connection error", text):  # fmt: skip
+        return "relay_down"
+    if result and result.get("ok"):
+        return ""
+    return "crash"
+
+
+# ------------------------------------------------------------------ one turn
+
+
+@dataclass
+class TurnResult:
+    ok: bool
+    answer: str
+    reason: str = ""  # classify(): '' when it went well
+    saved: object = None  # sync.Accepted of the turn's harvest (its commit), or None
+    usage: dict = field(default_factory=dict)  # read at the relay: prompt, cached, completion, requests, ms
+    steps: int = 0
+    turns: int | None = None
+    ms: int | None = None
+    session: str = ""
+    exit_code: int | None = None
+
+
+def history_prompt(prompt: str, history: list[dict] | None, lang: str = "fr") -> str:
+    """The turn's prompt, with the conversation's recent exchanges in front when the engine starts a new session
+    (a new machine, a lost session): the newest kept, ``HISTORY_MAX`` characters at most."""
+    p = str(prompt or "")[:PROMPT_MAX]
+    if not history:
+        return p
+    keep, size = [], 0
+    for h in reversed(history):
+        role, text = str(h.get("role") or ""), " ".join(str(h.get("content") or "").split())
+        if role not in ("user", "assistant") or not text:
+            continue
+        line = ("Personne : " if lang != "en" else "Person: ") + text if role == "user" else "Bird : " + text if lang != "en" else "Bird: " + text
+        line = line[:3000]
+        if size + len(line) > HISTORY_MAX:
+            break
+        keep.append(line)
+        size += len(line)
+    if not keep:
+        return p
+    head = ("Échanges précédents de cette conversation (pour le contexte) :" if lang != "en"
+            else "Earlier exchanges of this conversation (for context):")  # fmt: skip
+    ask = "Demande actuelle :" if lang != "en" else "Current request:"
+    return f"{head}\n" + "\n".join(reversed(keep)) + f"\n\n{ask}\n{p}"
+
+
+class EngineTurn:
+    """One engine turn on the project's machine (see the module's docstring). ``state``: the conversation's engine
+    state (plain JSON, saved with the conversation): the engine's session, the machine it lives on, the running
+    turn (task id, offset, the mapper's state) when a turn crosses a serverless segment."""
+
+    def __init__(self, ws: Workspace, *, relay_url: str, token: str, turn_id: str, state: dict, lang: str = "fr",
+                 mode: str = "atelier", budget_s: int = 1800, max_turns: int = 60, max_tools: int = 120,
+                 win: int | None = None, web: bool = True, mcp: dict | None = None, profile: str = "code",
+                 web_search: bool = False, partial: bool = False, env=None,
+                 counters: relay_mod.Counters | None = None, clock=time.monotonic):  # fmt: skip
+        self.ws, self.relay_url, self._token, self.turn_id = ws, str(relay_url).rstrip("/"), token, turn_id
+        self.web_search, self.partial = bool(web_search), bool(partial)
+        self.lang, self.mode, self.budget_s = ("en" if lang == "en" else "fr"), mode, int(budget_s)
+        self.max_turns, self.max_tools, self.web, self.mcp, self.profile = max_turns, max_tools, web, mcp, profile
+        self.env = os.environ if env is None else env
+        self.win = win or window(served_context(self.env), self.env)
+        self.counters, self.clock = counters, clock
+        self.st = state
+        self.run = self.st.setdefault("run", {})  # the running turn: tid, offset, mapper, started
+        self.mapper = Mapper(self.lang, self.run.setdefault("mapper", {}), clock=clock)
+        self._buf = ""
+
+    def __repr__(self) -> str:  # never the token
+        return f"<engine turn {self.turn_id} mode={self.mode} win={self.win}>"
+
+    @property
+    def done(self) -> bool:
+        return bool(self.run.get("ended"))
+
+    # --- start
+    def _args(self, resume: bool) -> dict:
+        return {"max_wall": wall_time(self.budget_s), "max_turns": int(self.max_turns), "max_tools": int(self.max_tools),
+                "output": output_tokens(self.win, self.env), "resume": resume, "session": self.st["session"]}  # fmt: skip
+
+    def start(self, prompt: str, *, system_prompt: str | None = None, history: list[dict] | None = None,
+              voice_settings: dict | None = None, skills: dict | None = None) -> None:  # fmt: skip
+        """Put the turn's file on the machine and start the engine in the background. Raises WorkspaceError
+        (« unavailable », « down »…) when the machine cannot take it: the caller falls back to Bird's own loop."""
+        t = self.ws.target()
+        same_machine = self.st.get("machine") == t.machine and self.st.get("session")
+        resume = bool(same_machine and self.st.get("turns"))
+        if not same_machine:
+            self.st["session"] = str(uuid.uuid4())
+            self.st["machine"] = t.machine
+            self.st["turns"] = 0
+        text = history_prompt(prompt, None if resume else history, self.lang)
+        self.run.clear()
+        self.run.update(mapper={}, offset=0, started=time.time(), prompt=text[:200], resumed=resume)
+        self.mapper = Mapper(self.lang, self.run["mapper"], clock=self.clock)
+        spec = {"turn": self.turn_id, "prompt": text, "system_prompt": system_prompt or "",
+                "settings": settings(self.win, web=self.web, mcp=self.mcp, profile=self.profile,
+                                     voice_settings=voice_settings, web_search=self.web_search),
+                "relay": self.relay_url, "token": self._token, "model": ALIAS, "lang": self.lang,
+                "skills": dict(skills or {}), "partial": self.partial, **self._args(resume)}  # fmt: skip
+        from birds.harness import runner
+
+        with self.ws._calling():
+            runner.put_file(t, self.ws.session, TURN_FILE, json.dumps(spec).encode(), client=self.ws._client)
+        got = self.ws.start(f"exec {LAUNCHER} {TURN_FILE}", timeout_s=min(7200, self.budget_s + 300))
+        self.run["tid"] = got["id"]
+        self.run["pre_saved"] = bool(got.get("saved") and getattr(got["saved"], "sha", None))
+        self.st["turns"] = int(self.st.get("turns") or 0) + 1
+
+    # --- read
+    def poll(self, wait_s: float = 5.0) -> list[dict]:
+        """Bird's events from what the engine printed since the last call (waits up to ``wait_s`` for something
+        new). Marks the turn ended when the engine's task is no longer running."""
+        tid = self.run.get("tid")
+        if not tid or self.done:
+            return []
+        try:
+            got = self.ws.read(tid, offset=int(self.run.get("offset") or 0), wait_s=wait_s, limit=64_000)
+        except WorkspaceError as e:
+            self.run.update(ended=True, lost=e.code)
+            return []
+        text = str(got.get("text") or "")
+        nxt = int(got.get("next") or 0)
+        if int(got.get("dropped") or 0) > int(self.run.get("offset") or 0):
+            self.run["dropped"] = int(got["dropped"])  # the runner kept only the end: earlier lines were not seen
+        self.run["offset"] = max(int(self.run.get("offset") or 0), nxt)
+        events: list[dict] = []
+        buf = self.run.get("buf", "") + text
+        *lines, rest = buf.split("\n")
+        self.run["buf"] = rest[-400_000:]
+        for ln in lines:
+            events.extend(self.mapper.feed(ln))
+        if got.get("status") != "running" and nxt >= int(got.get("size") or 0):
+            if self.run["buf"]:
+                events.extend(self.mapper.feed(self.run["buf"]))
+                self.run["buf"] = ""
+            self.run.update(ended=True, exit=got.get("exit_code"))
+        return events
+
+    def cancel(self, *, timed_out=False) -> None:
+        """The chat's stop: the engine's whole process group stops (the runner), the turn's token is revoked."""
+        tid = self.run.get("tid")
+        if tid and not self.done:
+            try:
+                self.ws.stop(tid, harvest=False)
+            except WorkspaceError:
+                pass
+        self.run.update(ended=True, stopped=True, timed_out=timed_out)
+        self._revoke()
+
+    def _revoke(self) -> None:
+        if self.counters is not None and not self.run.get("revoked"):
+            try:
+                self.counters.revoke(turn=self.turn_id)
+                self.run["revoked"] = True
+            except Exception:  # noqa: BLE001 - the token expires anyway
+                pass
+
+    def _stderr(self) -> str:
+        """The end of the engine's error output (classified, never shown)."""
+        try:
+            got = self.ws._exec(self.ws.target(),
+                                f'tail -c 4000 "$HOME/.bird/engine/{self.turn_id}/stderr.log" 2>/dev/null; true',
+                                20.0, None, "")  # fmt: skip
+            return str(got.get("stdout") or "")
+        except WorkspaceError:
+            return ""
+
+    def finish(self, *, label: str = "") -> TurnResult:
+        """After ``done``: take the files the engine wrote (one commit), read the turn's usage at the relay, revoke
+        the token, say what happened. A lost session (« No saved session found ») is reported as ``reason`` =
+        ``no_session`` so the caller can start again fresh."""
+        res = self.mapper.st.get("result") or {}
+        exit_code = self.run.get("exit")
+        if exit_code is None and (self.mapper.st.get("exit") or {}).get("code") is not None:
+            exit_code = self.mapper.st["exit"]["code"]
+        stopped = bool(self.run.get("stopped"))
+        stderr = "" if (res.get("ok") and exit_code in (0, None)) or stopped else self._stderr()
+        reason = "" if self.run.get("lost") is None else "unavailable"
+        if not reason:
+            reason = "timeout" if self.run.get("timed_out") else classify(exit_code, res, stderr, stopped)
+        if not res and NO_SESSION.lower() in stderr.lower():
+            reason = "no_session"
+            self.st["session"], self.st["turns"] = "", 0
+        if self.run.get("lost") is None and not self.run.get("harvested"):
+            cmd = label or (("Bird : " if self.lang != "en" else "Bird: ") + " ".join(str(self.run.get("prompt") or "").split())[:50])
+            try:
+                saved = self.ws.harvest(cmd)
+            except WorkspaceError:
+                reason = "save"
+                saved = None
+            self.run["harvested"] = True
+        else:
+            saved = None
+        self._revoke()
+        usage = {}
+        if self.counters is not None:
+            try:
+                usage = self.counters.usage(self.turn_id)
+            except Exception:  # noqa: BLE001
+                usage = {}
+        if not any(usage.values()) and res.get("usage"):  # the relay's count is the truth; else the engine's own
+            usage = {**res["usage"], "source": "engine"}
+        answer = res.get("text") or ""
+        if reason and reason != "no_session":
+            answer = failure(reason, self.lang) if not answer or reason in ("save", "timeout", "stopped", "auth", "relay_down", "crash") \
+                else answer + "\n\n" + failure(reason, self.lang)  # fmt: skip
+        return TurnResult(ok=not reason, answer=answer, reason=reason, saved=saved, usage=usage,
+                          steps=int(self.mapper.st.get("steps") or 0), turns=res.get("turns"), ms=res.get("ms"),
+                          session=self.st.get("session", ""), exit_code=exit_code)  # fmt: skip
+
+
+# ------------------------------------------------------------------ what the machine offers
+
+
+def available(ws: Workspace) -> dict | None:
+    """The engine the machine's image carries and verified at boot ({version, sha256, verified}), or None: then
+    Bird's own loop runs the turn. One runner call per machine (kept in the workspace's state)."""
+    t = ws.target()
+    cached = ws.st.get("engine_facts")
+    if cached and cached.get("machine") == t.machine:
+        return cached.get("engine")
+    try:
+        got = ws._exec(t, f"/bin/cat {MANIFEST} 2>/dev/null; echo; echo BIRD-ENGINE-SEAL $(/bin/cat {SEAL} 2>/dev/null); "
+                          f"test -x {LAUNCHER} && echo BIRD-ENGINE-LAUNCHER", 20.0, None, "")  # fmt: skip
+        out = str(got.get("stdout") or "")
+        brace = out.find("{")
+        man = json.loads(out[brace : out.rfind("}") + 1]) if brace >= 0 else {}
+    except (WorkspaceError, ValueError):
+        man, out = {}, ""
+    engine = None
+    if man and "BIRD-ENGINE-LAUNCHER" in out:
+        seal = re.search(r"^BIRD-ENGINE-SEAL ([0-9a-f]{64})\s*$", out, re.M)
+        engine = {"version": str(man.get("version") or "")[:40], "sha256": str(man.get("sha256") or "")[:64],
+                  "build": str(man.get("build") or "")[:40],
+                  "verified": bool(seal and seal.group(1) == str(man.get("sha256") or "")),
+                  "features": [str(f)[:40] for f in (man.get("features") or [])[:20] if isinstance(f, str)]}  # fmt: skip
+        if not engine["verified"]:
+            engine = None
+    ws.st["engine_facts"] = {"machine": t.machine, "engine": engine}
+    return engine

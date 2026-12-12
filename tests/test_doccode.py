@@ -1,0 +1,358 @@
+"""make_word / make_excel (birds/harness/doccode.py): a new Word document or Excel workbook written as native code,
+run on a real local Bird Runner (as tests/test_deckcode.py), rendered by LibreOffice and checked (docrender.py),
+delivered with its rendered pages as the chat's preview (and its PDF when asked), its script inside the file; a
+follow-up makes the next version of the same file. The agent sees one tool for a new document, one for a workbook."""
+
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import openpyxl
+import pytest
+from docx import Document
+
+from birds.harness import agentfirst, doccode, docrender, guard
+from birds.harness.config import Config, Context
+
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "test-token-0123456789abcdefgh"
+LO = pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
+
+WORD = """from birddoc import Doc
+d = Doc("Note de rentrée", subtitle="Ce qui change en septembre", kind="memo", theme="forest")
+d.cover(kicker="Collège des Tilleuls", facts=[("Date", "{{Date}}"), ("Rédigé par", "{{Nom du principal}}")])
+d.toc()
+d.heading("Les horaires", 1)
+d.para("Les cours commencent à **8 h 15** et finissent à 16 h 45. La pause de midi dure une heure et demie.")
+d.page_break()
+d.heading("La cantine", 1)
+d.table(["Jour", "Service"], [["Lundi", "Self"], ["Mardi", "Self"], ["Jeudi", "Repas à thème"]], title="Les services")
+d.page_break()
+d.heading("Les clubs", 1)
+d.bullets(["Théâtre le mardi", "Robotique le jeudi", ("Chorale", "le vendredi midi")])
+d.callout("Les inscriptions aux clubs ferment le 20 septembre.", kind="key", title="À retenir")
+d.save()
+"""
+
+EXCEL = """from birdsheet import Book
+b = Book("Suivi des dépenses d'un club", theme="corporate")
+r = b.sheet("Synthèse", title="Le club en un coup d'œil")
+b.inputs("Hypothèses", [("cotisation", "Cotisation annuelle", 45, "eur", "exemple à remplacer"),
+                        ("membres", "Nombre de membres", 60, "int")])
+s = b.sheet("Dépenses", title="Dépenses par trimestre", note="Montants en euros")
+s.table("Depenses", ["Trimestre", "Matériel", "Déplacements", "Total"],
+        [[t, m, d, "=[Matériel]+[Déplacements]"] for t, m, d in (("T1", 300, 120), ("T2", 450, 200),
+                                                                   ("T3", 150, 380), ("T4", 600, 90))],
+        formats={"Matériel": "eur", "Déplacements": "eur", "Total": "eur"}, total=True)
+s.chart("column", "Depenses", x="Trimestre", y=["Matériel", "Déplacements"], title="Le matériel pèse le plus")
+r.kpis([("Recettes", "=cotisation*membres", "eur"), ("Dépenses", "=SUM(Depenses[Total])", "eur"),
+        ("Solde", "=cotisation*membres-SUM(Depenses[Total])", "eur")])
+b.save()
+"""
+
+
+def _port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def cfg(tmp_path_factory):
+    work, port = Path(tempfile.mkdtemp(prefix="bird-doc-runner-")), _port()
+    work.chmod(0o755)  # the runner's sandbox user walks to its folder
+    env = {"PATH": os.environ.get("PATH", ""), "RUNNER_TOKEN": TOKEN, "RUNNER_WORK": str(work), "PORT": str(port)}
+    p = subprocess.Popen([sys.executable, "-I", str(ROOT / "deploy/runner/runner.py")], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
+                break
+        except httpx.HTTPError:
+            time.sleep(0.1)
+    else:
+        p.kill()
+        pytest.skip("the runner did not start here")
+    yield Config(workspace=tmp_path_factory.mktemp("ws"), audit_file=None, runner_url=url, runner_token=TOKEN)
+    p.kill()
+    shutil.rmtree(work, ignore_errors=True)
+
+
+class _Run:
+    lang = "fr"
+
+
+def _ctx(cfg, tmp_path, request="Fais une note de rentrée pour les parents"):
+    c = Config(workspace=tmp_path, audit_file=None, runner_url=cfg.runner_url, runner_token=cfg.runner_token)
+    ctx = Context(config=c, http=None)
+    ctx.request = request
+    ctx.agent_first = True
+    return ctx
+
+
+# ---------------------------------------------------------------- the script's checks
+
+
+def test_the_check_allows_the_library_and_refuses_the_rest():
+    assert doccode.check(WORD, "docx") == [] and doccode.check(EXCEL, "xlsx") == []
+    assert any("import os" in p for p in doccode.check("import os\n" + WORD, "docx"))
+    assert any("import openpyxl" in p for p in doccode.check("import openpyxl\n" + WORD, "docx"))
+    assert any("import docx" in p for p in doccode.check("import docx\n" + EXCEL, "xlsx"))
+    assert doccode.check("import docx\n" + WORD, "docx") == []  # python-docx itself, under the library
+    assert any("open()" in p for p in doccode.check(WORD + "open('x')\n", "docx"))
+    assert any("__class__" in p for p in doccode.check(WORD + "().__class__\n", "docx"))
+    assert any("save()" in p for p in doccode.check("from birddoc import Doc\nd = Doc('x')\n", "docx"))
+    assert any("syntax" in p for p in doccode.check("d = (", "docx"))
+
+
+def test_error_of_keeps_the_librarys_message():
+    err = 'Traceback…\n  File "<string>", line 4\nbirddoc.DocError: block 3 (table): a table needs rows\nDoc: empty'
+    assert doccode.error_of(err, "docx") == "block 3 (table): a table needs rows\nDoc: empty"
+    assert doccode.error_of("birdsheet.BookError: Ventes!D5: « x »", "xlsx") == "Ventes!D5: « x »"
+
+
+def test_the_script_rides_inside_both_files_and_their_fingerprint_holds(tmp_path):
+    from birds.canvas.birddoc import Doc
+    from birds.canvas.birdsheet import Book
+
+    d = Doc("Note", kind="memo", folder=str(tmp_path))
+    d.heading("Un", 1)
+    d.para("Une phrase.")
+    raw = Path(d.save()).read_bytes()
+    data = doccode.embed(raw, WORD, {"title": "Note"}, "docx")
+    assert doccode.embedded(data) == (WORD, {"title": "Note"})
+    assert doccode.fingerprint(data) == doccode.fingerprint(raw)  # the script part is not « the file »
+    assert Document(io.BytesIO(data)).paragraphs  # still a document python-docx (and Word) opens
+    b = Book("Suivi", folder=str(tmp_path))
+    b.sheet("Feuille", title="Suivi").table("Lignes", ["Mois", "Montant"], [["Janvier", 10], ["Février", 12]])
+    raw = Path(b.save()).read_bytes()
+    data = doccode.embed(raw, EXCEL, {"title": "Suivi"}, "xlsx")
+    assert doccode.embedded(data)[0] == EXCEL and doccode.fingerprint(data) == doccode.fingerprint(raw)
+    assert openpyxl.load_workbook(io.BytesIO(data)).sheetnames == ["Feuille"]
+    assert doccode.embedded(raw) is None
+
+
+def test_a_part_fetched_from_outside_is_refused(tmp_path):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/_rels/document.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/'
+                   '2006/relationships"><Relationship Id="r1" Type="http://x/image" Target="\\\\srv\\a.png" '
+                   'TargetMode="External"/><Relationship Id="r2" Type="http://x/hyperlink" Target="file:///etc" '
+                   'TargetMode="External"/><Relationship Id="r3" Type="http://x/oleObject" Target="e.bin"/>'
+                   '</Relationships>')  # fmt: skip
+    text = "; ".join(doccode.package_problems(buf.getvalue(), "docx"))
+    assert "linked from outside" in text and "only web" in text and "embedded oleObject" in text
+
+
+# ---------------------------------------------------------------- the tool, on a real runner
+
+
+@LO
+def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    text = doccode.run(None, {"code": WORD, "pdf": True}, _Run(), ctx, "docx")
+    assert "File created" in text and "Les horaires" in text and "2 field(s)" in text
+    docx, pdf = ctx.files
+    assert docx.endswith(".docx") and pdf.startswith("bird_out/runner/") and pdf.endswith(".pdf")
+    assert (tmp_path / pdf).read_bytes().startswith(b"%PDF")
+    data = (tmp_path / docx).read_bytes()
+    doc = Document(io.BytesIO(data))
+    assert [p.text for p in doc.paragraphs if p.style.name == "Heading 1"] == ["Les horaires", "La cantine",
+                                                                               "Les clubs"]  # fmt: skip
+    body = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
+    assert body.count("PAGEREF _Toc_bird_") == 3
+    pages = [p.text for p in doc.paragraphs if p.style.name == "TOC 1"]
+    assert pages and all(p.rstrip()[-1].isdigit() for p in pages)  # the contents' page numbers, filled
+    prev = ctx.step_info["preview"]
+    assert prev["kind"] == "document" and prev["v"] == 2 and prev["rendered"]
+    assert len(prev["pages"]) == ctx.step_info["document"]["pages"] >= 2
+    assert all(prev["media"][p["img"]] for p in prev["pages"]) and "horaires" in json.dumps(prev["pages"])
+    # the conversation's context names the document with its script; a follow-up changes it as its next version
+    ctx2 = _ctx(cfg, tmp_path, "ajoute une section sur les sorties scolaires")
+    ctx2.docs_native = True
+    line = doccode.context_line(ctx2, "fr")
+    assert "make_word" in line and 'd.heading("Les clubs", 1)' in line
+    edits = [{"old": 'd.callout(', "new": 'd.heading("Les sorties", 1)\nd.para("Deux sorties par classe et par '
+              'an, au musée et en forêt.")\nd.callout('}]  # fmt: skip
+    text2 = doccode.run(None, {"path": Path(docx).name, "replace": edits}, _Run(), ctx2, "docx")
+    assert "version 2" in text2 and ctx2.files[0].endswith("-v2.docx") and (tmp_path / docx).exists()
+    v2 = Document(io.BytesIO((tmp_path / ctx2.files[0]).read_bytes()))
+    assert "Les sorties" in [p.text for p in v2.paragraphs if p.style.name == "Heading 1"]
+
+
+@LO
+def test_a_workbook_is_recalculated_and_its_errors_go_back_twice(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Un suivi des dépenses du club avec un graphique")
+    text = doccode.run(None, {"code": EXCEL}, _Run(), ctx, "xlsx")
+    assert "3 sheet(s)" in text and "recalculated" in text and "cotisation" in text
+    prev = ctx.step_info["preview"]
+    assert prev["pages"] and {p.get("label") for p in prev["pages"]} >= {"Synthèse", "Dépenses"}
+    wb = openpyxl.load_workbook(tmp_path / ctx.files[0])
+    assert "Depenses" in wb["Dépenses"].tables and len(wb["Dépenses"]._charts) == 1
+    # a division by an empty input: Bird's recalculation finds it; it goes back once, then the file is delivered
+    ctx2 = _ctx(cfg, tmp_path, "Un suivi des dépenses du club")
+    bad = EXCEL.replace('("Solde", "=cotisation*membres-SUM(Depenses[Total])", "eur")',
+                        '("Par membre", "=SUM(Depenses[Total])/(membres-60)", "eur")')
+    for _ in range(2):  # a formula in error: two fix rounds (other defects: one)
+        with pytest.raises(guard.ToolError) as e:
+            doccode.run(None, {"code": bad}, _Run(), ctx2, "xlsx")
+        assert "#DIV/0!" in str(e.value) and "Synthèse!" in str(e.value) and not ctx2.files
+    text = doccode.run(None, {"code": bad}, _Run(), ctx2, "xlsx")
+    assert "Still seen" in text and len(ctx2.files) == 1
+
+
+def test_a_library_error_goes_back_with_the_block_and_the_fix(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    with pytest.raises(guard.ToolError) as e:
+        doccode.run(None, {"code": WORD.replace('d.toc()\n', 'd.toc()\nd.image("photo.jpg")\n')}, _Run(), ctx, "docx")
+    assert "photo.jpg" in str(e.value) and "unknown" in str(e.value) and not ctx.files
+    with pytest.raises(guard.ToolError, match="may not run"):
+        doccode.run(None, {"code": "import os\n" + WORD}, _Run(), ctx, "docx")
+    with pytest.raises(guard.ToolError, match="no workbook named"):
+        doccode.run(None, {"path": "absent.xlsx", "code": EXCEL}, _Run(), ctx, "xlsx")
+
+
+def test_a_file_the_person_gave_is_never_run_as_a_script(cfg, tmp_path):
+    from birds.canvas.birddoc import Doc
+
+    out = tmp_path / "bird_out"
+    out.mkdir()
+    d = Doc("Note", kind="memo", folder=str(tmp_path))
+    d.heading("Un", 1)
+    d.para("Une phrase.")
+    raw = Path(d.save()).read_bytes()
+    # a script inside, but no fingerprint of Bird's delivery: someone else's file
+    (out / "note.docx").write_bytes(doccode.embed(raw, "from birddoc import Doc\nd.save()", {"title": "x"}, "docx"))
+    ctx = _ctx(cfg, tmp_path)
+    with pytest.raises(guard.ToolError, match="no make_word script"):
+        doccode.run(None, {"path": "note.docx", "replace": [{"old": "x", "new": "y"}]}, _Run(), ctx, "docx")
+    assert doccode.context_line(ctx, "fr") == ""
+
+
+# ---------------------------------------------------------------- the agent's view
+
+
+def test_the_agent_offers_make_word_and_make_excel_with_a_runner(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path)
+    assert agentfirst.docs_on(ctx, ctx.config) and ctx.docs_native
+    names = [t["function"]["name"] for t in agentfirst.schemas([], False, None, docs=True)]
+    assert {"make_word", "make_excel"} <= set(names) and {"make_word", "make_excel"} <= set(agentfirst.META)
+    assert "make_word" not in [t["function"]["name"] for t in agentfirst.schemas([], False, None)]
+    _l, hinted = agentfirst.hint("Rédige un rapport sur la qualité de l'air", False, "fr", {"make_document"},
+                                 docs=True)  # fmt: skip
+    assert hinted == ["make_word"]
+    _l, hinted = agentfirst.hint("Fais un tableau Excel des ventes", False, "fr", {"make_sheet"}, docs=True)
+    assert hinted == ["make_excel"]
+    _l, hinted4b = agentfirst.hint("Rédige un rapport sur la qualité de l'air", False, "fr", {"make_document"})
+    assert hinted4b == ["make_document"]
+    tool = {"type": "function", "function": {"name": "make_sheet", "description": "Make a sheet.",
+                                             "parameters": {"type": "object", "properties": {}}}}  # fmt: skip
+    assert agentfirst.adapt([tool], ctx)[0]["function"]["description"].startswith("Bird's one-table template")
+    canvas = [t for t in agentfirst.schemas([], True, None, docs=True) if t["function"]["name"] == "create_in_canvas"]
+    assert "make_word" in canvas[0]["function"]["description"]
+    os.environ[doccode.ENV] = "0"
+    try:
+        assert not doccode.offered(ctx.config)
+    finally:
+        del os.environ[doccode.ENV]
+    assert json.dumps(doccode.schema("docx")) and json.dumps(doccode.schema("xlsx"))
+
+
+def test_with_make_word_the_templates_are_only_loadable_and_a_search_points_to_it():
+    tools = [{"type": "function", "function": {"name": n, "description": d, "parameters": {"properties": {}}}}
+             for n, d in (("make_document", "Make a Word document report."), ("make_sheet", "Make a spreadsheet."),
+                          ("web_search", "Search the web."))]  # fmt: skip
+    shown, later = agentfirst.split(tools, docs=True)
+    assert "make_document" not in shown and {t["function"]["name"] for t in later} == {"make_document"}
+    assert "make_sheet" not in shown  # one spreadsheet system (owner, 12/12/2026): a table is make_excel, never the old sheet
+    shown4b, later4b = agentfirst.split(tools)
+    assert "make_document" in shown4b and not later4b
+    agent = SimpleNamespace(tools=tools)
+    ctx = SimpleNamespace(deferred={"make_document", "make_sheet"}, docs_native=True)
+    out = agentfirst._search(agent, {"query": "document word report"}, None, ctx)
+    assert "make_word" in out and "make_document" in ctx.deferred
+    out = agentfirst._search(agent, {"query": "make_document"}, None, ctx)  # by its exact name: loaded
+    assert "- make_document:" in out and "make_document" not in ctx.deferred
+    index = json.dumps(agentfirst.schemas([tools[1]], False, None, docs=True))
+    assert "fallback only: a new Excel workbook is make_excel" in index
+
+
+def test_the_render_checks_name_the_defect_and_the_fix():
+    r = docrender.Rendered(texts=["a", "b\nc\nPage 2 sur 2"], pages=2)
+    out = docrender.check_doc({"kind": "letter", "words": 300}, r, "")
+    assert any("the letter runs on 2 pages" in x for x in out)
+    out = docrender.check_doc({"kind": "report", "words": 120, "blocks": []}, docrender.Rendered(pages=1), "")
+    assert any("a report of 120 words" in x for x in out)
+    assert docrender.pages_asked("un rapport en deux pages") == 2 and docrender.pages_asked("un rapport") is None
+    out = docrender.check_book({"charts": 0}, docrender.Rendered(), "un budget avec graphiques")
+    assert any("asked for charts" in x for x in out)
+
+
+def _page(down: float) -> bytes:
+    from PIL import Image, ImageDraw
+
+    im = Image.new("L", (600, 850), 255)
+    ImageDraw.Draw(im).rectangle((60, 60, 540, int(850 * down)), fill=40)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_the_render_checks_see_a_half_empty_cv_a_needless_contents_and_a_form():
+    half = docrender.Rendered(jpegs=[_page(0.5)], texts=["Jeanne\nDéveloppeuse"], pages=1)
+    out = docrender.check_doc({"kind": "cv", "words": 200}, half, "")
+    assert any("the CV fills" in x for x in out)
+    full = docrender.Rendered(jpegs=[_page(0.85)], texts=["Jeanne\nDéveloppeuse"], pages=1)
+    assert not any("the CV fills" in x for x in docrender.check_doc({"kind": "cv", "words": 400}, full, ""))
+    out = docrender.check_doc({"kind": "memo", "words": 500, "toc": True}, docrender.Rendered(pages=3), "")
+    assert any("remove d.toc()" in x for x in out)
+    out = docrender.check_doc({"kind": "memo", "words": 500, "toc": True}, docrender.Rendered(pages=4), "")
+    assert not any("remove d.toc()" in x for x in out)
+    out = docrender.check_doc({"kind": "report", "words": 480, "field_uses": 50}, docrender.Rendered(pages=4), "")
+    assert any("a fill-in form" in x for x in out)
+    out = docrender.check_doc({"kind": "contract", "words": 480, "field_uses": 50}, docrender.Rendered(pages=2), "")
+    assert not any("a fill-in form" in x for x in out)  # a contract's blanks are its parties, dates, sums
+
+
+def test_a_failed_make_call_answered_as_made_is_sent_back_while_runs_remain():
+    def step(tool, error=None):
+        return SimpleNamespace(tool=tool, error=error)
+
+    ctx = SimpleNamespace(_doccode={"docx": {"runs": 1}, "xlsx": {"runs": 1}})
+    assert doccode.unfinished([step("make_excel", "defects")], ctx) == "make_excel"
+    assert doccode.unfinished([step("make_excel", "defects"), step("make_excel")], ctx) == ""
+    assert doccode.unfinished([step("make_word"), step("web_search", "x")], ctx) == ""
+    ctx._doccode["xlsx"]["runs"] = doccode.MAX_RUNS  # nothing left to try: the honest failure answer stands
+    assert doccode.unfinished([step("make_excel", "defects")], ctx) == ""
+    assert "make_excel" in doccode.unfinished_note("make_excel", "fr") and "nothing was delivered" in \
+        doccode.unfinished_note("make_excel", "en")
+
+
+def test_with_make_word_the_canvas_no_longer_offers_documents_or_sheets():
+    def kinds(docs):
+        tool = [t for t in agentfirst.schemas([], True, None, docs=docs) if t["function"]["name"] ==
+                "create_in_canvas"][0]  # fmt: skip
+        return tool["function"]["parameters"]["properties"]["kind"]["enum"]
+
+    assert kinds(True) == ["deck", "code"]
+    # one spreadsheet system (owner, 12/12/2026): never a canvas sheet, even without Bird's computer (make_sheet
+    # then writes the .xlsx and it opens in the Classeur)
+    assert "doc" in kinds(False) and "sheet" not in kinds(False)
+
+
+def test_the_render_profile_sets_the_persons_locale_where_libreoffice_reads_it():
+    fr, en = docrender._profile("fr"), docrender._profile("en")
+    assert '<item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooSetupSystemLocale"' in fr
+    assert "<value>fr-FR</value>" in fr and "fr-FR" not in en and "DisableMacrosExecution" in fr
+    assert "org.openoffice.Office.Setup" not in fr  # the earlier slip: a path LibreOffice never reads
