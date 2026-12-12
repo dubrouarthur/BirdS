@@ -201,6 +201,11 @@ def _widths(table, cms: list[float]) -> None:
     tblPr.append(lay)
 
 
+def _only_field(text: str) -> bool:
+    """The text is one field and nothing else (« {{Nombre}} »): a blank, not content."""
+    return bool(FIELD.fullmatch(str(text or "").strip()))
+
+
 def _fld(paragraph, instr: str, cached: str = "", size=None, color=None, bold=False) -> None:
     """A Word field (PAGE, NUMPAGES, PAGEREF…) with its cached result, in runs Word and LibreOffice both update."""
     def run(child):
@@ -763,6 +768,11 @@ class Doc:
         _borders(tblPr, "tblBorders", {"insideV": (24, "FFFFFF"), "top": None, "bottom": None, "left": None,
                                        "right": None, "insideH": None})  # fmt: skip
         _widths(t, [self.text_w / len(items)] * len(items))
+        blank = [str(it[0]) for it in items if _only_field(str(it[0]))]
+        if blank:
+            self.problems.append(f"{where}: « {blank[0]} » as a key figure is no figure — kpis show figures you have "
+                                 "(given or read by a tool); without them leave kpis out and say it in a sentence "
+                                 "with a field where the person writes their figure")  # fmt: skip
         for i, it in enumerate(items):
             value, label = str(it[0]), str(it[1])
             context = str(it[2]) if len(it) > 2 else ""
@@ -809,6 +819,11 @@ class Doc:
         if cells and empty > cells / 3:
             self.problems.append(f"{where}: {empty} of {cells} cells are empty or « — »: keep the columns you can "
                                  "fill, or write a field {{…}} where the person fills a value in")  # fmt: skip
+        holes = sum(1 for r in rows for c in r if _only_field(str(c)))
+        if rows and holes > sum(len(r) for r in rows) / 2:
+            self.problems.append(f"{where}: {holes} of the table's cells are fields: a grid of blanks is a form, not "
+                                 "content — write the rows you know (the usual items, the method, the steps), keep "
+                                 "a field only for a value the person alone has, or leave the table out")  # fmt: skip
         for h in header:
             self._check(where, "header", h, 8)
         numeric = [bool(rows) and all(_num(r[j]) or NUMERIC.match(str(r[j])) or str(r[j]).strip() == "" for r in rows
@@ -903,6 +918,9 @@ class Doc:
                 self.problems.append(f"{where}: series « {name} » must hold numbers only (no text, no unit)")
         if kind in ("pie", "doughnut") and len(ser) != 1:
             self.problems.append(f"{where}: a {kind} chart takes exactly one series")
+        if any(FIELD.search(x) for x in [*cats, *ser, str(unit or ""), str(title or "")]):
+            self.problems.append(f"{where}: a chart with fields ({{{{…}}}}) draws figures nobody gave — a chart shows "
+                                 "real figures only (given or read by a tool); without them, leave the chart out")  # fmt: skip
         if len(cats) > 16:
             self.problems.append(f"{where}: {len(cats)} categories, at most 16")
         self._check(where, "title", title, 18)

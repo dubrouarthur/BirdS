@@ -68,7 +68,8 @@ dm = duckdb.execute("select sum(v) from df").fetchone()[0]
 import os, resource
 vm = int(next(ln.split()[1] for ln in open("/proc/self/status") if ln.startswith("VmData"))) * 1024
 print("science", round(acc, 2) > 0.7, means == {"a": 99.0, "b": 100.0}, 0 < pv <= 1, pm == 6, dm == 19900,
-      os.environ.get("ARROW_DEFAULT_MEMORY_POOL") == "system", vm < resource.getrlimit(resource.RLIMIT_DATA)[0] // 2)
+      os.environ.get("ARROW_DEFAULT_MEMORY_POOL") == "system",
+      (lim := resource.getrlimit(resource.RLIMIT_DATA)[0]) == resource.RLIM_INFINITY or vm < lim // 2)
 """
 PY_FIGURES = r"""
 import matplotlib.pyplot as plt, plotly.express as px

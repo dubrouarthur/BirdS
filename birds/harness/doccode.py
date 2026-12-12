@@ -85,9 +85,12 @@ birddoc, run on Bird's computer. Bird renders the pages, checks them and shows t
 ready to use, even when the person gave no details — never a question first: real wording for everything general \
 (a standard clause, a skill, a method, a section's explanation); every fact about the person you were not given \
 (their name, address, company, dates, school, their own figures) is a FIELD such as {{Nom de la société}} that they \
-fill in (shown highlighted) — never invented, never « à compléter » nor [X]. Write for the reader: real headings, \
-short paragraphs of full sentences, a table or a chart where figures compare, key figures in kpis, one callout for \
-the message to remember.
+fill in (shown highlighted) — never invented, never « à compléter » nor [X]. A field is a fact only they know, never \
+wording you can write: no field for a point, an action, a priority, a message — write those for real. No figures \
+given or read by a tool: no kpis, no chart, and tables hold real rows, not blanks. A letter, a CV or a contract the \
+person will send or sign is made here, never as chat text. Write for the reader: real headings, short paragraphs \
+of full sentences, a table or a chart where figures compare, key figures in kpis, one callout for the message to \
+remember.
 Script (blocks in reading order; d.save() last):
 from birddoc import Doc
 d = Doc(title, subtitle="", kind="report", theme="corporate", lang="fr")  # kind: report | memo | letter | cv | \
@@ -500,8 +503,8 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     if res.get("exit_code") != 0 or res.get("timed_out"):
         why = "the script timed out" if res.get("timed_out") else \
             error_of(guard.redact(str(res.get("stderr") or "")), kind)  # fmt: skip
-        raise guard.ToolError(f"the {k['what']} was not made. Fix these and call {k['tool']} again with the "
-                              f"corrected script (or `replace`):\n{why}")  # fmt: skip
+        raise guard.ToolError(f"the {k['what']} was not made and nothing was delivered (never say it is made). Fix "
+                              f"these and call {k['tool']} again now with the corrected script (or `replace`):\n{why}")  # fmt: skip
     try:
         data = runner.get_file(ctx.config, session, out_name)
         manifest = json.loads(runner.get_file(ctx.config, session, k["manifest"]).decode("utf-8"))

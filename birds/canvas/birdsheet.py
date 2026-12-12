@@ -81,6 +81,13 @@ WORDS = {"fr": {"total": "Total", "inputs_head": ("Hypothèse", "Valeur", "Unit�
 _TOKEN = re.compile(r"(?<![\w\]])([^\W\d][\w]*)\[([^\[\]]+)\]|\[\^([^\[\]]+)\]|\[([^\[\]^][^\[\]]*)\]")
 
 
+def _formula_like(v: str, cols: list[str], names: dict) -> bool:
+    """A cell text that is a formula written without its « = »: a [Column] or an input name, with an operator."""
+    refs = [x.strip().lstrip("^") for x in re.findall(r"\[([^\[\]]+)\]", v)]
+    known = [r for r in refs if r in cols or r in names]
+    return bool(known) and len(known) == len(refs) and bool(re.search(r"[*/+\-]|\w\(", v))
+
+
 class BookError(Exception):
     """What the workbook's script must change, one line per problem, written for the model that wrote it."""
 
@@ -224,6 +231,8 @@ class _Sheet:
                 v = r[j] if j < len(r) else None
                 cell = ws.cell(rr, left + j)
                 fmt = formats.get(h)
+                if isinstance(v, str) and not v.startswith("=") and _formula_like(v, cols, b.names):
+                    v = "=" + v.strip()  # « [CA HT]*taux » written without its « = »: a formula all the same
                 if isinstance(v, str) and not v.startswith("=") and fmt in NUMERIC_FORMATS and v.strip() and \
                         TEXT_NUMBER.match(v):  # fmt: skip
                     b.problems.append(f"{self.name}!{cell.coordinate}: « {v} » is text in the {fmt} column « {h} »: "
@@ -446,6 +455,7 @@ class Book:
         self.lang = "en" if lang == "en" else "fr"
         self.folder = folder
         self.problems: list[str] = []
+        self.warnings: list[str] = []  # not refused, said to the model by the harness's checks (docrender)
         if theme not in THEMES:
             self.problems.append(f"Book: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
             theme = "corporate"
@@ -503,6 +513,8 @@ class Book:
 
         def sub(m):
             tname, tcol, prev, this = m.group(1), m.group(2), m.group(3), m.group(4)
+            if this is not None and this.strip() in self.names and not (table and this.strip() in table["columns"]):
+                return this.strip()  # [taux_tva]: an input written like a column, read as the input
             if tname is not None:
                 t = self.tables.get(tname)
                 if t is None:
@@ -619,7 +631,7 @@ class Book:
         used = " ".join(f for f in self.formulas.values())
         for key in self.names:
             if not re.search(rf"(?<![\w]){re.escape(key)}(?![\w])", used):
-                self.problems.append(f"input « {key} » is never used by a formula: use it, or remove it")
+                self.warnings.append(f"input « {key} » is never used by a formula: use it in a formula, or remove it")
         for s in self.sheets:
             s._finish()
         if self.problems:
@@ -631,7 +643,8 @@ class Book:
                     "sheets": [{"name": s.name, "title": s.title, "blocks": s.blocks} for s in self.sheets],
                     "tables": {k: {x: v[x] for x in ("sheet", "columns", "first", "last")} for k, v in
                                self.tables.items()},
-                    "names": self.names, "formulas": self.formulas, "charts": self.charts}  # fmt: skip
+                    "names": self.names, "formulas": self.formulas, "charts": self.charts,
+                    "warnings": self.warnings}  # fmt: skip
         with open(os.path.join(self.folder, "book.json"), "w", encoding="utf-8") as fh:
             json.dump(manifest, fh, ensure_ascii=False)
         return out

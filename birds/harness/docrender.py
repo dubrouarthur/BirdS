@@ -214,6 +214,20 @@ def _ink(jpeg: bytes) -> float:
     return sum(hist[:235]) / float(max(1, small.width * small.height))
 
 
+def _bottom(jpeg: bytes) -> float:
+    """How far down the page its content goes (0-1), the footer's band left out."""
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(jpeg)).convert("L")
+    small = im.resize((max(1, im.width // 4), max(1, im.height // 4)))
+    w, h = small.size
+    px = small.load()
+    for y in range(int(h * 0.92) - 1, -1, -1):
+        if sum(1 for x in range(w) if px[x, y] < 160) >= 2:
+            return (y + 1) / h
+    return 0.0
+
+
 def check_doc(manifest: dict, r: Rendered, request: str = "") -> list[str]:
     """The defects of the rendered Word document, each « where: what — expected fix ». [] = nothing seen."""
     out: list[str] = []
@@ -236,6 +250,14 @@ def check_doc(manifest: dict, r: Rendered, request: str = "") -> list[str]:
     elif kind == "cv" and n == 2 and len(last_lines) < 12:
         out.append("document: the CV's second page holds only a few lines — fit it on one page (shorter summary, "
                    "fewer bullets)")  # fmt: skip
+    elif kind == "cv" and n == 1 and r.jpegs:
+        try:
+            down = _bottom(r.jpegs[0])
+        except Exception:  # noqa: BLE001 - an unreadable picture: no verdict
+            down = 1.0
+        if down < 0.72:
+            out.append(f"document: the CV fills {round(down * 100)} % of its page — fill it: a projects section, "
+                       "2-3 achievements per role (a verb, a result), the tools, interests")  # fmt: skip
     asked = pages_asked(request)
     if asked and kind not in ("letter",) and abs(n - asked) > max(1, asked // 3):
         out.append(f"document: {n} pages for the {asked} asked — " + ("shorten it" if n > asked else "develop the "
@@ -288,6 +310,8 @@ def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:
         if numbers >= 6 and nonzero == 0:
             out.append("workbook: every number is 0 — fill the inputs and the rows with realistic values the person "
                        "will replace (say so in a note), so the formulas and charts show something")  # fmt: skip
+    for w in manifest.get("warnings") or []:
+        out.append(f"workbook: {w}")
     if _CHARTS_ASKED.search(str(request or "")) and not int(manifest.get("charts") or 0):
         out.append("workbook: the person asked for charts and there is none — add s.chart(…) on the tables")
     if request:
