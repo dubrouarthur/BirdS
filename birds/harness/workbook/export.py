@@ -52,9 +52,10 @@ def _cached_xml(v) -> tuple[str | None, str | None]:
     return "str", s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def write_cached(path: Path, book) -> int:
+def write_cached(path: Path, book, *, calculated: dict | None = None) -> int:
     """Each formula cell of every sheet gets its computed value as cached <v> (functions Bird does not evaluate keep
-    none: Excel computes them on opening). The sheets are matched by their order in workbook.xml."""
+    none: Excel computes them on opening). A freshly generated workbook may also have Calc results for this version.
+    Never reuse these values for a user's patch: the inputs could have changed."""
     book.compute_all()
     with zipfile.ZipFile(path) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
@@ -86,9 +87,14 @@ def write_cached(path: Path, book) -> int:
                 r, c = parse_cell(ref)
             except Exception:  # noqa: BLE001
                 return m.group(0)
-            if (book.sheet_name(sheet), r, c) in book.engine.unchecked:
+            key = (book.sheet_name(sheet), r, c)
+            if calculated and key in calculated:
+                value = calculated[key]
+            elif key in book.engine.unchecked:
                 return m.group(0)
-            t, val = _cached_xml(book.value(sheet, r, c))
+            else:
+                value = book.value(sheet, r, c)
+            t, val = _cached_xml(value)
             if val is None:
                 return m.group(0)
             tag = re.sub(r'\s+t="[^"]*"', "", open_tag)

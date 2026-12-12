@@ -625,6 +625,11 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
             data = docrender.fill_toc(data, docrender.toc_pages(rendered.texts, manifest["toc"]))
         except Exception:  # noqa: BLE001 - the numbers stay for Word to compute
             pass
+    if kind == "xlsx" and manifest.get("formulas"):
+        try:
+            data = docrender.cache_workbook(data, rendered)
+        except Exception:  # noqa: BLE001 - a cache failure must never lose a workbook
+            pass
     used = {str(i.get("id")) for i in manifest.get("images") or [] if isinstance(i, dict)}
     manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
                 "pages": rendered.pages,
@@ -692,7 +697,7 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
             f"{s.get('name')} (" + ", ".join(str(b.get('kind')) for b in s.get("blocks") or []) + ")"
             for s in sheets) + f". {len(manifest.get('formulas') or {})} formulas, {manifest.get('charts', 0)} "
             f"chart(s), inputs: {', '.join(manifest.get('names') or {}) or 'none'}. " +
-            ("Workbook recalculated with LibreOffice." if rendered.recalc else
+            ("Workbook recalculated with LibreOffice." if rendered.calc_complete else
              "Bird recalculated supported formulas only. Full spreadsheet recalculation was unavailable."))  # fmt: skip
     if manifest.get("sources"):
         lines.append("Sources cited: " + "; ".join(f"[{s}] {v['title']}" for s, v in manifest["sources"].items()) + ".")

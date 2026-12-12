@@ -58,8 +58,13 @@ if r.returncode or not os.path.isfile("out.pdf"):
     sys.exit("render failed: " + last(r))
 if RECALC:
     os.makedirs("recalc", exist_ok=True)
-    subprocess.run(cmd + ["--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir", os.path.join(here, "recalc"),
-                          os.path.abspath(SRC)], env=env, capture_output=True, text=True, timeout=90)
+    try:
+        calc = subprocess.run(cmd + ["--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir",
+                              os.path.join(here, "recalc"), os.path.abspath(SRC)], env=env, capture_output=True,
+                              timeout=45)
+        RECALC = calc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        RECALC = False  # keep the rendered pages even when the second conversion failed
 info = subprocess.run(["pdfinfo", "out.pdf"], capture_output=True, text=True, timeout=30).stdout
 m = re.search(r"Pages:\s+(\d+)", info)
 n = int(m.group(1)) if m else 0
@@ -113,6 +118,8 @@ class Rendered:
         self.texts: list[str] = texts or []
         self.pages: int = pages
         self.recalc: bytes | None = recalc
+        self.calculated: dict = {}
+        self.calc_complete = False
 
 
 def render(cfg, session: str, src: str, lang: str = "fr") -> Rendered:
@@ -296,8 +303,12 @@ def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:
     """The defects of the recalculated workbook. [] = nothing seen."""
     out: list[str] = []
     formulas = manifest.get("formulas") or {}
+    r.calculated.clear()
+    r.calc_complete = False
     if r.recalc:
         import openpyxl
+
+        from birds.harness.workbook.values import XLError
 
         try:
             wb = openpyxl.load_workbook(io.BytesIO(r.recalc), data_only=True)
@@ -310,12 +321,17 @@ def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:
             for row in ws.iter_rows():
                 for c in row:
                     v = c.value
-                    if isinstance(v, str) and _ERROR.match(v):
-                        key = f"{ws.title}!{c.coordinate}"
+                    if v is None:
+                        continue
+                    key = f"{ws.title}!{c.coordinate}"
+                    if key in formulas:
+                        r.calculated[ws.title, c.row, c.column] = XLError(v) if c.data_type == "e" else v
+                    if c.data_type == "e" or isinstance(v, str) and _ERROR.match(v):
                         errors.append(f"{key} = {v}" + (f" (formula {formulas[key]})" if key in formulas else ""))
                     elif isinstance(v, (int, float)) and not isinstance(v, bool) and ws.title not in inputs:
                         numbers += 1
                         nonzero += v != 0
+        r.calc_complete = wb is not None and len(r.calculated) == len(formulas)
         if errors:
             out.append(f"workbook: {len(errors)} cell(s) in error after recalculation — " + "; ".join(errors[:6])
                        + " — fix those formulas (a column name, a division by an empty cell, a function name)")  # fmt: skip
@@ -331,6 +347,22 @@ def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:
         if missing:
             out.append("workbook: figures of the request are missing — " + ", ".join(missing[:6]))
     return list(dict.fromkeys(out))
+
+
+def cache_workbook(data: bytes, rendered: Rendered) -> bytes:
+    """Keep the original XLSX parts, including charts, styles and formulas. Only cache fresh cell results."""
+    import tempfile
+    from pathlib import Path
+
+    from birds.harness.workbook import made
+    from birds.harness.workbook.export import write_cached
+
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "out.xlsx"
+        path.write_bytes(data)
+        if write_cached(path, made.open_checked(path), calculated=rendered.calculated):
+            return path.read_bytes()
+    return data
 
 
 def missing_figures(request: str, manifest: dict) -> list[str]:
@@ -371,7 +403,7 @@ def preview(manifest: dict, r: Rendered, ext: str) -> dict:
         media[key] = base64.b64encode(jpg).decode("ascii")
         alt = " ".join((r.texts[i] if i < len(r.texts) else "").split())[:400]
         page = {"img": key, "alt": alt}
-        if labels:
+        if i < len(labels):
             page["label"] = labels[i]
         pages.append(page)
     return {"kind": "document", "v": 2, "title": str(manifest.get("title") or "")[:160], "rendered": True,

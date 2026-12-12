@@ -356,3 +356,51 @@ def test_the_render_profile_sets_the_persons_locale_where_libreoffice_reads_it()
     assert '<item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooSetupSystemLocale"' in fr
     assert "<value>fr-FR</value>" in fr and "fr-FR" not in en and "DisableMacrosExecution" in fr
     assert "org.openoffice.Office.Setup" not in fr  # the earlier slip: a path LibreOffice never reads
+
+
+def test_make_excel_download_has_values_before_excel_opens_and_unchanged_formulas(tmp_path):
+    from birds.canvas.birdsheet import Book
+
+    b = Book("Budget de mai", folder=str(tmp_path))
+    sheet = b.sheet("Budget", title="Dépenses de mai", note="Montants en euros")
+    sheet.table("Depenses", ["Poste", "Montant"], [["Train", 85], ["Hôtel", 140], ["Repas", 35]],
+                formats={"Montant": "eur"}, total=True)
+    sheet.chart("column", "Depenses", x="Poste", y=["Montant"], title="Dépenses par poste")
+    raw = Path(b.save()).read_bytes()
+    manifest = json.loads((tmp_path / "book.json").read_text())
+    ctx = Context(config=Config(workspace=tmp_path, audit_file=None), http=None, request="Un budget de mai")
+    rendered = docrender.Rendered(recalc=b"incomplete conversion")
+    docrender.check_book(manifest, rendered)
+    result = doccode._deliver(ctx, "xlsx", EXCEL, raw, manifest, rendered, [], None, 1, [], False)
+    assert "Full spreadsheet recalculation was unavailable" in result
+    path = tmp_path / ctx.files[0]
+    assert openpyxl.load_workbook(path, data_only=True)["Budget"]["C8"].value == 260
+    ws = openpyxl.load_workbook(path)["Budget"]
+    assert ws["C8"].value == "=SUM(C5:C7)" and "Depenses" in ws.tables and len(ws._charts) == 1
+    assert doccode.current(ctx, path) is not None  # fingerprinted with the cache, ready for the next turn
+
+
+def test_fresh_calc_results_fill_unsupported_formulas_without_replacing_the_input_cells():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["B1"], ws["C1"] = 2, "=UNSUPPORTED(A1)", "=1/0"
+    raw, recalc = io.BytesIO(), io.BytesIO()
+    wb.save(raw)
+    ws["A1"], ws["B1"], ws["C1"] = 99, "A & B", "#DIV/0!"
+    wb.save(recalc)
+    rendered = docrender.Rendered(recalc=recalc.getvalue())
+    manifest = {"formulas": {"Sheet!B1": "=UNSUPPORTED(A1)", "Sheet!C1": "=1/0"}}
+    errors = docrender.check_book(manifest, rendered)
+    assert rendered.calc_complete and "#DIV/0!" in errors[0]
+    data = docrender.cache_workbook(raw.getvalue(), rendered)
+    ws = openpyxl.load_workbook(io.BytesIO(data), data_only=True).active
+    assert ws["A1"].value == 2 and ws["B1"].value == "A & B"
+    assert ws["C1"].value == "#DIV/0!" and ws["C1"].data_type == "e"
+    assert openpyxl.load_workbook(io.BytesIO(data)).active["B1"].value == "=UNSUPPORTED(A1)"
+
+
+def test_workbook_preview_keeps_pages_with_missing_extracted_text():
+    r = docrender.Rendered(jpegs=[b"one", b"two"], texts=["Budget — Mai"], pages=2)
+    result = docrender.preview({"sheets": [{"name": "Mai"}]}, r, "xlsx")
+    assert result["pages"][0]["label"] == "Mai"
+    assert len(result["pages"]) == 2 and not result["pages"][1]["alt"]
