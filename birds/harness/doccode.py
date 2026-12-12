@@ -89,7 +89,10 @@ fill in (shown highlighted) — never invented, never « à compléter » nor [X
 wording you can write: no field for a point, an action, a priority, a message — write those for real. No figures \
 given or read by a tool: no kpis, no chart, and tables hold real rows, not blanks. A letter, a CV or a contract the \
 person will send or sign is made here, never as chat text. Design for the reader. Compose the page in code. \
-Start with the finding or a concrete scene. Give each section a distinct purpose and a specific heading. Use \
+Open with one precise, supported finding. Check the lead against the dates in the sources and timeline. \
+State a cause only if the evidence supports it and it preceded the effect. A later use or outcome cannot \
+explain an earlier decision. If the reason is unknown, describe events in order. \
+Give each section a distinct purpose and a specific heading. Use \
 only the blocks that help: dated events in a timeline, comparable figures in an editable chart, choices in a \
 table, actions as numbered steps. Explain what changes and why. Use an actual relevant picture if available. \
 Avoid repeating numbers in three formats, generic conclusions, labels like 'Introduction' or decorative fillers.

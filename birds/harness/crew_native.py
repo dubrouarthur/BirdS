@@ -57,8 +57,8 @@ def research_allowed(crew) -> bool:
             and agentfirst.public_research_allowed(crew.own) and not person.private_ask(crew.own))
 
 
-def entity_evidence(crew, queries) -> list:
-    """One public encyclopedia entry when the planner's search found no usable evidence."""
+def entity_evidence(crew, queries, *, photo_only=False) -> list:
+    """Consult one named public entry. With existing evidence, only collect a credited photo."""
     from birds.harness import office_media
 
     if (not research_allowed(crew) or "lookup_entity" not in crew.agent._allowed() or crew.flagged
@@ -76,13 +76,29 @@ def entity_evidence(crew, queries) -> list:
     if (topic == crew.instr or not re.fullmatch(r"[^\W\d_][\w '’\-]{1,79}", name)
             or len(name.split()) > 7 or not words or not words <= office_media.words(" ".join(queries))):
         return []
-    _, step, text, ctx = crew._tool("chercheur", "lookup_entity", {"name": name, "article": True})
+    if photo_only:
+        # Keep the existing sources and numbering. Avoid another article or an unrequested illustration.
+        requested = re.search(r"\b(?:illustr\w+|photos?|images?|pictures?)\b", crew.own, re.I)
+        if (crew.office_photos or not requested and (crew._tool_name() != "make_slides" or not any(c.isupper() for c in name))
+                or re.search(r"\b(?:sans|pas d[e’']|aucune?|no|without|avoid|exclude|ne .*pas)\s*(?:d['’]|aucune? |any )?"
+                             r"(?:images?|photos?|illustrations?|visuels?|pictures?|photographs?)\b|\b(?:text[ -]only|texte seul)\b",
+                             crew.own, re.I)):
+            return []
+    _, step, text, ctx = crew._tool("chercheur", "lookup_entity", {"name": name, "article": not photo_only})
     info = step.info or {}
     widget = info.get("widget") or {}
     url = widget.get("url") or widget.get("wikidata")
     title = widget.get("title") or ""
     if (step.error or step.flags or info.get("found") != 1 or not url or url not in ctx.sources
             or cp.matches(url, excluded) or not words <= office_media.words(title)):
+        return []
+    # Only the media prepared by entity._office_photo carries the verified licence, full credit and
+    # original Commons file page. Never substitute the article URL or the display thumbnail.
+    page = (widget.get("image") or {}).get("page") or ""
+    if page.startswith("https://commons.wikimedia.org/wiki/File:") and not cp.matches(page, excluded):
+        crew.office_photos = [m for m in getattr(ctx, "office_photos", []) or []
+                              if m.source == page and m.licence and m.credit and m.data][:1]
+    if photo_only:
         return []
     # Keep only the cited summary, facts and article. Photo instructions are not factual evidence.
     prefix = guard.wrap_untrusted("", crew.lang)
@@ -91,7 +107,6 @@ def entity_evidence(crew, queries) -> list:
     if not body:
         return []
     crew.trace["entity"] = True
-    crew.office_photos = list(getattr(ctx, "office_photos", None) or [])
     crew._step("chercheur", "done", "brief", detail=title)
     return [{"url": url, "title": title, "text": guard.wrap_untrusted(body[:2800], crew.lang), "flagged": False}]
 
@@ -139,7 +154,8 @@ class Writer:
         self.deck = brief.tool == "make_slides"
         self.schema = _schema(self.deck)
         self.total = brief.n_slides if self.deck else None
-        self.original = "\n".join(cc.deliverable_parts(args))
+        parts = cc.deliverable_parts(args)
+        self.original = "\n".join(parts)
         self.allowed = cc.allowed_figures(self.original)
         self.required = {s["n"]: s["url"] for s in sources if f"[{s['n']}]" in self.original}
         self.actions = brief.actions
@@ -158,7 +174,15 @@ class Writer:
             self.ctx.office_photos = list(crew.office_photos)
         pictures = [f"img{i}: {m.alt or m.title or m.kind}" for i, m in enumerate(deckcode._media(self.ctx), 1)]
         plan = cp.constraint_lines(crew.plan, crew.lang)
-        data = {"verified_outline": args, "available_images": pictures, "sources": deckcode._sources(self.ctx)}
+        # A draft contains as many topics as the requested total, *plus* a Sources slide.
+        # Passing it as slides made the model add yet another cover, copy whole paragraphs
+        # into bullets and lose figures while trying to repair the count. Pass evidence,
+        # without the old layout or duplicated citations. Keep the checked draft intact.
+        outline = args
+        if self.deck:
+            outline = {"facts": list(dict.fromkeys(parts)),
+                       "required_values": list(dict.fromkeys(raw for raw, _ in cc.figures(self.original)))}
+        data = {"verified_outline": outline, "available_images": pictures, "sources": deckcode._sources(self.ctx)}
         self.prompt = guard.defang("\n".join([request, *crew.standing, *plan, guard.wrap_untrusted(
             json.dumps(data, ensure_ascii=False), crew.lang)]))
         self.instruction = (
@@ -166,9 +190,12 @@ class Writer:
             "Preserve the verified figures, entities, actions, dates and amounts. Add no new facts. "
             "Cite [n] with source=n on the relevant block, never copy the Sources list. Call only "
             f"{NATIVE[brief.tool]} with the complete script in code. Use the user's language. "
-            + (f"The final deck must contain exactly {self.total} slides INCLUDING d.cover(). Merge related points. "
-               "Choose visuals for the evidence, not a succession of bullet lists. Use available real pictures "
-               "when relevant. End with d.save(sources_slide=False)." if self.deck else
+            + (f"Exactly {self.total} slides: d.cover() followed by ONLY {self.total - 1} more slide calls. "
+               "Use a supplied relevant photo on the cover. Build a story by merging related facts. "
+               "Show every required value with its meaning and unit. Use timelines for dated milestones, "
+               "tables or charts for data, comparisons for contrasts. Do not copy sentences onto the slide. "
+               "Aim for 8 words per item. Move detail to notes=. Use d.bullets at most once unless requested. "
+               "Finish with d.save(sources_slide=False)." if self.deck else
                "Use a native Word table for structured data. Keep actions, owners and deadlines in the same row. "
                "Start short notes with the finding. Reserve the cover and contents for reports that need them."))
 
@@ -251,6 +278,11 @@ def assemble(crew, brief, args, sources, actx, caveats):
             break
         feedback = "\n" + guard.wrap_untrusted(guard.defang(str(call.get("code", ""))[:9000] + "\n" + result[:1000]), crew.lang)
         feedback += " Fix these errors in the previous script and call the tool again with the full corrected code."
+        if writer.deck and "at most 14" in result:
+            feedback += (" Replace long lists with a visual or a table. Keep each label under 8 words. "
+                         "Preserve all required values with their units.")
+        if writer.deck:
+            feedback += f" Count the calls: 1 cover + {writer.total - 1} content slides, no extra slide."
     caveats.insert(0, "La création par code n’a pas abouti. Voici la version simplifiée du travail vérifié par l’équipe."
                    if crew.lang == "fr" else
                    "Native assembly did not complete. This is a simplified version of the team’s checked work.")

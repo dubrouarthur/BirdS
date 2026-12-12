@@ -1495,8 +1495,9 @@ class Crew:
                 windows = self._research("chercheur", searches, None, head, 2)
             except _Fallback:
                 windows = []
-            if not windows and native:
-                windows = crew_native.entity_evidence(self, searches)
+            if native and not any(w["flagged"] for w in windows):
+                extra = crew_native.entity_evidence(self, searches, photo_only=bool(windows))
+                windows = windows or extra
             for n, w in enumerate(windows, 1):
                 b.sources.append({"n": n, "url": w["url"], "title": w["title"]})
                 b.extracts.append({"n": n, "text": w["text"]})
@@ -1597,12 +1598,14 @@ class Crew:
         from birds.harness import crew_native
 
         if b.tool == "make_slides" and crew_native.available(self, b.tool):
-            return (f"Prépare {b.n_slides} idées pour la mise en page. Donne à chaque idée un titre qui explique "
-                    "son intérêt et des éléments précis avec leurs sources [n]. Regroupe les dates, les "
-                    "comparaisons et les mesures de façon à pouvoir les illustrer" if self.lang == "fr" else
-                    f"Prepare {b.n_slides} ideas for design. Each needs a title explaining its significance "
-                    "and specific supporting evidence with sources [n]. Group dates, comparisons and figures "
-                    "for visual explanation")
+            return (f"Prépare {b.n_slides} idées distinctes, chacune avec un titre qui explique son intérêt. "
+                    "Donne deux faits courts par idée, dix mots maximum par fait, avec leurs sources [n]. "
+                    "Reformule les extraits. Garde les unités et les nuances. Aucun doublon. Regroupe les dates, "
+                    "les comparaisons et les mesures de façon à pouvoir les illustrer" if self.lang == "fr" else
+                    f"Prepare {b.n_slides} distinct ideas, with a title explaining each one's significance. "
+                    "Give two short facts per idea, at most ten words each with sources [n]. Paraphrase excerpts. "
+                    "Preserve units and qualifications. No duplicates. Group related dates, comparisons and "
+                    "measurements for visual explanation")
         return SHAPE[self.lang][self._angle_key(b.tool)].format(n=b.n_slides)
 
     def _angle_key(self, tool: str) -> str:

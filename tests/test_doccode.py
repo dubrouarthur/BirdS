@@ -289,6 +289,13 @@ def test_the_agent_offers_make_word_and_make_excel_with_a_runner(cfg, tmp_path):
     assert json.dumps(doccode.schema("docx")) and json.dumps(doccode.schema("xlsx"))
 
 
+def test_word_writer_checks_the_lead_against_the_chronology():
+    guide = doccode.schema("docx")["function"]["description"]
+    assert "Check the lead against the dates" in guide
+    assert "A later use or outcome cannot explain an earlier decision" in guide
+    assert "describe events in order" in guide
+
+
 def test_with_make_word_the_templates_cannot_be_loaded_even_by_exact_name():
     tools = [{"type": "function", "function": {"name": n, "description": d, "parameters": {"properties": {}}}}
              for n, d in (("make_document", "Make a Word document report."), ("make_sheet", "Make a spreadsheet."),

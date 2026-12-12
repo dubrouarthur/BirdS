@@ -86,6 +86,20 @@ def test_native_assembly_through_real_runner(tmp_path, cfg, slides):  # noqa: F8
         assert len(meta["slides"]) == 4 and "4 diapositives" in run.answer
 
 
+def test_assembler_receives_evidence_and_count_without_copying_the_old_slide_layout(tmp_path):
+    crew, _ = setup(tmp_path, lambda *a: "")
+    b = Brief("make_slides", crew.instr, sources=SOURCES, n_slides=4)
+    draft = {**SLIDES, "slides": [*SLIDES["slides"], SLIDES["slides"][0],
+                                   {"title": "Sources", "bullets": ["[1] Extra source title 3500"]}]}
+    writer = crew_native.Writer(crew, b, draft, SOURCES)
+    assert writer.prompt.count("330 objets conservés [1]") == 1
+    assert '"required_values": ["330", "1887", "1889"]' in writer.prompt
+    assert '"bullets"' not in writer.prompt and "3500" not in writer.prompt
+    assert "ONLY 3 more slide calls" in writer.instruction
+    assert "source=n" in writer.instruction and "notes=" in writer.instruction
+    assert len(draft["slides"]) == 5
+
+
 def test_wrong_fact_retried_without_rebuilding_canvas(tmp_path, monkeypatch):
     crew, events = setup(tmp_path, lambda *a: call("make_deck", code=DECK))
     from birds.canvas.birddeck import Deck
@@ -198,7 +212,8 @@ def test_blocked_pages_use_sourced_entity_and_reserve_real_retry(tmp_path, monke
 
     ask = "Fais une présentation sur la tour Eiffel"
     url = "https://fr.wikipedia.org/wiki/Tour_Eiffel"
-    photo = office_media.Media("tower", "web", b"fixture", alt="Tour Eiffel", credit="Commons")
+    photo = office_media.Media("tower", "web", b"fixture", alt="Tour Eiffel", credit="L. Test — CC BY 4.0 — Commons",
+                               licence="CC BY 4.0", source="https://commons.wikimedia.org/wiki/File:Tour.jpg")
     seen = []
 
     def fail_read(args, ctx):
@@ -209,7 +224,7 @@ def test_blocked_pages_use_sourced_entity_and_reserve_real_retry(tmp_path, monke
         assert ctx.agent_first and ctx.office_subject == "make_deck" and ctx.web_ok
         ctx.sources.append(url)
         ctx.office_photos = [photo]
-        ctx.step_info = {"found": 1, "widget": {"title": "Tour Eiffel", "url": url}}
+        ctx.step_info = {"found": 1, "widget": {"title": "Tour Eiffel", "url": url, "image": {"page": photo.source}}}
         return "Verified photo of this entry available in make_deck\nLa tour Eiffel mesure 330 mètres."
 
     def respond(tools, user, deadline):
@@ -255,3 +270,41 @@ def test_entity_research_respects_scope_and_exclusions(tmp_path):
     crew.plan.exclude = []
     assert not crew_native.entity_evidence(crew, ["châteaux de la Loire"])
     assert not crew.steps
+
+
+@pytest.mark.parametrize("licence", ["CC BY-SA 4.0", "CC BY-NC"])
+def test_two_existing_sources_keep_their_numbers_and_use_only_credited_media(tmp_path, monkeypatch, licence):
+    from test_native_office_routing import _photo
+
+    from birds.harness import office_media
+    from birds.harness.tools.opendata import article, entity
+
+    ask = "Fais une présentation sur la tour Eiffel"
+    crew, _ = setup(tmp_path, lambda *a: '{"recherches":["Construction de la tour Eiffel"]}', ask=ask)
+    windows = [{"url": f"https://museum.test/{i}", "title": f"Archive {i}", "flagged": False,
+                "text": "Construction et inauguration."} for i in [1, 2]]
+    monkeypatch.setattr(crew, "_research", lambda *a: windows)
+    _, card = _photo(tmp_path, monkeypatch, licence)
+    summary = {"title": "Tour Eiffel", "wikibase_item": "Q243", "extract": "La tour Eiffel mesure 330 mètres.",
+               "thumbnail": {"source": card["image"]["src"]},
+               "content_urls": {"desktop": {"page": "https://fr.wikipedia.org/wiki/Tour_Eiffel"}}}
+    monkeypatch.setattr(entity, "_summary", lambda *a: summary)
+    monkeypatch.setattr(entity, "_entities", lambda *a, **k: {})
+    monkeypatch.setattr(article, "fetch", lambda *a: pytest.fail("Only a photo is needed"))
+    urls = []
+    monkeypatch.setattr(office_media.Fetcher, "image", lambda _, url: urls.append(url) or b"fixture")
+    monkeypatch.setattr(office_media, "prepare", lambda raw, mid, kind, **meta:
+                        office_media.Media(mid, kind, raw, w=960, h=1200, **meta))
+    brief = crew._brief_generic()
+    assert [s["url"] for s in brief.sources] == [w["url"] for w in windows]
+    assert [s["n"] for s in brief.sources] == [1, 2] and 330 not in brief.allowed
+    assert len(crew.steps) == 1 and not crew.steps[0][1].error
+    if licence == "CC BY-NC":
+        assert not urls and not crew.office_photos
+        return
+    assert len(urls) == 1
+    writer = crew_native.Writer(crew, brief, SLIDES, brief.sources)
+    [photo] = writer.ctx.office_photos
+    assert photo.source == "https://commons.wikimedia.org/wiki/File:Tour_Eiffel.jpg"
+    assert photo.credit == "A. Auteur — CC BY-SA 4.0 — Wikimedia Commons"
+    assert "img1: Tour Eiffel" in writer.prompt
