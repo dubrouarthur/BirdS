@@ -37,7 +37,7 @@ from openpyxl.chart import BarChart, DoughnutChart, LineChart, PieChart, Referen
 from openpyxl.chart.label import DataLabelList
 from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, quote_sheetname
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
@@ -78,7 +78,9 @@ WORDS = {"fr": {"total": "Total", "inputs_head": ("Hypothèse", "Valeur", "Unit�
          "en": {"total": "Total", "inputs_head": ("Assumption", "Value", "Unit / note"), "page": "Page",
                 "inputs_note": "Blue cells are the assumptions: change them and the whole workbook recalculates.",
                 "source": "Source"}}  # fmt: skip
-_TOKEN = re.compile(r"(?<![\w\]])([^\W\d][\w]*)\[([^\[\]]+)\]|\[\^([^\[\]]+)\]|\[([^\[\]^][^\[\]]*)\]")
+_STRING = r'"(?:[^"]|"")*"'  # Excel escapes a double quote by doubling it
+_TOKEN = re.compile(r"(?<![\w\]])([^\W\d][\w]*)\[([^\[\]]+)\]|\[\^([^\[\]]+)\]|\[([^\[\]^][^\[\]]*)\]"
+                    rf"|(?P<literal>{_STRING})")
 
 
 def _formula_like(v: str, cols: list[str], names: dict) -> bool:
@@ -513,6 +515,8 @@ class Book:
             return get_column_letter(t["left"] + t["columns"].index(name))
 
         def sub(m):
+            if m["literal"] is not None:  # e.g. IF([Qté]=0,"[à revoir]","") keeps its text verbatim
+                return m["literal"]
             tname, tcol, prev, this = m.group(1), m.group(2), m.group(3), m.group(4)
             if this is not None:  # [@Quantité], [@"Prix unitaire"]: Excel's own « this row », read as [Quantité]
                 this = this.strip().lstrip("@").strip().strip('"').strip() or this
@@ -528,10 +532,10 @@ class Book:
                         raise ValueError(f"{tname}[@…] needs a row: use it in a table's row with no more rows than "
                                          f"{tname} ({t['last'] - t['first'] + 1})")  # fmt: skip
                     ref = f"{col}{t['first'] + i}"
-                    return ref if t["sheet"] == sheet.name else f"'{t['sheet']}'!{ref}"
+                    return ref if t["sheet"] == sheet.name else f"{quote_sheetname(t['sheet'])}!{ref}"
                 col = col_of(t, tcol.strip())
                 rng = f"${col}${t['first']}:${col}${t['last']}"
-                return rng if t["sheet"] == sheet.name else f"'{t['sheet']}'!{rng}"
+                return rng if t["sheet"] == sheet.name else f"{quote_sheetname(t['sheet'])}!{rng}"
             if table is None:
                 raise ValueError(f"[{(prev or this).strip()}] outside a table: name the table, Table[Column]")
             if prev is not None:
@@ -550,7 +554,7 @@ class Book:
         except ValueError as e:
             self.problems.append(f"{where}: {e}")
             return formula
-        bare = re.sub(r'"[^"]*"|\'[^\']*\'!', "", out)  # a text, a sheet named with spaces ('Ventes par mois'!E5)
+        bare = re.sub(_STRING + r"|'(?:[^']|'')*'!", "", out)  # ignore quoted text and names ('Ventes d''été'!E5)
         # any word, accents included (live 12/12/2026: « =Réalisé-Prévu » passed this check and LibreOffice gave #NAME?
         # in 26 cells, three rounds without a workbook)
         for word in re.findall(r"(?<![\w.$:'!])([^\W\d]\w{2,})(?![\w(!'])", bare):
@@ -561,7 +565,7 @@ class Book:
                     "use an input of b.inputs, [Column] or Table[Column]"  # fmt: skip
                 self.problems.append(f"{where}: « {word} » in {formula!r} is neither an input name ({', '.join(self.names) or 'none'}) "
                                      f"nor a function: {fix}")  # fmt: skip
-        if out.count("(") != out.count(")"):
+        if bare.count("(") != bare.count(")"):
             self.problems.append(f"{where}: unbalanced parentheses in {formula!r}")
         return out
 
@@ -627,8 +631,9 @@ class Book:
             nc.alignment = Alignment(indent=1)
             for j in range(3):
                 s.ws.cell(r, 2 + j).border = Border(bottom=thin)
-            self.names[key] = {"label": label, "cell": f"'{s.name}'!$C${r}", "format": fmt}
-            self.wb.defined_names[key] = DefinedName(key, attr_text=f"'{s.name}'!$C${r}")
+            ref = f"{quote_sheetname(s.name)}!$C${r}"
+            self.names[key] = {"label": label, "cell": ref, "format": fmt}
+            self.wb.defined_names[key] = DefinedName(key, attr_text=ref)
             s._width(2, len(label) + 3)
             s._width(4, len(note_) + len(unit) + 4)
         s._width(3, 16)

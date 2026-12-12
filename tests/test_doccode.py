@@ -179,16 +179,32 @@ def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, t
     assert len(prev["pages"]) == ctx.step_info["document"]["pages"] >= 2
     assert all(prev["media"][p["img"]] for p in prev["pages"]) and "horaires" in json.dumps(prev["pages"])
     # the conversation's context names the document with its script; a follow-up changes it as its next version
-    ctx2 = _ctx(cfg, tmp_path, "ajoute une section sur les sorties scolaires")
+    ctx2 = _ctx(cfg, tmp_path, "Ajoute les sorties scolaires, détaille les horaires et précise le titre des clubs.")
     ctx2.docs_native = True
     line = doccode.context_line(ctx2, "fr")
     assert "make_word" in line and 'd.heading("Les clubs", 1)' in line
     edits = [{"old": 'd.callout(', "new": 'd.heading("Les sorties", 1)\nd.para("Deux sorties par classe et par '
-              'an, au musée et en forêt.")\nd.callout('}]  # fmt: skip
+              'an, au musée et en forêt.")\nd.callout('},
+             {"old": 'd.heading("Les horaires", 1)', "new": 'd.heading("Les **horaires**", 1)\n'
+              'd.heading("La semaine", 2)\nd.heading("La cantine", 3)'},
+             {"old": "Les clubs", "new": "Les clubs et les activités sportives et scientifiques disponibles "
+              "pendant la pause méridienne"}]  # fmt: skip
     text2 = doccode.run(None, {"path": Path(docx).name, "replace": edits}, _Run(), ctx2, "docx")
     assert "version 2" in text2 and ctx2.files[0].endswith("-v2.docx") and (tmp_path / docx).exists()
     v2 = Document(io.BytesIO((tmp_path / ctx2.files[0]).read_bytes()))
     assert "Les sorties" in [p.text for p in v2.paragraphs if p.style.name == "Heading 1"]
+    # The level-3 « La cantine » is absent from the contents. It cannot consume the next chapter's page.
+    toc = [p.text for p in v2.paragraphs if p.style.name in ("TOC 1", "TOC 2")]
+    assert toc[0] == "Les horaires\t3" and toc[2] == "La cantine\t4"
+    assert [entry.split("\t")[-1] for entry in toc] == ["3", "3", "4", "5", "5"]
+
+
+def test_contents_match_a_wrapped_heading_and_leave_missing_entries_unset():
+    entries = [{"bookmark": "a", "text": "Calendrier des activités proposées aux adultes"},
+               {"bookmark": "b", "text": "Calendrier des activités proposées aux enfants"},
+               {"bookmark": "c", "text": "Tarifs"}]
+    pages = ["Sommaire\nCalendrier des activités proposées\naux enfants............. 3\nTarifs.....4"]
+    assert docrender.toc_pages(pages, entries) == {"b": "3", "c": "4"}
 
 
 @LO
@@ -437,3 +453,34 @@ def test_word_table_revisions_respect_the_original_introduction_and_title():
         assert not docrender.check_doc(first, docrender.Rendered(), prompt)
         assert not docrender.word_problems(prompt, first, None)
         assert docrender.word_problems(prompt, other, None)
+
+
+def test_preview_distinguishes_sheet_names_with_a_common_prefix_and_punctuation():
+    names = ["Ventes", "Ventes Est", "Coûts (€)", "Ventes"]
+    manifest = {"sheets": [{"name": n} for n in names[:-1]]}
+    texts = [f"Suivi — {n}       Page {i} / 4" for i, n in enumerate(names, 1)]
+    texts[-1] = "Rappel — Ventes Est\n" + texts[-1]
+    assert docrender.sheet_labels(manifest, texts) == names
+
+
+@LO
+def test_workbook_revision_after_renaming_sheets_recalculates_all_the_links(cfg, tmp_path):
+    ctx = _ctx(cfg, tmp_path, "Fais le suivi des dépenses du club")
+    doccode.run(None, {"code": EXCEL}, _Run(), ctx, "xlsx")
+    first = tmp_path / ctx.files[0]
+    ctx2 = _ctx(cfg, tmp_path, "Change la cotisation, renomme les onglets et conserve le graphique.")
+    edits = [{"old": "Hypothèses", "new": "Données d'entrée"},
+             {"old": 'b.sheet("Dépenses"', "new": 'b.sheet("Dépenses de l\'année (€)"'},
+             {"old": 'annuelle", 45', "new": 'annuelle", 50'}]
+    result = doccode.run(None, {"path": first.name, "replace": edits}, _Run(), ctx2, "xlsx")
+    assert "version 2" in result and "Workbook recalculated with LibreOffice" in result
+    second = tmp_path / ctx2.files[0]
+    assert second.name.endswith("-v2.xlsx") and doccode.current(ctx2, second)
+    tabs = ["Synthèse", "Données d'entrée", "Dépenses de l'année (€)"]
+    assert [p["label"] for p in ctx2.step_info["preview"]["pages"]] == tabs
+    wb = openpyxl.load_workbook(second)
+    assert wb.sheetnames == tabs and len(wb[tabs[2]]._charts) == 1
+    assert openpyxl.load_workbook(first, data_only=True)["Synthèse"]["B5"].value == 2700
+    values = openpyxl.load_workbook(second, data_only=True)
+    kpis = [c.value for c in values["Synthèse"][5] if isinstance(c.value, (int, float))]
+    assert kpis == [3000, 2290, 710]

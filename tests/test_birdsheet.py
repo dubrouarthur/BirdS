@@ -161,3 +161,22 @@ def test_excels_this_row_and_a_sheet_named_with_spaces_are_read_as_meant(tmp_pat
             if isinstance(c.value, str) and c.value.startswith("=")]  # fmt: skip
     assert "=C5*D5" in flat and "=C6*D6" in flat
     assert any(f.startswith("=SUM('Stock par article'!$E$5:$E$6") for f in flat), flat
+
+
+def test_references_survive_apostrophes_and_literal_brackets_in_formulas(tmp_path):
+    b = Book("Suivi", folder=str(tmp_path))
+    b.inputs("Prix d'achat", [("pu_ht", "Prix HT", 5, "eur")])
+    v = b.sheet("Ventes d'été")
+    v.table("Ventes", ["Mois", "Qté", "CA", "État"], [
+        ["Mai", 3, "=[Qté]*pu_ht", '=IF([Qté]>0,"[Qté] ""ok""","(")'],
+        ["Juin", 0, "=[Qté]*pu_ht", '=IF([Qté]=0,"[à revoir]","")'],
+    ])
+    r = b.sheet("Synthèse")
+    r.kpis([("CA", "=SUM(Ventes[CA])", "eur")])
+    r.table("Recap", ["Mois", "CA"], [["Mai", "=Ventes[@CA]"]])
+    wb = openpyxl.load_workbook(b.save())
+    assert wb.defined_names["pu_ht"].attr_text == "'Prix d''achat'!$C$5"
+    assert wb["Ventes d'été"]["E5"].value == '=IF(C5>0,"[Qté] ""ok""","(")'
+    assert wb["Ventes d'été"]["E6"].value == '=IF(C6=0,"[à revoir]","")'
+    formulas = [c.value for row in wb["Synthèse"].iter_rows() for c in row if c.data_type == "f"]
+    assert formulas == ["=SUM('Ventes d''été'!$D$5:$D$6)", "='Ventes d''été'!D5"]

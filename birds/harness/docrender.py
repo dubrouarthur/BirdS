@@ -147,19 +147,30 @@ def unpack(data: bytes) -> Rendered:
 
 def toc_pages(texts: list[str], entries: list[dict]) -> dict[str, str]:
     """{bookmark: page} read on the rendered contents (LibreOffice computed each PAGEREF field at layout): the
-    entries in order, each on a line that ends with its number."""
+    entries in order, each ending with its number. A heading may wrap on several lines."""
+    def normalized(text: str) -> str:
+        return " ".join(text.split()).casefold().rstrip(" .·…")
+
     out: dict[str, str] = {}
     lines = []
     for t in texts[:6]:
+        wrapped = []
         for line in t.splitlines():
-            m = re.match(r"^\s*(\S.*?)[\s.·…]{2,}(\d{1,3})\s*$", line)
-            if m:
-                lines.append((" ".join(m.group(1).split()).lower(), m.group(2)))
+            m = re.match(r"^(.*?)[\s.·…]{2,}(\d{1,3})\s*$", line)
+            if not m:
+                if line.strip():
+                    wrapped.append(line)
+                continue
+            # The first heading can follow the page header and « Sommaire ». Match whole lines so two
+            # headings with the same first words can never take one another's page.
+            parts = [*wrapped[-4:], m.group(1)]
+            lines.append(({normalized(" ".join(parts[i:])) for i in range(len(parts))}, m.group(2)))
+            wrapped = []
     k = 0
     for e in entries:
-        key = " ".join(str(e.get("text") or "").split()).lower()[:28]
+        key = normalized(str(e.get("text") or ""))
         for j in range(k, len(lines)):
-            if lines[j][0][:28] == key or (key and lines[j][0].startswith(key[:18])):
+            if key and key in lines[j][0]:
                 out[str(e.get("bookmark"))] = lines[j][1]
                 k = j + 1
                 break
@@ -433,11 +444,13 @@ def sheet_labels(manifest: dict, texts: list[str]) -> list[str]:
     """The sheet each rendered page of a workbook belongs to (its footer names it)."""
     names = [str(s.get("name") or "") for s in manifest.get("sheets") or []]
     out, cur = [], names[0] if names else ""
+    # Read the footer before the body, preferring « Ventes Est » over « Ventes » even with a non-word ending.
+    choices = "|".join(re.escape(nm) for nm in sorted(filter(None, names), key=len, reverse=True))
+    footer = re.compile(r"—\s*(" + choices + r")(?=\s|$)")
     for t in texts:
-        tail = "\n".join(t.strip().splitlines()[-3:])
-        for nm in names:
-            if nm and re.search(r"—\s*" + re.escape(nm) + r"\b", tail):
-                cur = nm
+        for line in reversed(t.strip().splitlines()[-3:]):
+            if match := footer.search(line):
+                cur = match.group(1)
                 break
         out.append(cur)
     return out

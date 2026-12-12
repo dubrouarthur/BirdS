@@ -663,7 +663,7 @@ class Doc:
         if self._toc_par is None:
             return
         anchor = self._toc_par._p
-        for e in [x for x in self.toc_entries if x["level"] <= 2][::-1]:
+        for e in reversed(self.toc_entries):
             p = self.doc.add_paragraph(style=f"TOC {e['level']}")
             el = p._p
             link = OxmlElement("w:hyperlink")
@@ -681,8 +681,7 @@ class Doc:
             _fld(p, f"PAGEREF {e['bookmark']} \\h", "")
             anchor.addnext(el)
         last = anchor
-        n = sum(1 for x in self.toc_entries if x["level"] <= 2)
-        for _ in range(n):
+        for _ in self.toc_entries:
             last = last.getnext()
         brk = OxmlElement("w:p")
         r = OxmlElement("w:r")
@@ -715,8 +714,8 @@ class Doc:
         self._bid += 1
         mark = f"_Toc_bird_{self._bid}"
         _bookmark(p, mark, self._bid)
-        self.toc_entries.append({"text": FIELD.sub(lambda m: f"[{m.group(1)}]", str(text)), "level": level,
-                                 "bookmark": mark})  # fmt: skip
+        if level <= 2:  # exactly the contents lines, with the heading as Word displays it (bold spans, fields)
+            self.toc_entries.append({"text": p.text, "level": level, "bookmark": mark})
         self._block("heading", level=level, text=str(text))
 
     def para(self, text: str, source=None, align: str = "left") -> None:
@@ -1422,7 +1421,7 @@ class Doc:
         self._bid += 1
         mark = f"_Toc_bird_{self._bid}"
         _bookmark(p, mark, self._bid)
-        self.toc_entries.append({"text": f"{self.w['article']} {n} — {title}", "level": 2, "bookmark": mark})
+        self.toc_entries.append({"text": p.text, "level": 2, "bookmark": mark})
         for x in paras:
             self._check(where, "paragraph", x, 140)
             q = self._p()
@@ -1523,7 +1522,7 @@ class Doc:
         self._sources_part()
         self._toc_par = getattr(self, "_toc_par", None)
         if self._toc_par is not None:
-            if sum(1 for x in self.toc_entries if x["level"] <= 2) < 3:
+            if len(self.toc_entries) < 3:
                 self.problems.append("toc: a contents needs at least 3 headings (d.heading) after it")
             self._toc_fill()
         content = [b for b in self.blocks if b["kind"] not in ("cover", "toc", "page_break")]
@@ -1540,8 +1539,7 @@ class Doc:
         manifest = {"title": self.title, "subtitle": self.subtitle, "kind": self.kind, "theme": self.theme,
                     "lang": self.lang, "blocks": self.blocks, "fields": sorted(set(self.fields)),
                     "field_uses": len(self.fields),
-                    "toc": [{k: e[k] for k in ("text", "level", "bookmark")} for e in self.toc_entries]
-                    if self._toc_par is not None else [],
+                    "toc": self.toc_entries if self._toc_par is not None else [],
                     "sources": {str(n): self.sources[n] for n in self.cited if n in self.sources},
                     "images": [{"id": i, "credit": (self.images.get(i) or {}).get("credit", "")}
                                for i in self.credited],
