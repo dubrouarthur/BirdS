@@ -73,10 +73,14 @@ def delta(a: dict, b: dict) -> dict:
     return {k: round(b[k] - a[k], 6) for k in KEYS}
 
 
-def prompt_text(tok, n_words: int, rng: random.Random) -> str:
+def synthetic_message(n_words: int, rng: random.Random, instruction: str) -> str:
     nonce = "".join(rng.choices(string.ascii_lowercase + string.digits, k=24))
     body = " ".join(rng.choice(WORDS) for _ in range(n_words))
-    msg = f"[{nonce}] Résume ce texte en une phrase.\n\n{body}"
+    return f"[{nonce}] {instruction}\n\n{body}"
+
+
+def prompt_text(tok, n_words: int, rng: random.Random) -> str:
+    msg = synthetic_message(n_words, rng, "Résume ce texte en une phrase.")
     return tok.apply_chat_template([{"role": "user", "content": msg}], add_generation_prompt=True,
                                    enable_thinking=False, reasoning_effort="off")  # fmt: skip
 
