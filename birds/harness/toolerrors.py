@@ -48,6 +48,7 @@ WHAT: dict[str, tuple[str, str]] = {
     "fuel_prices": ("Les prix des carburants (données ouvertes du gouvernement)", "The fuel price data (French government)"),
     "find_school": ("L'Annuaire de l'éducation", "The French education directory"),
     "read_page": ("La page demandée", "The requested page"),
+    "look_at_site": ("Le site demandé", "The requested site"),
     "find_recipe": ("La recherche de recettes", "The recipe search"),
     "generate_image": ("La génération d'image", "Image generation"),  # birds/harness/tools/image.py
     # Bird Runner (birds/harness/runner.py): only its own failures (RUNNER_SAID), never what a program printed
@@ -59,6 +60,10 @@ RUNNER_SAID = "the remote computer "  # how every RunnerError starts: unreachabl
 # find_demarche is not listed: it reads the local Service-Public index (scripts/demarches_import.py), never the
 # network at question time, so no upstream can fail; a missing index is said by the tool itself
 NETWORK_TOOLS = frozenset(WHAT)
+
+# The site's own content is unusable, even though its server responded. A different page is needed.
+SITE_NO_HTML = "this address is not a web page (no HTML): give the address of a page of the site."
+SITE_NO_STYLE = "Bird could not read any design from this page (no style it could see): choose another page of the site."
 
 # the cause, then what to do (FR, EN)
 _CAUSE = {
@@ -208,6 +213,14 @@ def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | 
     """``{"code", "summary", "model"}`` for a provider failure of a networked tool, else None."""
     if tool not in NETWORK_TOOLS:
         return None
+    if tool == "look_at_site" and message in (SITE_NO_HTML, SITE_NO_STYLE):
+        fr, en = (("Ce lien ne mène pas à une page web.", "This link does not lead to a web page.")
+                  if message == SITE_NO_HTML else
+                  ("Bird n'a pas pu lire le style de cette page.", "Bird could not read this page's style."))  # fmt: skip
+        shown = en + " Try a different page." if lang == "en" else fr + " Essayez une autre page."
+        rule = ("Invent no data about the site's design." if lang == "en"
+                else "N'invente aucune donnée sur la présentation du site.")
+        return {"code": "empty", "summary": shown, "model": f"{shown} {rule}", "retry": False}
     code = classify(outcome, message)
     if tool in RUNNER_TOOLS:
         # the runner did not run the code (unreachable, busy, 503 not isolated, session full): a calm sentence and
@@ -217,10 +230,8 @@ def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | 
         code = code if code in ("unreachable", "timeout", "busy") else "down"
     if not code:
         return None
-    if code == "not_found" and tool != "read_page":
+    if code in ("not_found", "refused") and tool not in ("read_page", "look_at_site"):
         code = "down"  # a data API answering 404 moved or broke its endpoint: for the person, an outage
-    if code == "refused" and tool != "read_page":
-        code = "down"
     lg = "en" if lang == "en" else "fr"
     return {"code": code, "summary": summary(tool, code, lg), "model": model_text(tool, code, lg),
             "retry": code in RETRYABLE}  # fmt: skip

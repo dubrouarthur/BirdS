@@ -3,6 +3,7 @@ subject, never reaches the user as it is. Measured before / after in docs/HARNES
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -21,9 +22,15 @@ def test_chat_scenarios(sc):
 
 
 @pytest.mark.parametrize("sc", D.CANVAS, ids=[s["id"] for s in D.CANVAS])
-def test_canvas_scenarios(sc):
+def test_canvas_scenarios(sc, monkeypatch):
+    from birds.canvas import images
+
+    monkeypatch.setenv("BIRD_CANVAS_PROGRESSIVE", "1")
+    original = images.search_web, images.search_commons
     row = S.run_canvas(sc)
     assert row["ok"], row
+    assert (images.search_web, images.search_commons) == original
+    assert os.environ["BIRD_CANVAS_PROGRESSIVE"] == "1"
 
 
 @pytest.mark.parametrize("sc", D.PIPELINE, ids=[s["id"] for s in D.PIPELINE])

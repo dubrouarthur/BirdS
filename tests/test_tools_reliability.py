@@ -68,6 +68,32 @@ def test_a_404_is_an_outage_for_a_data_api_and_a_missing_page_for_read_page():
     assert toolerrors.describe("get_weather", "error", "HTTP 404", "fr")["code"] == "down"
     assert toolerrors.describe("read_page", "error", "HTTP 404", "fr")["code"] == "not_found"
     assert toolerrors.describe("read_page", "error", "HTTP 403", "fr")["code"] == "refused"
+    assert toolerrors.describe("look_at_site", "error", "HTTP 403", "fr")["code"] == "refused"
+    assert toolerrors.describe("look_at_site", "blocked", "address not allowed: private", "fr") is None
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_site_audit_exercises_each_fault_instead_of_reusing_a_cached_refusal(lang):
+    expected = {"timeout": "timeout", "reset": "unreachable", "dns": "unreachable", "http500": "down",
+                "http503": "down", "http429": "busy", "http404": "not_found", "empty": "empty",
+                "badjson": "empty", "html": "empty"}  # fmt: skip
+    for fault in TA.FAULTS:
+        row = TA.run_case("look_at_site", fault, lang)
+        assert row["attempts"] == (0 if fault == "dns" else 1), row
+        assert row["code"] == expected[fault] and row["grounded"] and not row["raw"], row
+        assert row["shown"].endswith(".") and "HTTP" not in row["shown"]
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+@pytest.mark.parametrize("fault", ["empty", "timeout"])
+def test_missing_mcp_results_never_ask_the_model_to_supply_a_server_address(lang, fault):
+    row = TA.run_case("connect_mcp", fault, lang)
+    assert row["grounded"] and row["widget"] and row["outcome"] == "text"
+    assert ("Demande à la personne" if lang == "fr" else "Ask the user") in row["message"]
+    if fault == "timeout":
+        assert ("ne répond pas" if lang == "fr" else "unavailable") in row["message"]
+    else:
+        assert ("Aucun connecteur" if lang == "fr" else "No MCP connector") in row["message"]
 
 
 def test_every_code_has_a_sentence_in_both_languages_and_the_model_may_not_invent():
@@ -122,7 +148,7 @@ def test_a_page_that_never_answers_is_a_calm_error_not_a_crash(fault):
 def test_the_fault_matrix_holds_no_crash_and_no_raw_message():
     out = BT.run_faults("fr")
     assert out["crash"] == 0 and out["raw_shown"] == 0
-    assert out["coded"] == out["cards"] and out["coded"] >= out["failures"] - 1  # read_page's DNS stays a policy word
+    assert out["coded"] == out["cards"] and out["coded"] >= out["failures"] - 1  # get_quote keeps its no-prices rule
     assert out["grounded"] >= 0.95 * out["cases"]
 
 

@@ -31,7 +31,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from birds.harness import guard
+from birds.harness import guard, toolerrors
 from birds.harness.guard import ToolError
 
 _LOG = logging.getLogger("birds.sitelook")
@@ -554,7 +554,7 @@ def look_at_site(args: dict, ctx) -> str:
         raise SiteError("adult", "this is an adult site: Bird does not look at it. Choose another site.")
     page = web.decode_page(body, ctype)
     if "html" not in ctype.lower() and not page.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
-        raise SiteError("not_html", "this address is not a web page (no HTML): give the address of a page of the site.")
+        raise SiteError("not_html", toolerrors.SITE_NO_HTML)
     sheets: dict[str, str] = {}
     total = 0
     for u in stylesheets(page, url):
@@ -574,8 +574,7 @@ def look_at_site(args: dict, ctx) -> str:
         facts = facts_from_css(inline_css + "\n" + "\n".join(sheets.values()), page)
         reason = reason or "failed"
     if not facts.get("palette") and not facts.get("fonts"):
-        raise SiteError("nothing", "Bird could not read any design from this page (no style it could see): choose "
-                        "another page of the site.")  # fmt: skip
+        raise SiteError("nothing", toolerrors.SITE_NO_STYLE)
     shots = {k: v for k, v in ((got or {}).get("shots") or {}).items() if isinstance(v, str)} if rendered else {}
     widths = (got or {}).get("widths") if isinstance((got or {}).get("widths"), dict) else {}
     lang = getattr(ctx, "lang", "fr")

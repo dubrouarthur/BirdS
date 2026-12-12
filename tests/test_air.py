@@ -337,11 +337,20 @@ def test_air_node_unit_tests():
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
 
 
-def test_air_quality_is_held_on_a_hosted_deployment_until_the_operator_opens_it():
+@pytest.mark.parametrize("images_enabled", [False, True])
+def test_air_quality_is_held_on_a_hosted_deployment_until_the_operator_opens_it(monkeypatch, images_enabled):
+    from birds.harness import imagegen
+    from birds.tools import PRODUCT_TOOL_NAMES
     from birds.web.server import harness_config
     from birds.web.settings import Settings
 
+    monkeypatch.setattr(imagegen, "configured", lambda: images_enabled)
     assert Settings.from_env({}).air_quality is False
     held = harness_config(Settings.from_env({}))
     assert "air_quality" not in held["allowed_tools"] and "natural_risks" in held["allowed_tools"]
-    assert "allowed_tools" not in harness_config(Settings.from_env({"BIRD_AIR_QUALITY": "1"}))
+    opened = harness_config(Settings.from_env({"BIRD_AIR_QUALITY": "1"}))
+    assert set(opened.get("allowed_tools", PRODUCT_TOOL_NAMES)) == set(held["allowed_tools"]) | {"air_quality"}
+    if images_enabled:
+        assert "allowed_tools" not in opened
+    else:
+        assert "generate_image" not in opened["allowed_tools"]

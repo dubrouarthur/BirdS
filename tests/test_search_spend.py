@@ -350,13 +350,15 @@ def test_admin_services_shows_the_budget_and_its_alert(monkeypatch):
 
     monkeypatch.setenv("BIRD_BRAVE_MONTHLY_CAP", "10")
     fake = FakeSupabase(fixed_code="123456")
+    # create_app starts a background sync. Supply the in-memory store before that first read.
+    store = MemoryStore()
+    store.pipeline([["INCRBY", f"spend:brave:{P.month_of(time.time())}", 7]])  # the other instances' spend
+    monkeypatch.setattr("birds.web.quota.store_from", lambda settings: store)
     app = create_app(Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"k" * 32,
                               supabase_url=URL, supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE,
                               admin_code="owner-console-code-2026", accounts=False))  # fmt: skip
     app.state.accounts.auth._client = fake.client()
-    store = MemoryStore()
-    store.pipeline([["INCRBY", f"spend:brave:{P.month_of(time.time())}", 7]])  # the other instances' spend
-    P.SPEND["brave"].store, P.SPEND["brave"].paused_until = store, -1e18  # (create_app's own store: no network here)
+    assert P.SPEND["brave"].store is store
     P.SPEND["brave"].spend(1)
     c = TestClient(app)
     assert c.post("/api/admin/session", json={"code": "owner-console-code-2026"}).status_code == 200

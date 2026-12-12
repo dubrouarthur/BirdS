@@ -337,16 +337,20 @@ def _result(w: dict, lang: str) -> str:
                 "en une phrase de confirmer sur la carte." if fr else f"Card shown: « Remove {label} ». Nothing is "
                 "removed until the person clicks; tell them in one sentence to confirm on the card.")  # fmt: skip
     cands = w.get("candidates") or []
-    if not cands and w.get("registry_down"):
-        return ("Le registre MCP officiel ne répond pas pour l'instant et le catalogue vérifié de Bird n'a pas ce nom. "
-                "Dis-le en une phrase : la personne peut réessayer ou donner l'adresse https du serveur." if fr else
-                "The official MCP registry does not answer right now and Bird's checked catalogue has no such name. "
-                "Say so in one sentence: the person can try again or give the server's https address.")  # fmt: skip
     if not cands:
-        return ("Aucun connecteur MCP trouvé pour ce nom, ni dans le catalogue vérifié de Bird ni dans le registre MCP "
-                "officiel. Dis-le en une phrase et propose de donner l'adresse https du serveur." if fr else
-                "No MCP connector found for this name, neither in Bird's checked catalogue nor in the official MCP "
-                "registry. Say so in one sentence and offer to give the server's https address.")  # fmt: skip
+        if w.get("registry_down"):
+            status = ("Le registre MCP officiel ne répond pas et le catalogue vérifié de Bird n'a pas ce nom. "
+                      "Propose de réessayer." if fr else
+                      "The official MCP registry is unavailable and Bird's checked catalogue has no such name. "
+                      "Suggest trying again.")  # fmt: skip
+        else:
+            status = ("Aucun connecteur MCP trouvé pour ce nom dans le catalogue vérifié de Bird ou le registre MCP "
+                      "officiel." if fr else
+                      "No MCP connector found for this name in Bird's checked catalogue or the official MCP registry.")  # fmt: skip
+        return (f"{status} Demande à la personne l'adresse https officielle du serveur si elle la connaît. "
+                "N'invente ni adresse ni outil et ne dis pas que le serveur est connecté." if fr else
+                f"{status} Ask the user for the server's official HTTPS address if they know it. "
+                "Do not invent an address or tools, or say the server is connected.")  # fmt: skip
     first = cands[0]
     if first.get("refused"):
         return (f"Adresse refusée par la garde de sortie de Bird ({first['why']}). Aucune connexion n'a été faite. "

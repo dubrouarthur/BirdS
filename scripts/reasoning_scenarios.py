@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 OK = '{"verdict":"ok","issues":[],"action":"rewrite"}'
@@ -132,6 +133,7 @@ def run_chat(sc: dict, llm=None, tok=None) -> dict:
     return row
 
 
+@patch.dict(os.environ, {"BIRD_CANVAS_PROGRESSIVE": "0"})
 def run_canvas(sc: dict) -> dict:
     from fastapi.testclient import TestClient
 
@@ -141,8 +143,6 @@ def run_canvas(sc: dict) -> dict:
     from birds.web.server import create_app
     from tests.test_web import _Tok, post_chat, settings
 
-    os.environ["BIRD_CANVAS_PROGRESSIVE"] = "0"
-    images.search_commons = lambda *a, **k: None  # no network: no picture is searched
     kind, text = sc["base"]
     base = dsl.parse(text, kind, sc["lang"])
     sim = make_sim(FakeClient)(sc)
@@ -164,7 +164,8 @@ def run_canvas(sc: dict) -> dict:
 
     sim.generate = generate
     app = create_app(settings(), server_backend=HarnessBackend(sim, _Tok(), kind="completions", model="bird-sim"))
-    with TestClient(app) as client:
+    # Keep every provider offline for this scenario only, even when the turn fails.
+    with patch.object(images, "search_web", return_value=None), TestClient(app) as client:
         events = post_chat(client, {"messages": [{"role": "user", "content": sc["user"]}], "reflexion": "auto",
                                     "lang": sc["lang"],
                                     "canvas": {"aid": "a0123456789ab", "version": 2, "doc": base}})  # fmt: skip

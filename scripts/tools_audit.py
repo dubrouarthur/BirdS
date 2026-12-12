@@ -27,13 +27,14 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx  # noqa: E402
 
 from birds.harness import Config, Context, geo, guard  # noqa: E402
-from birds.harness.tools import TOOLS  # noqa: E402
+from birds.harness.tools import TOOLS, web  # noqa: E402
 
 # realistic arguments, as the router writes them (catalogue examples and recorded router outputs)
 CASES: dict[str, dict] = {
@@ -60,6 +61,7 @@ CASES: dict[str, dict] = {
     "connect_mcp": {"action": "add", "name": "Acme Notes"},  # the official MCP registry (Bird's own list has no Acme)
     "find_recipe": {"query": "crêpes"},  # the search answers one page (below); the page fetch gets the failure
     "read_page": {"url": "https://www.service-public.fr/particuliers/vosdroits/F1234"},
+    "look_at_site": {"url": "https://design.example.org/"},
     # the image endpoint (birds/harness/imagegen.py): the built-in entry, a placeholder key (run_case sets it)
     "generate_image": {"prompt": "a lighthouse on a rocky coast at dusk, soft watercolour", "title": "Phare"},
 }
@@ -140,7 +142,9 @@ def run_case(tool: str, fault: str, lang: str) -> dict:
     t0 = time.monotonic()
     out: dict = {"tool": tool, "fault": fault}
     try:
-        text = str(TOOLS[tool](dict(CASES[tool]), ctx))
+        # A previous simulated refusal must not mask this case (or persist outside the audit).
+        with patch.object(web, "BLOCKED", web.SiteMemo()):
+            text = str(TOOLS[tool](dict(CASES[tool]), ctx))
         out.update(outcome="text", message=text[:300])
         info = ctx.step_info or {}
         out["widget"] = bool(info.get("widget") or info.get("chart"))
