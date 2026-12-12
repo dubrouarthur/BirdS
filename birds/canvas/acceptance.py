@@ -66,7 +66,9 @@ HOW = ("checks: 3 to 5 acceptance checks for what the user asked, each {name, st
        "bread\"} (text now on the page: DOM text, not text drawn in a <canvas>), {\"gone\":\"…\"} (text no longer "
        "there), {\"changed\":true} (the page visibly reacted: use it for a <canvas> game), {\"moving\":true} / "
        "{\"moving\":false} (after the steps the page keeps moving by itself, or is at rest: a game running, paused, "
-       "over; a timer counting or stopped). Each check starts from a fresh load of the page. Cover the main actions "
+       "over; a timer counting or stopped). Each check starts from a fresh load of the page. For the initial state "
+       "use a wait of 0 ms. To verify a reset, first test the changed value, then repeat the exact same input and "
+       "click reset: expect the initial text back and the changed text gone. Cover the main actions "
        "of the request (keyboard and buttons), not the layout; when an action switches a state (pause, a mode, a "
        "filter), check the way back too (paused: at rest; resumed: moving again). A site of several pages: a check "
        "plays on the entry page unless it names another one, {\"page\":\"order.html\", \"name\":…, \"steps\":…, "
@@ -311,6 +313,38 @@ def _at_load(o: Outcome, sent: dict, text: str) -> Outcome:
     return _judged(dataclasses.replace(o, facts=facts), sent)
 
 
+def _verified_returns(checks: list[dict], results: dict[int, Outcome]) -> None:
+    """A reset can legitimately end on the starting text. Require two observed executions.
+
+    On the same page, typing must replace that text with a distinct expected result.
+    Repeating the identical input and clicking must restore the whole initial text.
+    Never infer absence from the runner's 240-character excerpts or a timed-out check.
+    """
+    for i, current in results.items():
+        steps = checks[i]["steps"]
+        if (not current.vacuous or current.timed or not current.ran or len(steps) != 2
+                or steps[0]["do"] != "type" or steps[1]["do"] != "click"):
+            continue
+        initial = current.facts.get("text_before", "")
+        final = current.facts.get("text_after", "")
+        want = _norm(checks[i]["expect"].get("text"))
+        if (not want or want not in _norm(initial) or _norm(initial) != _norm(final)
+                or max(len(initial), len(final)) >= 240):
+            continue
+        for j, prior in results.items():
+            if (not prior.passed or prior.timed or not prior.ran or checks[j].get("page") != checks[i].get("page")
+                    or checks[j]["steps"] != steps[:-1] or prior.facts.get("text_changed") is not True
+                    or _norm(prior.facts.get("text_before")) != _norm(initial)):
+                continue
+            intermediate = prior.facts.get("text_after", "")
+            other = _norm(checks[j]["expect"].get("text"))
+            if (len(intermediate) < 240 and other and other in _norm(intermediate)
+                    and other not in _norm(initial) and want not in _norm(intermediate)):
+                results[i] = dataclasses.replace(current, passed=True, why="", vacuous=False,
+                                                 facts={**current.facts, "return_verified": True})
+                break
+
+
 ROUNDS = 3  # runner calls for one set of checks: the ones a call had no time for are played in the next
 LOAD_WAIT_MS = 500  # a check of the model's that only waits this long in all still reads the page as it opened
 
@@ -373,8 +407,9 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         o = mine.outcomes[0] if mine.ran and mine.outcomes else None
         if o is not None and o.ran and not o.timed:
             load_text = str(o.facts.get("text_after") or "")
-    out = Result(status="ran", outcomes=tuple(_at_load(done[i], checks[i], load_text if here[i] else "") for i in sorted(done)),
-                 seconds=time.monotonic() - t0)  # fmt: skip
+    judged = {i: _at_load(done[i], checks[i], load_text if here[i] else "") for i in sorted(done)}
+    _verified_returns(checks, judged)
+    out = Result(status="ran", outcomes=tuple(judged.values()), seconds=time.monotonic() - t0)
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
     return out
 

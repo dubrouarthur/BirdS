@@ -100,6 +100,26 @@ Une substitution littérale unique sur une page ou une diapositive économise au
 
 Sur quatre lectures simulées, une limite volontaire de 14 000 jetons et une entrée de 16 021, le moteur conserve désormais les trois lectures les plus récentes en entier. La reprise atteint 13 085 jetons d’entrée en un refus contre 8 773 en deux refus. Les demandes de la personne et le dernier lot de résultats restent intacts quand le serveur fournit le décompte. [Tests de reprise](../../tests/test_context_gap.py).
 
+## Vérifications sur le modèle de production
+
+Le 12 décembre entre 11 h 36 et 11 h 49 UTC, les conversations temporaires de test sont passées par `/api/chat` sur www.askbird.io, avec le profil `bird-35b-fast`. Les fichiers et les consignes sont synthétiques. Les requêtes utilisent le service normal et son cache. Aucun jeton privé, contenu du flux ou identifiant de session ne figure dans les relevés. Un exemple par situation ne suffit pas pour estimer un gain médian.
+
+| Essai | Premier jeton signalé par le moteur | Réception de la réponse complète | Fin du flux | Résultat observé |
+|---|---:|---:|---:|---|
+| Word avec deux versions | 61,91 s | 78,90 s | 81,18 s | v3 issue de v1, 12 % remplacé par 17 %, tableau et en-tête préservés |
+| Diapositive 3 avant correction | 1,89 s | 9,41 s | 10,23 s | Échec, le modèle réclame à nouveau le fichier déjà transmis |
+| Même présentation après correction | 0,20 s | 10,37 s | 11,21 s | v2, cellule modifiée, montant voisin et notes préservés, trois aperçus |
+| Mini-application en trois fichiers | 1,88 s | 123,77 s | 125,79 s | HTML, CSS et JS livrés, trois contrôles de page |
+| Ajout du pourboire sur le même projet | 2,49 s | 92,70 s | 94,81 s | v2, trois fichiers conservés, deux contrôles de page |
+
+Le premier appel Word a reçu ses en-têtes en 33 ms. Le moteur attribue 61 880 ms au traitement de 5 841 jetons sans cache. La première demande PowerPoint, également sans cache, a traité 5 704 jetons en 1 798 ms. La suivante réutilisait 5 700 jetons. L’écart de délai ne peut pas être attribué à la correction de lecture. Les durées de réception comprennent aussi la préparation du tour et le rendu. Le total du moteur et le temps de bout en bout n’isolent pas la durée de LibreOffice.
+
+La lecture était omise quand les fichiers reçus du navigateur étaient les seuls fichiers de la conversation. La régression est couverte par [le cas de la pièce jointe antérieure](../../tests/test_agent_review_focus.py). Les deux fichiers réellement livrés ont été rouverts et leurs aperçus contrôlés. [Banc de révision Office](../../scripts/bench_office_chat.py).
+
+La mini-application a été créée par l’agent Web public. La CLI de l’Atelier reste réservée au pilote administrateur. Les deux versions ont été ouvertes dans Chromium à 390 et 1 280 px. Le partage de 96 € donne 24 € à quatre, 32 € à trois, et un message explicite à zéro. Le pourboire fait passer le montant individuel à 26,40 €. La remise à zéro ramène 24 €.
+
+Au premier tour de code, les trois étapes de vérification ont duré 39,65 s, 20,76 s et 20,25 s. Les deux premières ont testé les mêmes gestes sans aucune modification. Le résultat initial réapparaissait après la remise à zéro, ce qui pouvait invalider le test. Le correctif reconnaît ce retour uniquement si un autre contrôle a démontré le changement intermédiaire avec exactement la même saisie. Dans Chromium local, avec le script du Runner et le code livré, trois contrôles sur trois passent. Désactiver le bouton fait échouer le contrôle correspondant. Le gain de temps sur le service déployé reste à mesurer.
+
 ## Expérience suivante sur Hugging Face
 
 1. **Établir le témoin.** Lire la capacité réellement servie par séquence, la version de llama.cpp, la charge, la mémoire GPU, le taux de cache, les redémarrages et le nombre de requêtes en file. Le relevé du 10 décembre indiquait `--parallel 1`. Sa valeur actuelle reste à vérifier.
