@@ -1,5 +1,4 @@
-// Keep offsets in JS UTF-16 units. Plain paste only: Office text is always data,
-// never HTML. Edited ranges are sent in the same order the user applied them.
+// Plain text, UTF-16 offsets. Preserve edit order.
 import { shadeCell } from "./native-paper.js";
 const props = ["bold","italic","underline","color","size"];
 
@@ -79,8 +78,7 @@ export function paintText(el,b,base,patch,pt) {
   el.replaceChildren(...spans);
 }
 
-// Table coordinates come from the source document; moving a paragraph only
-// changes its position inside its own cell. Merges are preserved in the package.
+// Keep paragraphs inside their original cells.
 export function cellParent(surface,tables,{table,row,col,span,fill,widths}) {
   if (!tables.has(table)) {
     const grid=document.createElement("div");

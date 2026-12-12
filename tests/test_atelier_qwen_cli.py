@@ -505,9 +505,11 @@ def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machi
                 [("write_file", {**path, "content": "raise SystemExit(4)\n"}), check,
                  ("run_shell_command", {"command": "echo OK", "description": "Afficher du texte"}), None],
                 [read, ("edit", {**path, "old_string": "nonexistent_value", "new_string": "x"}), None],
+                # The CLI is free to change the wait budget after correcting the program.
                 [check, read, ("edit", {**path, "old_string": "raise SystemExit(4)", "new_string": "print('OK')"}),
-                 ("run_shell_command", {**check[1], "description": "Vérifier après correction"}), None],
+                 ("run_shell_command", {**check[1], "description": "Vérifier après correction", "timeout": 30000}), None],
             ][i]
+            expected_commands = sum(1 for action in machine.actions if action and action[0] == "run_shell_command")
             req.messages = [*history, {"role": "user", "content": words}]
             events = []
             ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
@@ -519,6 +521,8 @@ def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machi
             run = invoke(agent, plan, req, ctx, user_sent=words, words=words, history=history, lang="fr", system=None)
             assert not run.report.get("engine_failure") and not machine.actions
             assert len([e for e in events if e["type"] == "step" and e["status"] == "error"]) == 1
+            assert sum(1 for e in events if e.get("tool") == "run_shell_command"
+                       and e.get("status") == "running") == expected_commands
             row = ctx.atelier_receipt.read()
             assert row["end"] and not row["failed"] and row["incomplete"] is (i != 2)
             assert "python3 main.py" not in str(row) and "nonexistent_value" not in str(row)

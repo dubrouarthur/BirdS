@@ -297,8 +297,9 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
         drafts.set(next,nextDraft);
         drafts.delete(file);
         slot.close(false);
-        hooks.onChange(turn);
+        const persisted = hooks.onChange(turn);
         openReview(next, hooks.download(next), conv, {...hooks,upload:null,full}, result);
+        return persisted;
       } });
   } catch {
     if (ready()) status.textContent = L("Édition directe indisponible","Direct editing unavailable");

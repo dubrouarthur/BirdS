@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 4  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 5  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -1349,18 +1349,66 @@ class Deck:
                        True, role="item")
         return True
 
+    def _spread(self, e, columns, message):
+        """Two short perspectives, with the same type scale and aligned rows across the fold."""
+        if not all(head.strip() and 1 <= len(items) <= 3 and
+                   all(isinstance(s, str) and s.strip() for s in items) for head, items in columns):
+            return False
+        top, bottom = 2.12, 5.73 if message else CONTENT_BOTTOM
+        width = W / 2 - 2 * M
+        title_pt = next((pt for pt in (36, 32, 30, 28, 26)
+                         if all(len(wrap(head, width, pt, True)) == 1 for head, _ in columns)), None)
+        if not title_pt:
+            return False
+        count = max(len(items) for _, items in columns)
+        title_h = title_pt * LINE / 72
+        for pt in (26, 24, 22, 20):
+            heights = [max(text_height([items[k]], width, pt) for _, items in columns if k < len(items))
+                       for k in range(count)]
+            gap = (bottom - top - title_h - sum(heights)) / (count + 2)
+            if gap >= 0.26 and pt < title_pt and all(
+                    text_width(word, pt) <= width for _, items in columns for s in items for word in s.split()):
+                break
+        else:
+            return False  # keep the wider, denser list layout
+        for i, (head, items) in enumerate(columns):
+            self._check_text(e["_where"], "column title", head, 8)
+            self._distinct(e["_where"], items)
+            x = i * W / 2
+            bg = self.c["tint" if i else "dark"]
+            ink = self.c["ink" if i else "on-dark"]
+            self._fill(e["_slide"], x, top, W / 2, bottom - top, bg, e)
+            self._text(e, x + M, top + gap, width, title_h, head, (title_pt,),
+                       self.accent_ink if i else "FFFFFF", True, role="column-title")
+            y = top + title_h + 2 * gap
+            for k, item in enumerate(items):
+                self._check_text(e["_where"], "item", item, MAX_WORDS["item"])
+                if k:
+                    self._fill(e["_slide"], x + M, y - gap / 2, width, 0.015,
+                               _blend(bg, ink, 0.3), e, role="rule")
+                self._text(e, x + M, y, width, heights[k], item, (pt,), ink, role="item")
+                y += heights[k] + gap
+        return True
+
+    def _comparison_title(self, e, title, kicker):
+        self._kicker(e, kicker)
+        if ART_VERSION >= 5 and not kicker:
+            self._title(e, title, y=0.25, h=1.62, sizes=(38, 36, 32, 28), anchor="m")
+        else:
+            self._title(e, title)
+
     def two_columns(self, title: str, left, right, message: str = "", kicker: str = "", source=None,
                     notes: str | None = None) -> None:  # fmt: skip
         """Two distinct perspectives. Each side is (heading, [items]) or {"title": …, "items": […]}.
         Headings print verbatim. Write them in the audience's language, preserving supplied names.
         For options judged on shared criteria, use compare() instead of pasting earlier lists."""
         e = self._new("two_columns", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
+        self._comparison_title(e, title, kicker)
         h = 3.55 if message else 4.4
         cw = (W - 2 * M - 0.7) / 2
         columns = self._column_parts(left), self._column_parts(right)
-        if ART_VERSION < 2 or not self._paired_statements(e, columns, cw, message):
+        paired = ART_VERSION >= 2 and self._paired_statements(e, columns, cw, message)
+        if not paired and not (ART_VERSION >= 5 and self._spread(e, columns, message)):
             self._column(e, columns[0], M, CONTENT_TOP + 0.2, cw, h)
             self._column(e, columns[1], M + cw + 0.7, CONTENT_TOP + 0.2, cw, h)
         if message:
@@ -1398,16 +1446,32 @@ class Deck:
                   for j in range(ncol)]
         adaptive = [1.0 + (w - ncol) * k / sum(demand) for k in demand] if any(demand) and ncol < w else regular
 
+        compare = ART_VERSION >= 5 and e["layout"] == "compare" and ncol in (3, 4)
+        choices = [regular, adaptive]
+        if compare:
+            # Keep options equally prominent when a short criterion leaves room for longer answers.
+            criterion = max(0.2 * w, min(w / ncol, demand[0] * 1.4 + 2 * pad))
+            choices.insert(0, [criterion] + [(w - criterion) / (ncol - 1)] * (ncol - 1))
+
         def heights(widths, size):
             return [max(0.5, max(text_height([cell], cw - 2 * pad, size, i == 0 or (j == 0 and first_bold))
                                  for j, (cell, cw) in enumerate(zip(row, widths, strict=True))) + 2 * pad)
                     for i, row in enumerate(grid)]
 
-        for size in (20, 18, 16, 15, 14):
-            row_h, cws = min(((heights(widths, size), widths) for widths in (regular, adaptive)),
+        for size in ((24, 22) if compare else ()) + (20, 18, 16, 15, 14):
+            row_h, cws = min(((heights(widths, size), widths) for widths in choices),
                              key=lambda pair: sum(pair[0]))
             if sum(row_h) <= h:
                 break
+        header_pt = size
+        if compare:
+            # A larger heading is useful only if it preserves both wrapping and the body type size.
+            for pt in (size + 4, size + 2):
+                hh = pt * LINE / 72 + 2 * pad
+                if hh + sum(row_h[1:]) <= h and all(
+                        len(wrap(v, cw - 2 * pad, pt, True)) == 1 for v, cw in zip(header, cws, strict=True)):
+                    header_pt, row_h[0] = pt, hh
+                    break
         if sum(row_h) > h + 0.01:
             self.problems.append(f"{where}: the table does not fit at 14 pt ({len(rows)} rows): keep fewer rows or "
                                  "shorter cells (about 6 words each)")  # fmt: skip
@@ -1415,7 +1479,8 @@ class Deck:
             # Share only the space that remains. Forcing all rows up to the average
             # previously rejected a perfectly fitting grid with one wrapped cell.
             extra = max(0, (h - sum(row_h)) / len(row_h))
-            row_h = [r + min(extra, max(0, 0.85 - r)) for r in row_h]
+            row_h = ([r + extra for r in row_h] if compare else
+                     [r + min(extra, max(0, 0.85 - r)) for r in row_h])
         gf = e["_slide"].shapes.add_table(len(rows) + 1, ncol, Inches(x), Inches(y), Inches(w),
                                           Inches(sum(row_h)))  # fmt: skip
         tbl = gf.table
@@ -1428,6 +1493,10 @@ class Deck:
         amount = re.compile(r"[+−–-]?\s*(?:[$£€]\s*)?\d[ \u00a0\u202f\d.,]*(?:[%€$£]|[kKMGT]?(?:€|Wh?|g)|EUR|USD|GBP)?")
         numeric = {j for j in range(1, ncol)
                    if rows and all(amount.fullmatch(r[j].strip()) for r in rows)}
+        if compare:
+            # One continuous header. Colour the criteria, never imply a winning option.
+            band = _blend(self.c["dark"], self.c["accent"], 0.28)
+            band_ink = _ink_on(band)
         for i, r in enumerate([header, *rows]):
             for j, val in enumerate(r):
                 cell = tbl.cell(i, j)
@@ -1436,7 +1505,10 @@ class Deck:
                 cell.vertical_anchor = MSO_ANCHOR.MIDDLE
                 cell.fill.solid()
                 _cell_rules(cell, i, self.c)
-                if i == 0:
+                if compare:
+                    fill = band if i == 0 and j else self.c["bg"] if j or not i else self.c["tint"]
+                    cell.fill.fore_color.rgb = _rgb(fill)
+                elif i == 0:
                     cell.fill.fore_color.rgb = _rgb(self.c["bg"] if j != highlight else self.c["accent"])
                 else:
                     cell.fill.fore_color.rgb = _rgb(self.c["tint"] if i % 2 == 0 else self.c["bg"])
@@ -1448,9 +1520,11 @@ class Deck:
                 run = p.add_run()
                 run.text = str(val)
                 f = run.font
-                f.name, f.size = FONT, Pt(size)
+                f.name, f.size = FONT, Pt(header_pt if not i else size)
                 f.bold = i == 0 or (j == 0 and first_bold)
                 header_ink = self.accent_ink if j != highlight else _ink_on(self.c["accent"])
+                if compare:
+                    header_ink = band_ink if j else self.c["head"]
                 f.color.rgb = _rgb(header_ink if i == 0 else self.c["head"] if j == 0 else self.c["ink"])
         e["tables"] += 1
         e["data"] = [" · ".join([str(head) + " " + val if head else val
@@ -1464,8 +1538,7 @@ class Deck:
         """A native table. ``columns`` = 2-3 audience-facing labels in the deck language, printed verbatim
         (« Solaire », « Éolien »). ``rows`` = [(criterion, value for each option)], 2-6 comparable criteria."""
         e = self._new("compare", title, notes, source, kicker)
-        self._kicker(e, kicker)
-        self._title(e, title)
+        self._comparison_title(e, title, kicker)
         if not 2 <= len(columns or []) <= 3:
             self.problems.append(f"{e['_where']}: compare takes 2 or 3 options, got {len(columns or [])}. "
                                  "Use the option names as headers in the requested language. "

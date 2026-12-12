@@ -3,7 +3,7 @@
 import { h, state, activeMode, toast, button, icon, b64ToBytes } from "./core.js";
 import { runAskPayload } from "./chatux.js";
 import { nextOfficeName } from "./made-data.js";
-import { keepGenerated } from "./keep.js";
+import { saveRevision } from "./native-save.js";
 import { wordOrder, reordered, attachGrip } from "./native-order.js";
 import { selection, highlight, paintText, rebase, slices, cellParent } from "./native-text.js";
 import { layoutTools, paragraph, textLook, navigatorFor } from "./native-layout.js";
@@ -456,13 +456,13 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       const next = {name,mime:file.mime,nativeEdit:true,data:result.data,size:Math.floor(result.data.length*3/4)-((result.data.match(/=+$/)||[""])[0].length),
         ...(file.originalUpload ? {originalUpload:file.originalUpload} : {}),
         ...(result.preview ? {preview:result.preview} : {})};
-      const kept = await keepGenerated(conv,turn,next);
-      if (!valid()) throw new Error("changed");
-      (turn.files ||= []).unshift(next);
-      edits.clear();
-      onSave(next,result,afterStructure(draft.notes,op,page));
-      toast(!kept && !conv.temp ? L("Téléchargez cette version avant de quitter la page.","Download this version before leaving.") :
-        L("Version créée · ","Version created · ")+name,"info",{key:"office-save"});
+      await saveRevision({conv,turn,file,next,L,valid,commit(kept) {
+        edits.clear();
+        const stored = onSave(next,result,afterStructure(draft.notes,op,page));
+        toast((!kept || stored === false) && !conv.temp ? L("Stockage indisponible. Téléchargez cette version avant de quitter.","Storage unavailable. Download this version before leaving.") :
+          L("Version créée · ","Version created · ")+next.name,"info",{key:"office-save"});
+      }});
+      if (ready()) info.textContent = "";
     } catch (e) {
       if (ready()) info.textContent = e.status===422 && op ? L("Cette opération est indisponible sur ce contenu. Vos modifications restent ici.","This action is unavailable on this content. Your edits are still here.") :
         e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :

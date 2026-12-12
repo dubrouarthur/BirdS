@@ -1,4 +1,4 @@
-// The same controls move next to the object. No copy of the selection or of the file.
+// One editable field. The small slide retains a non-interactive preview.
 import { h,button } from "./core.js";
 import { sheet } from "./lazy.js";
 import { wordBar } from "./native-word.js";
@@ -19,6 +19,7 @@ export function contextBar({box,stage,slides,selectPage,L,controls,review,total,
   quick.setAttribute("aria-label",L("Ajouter une diapositive","Add slide"));
   const play=tool("play","play",L("Présenter","Present"),()=>show(true));
   controls.append(palette,quick,play);
+  const copy=h("div",{class:"nc-copy",inert:true,"aria-hidden":"true"});
   let frame,target,presenting=false,expanded=false;
   const previous=tool("previous","chevron",L("Diapositive précédente","Previous slide"),()=>jump(-1));
   const next=tool("next","chevron",L("Diapositive suivante","Next slide"),()=>jump(1));
@@ -65,6 +66,12 @@ export function contextBar({box,stage,slides,selectPage,L,controls,review,total,
   function position(){
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(()=>{
+      if(target && innerWidth<510 && target===document.activeElement) {
+        if(target.nextSibling!==copy) target.after(copy);
+        stage.scrollTop=0;
+        copy.style.cssText=target.style.cssText;
+        copy.replaceChildren(...target.cloneNode(true).childNodes);
+      }
       if(presenting || !target?.isConnected || !box.classList.contains("ne-editing") ||
         box.clientWidth<510 || controls.classList.contains("nr-inserting")){
         palette.classList.remove("nc-floating"); return;

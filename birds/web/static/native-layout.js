@@ -1,11 +1,8 @@
-// Paragraph formatting is independent of the selected character range. A slide
-// object is positioned in paper coordinates, never in CSS pixels.
 import { h } from "./core.js";
+import { sheet } from "./lazy.js";
 
 export function layoutTools({L,slides,controls,change,selected}) {
-  const href = new URL("./native-layout.css",import.meta.url).href;
-  if (!document.querySelector('link[href="'+href+'"]'))
-    document.head.append(h("link",{rel:"stylesheet",href}));
+  sheet("native-layout.css");
   const menu = (cls,label,options,apply) => h("select",{class:cls,title:label,"aria-label":label,
     onchange:e=>apply(e.target.value)},Object.entries(options).map(([value,text])=>h("option",{value,text})));
   const style = menu("ne-paragraph",L("Style de paragraphe","Paragraph style"),{
@@ -57,9 +54,7 @@ export function layoutTools({L,slides,controls,change,selected}) {
 }
 
 export function paragraph(node,b){
-  if (!b.paragraphStyle) return;
-  // CSS counters restart after any intervening non-list block.
-  node.dataset.paragraph=b.paragraphStyle;
+  if (b.paragraphStyle) node.dataset.paragraph=b.paragraphStyle;
 }
 
 export function textLook(b){
@@ -68,7 +63,6 @@ export function textLook(b){
   return {heading:!!size,point:size||12};
 }
 
-// The slide navigator is only loaded for presentations with more than one page.
 export function navigatorFor({box,L,slides,pages,total,source,pictures,jump}) {
   if (slides) {
     if (total<2) return ()=>{};

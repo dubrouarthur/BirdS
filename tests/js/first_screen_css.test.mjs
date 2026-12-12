@@ -38,12 +38,28 @@ test("the critical sheet folds indentation but preserves strings, escapes and ca
     '.label::after { content: "first\\\n  second"; }';
   const original = splitCss(css);
   const generated = writeCss(original);
-  assert.ok(generated.includes(".card { display: flex; gap: 4px; }"));
+  assert.ok(generated.includes(".card {display:flex;gap:4px}"));
   assert.ok(generated.includes('"a  b"'));
   const vars = ":root { --font: system-ui,\n    sans-serif; }";
   assert.ok(writeCss(splitCss(vars)).includes(vars));
   assert.ok(generated.includes('"first\\\n  second"'));
   assert.deepEqual(splitCss(generated).map(ruleKey), original.map(ruleKey));
+});
+
+test("the critical sheet only compacts declaration boundaries", () => {
+  const selector = '.row :is([title="a:  b; c"], :focus-visible)::after';
+  const content = '"keep:  a; color: red; "';
+  const fn = "custom(nested(a; color: red), calc(100% - var(--gap, 2px)))";
+  const comment = "/* keep: a;\n  display: grid; */";
+  const source = `${selector} { content: ${content}; padding: ${fn}; ${comment} color: red; }`;
+  const raw = splitCss(source);
+  const css = writeCss(raw);
+  assert.ok(css.includes(`${selector} {content:${content};padding:${fn};${comment} color: red}`));
+  assert.equal(writeCss(splitCss(css)), css);
+  assert.deepEqual(splitCss(css).map(ruleKey), raw.map(ruleKey));
+  assert.notEqual(ruleKey(raw[0]), ruleKey(splitCss(source.replace("keep:  a", "keep: a"))[0]));
+  const mixed = ".theme { gap: 2px; /* spacing */ --space:  a; color: blue; }";
+  assert.ok(writeCss(splitCss(mixed)).includes(mixed));
 });
 
 test("first-screen.css is a copy of the sheets: every rule there, in the same order", () => {

@@ -1,4 +1,8 @@
 .dr .ne-underline {text-decoration:underline; text-underline-offset:2px}
+.nc-copy {display:none}
+@media(max-width:509px) {
+ .ne-text:focus + .nc-copy {display:block; height:100%; overflow:hidden; font:16px/1.16 Arial; white-space:pre-wrap; overflow-wrap:anywhere}
+}
 .dr .nc-format {display:contents}
 .dr .nc-format button {border-color:transparent}
 .dr .nc-format button[aria-pressed=true] {color:var(--accent)}
@@ -52,6 +56,7 @@
  .dr .nc-format.nc-empty {display:none}
 }
 @container office (max-width:385px) {
+ .dr .ne-tools .ne-arrange {max-width:72px; padding:0}
  .dr .nc-format input[type=number] {width:39px}
  .dr .ne-tools .nc-quick .btn-label {display:none}
  .dr .nc-format .ne-alignments button {width:26px; min-width:26px}

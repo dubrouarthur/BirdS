@@ -9,8 +9,30 @@ const conv = { id: "c1" };
 const turn = { id: "t1", role: "assistant" };
 const data = "A".repeat(KEEP_FILE_B64 + 4);
 
+test("stale tabs retain native revisions in their own conversation and turn only", () => {
+  const file = { name: "R-v2.pptx", nativeEdit: true, data: "AAAA" };
+  const source = { name: "R.pptx", data: "AAAA" };
+  const current = { ...turn, files:[source] };
+  const chat = { ...conv, turns:[current] };
+  const other = { ...conv, turns:[{ ...turn, files:[file, source] }] };
+  for (const flags of [{temp:true},{id:"another"}]) {
+    assert.equal(K.revisions({...chat,...flags},other).size,0);
+    assert.equal(K.revisions(chat,{...other,...flags}).size,0);
+  }
+  for (const flags of [{shared:true},{hidden:true},{id:"other"},{role:"user"}]) {
+    assert.equal(K.revisions(chat,{...other,turns:[{...other.turns[0],...flags}]}).size,0);
+    assert.equal(K.revisions({...chat,turns:[{...current,...flags}]},other).size,0);
+  }
+  other.turns[0].files.push({...file,name:"agent.docx",nativeEdit:false},{...file,name:"file.zip"});
+  const found = K.revisions(chat,other);
+  assert.deepEqual(current.files,[source]);
+  K.includeRevisions(found);
+  assert.deepEqual(current.files,[file,source]);
+  assert.equal(K.revisions(chat,other).size,0);
+});
+
 test("large Office revisions get unique keys synchronously even if IndexedDB is blocked", async () => {
-  for (const name of ["Présentation.pptx", "Rapport.DOCX"]) {
+  for (const name of ["Présentation.pptx", "Rapport.DOCX", "Ventes.xlsx", "journal.XLSM", "ventes.xls"]) {
     const original = { name, data }, revision = { name, data };
     const pending = K.keepGenerated(conv, turn, original);
     const key = K.generatedKey(turn, original);
@@ -32,7 +54,7 @@ test("temporary and shared files stay out of the store, old image keys remain va
   assert.equal(await K.keepGenerated(conv, { ...turn, shared: true }, file), false);
   assert.equal(await K.keepGenerated(conv, {}, file), false);
   assert.equal(file.localRevision, undefined);
-  for (const name of ["source.xlsx", "rapport.docx.pdf"]) {
+  for (const name of ["source.xlsx.exe", "rapport.docx.pdf"]) {
     const other = { name, data };
     assert.equal(await K.keepGenerated(conv, turn, other), false);
     assert.equal(K.generatedKey(turn, other), "");

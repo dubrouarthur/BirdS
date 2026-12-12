@@ -50,6 +50,16 @@ class _Checks:
             args.pop("description", None)
             if not args.get("command"):
                 return tool, event["index"]
+            # Qwen Code 0.29.9 uses timeout (milliseconds) only to bound a foreground wait.
+            # After a fix the same test can finish under a different budget. Preserve the command,
+            # directory and all other execution options. A background launch cannot prove completion.
+            if args.get("is_background", False) is False:
+                from birds.workshop.agent_tools import TIMEOUT_MS_MAX
+
+                args.pop("is_background", None)
+                timeout = args.get("timeout")
+                if type(timeout) is int and 1 <= timeout <= TIMEOUT_MS_MAX:
+                    args.pop("timeout")
         if tool == "write_file" and args.get("file_path"):
             # A full replacement can fix the previous write with different content.
             args = {"file_path": args["file_path"]}

@@ -98,6 +98,7 @@ function headers() {
 
 // Reuse the encoded file across scroll requests. Sheet, row bounds and edits always travel afresh.
 const files = new WeakMap();
+const drafts = new WeakMap(); // Unsaved inputs stay with this exact file, outside the patch log.
 function body(att, lang, extra = {}) {
   const { name, content, encoding = "text" } = att;
   const params = { name, encoding, lang, patches: K.logOf(att), ...extra };
@@ -108,8 +109,7 @@ function body(att, lang, extra = {}) {
   return new Blob(['{"content":', files.get(att).blob, ",", JSON.stringify(params).slice(1)]);
 }
 
-// A 429 applies to all workbook routes. Honour the server's deadline without replaying
-// the user's edits, repeating the upload or scheduling a background retry.
+// A 429 pauses all routes. Never replay a write automatically.
 const waitUntil = new WeakMap();
 function rateError(seconds, lang) {
   const err = new Error(fill(L(lang).rateWait, { n: seconds }));
@@ -142,7 +142,7 @@ async function call(path, att, lang, extra, signal) {
       waitUntil.set(key, Math.max(waitUntil.get(key) || 0, Date.now() + seconds * 1000));
       throw rateError(seconds, lang);
     }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   return res;
 }
@@ -574,8 +574,7 @@ if (typeof document !== "undefined")
     save();
     refreshViewer(act.name, act.patch.diff?.changed, null, actOf(card, att));
   });
-// a turn of the chat delivered a new version of the workbook open beside the chat (edit_office_file,
-// run_office_script): continue on the new base while keeping the previous version’s changes.
+// Follow a new delivery while preserving edits on the old one.
 if (typeof document !== "undefined")
   document.addEventListener("bird:turn", (e) => {
     const v = viewer;
@@ -618,8 +617,7 @@ function showMade(turn, turns) {
 }
 if (typeof document !== "undefined") {
   document.addEventListener("bird:turn", (e) => showMade(e.detail?.turn, e.detail?.conv?.turns));
-  // this module loads with the first card that needs it, which may come after its turn's last « bird:turn »: the
-  // turn that just ended (sent in the last minutes, never a conversation reopened later) is read once here
+  // Lazy import may miss bird:turn. Catch up only on a recent turn.
   queueMicrotask(() => {
     const turns = state.conv?.turns;
     const last = Array.isArray(turns) ? turns[turns.length - 1] : null;
@@ -673,7 +671,7 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
   await ensureCss();
   if (my !== openSeq || state.conv !== owner) return;
   const w = L(lang);
-  // the person's file that Bird has since edited: the grid opens the newest delivered version, never the old one
+  // Prefer the latest edited delivery.
   const newer = K.newestDelivered(state.conv?.turns, name);
   if (!exactFile && newer && newer.name !== name && K.officeFamily(newer.name).n > K.officeFamily(name).n) {
     exactFile = deliveredRecord(newer, K.officeFamily(name).n === 1 ? name : record(name)?.delivered?.family || name);
@@ -684,7 +682,7 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
   const cv = splitFits() ? await canvasHost() : null;
   if (my !== openSeq || state.conv !== owner) return; // another card or conversation took over
   const mode = cv?.host && !prefersFull() ? "split" : "full";
-  // another workbook beside the chat gives way to this one in place (the canvas replaces it, no closing glide)
+  // Replace the docked workbook in place.
   if (viewer && !(viewer.mode === "split" && mode === "split")) viewer.close(false);
   viewer = new Viewer(att, lang, at);
   viewer.cv = cv?.host ? cv : null;
@@ -734,8 +732,7 @@ class Viewer {
       this.build({ paint: false }); // select() paints the initial viewport, including a requested cell
       if (this.at?.sheet && this.at.sheet !== this.sheet.name) await this.switchSheet(this.at.sheet);
       const ref = this.at?.ref && K.parseRef(this.at.ref);
-      // The first data cell is already visible. Focus the empty grid before the
-      // virtual rows are inserted, so focus does not force a second row layout.
+      // Focus before inserting virtual rows to avoid a second layout.
       this.grid.focus({ preventScroll: true });
       this.select(ref || this.firstData(), false, !!ref);
       if (data.quick) this.analyse();
@@ -746,8 +743,7 @@ class Viewer {
     }
   }
 
-  // Both reads upload the original file. Give the first scroll and its missing rows priority over
-  // the optional analysis, then resume after the grid settles. Abort also releases a pending wait.
+  // Both reads upload the original. Prioritize visible rows over background analysis.
   waitForGrid(signal) {
     return new Promise((resolve) => {
       let timer, frame;
@@ -761,7 +757,7 @@ class Viewer {
       this.deferAnalysis = () => {
         cancelAnimationFrame(frame);
         clearTimeout(timer);
-        // Start measuring inactivity at the next visible frame, not during the initial layout.
+        // Measure inactivity after layout.
         frame = requestAnimationFrame(() => {
           timer = setTimeout(() => {
             if (!this.fetching) finish(); // fetch() restarts the timer when the rows arrive
@@ -773,7 +769,7 @@ class Viewer {
     });
   }
 
-  // Complete the fast grid in place. Keep its rows, scroll, selection and formula draft.
+  // Enrich the grid without resetting scroll, selection or formula drafts.
   async analyse() {
     const { att, rows, sheet } = this;
     const { content, name } = att;
@@ -800,7 +796,7 @@ class Viewer {
     } catch { /* The quick grid remains usable. */ }
   }
 
-  // A clean copy of the last complete version. Keep the original file and its history untouched.
+  // Export the last intact version without changing history.
   recover(data) {
     this.resetRows();
     const patches = K.logOf(this.att).slice(0, data.version - 1);
@@ -828,7 +824,7 @@ class Viewer {
         root.remove();
         if (this.root !== root) return; // moved beside the chat: not a closing
         this.gone();
-        // the dialog gives the focus back to what had it; when that was the grid beside the chat (gone), the opener
+        // Restore focus to the opener if the previous grid is gone.
         setTimeout(() => {
           const a = document.activeElement;
           if (a && a !== document.body) return;
@@ -854,7 +850,7 @@ class Viewer {
         label,
         opener: this.opener,
         onClose: () => this.root === root && this.gone(),
-        // the same conversation loaded again (a fresh object): the grid stays, reading the fresh record
+        // Rebind after reloading the same conversation.
         onConversation: () => {
           if (this.root !== root || !this.sheet) return;
           if (!this.rebind()) return this.close(false);
@@ -937,7 +933,7 @@ class Viewer {
       this.togglePanel();
       return;
     }
-    // on a Mac, Option+I in a field is a letter being typed (the circumflex dead key): never taken there
+    // Option+I is a dead key in Mac text fields.
     const typing = /Mac|iPhone|iPad/.test(navigator.platform || "") &&
       (/^(?:INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || !!e.target?.isContentEditable);
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyI" && !typing) {
@@ -1033,8 +1029,7 @@ class Viewer {
 
   take(win) {
     if (!win || win.sheet !== this.sheet?.name) return;
-    // Keep only the first window of the last three sheets in this version. Frequent
-    // tab changes then need no new file upload. Any edit, preview or reload clears them.
+    // Cache the first window of three sheets until the next edit, preview or reload.
     if (win.r0 === 1 && this.sheetWindows) {
       this.sheetWindows.delete(win.sheet);
       this.sheetWindows.set(win.sheet, win);
@@ -1083,7 +1078,7 @@ class Viewer {
       icon("back"), h("span", { text: w.undo })); // prettier-ignore
     const toolsId = `wb-vtools-${++seq}`;
     this.tools = h("div", { class: "wb-vtools", id: toolsId,
-      // a narrow pane: the popover closes once one of its actions is used (not while the download list opens)
+      // Keep the popover open for the download submenu.
       onclick: (e) => e.target.closest?.(".wb-btn, .wb-dl-item") && !e.target.closest("summary") && this.setMore(false) },
       ...(this.locked ? [] : [versionSel, this.undoBtn]), downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
     this.moreBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-more", "aria-label": w.tools, title: w.tools,
@@ -1125,11 +1120,11 @@ class Viewer {
         this.address.select();
       } });
     this.fbar = h("input", { class: "wb-fbar", type: "text", "aria-label": w.formulaBar, spellcheck: "false", autocomplete: "off",
-      onkeydown: (e) => this.fbarKey(e) }); // prettier-ignore
+      oninput: () => this.noteDraft(), onkeydown: (e) => this.fbarKey(e) }); // prettier-ignore
     const names = h("label", { class: "wb-en", title: w.englishNames },
       h("input", { type: "checkbox", "aria-label": w.englishNames, onchange: (e) => this.setEnglish(e.target.checked) }),
       h("span", { class: "wb-en-long", text: w.englishNames }), h("span", { class: "wb-en-short", "aria-hidden": "true", text: "EN" })); // prettier-ignore
-    // « Mise en forme »: a toolbar over the formula line; in a narrow pane, a popover behind its own button
+    // Narrow grids use a formatting popover.
     const fmtId = `wb-fmt-${seq}`;
     this.fmtBar = this.formatBar(fmtId);
     this.fmtBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-fmt-toggle", "aria-label": w.fmt.bar, title: w.fmt.bar,
@@ -1153,15 +1148,15 @@ class Viewer {
       onpointerdown: (e) => e.stopPropagation(), onclick: () => this.askSelection() }, icon("spark")); // prettier-ignore
     this.grip = h("button", { type: "button", class: "wb-selgrip", tabindex: "-1", "aria-label": w.selGrip, title: w.selGrip,
       onpointerdown: (e) => this.gripDown(e) }); // prettier-ignore
-    // the fill handle (a mouse; the keyboard has Ctrl+D / Ctrl+R): the range's last row or column recopied
+    // Mouse equivalent of Ctrl+D and Ctrl+R.
     this.fillH = h("span", { class: "wb-fillh", title: w.fillHandle, "aria-hidden": "true", onpointerdown: (e) => this.fillFrom(e) });
     this.float = h("div", { class: "wb-selfloat", role: "presentation" }, this.grip, this.fillH, this.askSel);
-    // Bird's cursor and selections (bird-cursor.js) scroll with the cells; its live line sits over the grid's bottom
+    // The playback cursor scrolls with the cells.
     this.actLayer ||= h("div", { class: "wb-actlayer", "aria-hidden": "true" });
     this.actBar ||= h("div", { class: "wb-actbar" });
     this.grid.append(this.colHead, this.canvas, this.float, this.actLayer);
     this.grid.addEventListener("pointerdown", (e) => this.pointer(e));
-    // paste a range copied from Excel, LibreOffice or Google Sheets at the active cell (the grid has the focus)
+    // Paste a TSV range at the active cell.
     this.grid.addEventListener("paste", (e) => {
       const text = e.clipboardData?.getData("text/plain");
       if (!text || document.activeElement === this.fbar) return;
@@ -1213,7 +1208,7 @@ class Viewer {
     this.layout(true);
   }
 
-  // -- « Mise en forme »: every button is a patch on the selection (one version, undone by « Annuler »)
+  // Each format command is one undoable patch.
   formatBar(id) {
     const f = this.w.fmt;
     const tool = (key, label, kid, onclick, extra = {}) =>
@@ -1249,7 +1244,7 @@ class Viewer {
       K.NUMBER_FORMATS.map(([key]) => h("option", { value: key, text: f[key === "number" ? "num" : key] })),
       h("option", { value: "custom", text: f.custom, hidden: true, disabled: true })); // prettier-ignore
     const sep = () => h("span", { class: "wb-fsep", role: "separator", "aria-orientation": "vertical" });
-    // groups: side by side in the bar, each kept whole when the bar is a popover (a narrow pane)
+    // Keep groups intact in the popover.
     const group = (...kids) => h("span", { class: "wb-fgroup", role: "presentation" }, kids);
     const el = h("div", { class: "wb-fmt", id, role: "toolbar", "aria-label": f.bar, "aria-orientation": "horizontal" },
       group(toggle("bold", f.bold, letter("is-b", f.boldKey), "Ctrl+B"),
@@ -1269,7 +1264,7 @@ class Viewer {
         tool("more", f.more, glyph("more"), () => this.decimals(1))),
       sep(),
       group(tool("clear", f.clear, glyph("clear"), () => this.format({ clear: true }, "clear")))); // prettier-ignore
-    // one tab stop, the arrows move inside (a toolbar); a colour list closes when the focus or a press leaves it
+    // Toolbar navigation and dismissal.
     const stops = () => [...el.querySelectorAll(".wb-fgroup > .wb-fbtn, .wb-fgroup > .wb-fpick > summary, .wb-fgroup > select")];
     stops()[0].tabIndex = 0;
     el.addEventListener("keydown", (e) => {
@@ -1307,7 +1302,7 @@ class Viewer {
 
   /** The anchor cell of the active range: its look is what the buttons show and what a toggle inverts (Excel). */
   anchorLook() {
-    // the active cell (a column or sheet selection puts it on the first data row), never the header at sel.r0
+    // Use the active data cell, not a selected header.
     const [r0, c0] = this.cur ? [this.cur.r, this.cur.c] : [this.sel.r0, this.sel.c0];
     const cell = this.cell(r0, c0);
     const look = this.look(r0, c0) || {};
@@ -1986,8 +1981,7 @@ class Viewer {
   keepRanges(add) {
     if (!add) return (this.extra = []), true;
     if (this.extra.length >= K.MAX_RANGES - 1) {
-      // an eleventh range is refused in plain sight (a toast, read out too): the ten selected ones are kept, never
-      // silently replaced by the new one
+      // Refuse extra ranges without losing the selection.
       if (!(Date.now() - (this.maxSaid || 0) < 1500)) toast(this.w.selMax, "info");
       this.maxSaid = Date.now();
       return false;
@@ -2028,17 +2022,39 @@ class Viewer {
     return this.extra.length ? `${one} +${this.extra.length}` : one;
   }
 
+  get drafts() {
+    const file = K.workbookFileOf(this.att) || this.att;
+    if (!drafts.has(file)) drafts.set(file, new Map());
+    return drafts.get(file);
+  }
+
+  draftKey() {
+    return this.sheet.name + "!" + K.refName(this.cur.r, this.cur.c);
+  }
+
+  noteDraft() {
+    this.drafts.set(this.draftKey(), this.fbar.value);
+    this.markDraft(true);
+  }
+
+  markDraft(on = this.drafts.has(this.draftKey())) {
+    this.nameBox.textContent = this.selName() + (on ? " *" : "");
+    this.fbar.ariaDescription = on ? this.w.draft : "";
+  }
+
   syncFormula() {
+    this.draftAlert?.remove();
     const { r, c } = this.cur;
     const cell = this.cell(r, c);
-    this.fbar.value = this.editText(cell);
+    const value = this.drafts.get(this.draftKey());
+    this.markDraft(value != null);
+    this.fbar.value = value ?? this.editText(cell);
     this.fbar.classList.toggle("is-f", !!cell && cell[2].includes("f"));
   }
 
   // Sync the controls to the active selection.
   selected(scroll = true) {
     const { r, c } = this.cur;
-    this.nameBox.textContent = this.selName();
     this.syncFormula();
     if (scroll) this.reveal(r, c);
     this.paint();
@@ -2049,7 +2065,7 @@ class Viewer {
 
   tellPanel() {
     if (!this.assistOpen) return;
-    // the panel's chip and suggestions follow the selection (not on every arrow key of a fast move)
+    // Debounce fast keyboard navigation.
     clearTimeout(this.selTimer);
     this.selTimer = setTimeout(() => this.assist?.selectionChanged(), 150);
   }
@@ -2163,19 +2179,27 @@ class Viewer {
     if (e.key.length === 1 && !ctrl && !e.altKey) {
       e.preventDefault();
       this.fbar.value = e.key;
+      this.noteDraft();
       this.fbar.focus();
     }
   }
 
-  fbarKey(e) {
+  async fbarKey(e) {
+    if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      const op = K.editOp(this.sheet.name, this.cur.r, this.cur.c, this.fbar.value);
-      this.commit(op).then(() => this.grid.focus({ preventScroll: true }));
+      if (this.writing) return;
+      const value = this.fbar.value;
+      const op = K.editOp(this.sheet.name, this.cur.r, this.cur.c, value);
+      this.writing = true;
+      try {
+        await this.commit(op, "", false, { draft: { key: this.draftKey(), value } });
+      } finally { this.writing = false; }
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      this.fbar.value = this.editText(this.cell(this.cur.r, this.cur.c));
+      this.drafts.delete(this.draftKey());
+      this.syncFormula();
       this.grid.focus({ preventScroll: true });
     }
   }
@@ -2276,7 +2300,7 @@ class Viewer {
       moved = true;
       sel.r1 = r1;
       sel.c1 = c1;
-      this.nameBox.textContent = this.selName();
+      this.markDraft();
       this.paintSel();
       this.stats();
     };
@@ -2324,7 +2348,7 @@ class Viewer {
     const move = (ev) => {
       goal = K.fillTarget(base, this.cellAt(ev.clientX, ev.clientY));
       this.sel = { ...(goal ? goal.sel : base) };
-      this.nameBox.textContent = this.selName();
+      this.markDraft();
       this.paintSel();
     };
     const up = (ev) => {
@@ -2449,7 +2473,7 @@ class Viewer {
     return true;
   }
 
-  async commit(op, title = "", confirmed = false, { plain = false } = {}) {
+  async commit(op, title = "", confirmed = false, { plain = false, draft } = {}) {
     const w = this.w, adding = op.op === "add_sheet";
     if (this.readOnly()) return;
     if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
@@ -2462,7 +2486,7 @@ class Viewer {
         if (res.confirm && !confirmed) {
           // a deletion or a large overwrite: the person says yes first (never applied silently)
           if (!window.confirm(`${(res.lines || []).join("\n")}\n${w.confirmQ}`)) return;
-          return this.commit(op, title, true, { plain });
+          return this.commit(op, title, true, { plain, draft });
         }
         if (adding) return res.error;
         toast(res.error ? `${w.rejected} : ${res.error.replace(/^formule refusée : |^formula rejected: /i, "")}` : w.rejected, "error");
@@ -2470,6 +2494,7 @@ class Viewer {
       }
       this.redos = []; // a new edit: nothing left to redo
       save();
+      if (draft && this.drafts.get(draft.key) === draft.value) this.drafts.delete(draft.key);
       this.after(res, { plain });
       if (adding) {
         this.select({r:1,c:1});
@@ -2477,7 +2502,12 @@ class Viewer {
       }
     } catch (err) {
       if (adding) return err.message;
-      toast(String(err.message || err), "error");
+      const offline = draft && (err instanceof TypeError || err.status >= 500);
+      const text = offline ? fill(w.unsaved, { cell: draft.key }) : String(err.message || err);
+      if (!draft || !this.root?.isConnected) return toast(text, "error");
+      this.draftAlert?.remove();
+      this.draftAlert = h("p", { class: "wb-delivered", role: "alert" }, icon("alert"), h("span", { text }));
+      this.fwrap.append(this.draftAlert);
     }
   }
 
@@ -2523,7 +2553,7 @@ class Viewer {
     if (at) this.select(at, false, true);
     else this.keepSelection(sel, keep, was, !plain);
     if (plain && this.fmtFocus) {
-      // the pressed format button is a new node: the focus goes back to it (keyboard), never lost to the grid
+      // Restore keyboard focus to the rebuilt format button.
       const again = this.fmtBar.querySelector(`[data-fmt="${this.fmtFocus}"]`);
       this.fmtFocus = null;
       if (again) return again.focus({ preventScroll: true });
@@ -2541,7 +2571,7 @@ class Viewer {
     if (!inside || (sel.r0 === sel.r1 && sel.c0 === sel.c1 && !extra.length)) return;
     this.sel = { r0: sel.r0, c0: sel.c0, r1: sel.r1, c1: sel.c1 };
     this.extra = extra;
-    this.nameBox.textContent = this.selName();
+    this.markDraft();
     this.paint();
     this.stats();
     this.syncFmt();

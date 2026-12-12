@@ -1,13 +1,23 @@
 // Real Excel API, synthetic assistant delivery. No inference backend or account required.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 
 (async () => {
   const b = await chromium.launch();
   try {
-    const data = fs.readFileSync(path.resolve(__dirname, "../fixtures/data/classeur_ventes.xlsx"), "base64");
+    // Keep the original cells and chart. Whitespace in an uncompressed XML part pushes
+    // the real workbook past the inline storage limit, without checking in a large fixture.
+    const data = execFileSync(path.resolve(__dirname, "../../.venv/bin/python"), ["-I", "-c", `
+import io, sys, zipfile
+out = io.BytesIO()
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(out, 'w') as dst:
+    for name in src.namelist():
+        dst.writestr(name, src.read(name) + (b' ' * 310000 if name == 'docProps/core.xml' else b''))
+sys.stdout.buffer.write(out.getvalue())
+`, path.resolve(__dirname, "../fixtures/data/classeur_ventes.xlsx")]).toString("base64");
+    assert.ok(data.length > 400000);
     const page = await b.newPage({ viewport: { width: 1440, height: 900 }, locale: "fr-FR" });
     const errors = [], sent = [];
     page.setDefaultTimeout(7500);
@@ -93,6 +103,10 @@ const path = require("node:path");
     assert.equal((await exported).postDataJSON().patches.length, 3);
     assert.equal(await (await done).failure(), null);
     await page.reload({ waitUntil: "networkidle" });
+    const ref = await page.evaluate(() => JSON.parse(localStorage.getItem("bird.conv." +
+      localStorage.getItem("bird.current"))).turns.find(t => t.files?.length).files[0]);
+    assert.equal(ref.data, null);
+    assert.match(ref.localRevision || "", /^[a-f0-9]{32}$/);
     await readState();
     assert.equal(await page.evaluate(() => window.book.file.wb.patches.length), 3);
     await opener.click();

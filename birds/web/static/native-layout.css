@@ -50,3 +50,21 @@
 .dr .ne-slide .ne-block .ne-text {line-height:1.16;padding:0;scrollbar-width:thin}
 .ne-slide .ne-block:not(.ne-active) {min-height:0}
 .ne-slide .ne-block:not(.ne-active) .ne-text {scrollbar-width:none}
+@media(max-width:509px) {
+  .dr.nc-deck:has(.ne-text:focus) .dr-stage {contain:layout; padding-block:86px}
+  .dr .ne-slide .ne-text:focus {
+    position:fixed; inset:8px 10px auto; width:auto; height:68px; z-index:6;
+    padding:8px 11px; background:white!important; outline:2px solid #2470f4; border-radius:9px;
+    line-height:1.4; align-content:start!important
+  }
+  .ne-slide .ne-text:focus,.ne-slide .ne-text:focus span {font-size:17px!important; color:#182536!important}
+  @media(max-height:740px) {
+    .dr.nc-deck:has(.ne-text:focus) .dr-stage {padding-bottom:10px}
+  }
+  @media(max-height:639px) {
+    .nc-deck:has(.ne-text:focus) .nf-strip {display:none!important}
+  }
+  @media(max-height:500px) {
+    .nc-deck:has(.ne-text:focus) :is(.ne-info,.nc-dock) {display:none}
+  }
+}

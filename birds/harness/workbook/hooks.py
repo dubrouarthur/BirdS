@@ -243,17 +243,18 @@ def _selection_for(selection: dict | None, name: str) -> dict | None:
 
 def load(path: Path, name: str, patches: list, lang: str = "fr"):
     """(state, replay error or ''): the workbook with the browser's patch log replayed."""
-    from birds.harness.workbook.ops import State, apply, replay, validate
+    from birds.harness.workbook.ops import State, apply, validate
 
     st = State(open_book(path, name))
     for i, p in enumerate(patches[:MAX_PATCHES]):
         try:
-            apply(st, validate(p, st), lang=lang)
+            apply(st, validate(p, st), lang=lang, with_diff=False)
         except Exception as e:  # noqa: BLE001 - malformed history must never expose a half-applied patch
             # apply mutates the book operation by operation. Rebuild only on failure,
             # from the original and the complete patches before the failed one.
             clean = State(open_book(path, name))
-            replay(clean, patches[:i], lang)
+            for prior in patches[:i]:
+                apply(clean, validate(prior, clean), lang=lang, with_diff=False)
             return clean, str(e) or type(e).__name__
     return st, HISTORY_FULL[lang] if len(patches) > MAX_PATCHES else ""
 

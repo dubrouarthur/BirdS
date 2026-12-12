@@ -46,6 +46,21 @@ test("slimForSync drops what cannot travel and keeps the documents' versions", (
   assert.deepEqual(out.turns[1].files.map((f) => [f.name, f.data === null]), [["big", true], ["ok", false]]);
 });
 
+test("a conflicting manual revision or spreadsheet patch survives equal chat text and a longer remote chat", () => {
+  const file = (data, name = "Rapport-v2.docx", wb) => ({
+    role: "assistant", id: "same", files: [{ name, data, nativeEdit: !wb, wb }],
+  });
+  const first = file("AAAA"), second = file("BBBB");
+  assert.equal(D.resolve([first], [second]), "fork");
+  assert.equal(D.resolve([first], [first, second]), "take");
+  assert.equal(D.resolve([first], [second, first]), "fork");
+  assert.equal(D.resolve([first], [structuredClone(first)]), "same");
+  const x = value => file("AAAA", "test.xlsx", { patches: [{id:"p",ops:[{value}]}] });
+  assert.equal(D.resolve([x(1)], [x(2)]), "fork");
+  assert.equal(D.resolve([x(1)], [x(1)]), "same");
+  assert.equal(D.resolve([file(null)], [{role:"assistant", id:"same"}]), "same");
+});
+
 test("resolve: same, push, take, fork", () => {
   assert.equal(D.resolve(turns(2), turns(2)), "same");
   assert.equal(D.resolve(turns(4), turns(2)), "push");

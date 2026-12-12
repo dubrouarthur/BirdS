@@ -388,10 +388,13 @@ def needs_confirm(patch: dict, state: State) -> str | None:
 # ---------------------------------------------------------------- applying
 
 
-def apply(state: State, patch: dict, *, lang: str = "fr") -> dict:
+def apply(state: State, patch: dict, *, lang: str = "fr", with_diff: bool = True) -> dict:
     """Apply a validated patch: {facts, diff, unchecked, version}. Raises PatchError (the state is then unusable:
     the caller replays from the file)."""
-    before = _snapshot(state)
+    # History restoration consumes the resulting state, never the transient cell diff.
+    # Still warm formula dependencies in the same order as for a live edit.
+    state.book.compute_all()
+    before = _snapshot(state) if with_diff else None
     facts: list[dict] = []
     unchecked: list = []
     touched: set = set()
@@ -408,8 +411,8 @@ def apply(state: State, patch: dict, *, lang: str = "fr") -> dict:
             fact = {"op": op["op"], **got}
             fact["target"] = target_of(state, fact)
             facts.append(fact)
-    after = _snapshot(state)
-    diff = _diff(state, before, after, touched, lang)
+    state.book.compute_all()
+    diff = _diff(state, before, _snapshot(state), touched, lang) if before is not None else None
     state.version += 1
     entry = {"title": patch.get("title") or "", "facts": facts, "origin": patch.get("origin", "bird"),
              "version": state.version}  # fmt: skip
@@ -433,7 +436,6 @@ def replay(state: State, patches: list, lang: str = "fr") -> list[dict]:
 
 def _snapshot(state: State) -> dict:
     book = state.book
-    book.compute_all()
     snap = {}
     for s in book.sheets:
         for (r, c), raw in s.cells.items():
@@ -466,7 +468,7 @@ def _diff(state: State, before: dict, after: dict, touched: set, lang: str) -> d
         changed.append(k)
     sheets = [s.name for s in state.book.sheets]
     order = {n: i for i, n in enumerate(sheets)}
-    changed.sort(key=lambda k: (order.get(k[0], 99), k[2], k[1]))
+
     def kind_of(k):
         b = before.get(k, (None, None, "General"))
         a = after.get(k, (None, None, "General"))

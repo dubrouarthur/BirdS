@@ -81,8 +81,11 @@ def _shapes(data: bytes) -> list[list[dict]]:
         for sh in s.shapes:
             if sh.left is None or sh.width is None:
                 continue
-            boxes.append({"x": sh.left / emu, "y": sh.top / emu, "w": sh.width / emu, "h": sh.height / emu,
-                          "text": bool(getattr(sh, "has_text_frame", False) and sh.text_frame.text.strip())})
+            box = {"x": sh.left / emu, "y": sh.top / emu, "w": sh.width / emu, "h": sh.height / emu,
+                   "text": sh.text_frame.text.strip() if sh.has_text_frame else ""}
+            if sh.has_table and len(sh.table.rows):
+                box["headers"] = [c.text for c in sh.table.rows[0].cells]
+            boxes.append(box)
         out.append(boxes)
     return out
 
@@ -118,6 +121,68 @@ def _overlap(a: dict, b: dict) -> float:
     return x * y
 
 
+def _visible(slide: dict, shapes: list[dict]) -> dict:
+    """Roles come from birddeck. Check the actual text and table headings, never the truncated log or notes."""
+    boxes = []
+    for box in slide.get("boxes") or []:
+        if box.get("role") not in {"title", "column-title", "message", "item", "table", "takeaway"}:
+            continue
+        # birddeck stores coordinates rounded to 0.001 inch. An ambiguous match gives no evidence.
+        matches = [s for s in shapes if (s["text"] or s.get("headers"))
+                   and all(k in box and abs(s[k] - box[k]) < .001 for k in ("x", "y", "w", "h"))]
+        if len(matches) == 1:
+            boxes.append({"role": box["role"], **matches[0]})
+    return {**slide, "boxes": boxes}
+
+
+# Exact, unambiguous headings only. Require BOTH equivalents in the visible deck,
+# not just a language setting or a guess from capitalisation, spelling or word endings.
+_LABELS = (
+    ("before", "avant"), ("after", "après"), ("today", "aujourd’hui"), ("tomorrow", "demain"),
+    ("strengths", "forces"), ("weaknesses", "faiblesses"), ("risks", "risques"), ("benefits", "avantages"),
+    ("advantages", "avantages"), ("disadvantages", "inconvénients"), ("threats", "menaces"),
+    ("opportunities", "opportunités"), ("cost", "coût"), ("costs", "coûts"), ("price", "prix"),
+    ("duration", "durée"), ("time", "temps"), ("quality", "qualité"), ("quantity", "quantité"),
+    ("target", "objectif"), ("results", "résultats"), ("sales", "ventes"), ("growth", "croissance"),
+    ("total cost", "coût total"), ("short term", "court terme"), ("long term", "long terme"),
+    ("natural", "naturel"), ("artificial", "artificiel"), ("plastic", "plastique"), ("wood", "bois"),
+    ("new", "neuf"), ("used", "occasion"), ("public sector", "secteur public"), ("private sector", "secteur privé"),
+)
+
+
+def _mixed_headers(slides: list[dict], lang: str | None, request: str) -> str:
+    """Flag one pair, without quoting potentially untrusted headings back to the agent."""
+    if lang not in ("fr", "en") or re.search(
+        r"\b(?:biling\w*|multiling\w*|tradu\w*|translat\w*|verbatim|mot pour mot|word for word|"
+        r"fr[/ -]en|en[/ -]fr)\b", request, re.I
+    ):
+        return ""
+    other_language = r"\b(?:anglais|english)\b" if lang == "fr" else r"\b(?:français|french)\b"
+    if re.search(other_language, request, re.I):
+        return ""
+    pairs = dict(_LABELS) if lang == "fr" else {fr: en for en, fr in _LABELS}
+    language = "French" if lang == "fr" else "English"
+    body = "\n".join(b.get("text", "") for slide in slides for b in slide.get("boxes") or []
+                     if b.get("role") in ("title", "item", "message", "takeaway")).casefold().replace("'", "’")
+    for i, slide in enumerate(slides, 1):
+        labels = []
+        for box in slide.get("boxes") or []:
+            if box.get("role") == "column-title":
+                labels.append(box.get("text", ""))
+            elif box.get("role") == "table":
+                labels.extend(box.get("headers") or [])
+        found = set()
+        for label in labels:
+            key = " ".join(label.casefold().split()).replace("'", "’")
+            if key in pairs and not re.search(r"\b" + re.escape(key) + r"\b", request, re.I):
+                if re.search(r"\b" + re.escape(pairs[key]) + r"\b", body):
+                    found.add(pairs[key])
+        if len(found) >= 2:
+            return (f"slide {i}: {len(found)} column headers switch language. Reuse the {language} terms "
+                    "already visible in the deck, keeping supplied names and data intact.")
+    return ""
+
+
 def _copied_points(slides: list[dict]) -> str:
     """At most one repair hint for substantial copied prose. Leave units, amounts and signs intact."""
     earlier = {}
@@ -148,27 +213,40 @@ def editorial_issues(manifest: dict, request: str = "") -> list[str]:
     """Catch repeated evidence, empty comparisons and contact-only conclusions on first drafts."""
     out = []
     takeaways = {}
-    refrain = re.search(r"\b(?:r[eé]p[eè]te\w*|refrain|slogan|repeat\w*|motto|tagline)\b", request, re.I)
-    if not refrain and not re.search(r"\b(?:mot pour mot|à l.identique|verbatim|word for word)\b", request, re.I):
+    refrain = re.search(r"\b(?:r[eé]p[eè]te\w*|refrain|slogan|repeat\w*|motto|tagline|"
+                        r"mot pour mot|à l.identique|verbatim|word for word)\b", request, re.I)
+    if headers := _mixed_headers(manifest.get("slides", []), manifest.get("lang"), request):
+        out.append(headers)
+    if not refrain:
         copied = _copied_points(manifest.get("slides", []))
         if copied:
             out.append(copied)
     contact = r"\b(?:contacts?|coordonn[ée]es|adresses?|addresses|sites?|liens?|links?|visit\w*|pratiqu\w*|infos?|ressources?|practical|useful|booking|r[ée]serv\w*|acc[èe]s)\b"
+    repeated = False
     for i, slide in enumerate(manifest.get("slides", []), 1):
         layout = slide.get("layout")
         title = str(slide.get("title") or "").casefold()
         boxes = slide.get("boxes") or []
-        if not refrain:
+        if not refrain and not repeated:
             for b in boxes:
                 if b.get("role") != "message":
                     continue
-                key = tuple(re.findall(r"\w+", str(b.get("text") or "").casefold()))
+                # Preserve signs, units and decimal separators. Opposite results are not a repeated takeaway.
+                key = tuple(str(b.get("text") or "").casefold().replace("’", "'").rstrip(".!?").split())
                 if len(key) < 9:
                     continue
                 prev = takeaways.setdefault(key, i)
                 if prev != i:
-                    out.append(f"slide {i}: takeaway repeats slide {prev}. Give one new implication of this "
+                    # A near-match alone never blocks a draft. Point out a shared long ending only
+                    # when an exact copy already needs fixing (e.g. a third slide changes the subject).
+                    size = len(key) - 2
+                    similar = [n for other, n in takeaways.items() if n != prev and size >= 12
+                               and size < len(other) <= size + 3 and key[-size:] == other[-size:]
+                               and not re.search(r"[\d+−-]", " ".join(key[:2] + other[:-size]))]
+                    tail = f" The same long ending also appears on slide {similar[0]}." if similar else ""
+                    out.append(f"slide {i}: takeaway repeats slide {prev}.{tail} Give one new implication of this "
                                "slide's evidence, or remove the repeated message.")
+                    repeated = True
                     break
         if layout == "two_columns":
             # A common failure is splitting the title into four pieces, two per column.
@@ -246,7 +324,8 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
                 and not s.get("charts") and not s.get("tables"):  # fmt: skip
             out.append(f"{tag}: the slide is empty — give it content or remove it")
     if previous is None:
-        out.extend(editorial_issues(manifest, request))
+        visible = [_visible(slide, shapes[i] if i < len(shapes) else []) for i, slide in enumerate(slides)]
+        out.extend(editorial_issues({**manifest, "slides": visible}, request))
     lays = [s.get("layout") for s in slides]
     # A revision keeps its own length and layout choices. Never ask the model to pad a short deck,
     # redesign existing slides, or restore a figure the person just asked to replace.

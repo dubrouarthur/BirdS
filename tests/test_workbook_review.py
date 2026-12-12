@@ -20,6 +20,27 @@ from tests.test_workbook_formula import ev
 DATA = Path(__file__).parent / "fixtures" / "data"
 
 
+@pytest.mark.parametrize("invalid_tail", [False, True])
+def test_load_replays_history_without_rebuilding_discarded_diffs(tmp_path, monkeypatch, invalid_tail):
+    source = _messy_xlsx(tmp_path)
+    patches = [{"ops": [{"op": "set_values", "range": "'Données 2026'!C4", "values": [[n]]}]} for n in (10, 12)]
+    live = O.State(open_book(source))
+    reports = O.replay(live, patches)
+    assert all(r["diff"]["total"] >= 3 for r in reports)
+    if invalid_tail:
+        patches.append({"ops": [{"op": "missing_operation"}]})
+    with monkeypatch.context() as m:
+        m.setattr(O, "_snapshot", lambda *_: pytest.fail("no diff snapshots when restoring known changes"))
+        restored, error = H.load(source, source.name, patches)
+    assert bool(error) == invalid_tail
+    assert restored.version == live.version == 3 and restored.history == live.history
+    for r in (4, 9):
+        assert restored.book.value("Données 2026", r, 5) == live.book.value("Données 2026", r, 5)
+    # A subsequent live edit still reports changed formulas, including the total.
+    patch = {"ops": [{"op": "set_values", "range": "'Données 2026'!D4", "values": [[11]]}]}
+    assert O.replay(live, [patch]) == O.replay(restored, [patch])
+
+
 def _messy_xlsx(tmp_path: Path) -> Path:
     """A report as people make them: a merged title, a group header row above the real header, an empty row in the
     data, a « Total » row, a text cell that reads like a formula."""

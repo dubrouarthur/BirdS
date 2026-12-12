@@ -526,6 +526,7 @@ function slimTurn(turn) {
 
 function saveConv(conv = state.conv) {
   if (!conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
+  let persisted;
   if (!conv.turns.length) {
     store.set(`bird.conv.${conv.id}`, null);
     state.convs = state.convs.filter((c) => c.id !== conv.id);
@@ -553,7 +554,7 @@ function saveConv(conv = state.conv) {
       return;
     }
     laterBodies.delete(conv.id);
-    writeBody(conv);
+    persisted = writeBody(conv);
   }
   store.set("bird.convs", JSON.stringify(state.convs));
   // a conversation saved in the background (its answer ended after a switch) never takes the "current" slot
@@ -561,6 +562,7 @@ function saveConv(conv = state.conv) {
     store.set("bird.current", conv.turns.length ? conv.id : null);
   if (conv.turns.length) wsp.touch(conv); // the synced workspace: sent in 2 s (never a temporary chat)
   sidebarSoon();
+  return persisted;
 }
 
 const laterBodies = new Map(); // conversation id -> conversation: a write coalesced during its answer
@@ -591,18 +593,32 @@ function sidebarSoon() {
   });
 }
 
+// Do not parse the whole stored conversation on every streaming flush. Only
+// reconcile tabs which saw an external write. Keep the current model input intact.
+const changedElsewhere = new WeakSet();
+window.addEventListener("storage", e => {
+  if (!e.newValue || !e.key?.startsWith("bird.conv.")) return;
+  const id = e.key.slice("bird.conv.".length);
+  const conv = state.conv?.id === id ? state.conv : running.get(id)?.conv;
+  if (conv) changedElsewhere.add(conv);
+});
+
 function writeBody(conv) {
-  let saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+  const key = `bird.conv.${conv.id}`, body = slim(conv);
+  if (changedElsewhere.has(conv)) kept.includeRevisions(kept.revisions(body, store.json(key, null)));
+  const json = JSON.stringify(body);
+  let saved = store.set(key, json);
   // storage full: first the bodies safely kept on the person's account (they come back when opened)
   for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
-    saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+    saved = store.set(key, json);
   for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
     const oldest = state.convs.pop(); // storage full: let the oldest conversation go
     store.set(`bird.conv.${oldest.id}`, null);
     store.set(`bird.draft.${oldest.id}`, null);
-    saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+    saved = store.set(key, json);
     if (i === 0) toast(t("toast.storage"), "error");
   }
+  return saved;
 }
 // printing shows the whole conversation, the older exchanges of a long one included (turns.js draws them lazily)
 window.addEventListener("beforeprint", () => T?.drawAll?.());
@@ -1019,7 +1035,7 @@ function renderSidebar() {
             conv.title = value;
             conv.titled = true; // the user's own title: never replaced by a proposed one
             conv.userTitled = true; // nor by editing the first question
-            store.set(`bird.conv.${c.id}`, JSON.stringify(slim(conv)));
+            writeBody(conv);
           }
           store.set("bird.convs", JSON.stringify(state.convs));
           wsp.flagged(c.id); // the new title follows on the other devices

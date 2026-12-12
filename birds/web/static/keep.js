@@ -7,7 +7,7 @@ export const KEEP_BYTES = 40_000_000;
 export const KEEP_DAYS = 30;
 export const KEEP_FILE_B64 = 400_000;
 const GENERATED_IMAGE = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
-const OFFICE = /\.(?:docx|pptx)$/i;
+const OFFICE = /\.(?:docx|pptx|xls[xm]?)$/i;
 const DB = "bird-files";
 const STORE = "files";
 
@@ -80,6 +80,28 @@ export async function keepGenerated(conv, turn, file) {
   }
   const key = generatedKey(turn, file);
   return !!key && keep(conv.id, "generated", key, { content: file.data });
+}
+
+// Manual Word and PowerPoint edits are immutable additions. Only join files from
+// the same assistant turn. Never transfer chat messages, hidden turns or shares.
+export function revisions(conv, stored) {
+  const found = new Map();
+  if (!conv?.id || conv.temp || stored?.id !== conv.id || stored.temp || !Array.isArray(stored.turns)) return found;
+  const visible = t => t?.id && t.role === "assistant" && !t.shared && !t.hidden;
+  const byId = new Map(conv.turns.filter(visible).map(t => [t.id,t]));
+  for (const prior of stored.turns) {
+    const turn = visible(prior) && byId.get(prior.id);
+    if (!turn || !Array.isArray(prior.files)) continue;
+    const known = new Set((turn.files || []).map(f => f.name));
+    const added = prior.files.filter(f => f?.nativeEdit === true && /\.(docx|pptx)$/i.test(f.name) &&
+      !known.has(f.name) && (f.data || generatedKey(turn,f)));
+    if (added.length) found.set(turn,added);
+  }
+  return found;
+}
+
+export function includeRevisions(found) {
+  for (const [t,files] of found) t.files = [...files,...(t.files || [])];
 }
 
 /** Every record of a conversation, by kind/name (their last use is refreshed). */

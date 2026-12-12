@@ -1,6 +1,6 @@
 # Bird · Feuille de route du 12 décembre 2026
 
-[Avancement des cinq chantiers et résultats des vérifications](validation-cinq-axes-2026-12-12.md)
+[Vérifications des éditeurs et résultats de performance](editeurs-et-reprise-2026-12-12.md) · [Avancement des cinq chantiers et résultats des vérifications](validation-cinq-axes-2026-12-12.md)
 
 [Galerie des thèmes natifs](themes-bird-2026-12-12.md) · [Avancées de l’agent et essais à mener](agent-cli-2026-12-12.md)
 
@@ -12,12 +12,13 @@ La première mesure de qualité est la réussite de la demande vérifiée côté
 
 | Priorité | Chantier | État vérifié le 12 décembre | Prochaine preuve attendue |
 |---|---|---|---|
-| P0 | Atelier | Sur 13 événements, 8 tours terminés, 3 partiels malgré un commit et 2 replis. Le rapprochement du registre est testé localement. | Rejouer l’écriture et la commande en erreur. Comparer les états Railway et Bird au-delà de 15 minutes d’inactivité, d’abord en simulation. |
+| P0 | Atelier | Le CLI reconnaît un test corrigé même si son délai change. Les écritures non résolues restent visibles. | Identifier les causes des trois tours partiels relevés dans l’échantillon initial. Vérifier les états Railway au-delà du délai d’inactivité. |
 | P0 | Bird Image | Collage et import corrigés. Un essai synthétique de retouche chez le fournisseur a pris 79 s. | Recharger le chat, corriger la dernière image et reprendre l’original. Confirmer l’image de référence et une seule consommation par opération réussie. |
-| P0 | Documents et versions | Word et PowerPoint demandent confirmation avant abandon et protègent la sauvegarde en cours. L’agent peut reprendre le fichier enregistré. Excel testé après export explicite. | Sur deux onglets puis après une coupure, préserver les deux modifications et empêcher l’écriture sur une version dépassée. Joindre les changements Excel locaux avec accord. |
-| P0 | Présentations | Le cas des sapins produit un PPTX. La lecture a révélé des répétitions et deux en-têtes en anglais. | Rejouer dix sujets avec les nouveaux contrôles. Évaluer le premier jet puis la version corrigée sur le fond, les sources, la langue et le rendu. |
-| P1 | Chat et éditeurs | Le champ de saisie reste dans le panneau. La flèche de défilement s’écarte des commandes du Classeur. | Grouper puis répartir les objets, tester un rapport de 20 pages et un classeur de 50 000 lignes. |
-| P1 | Mobile | Barre vérifiée dès 320 px et connexion GitHub accessible en paysage à 740 × 360 px. | Rendre le texte des diapositives lisible pendant la saisie par un zoom centré sur la sélection. Vérifier le retour à la vue entière, le clavier et la rotation sur iOS et Android. |
+| P0 | Documents et versions | Word et PowerPoint conservent les révisions d’un même échange ouvert dans deux onglets. Un conflit de numérotation laisse le choix de conserver une autre version. | Vérifier sur deux appareils la réconciliation des modifications et les limites de stockage des fichiers volumineux. |
+| P0 | Présentations | Les comparaisons utilisent des textes et tableaux natifs. Sur le cas des sapins, le contrôle repère les deux en-têtes anglais et les puces copiées. | Évaluer dix premiers jets du modèle sur des sujets variés. Mesurer les faux positifs et le résultat après correction. |
+| P0 | Classeur | Après une panne, la barre de formule conserve la saisie de chaque cellule tant que le fichier reste en mémoire. Les grands classeurs livrés sont conservés localement dans les limites du navigateur. | Gérer les modifications Excel concurrentes et récupérer un brouillon après fermeture de la page, avec accord de la personne. |
+| P1 | Chat et éditeurs | Un rapport de 20 pages et un classeur de 50 000 lignes ont été modifiés, exportés et relus via les API locales. | Tester les mêmes fichiers dans une conversation longue. Grouper puis répartir les objets. |
+| P1 | Mobile | Sur un écran de 320 px simulé, un texte de diapositive passe de 5,6 à 17 px pendant la saisie. Sa taille native est intacte après l’export. | Valider le clavier, la dictée et la rotation sur iOS et Android physiques. |
 | P1 | Microsoft 365 | Commandes Windows et Mac contrôlées par empreinte. Complément testé avec hôtes simulés. | Installer sur deux postes réels, créer le budget familial, changer la sélection pendant l’attente et contrôler les formules dans Excel. |
 | P1 | Latence et 429 | Les lectures ciblées ont réduit de 86 % et 92 % le texte de deux réponses d’outil. | Mesurer le temps réel par phase, médiane et 95e centile. Suspendre les appels facultatifs uniquement pour la ressource saturée. |
 | P0 | Agent | Le contrôle après la réponse de Qwen Code 0.29.9 signale les livraisons manquantes et les défauts de rendu connus. Les essais inspirés de Gemini CLI et Qwen Code 1 restent à mesurer. | Vérifier les livraisons en plusieurs langues. Réduire les anciennes sorties relisibles, préserver les décisions, poser une question sans interrompre une tâche et restaurer uniquement les fichiers choisis. |

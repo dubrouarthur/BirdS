@@ -42,6 +42,58 @@ def test_retry_compares_full_edits_without_putting_identity_on_wire(body, other,
     assert not checks.pending and not checks._keys
 
 
+@pytest.mark.parametrize(("retry", "fixed"), [
+    ({"timeout": 30000}, True),
+    ({"is_background": False}, True),
+    ({"description": "Recheck", "timeout": 60000, "is_background": False}, True),
+    ({"timeout": 30000, "command": "python3 -B other.py"}, False),
+    ({"timeout": 30000, "directory": "other"}, False),
+    ({"timeout": 30000, "is_background": True}, False),
+    ({"timeout": True}, False),
+    ({"timeout": -1}, False),
+    ({"timeout": 0}, False),
+    ({"timeout": 600001}, False),
+])
+def test_only_the_same_foreground_check_can_recover_after_a_timeout(retry, fixed):
+    checks = atelier_turn._Checks()
+    mapper = Mapper()
+    mapper.on_tool_start = checks.record_start
+    base = {"command": "python3 -B check.py", "directory": "private"}
+    for i, args in enumerate([{**base, "timeout": 25}, {**base, **retry}]):
+        use = {"type": "tool_use", "name": "run_shell_command", "id": str(i), "input": args}
+        result = {"type": "tool_result", "tool_use_id": str(i), "is_error": i == 0,
+                  "content": "Command timed out after 25ms before it could complete." if i == 0 else "ok"}
+        [start] = mapper.feed(json.dumps({"type": "assistant", "message": {"content": [use]}}))
+        end, _ = mapper.feed(json.dumps({"type": "user", "message": {"content": [result]}}))
+        checks.observe(start)
+        checks.observe(end)
+        if not i:
+            assert checks.incident()["tool_cause"] == "timeout"
+    assert checks.recovered is fixed and bool(checks.failures) is not fixed
+    assert not checks.pending and not checks._keys
+    assert "private" not in repr(checks.__dict__) and "check.py" not in repr(checks.__dict__)
+
+
+@pytest.mark.parametrize("target", ["private/app.py", "other/app.py"])
+def test_shell_recovery_does_not_cancel_an_unresolved_file_write(target):
+    checks = atelier_turn._Checks()
+    actions = [
+        ("write_file", {"file_path": "private/app.py", "content": "old"}, "error"),
+        ("run_shell_command", {"command": "pytest"}, "error"),
+        ("write_file", {"file_path": target, "content": "new"}, "done"),
+        ("run_shell_command", {"command": "pytest", "timeout": 60000}, "done"),
+    ]
+    for i, (tool, args, result) in enumerate(actions):
+        checks.observe(dict(index=i, tool=tool, arguments=args, status="running"))
+        checks.observe(dict(index=i, tool=tool, status=result))
+    assert checks.recovered and not checks.pending
+    if target == "private/app.py":
+        assert not checks.incident() and "nouvel essai" in checks.notice("fr")
+    else:
+        assert checks.incident()["tool_family"] == "file_write" and checks.incident()["tool_failures"] == 1
+        assert "file change failed" in checks.notice("en") and "command" not in checks.notice("en")
+
+
 def test_shell_errors_have_an_error_code_in_the_saved_conversation():
     details = ("Directory: (root)\nOutput (stdout and stderr combined): diagnostic\nExit Code: 0\n"
                "Execution Error: (none)\nExit Code: 7\nSignal: (none)\nProcess Group PGID: (none)")

@@ -75,7 +75,8 @@ export function splitCss(text, ctx = []) {
       prelude += c;
       j++;
     }
-    prelude = prelude.replace(/\s+/g, " ").trim();
+    // Whitespace in quoted attribute selectors contributes to which elements match.
+    prelude = prelude.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\s+/g, (s) => /^\s/.test(s) ? " " : s).trim();
     if (end === ";" || !end) {
       if (prelude) out.push({ kind: "stmt", ctx, prelude, text: `${prelude};` });
       i = j + 1;
@@ -119,14 +120,30 @@ export function allRules() {
   );
 }
 
-/** A rule's identity across files: its conditions and its text, whitespace folded. */
-export const ruleKey = (r) => `${r.ctx.join(" | ")} ## ${r.text.replace(/\s+/g, " ").trim()}`;
+/** Compare the same serialization on both sides, including whitespace in values. */
+export const ruleKey = (r) => `${r.ctx.join(" | ")} ## ${compactRule(r)}`;
 
-/** Keep one rule per line in the blocking sheet. Only fold indentation after a
- * newline, never spaces inside strings or a CSS escape that continues a line. */
-function compactRule(text) {
-  // Custom properties expose even their internal whitespace through the CSSOM.
-  return text.includes("\\") || /[{;]\s*--/.test(text) ? text : text.replace(/\n[ \t]*/g, " ");
+/** Strip only declaration separators in flat blocks. Keep selectors, comments,
+ * escapes and custom properties (their whitespace is observable) intact. */
+function compactRule({ kind, prelude, text }) {
+  if (text.includes("\\") || /[{;]\s*--/.test(text.replace(/\/\*[\s\S]*?\*\//g, ""))) return text;
+  text = text.replace(/\/\*[\s\S]*?\*\/|\n[ \t]*/g, (s) => s.startsWith("/") ? s : " ");
+  const body = text.slice(prelude.length + 2, -1);
+  if (kind === "stmt" || /[{}]/.test(body)) return text;
+  const declarations = [];
+  let start = 0, depth = 0;
+  // A comment, quoted value or function argument can itself contain a semicolon.
+  for (const token of (body + ";").matchAll(/\/\*[\s\S]*?\*\/|"[^"]*"|'[^']*'|[;()[\]]/g)) {
+    const c = token[0];
+    if (c === "(" || c === "[") depth++;
+    if (c === ")" || c === "]") depth--;
+    if (depth < 0) return text;
+    if (c !== ";" || depth) continue;
+    const part = body.slice(start, token.index).replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, "");
+    if (part) declarations.push(part.replace(/^([-a-z]+):[ \t\r\n\f]+/i, "$1:"));
+    start = token.index + 1;
+  }
+  return depth ? text : `${prelude} {${declarations.join(";")}}`;
 }
 
 /** The kept rules as one sheet: consecutive rules under the same conditions share their wrappers. */
@@ -136,13 +153,12 @@ export function writeCss(rules) {
   for (const r of rules) {
     let same = 0;
     while (same < open.length && same < r.ctx.length && open[same] === r.ctx[same]) same++;
-    for (let d = open.length; d > same; d--) css += `${"  ".repeat(d - 1)}}\n`;
-    for (let d = same; d < r.ctx.length; d++) css += `${"  ".repeat(d)}${r.ctx[d]} {\n`;
+    css += "}\n".repeat(open.length - same);
+    for (let d = same; d < r.ctx.length; d++) css += `${r.ctx[d]} {\n`;
     open = r.ctx.slice();
-    css += "  ".repeat(open.length) + compactRule(r.text.trim()) + "\n";
+    css += compactRule(r) + "\n";
   }
-  for (let d = open.length; d > 0; d--) css += `${"  ".repeat(d - 1)}}\n`;
-  return css;
+  return css + "}\n".repeat(open.length);
 }
 
 // ------------------------------------------------------------------ the states looked at (Playwright)
@@ -470,5 +486,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const css = writeCss(kept);
   fs.writeFileSync(OUT, css);
   const total = sheetNames().reduce((a, n) => a + fs.statSync(path.join(STATIC, n)).size, 0);
-  console.log(`${kept.length} rules, ${css.length} bytes (of ${total})`);
+  console.log(`${kept.length} rules, ${Buffer.byteLength(css)} bytes (of ${total})`);
 }
