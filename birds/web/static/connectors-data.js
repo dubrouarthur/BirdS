@@ -5,7 +5,7 @@
 
 export const KEY = "bird.connectors"; // signed out: [{id, label, url, auth, about, tools, sealed?}]
 export const ACCOUNT_KEY = "bird.connectors.account"; // signed in: {owner, n}, how many the account had last time
-export const DONE_KEY = "bird.connectors.done"; // the authorization tab tells this one: {id, label, at}
+export const DONE_KEY = "bird.connectors.done"; // the authorization tab tells this one: {id, account, at}
 export const MAX = 20;
 const AUTH = new Set(["none", "bearer", "header", "oauth"]);
 const SOURCES = new Set(["bird", "registry", "address"]);
@@ -72,7 +72,7 @@ export function writeLocal(storage, list) {
     else storage.removeItem(KEY);
     return clean;
   } catch {
-    return list; // a private window: the connector lasts as long as the page
+    return null; // No in-memory copy: the next chat request reads from this storage.
   }
 }
 
@@ -181,9 +181,11 @@ export function authKey(c) {
 }
 
 /** The tools line: [key, vars] — known only for Bird's checked catalogue, else after connecting. */
-export function toolsKey(c) {
+export function toolsKey(c, connected = false) {
+  if (connected && c.tools === 0) return ["cn.tools.n", { n: 0 }];
   if (c.tools === null || c.tools <= 0) return ["cn.tools.later", {}];
   if (c.readOnly !== null && c.readOnly === c.tools) return ["cn.tools.ro", { n: c.tools }];
+  if (connected && c.readOnly > 0) return ["cn.tools.mixed", { n: c.tools, ro: c.readOnly }];
   return [c.tools === 1 ? "cn.tools.one" : "cn.tools.n", { n: c.tools }];
 }
 

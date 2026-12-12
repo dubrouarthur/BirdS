@@ -19,14 +19,16 @@ const title = document.createElement("h1");
 title.textContent = `Bird · ${tr("cn.set.title")}`;
 msg.before(title);
 if (rec && !error) {
+  let saved = !!rec.account;
   try {
     const st = window.localStorage;
-    if (!rec.account) D.writeLocal(st, D.upsert(D.readLocal(st), rec));
-    st.setItem(D.DONE_KEY, JSON.stringify({ id: rec.id, label, tools: (rec.tools || []).map((x) => x.name).slice(0, 64), at: Date.now() }));
+    if (!rec.account) saved = !!D.writeLocal(st, D.upsert(D.readLocal(st), rec));
+    if (saved) st.setItem(D.DONE_KEY, JSON.stringify({ id: rec.id, account: !!rec.account, at: Date.now() }));
   } catch {
-    /* a private window: the chat's tab cannot hear; reloading it after signing in shows the account's */
+    /* A browser may block storage. An account connection still exists on the server. */
   }
-  msg.textContent = tr("cn.done.ok", { name: label || "MCP" });
+  if (!saved) msg.setAttribute("role", "alert");
+  msg.textContent = saved ? tr("cn.done.ok", { name: label || "MCP" }) : tr("cn.storage.error");
 } else {
   msg.setAttribute("role", "alert");
   msg.textContent = tr("cn.done.fail", { why: error || tr("cn.error") });

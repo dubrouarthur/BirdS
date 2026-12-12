@@ -122,6 +122,11 @@ async function run(browser, cfg) {
   await page.waitForSelector("#composer-input");
   check(!(await page.evaluate(() => [...document.scripts, ...document.querySelectorAll("link")].some((x) => /connectors\.(js|css)/.test(x.src || x.href || "")))), "the connectors' UI is not loaded with the first screen");
 
+  await ask(page, tx.list);
+  const empty = page.locator('.widget-connector[data-mode="list"]').first();
+  await empty.locator(".widget-note").waitFor();
+  check(!/null|false|undefined/.test(await empty.textContent()), "no placeholder leaks into an empty connector list");
+
   // ---- the card: what it is, nothing connected yet
   await ask(page, tx.add("Carnet"));
   await page.waitForSelector(".widget-connector .cn-item");
@@ -130,19 +135,42 @@ async function run(browser, cfg) {
   check(/Carnet/.test(text) && /carnet\.example\.com/.test(text) && tx.sends.test(text) && tx.source.test(text), "the card names the service, its address, what leaves Bird and its source");
   check((await page.evaluate(() => localStorage.getItem("bird.connectors"))) === null, "nothing is connected before « Connecter »");
   await shot(page, cfg, "1-card", card);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== "bird.connectors") return write.call(this, key, value);
+      Storage.prototype.setItem = write;
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    };
+  });
+  await card.locator('[data-act="cn-connect"]').click();
+  await card.locator('[role="alert"]').waitFor();
+  check(!(await card.locator(".cn-done").count()) && await card.locator(".cn-connect").isEnabled(), "failed storage never claims a connection and offers a retry");
+  await shot(page, cfg, "1-storage-error", card);
   await card.locator('[data-act="cn-connect"]').click();
   await card.locator(".cn-done").waitFor();
   check(tx.connected.test(await card.locator(".cn-done").innerText()) && /3/.test(await card.locator(".cn-done").innerText()), "one click: « Connecté » with its tools");
+  check(/3.*2/.test(await card.locator(".cn-facts").innerText().then((text) => text.replace(/\s+/g, " "))), "the live listing supersedes the stale catalogue claim that every tool is read-only");
   const kept = JSON.parse((await page.evaluate(() => localStorage.getItem("bird.connectors"))) || "[]");
   check(kept.length === 1 && kept[0].label === "Carnet" && !kept[0].sealed, "the open server is kept in this browser, with no secret");
   await shot(page, cfg, "2-connected", card);
 
   // ---- a token: a sealed field
   await ask(page, tx.add("Coffre"));
-  await page.waitForFunction(() => document.querySelectorAll(".widget-connector").length >= 2);
-  await lastCard(page).locator('[data-act="cn-connect"]').click();
+  const tokenOpen = lastCard(page).locator('[data-act="cn-connect"]');
+  await tokenOpen.click();
   await page.waitForSelector(".cn-sheet input[type=password]");
   check((await page.evaluate(() => document.activeElement?.type)) === "password", "the sheet opens on the token field (a password field)");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches('[data-act="cn-connect"]'));
+  check(await tokenOpen.evaluate((el) => el === document.activeElement), "Escape returns keyboard focus to the right connector");
+  await tokenOpen.press("Enter");
+  await page.click('[data-act="cn-token-go"]');
+  const invalid = page.locator('.cn-sheet input[aria-invalid="true"]');
+  check(await invalid.evaluate((el) => el === document.activeElement && el.getAttribute("aria-describedby").split(" ").includes(document.querySelector(".cn-sheet [role=alert]").id)), "a missing token focuses the field and associates the message");
+  await shot(page, cfg, "3-token-error");
+  await invalid.fill("a");
+  check(await page.locator(".cn-sheet [role=alert]").isHidden(), "correcting the token clears its error");
   await shot(page, cfg, "3-token-sheet");
   await page.fill(".cn-sheet input[type=password]", TOKEN);
   await page.click('[data-act="cn-token-go"]');
@@ -154,11 +182,17 @@ async function run(browser, cfg) {
 
   // ---- OAuth: the service's own page in a new tab, the chat hears it came back
   await ask(page, tx.add("Agenda"));
-  await page.waitForFunction(() => document.querySelectorAll(".widget-connector").length >= 3);
   await lastCard(page).locator('[data-act="cn-connect"]').click();
   await page.waitForSelector('[data-act="cn-oauth-go"]');
   check(tx.oauthGo.test(await page.locator('[data-act="cn-oauth-go"]').innerText()), "the sheet names the host it sends to");
   await shot(page, cfg, "4-oauth-sheet");
+  await page.locator('[data-act="cn-oauth-go"]').evaluate((link) => {
+    link.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    link.click();
+    const other = JSON.parse(localStorage.getItem("bird.connectors"))[0];
+    window.dispatchEvent(new StorageEvent("storage", { key: "bird.connectors.done", newValue: JSON.stringify({ id: other.id, label: other.label }) }));
+  });
+  check(await page.locator(".cn-sheet[open]").isVisible(), "an unrelated authorization from another tab does not close this sheet");
   const [tab] = await Promise.all([context.waitForEvent("page"), page.click('[data-act="cn-oauth-go"]')]);
   await tab.waitForSelector("#cn-done-msg a, main a", { timeout: 15000 }).catch(() => {});
   await tab.waitForLoadState();

@@ -70,6 +70,8 @@ test("this browser's list: upsert by id, remove, at most 20, storage off is harm
   assert.deepEqual(D.readLocal(st), []);
   const broken = { getItem: () => { throw new Error("off"); }, setItem: () => { throw new Error("off"); } }; // prettier-ignore
   assert.deepEqual(D.readLocal(broken), []);
+  assert.equal(D.writeLocal(broken, [rec()]), null);
+  assert.equal(D.writeLocal(null, []), null);
 });
 
 test("a turn sends the account's connectors, or this browser's, or nothing", () => {
@@ -115,6 +117,8 @@ test("the card: candidates checked again, their state, access and tools lines", 
   assert.equal(a.state, "ready");
   assert.equal(D.authKey(a), "cn.auth.optional");
   assert.deepEqual(D.toolsKey(a), ["cn.tools.ro", { n: 2 }]);
+  assert.deepEqual(D.toolsKey({ tools: 3, readOnly: 2 }, true), ["cn.tools.mixed", { n: 3, ro: 2 }]);
+  assert.deepEqual(D.toolsKey({ tools: 0, readOnly: 0 }, true), ["cn.tools.n", { n: 0 }]);
   assert.deepEqual(D.sourceKey(a), ["cn.source.bird", { date: "2026-12-09" }]);
   assert.equal(b.state, "linked");
   assert.equal(b.docs, ""); // only an https link

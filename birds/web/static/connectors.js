@@ -35,40 +35,47 @@ function sheet() {
 }
 
 async function api(path, { method = "GET", body } = {}) {
-  const res = await fetch(path, { method, headers: { ...hooks.headers(), "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  let res;
+  try {
+    res = await fetch(path, { method, headers: { ...hooks.headers(), "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  } catch {
+    throw new Error(t("cn.error"));
+  }
   let data = null;
   try {
     data = await res.json();
   } catch {
     /* an empty or HTML answer */
   }
-  if (!res.ok) {
+  if (!res.ok || !data || typeof data !== "object") {
     const err = new Error(data?.detail?.message || t("cn.error"));
     err.code = data?.detail?.code || "error";
     throw err;
   }
-  return data || {};
+  return data;
 }
 
-// ------------------------------------------------------------------ keeping what was connected
+// — keeping what was connected
 
 /** After a connection: this browser keeps the record and its sealed value (signed out), or counts the account's. */
 function keep(got) {
   const st = storage();
   const owner = hooks.owner();
-  if (!st) return;
   if (got.storage === "account" && owner) D.setAccountCount(st, owner, D.accountCount(st, owner) + 1);
-  else if (got.record) D.writeLocal(st, D.upsert(D.readLocal(st), got.record));
+  else {
+    const record = D.cleanRecord(got.record);
+    if (!record) throw new Error(t("cn.error"));
+    if (!D.writeLocal(st, D.upsert(D.readLocal(st), record))) throw new Error(t("cn.storage.error"));
+  }
   document.dispatchEvent(new CustomEvent("bird:connectors"));
 }
 
 async function forget(c) {
   const st = storage();
   const got = await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: "DELETE" });
-  if (st) {
-    if (got.storage === "account") D.setAccountCount(st, hooks.owner(), D.accountCount(st, hooks.owner()) - 1);
-    D.writeLocal(st, D.without(D.readLocal(st), c.id)); // also from this browser, whichever it was
-  }
+  if (got.storage === "account") D.setAccountCount(st, hooks.owner(), D.accountCount(st, hooks.owner()) - 1);
+  const saved = D.writeLocal(st, D.without(D.readLocal(st), c.id)); // also from this browser, whichever it was
+  if (!saved && got.storage === "browser") throw new Error(t("cn.storage.error"));
   document.dispatchEvent(new CustomEvent("bird:connectors"));
 }
 
@@ -93,16 +100,19 @@ async function removeAsk(c, at) {
   }
 }
 
-// ------------------------------------------------------------------ the card
+// — the card
 
 const ext = (href, text, cls = "widget-link") =>
   h("a", { class: cls, href, target: "_blank", rel: "noopener noreferrer" }, text, icon("expand", "ext"));
 
-function facts(c) {
-  const [tk, tv] = D.toolsKey(c);
+function facts(c, connected = null) {
+  const tools = connected?.tools;
+  const [tk, tv] = Array.isArray(tools)
+    ? D.toolsKey({ tools: tools.length, readOnly: tools.filter((tool) => tool.read_only === true).length }, true)
+    : D.toolsKey(c);
   const row = (k, v, cls = "") => h("div", { class: `cn-fact ${cls}` }, h("dt", { class: "muted", text: t(k) }), h("dd", { text: v }));
   return h("dl", { class: "cn-facts" },
-    row("cn.access", t(D.authKey(c))),
+    row("cn.access", t(D.authKey(connected ? { auth: connected.auth.kind } : c))),
     row("cn.tools", t(tk, tv)),
     c.sends && row("cn.sends", c.sends, "cn-fact-wide"));
 }
@@ -118,9 +128,14 @@ function connectedLine(name, tools) {
 
 function candidateEl(c) {
   const status = h("div", { class: "cn-status", "aria-live": "polite" });
+  const details = facts(c);
   let act = null;
   const showConnected = (got) => {
-    act?.remove();
+    const card = act.closest(".widget-connector");
+    act.remove();
+    if (!card?.querySelector(".cn-connect")) card?.querySelector(".cn-lead")?.remove();
+    // The live listing may differ from the last catalogue check, especially its read-only count.
+    details.replaceWith(facts(c, got.connected));
     status.replaceChildren(connectedLine(got.connected?.label || c.name, got.tools || got.connected?.tools));
     announce(t("cn.connected.toast", { name: got.connected?.label || c.name }));
   };
@@ -128,6 +143,7 @@ function candidateEl(c) {
     status.replaceChildren(h("p", { class: "cn-error", role: "alert" }, icon("alert"), h("span", { text: err.message || t("cn.error") })));
   };
   const start = async () => {
+    act.setAttribute("aria-busy", "true");
     act.disabled = true;
     act.lastChild.textContent = t("cn.connecting");
     status.replaceChildren();
@@ -139,11 +155,14 @@ function candidateEl(c) {
         toast(t("cn.connected.toast", { name: got.connected.label }), "ok");
       } else if (got.needs === "token") openTokenSheet(c, got, act, showConnected);
       else if (got.needs === "oauth") openOAuthSheet(c, got, act, showConnected);
+      else throw new Error(t("cn.error"));
     } catch (err) {
       fail(err);
     } finally {
+      act.removeAttribute("aria-busy");
       act.disabled = false;
       act.lastChild.textContent = t("cn.connect");
+      if (act.isConnected && document.activeElement === document.body) act.focus({ preventScroll: true });
     }
   };
   if (c.state === "ready") act = button("btn-primary btn-small cn-connect", "connect_mcp", t("cn.connect"), start, { "aria-label": t("cn.connect.aria", { name: c.name }), "data-act": "cn-connect" });
@@ -160,9 +179,9 @@ function candidateEl(c) {
         h("p", { class: "cn-name", text: c.name }),
         h("p", { class: "cn-by muted", text: by })),
       act || (c.state === "linked" && h("span", { class: "tag cn-linked" }, icon("check"), h("span", { text: t("cn.linked") })))),
-    c.description && h("p", { class: "cn-desc", text: c.description }),
-    facts(c),
     status,
+    c.description && h("p", { class: "cn-desc", text: c.description }),
+    details,
     h("p", { class: "cn-src muted" },
       h("span", { text: `${t("cn.source")}${lang() === "en" ? ":" : " :"} ${t(sk, sv)}` }),
       c.docs && " · ", c.docs && ext(c.docs, t("cn.docs")),
@@ -198,8 +217,9 @@ export function renderConnector(w) {
   if (mode === "remove" || mode === "list") {
     const list = mode === "remove" ? D.mineOf({ mine: w.match }) : D.mineOf(w);
     const empty = h("p", { class: "widget-note", text: mode === "remove" ? t("cn.remove.none", { q: String(w.query || "").slice(0, 60) }) : `${t("cn.mine.none")} ${t("cn.mine.try")}` });
-    if (!list.length) el.append(empty, mode === "remove" && D.mineOf(w).length ? mineEl(D.mineOf(w)) : null);
-    else el.append(mineEl(list, { onGone: () => el.querySelector(".cn-mine li") || el.querySelector(".cn-mine").replaceWith(h("p", { class: "widget-note", text: t("cn.mine.none") })) }));
+    if (!list.length) el.append(empty);
+    const rows = list.length ? list : D.mineOf(w);
+    if (rows.length) el.append(mineEl(rows, { onGone: () => el.querySelector(".cn-mine li") || el.querySelector(".cn-mine").replaceWith(h("p", { class: "widget-note", text: t("cn.mine.none") })) }));
     return el;
   }
   const cands = D.candidates(w);
@@ -216,14 +236,14 @@ export function renderConnector(w) {
   return el;
 }
 
-// ------------------------------------------------------------------ the sheets
+// — the sheets
 
-function sheetShell(title, onClose) {
+function sheetShell(title, trigger, onClose) {
   const dialog = dialogShell("cn-sheet", title);
   const close = h("button", { class: "btn btn-quiet btn-icon btn-small cx-dialog-x", type: "button", "aria-label": t("cn.sheet.close"), title: t("cn.sheet.close"), onclick: () => dialog.close() }, icon("cross"));
   dialog.append(h("header", { class: "cx-dialog-head" }, h("h2", { class: "cx-dialog-title", text: title }), close));
   dialog.addEventListener("close", () => onClose?.());
-  dialog.returnTo = document.activeElement;
+  dialog.returnTo = trigger;
   document.body.append(dialog);
   return dialog;
 }
@@ -233,9 +253,21 @@ function openTokenSheet(c, got, act, onDone) {
   const header = got.auth === "header" ? c.header : "";
   const fid = `cn-secret-${Math.random().toString(36).slice(2, 8)}`;
   const input = h("input", { id: fid, type: "password", autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-describedby": `${fid}-lead`, "data-sealed": "1" });
-  const err = h("p", { class: "cn-error", role: "alert", hidden: true });
+  const err = h("p", { class: "cn-error", id: `${fid}-error`, role: "alert", hidden: true });
   const go = h("button", { class: "btn btn-primary", type: "submit", "data-act": "cn-token-go", text: t("cn.sheet.token.go") });
-  const dialog = sheetShell(t("cn.sheet.token.title", { name: c.name }), () => (input.value = ""));
+  const dialog = sheetShell(t("cn.sheet.token.title", { name: c.name }), act, () => (input.value = ""));
+  const showError = (text) => {
+    err.hidden = false;
+    err.textContent = text;
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", `${fid}-lead ${err.id}`);
+    input.focus();
+  };
+  input.addEventListener("input", () => {
+    input.removeAttribute("aria-invalid");
+    input.setAttribute("aria-describedby", `${fid}-lead`);
+    err.hidden = true;
+  });
   const form = h("form", { class: "cn-sheet-form", novalidate: true },
     h("p", { class: "cx-dialog-text", id: `${fid}-lead`, text: t("cn.sheet.token.lead", { host: c.host }) }),
     h("div", { class: "field cn-field" }, h("label", { for: fid, text: header ? t("cn.sheet.key.label", { header }) : t("cn.sheet.token.label") }), input),
@@ -247,28 +279,22 @@ function openTokenSheet(c, got, act, onDone) {
     e.preventDefault();
     const secret = input.value.trim();
     input.value = ""; // never kept in the page, whatever happens next
-    if (!secret) {
-      err.hidden = false;
-      err.textContent = t("cn.sheet.empty");
-      input.focus();
-      return;
-    }
+    if (!secret) return showError(t("cn.sheet.empty"));
     go.disabled = true;
+    go.textContent = t("cn.connecting");
     err.hidden = true;
     try {
       const res = await api("/api/connectors/connect", { method: "POST", body: { token: c.token, secret, lang: lang() } });
-      if (res.connected) {
-        keep(res);
-        dialog.close();
-        onDone(res);
-        toast(t("cn.connected.toast", { name: res.connected.label }), "ok");
-      }
+      if (!res.connected) throw new Error(t("cn.error"));
+      keep(res);
+      dialog.close();
+      onDone(res);
+      toast(t("cn.connected.toast", { name: res.connected.label }), "ok");
     } catch (ex) {
-      err.hidden = false;
-      err.textContent = ex.message || t("cn.error");
-      input.focus();
+      showError(ex.message || t("cn.error"));
     } finally {
       go.disabled = false;
+      go.textContent = t("cn.sheet.token.go");
     }
   });
   dialog.append(form);
@@ -283,37 +309,46 @@ function openOAuthSheet(c, got, act, onDone) {
   const start = /^\/api\/connectors\/oauth\/start\?p=[A-Za-z0-9_.~=-]+$/.test(String(got.start || "")) ? got.start : "";
   const wait = h("p", { class: "cn-sheet-note muted", role: "status", hidden: true, text: t("cn.sheet.oauth.wait") });
   let listen = null;
-  const dialog = sheetShell(t("cn.sheet.oauth.title", { name: c.name }), () => listen && window.removeEventListener("storage", listen));
+  if (!start) throw new Error(t("cn.error"));
+  const dialog = sheetShell(t("cn.sheet.oauth.title", { name: c.name }), act, () => listen && window.removeEventListener("storage", listen));
   const link = h("a", { class: "btn btn-primary cn-oauth-go", href: start, target: "_blank", rel: "noopener", "data-act": "cn-oauth-go" }, h("span", { text: t("cn.sheet.oauth.go", { host }) }), icon("expand", "ext"));
   link.addEventListener("click", () => {
     wait.hidden = false;
     link.classList.add("cn-waiting");
   });
-  listen = (e) => {
-    if (e.key !== D.DONE_KEY || !e.newValue) return;
-    let done = null;
+  listen = async (e) => {
+    if (!dialog.open || wait.hidden || e.key !== D.DONE_KEY || !e.newValue) return;
+    let connected;
     try {
-      done = JSON.parse(e.newValue);
+      const done = JSON.parse(e.newValue);
+      if (!done?.id) return;
+      const st = storage();
+      const owner = hooks.owner();
+      const records = done.account ? (await api("/api/connectors")).connectors : D.readLocal(st);
+      connected = records.find((r) => r.id === done.id);
+      // Another tab can authorize a different service while this sheet is open.
+      if (!dialog.open || !connected || new URL(connected.url).href !== new URL(c.url).href) return;
+      if (done.account && owner) D.setAccountCount(st, owner, records.length);
     } catch {
       return;
     }
     document.dispatchEvent(new CustomEvent("bird:connectors"));
     dialog.close();
-    onDone({ connected: { label: String(done?.label || c.name).slice(0, 40) }, tools: Array.isArray(done?.tools) ? done.tools.slice(0, 64).map((x) => ({ name: String(x) })) : [] });
-    toast(t("cn.connected.toast", { name: String(done?.label || c.name).slice(0, 40) }), "ok");
+    onDone({ connected });
+    toast(t("cn.connected.toast", { name: connected.label || c.name }), "ok");
   };
   window.addEventListener("storage", listen);
   dialog.append(
     h("p", { class: "cx-dialog-text", text: t("cn.sheet.oauth.lead", { host }) }),
     h("p", { class: "cn-sheet-note muted", text: t("cn.sheet.oauth.back") }),
     wait,
-    h("div", { class: "cx-dialog-acts" }, h("button", { class: "btn btn-outline", type: "button", text: t("cn.sheet.cancel"), onclick: () => dialog.close() }), start && link));
+    h("div", { class: "cx-dialog-acts" }, h("button", { class: "btn btn-outline", type: "button", text: t("cn.sheet.cancel"), onclick: () => dialog.close() }), link));
   dialog.showModal();
-  (start ? link : dialog.querySelector("button"))?.focus();
+  link.focus();
   act && (act.disabled = false);
 }
 
-// ------------------------------------------------------------------ « Connecteurs » in Réglages
+// — « Connecteurs » in Réglages
 
 /** The settings section: the person's connectors (the account's, or this browser's), each with « Retirer ». */
 export function connectorsPanel() {
@@ -326,7 +361,7 @@ export function connectorsPanel() {
     let list = [];
     let where = "cn.set.browser";
     if (owner) {
-      section.replaceChildren(...head, h("p", { class: "hint", text: t("cn.set.loading") }));
+      section.replaceChildren(...head, h("p", { class: "hint", role: "status", text: t("cn.set.loading") }));
       try {
         const got = await api("/api/connectors");
         if (got.storage === "account") {
@@ -335,7 +370,8 @@ export function connectorsPanel() {
           if (st) D.setAccountCount(st, owner, list.length);
         } else list = st ? D.readLocal(st) : [];
       } catch {
-        section.replaceChildren(...head, h("p", { class: "hint", role: "alert", text: t("cn.set.down") }));
+        const retry = button("btn-outline btn-small", null, t("cn.retry"), draw);
+        section.replaceChildren(...head, h("p", { class: "hint", role: "alert", text: t("cn.set.down") }), retry);
         return;
       }
     } else list = st ? D.readLocal(st) : [];

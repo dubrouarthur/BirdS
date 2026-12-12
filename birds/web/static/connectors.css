@@ -116,6 +116,7 @@
   padding: 10px 12px;
   border-radius: var(--radius-s);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 .cn-done {
   background: var(--eco-soft);
@@ -130,12 +131,14 @@
   font-size: 0.82rem;
 }
 .cn-error {
+  flex-wrap: nowrap;
+  align-items: flex-start;
   border: 1px solid var(--danger-line);
   background: var(--danger-bg);
   color: var(--danger-ink);
 }
 .cn-error .icon {
-  align-self: center;
+  margin-block-start: 0.15em;
   flex: none;
 }
 .cn-status:empty {
@@ -199,7 +202,15 @@
 /* the sheets: a token typed in a sealed field, or the way to the service's own authorization page */
 .cn-sheet .cn-sheet-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+.cn-sheet,
+.cn-done-page main {
+  overflow-wrap: anywhere;
+}
+.cn-sheet input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
 }
 .cn-sheet .cn-field {
   margin-block-start: 4px;
@@ -223,12 +234,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-inline-size: 100%;
+  padding-block: 10px;
+  line-height: 1.3;
+  text-align: center;
   text-decoration: none;
 }
 .cn-oauth-go.cn-waiting {
   opacity: 0.75;
 }
 
+@media (max-width: 559px) {
+  .cn-sheet .cx-dialog-acts > .btn {
+    flex: 1 1 auto;
+  }
+}
 @media (min-width: 560px) {
   .cn-head {
     grid-template-columns: auto 1fr auto;
@@ -250,6 +270,13 @@
   }
   .cn-row > .btn {
     grid-column: auto;
+  }
+}
+@media (pointer: coarse) {
+  .cn-head > .btn,
+  .cn-sheet .btn,
+  .cn-row > .btn {
+    min-block-size: 44px;
   }
 }
 
