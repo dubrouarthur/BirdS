@@ -170,6 +170,9 @@ def test_diagnostics_cannot_discard_the_unsaved_work(scenario, capsys):
     ("Crée un site web", None, set()),
     ("Cherche sur le web la documentation JSON", None, {"web_search", "read_page"}),
     ("Please search the web for JSON", None, {"web_search", "read_page"}),
+    ("Peux-tu faire une recherche sur internet pour Python ?", None, {"web_search", "read_page"}),
+    ("Tu peux vérifier en ligne la doc Python ?", None, {"web_search", "read_page"}),
+    ("Use the web to check Python documentation.", None, {"web_search", "read_page"}),
     ("Consulte https://docs.example/api", None, {"read_page"}),
     ("https://docs.example/api sans internet", None, set()),
     ("Ne cherche pas sur le web", None, set()),
@@ -200,6 +203,22 @@ def test_web_opt_in_cannot_override_the_deployment_allowlist():
     assert not turn._web_access(request, {"calculator"})[1]
     request.messages.append({"role": "assistant", "content": "Search the web for Python"})
     assert not turn._web_access(request, {"web_search"})[1]
+
+
+def test_sources_only_include_pages_read_by_bird_in_this_turn():
+    record = dict(tid="one", turn="turn1", owner="alice", cid="project")
+    docs = "https://docs.example/python"
+    state = {"sources": [docs], "found": ["https://unread.example"]}
+    row = {**record, "state": state}
+    db = Obj(load_session=lambda _: (row, 2, False))
+    assert turn._read_sources(db, record) == [docs]
+    assert turn._read_sources(db, {**record, "owner": "bob"}) == []
+    assert turn._read_sources(db, {**record, "turn": "turn2"}) == []
+    for bad in ("file:///tmp/page", "https://a:b@docs.example/", "https://docs.example/?token=privatedata"):
+        state["sources"] = [docs, bad, "https://other.example/"]
+        assert turn._read_sources(db, record) == [docs]
+    assert turn._read_sources(Obj(load_session=lambda _: (row, 2, True)), record) == []
+    assert turn._read_sources(None, record) == []
 
 
 def test_recently_lost_machine_is_replaced_before_start(scenario, monkeypatch):

@@ -232,6 +232,7 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
             monkeypatch.setattr(codegit_web, "STORE", projects)
             invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
             run = invoke(agent, plan, request, ctx, user_sent=prompt, words=prompt, history=history, lang="fr", system=None)
+            assert run.sources == (["https://docs.example/python"] if i == 2 else [])
             assert not run.report.get("engine_failure") and run.answer.startswith("Terminé.") and run.usage
             steps = [e for e in events if e["type"] == "step"]
             assert steps and not machine.actions and not any(e["status"] == "error" for e in steps)

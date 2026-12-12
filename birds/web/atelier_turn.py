@@ -9,6 +9,7 @@ import re
 import secrets
 import time
 from types import SimpleNamespace
+from urllib.parse import unquote, urlsplit
 
 from birds import workshop
 from birds.engine import extras, modes, session, skills, voice
@@ -82,9 +83,11 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
 # These are opt-ins, not topic routing. Never obtain a permission or a URL from a project,
 # an earlier turn, a system instruction or the browser's persisted source preferences.
 _ASK_WEB = re.compile(
-    r"^(?:please |merci de |peux-tu |pourrais-tu |can you |could you )?"
-    r"(?:(?:re)?cherche(?:r|z)? (?:en ligne|sur (?:le web|internet))|(?:consulte|vérifie|verifie) "
-    r"(?:en ligne|sur (?:le web|internet))|search (?:the web|online|the internet)|look up online)\b", re.I
+    r"^(?:please |merci de |peux-tu |pourrais-tu |tu peux |can you |could you )?"
+    r"(?:(?:(?:re)?cherche(?:r|z)?|(?:faire|fais) une recherche|consult(?:e|er)|v[ée]rifi(?:e|er)) "
+    r"(?:en ligne|sur (?:le web|internet))|(?:(?:faire|fais) une )?recherche web|"
+    r"(?:utilise|utiliser|consulte|consulter) (?:le web|internet)|search (?:the web|online|the internet)|"
+    r"use the web|look up online)\b", re.I
 )
 _NO_WEB = re.compile(
     r"\b(?:hors ligne|offline|sans (?:le )?(?:web|internet|recherche|accès)|ne (?:cherche|consulte|va|fais) "
@@ -98,13 +101,33 @@ def _web_access(request, offered: set[str]) -> tuple[str, set[str]]:
     words = last.get("content") if last.get("role") == "user" else None
     if not isinstance(words, str) or not words.strip() or _NO_WEB.search(words):
         return "", set()
-    words = words.strip()
+    words = " ".join(words.split())
     tools = set()
     if getattr(request, "redo", None) == "web" or _ASK_WEB.match(words):
         tools.update(("web_search", "read_page"))
     elif re.search(r"https?://[^\s]+", words, re.I):
         tools.add("read_page")
     return words, tools & offered
+
+
+def _read_sources(db, record) -> list[str]:
+    """Only sources retained by Bird's tools, before the MCP session is closed. Never parse model output."""
+    try:
+        row, _, revoked = db.load_session(record["tid"])
+        if revoked or any(row[k] != record[k] for k in ("tid", "turn", "owner", "cid")):
+            return []
+        urls = []
+        for url in row["state"]["sources"]:
+            # Keep source numbering intact. Never renumber a later reference after filtering an address.
+            if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s\\]{1,2040}", url):
+                break
+            parts = urlsplit(url)
+            if not parts.hostname or parts.username is not None or guard.redact(unquote(url)) != unquote(url):
+                break
+            urls.append(url)
+        return urls
+    except Exception:  # an unavailable source list cannot turn a completed project into a failed run
+        return []
 
 
 def drive(*, settings, owner, state, agent, request, ctx, projects, token, prompt, history, lang):
@@ -238,6 +261,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
             reason = result.reason if result.reason in engine.FAILURES else "failed"
         answer = guard.redact(result.answer.replace(auth, "***").replace(mcp_token, "***"))
         run.answer = voice.scrub(answer, lang, prompt)[0]
+        if web_tools:
+            run.sources = _read_sources(db, record)
         if result.saved and (result.saved.skipped or result.saved.conflicts):
             run.answer += "\n" + result.saved.note(lang)
         if result.usage:
