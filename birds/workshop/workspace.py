@@ -134,6 +134,7 @@ class Workspace:
         self._heartbeat = heartbeat or contextlib.nullcontext
         self.clock, self.sleep = clock, sleep
         self.before_publish = None  # optional, record the candidate SHA before a remote Git write
+        self.prepare_metadata = None  # optional, use the local Git snapshot before a remote write
         self.st = state
         self.st.setdefault("sync", sync.new_state())
         self.st.setdefault("tasks", {})
@@ -302,12 +303,15 @@ class Workspace:
                              or (r.ref() or "") != sst["commit"]):
                 raise WorkspaceError("sync", "project changed during recovery")
             try:
-                acc = sync.accept(r, meta, data, base=sst.get("commit") or None, message=message)
+                acc = sync.accept(r, meta, data, base=sst.get("commit") or None, message=message,
+                                  page_layout=self.st.get("page_layout", ""))
             except gitrepo.GitError as e:
                 raise WorkspaceError("sync", f"what the command wrote could not be saved ({e.code})") from None
             if acc.sha:
                 m = self.store.meta(self.token)
                 m.setdefault("sources", {})[acc.sha] = "model"
+                if self.prepare_metadata:
+                    self.prepare_metadata(r, acc, m)
                 self.store.write_meta(self.token, m)
                 if self.before_publish:
                     self.before_publish(acc.sha)

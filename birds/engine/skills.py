@@ -263,7 +263,10 @@ README et le manifeste s’ils existent. Lance les tests disponibles avec {run_s
 modifier.
 2. Avance par petites étapes avec {edit}. Lis les erreurs, corrige leur cause, relance les vérifications. Ne \
 supprime ni n’affaiblis les tests. Ne déclare pas terminée une tâche dont la vérification échoue.
-3. Vérifie le résultat demandé. Pour un serveur, lance-le en fond et interroge-le. Rapporte les commandes \
+3. Garde un seul fichier si la demande le précise ou pour un exemple simple. Sinon sépare les responsabilités \
+en fichiers cohérents, selon la structure du projet. Réutilise les composants existants. Évite les doublons, \
+les dépendances inutiles et les fichiers vides. Sur une révision, modifie uniquement ce qui est nécessaire.
+4. Vérifie le résultat demandé. Pour un serveur, lance-le en fond et interroge-le. Rapporte les commandes \
 exécutées, leurs résultats et les limites observées.
 
 ## Si tu crées ou modifies une interface web
@@ -273,23 +276,29 @@ Travaille la typographie, les espaces, le contraste et une palette liée au suje
 le contenu. Évite les aplats génériques et les séries de cartes identiques.
 - Chaque section apporte une information utile et distincte. Utilise les faits fournis ou vérifiés. Omets les \
 détails incertains. N’invente ni chiffres, ni avis, ni sources.
-- L’aperçu statique de Bird fonctionne hors ligne. Pour un nouveau site autonome, utilise index.html et des \
-chemins relatifs, sans dépendance distante. Utilise les images réellement disponibles et vérifie leur \
+- L’aperçu statique de Bird fonctionne hors ligne. Pour un site élaboré, écris la structure dans index.html, \
+la mise en page dans style.css et les interactions éventuelles dans script.js. Relie-les explicitement par \
+<link rel="stylesheet" href="./style.css"> et <script defer src="./script.js"></script>. Vérifie les chemins \
+relatifs et leur casse. Respecte toute demande de fichier unique. Utilise les images réellement disponibles et vérifie leur \
 correspondance avec le sujet. N’invente jamais d’URL ni de photo. À défaut, dessine une illustration \
 originale en SVG intégré adaptée au contenu. Signale les photos demandées qui manquent.
 - Adapte les colonnes, les images, la navigation et les cibles tactiles au petit écran. Relie chaque lien et \
 bouton à une action réelle. Ne simule pas de confirmation d’envoi. Prévois titres structurés, libellés, \
 textes alternatifs, clavier et focus visible.
-- Vérifie les ressources et le parcours principal, y compris les erreurs. Cherche un navigateur local (par \
-exemple bird-check-page ou les tests du projet). Si possible, teste à 360 et 1280 px les interactions, la \
-console, la lisibilité et les débordements. Corrige et reteste. Précise ce que tu n’as pas pu observer.
+- Après la dernière modification, vérifie les ressources locales et la syntaxe des scripts avec \
+{run_shell_command} (node --check script.js si Node est installé). Exécute les tests du projet. Si un navigateur \
+est disponible, vérifie à 360 et 1280 px le parcours principal, les erreurs, le clavier et les débordements. \
+Corrige et reteste. Précise ce que tu n’as pas pu observer.
 """,
          "en": """# Verified code project with Bird
 1. Inspect the project and its instructions. Look up start, test and build commands in the README and \
 manifest if present. Run available tests with {run_shell_command} before making changes.
 2. Make small edits with {edit}. Read errors, fix their cause and rerun checks. Never remove or weaken tests. \
 Do not claim completion while a check fails.
-3. Verify the requested result. For a server, start it in the background and make a request. Report the \
+3. Keep a single file when requested or for a simple example. Otherwise separate concerns across cohesive \
+files following project conventions. Reuse existing components. Avoid duplication, unnecessary dependencies \
+and empty files. On revisions, change only what is needed.
+4. Verify the requested result. For a server, start it in the background and make a request. Report the \
 commands you ran, their results and any limitations.
 
 ## When building or editing a web interface
@@ -299,16 +308,18 @@ typography, spacing, contrast and a palette drawn from the subject. Vary the com
 Avoid generic color blocks and rows of identical cards.
 - Give each section a distinct purpose and useful details. Use supplied or verified facts. Omit uncertain \
 details. Never invent figures, reviews or sources.
-- Bird’s static preview works offline. For a new standalone site, use index.html and relative paths with no \
-remote dependencies. Check that available images exist and match their subjects. Never invent URLs or photos. \
+- Bird’s static preview works offline. For a substantial site, put structure in index.html, layout in style.css \
+and any interactions in script.js. Link them explicitly with <link rel="stylesheet" href="./style.css"> and \
+<script defer src="./script.js"></script>. Verify relative paths and case. Respect a request for one file. \
+Check that available images exist and match their subjects. Never invent URLs or photos. \
 If no image fits, draw an original inline SVG illustration specific to the subject. Disclose missing \
 requested photographs.
 - Adapt columns, images, navigation and touch targets to narrow screens. Connect every link and button to a \
 real action. Never fake submission success. Include structured headings, labels, alternative text, keyboard \
 access and visible focus.
-- Check resources and the main workflow, including error states. Look for a local browser check such as bird- \
-check-page or the project’s own suite. If available, test interactions, console errors, legibility and \
-overflow at 360 and 1280 px. Fix problems and retest. Say what you could not observe.
+- After the last edit, check local resources and script syntax with {run_shell_command} (node --check script.js \
+when Node is installed). Run the project’s tests. If a browser is available, check the main workflow, errors, \
+keyboard and overflow at 360 and 1280 px. Fix problems and retest. Say what you could not observe.
 """},
     ),
 )  # fmt: skip

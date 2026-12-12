@@ -50,6 +50,8 @@ class Receipt:
             sync = ws.st["sync"]
             job = {"engine": engine, "task": task, "machine": machine_key(sync["machine"]),
                    "mark": sync["mark"], "head": sync["commit"] or "", "branch": sync["branch"]}
+            if ws.st.get("page_layout") in ("auto", "split"):
+                job["page_layout"] = ws.st["page_layout"]
             aid, version = self.canvas
             self.store.update_session(self.id, lambda row: {**row, "job": job, "aid": aid, "base": version,
                                                              "recover_after": time.time() + LEASE})
@@ -137,7 +139,7 @@ class Receipt:
                 or health.get("sessions") != "separated" or health.get("bird_relay") != relay_gate.VERSION):
             return None
         state = {"sync": {"machine": target.url, "mark": job["mark"], "commit": job["head"],
-                          "branch": job["branch"]}, "recover_owner": self.user,
+                          "branch": job["branch"]}, "recover_owner": self.user, "page_layout": job.get("page_layout", ""),
                  "tasks": {job["task"]: {"status": "running", "read": 0}}}
         ws = atelier_turn.Workspace(lambda: machine, session=route.session_for(
             settings.signing_secret, self.user, key + job["engine"]),

@@ -473,7 +473,25 @@ class Accepted:
         return "\n".join(bits)
 
 
-def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, message: str,
+def _first_page(blob: bytes, layout: str) -> dict[str, bytes]:
+    """Split only a new standalone entry, before publishing its first Git tree. Never transform a revision."""
+    from birds.canvas import code, webfiles
+
+    if len(blob) > code.MAX_FILE * 4 or gitrepo.is_binary(blob):
+        return {}
+    try:
+        entry = {"name": "index.html", "lang": "html", "text": blob.decode("utf-8")}
+        organized = webfiles.organize([entry], "", force_split=layout == "split")
+        if len(organized) < 2:
+            return {}
+        data = {f["name"]: f["text"].encode("utf-8") for f in organized}
+        gitrepo.check_files(data)
+    except (ValueError, AssertionError):
+        return {}  # preserve an unconventional page as the CLI wrote it
+    return data
+
+
+def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, message: str, page_layout: str = "",
            author: tuple[str, str] = ("Bird · commande", "bird@askbird.io")) -> Accepted:  # fmt: skip
     """Take a harvest (``meta``: bird_harvest.json, ``data``: bird_harvest.zip) into the repository as one commit on
     the current head. ``base``: the version the machine's copy equaled when the command started. Call under the
@@ -525,6 +543,16 @@ def accept(repo: gitrepo.Repo, meta: dict, data: bytes, *, base: str | None, mes
         mode = gitrepo.MODE_EXEC if row.get("mode") == gitrepo.MODE_EXEC else gitrepo.MODE_FILE
         if files.get(path, ("",))[0] == gitrepo.MODE_GITLINK:
             continue
+        if (page_layout in ("auto", "split") and not head and not base and path == "index.html"
+                and mode == gitrepo.MODE_FILE and len(meta["changed"]) == 1
+                and not any(meta.get(k) for k in ("conflicts", "skipped", "removed"))):
+            organized = _first_page(blob, page_layout)
+            if organized:
+                # Store only the resulting blobs. Refresh the VM from this tree on its next push.
+                files = {p: (gitrepo.MODE_FILE, repo.put("blob", body)) for p, body in organized.items()}
+                out.changed = list(files)
+                moved.update(files)
+                continue
         entry = (mode, repo.put("blob", blob))
         if files.get(path) != entry:  # a file already as git has it (a harvest seen again) is no change
             files[path] = entry

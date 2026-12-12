@@ -1,0 +1,200 @@
+"""A native Qwen web project, its first Git tree and its actual offline browser check."""
+import io
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace as Obj
+
+import httpx
+import pytest
+
+from birds.canvas import gitrepo, pagecheck
+from birds.canvas.turn import Plan
+from birds.envs import sync
+from birds.web import atelier_page, atelier_turn, canvas_work, codegit_web
+from birds.workshop.workspace import Workspace
+from tests.test_atelier_qwen_cli import CLI, _isolated_project, local_machine, local_request  # noqa: F401
+from tests.test_codegit_store import instance
+
+SITE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Herbier</title>
+<style>body{min-width:720px;color:#163b31}</style></head>
+<body><h1>Herbier</h1><button>Afficher le nom</button><output></output>
+<script>const action=document.querySelector('button');
+action.onclick=()=>{throw new Error('private-diagnostic')};
+action.click();</script>
+</body></html>"""
+SECTIONS = "".join(f"<section><h2>{name}</h2></section>" for name in ("Racines", "Feuilles", "Fleurs"))
+FULL_SITE = SITE.replace("</body>", SECTIONS + "</body>")
+CHECK = Path(__file__).resolve().parents[1] / "deploy/runner/check_page.cjs"
+
+
+@pytest.mark.skipif(not CLI or not os.getenv("BIRD_PLAYWRIGHT") or not shutil.which("chromium"),
+                    reason="set BIRD_TEST_QWEN_CLI and BIRD_PLAYWRIGHT with Chromium installed")
+def test_cli_splits_first_tree_and_browser_catches_real_click_before_css_js_revision(
+        tmp_path, local_machine, monkeypatch):  # noqa: F811
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    health = {**atelier_turn.runner.health(None), "browser": True}
+    monkeypatch.setattr(atelier_turn.runner, "health", lambda *_: health)
+    monkeypatch.setattr(pagecheck, "_HEALTH", {})
+    history, checks = [], []
+
+    def transport(request):
+        if request.url.path != "/v1/check-page":
+            return local_request(machine, request)
+        body = json.loads(request.content)
+        checks.append(body)
+        inp = tmp_path / "input.json"
+        inp.write_text(json.dumps(body))
+        proc = subprocess.run(["node", str(CHECK), str(inp)], capture_output=True, timeout=30, check=True)
+        # Also exercise the page's own click at startup. The generic pointer probe may skip
+        # a click that does not become actionable within 400ms under high CPU load.
+        return httpx.Response(200, json=json.loads(proc.stdout))
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        for i, words in enumerate(("Crée un herbier en plusieurs fichiers.", "Répare le bouton et le style mobile.")):
+            machine.home = tmp_path / f"web-{i}"
+            machine.home.mkdir()
+
+            def path(name):
+                return {"file_path": str(machine.home / "project" / name)}
+
+            if i == 0:
+                machine.actions = [("write_file", {**path("index.html"), "content": SITE}), None]
+            else:
+                machine.actions = [
+                    ("read_file", path("style.css")),
+                    ("edit", {**path("style.css"), "old_string": "min-width:720px", "new_string": "margin:1rem"}),
+                    ("read_file", path("script.js")),
+                    ("edit", {**path("script.js"), "old_string": "throw new Error('private-diagnostic')",
+                              "new_string": "document.querySelector('output').textContent='Chêne'"}), None]
+            req.messages = [*history, {"role": "user", "content": words}]
+            ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(),
+                      emit=lambda _: None)
+            projects = instance(remote, tmp_path, f"cache{i}")
+            monkeypatch.setattr(codegit_web, "STORE", projects)
+            invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
+            run = invoke(agent, plan, req, ctx, user_sent=words, words=words, history=history, lang="fr", system=None)
+            assert not run.report.get("engine_failure") and not machine.actions
+            assert len(checks) == i + 1 and checks[i]["widths"] == [360, 1280]
+            assert "private-diagnostic" not in str([run.answer, run.report, run.widgets])
+            card = next(w for w in run.widgets if w["type"] == "pagecheck")
+            assert card["widths"] == [360, 1280] and card["clicks"] > 0
+            if not i:
+                token = run.canvas["project"]["id"]
+            repo = projects.open(token)
+            assert len(repo.log()) == i + 1
+            saved = repo.files_at(None)
+            assert set(saved) == {"index.html", "style.css", "script.js"}
+            assert all(saved[f["name"]].decode() == f["text"] for f in checks[i]["doc"]["code"]["files"])
+            if not i:
+                original = saved["index.html"]
+                assert card["status"] == "issues" and card["errors"] and not card["fits_360"]
+                assert run.report["atelier_incomplete"] and "Terminé." not in run.answer
+                assert "JavaScript" in run.answer and "360 px" in run.answer
+            else:
+                assert saved["index.html"] == original
+                assert card["status"] == "verified" and not card["errors"] and card["fits_360"]
+                assert "Page vérifiée" in run.answer and not run.report.get("atelier_incomplete")
+            req.canvas = {"project": {"id": token, "head": repo.ref()}, "doc": run.canvas["doc"]}
+            plan = Plan(mode="patch", kind="code", aid=plan.aid, base=run.canvas["doc"], version=i + 1)
+            history += [dict(role="user", content=words), dict(role="assistant", content=run.answer)]
+    assert checks[0]["session"] != checks[1]["session"]
+    assert remote.calls.count("commit") == 2
+
+
+def _accept(repo, body, words):
+    raw = body.encode()
+    request = Obj(messages=[{"role": "user", "content": words}])
+    meta = {"v": 1, "changed": [{"path": "index.html", "sha": gitrepo.object_sha("blob", raw)}]}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr("f/index.html", raw)
+    return sync.accept(repo, meta, buf.getvalue(), base=repo.ref(), message="Web",
+                       page_layout=atelier_page.layout(request))
+
+
+@pytest.mark.parametrize("words,content,split", [
+    ("Crée un exemple simple.", SITE, False),
+    ("Crée un herbier.", FULL_SITE, True),
+    ("Tout dans un seul fichier HTML.", FULL_SITE, False),
+    ("Keep everything in a single HTML file.", FULL_SITE, False),
+    ("Separate CSS and JS.", SITE, True),
+])
+def test_first_commit_organizes_only_eligible_pages(tmp_path, words, content, split):
+    repo = gitrepo.Repo.init(tmp_path / "web.git")
+    saved = _accept(repo, content, words)
+    files = repo.files_at(saved.sha)
+    assert len(repo.log()) == 1
+    if split:
+        assert set(files) == set(saved.resend) == set(saved.changed) == {"index.html", "style.css", "script.js"}
+        assert not repo.has(gitrepo.object_sha("blob", content.encode()))  # no duplicate monolith in the Git archive
+        for path in ("style.css", "script.js"):
+            assert path.encode() in files["index.html"] and files[path].decode() in content
+    else:
+        assert files == {"index.html": content.encode()} and not saved.resend
+    revised = content.replace("Herbier", "Jardin")
+    saved = _accept(repo, revised, "Separate CSS and JS")
+    assert repo.files_at(saved.sha)["index.html"] == revised.encode()
+    assert saved.changed == ["index.html"] and not saved.resend
+
+
+def test_references_are_resolved_at_the_saved_entry_without_exposing_file_names():
+    doc = canvas_work.page_doc({"web/index.html": '<link href="./css/site.css?x=3" rel="stylesheet">'
+                                                '<script defer src="private-name.js"></script>',
+                                "web/css/site.css": "body{margin:0}", "web/other.js": "// OK"})
+    check = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0, 1280: 0})
+    result = atelier_page._report(doc, check, "en", "")
+    assert not result["ok"] and "missing" in result["problems"][0] and "private-name" not in str(result)
+    assert atelier_page._resources(doc) == {"web/private-name.js"}
+
+
+def test_incomplete_measurements_are_not_a_success():
+    doc = canvas_work.page_doc({"index.html": "<h1>Hi</h1>"})
+    check = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0})
+    result = atelier_page._report(doc, check, "fr", "split")
+    assert not result["ok"] and result["card"]["status"] == "issues"
+    assert "plusieurs fichiers" in result["problems"][0] and "largeurs" in result["problems"][1]
+
+
+def test_explicit_single_file_request_is_checked_even_when_the_browser_passes():
+    doc = canvas_work.page_doc({"index.html": '<script src="script.js"></script>', "script.js": "void 0;"})
+    check = pagecheck.PageCheck("checked", rendered=True, overflow={360: 0, 1280: 0})
+    request = Obj(messages=[{"role": "user", "content": "Tout dans un seul fichier HTML."}])
+    result = atelier_page._report(doc, check, "fr", atelier_page.layout(request))
+    assert not result["ok"] and "plusieurs fichiers" in result["problems"][0]
+
+
+def test_snapshot_is_private_bound_to_the_commit_and_skips_an_expired_budget(tmp_path, monkeypatch):
+    repo = gitrepo.Repo.init(tmp_path / "web.git")
+    saved = _accept(repo, SITE, "Un seul fichier")
+    meta = {"source": {"kind": "bird"}, "name": "Ancien"}
+    snapshot = atelier_page.Snapshot("en", rename=True)
+    snapshot.prepare(repo, saved, meta)
+    assert meta["name"] == "Herbier"
+    ctx = Obj(seconds_left=lambda: 10, cancel=threading.Event())
+    args = dict(target=None, client=None, session="isolated", health={"browser": True}, ctx=ctx, layout="")
+    monkeypatch.setattr(pagecheck, "check", lambda *a, **kw: pytest.fail("unexpected check"))
+    assert snapshot.verify(head="another", **args) is None
+    status = snapshot.verify(head=saved.sha, **args)
+    assert not status["checked"] and status["reason"] == "time"
+    assert "private-diagnostic" not in str(status)
+    ctx.seconds_left = lambda: 160
+    status = snapshot.verify(head=saved.sha, **{**args, "health": {"browser": False}})
+    assert not status["checked"] and status["reason"] == "no_browser"
+
+
+def test_skips_scripts_and_attached_repositories(tmp_path):
+    repo = gitrepo.Repo.init(tmp_path / "app.git")
+    request = Obj(repo={"id": "attached"}, messages=[{"role": "user", "content": "Separate CSS and JS."}])
+    assert atelier_page.layout(request) == ""
+    head, _ = repo.commit({"main.py": b"print(2)"}, "Create")
+    snapshot = atelier_page.Snapshot("fr", rename=False)
+    snapshot.prepare(repo, sync.Accepted(head, changed=["main.py"]), {"source": {"kind": "bird"}})
+    assert snapshot.doc is None

@@ -184,6 +184,9 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     # Never replay an already started task through the conventional loop.
     loop = SimpleNamespace(agent=agent, extra={**extra, "reasked": True, "page": False},
                            project={"base": extra["base"], "made": commits})
+    page = run.report.pop("atelier_page", None)
+    if page and commits:
+        loop.project["last_page"] = {**page, "head": commits[-1]}
     run = canvas_work.finish(run, loop, ctx, lang)
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
@@ -197,6 +200,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     """Only fall back before launch. A new jail per turn avoids stale uploads and concurrent writers
     sharing a token file. Git plus the recent conversation are the continuation across VM replacements."""
     from birds.harness.agent import Run, Step
+
+    from . import atelier_page
 
     secret = settings.signing_secret
     turn_id = secrets.token_hex(16)
@@ -225,12 +230,15 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if manager is None:
             return None
         project = project_key(secret, token)
+        layout = atelier_page.layout(request)
+        snapshot = atelier_page.Snapshot(lang, rename=not getattr(request, "repo", None))
         for attempt_no in range(2):
             stage = "machine"
             wait_s = min(getattr(manager, "wait_s", 60), max(0, ctx.seconds_left() - 100))
             ws = Workspace(manager_connect(manager, owner, project, wait_s=wait_s), store=projects, token=token,
-                           state={}, session=route.session_for(secret, owner, project + turn_id),
+                           state={"page_layout": layout}, session=route.session_for(secret, owner, project + turn_id),
                            on_commit=commits.append, lang=lang)
+            ws.prepare_metadata = snapshot.prepare
             target = ws.target()
             stage = "health"
             health = runner.health(target)
@@ -344,6 +352,14 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 run.answer = engine.failure("unavailable", lang)
                 return run, []
             result = active.finish(label="Bird Atelier")
+            page = None
+            if result.ok and commits and not ctx.cancel.is_set():
+                stage = "page"
+                page = snapshot.verify(head=commits[-1], target=target, layout=layout,
+                                       session=route.session_for(secret, owner, project + turn_id + "-page"),
+                                       client=ws._client, health=health, ctx=ctx)
+                if page:
+                    run.report["atelier_page"] = page
         if not result.ok:
             run.report["engine_failure"] = result.reason
             reason = result.reason if result.reason in engine.FAILURES else "failed"
@@ -358,11 +374,17 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if pending:
             run.report["atelier_plan_open"] = True
             notice = " ".join(filter(None, (notice, plan.notice(lang))))
-        if result.ok and (issue or save_note or pending):
-            reason = "tool_error" if issue else "partial_save" if save_note else "open_plan"
+        if page and page["problems"]:
+            notice = " ".join(filter(None, (notice, *page["problems"])))
+            reason = "page_issue"
+        if result.ok and (issue or save_note or pending or reason):
+            reason = "tool_error" if issue else "partial_save" if save_note else reason or "open_plan"
             run.report["atelier_incomplete"] = True
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
             run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))
+        elif page and not page["checked"]:
+            run.answer = _without_verdict(run.answer, unsaved=False) or (
+                "Les fichiers sont enregistrés." if lang != "en" else "The files were saved.")
         if notice:
             run.report["atelier_notice"] = notice
             run.answer = (notice + "\n\n" + run.answer).strip()

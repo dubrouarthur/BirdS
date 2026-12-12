@@ -1,0 +1,162 @@
+"""Check the saved web entry with the private Atelier's browser before reporting completion.
+
+The checker sees the same bounded web files as the preview, in a separate session. Only counts
+and fixed diagnostic messages leave this module, never project code or a page's own error text.
+"""
+from __future__ import annotations
+
+import posixpath
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
+
+from birds.canvas import code, pagecheck
+
+
+def layout(request):
+    """Only the current user can request a particular file structure. Keep imported repositories untouched."""
+    from birds.canvas import webfiles
+
+    messages = getattr(request, "messages", None) or []
+    last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
+    words = last.get("content") if last.get("role") == "user" else None
+    if not isinstance(words, str) or not words.strip() or getattr(request, "repo", None):
+        return ""
+    if webfiles.single_file(words):
+        return "single"
+    return "split" if webfiles.separate(words) else "auto"
+
+
+class _Assets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.refs = set()
+
+    def handle_starttag(self, tag, attrs):
+        props = dict(attrs)
+        if tag == "script":
+            url = props.get("src")
+        elif tag == "link" and "stylesheet" in (props.get("rel") or "").lower().split():
+            url = props.get("href")
+        else:
+            return
+        if not url:
+            return
+        try:
+            link = urlsplit(url.strip())
+        except ValueError:
+            return
+        if not link.scheme and not link.netloc and link.path:
+            self.refs.add(unquote(link.path))
+
+
+def _resources(doc):
+    files = code.files_of(doc)
+    entry, present = files[0], {f["name"] for f in files if f["text"].strip()}
+    folder = posixpath.dirname(entry["name"])
+    parser = _Assets()
+    parser.feed(entry["text"])
+    parser.close()
+    linked = {posixpath.normpath(posixpath.join(folder, ref)).lstrip("/") for ref in parser.refs}
+    return linked - present
+
+
+def _document(repo, head, lang):
+    """Bound reads to the web files of the exact Git revision. Ignore data, secrets and binary assets."""
+    from birds.canvas import gitrepo
+    from birds.web import canvas_work
+
+    tree = repo.read_tree(repo.commit_of(head).tree)
+    paths = [p for p, (mode, _) in tree.items() if mode in (gitrepo.MODE_FILE, gitrepo.MODE_EXEC)
+             and not p.startswith(canvas_work._SKIP_DIRS) and code.name_lang(p) in code.WEB
+             and canvas_work._show_file(p)]
+    if not canvas_work.entry_of(dict.fromkeys(paths)):
+        return None
+    if len(paths) > 4 * code.MAX_FILES:
+        return None  # avoid rereading a large repository for an optional static preview
+    files = {}
+    for p in paths:
+        data = repo.get(tree[p][1])[1]
+        if not gitrepo.is_binary(data):
+            files[p] = data.decode("utf-8", "replace")
+    return canvas_work.page_doc(files, lang=lang)
+
+
+def _report(doc, check, lang, layout):
+    fr = lang != "en"
+    problems = []
+    if _resources(doc):
+        problems.append("Une feuille de style ou un script local est absent ou vide dans l’aperçu." if fr else
+                        "A linked local stylesheet or script is missing or empty in the preview.")
+    files = [f for f in code.files_of(doc) if f["text"].strip()]
+    if len(files) == 1 and layout == "split":
+        problems.append("La séparation en plusieurs fichiers reste à faire." if fr else
+                        "The requested split into separate files is still pending.")
+    if len(files) > 1 and layout == "single":
+        problems.append("La page utilise encore plusieurs fichiers." if fr else
+                        "The page still uses multiple files.")
+    if check.checked:
+        if check.blank or not check.rendered:
+            problems.append("La page ne s’affiche pas correctement." if fr else "The page did not render correctly.")
+        if check.errors_total or check.click_errors:
+            problems.append("Le navigateur a détecté une erreur JavaScript." if fr else
+                            "The browser detected a JavaScript error.")
+        if check.external or check.vendor_missing:
+            problems.append("Une dépendance manque dans l’aperçu hors ligne." if fr else
+                            "A dependency is missing from the offline preview.")
+        for width in pagecheck.WIDTHS:
+            if check.overflow.get(width, 0) > 1:
+                problems.append(f"La page déborde à {width} px." if fr else f"The page overflows at {width} px.")
+        if check.timed_out or not all(w in check.overflow for w in pagecheck.WIDTHS):
+            problems.append("Les deux largeurs n’ont pas pu être vérifiées intégralement." if fr else
+                            "The check did not finish at both widths.")
+    ok = check.ok and not problems
+    card = check.card(lang)
+    if check.checked:
+        card.update(items=[], status="verified" if ok else "issues")
+    return {"checked": check.checked, "ok": ok, "problems": problems, "reason": check.reason, "card": card}
+
+
+class Snapshot:
+    """Prepare a preview while the local Git tree is available. Perform no network I/O under the project lock."""
+
+    def __init__(self, lang, *, rename):
+        self.lang, self.rename = lang, rename
+        self.head, self.doc = None, None
+
+    def prepare(self, repo, saved, meta):
+        self.head, self.doc = None, None
+        if saved.conflicts or saved.skipped:
+            return
+        touched = [*saved.changed, *saved.removed]
+        if not any(code.name_lang(p) in ("html", "css", "js") for p in touched):
+            return
+        try:
+            self.head = saved.sha
+            self.doc = _document(repo, saved.sha, self.lang)
+            if (self.doc and self.rename and (meta.get("source") or {}).get("kind") == "bird"
+                    and not repo.commit_of(saved.sha).parents):
+                from birds.web import codegit_web
+
+                # Avoid uploading the entire archive twice solely to name the project.
+                meta["name"] = codegit_web.clean_name(self.doc["title"])
+        except Exception:  # noqa: BLE001 - optional preview preparation must never invalidate a Git save
+            self.doc = None
+
+    def verify(self, *, head, target, client, session, health, ctx, layout):
+        """One bounded browser check per accepted web edit, only after the save succeeds."""
+        if not self.doc or head != self.head:
+            return None
+        try:
+            if health.get("browser") is not True:
+                check = pagecheck.unavailable("no_browser")
+            elif ctx.cancel.is_set() or ctx.seconds_left() < 60:
+                # pagecheck.check allows one cold-browser retry. Leave room for both and chat finalization.
+                check = pagecheck.unavailable("time")
+            else:
+                from birds.web import canvas_web
+
+                check = pagecheck.check(target, self.doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP),
+                                        session=session, shot=0, client=client)
+            return _report(self.doc, check, self.lang, layout)
+        except Exception:  # noqa: BLE001 - malformed HTML or an unavailable checker must not hide a successful save
+            return {"checked": False, "ok": False, "problems": [], "reason": "failed"}
