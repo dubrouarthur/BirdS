@@ -13423,7 +13423,7 @@ html.kb-open .main.is-home .fi-mark {
   color: var(--link);
 }
 
-/* ---- C13 / N11: the footprint chip says « Empreinte » and its figure; a phone: the leaf and the figure */
+/* Keep the 40px mobile action icon-only. Its total is in the accessible label and details. */
 .btn-footprint {
   gap: 6px;
 }
@@ -13440,9 +13440,6 @@ html.kb-open .main.is-home .fi-mark {
 @media (max-width: 640px) {
   .btn-footprint .fp-chip-word {
     display: none;
-  }
-  .btn-footprint.has-figure #footprint-total:not([hidden]) {
-    display: inline;
   }
 }
 

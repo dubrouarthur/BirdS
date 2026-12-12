@@ -45,7 +45,7 @@ test("the reason names the context or the speed", () => {
   assert.equal(R.kTokens(16384), "16 k");
 });
 
-test("the picker greys out the birds out of reach and says why", async () => {
+test("the slider offers available levels and explains local limits", async () => {
   const document = install();
   globalThis.window.matchMedia = () => ({ matches: false });
   globalThis.window.innerWidth = 1280;
@@ -94,36 +94,34 @@ test("the picker greys out the birds out of reach and says why", async () => {
   button.dispatch("click", { detail: 1 });
   const menu = document.getElementById("rf-menu");
   assert.equal(menu.hidden, false);
-  const ticks = menu.querySelectorAll(".rf-tick").filter((b) => b.getAttribute("data-level") !== "auto");
-  // the main levels come first and the others sit under « Plus »: a row is found by its level, not its place
-  const at = (lvl) => ticks.find((b) => b.getAttribute("data-level") === lvl);
-  const off = ticks.filter((b) => b._cls().includes("rf-off")).map((b) => b.getAttribute("data-level"));
-  assert.deepEqual(off, ["faucon", "chouette", "albatros"]);
-  assert.match(at("chouette").title, /Indisponible sur ce modèle local\s:\scontexte 8\sk/);
-  assert.equal(at("chouette").getAttribute("aria-disabled"), "true");
-  assert.equal(at("hirondelle").getAttribute("aria-disabled"), null);
-  // the row out of reach says why in its own hint line (visible, not only on hover)
-  assert.match(document.getElementById("rf-hint-chouette").textContent, /^Indisponible sur ce modèle local\s:\scontexte 8\sk$/);
+  const slider = document.getElementById("rf-range");
+  const move = n => { slider.value = String(n); slider.dispatch("input"); };
+  assert.equal(slider.max, "2");
+  assert.equal(slider.getAttribute("aria-valuetext"), "Auto");
   const note = document.getElementById("rf-local-note");
   assert.equal(note.hidden, false);
-  assert.match(note.textContent, /^Bird local\s:\sréflexion adaptée à votre carte$/);
-  // a bird out of reach (aria-disabled): nothing chosen, nothing stored (the person's own bird comes back with the
-  // hosted model), the reason read aloud (aria-live)
-  at("chouette").click();
+  assert.match(note.textContent, /contexte 8\sk/);
+  move(4);
   assert.deepEqual(picked, []);
-  assert.equal(state.reflexion, "auto");
-  assert.match(document.getElementById("rf-now-hint").textContent, /^Indisponible sur ce modèle local\s:\scontexte 8\sk$/);
-  // a bird it can hold: chosen, checked, the menu closes
-  at("hirondelle").click();
+  assert.equal(slider.value,"0");
+  move(2);
   assert.deepEqual(picked, ["hirondelle"]);
-  assert.equal(state.reflexion, "hirondelle");
-  assert.equal(at("hirondelle").getAttribute("aria-checked"), "true");
-  assert.equal(menu.hidden, true);
-  // back on the hosted model: reopened, nothing greyed, no note
+  assert.equal(slider.getAttribute("aria-valuetext"),"Rapide");
+  assert.equal(menu.hidden,false);
+  // Local capacity can change while the popover is open. Do not lose the saved choice.
+  state.reflexionLimits = {levels:["colibri","faucon"],off:{}};
+  updatePicker();
+  assert.equal(slider.value,"0");
+  assert.equal(state.reflexion,"hirondelle");
+  move(2);
+  assert.equal(state.reflexion,"faucon");
   state.reflexionLimits = null;
   updatePicker();
-  button.dispatch("click", { detail: 1 });
-  assert.equal(menu.hidden, false);
-  assert.equal(menu.querySelectorAll(".rf-tick").filter((b) => b._cls().includes("rf-off")).length, 0);
-  assert.equal(document.getElementById("rf-local-note").hidden, true);
+  assert.equal(slider.max,"5");
+  assert.equal(slider.value,"3");
+  assert.equal(note.hidden,true);
+  move(5);
+  assert.equal(state.reflexion,"albatros");
+  move(0);
+  assert.equal(state.reflexion,"auto");
 });

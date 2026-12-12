@@ -5,8 +5,8 @@
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/local_reflexion.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks: /api/health of Bird local says context 8192 and levels Colibri, Hirondelle; the pill falls back to « Auto »
-// with one quiet line; the slider greys out Faucon, Chouette, Albatros with « Indisponible sur ce modèle local :
-// contexte 8 k » on hover and in the hint; a turn sends « auto » to the machine; back on the hosted model the
+// with one quiet line; the slider stops at Hirondelle and explains « Indisponible sur ce modèle local :
+// contexte 8 k » in an accessible note; a turn sends « auto » to the machine; back on the hosted model the
 // person's own Chouette comes back. FR and EN, light and dark, 360 px and 1280 px; no CSP error, no third party,
 // no horizontal scroll. Screenshots (look at them).
 const { chromium } = require("playwright");
@@ -241,32 +241,28 @@ async function showPill(page) {
         );
       await page.screenshot({ path: path.join(OUT, `lref-home-${name}.png`) });
 
-      // the slider: three birds out of reach, their reason on hover and in the hint
+      // Three unsupported levels are out of range; the explanation is linked to the slider.
       await showPill(page);
       await page.click("#rf-button");
       await page.waitForSelector("#rf-menu:not([hidden])");
-      const off = await page
-        .locator("#rf-menu .rf-tick.rf-off")
-        .evaluateAll((els) => els.map((e) => e.dataset.level));
-      if (JSON.stringify(off) !== '["faucon","chouette","albatros"]')
-        problems.push(`${name}: greyed ${off}`);
+      const slider = page.locator('#rf-menu input[type="range"]');
+      if (!(await slider.evaluate(el => el.min === "0" && el.max === "2" && el.value === "0")))
+        problems.push(`${name}: expected Auto through Hirondelle only`);
+      const stops = await page.locator("#rf-menu .rf-stops [data-level]").evaluateAll(els => els.map(el => el.dataset.level));
+      if (stops.join() !== "auto,colibri,hirondelle")
+        problems.push(`${name}: visible local levels ${stops}`);
+      const describedBy = (await slider.getAttribute("aria-describedby") || "").split(/\s+/);
+      if (!describedBy.includes("rf-summary") || !describedBy.includes("rf-local-note"))
+        problems.push(`${name}: the accessible description omits the level hint or the local limit`);
       const why =
         lang === "en"
           ? /Not available on this local model: 8 k context/
           : /Indisponible sur ce modèle local\s:\scontexte 8\sk/;
-      const title = await page
-        .locator('#rf-menu .rf-tick[data-level="chouette"]')
-        .getAttribute("title");
-      if (!why.test(title || ""))
-        problems.push(`${name}: tick title « ${title} »`);
-      if (!(await page.locator("#rf-local-note").isVisible()))
-        problems.push(`${name}: no note in the slider`);
-      await page.locator('#rf-menu .rf-tick[data-level="chouette"]').click({ force: true }); // aria-disabled: still answers with its reason
-      const hint = await page.locator("#rf-now-hint").innerText();
-      if (!why.test(hint)) problems.push(`${name}: hint « ${hint} »`);
-      const level = await page.locator("#rf-button").getAttribute("data-level");
-      if (level !== "auto")
-        problems.push(`${name}: a click on the greyed Chouette chose ${level}`);
+      const note = page.locator("#rf-local-note");
+      if (!(await note.isVisible()) || !why.test(await note.innerText()))
+        problems.push(`${name}: missing local limit « ${await note.textContent()} »`);
+      if ((await page.locator("#rf-current").innerText()) !== "Auto")
+        problems.push(`${name}: local fallback is not shown as Auto`);
       const stored = await page.evaluate(() => localStorage.getItem("bird.reflexion"));
       if (stored !== "chouette")
         problems.push(`${name}: the person's Chouette was overwritten by ${stored}`);
@@ -300,8 +296,8 @@ async function showPill(page) {
       await showPill(page);
       await page.click("#rf-button");
       await page.waitForSelector("#rf-menu:not([hidden])");
-      if (await page.locator("#rf-menu .rf-tick.rf-off").count())
-        problems.push(`${name}: hosted model greys birds out`);
+      if (!(await slider.evaluate(el => el.max === "5" && el.value === "4")))
+        problems.push(`${name}: hosted slider did not restore the full range and Chouette`);
       if (await page.locator("#rf-local-note").isVisible())
         problems.push(`${name}: hosted model shows the local note`);
       await ctx.close();

@@ -112,8 +112,12 @@ async function check(browser, width, lang, paused, choice) {
     assert.equal(await page.locator("#rf-button").getAttribute("aria-expanded"), "true");
     if (mobile) {
       const deep = lang === "fr";
-      if (!deep) await page.locator(".rf-menu:visible .rf-more").click();
-      await page.locator(`button[data-level="${deep ? "chouette" : "albatros"}"].rf-tick`).click();
+      const slider = page.locator('#rf-menu input[type="range"]');
+      await slider.press("End");
+      if (deep) await slider.press("ArrowLeft");
+      assert.equal(await slider.inputValue(), deep ? "4" : "5");
+      await slider.press("Enter");
+      assert.ok(await slider.isHidden());
       await pill.click();
       await menu.waitFor();
       await settleMenu();

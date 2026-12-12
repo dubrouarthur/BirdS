@@ -1,6 +1,6 @@
 // Mode Réflexion in the browser, on the demo server (recorded answers, no model): the bird picker in the composer,
 // the request it sends, and the answer's « A réfléchi 3 s · Précis · Faucon » header with its summary and checks.
-//   .venv/bin/python scripts/serve.py --demo --port 9351 &
+//   BIRD_RATE_LIMIT=240 .venv/bin/python scripts/serve.py --demo --port 9351 &
 //   BIRD_URL=http://127.0.0.1:9351/ SHOTS=/tmp/shots node tests/e2e/reflexion.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks: six choices with their drawings, the keyboard (Enter opens, arrows move, Escape closes and gives the
@@ -46,8 +46,9 @@ async function send(page, text) {
 }
 
 async function newConv(page) {
+  if (!(await page.locator(".turn-user").count())) return; // the pencil is disabled on an empty phone chat
   const narrow = await page.evaluate(() => innerWidth < 900);
-  await page.click(narrow ? "#btn-new-top" : "#btn-new").catch(() => {});
+  await page.click(narrow ? "#btn-new-top" : "#btn-new");
   await page.waitForTimeout(200);
 }
 
@@ -84,40 +85,64 @@ async function newConv(page) {
     await page.evaluate(() => document.querySelector("dialog[open]")?.close());
     const pill = page.locator("#rf-button");
     if ((await pill.getAttribute("aria-label")) !== "Réflexion\u00a0: Auto") problems.push(`${name}: pill label ${await pill.getAttribute("aria-label")}`);
-    // ---- the menu (as ChatGPT's model picker), with the keyboard: « Auto » then five birds, one row each
+    // ---- A single native slider: Auto then five levels, selected as the thumb moves.
     await showPill(page);
     await pill.focus();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(250);
     if ((await page.locator("#rf-menu").getAttribute("role")) !== "dialog") problems.push(`${name}: popover role`);
-    // Auto, three levels and « Plus » in view; Instantané and Endurance folded under « Plus » (UI/UX batch A, N2)
-    const rows = await page.locator("#rf-menu .rf-opt:not([hidden])").count();
-    if (rows !== 5) problems.push(`${name}: ${rows} rows in the menu`);
-    if ((await page.locator("#rf-menu .rf-opt[data-level][hidden]").count()) !== 2) problems.push(`${name}: Instantané and Endurance not under « Plus »`);
-    if (await page.locator("#rf-menu .rf-opt-bird").count()) problems.push(`${name}: a bird's name shown in a row`);
-    if ((await page.locator('#rf-menu .rf-opt[data-level="auto"]').getAttribute("aria-checked")) !== "true") problems.push(`${name}: Auto not checked on open`);
-    const drawn = await page.locator("#rf-menu .rf-opt:not([hidden]) svg path").count();
-    if (drawn < 4) problems.push(`${name}: ${drawn} drawings`);
-    const focused = await page.evaluate(() => document.activeElement?.dataset?.level);
-    if (focused !== "auto") problems.push(`${name}: focus on open ${focused}`);
+    const slider = page.locator('#rf-menu input[type="range"]');
+    if ((await slider.count()) !== 1 || (await page.getByRole("slider", { name: "Niveau de réflexion" }).count()) !== 1)
+      problems.push(`${name}: expected one named native slider`);
+    if (!(await slider.evaluate(el => el.min === "0" && el.max === "5" && el.step === "1" && el === document.activeElement)))
+      problems.push(`${name}: wrong range or keyboard focus`);
+    if (!(await slider.getAttribute("aria-describedby") || "").split(/\s+/).includes("rf-summary"))
+      problems.push(`${name}: missing accessible level hint`);
+    if ((await page.locator("#rf-menu .rf-model").innerText()) !== (await page.locator("#md-button .md-pill-name").textContent()))
+      problems.push(`${name}: reasoning names a different model than the composer`);
     await page.screenshot({ path: path.join(OUT, `rf-menu-${name}.png`) });
-    for (const _ of [1, 2]) await page.keyboard.press("ArrowDown");
-    await page.waitForTimeout(100);
-    if ((await page.evaluate(() => document.activeElement?.dataset?.level)) !== "faucon") problems.push(`${name}: arrows`);
+    const levels = ["auto", "colibri", "hirondelle", "faucon", "chouette", "albatros"];
+    const labels = ["Auto", "Instantané", "Rapide", "Précis", "Approfondi", "Endurance"];
+    const hints = new Set(), captions = new Set(), drawings = new Set();
+    const current = page.locator('#rf-menu .rf-stops [data-state="current"]');
+    for (const [i, level] of levels.entries()) {
+      if (i) await page.keyboard.press("ArrowRight");
+      if ((await slider.inputValue()) !== String(i) || (await pill.getAttribute("data-level")) !== level)
+        problems.push(`${name}: arrow did not select ${level}`);
+      if ((await slider.getAttribute("aria-valuetext")) !== labels[i] || (await page.locator("#rf-current").innerText()) !== labels[i])
+        problems.push(`${name}: wrong accessible or visible name for ${level}`);
+      hints.add(await page.locator("#rf-summary").textContent());
+      captions.add(await page.locator("#rf-menu .rf-description").innerText());
+      if ((await current.getAttribute("data-level")) !== level) problems.push(`${name}: wrong current icon for ${level}`);
+      drawings.add(await current.locator("svg.rf-bird").innerHTML());
+    }
+    if ([hints, captions, drawings].some(values => values.size !== 6 || values.has("")))
+      problems.push(`${name}: missing level descriptions or drawings`);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(200);
     if (!(await page.locator("#rf-menu").isHidden())) problems.push(`${name}: a choice did not close the menu`);
     if ((await page.evaluate(() => document.activeElement?.id)) !== "rf-button") problems.push(`${name}: focus not returned`);
     if ((await pill.getAttribute("data-level")) !== "faucon") problems.push(`${name}: Faucon not picked`);
-    // ---- opened by a click or a tap: focus on the sheet itself, no focus ring drawn on a row
+    // ---- Pointer open focuses the sheet. Dragging picks a level even before the pointer is released.
     await showPill(page);
     await pill.click();
     await page.waitForTimeout(250);
     const tapFocus = await page.evaluate(() => document.activeElement?.id);
     if (tapFocus !== "rf-menu") problems.push(`${name}: focus on click-open ${tapFocus}`);
+    const box = await slider.boundingBox();
+    const moveTo = step => page.mouse.move(box.x + box.width * step / 5, box.y + box.height / 2);
+    await moveTo(3);
+    await page.mouse.down();
+    await moveTo(1);
+    if ((await pill.getAttribute("data-level")) !== "colibri") problems.push(`${name}: drag not applied immediately`);
+    await moveTo(3);
+    await page.mouse.up();
     await page.keyboard.press("Escape");
     await page.waitForTimeout(150);
     if (!(await page.locator("#rf-menu").isHidden())) problems.push(`${name}: Escape after a click did not close`);
+    if (!(await pill.evaluate(el => el === document.activeElement))) problems.push(`${name}: Escape did not return focus`);
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForTimeout(800);
     await page.evaluate(() => document.querySelector("dialog[open]")?.close());
@@ -175,7 +200,8 @@ async function newConv(page) {
     await showPill(page);
     await pill.click();
     await page.waitForTimeout(200);
-    await page.locator('#rf-menu .rf-opt[data-level="auto"]').click({ timeout: 5000 });
+    await slider.press("Home");
+    await slider.press("Enter");
     await page.waitForTimeout(150);
     await newConv(page);
     await send(page, CALC);
@@ -209,7 +235,10 @@ async function newConv(page) {
     const pill = page.locator("#rf-button");
     if ((await pill.getAttribute("data-level")) !== "colibri") problems.push(`settings: reasoning off reads ${await pill.getAttribute("data-level")}`);
     await pill.click();
-    await page.locator('#rf-menu .rf-opt[data-level="faucon"]').click();
+    const slider = page.locator('#rf-menu input[type="range"]');
+    await slider.press("ArrowRight");
+    await slider.press("ArrowRight");
+    await slider.press("Enter");
     await page.waitForTimeout(200);
     await navTo(page, "#nav-settings");
     await page.waitForTimeout(400);

@@ -1,14 +1,14 @@
 // Bird 35B's thinking and actions in the browser (docs/measures/thinking-35b-2026-12-10.md):
 //  1. the trace « Réflexion »: each reasoning in its place between the steps (search → thinking → page read →
 //     thinking), collapsible, with durations, on the demo server (recorded answers, the same « thought » events);
-//  2. the bird menu says the chosen model's own effort (Bird 35B: « Effort élevé »);
+//  2. the slider describes the chosen model's effort (Bird 35B: « Effort élevé »), synthetic health unless live;
 //  3. « Comparer les modèles » from the model selector: the same message to two models side by side, with the
 //     server's figures, on a server whose Bird 35B is live (BIRD_LIVE_URL), the other model as it really is there;
 //  4. the console's « Relancer » on a finished command (a recorded console card: no Bird Runner here), opened from
 //     its step in the details: never in the thread.
 // Light and dark, 360 px and 1280 px, FR and EN; no CSP or script error, no third-party request, no horizontal
 // scroll. Uses the preinstalled Playwright (never `playwright install`).
-//   .venv/bin/python scripts/serve.py --demo --port 9092 &
+//   BIRD_RATE_LIMIT=240 .venv/bin/python scripts/serve.py --demo --port 9092 &
 //   BIRD_MODEL_35B_BASE_URL=… BIRD_MODEL_35B=… .venv/bin/python scripts/serve.py --from-env --port 9091 &
 //   BIRD_URL=http://127.0.0.1:9092/ BIRD_LIVE_URL=http://127.0.0.1:9091/ SHOTS=docs/screenshots/thinking-35b-2026-12-10 \
 //     node tests/e2e/thinking_35b.spec.js
@@ -113,15 +113,38 @@ async function traceCase(browser, cfg, lang) {
 async function effortCase(browser, cfg, lang) {
   const { name, ...opts } = cfg;
   const ctx = await browser.newContext({ ...opts });
-  const { page, problems } = await prepare(ctx, LIVE, lang, { mode: "server", hostedModel: "bird-35b" });
+  if (!LIVE) await ctx.route("**/api/health*", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const capabilities = { thinking: true, effort: true, tools: true,
+      effort_levels: { colibri: "off", hirondelle: "low", faucon: "high", chouette: "xhigh", albatros: "xhigh" } };
+    Object.assign(body, { modes: { server: true }, default_mode: "server", model_choice: true,
+      model_state: "ready", model_label: "Bird 35B",
+      models: [{ id: "bird-35b", label: "Bird 35B", available: true, default: true, capabilities }] });
+    await route.fulfill({ response, json: body });
+  });
+  const { page, problems } = await prepare(ctx, LIVE || DEMO, lang, { mode: "server", hostedModel: "bird-35b" });
   const tag = `${name}-${lang}`;
   if (!(await page.locator("#rf-button").isVisible())) await page.fill("#composer-input", "?");
   await page.locator("#rf-button").click();
   await page.waitForSelector("#rf-menu:not([hidden])");
   await page.waitForTimeout(300);
-  const efforts = await page.locator(".rf-opt-effort:not([hidden])").allTextContents();
-  check(efforts.length === 4 && (lang === "fr" ? efforts.includes("Effort élevé") && efforts.includes("Effort maximal")
-    : efforts.includes("High effort") && efforts.includes("Max effort")), `${tag}: each bird says Bird 35B's effort (${efforts.join(", ")})`);
+  const slider = page.locator('#rf-menu input[type="range"]');
+  check((await slider.getAttribute("aria-describedby") || "").split(/\s+/).includes("rf-summary"),
+    `${tag}: the active level's effort is announced`);
+  const [low, high, max] = lang === "fr" ? ["Effort faible", "Effort élevé", "Effort maximal"] : ["Low effort", "High effort", "Max effort"];
+  for (const [step, expected] of [high, max, max].entries()) {
+    if (step) await slider.press("ArrowRight");
+    const hint = await page.locator("#rf-summary").textContent();
+    check((await slider.inputValue()) === String(step + 3) && hint.endsWith(expected) && hint.length > expected.length,
+      `${tag}: Bird 35B level ${step + 3} describes effort (${hint})`);
+  }
+  await slider.press("Home");
+  await slider.press("ArrowRight");
+  check(!/effort/i.test(await page.locator("#rf-summary").textContent()), `${tag}: instant mode clears the previous effort`);
+  await slider.press("ArrowRight");
+  check((await page.locator("#rf-summary").textContent()).endsWith(low), `${tag}: quick mode announces low effort`);
+  await slider.press("ArrowRight");
   const box = await page.locator("#rf-menu").boundingBox();
   check(box && box.x >= 0 && box.x + box.width <= cfg.viewport.width + 0.5, `${tag}: the bird menu fits`);
   await page.screenshot({ path: path.join(OUT, `effort-${tag}.png`) });
@@ -229,10 +252,8 @@ async function consoleCase(browser, cfg, lang) {
       console.log(`[${cfg.name} ${lang}]`);
       await traceCase(browser, cfg, lang);
       await consoleCase(browser, cfg, lang);
-      if (LIVE) {
-        await effortCase(browser, cfg, lang);
-        await arenaCase(browser, cfg, lang);
-      }
+      await effortCase(browser, cfg, lang);
+      if (LIVE) await arenaCase(browser, cfg, lang);
     }
   }
   await browser.close();

@@ -54,8 +54,7 @@
 [data-level="albatros"] { --rf-tint: var(--rf-albatros); }
 [data-level="auto"] { --rf-tint: var(--rf-auto); }
 
-/* ---- the picker: a quiet ghost button in the composer, a ChatGPT-like menu of six rows (design system: ink, hairlines,
-   8/12 px radii, no slider, no coloured badge; the bird drawings stay monochrome here) */
+/* The reasoning pill and the shared model popover. */
 .rf-pill {
   display: inline-flex;
   align-items: center;
@@ -232,30 +231,42 @@
 .rf-opt.is-on .rf-opt-check {
   visibility: visible;
 }
-/* Bird local (birds/harness/capacity.py): a level its model server cannot hold, greyed, its reason as its own hint */
-.rf-opt.rf-off {
-  cursor: not-allowed;
+/* The track follows the six silhouettes of Bird. The native range owns pointer
+   and keyboard input. Its thumb and each stop have exactly the same width. */
+#rf-menu {
+  border-radius:18px; padding:15px 16px 10px;
+  inline-size:min(20rem, calc(100vw - 24px));
+  max-block-size:calc(100dvh - 28px); overflow:auto;
 }
-.rf-opt.rf-off :is(.rf-opt-icon, .rf-opt-name) {
-  opacity: 0.45;
+.rf-heading {display:flex; align-items:baseline; gap:10px; justify-content:space-between}
+#rf-current {font:650 1.07rem/1.35 var(--sans); color:var(--ink)}
+.rf-model,.rf-description {color:var(--ink-2); font:normal .83rem/1.5 var(--sans)}
+.rf-model {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+.rf-description {display:block; margin-top:1px}
+.rf-track {position:relative; height:48px; margin-top:7px; direction:ltr}
+.rf-stops {position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between}
+.rf-stops > span {
+  position:relative; width:36px; height:36px; border-radius:50%; display:grid; place-items:center;
+  background:var(--surface); color:var(--muted);
 }
-@media (hover: hover) {
-  .rf-opt.rf-off:hover {
-    background: none;
-  }
+.rf-track::before {content:""; position:absolute; inset:50% 16px auto; border-top:1px solid var(--line)}
+.rf-stops .rf-bird {width:23px; height:23px}
+.rf-stops [data-state="current"] {
+  background:var(--rf-tint); color:var(--surface); box-shadow:0 0 0 3px var(--surface),0 0 0 4px var(--rf-tint)
 }
-/* « Plus »: the instant and the long-task levels, folded (N2) */
-.rf-more .rf-more-chev {
-  inline-size: 16px;
-  block-size: 16px;
-  color: var(--muted);
-  transition: transform var(--dur-1, 0.12s) ease;
+.rf-stops [data-state="current"] .rf-eye {fill:var(--rf-tint)}
+.rf-stops [data-state="past"] {color:var(--ink-2)}
+#rf-range {
+  position:relative; appearance:none; -webkit-appearance:none; padding:0; margin:0;
+  background:transparent; width:100%; height:48px; border:none; cursor:grab; border-radius:22px;
 }
-.rf-more[aria-expanded="true"] .rf-more-chev {
-  transform: rotate(90deg);
-}
-.rf-opt[hidden] {
-  display: none;
+#rf-range:active {cursor:grabbing}
+#rf-range:focus-visible {outline:2px solid var(--accent); outline-offset:3px}
+#rf-range::-webkit-slider-thumb {-webkit-appearance:none; width:36px; height:36px; background:transparent}
+#rf-range::-moz-range-thumb {width:36px; height:36px; border:none; background:transparent}
+@media (forced-colors:active) {
+  #rf-range {appearance:auto}
+  .rf-track::before,.rf-stops {display:none}
 }
 .rf-local-note {
   margin: 4px 0 0;
