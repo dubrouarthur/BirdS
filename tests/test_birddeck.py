@@ -274,3 +274,84 @@ def test_negative_parts_require_a_chart_that_can_show_their_sign(tmp_path, kind)
     d.chart("Résultats", kind, ["Centre", "Gare"], {"Ventes": [-10, 12]})
     with pytest.raises(DeckError, match="nonnegative parts"):
         d.save()
+
+
+def test_long_actions_share_space_with_short_dates_without_forcing_a_split(tmp_path):
+    """The old equal-height pass rejected this grid even with only four rows."""
+    for count in (4, 8):
+        d = Deck("Interventions", theme="forest", folder=str(tmp_path))
+        d.cover()
+        action = "Prévoir des séances pour les collèges en janvier"
+        d.table("Suivi des interventions", ["Site", "Action retenue", "Responsable", "Date", "Coût"],
+                [["Gare", action, "Léna", "15 janvier", "200 €"],
+                 *[[f"Port {i}", "Préparer la salle", "Luc", "18 janvier", "100 €"] for i in range(1, count)]])
+        d.save()
+        shapes = Presentation(tmp_path / "out.pptx").slides[1].shapes
+        table = next(sh.table for sh in shapes if sh.has_table)
+        assert len(table.rows) == count + 1 and table.cell(1, 1).text == action
+        assert table.columns[1].width > table.columns[0].width * 2
+        assert sum(row.height for row in table.rows) <= 4.5 * 914400
+        assert table.cell(1, 1).text_frame.paragraphs[0].runs[0].font.size.pt >= 14
+
+
+def test_bright_accent_is_preserved_in_shapes_with_readable_text(tmp_path):
+    d = Deck("Librairies", accent="#FBDB20", theme="modern", folder=str(tmp_path))
+    d.cover()
+    d.kpis("Résultats", [("18 %", "de marge"), ("312", "nouveaux lecteurs")])
+    d.steps("Organisation", ["Prévenir", "Confirmer"])
+    d.save()
+    slides = Presentation(tmp_path / "out.pptx").slides
+
+    def colour(shape):
+        return str(shape.text_frame.paragraphs[0].runs[0].font.color.rgb)
+
+    value = next(sh for sh in slides[1].shapes if sh.has_text_frame and sh.text == "18 %")
+    step = next(sh for sh in slides[2].shapes if sh.has_text_frame and sh.text == "1")
+    assert str(step.fill.fore_color.rgb) == "FBDB20"
+    assert birddeck._contrast(colour(step), "FBDB20") >= 4.5
+    assert birddeck._contrast(colour(value), "FFFFFF") >= 4.5
+
+
+@pytest.mark.parametrize("kind", ["column", "line", "stacked"])
+def test_dense_series_use_a_single_live_chart_data_table(tmp_path, kind):
+    """The tabulated numbers must follow PowerPoint's Edit Data instead of being copied to static boxes."""
+    from pptx.chart.data import CategoryChartData
+
+    d = Deck("Librairies", theme="night", folder=str(tmp_path))
+    d.cover()
+    cats = [f"M{i}" for i in range(1, 13)]
+    d.chart("Les ventes", kind, cats, {"Centre": list(range(20, 32)), "Port": list(range(21, 33))},
+            unit="k€", message="Le port arrive en tête.")
+    d.save()
+    prs = Presentation(tmp_path / "out.pptx")
+    chart = next(sh.chart for sh in prs.slides[1].shapes if sh.has_chart)
+    assert not chart.has_legend and not chart.plots[0].has_data_labels
+    assert chart._chartSpace.xpath(".//c:dTable/c:showKeys")[0].get("val") == "1"
+    assert chart._chartSpace.xpath(".//c:numCache/c:formatCode")[0].text == '#,##0 "k€"'
+    boxes = json.loads((tmp_path / "deck.json").read_text())["slides"][1]["boxes"]
+    box = next(b for b in boxes if b["role"] == "chart")
+    assert next(b["y"] for b in boxes if b["role"] == "message") > box["y"] + box["h"]
+    revised = CategoryChartData(number_format='#,##0 "k€"')
+    revised.categories = cats
+    revised.add_series("Centre", list(range(100, 112)))
+    revised.add_series("Port", list(range(200, 212)))
+    chart.replace_data(revised)
+    prs.save(tmp_path / "revised.pptx")
+    second = next(sh.chart for sh in Presentation(tmp_path / "revised.pptx").slides[1].shapes if sh.has_chart)
+    assert len(second._chartSpace.xpath(".//c:dTable")) == 1
+    assert second.series[1].values[0] == 200 and second.series[0].values[-1] == 111
+
+
+def test_doughnut_shows_each_value_against_its_slice_and_preserves_units(tmp_path):
+    d = Deck("Répartition", theme="modern", accent="#FBDB20", folder=str(tmp_path))
+    d.cover()
+    d.chart("Ventes", "doughnut", ["Livres", "Presse", "Jeux", "Disques"], {"Part": [47, 32, 14, 7]}, unit="%")
+    d.chart("Financement", "column", ["A", "B"], {"Budget": [1, 2]}, unit="€ R&D")
+    d.save()
+    slides = Presentation(tmp_path / "out.pptx").slides
+    chart, other = [sh.chart for slide in slides for sh in slide.shapes if sh.has_chart]
+    assert chart.plots[0].data_labels.show_value
+    assert chart._chartSpace.xpath(".//c:numCache/c:formatCode")[0].text == '#,##0 "%"'
+    for point in chart.series[0].points:
+        assert birddeck._contrast(str(point.data_label.font.color.rgb), str(point.format.fill.fore_color.rgb)) >= 4.5
+    assert other._chartSpace.xpath(".//c:numCache/c:formatCode")[0].text == '#,##0 "€ R&D"'

@@ -239,6 +239,47 @@ def _blend(a: str, b: str, fraction: float) -> str:
     return "".join(f"{round(x + (y - x) * fraction):02X}" for x, y in zip(_rgb(a), _rgb(b), strict=True))
 
 
+def _contrast(a: str, b: str) -> float:
+    """Relative luminance contrast of two sRGB colours."""
+    def luminance(rgb):
+        linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (x / 255 for x in _rgb(rgb))]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    lo, hi = sorted((luminance(a), luminance(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _ink_on(fill: str) -> str:
+    return max(("FFFFFF", "000000"), key=lambda ink: _contrast(ink, fill))
+
+
+def _legible(ink: str, background: str, ratio: float = 4.5) -> str:
+    """Keep the original hue when possible. A pale brand fill may need a darker text variant."""
+    if _contrast(ink, background) >= ratio:
+        return ink
+    target = _ink_on(background)
+    for i in range(1, 21):
+        candidate = _blend(ink, target, i / 20)
+        if _contrast(candidate, background) >= ratio:
+            return candidate
+    return target
+
+
+def _chart_table(chart, categories: int) -> None:
+    """PowerPoint's linked data table (not exposed by python-pptx). Impress defaults
+    to a white table even on a night slide, so set both background and text colours."""
+    size = 1200 if categories > 9 else 1400
+    node = parse_xml(
+        f'<c:dTable {nsdecls("a", "c")}><c:showHorzBorder val="1"/><c:showVertBorder val="0"/>'
+        '<c:showOutline val="0"/><c:showKeys val="1"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/>'
+        '</a:solidFill><a:ln w="9000"><a:solidFill><a:srgbClr val="CDD4E1"/></a:solidFill></a:ln></c:spPr>'
+        f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="{size}"><a:solidFill>'
+        '<a:srgbClr val="121A2E"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr>'
+        '</a:pPr></a:p></c:txPr></c:dTable>'
+    )
+    chart._chartSpace.xpath(".//c:plotArea")[0].insert_element_before(node, "c:spPr", "c:extLst")
+
+
 def _curve(shape, points, width, colour):
     """Convert a native rectangle into an open, editable cubic path on its own 1000 × 1000 grid.
     All coordinates come from the layouts below. Only integers enter the geometry XML."""
@@ -285,6 +326,7 @@ class Deck:
                 self.c["chart"] = ",".join([a.upper(), *self.c["chart"].split(",")[1:]])
             else:
                 self.problems.append(f"Deck: accent {accent!r} is not a colour RRGGBB")
+        self.accent_ink = _legible(self.c["accent"], self.c["tint"])
         self.dark_theme = theme == "night"
         self.prs = Presentation()
         self.prs.slide_width, self.prs.slide_height = Inches(W), Inches(H)
@@ -529,7 +571,7 @@ class Deck:
 
     def _kicker(self, entry, text, x=M, y=0.45, color=None):
         if text:
-            self._text(entry, x, y, W - 2 * M, 0.3, str(text).upper(), (14, 12), color or self.c["accent"], True,
+            self._text(entry, x, y, W - 2 * M, 0.3, str(text).upper(), (14, 12), color or self.accent_ink, True,
                        role="kicker")  # fmt: skip
 
     def _picture(self, entry, m, x, y, w, h, focus=0.4):
@@ -654,7 +696,7 @@ class Deck:
         self._fill(s, 0, 0, 0.35, H, self.c["accent"], e, role="band")
         if number not in (None, ""):
             self._text(e, M + 0.5, 1.5, 4, 1.6, f"{int(number):02d}" if str(number).isdigit() else str(number),
-                       (96, 80), self.c["accent"], True, role="number-big")  # fmt: skip
+                       (96, 80), self.accent_ink, True, role="number-big")  # fmt: skip
         self._title(e, title, M + 0.5, 3.2, W - 2 * M - 1, 1.6, None, (44, 40, 36), anchor="t")
         if subtitle:
             self._check_text(e["_where"], "subtitle", subtitle, MAX_WORDS["message"])
@@ -730,7 +772,7 @@ class Deck:
         if compact:
             sizes = tuple(pt for pt in (190, 166, 148, 132, 120, 112) if text_width(str(value), pt, True) <= 5.85)
             self._text(e, M, 2.05, 5.85, 3.4, str(value), sizes,
-                       self.c["accent"], True, align="r", anchor="m", role="value")
+                       self.accent_ink, True, align="r", anchor="m", role="value")
             self._text(e, M + 6.35, 2.05, width - 6.35, 1.9 if context else 3.4, label, (42, 38, 34, 30, 28, 24),
                        self.c["head"], True, anchor="b" if context else "m", role="label")
             if context:
@@ -741,7 +783,7 @@ class Deck:
             sizes = (184, 164, 148, 132, 120, 110, 100, 88, 72, 60)
             sizes = tuple(pt for pt in sizes if text_width(str(value), pt, True) <= width) or (60,)
             self._text(e, M, 2.0, width, h, str(value), sizes,
-                       self.c["accent2" if standalone else "accent"], True, align="c",
+                       self.c["accent2"] if standalone else self.accent_ink, True, align="c",
                        anchor="b" if show_label else "m", role="value")
             if show_label:
                 self._text(e, M, 4.72, width, 0.92, label, (32, 30, 28, 26, 24), self.c["head"], True,
@@ -784,7 +826,7 @@ class Deck:
                 self._fill(e["_slide"], x - gap / 2, CONTENT_TOP + 0.32, 0.025, end - CONTENT_TOP - 0.64,
                            self.c["hair"], e, role="rule")
             self._text(e, x + 0.125, CONTENT_TOP, cw - 0.25, value_h, value, (size,),
-                       self.c["head" if n == 2 and i else "accent"], True, align="c", anchor="b", role="value")
+                       self.c["head"] if n == 2 and i else self.accent_ink, True, align="c", anchor="b", role="value")
             self._text(e, x, label_y, cw, 0.8 if has_detail else 1.2, label, (28, 26, 24, 22, 20, 18),
                        self.c["head"], True, align="c", role="label")
             if detail:
@@ -806,7 +848,7 @@ class Deck:
             self.problems.append(f"{e['_where']}: a column has {len(items)} items, at most 5")
             items = items[:5]
         self._check_text(e["_where"], "column title", head, 8)
-        self._text(e, x, y, w, 0.5, str(head), (26, 24, 22, 20), self.c["accent"], True, role="column-title")
+        self._text(e, x, y, w, 0.5, str(head), (26, 24, 22, 20), self.accent_ink, True, role="column-title")
         self._fill(e["_slide"], x, y + 0.62, w, 0.04, self.c["accent"], e, role="rule")
         self._items(e, items, x, y + 0.95, w, h - 0.95, sizes=(22, 20, 18), marker=True)
 
@@ -830,6 +872,8 @@ class Deck:
     def _table(self, e, header, rows, x, y, w, h, first_bold=True, highlight=None):
         where = e["_where"]
         ncol = len(header)
+        if not ncol:
+            return 0.0  # table() has already recorded the missing header
         rows = [[str(c) for c in r] for r in rows]
         for r in rows:
             if len(r) != ncol:
@@ -843,26 +887,34 @@ class Deck:
         for r in rows:
             for c in r:
                 self._check_text(where, "cell", c, MAX_WORDS["cell"])
-        widths = [1.25 if j == 0 and first_bold else 1.0 for j in range(ncol)]
-        tot = sum(widths)
-        cws = [w * k / tot for k in widths]
         pad = 0.12
-        size = 20
-        for s in (20, 18, 16, 15, 14):
-            hh = [text_height([c], cw - 2 * pad, s, j == 0 and first_bold) + 2 * pad for r in [header, *rows]
-                  for j, (c, cw) in enumerate(zip(r, cws, strict=True))]  # fmt: skip
-            row_h = []
-            for i in range(len(rows) + 1):
-                row_h.append(max(hh[i * ncol:(i + 1) * ncol] + [0.5]))
-            size = s
+        grid = [header, *rows]
+        # Compare a regular grid with one that gives spare width to the text-heavy
+        # columns. Measure the actual bold header as well as each body row.
+        weights = [1.25 if j == 0 and first_bold else 1.0 for j in range(ncol)]
+        regular = [w * k / sum(weights) for k in weights]
+        demand = [max(text_width(row[j], 16, i == 0 or (j == 0 and first_bold)) for i, row in enumerate(grid))
+                  for j in range(ncol)]
+        adaptive = [1.0 + (w - ncol) * k / sum(demand) for k in demand] if any(demand) and ncol < w else regular
+
+        def heights(widths, size):
+            return [max(0.5, max(text_height([cell], cw - 2 * pad, size, i == 0 or (j == 0 and first_bold))
+                                 for j, (cell, cw) in enumerate(zip(row, widths, strict=True))) + 2 * pad)
+                    for i, row in enumerate(grid)]
+
+        for size in (20, 18, 16, 15, 14):
+            row_h, cws = min(((heights(widths, size), widths) for widths in (regular, adaptive)),
+                             key=lambda pair: sum(pair[0]))
             if sum(row_h) <= h:
                 break
-        if sum(row_h) <= h:
-            even = min(0.85, h / (len(rows) + 1))
-            row_h = [max(r, even) for r in row_h]
         if sum(row_h) > h + 0.01:
             self.problems.append(f"{where}: the table does not fit at 14 pt ({len(rows)} rows): keep fewer rows or "
                                  "shorter cells (about 6 words each)")  # fmt: skip
+        else:
+            # Share only the space that remains. Forcing all rows up to the average
+            # previously rejected a perfectly fitting grid with one wrapped cell.
+            extra = max(0, (h - sum(row_h)) / len(row_h))
+            row_h = [r + min(extra, max(0, 0.85 - r)) for r in row_h]
         gf = e["_slide"].shapes.add_table(len(rows) + 1, ncol, Inches(x), Inches(y), Inches(w),
                                           Inches(sum(row_h)))  # fmt: skip
         tbl = gf.table
@@ -962,7 +1014,7 @@ class Deck:
         else:
             self._fill(e["_slide"], px, 0, pw, H, self.c["tint"], e)
         if kicker:
-            self._text(e, tx, 0.45, tw, 0.3, str(kicker).upper(), (14, 12), self.c["accent"], True, role="kicker")
+            self._text(e, tx, 0.45, tw, 0.3, str(kicker).upper(), (14, 12), self.accent_ink, True, role="kicker")
         self._title(e, title, tx, 0.75, tw, 1.5, sizes=(32, 30, 28, 26))
         if text:
             self._check_text(e["_where"], "text", text, MAX_WORDS["text"])
@@ -1013,7 +1065,7 @@ class Deck:
                                e, MSO_SHAPE.OVAL, "dot")
             else:
                 self._text(e, x + 0.1, 2.95, cw - 0.2, 0.85, date, (32, 28, 26, 24, 22, 20),
-                           self.c["accent"], True, align="c", anchor="b", role="date")
+                           self.accent_ink, True, align="c", anchor="b", role="date")
                 dot = x + cw / 2
                 self._fill(e["_slide"], dot - 0.14, line_y - 0.115, 0.28, 0.28, self.c["accent"],
                            e, MSO_SHAPE.OVAL, "dot")
@@ -1041,7 +1093,7 @@ class Deck:
             self._check_text(e["_where"], "step label", label, 6)
             x = M + i * cw
             circle = self._fill(e["_slide"], x, 2.57, 0.9, 0.9, self.c["accent"], e, MSO_SHAPE.OVAL, "dot")
-            self._text(e, x, 2.57, 0.9, 0.9, str(i + 1), (28,), "FFFFFF", True, "c", "m", role="step-number",
+            self._text(e, x, 2.57, 0.9, 0.9, str(i + 1), (28,), _ink_on(self.c["accent"]), True, "c", "m", role="step-number",
                        shape=circle)  # fmt: skip
             self._text(e, x, 3.8, cw - 0.35, 0.95, label, (26, 24, 22, 20), self.c["head"], True, role="step-label")
             if text:
@@ -1084,50 +1136,73 @@ class Deck:
                 self.problems.append(f"{where}: {kind} needs nonnegative parts with a positive total. "
                                      "Use bar or column to show negative values")
                 ok = False
-        cw = 7.9 if message else W - 2 * M
+        # Adjacent columns, overlapping lines and small stacks cannot all fit labels.
+        # Use the chart's own live data table, not a second, soon-out-of-date copy.
+        grid = (kind in ("column", "line", "stacked") and len(ser) <= 5
+                and (len(ser) > 1 or len(cats) >= 8))
+        cw = 7.9 if message and not grid else W - 2 * M
+        ch = 3.8 if message and grid else 4.6
         if ok:
-            data = CategoryChartData()
+            dec = _decimals(ser.values())
+            num = "#,##0" + ("." + "0" * dec if dec else "")
+            fmt = num + (f' "{unit}"' if unit else "")
+            # python-pptx interpolates the number format into the chart XML verbatim.
+            # Add literal units such as "R&D" through the XML text API instead.
+            safe_fmt = num if any(c in fmt for c in "<>&") else fmt
+            data = CategoryChartData(number_format=safe_fmt)
             data.categories = cats
             for name, vals in ser.items():
                 data.add_series(str(name), [float(v) for v in vals])
-            gf = e["_slide"].shapes.add_chart(ct, Inches(M), Inches(CONTENT_TOP), Inches(cw), Inches(4.6), data)
-            self._style_chart(gf.chart, str(kind), unit, len(ser), _decimals(ser.values()),
+            gf = e["_slide"].shapes.add_chart(ct, Inches(M), Inches(CONTENT_TOP), Inches(cw), Inches(ch), data)
+            if safe_fmt != fmt:
+                for code in gf.chart._chartSpace.xpath(".//c:numCache/c:formatCode"):
+                    code.text = fmt
+            self._style_chart(gf.chart, str(kind), fmt, len(ser), grid=grid,
                               negative=any(v < 0 for vals in ser.values() for v in vals))
             e["charts"] += 1
             e["data"] = [f"{name} " + " · ".join(f"{cat} {v} {unit}".rstrip()
                                                   for cat, v in zip(cats, vals, strict=True))
                          for name, vals in ser.items()]
-            e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": 4.6})
+            e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": ch})
         if message:
             self._check_text(where, "message", message, MAX_WORDS["message"])
-            x = M + cw + 0.45
-            self._text(e, x, CONTENT_TOP + 0.2, W - M - x, 4.2, message, (32, 30, 28, 26, 24, 22),
-                       self.c["accent"], True, anchor="m", role="message")
+            if grid:
+                self._text(e, M, CONTENT_TOP + ch + 0.1, cw, 0.9, message, (24, 22, 20, 18),
+                           self.accent_ink, True, anchor="m", role="message")
+            else:
+                x = M + cw + 0.45
+                self._text(e, x, CONTENT_TOP + 0.2, W - M - x, 4.2, message, (32, 30, 28, 26, 24, 22),
+                           self.accent_ink, True, anchor="m", role="message")
         self._footer(e)
 
-    def _style_chart(self, chart, kind: str, unit: str, nser: int, dec: int = 0, negative=False) -> None:
+    def _style_chart(self, chart, kind: str, fmt: str, nser: int, *, grid: bool, negative: bool) -> None:
         colors = self.c["chart"].split(",")
         chart.has_title = False
         chart.font.name, chart.font.size = FONT, Pt(14)
         chart.font.color.rgb = _rgb(self.c["ink"])
-        num = "#,##0" + ("." + "0" * dec if dec else "")  # « 3 », never « 3. » (Excel's #,##0.## on integers)
-        fmt = num + (f' "{unit}"' if unit else "")
         plot = chart.plots[0]
         if kind in ("pie", "doughnut"):
             chart.has_legend = True
             chart.legend.position = XL_LEGEND_POSITION.RIGHT
             chart.legend.include_in_layout = False
             chart.legend.font.size = Pt(14)
-            for i, pt in enumerate(plot.series[0].points):
-                pt.format.fill.solid()
-                pt.format.fill.fore_color.rgb = _rgb(colors[i % len(colors)])
             plot.has_data_labels = True
             dl = plot.data_labels
+            dl.show_value = True  # doughnut defaults to false even with data labels enabled
             dl.number_format, dl.number_format_is_linked = fmt, False
             dl.font.size, dl.font.bold = Pt(14), True
-            dl.font.color.rgb = _rgb("FFFFFF")
+            dl.font.color.rgb = _rgb(self.c["ink"])
+            dl.position = XL_LABEL_POSITION.OUTSIDE_END if kind == "pie" else XL_LABEL_POSITION.CENTER
+            for i, pt in enumerate(plot.series[0].points):
+                fill = colors[i % len(colors)]
+                pt.format.fill.solid()
+                pt.format.fill.fore_color.rgb = _rgb(fill)
+                if kind == "doughnut":
+                    label = pt.data_label
+                    label.font.size, label.font.bold = Pt(14), True
+                    label.font.color.rgb = _rgb(_ink_on(fill))
             return
-        chart.has_legend = nser > 1
+        chart.has_legend = nser > 1 and not grid
         if chart.has_legend:
             chart.legend.position = XL_LEGEND_POSITION.BOTTOM
             chart.legend.include_in_layout = False
@@ -1135,7 +1210,7 @@ class Deck:
         for i, s in enumerate(plot.series):
             col = _rgb(colors[i % len(colors)])
             if kind == "line":
-                s.format.line.color.rgb = col
+                s.format.line.color.rgb = _rgb(_legible(str(col), self.c["bg"], 3.0))
                 s.format.line.width = Pt(3)
                 s.smooth = False
             else:
@@ -1151,15 +1226,18 @@ class Deck:
                     plot.overlap = 100
             except AttributeError:
                 pass
-        plot.has_data_labels = True
-        dl = plot.data_labels
-        dl.number_format, dl.number_format_is_linked = fmt, False
-        dl.font.size, dl.font.bold = Pt(14), True
-        dl.font.color.rgb = _rgb(self.c["head"] if kind != "stacked" else "FFFFFF")
-        if kind in ("column", "bar"):
-            dl.position = XL_LABEL_POSITION.OUTSIDE_END
-        elif kind == "line":
-            dl.position = XL_LABEL_POSITION.ABOVE
+        plot.has_data_labels = not grid
+        if grid:
+            _chart_table(chart, len(plot.series[0].values))
+        else:
+            dl = plot.data_labels
+            dl.number_format, dl.number_format_is_linked = fmt, False
+            dl.font.size, dl.font.bold = Pt(14), True
+            dl.font.color.rgb = _rgb(self.c["head"] if kind != "stacked" else _ink_on(colors[0]))
+            if kind in ("column", "bar"):
+                dl.position = XL_LABEL_POSITION.OUTSIDE_END
+            elif kind == "line":
+                dl.position = XL_LABEL_POSITION.ABOVE
         va, ca = chart.value_axis, chart.category_axis
         va.has_major_gridlines = True
         if kind != "line" and not negative:
@@ -1179,11 +1257,11 @@ class Deck:
         """A quotation that carries the slide (≤ 45 words, a real quote from your sources, with its author)."""
         e = self._new("quote", title or author, notes, source, bg="tint")
         self._check_text(e["_where"], "quote", text, MAX_WORDS["quote"])
-        self._text(e, M + 0.2, 0.3, 1.5, 1.65, "\u201c", (96,), self.c["accent"], True, role="mark")
+        self._text(e, M + 0.2, 0.3, 1.5, 1.65, "\u201c", (96,), self.accent_ink, True, role="mark")
         self._text(e, M + 1.0, 2.0, W - 2 * M - 1.6, 2.9, str(text), (34, 32, 30, 28, 26, 24), self.c["head"],
                    italic=True, anchor="m", role="quote")  # fmt: skip
         who = str(author) + (f", {role}" if role else "")
-        self._title(e, who, M + 1.0, 5.15, W - 2 * M - 1.6, 0.6, self.c["accent"], (22, 20, 18), anchor="t")
+        self._title(e, who, M + 1.0, 5.15, W - 2 * M - 1.6, 0.6, self.accent_ink, (22, 20, 18), anchor="t")
         self._footer(e)
 
     def closing(self, title: str, takeaways: list, call: str = "", notes: str | None = None) -> None:
