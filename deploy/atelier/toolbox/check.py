@@ -63,9 +63,12 @@ df = pd.DataFrame({"g": list("abab") * 50, "v": np.arange(200)})
 means = df.groupby("g")["v"].mean().round(1).to_dict()
 pv = st.ttest_ind(df[df.g == "a"].v, df[df.g == "b"].v).pvalue
 pm = pl.DataFrame({"x": [1, 2, 3]}).select(pl.col("x").sum()).item()
-# DuckDB sizes itself on the machine's memory, not the session's per-process limit: say it (docs/ATELIER.md)
-dm = duckdb.connect(config={"memory_limit": "1GB"}).execute("select sum(v) from df").fetchone()[0]
-print("science", round(acc, 2) > 0.7, means == {"a": 99.0, "b": 100.0}, 0 < pv <= 1, pm == 6, dm == 19900)
+# all of it in ONE process under the session's ceiling (bird-atelier.pth: pyarrow's system allocator)
+dm = duckdb.execute("select sum(v) from df").fetchone()[0]
+import os, resource
+vm = int(next(ln.split()[1] for ln in open("/proc/self/status") if ln.startswith("VmData"))) * 1024
+print("science", round(acc, 2) > 0.7, means == {"a": 99.0, "b": 100.0}, 0 < pv <= 1, pm == 6, dm == 19900,
+      os.environ.get("ARROW_DEFAULT_MEMORY_POOL") == "system", vm < resource.getrlimit(resource.RLIMIT_DATA)[0] // 2)
 """
 PY_FIGURES = r"""
 import matplotlib.pyplot as plt, plotly.express as px
@@ -107,7 +110,7 @@ def q(code: str, then: str = "") -> str:
 def checks() -> list[tuple[str, str, str]]:
     """(name, shell code, what its output must hold). Each runs in its own folder of the session."""
     return [
-        ("python_science", q(PY_SCIENCE), "science True True True True True"),
+        ("python_science", q(PY_SCIENCE), "science True True True True True True True"),
         ("figures", q(PY_FIGURES), "figures True True"),
         ("office_python", q(PY_OFFICE), "office True True"),
         ("node_pnpm", "node -e 'console.log(\"node\", process.versions.node.split(\".\")[0] >= 20)'; "

@@ -34,6 +34,11 @@ step pip_science pip_get pandas numpy scipy scikit-learn matplotlib plotly polar
   python-pptx reportlab pillow
 step pip_notebook pip_get ipykernel jupyter_client nbformat nbclient nbconvert
 step pip_data pip_get "psycopg[binary]" sqlalchemy pyarrow
+# a session's memory ceiling (RLIMIT_DATA, 1 536 MiB a process) counts reserved address space: pyarrow's default
+# allocator reserves 1 GiB as soon as pandas holds a text column (measured 12/12/2026 under the ceiling: VmData
+# 1 470 MiB before DuckDB, which then failed beside the science stack; 330 MiB with the system allocator)
+step python_memory sh -c "install -m 644 $T/bird-atelier.pth \"\$(/usr/bin/python3 -I -c 'import os, pandas; \
+  print(os.path.dirname(os.path.dirname(pandas.__file__)))')/bird-atelier.pth\""
 # the same Playwright as the runner's page check (its browser build is the one in /opt/bird-runner/browsers)
 step pip_playwright sh -c "/usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --quiet playwright==1.63.0 \
   || /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --quiet playwright"
