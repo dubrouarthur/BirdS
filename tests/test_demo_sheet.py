@@ -67,6 +67,10 @@ def test_the_total_row_is_a_sum_and_the_sort_keeps_the_formulas(client):
         msgs += [{"role": "assistant", "content": answer["content"]}, {"role": "user", "content": ask}]
         answer, chips = _turn(client, msgs, "fr")
     rows = _rows(answer["files"][0])
+    # one spreadsheet system, as live: the table is the Classeur card of its file (sample values said), never the
+    # canvas mini-sheet; the demo's scripted chips stay the next steps
+    (card,) = [w for w in answer["widgets"] if w.get("type") == "workbook"]
+    assert card["made"]["file"] == answer["files"][0]["name"] and card["chips"] == [] and "canvas" not in answer
     assert [r[0] for r in rows] == ["Atelier de prise en main", "Suivi et bilan", "Hébergement du modèle (mois)", "Total"]
     assert [r[3] for r in rows] == ["=B2*C2", "=B3*C3", "=B4*C4", "=SUM(D2:D4)"]
     # the Total is there: no chip asks for it again; sorted highest first: the other way is offered

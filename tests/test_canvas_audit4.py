@@ -91,15 +91,13 @@ SHEET = {"title": "Budget pilote", "columns": ["Poste", "Quantité", "Coût unit
          "rows": [["Hébergement", 1, 180, "=B2*C2"], ["Atelier", 2, 250, "=B3*C3"]]}  # fmt: skip
 
 
-def test_a_sheet_remade_by_its_tool_is_the_next_version_of_the_open_one():
-    first = backends.canvas_ref("make_sheet", SHEET, "fr")
-    assert first and first["kind"] == "sheet" and first.get("version", 1) == 1
-    opened = {"aid": first["aid"], "version": 1, "doc": first["doc"], "open": True}
+def test_a_sheet_made_by_its_tool_is_never_adopted_by_the_canvas():
+    # one spreadsheet system (12/12/2026): a table is the Classeur's workbook, its versions the file's (-v2, -v3);
+    # the canvas mini-sheet only shows conversations saved before, read-only, even when one is open
+    assert backends.canvas_ref("make_sheet", SHEET, "fr") is None
+    opened = {"aid": "s1", "version": 1, "doc": {"kind": "sheet", "title": SHEET["title"]}, "open": True}
     rows = [*SHEET["rows"], ["Total", "", "", "=SUM(D2:D3)"]]
-    again = backends.canvas_ref("make_sheet", {**SHEET, "rows": rows}, "fr", opened)
-    assert again["aid"] == first["aid"] and again["version"] == 2 and again["base"] == 1
-    other = backends.canvas_ref("make_sheet", {**SHEET, "title": "Autre"}, "fr", opened)
-    assert other["aid"] != first["aid"] and "base" not in other  # another deliverable: a new one
+    assert backends.canvas_ref("make_sheet", {**SHEET, "rows": rows}, "fr", opened) is None
 
 
 def test_same_deliverable_needs_same_kind_and_title():
