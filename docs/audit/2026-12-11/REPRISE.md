@@ -507,3 +507,28 @@ Après chaque revue OK : patch sur prod-wt, tests + banc (38565/38565) + ruff, c
 Copies durables (au cas où le scratchpad serait vidé) : scripts de workflow dans `docs/audit/2026-12-12/workflows/`
 (33 fichiers ; pour reprendre, `resumeFromRunId` exige le script du dossier de session : s'il a disparu, relancer
 depuis ces copies, les étapes finies se refont alors) et patchs prod dans `docs/audit/2026-12-12/prod-patches/`.
+
+## 12/12 04:30 — Le propriétaire propose la version 1.0 preview du moteur (tag v1.0.0-preview, dernier : preview.2)
+
+Lu dans sa source (tags récupérés en lecture seule dans /home/user/qwenlm/qwen-code) :
+- **Autre ligne de code** que `main` (0.29.x, 12/12, celle du runtime hébergé) : un commit « initialize » du 11/11,
+  preview.2 du 16/11. 4 489 fichiers ; paquets cli, core, ink-shim, resource ; binaire natif (bun), Node non requis.
+  « Preview… interfaces may change », PR extérieures fermées jusqu'à fin 2026.
+- **Harnais bien plus riche** (fusion Qoder + Qwen Code) : sous-agents (fork, équipes), workflows scriptés avec
+  journal, mode plan, worktrees, tâches, monitor, cron / réveil, ask-user, skills, hooks, permissions avec mode auto,
+  « code mode » (appels d'outils en code dans un worker + recherche d'outils), compaction v2, agent d'extraction de
+  mémoire, MCP paresseux, plugins, pièces jointes, appels d'outils parallèles (exécuteur en flux).
+- Intégration : `-p` + sortie stream-json, serveur ACP, fournisseurs OpenAI-compatibles personnalisés,
+  `--system-prompt-file` / `--append-system-prompt-file`, `QWEN_TELEMETRY_DISABLED`, `disableAutoUpdate`.
+- **Pas** d'outil web_search intégré (seulement web_fetch), **pas** de bac à sable OS (l'Atelier confine déjà).
+- Télémétrie OTEL vers api2.qoder.sh à couper ; code de comptes Qwen / Qoder à retirer.
+- **Risque juridique** : `packages/core/src/prompts/__fixtures__/native-behavior-2.1.270.json` contient des textes de
+  comportement **extraits du binaire fermé d'un outil de code tiers** (version 2.1.270, noms de fonctions minifiés,
+  empreinte du binaire). Bird ne livre pas ces textes : prompt système et descriptions d'outils écrits par Bird.
+  Faire valider la reprise du code lui-même.
+
+Conséquence : l'architecture reste (moteur dans la machine Atelier, relais du modèle, outils Bird en MCP, SearXNG
+dans la machine, interrupteurs internet, voix Bird). Ce qui change : la base vendorisée du lot « moteur durci »
+(1.0 au lieu de 0.29.9), le mapping stream-json du pilote, le format des réglages. À la reprise, **première étape** :
+banc comparatif 0.29.9 contre 1.0.0-preview.2 avec le modèle de Bird (10 tâches, réussite, jetons du prompt + outils,
+durée, appels parallèles), dans une machine Atelier ; bascule si la 1.0 gagne.
