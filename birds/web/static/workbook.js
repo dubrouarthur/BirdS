@@ -674,7 +674,7 @@ class Viewer {
       if (data.replay_error) return this.recover(data);
       this.load(data);
       this.marks();
-      this.build();
+      this.build({ paint: false }); // select() paints the initial viewport, including a requested cell
       if (this.at?.sheet && this.at.sheet !== this.sheet.name) await this.switchSheet(this.at.sheet);
       const ref = this.at?.ref && K.parseRef(this.at.ref);
       this.select(ref || this.firstData(), false);
@@ -686,20 +686,50 @@ class Viewer {
     }
   }
 
+  // Both reads upload the original file. Give the first scroll and its missing rows priority over
+  // the optional analysis, then resume after the grid settles. Abort also releases a pending wait.
+  waitForGrid(signal) {
+    return new Promise((resolve) => {
+      let timer, frame;
+      const finish = () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        this.deferAnalysis = null;
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      this.deferAnalysis = () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        // Start measuring inactivity at the next visible frame, not during the initial layout.
+        frame = requestAnimationFrame(() => {
+          timer = setTimeout(() => {
+            if (!this.fetching) finish(); // fetch() restarts the timer when the rows arrive
+          }, 400);
+        });
+      };
+      signal.addEventListener("abort", finish, { once: true });
+      this.deferAnalysis();
+    });
+  }
+
   // Complete the fast grid in place. Keep its rows, scroll, selection and formula draft.
   async analyse() {
     const { att, rows, sheet } = this;
     const { content, name } = att;
     const patches = att.wb?.patches;
     const { signal } = this.openRead = new AbortController();
+    const current = () => !signal.aborted && this.root?.isConnected && rows === this.rows && !this.previewing &&
+      att === this.att && content === att.content && name === att.name && patches === att.wb?.patches;
     try {
+      if (this.fetching || sheet.rows > 2 * rows.size) await this.waitForGrid(signal);
+      if (!current()) return;
       const d = await (await call("open", att, this.lang, { r0: 1, r1: 160 }, signal)).json();
       const s = d.sheets?.[0];
       if (!d.ok || d.quick || d.replay_error || d.version !== this.version || d.name !== this.data.name ||
           s?.name !== sheet.name || s.rows !== sheet.rows || s.cols !== sheet.cols) return;
       const apply = () => {
-        if (signal.aborted || !this.root?.isConnected || rows !== this.rows || this.previewing ||
-            att !== this.att || content !== att.content || name !== att.name || patches !== att.wb?.patches) return;
+        if (!current()) return;
         this.describe(d);
         this.drawCharts();
         this.paint();
@@ -972,7 +1002,7 @@ class Viewer {
   }
 
   // -- layout
-  build() {
+  build({ paint = true } = {}) {
     const w = this.w;
     const versionSel = h("select", { class: "wb-vsel", "aria-label": w.versions, onchange: (e) => this.restore(Number(e.target.value)) },
       this.versions.map((v) => h("option", { value: String(v.n), selected: v.n === this.version, text: `v${v.n} — ${v.title}` }))); // prettier-ignore
@@ -1077,7 +1107,7 @@ class Viewer {
       });
       this.ro.observe(this.grid);
     }
-    this.layout();
+    this.layout(false, paint);
   }
 
   resized() {
@@ -1334,7 +1364,7 @@ class Viewer {
     this.select(at, false, true);
   }
 
-  layout(keepScroll = false) {
+  layout(keepScroll = false, paint = true) {
     const s = this.sheet;
     this.ws = this.widths();
     this.left = K.lefts(this.ws);
@@ -1359,7 +1389,7 @@ class Viewer {
       this.grid.scrollLeft = 0;
     }
     this.drawCharts();
-    this.paint();
+    if (paint) this.paint();
   }
 
   /** The frozen columns of the file (freeze panes), kept only while they leave the pane room to scroll. */
@@ -1453,9 +1483,10 @@ class Viewer {
   }
 
   // -- painting (virtual rows and columns; the frozen rows and columns stay)
-  paint(scrolling = false) {
+  paint(scrolling = false, rowsLoaded = false) {
     const s = this.sheet;
     if (!s || !this.grid) return;
+    if (scrolling) this.deferAnalysis?.();
     const headH = this.rowH;
     // the pane is measured once, before the rows are rebuilt: reading it again afterwards would force a layout
     const g = this.grid;
@@ -1467,7 +1498,7 @@ class Viewer {
     const key = `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${freezeC}`;
     if (scrolling && this.painted === key) {
       this.placeCharts(freezeC);
-      this.placeFloat(view);
+      this.placeFloat(view, freezeC);
       return;
     }
     this.painted = key;
@@ -1478,14 +1509,14 @@ class Viewer {
     for (let c = Math.max(vc.first, freezeC + 1); c <= vc.last; c++) cols.push(c);
     const rs = this.ranges();
     const columns = `${vc.first}:${vc.last}:${freezeC}`;
-    const reuse = scrolling && this.headerKey === columns;
+    const reuse = (scrolling || rowsLoaded) && this.headerKey === columns;
     if (!reuse) {
       this.headerKey = columns;
       this.paintHeader(cols, freezeC, rs);
     }
     this.paintRows(cols, freezeR, freezeC, rs, vr, reuse);
     this.placeCharts(freezeC);
-    this.placeFloat(view);
+    this.placeFloat(view, freezeC);
     const active = this.cur && `wbc-${this.cur.r}-${this.cur.c}`;
     if (active && this.canvas.querySelector(`#${active}`)) this.grid.setAttribute("aria-activedescendant", active);
     else this.grid.removeAttribute("aria-activedescendant");
@@ -1531,7 +1562,7 @@ class Viewer {
     const rowsToDraw = [];
     for (let r = 1; r <= Math.min(freezeR, s.rows); r++) rowsToDraw.push([r, true]);
     for (let r = Math.max(vr.first, freezeR + 1); r <= vr.last; r++) rowsToDraw.push([r, false]);
-    // Vertical scroll only. take() gives each loaded row a distinct Map.
+    // Vertical scroll or a row response. take() gives each loaded row a distinct Map.
     const old = reuse ? [...this.canvas.children] : [];
     const loaded = new Map(old.map((line) => [line._row, line]));
     const frag = [];
@@ -1634,7 +1665,7 @@ class Viewer {
    * range, outside it when there is room (never over the selected cells' text), kept in view when the range is larger
    * than the pane, hidden while a cell is typed in, during a preview, and for one empty cell. Placed in the grid's
    * scrolled content: it follows the scroll with the cells. */
-  placeFloat(view) {
+  placeFloat(view, freezeC) {
     const f = this.float;
     const s = this.sheet;
     if (!f || !s || !this.left) return;
@@ -1646,7 +1677,7 @@ class Viewer {
       ? { scrollLeft: view.left, scrollTop: view.top, clientWidth: view.width, clientHeight: view.height }
       : { scrollLeft: el.scrollLeft, scrollTop: el.scrollTop, clientWidth: el.clientWidth, clientHeight: el.clientHeight };
     const frR = Math.min(s.freeze?.r || 0, s.rows);
-    const frC = this.frozenCols();
+    const frC = freezeC ?? this.frozenCols();
     const headH = this.rowH;
     // the pane's free area (under the heads and the frozen rows, right of the frozen columns), in content pixels
     const X0 = g.scrollLeft + this.headW + this.left[frC + 1];
@@ -1720,7 +1751,8 @@ class Viewer {
       .finally(() => {
         if (rows !== this.rows) return;
         this.fetching = null; // then the next window the view needs (never more than one request in flight)
-        if ((this.failures || 0) < 3 && this.root?.isConnected) this.paint();
+        if ((this.failures || 0) < 3 && this.root?.isConnected) this.paint(false, true);
+        this.deferAnalysis?.();
       });
   }
 

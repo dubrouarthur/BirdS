@@ -75,11 +75,56 @@ const assert = require("node:assert/strict");
         window.fetch = base;
         return { calls, updated };
       };
+      // Simulate a tall sheet and hold the last window past the idle delay. Reading the visible
+      // cells takes precedence over re-uploading the workbook to analyse it.
+      window.scrollLarge = async close => {
+        const large = d => ({ ...d, sheets: [{ ...d.sheets[0], rows: 50001 }] });
+        const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const calls = [];
+        let finish;
+        const v = new Viewer({ ...att }, "fr", { ref: "B12" });
+        window.fetch = (url, opts) => {
+          if (url !== path && url !== "/api/workbook/rows") return base(url, opts);
+          const { quick: fast, sheet, r0, r1 } = JSON.parse(opts.body);
+          if (url === path) {
+            calls.push(fast ? "quick" : "full");
+            return Promise.resolve(Response.json(large(fast ? quick : full)));
+          }
+          calls.push("rows");
+          return new Promise(resolve => {
+            finish = () => resolve(Response.json({ ok: true, version: full.version,
+              window: { sheet, r0, r1, rows: [{ r: 50001, cells: [[1, "Last", ""]] }] } }));
+          });
+        };
+        try {
+          await v.open("full");
+          if (v.grid.getAttribute("aria-activedescendant") !== "wbc-12-2") throw Error("Initial selection missing");
+          const header = v.colHead.firstChild;
+          v.grid.scrollTop = v.grid.scrollHeight;
+          await frame();
+          await delay(550);
+          if (!finish || calls.join() !== "quick,rows") throw Error("Analysis competed with the visible rows");
+          finish();
+          await v.fetching;
+          if (v.colHead.firstChild !== header || v.canvas.querySelector("#wbc-50001-1")?.textContent !== "Last")
+            throw Error("Missing final row or header redrawn");
+          if (close) v.close();
+          await frame();
+          await delay(500);
+          await frame();
+          return { calls, updated: !!v.sheet.region };
+        } finally {
+          if (v.root) v.close();
+          window.fetch = base;
+        }
+      };
     });
     for (const mode of ["success", "typing", "stale", "preview", "rows", "rebind", "edit", "close"]) {
       const result = await page.evaluate(mode => window.exercise(mode), mode);
       assert.deepEqual(result, { calls: [true, "full"], updated: ["success", "typing"].includes(mode) }, mode);
     }
+    assert.deepEqual(await page.evaluate(() => window.scrollLarge(false)), { calls: ["quick", "rows", "full"], updated: true });
+    assert.deepEqual(await page.evaluate(() => window.scrollLarge(true)), { calls: ["quick", "rows"], updated: false });
     assert.deepEqual(errors, []);
     console.log("workbook quick: ok");
   } finally {
