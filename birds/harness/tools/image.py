@@ -85,6 +85,15 @@ def previous(ctx) -> tuple[dict, str] | None:
 
     try:
         with _directory(ctx.workspace) as root:
+            who = IG.caller()
+            if who and who.edit_source is not None:
+                # The browser-selected file may have failed to restore. Never substitute another
+                # turn, a different image from this turn or an unrelated working copy.
+                turn, name = who.edit_source
+                if type(turn) is not int or turn < 0 or not IG.FILE_NAME.fullmatch(name):
+                    return None
+                with _directory(MADE_DIR, root) as turns, _directory(f"{turn:04d}", turns) as folder:
+                    return _picture(folder, name)
             for rel in reversed(getattr(ctx, "files", []) or []):
                 path = Path(rel)
                 if path.parent == Path(OUT_DIR) and IG.FILE_NAME.fullmatch(path.name):
@@ -211,7 +220,7 @@ def generate_image(args: dict, ctx) -> str:
     prev, references = None, []
     if args.get("edit") == "change" or (who and who.edit_requested):
         # Only the server can supply new photos. In particular, do not look for files named by the model.
-        if who and who.references:
+        if who and who.edit_requested and who.references:
             references = list(who.references)
         else:
             # A tool call alone cannot consent to sending a past image (e.g. on a document analysis turn).

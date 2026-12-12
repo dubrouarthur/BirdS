@@ -192,3 +192,29 @@ def test_output_links_never_redirect_delivery_or_charge_for_a_failed_save(tmp_pa
         out.unlink()
         image.generate_image({"prompt": "Add a blue hat"}, c)
         assert c.step_info["widget"]["state"] == "ok" and c.step_info["widget"]["left"] == 0
+
+
+def test_missing_selected_generation_never_falls_back_to_another_picture(tmp_path, provider):
+    from birds.web import images_web
+    from birds.web.backends import ChatRequest
+    from birds.web.made import write
+
+    c = ctx(tmp_path, provider)
+    image.generate_image({"prompt": "Orange sunset"}, c)
+    card = c.step_info["widget"]
+    older = {"name": card["file"], "turn": 1, "content": base64.b64encode((tmp_path / c.files[0]).read_bytes()).decode()}
+    # A missing entry can result from validation while restoring browser files.
+    selected = {"name": "bird-image-87654321-v1.jpg", "turn": 2, "content": "not-base-64"}
+    request = ChatRequest([], made=[selected, older])
+    actor = images_web.for_turn(IG.Caller("editor", 1), request, "Retouche cette image. Ajoute un chapeau.")
+    assert actor.edit_requested
+    other = tmp_path / "next-turn"
+    write(other, request.made)
+    token = IG.begin(actor)
+    try:
+        with pytest.raises(IG.ImageError) as err:
+            image.generate_image({"prompt": "Add a hat"}, ctx(other, provider))
+        assert err.value.code == "bad_reference"
+    finally:
+        IG.end(token)
+    assert len(provider.seen) == 1
