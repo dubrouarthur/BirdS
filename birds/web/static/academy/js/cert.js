@@ -3,6 +3,7 @@
 
 import { art, largest } from "./art.js";
 import { h, s } from "./dom.js";
+import { partnerLogo } from "./program.js";
 import { pledgeLabel } from "../widgets/dilemma.js";
 
 export const fmtDate = (iso, lang) => {
@@ -31,19 +32,42 @@ export const shortUrl = (u) => {
   return x.length > 64 ? `${x.slice(0, 52)}…${x.slice(-8)}` : x;
 };
 
+/** Partner awards never assert an exam score, a diploma, or completion of all eight public courses. */
+export function awardText(lang, t, data) {
+  const fr = lang !== "en";
+  const words = {
+    "cert.heading": fr ? "Attestation de réussite" : "Programme completion award",
+    "cert.sub": data?.title,
+    "cert.awarded": fr ? "décernée à" : "awarded to",
+    "cert.courses": fr ? "Parcours validés" : "Courses completed",
+    "cert.mention": fr ? "Attestation de parcours, non diplômante." : "Programme award, not an academic degree.",
+    "cert.valid": fr ? "Attestation vérifiée et signée par Bird" : "Award verified and signed by Bird",
+    "cert.invalid": fr ? "Cette attestation n’est pas valide" : "This award is invalid",
+    "cert.reason.revoked": fr ? "Cette attestation a été révoquée." : "This award has been revoked.",
+    "cert.reason.other": fr ? "Vérification impossible." : "Verification failed.",
+    "cert.png": fr ? "Télécharger l’attestation PNG" : "Download award PNG",
+  };
+  return (key, ...args) => words[key] || t(key, ...args);
+}
+
+const metadata = (c, lang, t) => [t("cert.date", fmtDate(c.date, lang)),
+  c.program_id ? "" : t("cert.score", c.score, c.total, pct(c.score, c.total))].filter(Boolean).join(" · ");
+
 export function certificateView(c, { lang, t, staticBase }) {
   const url = shortUrl(c.url || location.href);
   const logo = (dark) => h("img", { class: `ac-cert-logo ${dark ? "is-dark" : "is-light"}`, src: `${staticBase}brand/logo-horizontal${dark ? "-dark" : ""}.svg`, alt: dark ? "" : "Bird", width: 150, height: 40 });
-  return h("article", { class: "ac-cert", "aria-label": t("cert.heading") },
+  return h("article", { class: c.program_id ? "ac-cert ac-award" : "ac-cert", "aria-label": t("cert.heading") },
     h("div", { class: "ac-cert-frame" },
-      h("header", { class: "ac-cert-head" }, logo(false), logo(true), h("p", { class: "ac-cert-made", text: t("app.made") })),
+      h("header", { class: "ac-cert-head" }, logo(false), logo(true),
+        c.program_id ? h("div", { class: "ac-award-partner" }, h("strong", { text: c.partner }), partnerLogo(c.logo))
+          : h("p", { class: "ac-cert-made", text: t("app.made") })),
       h("div", { class: "ac-cert-body" },
         h("div", { class: "ac-cert-text" },
           h("p", { class: "ac-cert-title", text: t("cert.heading") }),
           h("p", { class: "ac-cert-sub", text: t("cert.sub") }),
           h("p", { class: "ac-cert-awarded", text: t("cert.awarded") }),
           h("p", { class: "ac-cert-name", text: c.name }),
-          h("p", { class: "ac-cert-meta", text: `${t("cert.date", fmtDate(c.date, lang))} · ${t("cert.score", c.score, c.total, pct(c.score, c.total))}` }),
+          h("p", { class: "ac-cert-meta", text: metadata(c, lang, t) }),
           h("p", { class: "ac-cert-k", text: t("cert.courses") }),
           h("ul", { class: "ac-cert-courses" }, c.courses.map((x) => h("li", {}, s("svg", { viewBox: "0 0 20 20", class: "ac-icon", "aria-hidden": "true" }, s("path", { d: "M4.5 10.5l3.5 3.5 7.5-8" })), (x.title && x.title[lang]) || x.id))),
           c.pledges && c.pledges.length ? h("div", { class: "ac-cert-pledges" }, h("p", { class: "ac-cert-k", text: t("cert.pledgesTitle") }),
@@ -84,12 +108,12 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   const ink = "#0d0d10";
   const blue = "#1d4ed8";
   const muted = "#52525b";
-  g.fillStyle = "#fbf8f1";
+  g.fillStyle = c.program_id ? "#fffdf8" : "#fbf8f1";
   g.fillRect(0, 0, W, H);
-  g.strokeStyle = "#d8cdb6";
+  g.strokeStyle = c.program_id ? "#193e63" : "#d8cdb6";
   g.lineWidth = 10;
   g.strokeRect(110, 110, W - 220, H - 220);
-  g.strokeStyle = "#e9e1cf";
+  g.strokeStyle = c.program_id ? "#c39a52" : "#e9e1cf";
   g.lineWidth = 4;
   g.strokeRect(150, 150, W - 300, H - 300);
   const [logo, bird, seal] = await Promise.all([
@@ -99,15 +123,40 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.fillStyle = muted;
   g.font = "500 56px 'DM Sans', system-ui, sans-serif";
   g.textAlign = "right";
-  g.fillText(t("app.made"), W - 260, 330);
+  if (c.program_id) {
+    const partner = partnerLogo(c.logo);
+    if (partner) await partner.decode();
+    if (partner) {
+      const scale = Math.min(256 / partner.naturalWidth, 190 / partner.naturalHeight);
+      const width = partner.naturalWidth * scale, height = partner.naturalHeight * scale;
+      g.drawImage(partner, W - 260 - width, 326 - height / 2, width, height);
+    }
+    g.font = "700 64px 'Plus Jakarta Sans', system-ui, sans-serif";
+    g.fillStyle = "#193e63";
+    g.fillText(c.partner, W - (partner ? 570 : 260), 350, 1640);
+    g.strokeStyle = "#e3d8c0";
+    g.strokeRect(260, 460, W - 520, 1);
+  } else g.fillText(t("app.made"), W - 260, 330);
   g.textAlign = "left";
   const x = 260;
   g.fillStyle = blue;
   g.font = "700 130px 'Plus Jakarta Sans', system-ui, sans-serif";
-  g.fillText(t("cert.heading"), x, 640);
+  if (c.program_id) {
+    g.fillStyle = "#193e63";
+    g.fillText(t("cert.heading"), x, 640, 2100);
+  } else g.fillText(t("cert.heading"), x, 640);
   g.fillStyle = muted;
   g.font = "500 64px 'DM Sans', system-ui, sans-serif";
-  g.fillText(t("cert.sub"), x, 740);
+  if (c.program_id) {
+    const value = c.title;
+    if (g.measureText(value).width > 2070) {
+      const mid = Math.floor(value.length / 2);
+      const spaces = [...value.matchAll(/ /g)].map(m => m.index);
+      const split = spaces.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0] || mid;
+      g.fillText(value.slice(0, split), x, 730, 2070);
+      g.fillText(value.slice(split).trim(), x, 802, 2070);
+    } else g.fillText(value, x, 750);
+  } else g.fillText(t("cert.sub"), x, 740);
   g.font = "italic 400 60px 'DM Sans', system-ui, sans-serif";
   g.fillText(t("cert.awarded"), x, 900);
   g.fillStyle = ink;
@@ -127,7 +176,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   } else g.fillText(c.name, x, 1100, 2000);
   g.fillStyle = muted;
   g.font = "500 58px 'DM Sans', system-ui, sans-serif";
-  g.fillText(`${t("cert.date", fmtDate(c.date, lang))} · ${t("cert.score", c.score, c.total, pct(c.score, c.total))}`, x, 1220);
+  g.fillText(metadata(c, lang, t), x, 1220);
   g.fillStyle = ink;
   g.font = "700 50px 'DM Sans', system-ui, sans-serif";
   g.fillText(t("cert.courses").toUpperCase(), x, 1360);

@@ -1,0 +1,102 @@
+/* The learner's programme. Public courses and the general exam stay available below it. */
+.ac-company-entry {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; color: var(--link);
+  border: none; background: none; font-size: .92rem; font-weight: 600; cursor: pointer; min-height: 44px;
+  padding: 3px 0; text-decoration: none; margin: 0 0 10px;
+}
+.ac-hero .ac-company-entry { margin: 8px 0 0; }
+.ac-company-entry:hover { text-decoration: underline; }
+.ac-company { margin: 0 0 28px; }
+.ac-company-cover {
+  padding: clamp(20px, 4vw, 46px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 28%);
+  align-items: center; gap: 28px; border-radius: 26px; background: linear-gradient(119deg, var(--wool-blue), var(--wool-eco));
+}
+.ac-company-id { display: flex; gap: 16px; align-items: center; line-height: 1.4; }
+.ac-company-id .ac-kicker { margin: 0 0 3px; }
+.ac-company-id strong, .ac-company-cover h1, .ac-award-partner strong, .ac-award .ac-cert-sub { overflow-wrap: anywhere; }
+.ac-company-id strong { font-size: 1.1rem; }
+.ac-partner-logo { flex: none; background: #fff; object-fit: contain; width: 70px; height: 70px; border-radius: 16px; padding: 7px; }
+.ac-company-cover h1 { margin: 22px 0 12px; font-size: clamp(1.7rem, 3.6vw, 2.6rem); }
+.ac-company-cover p { max-width: 56ch; line-height: 1.55; }
+.ac-company-cover .ac-actions { margin: 0; }
+.ac-company-cover .ac-btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ac-company-cover .ac-btn-primary:hover { background: var(--accent-strong); }
+.ac-company-result { display: grid; gap: 10px; text-align: center; font-size: .95rem; }
+.ac-company-result .ac-art { margin: auto; width: min(100%, 210px); max-height: 190px; object-fit: contain; }
+.ac-company-result .ac-bar { margin: auto; width: min(100%, 205px); height: 9px; background: var(--surface); }
+.ac-company-steps { padding: 0; margin: 18px 0 0; display: grid; gap: 10px; list-style: none; }
+.ac-company-step {
+  display: grid; grid-template-columns: 36px 68px minmax(0, 1fr) auto; gap: 18px; align-items: center;
+  text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--surface); border-radius: 17px;
+  padding: 14px 22px;
+}
+.ac-company-step .ac-art { height: 62px; object-fit: contain; }
+.ac-company-step.is-next { border-color: color-mix(in srgb, var(--accent) 56%, var(--line)); }
+.ac-company-step:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+.ac-company-no {
+  width: 36px; aspect-ratio: 1; display: grid; place-items: center; background: var(--side);
+  font-weight: 700; border-radius: 100%; color: var(--muted);
+}
+.ac-company-step.is-next .ac-company-no { background: var(--accent); color: var(--accent-ink); }
+.ac-company-step h2 { font-size: 1.14rem; margin: 0 0 2px; }
+.ac-company-step small { color: var(--muted); line-height: 1.4; display: block; }
+.ac-company-step.is-done small { color: var(--eco); }
+.ac-company-step.is-done .ac-company-no { color: var(--eco); background: var(--eco-soft); }
+.ac-company-act { display: flex; align-items: center; gap: 7px; font-size: .92rem; font-weight: 600; color: var(--link); }
+.ac-company footer { display: flex; justify-content: end; padding-top: 6px; }
+.ac-company footer .ac-alt { color: var(--muted); font-weight: 500; font-size: .88rem; }
+.ac-enrol #ac-company-code { font-family: ui-monospace, monospace; letter-spacing: .04em; text-transform: uppercase; }
+.ac-enrol .ac-form { margin-top: 4px; }
+.ac-enrol .ac-art { width: 112px; }
+.ac-award { --pink: #142c41; }
+.ac-award .ac-cert-frame { outline-color: #c39a52; border: 3px solid #193e63; }
+.ac-award .ac-cert-head { border-bottom: 1px solid var(--pline); padding-bottom: 16px; }
+.ac-award-partner { display: flex; align-items: center; justify-content: end; gap: 14px; min-width: 0; }
+.ac-award-partner strong { text-align: right; line-height: 1.25; }
+.ac-award .ac-cert-title { color: #193e63; overflow-wrap: anywhere; }
+.ac-award .ac-cert-sub { color: #52525b; font-weight: 600; }
+.ac-award .ac-cert-bird { max-height: 300px; object-fit: contain; }
+@media (max-width: 710px) {
+  .ac-company-cover { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .ac-company-cover h1 { margin-top: 14px; }
+  .ac-company-result { text-align: start; gap: 5px; }
+  .ac-company-result .ac-art { display: none; }
+  .ac-company-result .ac-bar { width: 100%; }
+  .ac-company-step { grid-template-columns: 30px minmax(0, 1fr); padding: 14px; gap: 3px 12px; }
+  .ac-company-no { width: 30px; }
+  .ac-company-step .ac-art { display: none; }
+  .ac-company-step h2 { font-size: 1.03rem; margin-bottom: 6px; }
+  .ac-company-act { grid-column: 2; margin-top: 5px; }
+  .ac-company-cover .ac-actions .ac-btn { flex: 1 1 100%; }
+  .ac-award .ac-cert-frame { padding: 24px; }
+  .ac-award .ac-cert-head { flex-wrap: wrap; }
+  .ac-award-partner { justify-content: start; flex-direction: row-reverse; gap: 10px; }
+  .ac-award .ac-partner-logo { width: 46px; height: 46px; padding: 2px; }
+  .ac-award-partner strong { text-align: left; }
+  .ac-award .ac-cert-verify { flex-wrap: wrap; }
+}
+@media print {
+  .ac-award .ac-cert-frame { padding: 8mm; min-height: 183mm; display: grid; grid-template-rows: auto 1fr auto; }
+  .ac-award .ac-cert-head { padding-bottom: 3mm; }
+  .ac-award .ac-partner-logo { width: 16mm; height: 16mm; }
+  .ac-award .ac-cert-sub { font-size: 11pt; }
+  .ac-award .ac-cert-name { font-size: 21pt; }
+  .ac-award .ac-cert-bird { max-height: 72mm; }
+  .ac-award .ac-cert-qr { width: 31mm; height: 31mm; }
+  .ac-award .ac-cert-brand { display: none; }
+}
+.ac-award-short { display: none; }
+@media screen and (max-width: 710px) {
+  .ac-main:has(.ac-award) .ac-banner { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; font-size: .9rem; }
+  .ac-main:has(.ac-award) .ac-banner span { grid-column: 2; }
+  .ac-award-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .ac-award-actions .ac-btn { padding: 8px; gap: 5px; font-size: .88rem; }
+  .ac-award-actions .ac-award-long { display: none; }
+  .ac-award-short { display: inline; }
+  .ac-award .ac-cert-art { order: 2; max-width: 115px; }
+  .ac-award .ac-cert-foot { margin-top: 20px; }
+  .ac-award .ac-cert-courses { grid-template-columns: 1fr; }
+}
+@media print {
+  .ac-cert-actions + p[aria-live] { display: none; }
+}

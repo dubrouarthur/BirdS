@@ -72,7 +72,7 @@ export class ProgressSync {
     this.pending = replay;
     // A second interaction can occur while a conflict or an in-flight edit is retried.
     // Keep references held by the active lesson live until the whole batch has completed.
-    Object.assign(this.progress, P.reconcile(this.progress, body.progress, replay));
+    Object.assign(this.progress, P.reconcile(this.progress, body.progress, replay, account));
     this.cache();
   }
 
@@ -178,8 +178,8 @@ export class ProgressSync {
     this.progress = P.reconcile({
       ...guest, ...this.progress, check: { ...guest.check, ...this.progress.check },
       pledges: this.progress.pledges.length ? this.progress.pledges : guest.pledges,
-      cert: this.progress.cert || guest.cert,
-    }, guest, true);
+      cert: this.progress.cert || guest.cert, award: this.progress.award,
+    }, guest, true, this.session.account);
     await this.save();
     if (this.scope !== scope || this.pending || this.offline || this.localError) return false;
     if (P.serialize(P.read(this.kv)) !== P.serialize(guest) || !P.clear(this.kv)) return false;

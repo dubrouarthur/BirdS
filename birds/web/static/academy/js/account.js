@@ -10,28 +10,32 @@ const RETURN = "bird.academy.signin";
 const profile = () => s("svg", { class: "ac-icon", viewBox: "0 0 20 20", "aria-hidden": "true" },
   s("circle", { cx: 10, cy: 6, r: 3.2 }), s("path", { d: "M3 17c0-7.5 14-7.5 14 0" }));
 
-export function accountControls(sync, lang, t) {
+export function accountControls(sync, lang, t, program) {
   const text = (key) => t(`account.${key}`);
   const providers = () => SSO_PROVIDERS.filter((id) => sync.options.providers?.includes(id));
   const offered = () => sync.options.enabled && (sync.options.email_code || providers().length);
   const links = legalLinks("/a-propos/", lang);
   const legal = (key) => h("a", { href: links[key], target: "_blank", rel: "noopener", text: text(key) });
   const returned = signInReturn(location.search, location.pathname, location.hash);
-  let dialog;
-  if (returned) {
+  let dialog, companyCode;
+  if (!returned) {
+    try { sessionStorage.removeItem(RETURN); } catch { /* unavailable */ }
+  } else {
     let url = returned.url;
     try {
       const back = JSON.parse(sessionStorage.getItem(RETURN));
       sessionStorage.removeItem(RETURN);
-      if (back?.path === location.pathname && Date.now() - back.time < 900000 && /^#[a-z0-9-]+$/i.test(back.hash))
-        url += back.hash;
+      if (back?.path === location.pathname && Date.now() - back.time < 900000) {
+        if (/^#[a-z0-9-]+$/i.test(back.hash)) url += back.hash;
+        companyCode = back.companyCode;
+      }
     } catch { /* the server still brought us back to the right course or lesson */ }
     history.replaceState(null, "", url);
   }
 
   function remember() {
     try {
-      sessionStorage.setItem(RETURN, JSON.stringify({ path: location.pathname, hash: location.hash, time: Date.now() }));
+      sessionStorage.setItem(RETURN, JSON.stringify({ path: location.pathname, hash: location.hash, time: Date.now(), companyCode: program.pending }));
     } catch { /* optional */ }
   }
 
@@ -101,7 +105,7 @@ export function accountControls(sync, lang, t) {
         if (result.status === 200 && code) {
           const active = form.isConnected && dialog.open;
           await sync.refresh();
-          if (active && (!sync.session || sync.hasGuest)) open(sync.session ? "" : text("failed"));
+          if (active && !program.resume() && (!sync.session || sync.hasGuest)) open(sync.session ? "" : text("failed"));
           return;
         }
         if (!form.isConnected) return;
@@ -119,7 +123,7 @@ export function accountControls(sync, lang, t) {
   function signIn() {
     if (!offered() || sync.offline) return null;
     // A public certificate address may contain a name in its signed token.
-    const next = location.pathname.replace(/\/(certificat|certificate)\/[^/]+\/?$/, "/$1");
+    const next = location.pathname.includes("/attestation/") ? location.pathname.split("/attestation/")[0] : location.pathname.replace(/\/(certificat|certificate)\/[^/]+\/?$/, "/$1");
     return [
       h("p", { class: "ac-muted", text: text("benefit") }),
       providers().map((provider) => h("a", {
@@ -135,7 +139,10 @@ export function accountControls(sync, lang, t) {
     if (!dialog?.open) {
       dialog = h("dialog", { class: "ac-account-dialog", "aria-labelledby": "ac-account-title" });
       document.body.append(dialog);
-      dialog.addEventListener("close", (e) => e.target.remove());
+      dialog.addEventListener("close", (e) => {
+        if (!sync.session) program.cancel();
+        e.target.remove();
+      });
     }
     const member = !!sync.session;
     const close = () => dialog.close();
@@ -159,6 +166,7 @@ export function accountControls(sync, lang, t) {
         sync.hasGuest && !sync.offline ? h("div", { class: "ac-transfer" }, h("p", { text: text("transfer") }),
           button(text("import"), transfer, { class: "ac-btn ac-btn-primary" })) : null,
         h("p", { text: text("share") }), h("p", { class: "ac-muted", text: text("private") }),
+        program.entry(close),
         h("a", { class: "ac-btn", href: "/#reglages-compte", text: text("manage") }),
       ] : [signIn(), button(text("anon"), close, { class: "ac-alt" })]);
     if (!dialog.open) dialog.showModal();
@@ -169,7 +177,7 @@ export function accountControls(sync, lang, t) {
   function afterReturn() {
     if (!returned) return;
     if (returned.outcome !== "ok" || !sync.session) open(text(returned.outcome === "cancelled" ? "cancel" : "failed"));
-    else if (sync.hasGuest) open();
+    else if (!program.resume(companyCode) && sync.hasGuest) open();
   }
 
   return { header, invitation, update, afterReturn, note, open, close: () => dialog?.close() };

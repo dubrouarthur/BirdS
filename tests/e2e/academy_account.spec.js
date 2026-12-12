@@ -44,6 +44,7 @@ async function device(browser, member, mobile) {
       env.member = bob;
       return ok({ ok: true });
     }
+    if (url.pathname === "/api/academy/program") return ok({ account: env.member?.account, program: null });
     if (url.pathname !== "/api/academy/progress") return r.continue();
     if (env.down || (env.failDelete && req.method() === "DELETE")) return ok({}, 503);
     const current = env.member;

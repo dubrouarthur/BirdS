@@ -28,6 +28,7 @@ export function parse(raw) {
   for (const [k, t] of Object.entries(data.receipts || {}))
     if (COURSE.test(k) && typeof t === "string" && TOKEN.test(t)) out.receipts[k] = t;
   if (typeof data.exam === "string" && TOKEN.test(data.exam)) out.exam = data.exam;
+  if (typeof data.award === "string" && TOKEN.test(data.award)) out.award = data.award;
   if (typeof data.cert === "string" && TOKEN.test(data.cert)) out.cert = data.cert;
   if (Array.isArray(data.pledges))
     out.pledges = [...new Set(data.pledges.filter((p) => typeof p === "string" && PLEDGE.test(p)))].slice(0, 3);
@@ -73,14 +74,19 @@ export function shared(state) {
 }
 
 /** Keep private data local. Only replay unsent work on top of a fresh server snapshot of the SAME epoch. */
-export function reconcile(local, remote, pending) {
+export function reconcile(local, remote, pending, account = "") {
   const server = shared(remote);
   if (pending) {
     for (const [key, time] of Object.entries(local.seen)) server.seen[key] = Math.max(server.seen[key] || 0, time);
     server.done = [...new Set([...server.done, ...shared(local).done])];
     // Prefer a newer pass receipt over a stale one when two devices took the same quiz.
     // Signatures and eligibility are only ever checked by the server.
-    const newer = (a, b) => !b || peek(a)?.iat > peek(b)?.iat ? a : b;
+    const newer = (a, b) => {
+      const first = peek(a), second = peek(b);
+      // An anonymous pass must not overwrite an authenticated one during guest import.
+      if (account && (first?.u === account) !== (second?.u === account)) return first?.u === account ? a : b;
+      return !b || first?.iat > second?.iat ? a : b;
+    };
     for (const [id, token] of Object.entries(local.receipts)) server.receipts[id] = newer(token, server.receipts[id]);
     server.exam = newer(local.exam, server.exam);
   }

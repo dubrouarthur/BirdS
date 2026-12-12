@@ -5,7 +5,8 @@
 import { accountControls } from "./account.js";
 import { ProgressSync } from "./sync.js";
 import { art, credit, loadArt } from "./art.js";
-import { certificatePNG, certificateView } from "./cert.js";
+import { learnerProgram } from "./program.js";
+import { awardText, certificatePNG, certificateView } from "./cert.js";
 import { button, fill, h, icon, tr } from "./dom.js";
 import { guide } from "./guide.js";
 import { translator } from "./i18n.js";
@@ -33,13 +34,19 @@ const sync = new ProgressSync(kv, (changed) => {
   if (switched) {
     if (was && was.split(":")[0] === scope.split(":")[0]) clearAttempts(was);
     account.close();
+    program.reset();
+    program.refresh();
   }
   // Keep the current activity intact when another device merely advances a different lesson.
   if (switched || (changed && main.querySelector(".ac-progress-panel"))) route(false, false);
   else if (changed) header();
   account.update();
 });
-const account = accountControls(sync, lang, t);
+const program = learnerProgram({
+  sync, t, lang, base: BASE, login: () => account.open(), go,
+  update: () => { if (catalog && main.querySelector(".ac-progress-panel")) home(); },
+});
+const account = accountControls(sync, lang, t, program);
 let progress = sync.progress;
 let scope = sync.scope;
 const save = () => sync.save();
@@ -275,8 +282,8 @@ async function home() {
     : catalog.exam.open ? `${BASE}/${SEG.exam}` : first ? courseUrl(first.id) : `${BASE}#parcours`;
   const start = started && next ? copy("Reprendre", "Resume") : started && review ? t("lesson.toQuiz")
     : started && catalog.exam.open ? t("home.examCta") : copy("Commencer", "Get started");
-  fill(main,
-    h("section", { class: "ac-hero" },
+  fill(main, program.notice(),
+    program.board(catalog, progressBar) || h("section", { class: "ac-hero" },
       h("div", { class: "ac-hero-text" },
         h("p", { class: "ac-kicker", text: copy("Gratuit · Compte facultatif", "Free · Optional account") }),
         h("h1", { tabindex: "-1" }, copy("L’IA, ça ", "Learn AI "), h("span", { text: copy("s’apprend.", "by doing.") })),
@@ -284,7 +291,8 @@ async function home() {
           "Découvrez comment l’IA écrit, vérifiez ses réponses et estimez sa consommation d’énergie. Chaque leçon vous propose une expérience à faire vous-même.",
           "Explore how AI writes, learn to check its answers and estimate its energy use. Try a hands-on activity in every lesson.") }),
         h("div", { class: "ac-actions" }, link(cta, [start, icon("arrow")], "ac-btn ac-btn-primary"), link(`${BASE}#parcours`, t("home.see"), "ac-btn ac-btn-quiet")),
-        started && resume ? h("p", { class: "ac-resume", text: `${tr(resume.title, lang)} · ${t("course.minutes", resume.minutes)}` }) : null),
+        started && resume ? h("p", { class: "ac-resume", text: `${tr(resume.title, lang)} · ${t("course.minutes", resume.minutes)}` }) : null,
+        program.entry()),
       h("div", { class: "ac-hero-art" }, art("chemin-drapeaux", { lang, eager: true, decorative: false, sizes: "(max-width: 700px) 68vw, 460px" }))),
     practiceLinks(),
     h("section", { class: "ac-section", id: "parcours", "aria-labelledby": "ac-courses-h" },
@@ -381,7 +389,7 @@ async function coursePage(id) {
           ? link(`${lessonUrl(id, l.id)}#ac-ck`, t("quiz.review"), "ac-pill is-review")
           : h("span", { class: "ac-pill is-pass" }, icon("check"), t("quiz.right"))));
   }));
-  fill(main, crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), hero,
+  fill(main, crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), program.back(id), hero,
     h("section", { class: "ac-section ac-syllabus" },
       h("h2", { text: copy("Au programme", "What you’ll learn") }), list), quizSection(entry));
 }
@@ -399,6 +407,8 @@ function quizSection(entry) {
         if (owner === sync.scope && res.passed && res.receipt) {
           P.setReceipt(progress, entry.id, res.receipt);
           save();
+          const back = program.back(entry.id);
+          if (back) main.querySelector("#quiz .ac-remote")?.append(back);
         }
       } }) : null));
 }
@@ -539,7 +549,7 @@ async function lessonPage(cid, lid, visit) {
     h("h2", { id: `part-${j + 1}`, tabindex: "-1" }, h("span", { class: "ac-section-index", text: j + 1, "aria-hidden": "true" }), tr(sec.title, lang)), sec.blocks.map(block))));
   article.querySelector(".ac-widget").id = "ac-activity";
   fill(main,
-    crumbs([t("app.name"), BASE], [tr(c.title, lang), courseUrl(cid)], [tr(l.title, lang)]),
+    crumbs([t("app.name"), BASE], [tr(c.title, lang), courseUrl(cid)], [tr(l.title, lang)]), program.back(cid),
     h("header", { class: `ac-lesson-head is-tint-${entry.tint || "blue"}` },
       h("div", { class: "ac-lesson-art" }, art(l.art, { lang, eager: true })),
       h("div", {},
@@ -669,43 +679,60 @@ async function certPage() {
   fill(main, ...parts);
 }
 
-async function verifyPage(token) {
-  document.title = `${t("cert.heading")} · ${t("app.name")}`;
-  const banner = h("p", { class: "ac-banner", role: "status", text: t("cert.checking") });
+async function verifyPage(token, partner = false) {
+  const ui = partner ? awardText(lang, t) : t;
+  document.title = `${ui("cert.heading")} · ${t("app.name")}`;
+  const banner = h("p", { class: "ac-banner", role: "status", text: ui("cert.checking") });
   fill(main, banner);
   let data;
   try {
-    const r = await fetch(`/api/academy/certificate/${encodeURIComponent(token)}`);
-    data = await r.json();
+    const path = partner ? "program/verify" : "certificate";
+    const r = await fetch(`/api/academy/${path}/${encodeURIComponent(token)}`, { cache: "no-store" });
+    data = r.ok ? await r.json() : { valid: false, reason: "unavailable" };
   } catch {
     data = { valid: false, reason: "unavailable" };
   }
-  if (!data.valid) {
+  if (!banner.isConnected) return;
+  if (data?.reason === "unavailable") {
+    fill(banner, icon("clock"), h("strong", { text: copy("Vérification indisponible.", "Verification unavailable.") }),
+      button(t("account.retry"), () => verifyPage(token, partner)));
+    return;
+  }
+  if (!data?.valid || (partner && !data.program_id)) {
     banner.className = "ac-banner is-bad";
-    fill(banner, icon("cross"), h("strong", { text: t("cert.invalid") }), " ", t(`cert.reason.${["signature", "revoked", "format", "unavailable"].includes(data.reason) ? data.reason : "other"}`));
-    main.prepend(h("h1", { class: "ac-sr", tabindex: "-1", text: t("cert.invalid") }));
+    fill(banner, icon("cross"), h("strong", { text: ui("cert.invalid") }), " ", ui(`cert.reason.${["signature", "revoked", "format", "unavailable"].includes(data.reason) ? data.reason : "other"}`));
+    main.prepend(h("h1", { class: "ac-sr", tabindex: "-1", text: ui("cert.invalid") }));
     return;
   }
   banner.className = "ac-banner is-good";
-  fill(banner, icon("check"), h("strong", { text: t("cert.valid") }), h("span", { class: "ac-muted", text: ` · ${data.id}` }));
-  const say = h("p", { class: "ac-sr", "aria-live": "polite" });
-  const view = certificateView(data, { lang: data.lang || lang, t: translator(data.lang || lang), staticBase: STATIC });
-  fill(main, h("h1", { class: "ac-sr", tabindex: "-1", text: `${t("cert.heading")} · ${data.name}` }), banner,
-    h("p", { class: "ac-actions ac-cert-actions" },
-      button([icon("print"), t("cert.print")], () => window.print(), { class: "ac-btn" }),
-      button([icon("download"), t("cert.png")], async () => {
-        const blob = await certificatePNG(data, { lang: data.lang || lang, t: translator(data.lang || lang), staticBase: STATIC });
-        if (!blob) return;
+  fill(banner, icon("check"), h("strong", { text: ui("cert.valid") }), h("span", { class: "ac-muted", text: ` · ${data.id}` }));
+  const say = h("p", { class: "ac-muted ac-small", "aria-live": "polite" });
+  const action = (key, short) => partner ? [h("span", { class: "ac-award-long", text: ui(key) }),
+    h("span", { class: "ac-award-short", "aria-hidden": "true", text: short })] : ui(key);
+  const language = data.lang || lang;
+  const options = { lang: language, t: partner ? awardText(language, translator(language), data) : translator(language), staticBase: STATIC };
+  const view = certificateView(data, options);
+  fill(main, h("h1", { class: "ac-sr", tabindex: "-1", text: `${ui("cert.heading")} · ${data.name}` }), banner,
+    h("p", { class: "ac-actions ac-cert-actions" + (partner ? " ac-award-actions" : "") },
+      button([icon("print"), action("cert.print", "PDF")], () => window.print(), { class: "ac-btn", "aria-label": ui("cert.print") }),
+      button([icon("download"), action("cert.png", "PNG")], async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        say.textContent = "";
+        const blob = await certificatePNG(data, options).catch(() => null);
+        btn.disabled = false;
+        if (!blob) { say.textContent = copy("Export indisponible. Rechargez la page et réessayez.", "Could not export. Reload and try again."); return; }
         const url = URL.createObjectURL(blob);
-        const a = h("a", { href: url, download: `bird-academy-${data.id}.png` });
+        const a = h("a", { href: url, download: `bird-academy-${partner ? "attestation-" : ""}${data.id}.png` });
         document.body.append(a);
         a.click();
         a.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-      }, { class: "ac-btn ac-btn-quiet" }),
-      button([icon("link"), t("cert.copy")], async () => {
-        try { await navigator.clipboard.writeText(data.url || location.href); say.textContent = t("cert.copied"); } catch { /* refused */ }
-      }, { class: "ac-btn ac-btn-quiet" })), say, view);
+      }, { class: "ac-btn ac-btn-quiet", "aria-label": ui("cert.png") }),
+      button([icon("link"), action("cert.copy", copy("Lien", "Link"))], async () => {
+        try { await navigator.clipboard.writeText(data.url || location.href); say.textContent = ui("cert.copied"); }
+        catch { say.textContent = copy("Copiez le lien depuis la barre d’adresse.", "Copy the link from the address bar."); }
+      }, { class: "ac-btn ac-btn-quiet", "aria-label": ui("cert.copy") })), say, view);
 }
 
 async function glossaryPage() {
@@ -736,6 +763,7 @@ async function route(focus = false, visit = true) {
     else if (parts[0] === SEG.exam && parts.length === 1) await examPage();
     else if (parts[0] === SEG.cert && parts.length === 1) await certPage();
     else if (parts[0] === SEG.cert && parts.length === 2) await verifyPage(parts[1]);
+    else if (parts[0] === "attestation" && parts.length === 2) await verifyPage(parts[1], true);
     else if (parts[0] === SEG.glossary && parts.length === 1) await glossaryPage();
     else if (parts.length === 1) await coursePage(parts[0]);
     else if (parts.length === 2) await lessonPage(parts[0], parts[1], visit);
@@ -747,6 +775,7 @@ async function route(focus = false, visit = true) {
   header();
   account.update();
   if (!visit) return;
+  if (!parts.length) program.onHash();
   const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
   if (target && main.contains(target)) {
     target.setAttribute("tabindex", "-1");
@@ -791,8 +820,11 @@ window.addEventListener("storage", (ev) => {
   if (ev.key === "bird.prefs") applyTheme();
 });
 
-function refreshAccount() {
-  if (catalog && !document.hidden) sync.refresh();
+async function refreshAccount() {
+  if (!catalog || document.hidden) return;
+  const owner = sync.scope;
+  await sync.refresh();
+  if (owner === sync.scope) program.refresh();
 }
 window.addEventListener("online", refreshAccount);
 window.addEventListener("pageshow", (e) => { if (e.persisted) refreshAccount(); });
@@ -802,7 +834,7 @@ async function boot() {
   applyTheme();
   header();
   try {
-    [catalog, sources] = await Promise.all([json("catalog.json"), json("sources.json"), loadArt(), sync.refresh()]);
+    [catalog, sources] = await Promise.all([json("catalog.json"), json("sources.json"), loadArt(), sync.refresh().then(program.refresh)]);
   } catch {
     fill(main, h("p", { text: t("err.load") }));
     return;
