@@ -9,21 +9,51 @@ the model or from a page; the token goes in a header, never in a log, never to t
 
 from __future__ import annotations
 
+import atexit
 import base64
 import hashlib
 import json
 import secrets
+import threading
 import time
 
 import httpx
 
 MAX_CODE = 60_000  # characters sent to the runner
 CONNECT_S = 5.0
-# A runner that sleeps (a container started on demand) refuses its first connection or answers 502 / 503 / 504 from
-# the host's gateway while it starts: the request is sent again, a little later each time, for about ten seconds.
-# Only when nothing can have run: no connection was made, or the answer is not the runner's own JSON.
+# A sleeping deployment can refuse a connection before a request is sent. Once sent, a generic
+# gateway timeout cannot tell us whether the runner already changed the file or launched a task.
 WAKE_WAITS = (1.0, 3.0, 6.0)
 _sleep = time.sleep
+
+_POOL_LOCK = threading.Lock()
+_HTTP: httpx.Client | None = None
+
+
+def _client() -> httpx.Client:
+    """Share only HTTP connections. httpx pools by origin; each call supplies its own URL, token and body."""
+    global _HTTP
+    with _POOL_LOCK:
+        if _HTTP is None:
+            from http.cookiejar import CookieJar, DefaultCookiePolicy
+
+            # Reject cookies at insertion. Clearing a common jar after a call races with parallel file uploads.
+            _HTTP = httpx.Client(
+                cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+                trust_env=False, follow_redirects=False,
+                limits=httpx.Limits(max_connections=48, max_keepalive_connections=8, keepalive_expiry=15.0),
+            )
+        return _HTTP
+
+
+@atexit.register
+def _close_client() -> None:
+    """Release our pool at process exit, never a caller's injected client."""
+    global _HTTP
+    with _POOL_LOCK:
+        if _HTTP is not None:
+            _HTTP.close()
+            _HTTP = None
 
 
 def _error_of(r) -> str:
@@ -40,7 +70,8 @@ def _asleep(r) -> bool:
     if r.status_code not in (502, 503, 504):
         return False
     try:
-        return not (isinstance(r.json(), dict) and "ok" in r.json())
+        body = r.json()
+        return not (isinstance(body, dict) and "ok" in body)
     except (ValueError, httpx.HTTPError, RuntimeError):
         return True
 
@@ -124,30 +155,34 @@ def execute(cfg, code: str, *, kind: str = "python", timeout: float = 10.0, sess
     if join:
         body["join"] = join
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
-    wait = httpx.Timeout(timeout + 15.0, connect=CONNECT_S)
-    kw = {} if client is not None else {"follow_redirects": False}
+    wait = httpx.Timeout(timeout + 15.0, connect=CONNECT_S, pool=CONNECT_S)
+    http = client if client is not None else _client()
     out = None
+    waking = False
     for pause in (*WAKE_WAITS, None):
         try:
             if on_output is not None:
-                stream = client.stream if client is not None else httpx.stream
-                with stream("POST", url, json={**body, "stream": True}, headers=headers, timeout=wait, **kw) as r:
+                with http.stream("POST", url, json={**body, "stream": True}, headers=headers, timeout=wait) as r:
                     if r.status_code == 200 and "ndjson" in r.headers.get("content-type", ""):
                         out = _read_stream(r, on_output)
                     else:  # refused before it ran, or a runner from before the stream: one JSON answer
                         r.read()
             else:
-                post = client.post if client is not None else httpx.post
-                r = post(url, json=body, headers=headers, timeout=wait, **kw)
+                r = http.post(url, json=body, headers=headers, timeout=wait)
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             if pause is None:
                 raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
+            waking = True
             _sleep(pause)  # nothing was sent: the runner may be starting
             continue
         except httpx.HTTPError as e:
             raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
-        if pause is None or not _asleep(r):
+        # Preserve the existing cold-start handshake (connection refused, then the host's
+        # specific startup page). Never replay code after an ambiguous error on a live connection.
+        if (pause is None or not waking or r.status_code != 502 or not _asleep(r)
+                or b"Application failed to respond" not in r.content[:4096]):
             break
+        waking = False
         _sleep(pause)
     if r.status_code == 429:
         if _error_of(r) == "session_quota":  # v5: this conversation used its computing time for the hour
@@ -175,12 +210,12 @@ MAX_TRANSFER = 20 * 1024 * 1024  # bytes of one file sent to, or read back from,
 
 def _call(cfg, route: str, body: dict, what: str, wait: float, client=None) -> dict:
     headers = {"Authorization": f"Bearer {cfg.runner_token}"}
-    post = client.post if client is not None else httpx.post
-    kw = {} if client is not None else {"follow_redirects": False}
+    http = client if client is not None else _client()
+    read_only = route == "/v1/file" or (route == "/v1/bg" and body.get("action") in ("read", "list"))
     for pause in (*WAKE_WAITS, None):
         try:
-            r = post(str(cfg.runner_url).rstrip("/") + route, json=body, headers=headers,
-                     timeout=httpx.Timeout(wait, connect=CONNECT_S), **kw)  # fmt: skip
+            r = http.post(str(cfg.runner_url).rstrip("/") + route, json=body, headers=headers,
+                          timeout=httpx.Timeout(wait, connect=CONNECT_S, pool=CONNECT_S))  # fmt: skip
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             if pause is None:
                 raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
@@ -188,7 +223,7 @@ def _call(cfg, route: str, body: dict, what: str, wait: float, client=None) -> d
             continue
         except httpx.HTTPError as e:
             raise RunnerDown(f"the remote computer did not answer ({type(e).__name__})") from None
-        if pause is None or not _asleep(r):
+        if pause is None or not read_only or not _asleep(r):
             break
         _sleep(pause)
     try:
@@ -259,8 +294,8 @@ def health(cfg, client=None) -> dict | None:
     if not configured(cfg):
         return None
     try:
-        get = client.get if client is not None else httpx.get
-        r = get(str(cfg.runner_url).rstrip("/") + "/healthz", timeout=CONNECT_S)
+        http = client if client is not None else _client()
+        r = http.get(str(cfg.runner_url).rstrip("/") + "/healthz", timeout=CONNECT_S)
         return r.json() if r.status_code == 200 else None
     except (httpx.HTTPError, ValueError):
         return None
