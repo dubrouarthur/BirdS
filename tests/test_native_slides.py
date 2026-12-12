@@ -805,3 +805,33 @@ def test_native_bird_curves_use_the_actual_strokes_and_leave_files_untouched():
     assert next(b["thumb"] for b in changed if b.get("label") == "group") != group["thumb"]
     parts[name] = parts[name].replace(b'x="60" y="1000"', b'x="invalid" y="1000"')
     assert all("thumb" not in b for b in process(_package(parts), [])[1])
+
+
+def test_native_dimension_drawing_survives_drag_and_skips_malformed_strokes():
+    from birds.canvas.birddeck import Deck
+
+    deck = Deck("La tour Eiffel", theme="warm", motif="arches")
+    deck.cover()
+    deck.bullets("Une tour aux dimensions hors normes", [
+        "Hauteur de 330 m avec les antennes",
+        "Base de 125 m de côté au niveau du sol",
+        "Premier étage de 4 220 m² pour accueillir les visiteurs",
+    ], kicker="Architecture")
+    raw = _bytes(deck.prs)
+    out, blocks = process(raw, [])
+    assert raw == out
+    group = next(b for b in blocks if b["page"] == 2 and b.get("label") == "group")
+    thumb = Image.open(io.BytesIO(base64.b64decode(group["thumb"].split(",")[1])))
+    assert thumb.mode == "RGBA" and max(thumb.size) == 512
+    assert thumb.getextrema()[3] == (0, 255)
+    assert any(b.get("vertical") == "center" for b in blocks if b["page"] == 2)
+    out, moved = process(raw, [dict(id=group["id"], x=0.15)])
+    after = next(b for b in moved if b["id"] == group["id"])
+    assert after["x"] == pytest.approx(0.15) and after["thumb"] == group["thumb"]
+    parts = _parts(raw)
+    assert parts["ppt/slides/slide1.xml"] == _parts(out)["ppt/slides/slide1.xml"]
+    name = "ppt/slides/slide2.xml"
+    parts[name] = parts[name].replace(b'x="100" y="55"', b'x="9999999" y="55"', 1)
+    _, skipped = process(_package(parts), [])
+    assert "thumb" not in next(b for b in skipped if b["id"] == group["id"])
+    assert any(b["text"] == "330 m" for b in skipped)

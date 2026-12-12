@@ -82,29 +82,29 @@ of attributes. Lead with the most revealing detail. Titles must be supported by 
 against its event and the order of causes and consequences. Avoid vague conclusions. Reconcile units, compare \
 like with like and give the context behind each figure. Tie factual slides to source= and \
 use notes= for the supporting detail. No invented next step or generic closing for a historical subject.
-Choose a visual for each idea. Use a line for a trend, a bar for ranks or small shares, a comparison for choices, \
-a timeline for dates and steps for a process. One standout figure uses big_number, several comparable metrics use \
-kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Reserve bullets for brief \
+Give each slide one clear focal point. Vary scale and whitespace, align elements and reserve the accent for what \
+the reader should notice. Choose visuals for their meaning. Use a line for a trend, a bar for ranks or small shares, \
+a comparison for choices, a timeline for dates and steps for a process. One standout figure uses big_number, \
+several comparable metrics use kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Reserve bullets for brief \
 lists (at most a third of slides). A message adds an implication, never a repetition. Put the explanation, \
 example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
 illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
 motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
 d.custom, even when you have a cover photo. Use measured proportions only for verified data. Choose a palette \
-from the subject or photo. Preserve branding on edits.
+from the subject or photo. Avoid grids of interchangeable cards. Preserve branding on edits.
 Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
 to keep credits and links in notes without an extra slide. For a detailed talk aim for 7 to 12 slides. For a simple \
 introduction, four substantive slides plus a cover can suffice. Follow the person's requested length. \
-No padding or repeated summary. Each slide call adds one slide. For a four-slide report with chart and table, \
-use e.g. cover + big_number + chart + table(message="recommendation"). No fifth d.closing() in that case.
+No padding or repeated summary. Each slide call adds one slide. Choose the sequence around the question. \
+A final chart or illustration can carry the conclusion.
 from birddeck import Deck
 d = Deck(title, subtitle="", theme="modern", motif="auto", lang="fr") # corporate formal | modern product | warm \
 editorial | forest nature | night contrast. Optional accent="RRGGBB"
-# Optional directions (theme, accent, motif): warm/953D29/arches, modern/006A76/waves, corporate/713B80/none. \
-Or choose your own. Also routes, orbit, auto by theme. Keep existing branding on edits.
+# motif: auto by theme, arches, waves, routes, orbit or none. A strong subject image needs no decoration.
 d.cover(kicker="")  # optionally image="img1" only if available, replaces motif
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items, \
-literal=True when a plain list of figures is requested
+omit message for 2-4 measures with units. Use literal=True when a plain list of figures is requested
 d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")  # 2-4 figures
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
@@ -142,8 +142,9 @@ earlier image, pass its exact conversation filename there. Use literal strings, 
 illustration is not documentary evidence. The image and credit are embedded automatically. \
 By default Bird adds a sources slide when needed. For advanced drawings, s = \
 d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
-birddeck, pptx and plain standard modules; no file, no network. An error comes back with the slide and the fix: \
-correct the script and call again. To CHANGE a deck made this way, give its file name in `path` and either the whole \
+birddeck, pptx and plain standard modules. No file or network access. Read the rendering checks. For clipping or \
+overlap, shorten copy or move detail into notes, then rerun the corrected script and check again. Report missing \
+previews or checks. To CHANGE a deck made this way, give its file name in `path` and either the whole \
 new `code` or `replace` (exact replacements in its script). On edits there is NO minimum slide count. Keep the \
 other slides and their order. Insert only the requested slides. Replace every instance of the changed fact on the \
 target slide, including message and notes. Keep unaffected content, charts and pictures intact."""
@@ -686,8 +687,9 @@ def _runnable(code: str, previous: dict | None = None) -> str:
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
     # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
     head = HEAD
-    if previous is not None and previous.get("art_version") != 3:
-        version = 2 if previous.get("art_version") == 2 else 1
+    if previous is not None and previous.get("art_version") != 4:
+        prior = previous.get("art_version")
+        version = prior if type(prior) is int and prior in (2, 3) else 1
         head = _LOAD + f"_m.ART_VERSION = {version}; del _s, _t, _m; "
     try:
         ast.parse(head + code)
@@ -890,7 +892,7 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     if getattr(ctx, "office_cli", False):
         from .office_feedback import review
 
-        lines.append(review(manifest))
+        lines.append(review(manifest, new_deck=base is None))
     else:
         lines.append("The file is already delivered. Do not rebuild it for verification. Briefly describe "
                      "the requested change or the main finding, using only the facts above.")

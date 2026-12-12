@@ -48,6 +48,68 @@ def _roles(entry, role):
     return [b for b in entry["boxes"] if b["role"] == role]
 
 
+@pytest.mark.parametrize("title", ["La tour Eiffel", "Un nouveau bâtiment"])
+def test_spatial_dimensions_are_drawn_as_one_editable_group(tmp_path, title):
+    d = birddeck.Deck(title, folder=tmp_path)
+    d.cover()
+    facts = ["Hauteur de 22 m au dernier étage", "Façade de 48 m côté rue", "Surface de 860 m² au rez-de-chaussée"]
+    d.bullets("Les dimensions de la nouvelle aile", facts, kicker="Architecture", source="Plan fourni")
+    d.save()
+    prs, manifest = _read(tmp_path)
+    slide = prs.slides[1]
+    drawing, = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.GROUP]
+    assert drawing.name == "Bird · Dimensions"
+    assert sum(s.shape_type == MSO_SHAPE_TYPE.FREEFORM for s in drawing.shapes) >= 3
+    assert not any(s.shape_type == MSO_SHAPE_TYPE.PICTURE for s in drawing.shapes)
+    assert slide.shapes.title.top + slide.shapes.title.height < drawing.top
+    assert all(f in slide.notes_slide.notes_text_frame.text for f in facts)
+    metrics = _roles(manifest["slides"][1], "value")
+    assert [b["text"] for b in metrics] == ["22 m", "48 m", "860 m²"]
+    assert not _roles(manifest["slides"][1], "measure-bar")
+
+
+@pytest.mark.parametrize("variant", ["none", "literal", "previous", "source"])
+def test_the_artwork_defers_to_the_script_and_available_space(tmp_path, monkeypatch, variant):
+    if variant == "previous":
+        monkeypatch.setattr(birddeck, "ART_VERSION", 3)
+    d = birddeck.Deck("La maison", folder=tmp_path, **({"motif": "none"} if variant == "none" else {}))
+    d.cover()
+    source = "Plan du chantier établi par le cabinet d’architecture pour la nouvelle résidence de la rue du Bac"
+    d.bullets("Les façades", ["Largeur de 12 m sur rue", "Longueur de 34 m sur jardin"],
+              literal=variant == "literal", source=source if variant == "source" else None)
+    d.save()
+    _, meta = _read(tmp_path)
+    entry = meta["slides"][1]
+    assert not _roles(entry, "motif")
+    if variant == "source":
+        assert source in _roles(entry, "source")[0]["text"]
+    assert bool(_roles(entry, "marker")) == (variant == "literal")
+
+
+def test_native_bars_preserve_decimal_and_thousands_separators_and_scale(tmp_path):
+    d = birddeck.Deck("Les dépenses", folder=tmp_path)
+    d.cover()
+    d.bullets("Le bilan du mois", ["1 200 € de matériel", "600 € de transport", "300,50 € de livraison"])
+    d.save()
+    prs, meta = _read(tmp_path)
+    entry = meta["slides"][1]
+    bars = _roles(entry, "measure-bar")
+    assert len({b["x"] for b in bars}) == 1
+    assert [b["w"] / bars[0]["w"] for b in bars] == pytest.approx([1, .5, 300.5/1200], abs=.001)
+    assert [b["text"] for b in _roles(entry, "value")] == ["1 200 €", "600 €", "300,50 €"]
+    assert any(s.has_text_frame and s.text == "300,50 €" for s in prs.slides[1].shapes)
+
+
+@pytest.mark.parametrize("amount", ["-3 €", "0 €", "1 €", "12,500 €", "12 M€", "12 $", "100 €", "12 € par mois"])
+def test_no_proportional_comparison_on_ambiguous_or_incompatible_amounts(tmp_path, amount):
+    d = birddeck.Deck("Le budget", folder=tmp_path)
+    d.cover()
+    d.bullets("Les factures du mois", ["100 € pour le transport", f"{amount} pour le matériel"])
+    d.save()
+    _, meta = _read(tmp_path)
+    assert not _roles(meta["slides"][1], "measure-bar")
+
+
 @pytest.mark.parametrize("theme", ["warm", "night", "corporate"])
 def test_short_statements_and_long_dates_use_their_own_measure(tmp_path, theme):
     deck = birddeck.Deck("Navigation", theme=theme, folder=str(tmp_path))
@@ -62,7 +124,7 @@ def test_short_statements_and_long_dates_use_their_own_measure(tmp_path, theme):
     deck.save()
     prs, manifest = _read(tmp_path)
     _, stat, dates, years, comparison, end = manifest["slides"]
-    assert manifest["art_version"] == 3
+    assert manifest["art_version"] == 4
     metric, = _roles(stat, "value")
     assert metric["pt"] >= 158 and metric["y"] + metric["h"] <= _roles(stat, "label")[0]["y"]
     date_rows = _roles(dates, "date")
@@ -101,7 +163,8 @@ def test_portrait_spans_the_cover_without_cropping_or_obscuring_the_credit(tmp_p
 
 def test_replaying_a_previously_delivered_file_keeps_its_layout(monkeypatch, tmp_path):
     script = "from birddeck import Deck"
-    assert deckcode._runnable(script) == deckcode._runnable(script, {"art_version": 3})
+    assert deckcode._runnable(script) == deckcode._runnable(script, {"art_version": 4})
+    assert "_m.ART_VERSION = 3;" in deckcode._runnable(script, {"art_version": 3})
     assert "_m.ART_VERSION = 2;" in deckcode._runnable(script, {"art_version": 2})
     assert "_m.ART_VERSION = 1;" in deckcode._runnable(script, {})
     assert "untrusted" not in deckcode._runnable(script, {"art_version": "untrusted"})

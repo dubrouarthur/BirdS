@@ -68,32 +68,30 @@ export function textLook(b){
   return {heading:!!size,point:size||12};
 }
 
-// Edit-time outline. Never display a stale slide preview for a modified page.
-export function navigatorFor({box,L,slides,pages,total,jump}) {
-  const nav=h("nav",{class:"ne-outline","aria-label":slides?L("Diapositives","Slides"):L("Plan","Outline")});
-  const shots=new Map(pages.map(p=>[p.n,p.url]));
+// The slide navigator is only loaded for presentations with more than one page.
+export function navigatorFor({box,L,slides,pages,total,source,pictures,jump}) {
+  if (slides) {
+    if (total<2) return ()=>{};
+    let render,latest,closed;
+    import("./native-filmstrip.js").then(({filmstrip})=>{
+      if (closed || !box.isConnected) return;
+      render=filmstrip({box,L,pages,total,source,pictures,jump});
+      if (latest) render(...latest);
+      latest=null;
+    },()=>{ latest=null; closed=true; }); // The page picker and arrow controls remain available.
+    const update=(...args)=>{ if (render) render(...args); else if (!closed) latest=args; };
+    update.dispose=()=>{ closed=true; latest=null; render?.dispose(); };
+    return update;
+  }
+  const nav=h("nav",{class:"ne-outline","aria-label":L("Plan","Outline")});
   box.append(nav);
-  return (items,edits,page)=>{
+  return items=>{
     const rows=[];
-    if (slides) {
-      const dirty=new Set(), titles=new Map();
-      for (const b of items) {
-        if (b.text && !titles.has(b.page)) titles.set(b.page,b.text);
-        if (edits.has(b.id)) dirty.add(b.page);
-      }
-      for (let n=1;n<=total;n++) {
-        const title=titles.get(n)?.slice(0,100) || L("Diapositive","Slide");
-        const src=!dirty.has(n) && shots.get(n);
-        rows.push(h("button",{type:"button",title,"aria-current":String(n===page),onclick:()=>jump(n)},
-          src && h("img",{src,alt:"",loading:"lazy"}), h("span",{text:n+" · "+title})));
-      }
-    } else for (const b of items) {
+    for (const b of items) {
       if (b.text && /^(title|heading[123])$/.test(b.paragraphStyle))
         rows.push(h("button",{type:"button",text:b.text.slice(0,100),"data-level":b.paragraphStyle,onclick:()=>jump(b.id)}));
     }
     nav.replaceChildren(...rows);
     nav.hidden=rows.length<2;
-    const active=nav.querySelector('[aria-current=true]');
-    if (active && !nav.hidden) nav.scrollTop=active.offsetTop-nav.clientHeight/2;
   };
 }

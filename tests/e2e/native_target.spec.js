@@ -41,10 +41,12 @@ async function check(browser,width,ext) {
   const note=bar.locator("textarea");
   await act(ask);
   await bar.waitFor();
+  if(deck && mobile) await panel.locator(".nf-strip").waitFor({state:"hidden"});
   assert.equal(await bar.locator("q").textContent(),"2024");
   const instruction=mobile?"Remplace par 2025":"Replace with 2025";
   await note.fill(instruction);
   await note.press("Escape");
+  if(deck && mobile) await panel.locator(".nf-strip").waitFor({state:"visible"});
   assert.equal(await panel.isVisible(),true);
   assert.equal(await page.evaluate(()=>getSelection().toString()),"2024");
   await act(ask);

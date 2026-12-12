@@ -8,6 +8,16 @@ Le chat ouvre le fichier Office dans un seul panneau. Le bandeau, le repère de 
 
 Le test utilise un DOCX de démonstration recréé avec le générateur Bird. Il reprend le cas d’un titre blanc sur une bande bleu marine. Le fichier réel est modifié par l’API native et rouvert après sauvegarde. La réponse du chat et les pixels d’aperçu sont simulés. Les couleurs, les titres et les colonnes représentés dans la vue de travail proviennent du fichier. Cette vue continue de présenter le texte en flux, avec des dimensions adaptées à l’écran. La pagination, les polices et tous les objets flottants de Word ne sont pas reproduits à l’identique.
 
+### Du fichier PowerPoint à l’éditeur
+
+[Panneau du chat](documents-2026-12-12/eiffel-panneau.png) · [Vue agrandie](documents-2026-12-12/eiffel-editeur.png) · [Téléphone](documents-2026-12-12/eiffel-mobile.png) · [Rendu LibreOffice du même fichier](documents-2026-12-12/eiffel-dimensions.png)
+
+Le test ouvre une présentation de cinq diapositives écrite avec BirdDeck. La réponse du chat est simulée. Le panneau lit les objets et le texte du PPTX sans image de référence. Le dessin de la tour est un groupe de formes PowerPoint. Le test le déplace, relit la nouvelle position et vérifie que la première diapositive reste identique. Un tracé invalide perd son aperçu sans empêcher la lecture des chiffres.
+
+La colonne de miniatures devient un bandeau lorsque le panneau est étroit. Sur une page modifiée, les miniatures sont reconstruites à partir des objets. Les graphiques complexes et les polices peuvent différer du rendu Office.
+
+Les nouveaux scripts peuvent illustrer des dimensions ou [comparer des montants](documents-2026-12-12/comparaison.png) à la même échelle. Les barres de cet exemple sont des formes. Modifier seulement le texte d’un montant ne redimensionne pas sa barre. Pour des chiffres qui évoluent, privilégier un graphique lié aux données. Les avertissements sur les répétitions ou l’absence de source aident l’agent à reprendre son travail. Il garde le choix de la composition.
+
 ### Dans le panneau du chat
 
 | Éditeur | Ce que couvre le test |

@@ -797,6 +797,9 @@ def test_static_payload_budget():
     install = {STATIC_DIR / n for n in ("office-install.js","office-install.css")}
     assert sum(p.stat().st_size for p in install) < 9_000  # on demand, including Office account linking
     revisions |= install
+    slide_nav = {STATIC_DIR / name for name in ("native-filmstrip.js", "native-filmstrip.css")}
+    assert sum(p.stat().st_size for p in slide_nav) < 8_500
+    revisions |= slide_nav
     for module in ("workbook-selection.js", "office-steps.js"):
         assert (STATIC_DIR / module).stat().st_size < 4_500
         revisions.add(STATIC_DIR / module)

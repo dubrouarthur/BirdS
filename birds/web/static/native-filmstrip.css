@@ -1,0 +1,57 @@
+.dr.ne-editing .nf-strip {
+  display:flex; flex-direction:column; gap:9px; padding:12px 9px; grid-column:1;
+  background:var(--surface); scrollbar-width:thin; scroll-padding:10px; min-height:0
+}
+.dr .nf-strip button {
+  display:grid; grid-template-columns:20px minmax(0,1fr); flex:none; gap:5px;
+  margin:0; border:none; padding:6px; border-radius:9px; text-align:left
+}
+.nf-strip b {
+  align-self:center; position:relative; border-radius:5px; font:600 .72rem/20px var(--sans); text-align:center;
+  color:var(--muted); font-variant-numeric:tabular-nums
+}
+.nf-strip em {
+  position:relative; overflow:hidden; container-type:inline-size; width:100%;
+  aspect-ratio:var(--nf-ratio); border-radius:5px; box-shadow:0 0 0 1px var(--line),0 2px 6px #101c3014
+}
+.dr .nf-strip em > * {
+  position:absolute; inset:0; overflow:hidden; width:100%; height:100%; box-shadow:none;
+  background:transparent; object-fit:contain; font:400 2cqw/1.1 Arial,sans-serif; white-space:pre-wrap
+}
+.dr .nf-strip small {
+  grid-column:2; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
+  font:500 .76rem/1.4 var(--sans); color:var(--ink-2)
+}
+.nf-strip small:empty {display:none}
+.nf-strip button[aria-current=true] {background:var(--accent-soft)}
+.nf-strip [aria-current=true] b {color:var(--accent-ink); background:var(--accent)}
+.nf-strip [aria-current=true] em {outline:2px solid var(--accent)}
+.nf-strip [data-edited] b:after {
+  content:""; position:absolute; left:calc(50% - 2.5px); top:24px; width:5px; height:5px;
+  background:var(--accent); border-radius:50%
+}
+.dr .nf-toggle {
+  border:none; color:var(--ink-2); background:none; cursor:pointer; padding:10px; border-radius:9px;
+  width:34px; height:34px; margin-right:3px
+}
+.nf-toggle:before {content:""; display:block; width:6px; height:6px; margin-bottom:8px;
+  border-radius:1.5px; background:currentColor; box-shadow:8px 0,0 8px,8px 8px}
+.dr .nf-toggle:hover,.nf-toggle[aria-expanded=true] {background:var(--accent-soft); color:var(--accent)}
+.nc-show .nf-toggle {display:none}
+@container office (max-width:729px) {
+  .dr.ne-editing:has(.nt-selection) .nf-strip {display:none}
+  .dr.ne-editing .nf-strip {
+    width:100%; min-width:0; grid-column:1/-1; grid-row:4; flex-direction:row;
+    border:none; background:none; gap:3px; padding:4px 10px 8px
+  }
+  .dr .nf-strip button {width:calc(35px + min(98px,58px * var(--nf-ratio))); align-items:center}
+  .dr .nf-strip small {display:none}
+  .dr.ne-editing:not(.nc-show):has(.nf-strip) .nc-dock {grid-row:5}
+  .dr.ne-editing:not(.nc-show):has(.nf-strip) .ne-info {grid-row:6}
+}
+@container office (max-width:355px) {
+  .dr .nc-dock:has(.nf-toggle) .btn {padding-inline:4px; white-space:nowrap; gap:4px; font-size:.8rem}
+  .dr .nc-dock:has(.nf-toggle) .btn-icon {width:29px}
+  .dr .nc-dock:has(.nf-toggle) .nc-text {margin-inline:0}
+  .dr .nc-dock .nf-toggle {width:30px; margin-right:0; padding:8px}
+}

@@ -47,3 +47,6 @@
   .ne-tools select {max-width:104px}
   .ne-tools .ne-add {order:0}
 }
+.dr .ne-slide .ne-block .ne-text {line-height:1.16;padding:0;scrollbar-width:thin}
+.ne-slide .ne-block:not(.ne-active) {min-height:0}
+.ne-slide .ne-block:not(.ne-active) .ne-text {scrollbar-width:none}

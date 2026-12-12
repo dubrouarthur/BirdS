@@ -83,7 +83,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   box.querySelector("header").after(top);
   box.append(info);
   const nodes = new Map();
-  const outline=navigatorFor({box,L,slides,pages,total,jump:target=>{
+  const pictures = new Map();
+  const outline=navigatorFor({box,L,slides,pages,total,source,pictures,jump:target=>{
     if (slides) {
       page=target;
       draw();
@@ -100,7 +101,6 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const ids=slides ? new Set([...byId.keys(),...edits.keys()]) : nodes.keys();
     outline(Array.from(ids,current),edits,page);
   }
-  const pictures = new Map();
   const context=contextBar({box,stage,slides,selectPage,L,controls,review,total,insert,change});
   const field = () => nodes.get(selected)?.querySelector(":scope > .ne-text");
   targetBar({box,L,review,draft,prepare,get:()=>({b:selected && current(selected),range,field:field()})});
@@ -236,7 +236,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const input = node.querySelector(":scope > .ne-text");
     if (!input) return;
     const {heading,point}=textLook(b);
-    const pt = n=>slides ? "clamp(12px,"+(n*100/(source.widthPt || 960))+"cqw,76px)" : fit(n*1.28,14,64)+"px";
+    const pt = n=>slides ? n*100/(source.widthPt || 960)+"cqw" : fit(n*1.28,14,64)+"px";
+    if (slides) input.style.alignContent=b.vertical || "";
     Object.assign(input.style,{fontWeight:(b.bold ?? heading) ? "700" : "400",fontStyle:b.italic ? "italic":"normal",
       color:b.color || "#182536",textAlign:b.align || "",fontSize:pt(b.size || (slides ? 18 : point))});
     paperInk(node,input,b,slides && source.backgrounds?.[page],slides && blocks,current);
@@ -487,6 +488,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     },
     dispose(){
       context.dispose();
+      outline.dispose?.();
       clearTimeout(outlineTimer);
       document.removeEventListener("selectionchange",selectionChanged);
       for (const url of pictures.values()) URL.revokeObjectURL(url);

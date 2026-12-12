@@ -10,7 +10,7 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 |---|---|---|
 | Chat et versions | Une carte ouvre le fichier Office dans un seul panneau. Le bandeau indique la version. Le chat reprend le fichier enregistré. | Comparer deux versions, retrouver précisément les zones modifiées par Bird et rétablir un seul changement. |
 | Word | Barre de sélection, six polices, quatre interlignes, styles, listes, tableaux et conservation de sauts de page explicites. Bird peut cibler l’occurrence sélectionnée dans la version enregistrée. Le texte peut se redistribuer. | Prendre en charge les commentaires et comparer le rendu à Word sur 20 pages avec images flottantes. |
-| PowerPoint | Texte et tableaux éditables, déplacement, duplication, ordre des diapos, présentation dans le panneau. Des repères alignent les objets entre eux ou sur la diapositive. | Proposer des miniatures fidèles aux modifications et la sélection multiple. Vérifier les groupes, les ombres et les graphiques dans PowerPoint. |
+| PowerPoint | Miniatures actualisées pendant l’édition, texte, tableaux, repères d’alignement, déplacement, duplication, ordre et présentation dans le panneau. [Exemple sur mobile](documents-2026-12-12/eiffel-mobile.png). | Autoriser la sélection multiple. Vérifier les groupes, les ombres et les graphiques dans PowerPoint. |
 | Excel | Somme, moyenne et erreurs de sélection dans la grille. Menu de téléchargement utilisable quand les boutons reviennent à la ligne. Déplacement des graphiques au clavier, à la souris ou au doigt. | Refaire l’essai sur 50 000 lignes en isolant le coût du défilement. Tester un filtre, une modification, un recalcul et le déplacement du graphique sous zoom. |
 | PDF et sources | La révision désigne une page. Les possibilités de modification dépendent de la présence du fichier source. | Identifier le texte, les images ou le scan. Préserver les annotations et contrôler la page reconstruite par rapport à l’original. |
 | Code et images du document | L’agent peut réviser une version enregistrée. Un contrôle signale les livraisons vides ou incomplètes pendant son travail. | Modifier une illustration dans le chat puis remplacer uniquement son emplacement dans les trois formats, avec source et texte de remplacement. |
@@ -35,7 +35,7 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 | P0 | Budget de sortie Office | Détecter un plafond de réponse réduit à un jeton et enregistrer uniquement le plafond et le motif d’arrêt. |
 | P0 | Somme sur les montants affichés | Rejouer le cas de 42,50 € et 124 € dans Excel avec le calculateur et le Full. Obtenir 166,50 € sans écriture implicite. |
 | P1 | Correction du budget | Modifier un montant dans Excel, joindre les valeurs à nouveau, puis demander un ajustement. Préserver la saisie manuelle et la formule. |
-| P1 | Navigation PowerPoint | Montrer les miniatures après modification, sans recouvrir la diapositive ni confondre deux versions. |
+| P1 | Navigation PowerPoint | Mesurer le temps de navigation sur 50 diapositives avec des photos et graphiques. Comparer les miniatures après modification avec les pages exportées. |
 | P1 | Installation en entreprise | Signer et valider les programmes Windows et Mac, puis tester le déploiement par un administrateur de tenant. |
 
 ## Décision de production

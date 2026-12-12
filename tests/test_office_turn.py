@@ -296,3 +296,43 @@ def test_review_signals_the_observed_repetition_without_copying_document_text():
     assert "without specifying" in review({"blocks": [{"text": "Confirmer la décision."}]})
     assert "without specifying" not in review({"blocks": [{"text": "Confirmer la décision de recruter."}]})
     assert "repeat a title" not in review({"slides": [{"title": "Hausse"}, {"title": "Ralentissement"}]})
+
+
+def test_native_chart_feedback_changes_after_fixing_the_actual_presentation(tmp_path):
+    import json
+
+    from pptx import Presentation
+
+    from birds.canvas.birddeck import Deck
+    from birds.harness.office_feedback import review
+
+    def compose(message, source):
+        deck = Deck("Trafic ferroviaire", folder=str(tmp_path))
+        deck.cover()
+        deck.chart("Le trafic double", "column", ["Mai", "Juin"], {"Trajets": [21, 42]},
+                   message=message, source=source)
+        deck.save(sources_slide=False)
+        actual = Presentation(tmp_path / "out.pptx")
+        chart = next(s.chart for s in actual.slides[1].shapes if s.has_chart)
+        assert tuple(chart.series[0].values) == (21, 42)
+        return json.loads((tmp_path / "deck.json").read_text(encoding="utf-8"))
+
+    first = compose("Le trafic double.", None)
+    feedback = review(first, new_deck=True)
+    assert "Chart slides [2]" in feedback and "Slides [2] repeat" in feedback
+    assert "trafic" not in feedback and "Trajets" not in feedback
+    assert "Chart slides" not in review(first)  # a scoped edit preserves unrelated slides
+    revised = compose("Il y a 21 trajets supplémentaires en juin.", "Relevé de fréquentation")
+    assert "Chart slides" not in review(revised, new_deck=True)
+    assert "repeat" not in review(revised, new_deck=True).split("Check the full request")[0]
+
+
+def test_alternating_grids_are_flagged_as_advice_only_on_new_decks():
+    from birds.harness.office_feedback import review
+
+    slides = [{"layout": kind} for kind in ("cover", "bullets", "kpis", "two_columns", "kpis")]
+    manifest = {"slides": slides}
+    assert "labelled diagram" in review(manifest, new_deck=True)
+    assert "labelled diagram" not in review(manifest)
+    slides[2]["charts"] = 1  # a layout can already contain an editable chart
+    assert "labelled diagram" not in review(manifest, new_deck=True)

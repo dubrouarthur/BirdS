@@ -86,11 +86,43 @@ def _transform(shape):
     return shape.find(pr + "/" + A + "xfrm")
 
 
+def _dimension_mark(draw, props, tr, off, width, height, scale):
+    """Draw the single solid ellipse in a native Bird dimension drawing."""
+    origin, size = tr.find(A + "off"), tr.find(A + "ext")
+    x = int(origin.get("x")) - int(off.get("x"))
+    y = int(origin.get("y")) - int(off.get("y"))
+    right, bottom = x + int(size.get("cx")), y + int(size.get("cy"))
+    color = _solid(props, {})
+    if not (color and 0 <= x < right <= width and 0 <= y < bottom <= height
+            and props.find(f"{A}ln/{A}noFill") is not None):
+        raise ValueError("unsupported dimension drawing")
+    draw.ellipse(tuple(round(v * scale) for v in (x, y, right, bottom)), fill=color)
+
+
+def _dimension_strokes(draw, path, color, stroke, width, height):
+    if not 2 <= len(path) <= 256:
+        raise ValueError("invalid line count")
+    previous = None
+    for segment in path:
+        if len(segment) != 1 or segment[0].tag != A + "pt":
+            raise ValueError("invalid line")
+        x, y = int(segment[0].get("x")), int(segment[0].get("y"))
+        if not (0 <= x <= 1000 and 0 <= y <= 1000):
+            raise ValueError("outside drawing")
+        point = round(x * (width - 1) / 1000), round(y * (height - 1) / 1000)
+        if segment.tag == A + "lnTo" and previous is not None:
+            draw.line((previous, point), fill=color, width=stroke)
+        elif segment.tag != A + "moveTo":
+            raise ValueError("unsupported drawing")
+        previous = point
+
+
 def _curves(group, tf):
-    """Rasterise only Bird's open cubic strokes on a shared grid. Never guess a missing shape."""
+    """Render supported Bird motifs and dimension drawings on a shared grid."""
     tag = group.find(f"{P}nvGrpSpPr/{P}cNvPr")
-    if tag is None or tag.get("name") not in {"Bird · arches", "Bird · waves", "Bird · orbit"}:
+    if tag is None or tag.get("name") not in {"Bird · arches", "Bird · waves", "Bird · orbit", "Bird · Dimensions"}:
         return None
+    dimensions = tag.get("name") == "Bird · Dimensions"
     if tf.attrib or not 3 <= len(group) <= 22:
         return None
     off, ext = tf.find(A + "chOff"), tf.find(A + "chExt")
@@ -110,9 +142,12 @@ def _curves(group, tf):
         nv = child.find(f"{P}nvSpPr/{P}cNvPr")
         if nv is None or nv.get("hidden") in ("1", "true"):
             return None
+        props = child.find(P + "spPr")
+        if dimensions and props.find(f"{A}prstGeom[@prst='ellipse']") is not None:
+            _dimension_mark(draw, props, tr, off, w, h, scale)
+            continue
         if tr.find(A + "off").attrib != off.attrib or tr.find(A + "ext").attrib != ext.attrib:
             return None
-        props = child.find(P + "spPr")
         line = props.find(A + "ln")
         paths = props.findall(f"{A}custGeom/{A}pathLst/{A}path")
         if len(paths) != 1 or line is None or len(line) != 1 or not (color := _solid(line, {})):
@@ -121,6 +156,9 @@ def _curves(group, tf):
         stroke = int(line.get("w"))
         if not 0 < stroke <= min(w, h) // 5 or path.attrib != {"w": "1000", "h": "1000", "fill": "none"}:
             return None
+        if dimensions:
+            _dimension_strokes(draw, path, color, max(1, round(stroke * scale)), width, height)
+            continue
         if not 2 <= len(path) <= 3 or path[0].tag != A + "moveTo" or len(path[0]) != 1:
             return None
         points = []
@@ -478,6 +516,9 @@ def _read_style(body, palette):
         uniform = _properties(body.find(f"{A}p/{A}pPr/{A}defRPr"), palette)
     if align := _alignment(body):
         uniform["align"] = align
+    anchor = body.find(A + "bodyPr")
+    if anchor is not None and anchor.get("anchor") in ("ctr", "b"):
+        uniform["vertical"] = "center" if anchor.get("anchor") == "ctr" else "end"
     return {**uniform, "runs": ranges} if ranges else uniform
 
 

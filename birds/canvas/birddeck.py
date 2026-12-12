@@ -47,7 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
-ART_VERSION = 3  # replay older native scripts in their original layout (deckcode._runnable)
+ART_VERSION = 4  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's five deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -802,15 +802,20 @@ class Deck:
                        role="item")  # fmt: skip
             cy += hh + step
 
+    def _source_line(self, cites):
+        prefix = f"{self.w['source']} : " if self.lang == "fr" else f"{self.w['source']}: "
+        return (prefix + " · ".join(cites))[:170]
+
     def _footer(self, entry) -> None:
-        cites = self._cite(entry["_where"], entry["_source"])
+        cites = entry.pop("_cites", None)
+        if cites is None:
+            cites = self._cite(entry["_where"], entry["_source"])
         entry["sources"] = cites
         dark = entry.get("_dark")
         color = self.c["on-dark"] if dark else self.c["muted"]
         if cites:
-            line = f"{self.w['source']} : " if self.lang == "fr" else f"{self.w['source']}: "
             fx = entry.get("_fx", M)
-            self._text(entry, fx, 6.98, W - M - fx - 0.8, 0.28, (line + " · ".join(cites))[:170], (11, 10), color,
+            self._text(entry, fx, 6.98, W - M - fx - 0.8, 0.28, self._source_line(cites), (11, 10), color,
                        role="source")  # fmt: skip
         if entry["layout"] != "cover":
             self._text(entry, W - M - 0.6, 6.98, 0.6, 0.28, str(entry["n"]), (11,), color, align="r", role="number")
@@ -882,6 +887,109 @@ class Deck:
             self._check_text(e["_where"], "subtitle", subtitle, MAX_WORDS["message"])
             self._text(e, M + 0.5, 4.9, 9.5, 1.0, subtitle, (22, 20), self.c["muted"], role="subtitle")
 
+    def _dimension_art(self, e, x, y, side):
+        """One removable native drawing. Decorative only: no inferred labels or scales."""
+        group = e["_slide"].shapes.add_group_shape()
+        group.name = "Bird · Dimensions"
+        e["boxes"].append({"role": "motif", "x": x, "y": y, "w": side, "h": side})
+        ink, accent = self.c["on-dark"], self.c["accent2"]
+        faint = _blend(self.c["dark"], ink, 0.26)
+
+        def strokes(segments, colour, weight):
+            # One editable freeform for each pen weight, rather than a shape for every hatch.
+            shape = self._fill(group, x, y, side, side, colour)
+            paths = []
+            for line in segments:
+                for i, (u, v) in enumerate(line):
+                    op = "lnTo" if i else "moveTo"
+                    paths.append(f'<a:{op}><a:pt x="{int(u)}" y="{int(v)}"/></a:{op}>')
+            props = shape._element.spPr
+            props.replace(props.prstGeom, parse_xml(
+                f'<a:custGeom {nsdecls("a")}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>'
+                '<a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="1000" h="1000" fill="none">'
+                + "".join(paths) + '</a:path></a:pathLst></a:custGeom>'))
+            shape.fill.background()
+            shape.line.color.rgb, shape.line.width = _rgb(colour), Pt(weight * side / 4)
+
+        # The same projection guides frame the generic axonometric view and a named landmark.
+        strokes([[(i, 55), (i, 945)] for i in range(100, 901, 100)] +
+                [[(50, i), (950, i)] for i in range(100, 901, 100)], faint, 0.42)
+        self._fill(group, x + side * .17, y + side * .13, side * .45, side * .45,
+                   _blend(self.c["accent"], self.c["dark"], 0.26), shape=MSO_SHAPE.OVAL)
+        if re.search(r"\b(?:tour eiffel|eiffel tower)\b", self.title + " " + e["title"], re.I):
+            # Elevation: a tapering lattice, three decks and the lower arch.
+            levels = [(162, 16, 5), (305, 22, 8), (440, 34, 13), (560, 55, 24), (623, 73, 35),
+                      (698, 100, 55), (760, 131, 77), (832, 176, 113), (900, 228, 155)]
+            frame, lattice = [[(500, 48), (500, 138)], [(70, 900), (930, 900)]], []
+            for sign in (-1, 1):
+                for edge in (1, 2):
+                    frame.append([(500 + sign * row[edge], row[0]) for row in levels])
+                for (v, a, b), (w, c, d) in zip(levels[:-1], levels[1:], strict=True):
+                    lattice.extend([[(500 + sign*a, v), (500 + sign*d, w)],
+                                    [(500 + sign*b, v), (500 + sign*c, w)],
+                                    [(500 + sign*c, w), (500 + sign*d, w)]])
+            frame.append([(500 + i, 900 - 106 * math.sqrt(1 - (i/155)**2)) for i in range(-155, 156, 5)])
+            strokes(lattice, ink, 0.95)
+            strokes(frame, "FFFFFF", 1.8)
+            strokes([[(500 - w, v), (500 + w, v)] for v, w in [(152, 31), (623, 91), (760, 150)]], accent, 5)
+        else:
+            # An abstract dimension sketch, never an invented picture of a specific building.
+            ring = [(205, 295), (516, 146), (800, 285), (489, 434), (205, 295)]
+            strokes([[(u, v+dy) for u, v in ring] for dy in (0, 460)] +
+                    [[(u, v), (u, v+460)] for u, v in ring[:4]], ink, 1.6)
+            strokes([[(205, 295+v), (489, 434+v), (800, 285+v)] for v in range(46, 460, 46)], ink, 0.6)
+            strokes([ring, [(489, 434), (489, 894)]], accent, 2.6)
+        strokes([[(105, 100), (105, 900)], [(85, 120), (125, 80)], [(85, 920), (125, 880)],
+                 [(95, 100), (195, 100)], [(95, 900), (195, 900)]], accent, 1.45)
+
+    def _dimensions(self, e, items):
+        """A narrow title page plus a measured register for two to four spatial dimensions."""
+        if self.motif == "none" or not 2 <= len(items) <= 4:
+            return False
+        parts = [_measurement(item) for item in items]
+        if not all(p and p[0] and re.search(r"(?:[cmk]?m|k?m²|m³)$", p[1]) for p in parts):
+            return False
+        title, kicker = e["title"], str(e["_kicker"] or "").upper()
+        panel = 5.35
+        width = panel - 2*M
+        pt = next((pt for pt in (38, 36, 34, 32, 30) if text_height([title], width, pt, True) <= 1.94 and
+                   all(text_width(word, pt, True) <= width - .05 for word in title.split())), None)
+        if pt is None or text_width(kicker, 14, True) > width:
+            return False
+        x, pitch = panel + M, 6.35 / len(items)
+        e["_cites"] = self._cite(e["_where"], e["_source"])
+        if e["_cites"] and text_width(self._source_line(e["_cites"]), 10) > W - M - x - .9:
+            return False
+        for display in (64, 58, 52, 48, 44, 40, 36):
+            if display * LINE / 72 + .52 > pitch:
+                continue
+            measure = max(max(text_width(v, display, True), text_width(a, 18, True)) for a, v, _ in parts) + .13
+            caption = W - M - x - measure - .26
+            size = next((s for s in (24, 22, 20, 18) if caption >= 2.25 and all(
+                text_height([t], caption-.08, s) <= min(1.3, pitch-.2) and
+                all(text_width(word, s) <= caption-.08 for word in t.split()) for _, _, t in parts)), None)
+            if size:
+                break
+        else:
+            return False
+        self._fill(e["_slide"], 0, 0, panel, H, self.c["dark"], e, role="page")
+        if kicker:
+            self._text(e, M, .45, width, .32, kicker, (14,), _legible(self.c["accent2"], self.c["dark"]),
+                       True, role="kicker")
+        self._title(e, title, M, .95 if kicker else .55, width, 1.95, "FFFFFF", (pt,), anchor="t")
+        self._dimension_art(e, .45, 2.97, 4.45)
+        for i, (label, value, detail) in enumerate(parts):
+            y = .37 + i * pitch
+            if i:
+                self._fill(e["_slide"], x, y, W - M - x, .012, self.c["hair"], e, role="rule")
+            vh = display * LINE / 72
+            top = y + (pitch - vh - .35) / 2
+            self._text(e, x, top, measure, .33, label, (18,), self.c["head"], True, role="label")
+            self._text(e, x, top + .35, measure, vh, value, (display,), self.accent_ink, True, role="value")
+            self._text(e, W - M - caption, y, caption, pitch, detail, (size,), self.c["ink"], anchor="m", role="detail")
+        e["_fx"] = x
+        return True
+
     def _measure_lines(self, e, parts):
         """For phrases with a lead-in, align labels, figures and qualifiers to a shared grid."""
         width = W - 2 * M
@@ -915,6 +1023,44 @@ class Deck:
             self._text(e, W - M - caption, y, caption, step, detail, (size,), self.c["ink"], anchor="m", role="detail")
         return True
 
+    def _comparison_bars(self, e, parts):
+        """Only unambiguous amounts in identical units share an axis, rooted at zero."""
+        if self.motif == "none":
+            return False
+        pattern = (r"(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?)\s*"
+                   r"(%|[€$£]|k€|M€|kg|kgCO₂e|kWh|MWh|GWh|MW|m|km|cm|mm|m²|km²|m³)")
+        matches = [re.fullmatch(pattern, v) for _, v, _ in parts]
+        if not all(matches) or len({m[2] for m in matches}) != 1:
+            return False
+        # A tariff per month and one per year can still share a currency symbol.
+        if any(re.search(r"/|\b(?:par|per|monthly|annually|annuel\w*|mensuel\w*)\b", t, re.I) for _, _, t in parts):
+            return False
+        amounts = [float(re.sub(r"\s+", "", m[1]).replace(",", ".")) for m in matches]
+        largest = max(amounts)
+        if min(amounts) == largest or min(amounts) < largest * .05:
+            return False
+        step = (CONTENT_BOTTOM - CONTENT_TOP) / len(parts)
+        for display in (68, 60, 54, 48, 44, 40):
+            if display * LINE / 72 > step - .12:
+                continue
+            width = max(text_width(v, display, True) for _, v, _ in parts) + .14
+            axis = W - 2*M - width - .42
+            size = next((s for s in (26, 24, 22, 20, 18) if axis >= 5 and all(
+                text_height([t], axis-.12, s) <= step-.52 and
+                all(text_width(word, s) <= axis-.12 for word in t.split()) for _, _, t in parts)), None)
+            if size:
+                break
+        else:
+            return False
+        x = W - M - axis
+        for i, (_, value, detail) in enumerate(parts):
+            y = CONTENT_TOP + i * step
+            ink = self.accent_ink if amounts[i] == largest else self.c["head"]
+            self._text(e, M, y, width, step, value, (display,), ink, True, align="r", anchor="m", role="value")
+            self._text(e, x, y, axis, step-.5, detail, (size,), self.c["ink"], anchor="b", role="detail")
+            self._fill(e["_slide"], x, y+step-.39, axis * amounts[i] / largest, .17, ink, e, role="measure-bar")
+        return True
+
     def _measured_facts(self, e, items):
         """Use rows for complete phrases, columns for figures followed by a caption."""
         if not 2 <= len(items) <= 4:
@@ -924,6 +1070,8 @@ class Deck:
             return False
         if parts[0][0]:
             return self._measure_lines(e, parts)
+        if ART_VERSION >= 4 and self._comparison_bars(e, parts):
+            return True
         gap = 0.44
         width = (W - 2 * M + gap) / len(items) - gap
         display = next((pt for pt in (96, 84, 76, 68, 60, 54, 48, 44, 40)
@@ -970,6 +1118,7 @@ class Deck:
             self.problems.append(f"{e['_where']}: {len(items)} items, 1 to {MAX_ITEMS['bullets']}: merge or split "
                                  "into two slides")  # fmt: skip
             items = items[: MAX_ITEMS["bullets"]]
+        dimensions = ART_VERSION >= 4 and not literal and not message and self._dimensions(e, items)
         if split:
             self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
             self._fill(e["_slide"], 0, 0, 5.85, H, self.c["dark"], e, role="page")
@@ -982,7 +1131,7 @@ class Deck:
             self._items(e, items, 6.45, 0.7, W - M - 6.45, 5.95, sizes=(28, 26, 24, 22, 20, 18),
                         center=True, marker=False, ruled=True)
             e["_fx"] = 6.45
-        else:
+        elif not dimensions:
             self._kicker(e, kicker)
             self._title(e, title)
         if message and not split:
@@ -994,7 +1143,7 @@ class Deck:
             self._items(e, items, 5.75, CONTENT_TOP + 0.25, W - M - 5.75, 4.2, sizes=(24, 22, 20, 18),
                         center=True)  # fmt: skip
         elif not message:
-            if ART_VERSION >= 3 and not literal and self._measured_facts(e, items):
+            if dimensions or (ART_VERSION >= 3 and not literal and self._measured_facts(e, items)):
                 e["layout"] = "kpis"
                 e["_facts"] = items
                 self._distinct(e["_where"], items)

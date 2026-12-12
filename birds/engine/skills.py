@@ -174,39 +174,37 @@ table.
          "en": f"Bird's presentation (slides, pitch, training, results) with {FACTS['deck']}: a story, one idea per "
                "slide, real facts, rendered and checked by Bird."},
         {"fr": f"""# Présentation avec Bird
-1. Identifie le public et la décision à prendre. Vérifie les faits avec tes outils. N’invente aucun chiffre.
-Pour une création, choisis librement la composition. Édition associe warm, une photo créditée et une citation. Lagune associe modern, une onde et une courbe. Prune associe corporate, une couverture sobre et un chiffre clé. Adapte ces pistes ou crée la tienne. Conserve la charte du fichier à modifier.
-2. Écris un script birddeck avec {{{FACTS['deck']}}}. Chaque diapo porte une idée et son titre en donne le sens. \
-Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul \
-indicateur, une frise pour des dates. Si le sujet s’explique par un schéma, compose-le sur mesure avec \
-d.custom, d.draw et d.label. Les formes et les légendes doivent rester modifiables dans PowerPoint. \
-Vérifie que chaque titre décrit bien ce que montre la diapo. Garde les explications pour les notes. \
-Choisis un thème adapté au sujet et garde les mêmes marges et couleurs. Donne à chaque diapo un point focal. \
-Évite les séries de cartes identiques et les couvertures décoratives génériques. \
-Vérifie à petite taille le contraste et la lisibilité des légendes.
-3. Pour un exposé détaillé, vise {D[0]} à {D[1]} diapos. Un sujet simple peut tenir en quatre diapos et une couverture. \
-Utilise la photo vérifiée du sujet si elle est disponible. Relie les faits à leurs sources avec source=. \
-Respecte le total demandé, couverture comprise. \
-Utilise d.save(sources_slide=False) pour garder les références dans les notes sans ajouter de diapo.
-4. Lis les contrôles du rendu et corrige les défauts. Pour réviser le fichier, réutilise le même outil avec path \
-et replace. Préserve l’ordre, la charte et les autres diapositives.
+1. Quel fait le public doit-il comprendre ou quelle décision doit-il prendre ? Vérifie les faits avant de composer. \
+N’invente aucun chiffre. Pour chaque comparaison, vérifie la période, l’unité, la base de calcul et la source.
+2. Écris un script birddeck avec {{{FACTS['deck']}}}. Conçois la couverture autour du sujet. Utilise une photo \
+vérifiée et créditée si elle éclaire le propos. Sinon, soigne le titre et l’espace libre. Choisis une palette \
+liée au sujet et réserve l’accent au détail décisif. Aligne les éléments et varie leur échelle. \
+Chaque titre porte un constat que le visuel permet de vérifier. Montre les chiffres demandés. \
+Choisis un graphique modifiable pour une tendance, un schéma légendé avec d.custom, d.draw et d.label pour \
+un mécanisme. Explique ce que le public doit y repérer. Alterne vues d’ensemble et détails selon le récit. \
+Évite les grilles de cartes répétées. Place les précisions dans les notes et cite les preuves avec source=.
+3. Pour un exposé détaillé, vise {D[0]} à {D[1]} diapos. Respecte le total demandé, couverture comprise. \
+Avec d.save(sources_slide=False), les références restent dans les notes sans ajouter de diapo.
+4. Après le rendu, lis les contrôles retournés. Corrige les textes coupés, chevauchements et légendes illisibles \
+en simplifiant la composition, puis relance l’outil et vérifie le nouveau rendu. Pour un fichier déjà produit, \
+utilise path et replace. Préserve sa charte, l’ordre et les autres diapositives. Signale les limites du contrôle \
+si l’aperçu ou la vérification manque.
 5. Résume en deux phrases ce que montre la présentation.
 """,
          "en": f"""# Presentation with Bird
-1. Identify the audience and the decision. Verify facts with your tools. Never invent figures.
-For a new deck you can borrow a direction, adapt it or design your own. Editorial pairs warm with a credited photo and a pull quote. Lagoon pairs modern with a wave and one chart. Plum pairs corporate with a plain cover and one figure. Respect the existing design on edits.
-2. Write a birddeck script with {{{FACTS['deck']}}}. Use one idea per slide and make its title state the point. \
-Show the requested figures. Use an editable chart for a trend, a big number for a single metric and a timeline \
-for dates. When a diagram explains the subject, compose it with d.custom, d.draw and d.label. Keep shapes \
-and captions editable in PowerPoint. Check each headline against the evidence shown. Put explanations in the \
-speaker notes. Pick a theme suited to the subject and keep margins and colours consistent. \
-Give each slide one focal point. Avoid repeated grids of identical cards and generic decorative covers. \
-Check contrast and caption readability at a small size.
-3. Aim for {D[0]} to {D[1]} slides for a detailed talk. A short introduction may need four slides and a cover. \
-Use the verified photo of the subject when available. Credit facts with source=. Respect the requested total including the cover. \
+1. What must the audience understand or decide? Verify facts before designing. Never invent figures. \
+Check the period, unit, denominator and source for each comparison.
+2. Write a birddeck script with {{{FACTS['deck']}}}. Design the cover around the subject. Use a credited, \
+verified photo if it explains the point. Otherwise rely on a strong title and space. Pick a palette from the \
+subject and reserve the accent for the decisive detail. Align elements and vary scale. Each headline states \
+a finding the visual supports. Show the requested figures. Choose an editable chart for a trend or a labelled \
+diagram with d.custom, d.draw and d.label for a mechanism. Explain where to look. Vary overview and detail \
+as the story warrants. Avoid recurring grids of cards. Put detail in speaker notes and cite evidence with source=.
+3. Aim for {D[0]} to {D[1]} slides for a detailed talk. Respect the requested total including the cover. \
 Use d.save(sources_slide=False) to keep references in the notes without adding a slide.
-4. Read the rendering checks and fix defects. On edits use the same tool with path and replace. Preserve order, \
-branding and other slides.
+4. Read the rendering checks. Resolve clipping, overlaps and illegible captions by simplifying the composition, \
+then run the tool again and check the new rendering. For a delivered deck use path and replace. Preserve its \
+branding, order and other slides. State the limits of verification if the preview or checks are missing.
 5. Sum up what the presentation shows in two sentences.
 """},
     ),
