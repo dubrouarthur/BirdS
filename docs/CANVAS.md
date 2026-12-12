@@ -1313,22 +1313,30 @@ deck (§ 26) : un court script Python sur la bibliothèque de Bird, que le harna
   - les palettes des decks (`birddeck.THEMES`), égales et vérifiées par un test ;
   - **champs** : un fait sur la personne qui n'a pas été donné (nom, adresse, entreprise, dates) s'écrit
     `{{Nom de la société}}`. Il apparaît surligné « [Nom de la société] » et il est listé dans le manifeste. Il n'est
-    jamais inventé ; au-delà de 30, la bibliothèque refuse.
+    jamais inventé ; au-delà de 30, la bibliothèque refuse. Un champ n'est jamais un chiffre : un chiffre clé fait
+    d'un champ (« {{montant}} € »), un graphique dont une catégorie, une série, l'unité ou le titre est un champ, un
+    tableau dont plus de la moitié des lignes sont nommées par des champs sont refusés (mesure du 12/12 : KPI vides,
+    graphique « 12 / 18 {{unité}} » inventé, grilles de blancs). Le manifeste compte les champs (`field_uses`).
   - Contrôles : bouche-trous (« à compléter », « [X] »), niveau de titre sauté, tableau aux cellules vides, série de
     graphique non numérique, image ou source inconnue. Chaque problème revient **à la fois** dans une `DocError`
     écrite pour le modèle, avec le bloc et la correction.
 - **La bibliothèque `birdsheet`** (`birds/canvas/birdsheet.py`, openpyxl) :
   - `inputs` : un onglet d'hypothèses, chaque valeur une cellule bleue nommée (nom Excel) que les formules lisent ;
   - `table` : un vrai tableau Excel (objet Table) dont les formules s'écrivent avec les noms de colonnes : `[Col]`
-    pour la ligne, `[^Col]` pour la ligne du dessus, `Tableau[Col]` pour une colonne entière, les noms
-    d'hypothèses. Le harnais les traduit en références Excel à l'enregistrement. Viennent avec : formats de nombre
+    pour la ligne, `[^Col]` pour la ligne du dessus, `Tableau[@Col]` pour la même ligne d'un autre tableau (même
+    sur un autre onglet), `Tableau[Col]` pour une colonne entière, les noms d'hypothèses. Le harnais les traduit en
+    références Excel à l'enregistrement. Une formule de tableau qui nomme une adresse (`=SUM(B2:E2)`, `=B3*taux`)
+    est refusée, une fois par tableau : en mesure, ces adresses visaient la mauvaise ligne (charges à 0 € de janvier
+    à mars, #VALUE! sur toute une trésorerie). Viennent avec : formats de nombre
     (€, %, entiers, dates), ligne de total en formules, mises en forme conditionnelles (négatif en rouge, barres,
     échelle), volets figés ;
   - `chart` : graphiques Excel natifs (colonnes, barres, courbes, aires, empilés, secteurs) ;
   - `kpis` : chiffres clés en formules sur une feuille de synthèse ;
   - mise en page d'impression (A4, ajusté à la largeur, pied de page avec le nom de l'onglet) ;
-  - contrôles : nom inconnu dans une formule, parenthèses, nombre écrit en texte, hypothèse jamais lue, colonne
-    inconnue. Tout revient à la fois dans une `BookError`.
+  - contrôles : nom inconnu dans une formule, parenthèses, nombre écrit en texte, colonne inconnue. Tout revient à
+    la fois dans une `BookError`. Les écarts sans ambiguïté sont lus comme voulus et signalés (`warnings` du
+    manifeste, repris par le contrôle du rendu) : `[taux]` pour l'hypothèse `taux`, une formule écrite sans `=`, une
+    hypothèse jamais lue.
 - **Le tour** (`birds/harness/doccode.py`, outils `make_word` et `make_excel`) :
   - le script est contrôlé : liste blanche avec la bibliothèque, python-docx ou openpyxl et des modules standard
     inoffensifs ; ni `open`, ni dunder, ni les attributs refusés par `deckcode` ;
@@ -1336,19 +1344,26 @@ deck (§ 26) : un court script Python sur la bibliothèque de Bird, que le harna
   - le fichier est validé (`officecode.validate`), puis passé à `package_problems` : aucune partie liée de
     l'extérieur, aucun objet incorporé hors des graphiques ;
   - il est rendu sur le runner par du code du harnais (`birds/harness/docrender.py`) : LibreOffice durci, dans la
-    langue de la personne (« 760 375 € » en français), puis `pdftoppm` (pages en images) et `pdftotext` (texte par
-    page). Un classeur est aussi **recalculé** par LibreOffice.
+    langue de la personne (« 760 375 € » en français : la locale est écrite sous `/org.openoffice.Setup/L10N`, que
+    LibreOffice lit), puis `pdftoppm` (pages en images) et `pdftotext` (texte par page). Un classeur est aussi
+    **recalculé** par LibreOffice.
 - **Contrôles du rendu** (`docrender.check_doc` / `check_book`, sans modèle) :
   - page vide ;
-  - lettre de plus d'une page, CV de plus d'une page (ou une deuxième page presque vide) ;
+  - lettre de plus d'une page, CV de plus d'une page (ou une deuxième page presque vide), CV d'une page remplie à
+    moins de 72 % (mesuré sur l'image : jusqu'où descend le contenu) ;
   - nombre de pages demandé non tenu ;
-  - rapport long sans sommaire, rapport trop maigre ;
-  - trop de champs ;
+  - rapport long sans sommaire, sommaire dans un document de 3 pages ou moins, rapport trop maigre ;
+  - trop de champs, ou un rapport qui est un formulaire à trous (plus d'un champ pour 12 mots) ;
   - chiffres de la demande absents ;
-  - pour un classeur : **cellules en erreur après recalcul** (#DIV/0!, #NAME?…, avec la formule écrite), tout à
-    zéro, graphiques demandés absents.
+  - pour un classeur : **cellules en erreur après recalcul** (#DIV/0!, #NAME?…, avec la formule écrite), colonnes
+    presque toutes à zéro (l'onglet d'hypothèses mis à part), graphiques demandés absents, écarts lus comme voulus.
 
-  La liste revient **une fois** au modèle, puis le fichier est livré et ce qui reste est dit.
+  La liste revient **une fois** au modèle (**deux fois** quand des cellules sont en erreur après recalcul), puis le
+  fichier est livré et ce qui reste est dit.
+- **Pas de « c'est fait » sans fichier** : si le dernier `make_word` / `make_excel` du tour a échoué, qu'aucun n'a
+  réussi après et qu'il reste des essais, la réponse est renvoyée une fois au modèle (`doccode.unfinished`, note
+  `doccode:unfinished` dans `agent.py`) : il rappelle l'outil avec le script corrigé ou dit en une phrase que c'est
+  impossible. En mesure, deux tours sur quinze annonçaient « J'ai fait le classeur » sans fichier.
 - **Le sommaire** : chaque ligne porte un champ `PAGEREF` vers le signet de son titre. Le harnais lit sur le rendu la
   page de chaque titre et l'écrit dans le fichier : Word affiche les bons numéros dès l'ouverture et peut les mettre
   à jour.
@@ -1365,6 +1380,8 @@ deck (§ 26) : un court script Python sur la bibliothèque de Bird, que le harna
   - Bird 35B avec un runner : `make_word` et `make_excel`. `make_document` et `make_sheet` restent chargeables par
     leur nom, comme replis : un seul outil par genre de fichier en vue. L'indice du tour, la recherche d'outils et le
     canevas pointent vers les nouveaux outils, et le contrôle « document demandé, pas fait » (`docturn`) les compte.
+    Le canevas n'offre alors plus que `deck` et `code` (un CV y était parti en mesure, rendu en « RAPPORT » de
+    4 pages).
   - Bird S 4B, ou un déploiement sans runner : `make_document`, `make_sheet` et le canevas, sans changement.
   - Interrupteur : `BIRD_DOCS_NATIVE=0`.
 

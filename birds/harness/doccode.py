@@ -500,7 +500,10 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
                        "\n    os.path.exists(f) and os.remove(f)\n", timeout=10.0, session=session)  # fmt: skip
         res = runner.execute(ctx.config, runnable(code, k["lib"]), timeout=RUN_SECONDS, session=session)
     except runner.RunnerError as e:
-        raise guard.ToolError(f"Bird's computer could not run the script ({e})") from None
+        st["unreachable"] = True  # one spreadsheet: said plainly with a « Réessayer » chip (workbook/made.py), no fallback
+        raise guard.ToolError(f"Bird's computer could not run the script ({e}). Nothing was made: if it fails "
+                              "again, tell the person plainly that Bird's computer is unreachable right now and that "
+                              "they can try again; never make the file another way.") from None  # fmt: skip
     if res.get("exit_code") != 0 or res.get("timed_out"):
         why = "the script timed out" if res.get("timed_out") else \
             error_of(guard.redact(str(res.get("stderr") or "")), kind)  # fmt: skip

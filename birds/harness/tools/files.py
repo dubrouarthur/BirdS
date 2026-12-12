@@ -859,6 +859,10 @@ def circular_formulas(args: dict) -> str:
 
 
 def make_sheet(args: dict, ctx) -> str:
+    if getattr(ctx, "agent_first", False) and getattr(ctx, "docs_native", False):
+        # one spreadsheet (owner 12/12/2026): where native Excel runs, a new table is make_excel, never this template
+        raise ToolError("make_sheet is not available here: a new table or workbook is make_excel (native Excel "
+                        "written as code). Call make_excel now with its script.")  # fmt: skip
     _no_rebuild(ctx, "make_sheet")
     if sheet_rows_empty(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
         # the harness refuses the empty deliverable; the model retries with its rows or a Markdown table

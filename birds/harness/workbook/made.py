@@ -342,3 +342,20 @@ def check_bytes(data: bytes | None) -> list[dict]:
         p = Path(d) / "book.xlsx"
         p.write_bytes(data)
         return check_file(p)
+
+
+def finish(run, ctx, lang: str) -> None:
+    """After the turn (canvas_web.adopt_files): the next steps of the workbook Bird made, from its card, or one
+    « Réessayer » when Bird's computer was unreachable and no workbook was made (said plainly, no other tool). The
+    model's own next steps stay first when it wrote some."""
+    if ctx is None or (getattr(run, "chips", None) or []):
+        return
+    cards = [w for w in (getattr(ctx, "widgets", None) or []) if isinstance(w, dict) and w.get("made")]
+    if cards:
+        run.chips = [c for c in cards[-1].get("chips") or [] if isinstance(c, dict)][:3]
+        return
+    st = (getattr(ctx, "_doccode", None) or {}).get("xlsx") or {}
+    if st.get("unreachable") and not any(str(f).lower().endswith(".xlsx") for f in getattr(run, "files", None) or []):
+        from birds.web.canvas_web import retry_chip
+
+        run.chips = [retry_chip(str(getattr(ctx, "request", "") or ""), lang)]

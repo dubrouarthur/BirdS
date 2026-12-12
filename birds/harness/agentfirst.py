@@ -328,11 +328,13 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
         out.append(_fn("create_in_canvas", (DECK_NOT_CANVAS if deck else "") + (DOCS_NOT_CANVAS if docs else "") +
                                            "Open a new deliverable in Bird's canvas, beside the chat, where the "
                                            "person sees it built and edits it: a deck (slides), a document "
-                                           "(report, letter, CV, course), a sheet (spreadsheet) or code (a web "
-                                           "page, an app, a game). Give the request in full, with every fact and "
-                                           "figure you gathered and its source. Your turn ends there: the canvas "
-                                           "writes it.",
-                       {"kind": {"type": "string", "enum": ["deck", "code"] if docs else ["deck", "doc", "sheet", "code"]},
+                                           "(report, letter, CV, course) or code (a web page, an app, a game); "
+                                           "never a table or a spreadsheet (" + ("make_excel" if docs else
+                                           "make_sheet") + ": it opens in Bird's Classeur). Give the request in "
+                                           "full, with every fact and figure you gathered and its source. Your turn "
+                                           "ends there: the canvas writes it.",
+                       # one spreadsheet (owner 12/12/2026): no new canvas sheet, a table is a workbook in the Classeur
+                       {"kind": {"type": "string", "enum": ["deck", "code"] if docs else ["deck", "doc", "code"]},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
                        ["kind", "request"]))  # fmt: skip
     if deck:  # ---- native decks (deckcode.py, docs/CANVAS.md § 26)
@@ -363,9 +365,10 @@ DECK_NOT_CANVAS = "A new presentation (slides, a deck, a pitch) is made with mak
 DOCS_INDEX = {"make_document": "template document, fallback only: a new Word document is make_word",
               "make_sheet": "one-table template, fallback only: a new Excel workbook is make_excel"}
 DOCS_SEARCH = ("A new Word document (report, letter, CV, contract, memo, PDF) is made with make_word and a new Excel "
-               "workbook (budget, tracker, forecast) with make_excel, both already in your tools: call the right one "
-               "now with its script. make_document and make_sheet are only template fallbacks (load them by their "
-               "exact names if make_word or make_excel failed twice).")
+               "workbook or table (budget, tracker, forecast, a table of figures) with make_excel, both already in "
+               "your tools: call the right one now with its script. make_document is only a template fallback (load "
+               "it by its exact name if make_word failed twice); a table has no other tool: if make_excel cannot "
+               "run, say so plainly.")
 DOCS_NOT_CANVAS = ("A new Word document (report, letter, CV, contract) is made with make_word and a new Excel "
                    "workbook with make_excel, not here. ")
 DOCS_FALLBACK = {"make_document": "Bird's simple document template (headings and paragraphs only). A new Word "
@@ -387,7 +390,9 @@ def split(tools: list[dict], deck: bool = False, docs: bool = False) -> tuple[li
     (deck_on), so the template deck make_slides is only loadable (search_tools, or called by name): one deck tool
     in view. Live 11/12/2026 (docs/measures/decks-native-2026-12-11.md, after 1): with both in view, « Présente les
     résultats trimestriels d'une PME » went to make_slides, was refused by its checks and ended with no deck."""
-    later = ({"make_slides"} if deck else set()) | ({"make_document", "make_sheet"} if docs else set())
+    if docs:  # one spreadsheet (owner 12/12/2026): a new table is make_excel, never also the one-table template
+        tools = [t for t in tools if t["function"]["name"] != "make_sheet"]
+    later = ({"make_slides"} if deck else set()) | ({"make_document"} if docs else set())
     if not defer_on(tools):
         return [t["function"]["name"] for t in tools if t["function"]["name"] not in later], \
             [t for t in tools if t["function"]["name"] in later]  # fmt: skip

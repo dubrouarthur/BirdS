@@ -1,0 +1,94 @@
+[
+ {
+  "tag": "budget-1280-light",
+  "has": true,
+  "pages": 5,
+  "loaded": 5,
+  "alts": [
+   "Synthèse · Page 1 sur 5. Synthèse CA annuel HT Charges annue",
+   "Hypothèses · Page 2 sur 5. Hypothèses Les cellules bleues so",
+   "Ventes · Page 3 sur 5. Ventes par mois Montants en euros hor",
+   "Charges · Page 4 sur 5. Charges mensuelles Montants en euros",
+   "Résultat · Page 5 sur 5. Résultat mensuel Montants en euros "
+  ],
+  "labels": [
+   "Synthèse · Page 1 sur 5",
+   "Hypothèses · Page 2 sur 5",
+   "Ventes · Page 3 sur 5",
+   "Charges · Page 4 sur 5",
+   "Résultat · Page 5 sur 5"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "budget-1280-dark",
+  "has": true,
+  "pages": 5,
+  "loaded": 5,
+  "alts": [
+   "Synthèse · Page 1 sur 5. Synthèse CA annuel HT Charges annue",
+   "Hypothèses · Page 2 sur 5. Hypothèses Les cellules bleues so",
+   "Ventes · Page 3 sur 5. Ventes par mois Montants en euros hor",
+   "Charges · Page 4 sur 5. Charges mensuelles Montants en euros",
+   "Résultat · Page 5 sur 5. Résultat mensuel Montants en euros "
+  ],
+  "labels": [
+   "Synthèse · Page 1 sur 5",
+   "Hypothèses · Page 2 sur 5",
+   "Ventes · Page 3 sur 5",
+   "Charges · Page 4 sur 5",
+   "Résultat · Page 5 sur 5"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "budget-360-light",
+  "has": true,
+  "pages": 5,
+  "loaded": 5,
+  "alts": [
+   "Synthèse · Page 1 sur 5. Synthèse CA annuel HT Charges annue",
+   "Hypothèses · Page 2 sur 5. Hypothèses Les cellules bleues so",
+   "Ventes · Page 3 sur 5. Ventes par mois Montants en euros hor",
+   "Charges · Page 4 sur 5. Charges mensuelles Montants en euros",
+   "Résultat · Page 5 sur 5. Résultat mensuel Montants en euros "
+  ],
+  "labels": [
+   "Synthèse · Page 1 sur 5",
+   "Hypothèses · Page 2 sur 5",
+   "Ventes · Page 3 sur 5",
+   "Charges · Page 4 sur 5",
+   "Résultat · Page 5 sur 5"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "budget-360-dark",
+  "has": true,
+  "pages": 5,
+  "loaded": 5,
+  "alts": [
+   "Synthèse · Page 1 sur 5. Synthèse CA annuel HT Charges annue",
+   "Hypothèses · Page 2 sur 5. Hypothèses Les cellules bleues so",
+   "Ventes · Page 3 sur 5. Ventes par mois Montants en euros hor",
+   "Charges · Page 4 sur 5. Charges mensuelles Montants en euros",
+   "Résultat · Page 5 sur 5. Résultat mensuel Montants en euros "
+  ],
+  "labels": [
+   "Synthèse · Page 1 sur 5",
+   "Hypothèses · Page 2 sur 5",
+   "Ventes · Page 3 sur 5",
+   "Charges · Page 4 sur 5",
+   "Résultat · Page 5 sur 5"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ }
+]

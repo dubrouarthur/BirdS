@@ -2904,9 +2904,14 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
            mode: str = "server") -> None:  # fmt: skip
     if getattr(run, "canvas", None):
         return
+    # ---- one spreadsheet (owner 12/12/2026, birds/harness/workbook/made.py): a table Bird made is a workbook opened
+    # in the Classeur (its card came with the tool's result), never the canvas's old mini-sheet; its next steps here
+    from birds.harness.workbook import made
+
+    made.finish(run, ctx, lang)
     docs = []
     for s in getattr(run, "steps", []) or []:
-        if s.tool not in turn.FILE_TOOLS or s.error or not isinstance(s.arguments, dict):
+        if s.tool not in turn.FILE_TOOLS or s.tool == "make_sheet" or s.error or not isinstance(s.arguments, dict):
             continue
         doc = convert.from_tool(s.tool, s.arguments, lang)
         if doc is not None and not _empty_sheet(doc):
