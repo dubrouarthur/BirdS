@@ -328,8 +328,8 @@ class Settings:
     # browser network), a free account, the « pro » tier, and every person together (the owner's spend guard);
     # 0 = no cap of that kind
     anon_daily_images: int = 0  # BIRD_ANON_DAILY_IMAGES (owner 11/12/2026: no picture without an account)
-    user_daily_images: int = 15  # BIRD_USER_DAILY_IMAGES
-    pro_daily_images: int = 100  # BIRD_PRO_DAILY_IMAGES
+    user_daily_images: int = 1  # BIRD_USER_DAILY_IMAGES
+    pro_daily_images: int = 1  # BIRD_PRO_DAILY_IMAGES
     total_daily_images: int = 2000  # BIRD_TOTAL_DAILY_IMAGES
     # the synced workspace and the memory (birds/web/workspace, docs/SYNC.md): "0" off, "owner" for BIRD_ADMIN_EMAILS
     # only, "1" for every signed-in person who chose it. Both need accounts, Supabase and BIRD_DATA_KEY (read by
@@ -600,9 +600,10 @@ class Settings:
             user_daily_agent=_num(get("BIRD_USER_DAILY_AGENT"), 10, int, 0),
             pro_daily_messages=_num(get("BIRD_PRO_DAILY_MESSAGES"), 1000, int, 0),
             pro_daily_agent=_num(get("BIRD_PRO_DAILY_AGENT"), 100, int, 0),
-            anon_daily_images=_num(get("BIRD_ANON_DAILY_IMAGES"), 0, int, 0),
-            user_daily_images=_num(get("BIRD_USER_DAILY_IMAGES"), 15, int, 0),
-            pro_daily_images=_num(get("BIRD_PRO_DAILY_IMAGES"), 100, int, 0),
+            # Temporary product cap. An older deployment setting must not reopen 15/100 daily images.
+            anon_daily_images=0,
+            user_daily_images=min(1, _num(get("BIRD_USER_DAILY_IMAGES"), 1, int, 0)),
+            pro_daily_images=min(1, _num(get("BIRD_PRO_DAILY_IMAGES"), 1, int, 0)),
             total_daily_images=_num(get("BIRD_TOTAL_DAILY_IMAGES"), 2000, int, 0),
             sync_mode=_rollout(get("BIRD_SYNC")),
             memory_mode=_rollout(get("BIRD_MEMORY")),

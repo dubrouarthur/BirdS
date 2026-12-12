@@ -187,6 +187,7 @@ class Context:
     draft_revise: bool | None = None
     user_name: str = ""  # the first name the person gave in « Votre ton » (personal.clean_name): a mail's signature
     files: list[str] = field(default_factory=list)  # generated files
+    generated_pictures: list[str] = field(default_factory=list)  # successfully delivered Bird Image filenames
     bytes_fetched: int = 0
     step_info: dict | None = None  # set by a tool for the UI (e.g. which search backend answered); moved to the step
     # set by the agent around one tool call, or None: ``progress({"stream": "stdout", "text": "…"})`` tells the UI what

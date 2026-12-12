@@ -268,7 +268,7 @@ def expand_deck(title: str, slides: list[dict], media: list[Media], lang: str = 
     options = options or {}
     by_id = {m.id: m for m in media}
     logo = next((m for m in media if m.logo), None)
-    pictures = [m for m in media if not m.logo and m.kind in ("user", "web", "map")]
+    pictures = [m for m in media if not m.logo and m.kind in ("user", "generated", "web", "map")]
     charts = [m for m in media if m.kind == "chart"]
     used: set[str] = set()
     out: list[dict] = []
@@ -336,7 +336,7 @@ def expand_deck(title: str, slides: list[dict], media: list[Media], lang: str = 
         cover = by_id[options["cover"]]
     elif options.get("cover") != "none":
         unplaced = [m for m in pictures if m.id not in used and m.kind != "map"]
-        cover = next((m for m in unplaced if m.kind == "user"), None) or next(
+        cover = next((m for m in unplaced if m.kind in ("user", "generated")), None) or next(
             (m for m in unplaced if m.kind == "web" and _match(m, title) >= 1), None
         )
     if cover is not None:
@@ -489,7 +489,7 @@ def expand_doc(title: str, sections: list[dict], media: list[Media], lang: str =
         score = _match(m, text[best]) + (3 if _named(m, text[best]) else 0)
         if m.kind == "web" and score < 1:
             continue
-        if m.kind in ("user", "map") and score < 1:
+        if m.kind in ("user", "generated", "map") and score < 1:
             free = [s for s in body if not s.get("figures") and not s.get("fixed")]
             target = free[0] if free else body[-1]
         else:

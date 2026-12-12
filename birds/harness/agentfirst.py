@@ -418,6 +418,24 @@ DELIVERABLE_HINT = {"slides": "make_slides", "document": "make_document", "sheet
 DOCS_TOOL = {"make_document": "make_word", "make_sheet": "make_excel"}
 
 
+def illustration_route(request: str) -> str:
+    """Hints only for a mixed Office request. Never infer a new charge from a photo or an attachment."""
+    text = " ".join((request or "").lower().split())
+    if not re.search(r"\b(?:word|docx|powerpoint|pptx|slides?|diapos?(?:itives?)?|pr[ée]sentations?|documents?)\b", text):
+        return ""
+    if not re.search(r"\b(?:illustration|image|photo|visuel|picture|visual)s?\b", text):
+        return ""
+    if re.search(r"\b(?:sans (?:en )?(?:générer|créer)|already (?:made|generated|created)|déjà (?:créée?|générée?)|"
+                 r"(?:image|illustration|picture) (?:précédente|existante)|reuse|réutilise[rz]?|without generating|"
+                 r"(?:do not|don['’]t) (?:generate|create)|ne (?:génère|crée)[sz]? pas)\b", text):
+        return "reuse"
+    if re.search(r"\b(?:génère[sz]?|crée[sz]?|generate|create|make) (?:avec bird image |with bird image )?"
+                 r"(?:(?:une?|an?|the|l['’])\s*)?(?:(?:original|new|nouvelle) )?"
+                 r"(?:illustration|image|visuel|picture|visual)\b", text):
+        return "new"
+    return ""
+
+
 def hint(req: str, attached: bool, lang: str, allowed: set[str], office: bool = False,
          deck: bool = False, docs: bool = False) -> tuple[str, list[str]]:
     """One line naming the tool(s) the rule parsers would have chosen, as a hint the model may ignore; and those

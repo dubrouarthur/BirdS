@@ -907,7 +907,7 @@ def caller() -> Caller | None:
 class Quota:
     """Pictures per person and per day, and for the whole deployment (``total``: the owner's spend guard). Counted
     in this process and, when a store is attached (birds/web/quota.py Store: INCRBY / EXPIREAT / GET), across the
-    instances; a store that fails is left alone 30 s and this process's count decides (never a refusal for it)."""
+    instances. On a shared deployment do not spend a second allowance locally during a store outage."""
 
     PAUSE_S = 30.0
 
@@ -933,14 +933,24 @@ class Quota:
             self._counts[key] = max(0, self._counts.get(key, 0) + by)
             return self._counts[key]
 
-    def _add(self, day: str, key: str, by: int) -> int:
-        mine = self._local(day, key, by)
-        name = f"bq:{day}:img:{key}"
-        got = self._run([["INCRBY", name, by], ["EXPIREAT", name, int(self.clock()) + 2 * 86400]])
+    def _change(self, day: str, keys: list[str], by: int) -> list[int]:
+        if not keys:
+            return []
+        if self.store is None:
+            return [self._local(day, key, by) for key in keys]
+        # A single transaction on Supabase. Never combine local and shared increments: concurrent
+        # requests can arrive in different orders, making both of them look like the second request.
+        commands = []
+        for key in keys:
+            name = f"bq:{day}:img:{key}"
+            commands.extend([["INCRBY", name, by], ["EXPIREAT", name, int(self.clock()) + 2 * 86400]])
+        got = self._run(commands)
         try:
-            return max(mine, int(got[0])) if got is not None else mine
+            return [int(got[i]) for i in range(0, len(commands), 2)]
         except (TypeError, ValueError, IndexError):
-            return mine
+            if by < 0:
+                return []  # never retry an ambiguous decrement or hide the original provider failure
+            raise ImageError("down", "image allowance temporarily unavailable. Do not retry this turn.") from None
 
     def used(self, who: Caller) -> int:
         day = who.day or time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
@@ -957,27 +967,21 @@ class Quota:
         day = (who.day if who else "") or time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
         if who is not None and who.closed:
             return False, "closed", 0
-        if self.total:
-            if self._add(day, "all", 1) > self.total:
-                self._add(day, "all", -1)
-                return False, "deployment", 0
-        if who is None or who.limit <= 0:
-            return True, "", -1
-        n = self._add(day, who.key, 1)
-        if n > who.limit:
-            self._add(day, who.key, -1)
-            if self.total:
-                self._add(day, "all", -1)
+        personal = who is not None and who.limit > 0
+        keys = (["all"] if self.total else []) + ([who.key] if personal else [])
+        counts = self._change(day, keys, 1)
+        if self.total and counts[0] > self.total:
+            self._change(day, keys, -1)
+            return False, "deployment", 0
+        if personal and counts[-1] > who.limit:
+            self._change(day, keys, -1)
             return False, "person", 0
-        return True, "", who.limit - n
+        return True, "", who.limit - counts[-1] if personal else -1
 
     def give_back(self, who: Caller | None) -> None:
         """A picture that was never delivered (the provider failed, its filter withheld it) is not counted."""
         day = (who.day if who else "") or time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
-        if self.total:
-            self._add(day, "all", -1)
-        if who is not None and who.limit > 0:
-            self._add(day, who.key, -1)
+        self._change(day, (["all"] if self.total else []) + ([who.key] if who and who.limit > 0 else []), -1)
 
 
 QUOTA = Quota()

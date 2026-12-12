@@ -109,7 +109,7 @@ tire une nouvelle graine. La fiche affiche « Version 2 », liste les versions p
 ## 4. La fiche
 
 Image dans un cadre clair ou sombre, texte alternatif = titre + résumé de la description, légende « Image générée par
-IA · modèle Qwen-Image-2512 · via Hugging Face Inference Providers · licence Apache-2.0 », actions **Télécharger**,
+IA · modèle Bird Image · via Hugging Face Inference Providers · licence Apache-2.0 », actions **Télécharger**,
 **Régénérer**, **Varier**, **Agrandir**, versions précédentes, puces de suite (« Plus réaliste », « Au coucher du
 soleil », « En aquarelle », « Format paysage »), description envoyée au modèle d'image (repliée, copiable), images
 restantes du jour quand il en reste trois ou moins. Squelette animé tant que l'image n'est pas affichée ; états
@@ -126,9 +126,9 @@ en grand dans la page.
 | `BIRD_IMAGE_KIND`, `BIRD_IMAGE_BASE_URL`, `BIRD_IMAGE_MODEL`, `BIRD_IMAGE_KEY_ENV`, `BIRD_IMAGE_LABEL`, `BIRD_IMAGE_PROVIDER`, `BIRD_IMAGE_LICENSE` | Un endpoint décrit par l'environnement (même configuration que la console, sans base de données). `BIRD_IMAGE_KEY_ENV` est le **nom** de la variable qui porte la clé : `HF_TOKEN` ou un nom en `BIRD_IMAGE_…`. `HF_TOKEN` n'est envoyé qu'aux hôtes de Hugging Face (`*.huggingface.co`, `*.endpoints.huggingface.cloud`) : une entrée qui le nomme avec une autre adresse est refusée (`key_host`) à l'enregistrement et de nouveau à l'appel ; un autre service reçoit sa propre variable `BIRD_IMAGE_…`. | endpoint par défaut |
 | `BIRD_IMAGE_ENDPOINTS` | Une liste JSON d'endpoints (mêmes champs que la console). | — |
 | `BIRD_IMAGE_TIMEOUT_S` | Délai d'un appel. | 75 |
-| `BIRD_ANON_DAILY_IMAGES` | Images par jour sans compte. `0` : aucune image pour ce palier (fiche « Connectez-vous… »), jamais « sans plafond » ; de même pour les deux lignes suivantes. | 0 (décision du 11/12/2026 : pas d'image sans compte) |
-| `BIRD_USER_DAILY_IMAGES` | Images par jour avec un compte gratuit. | 15 |
-| `BIRD_PRO_DAILY_IMAGES` | Images par jour avec un compte Pro. | 100 |
+| Visiteurs | Un compte est obligatoire. L’ancienne variable `BIRD_ANON_DAILY_IMAGES` est ignorée. | 0 |
+| `BIRD_USER_DAILY_IMAGES` | Compte gratuit. Une valeur supérieure à 1 est ramenée à 1, 0 désactive la création. | 1 |
+| `BIRD_PRO_DAILY_IMAGES` | Même règle pour un compte Pro. | 1 |
 | `BIRD_TOTAL_DAILY_IMAGES` | Plafond du déploiement, par jour (`0` : pas de plafond global). | 2000 |
 
 Ordre des sources : liste enregistrée dans la console, sinon l'environnement, sinon l'endpoint par défaut. L'endpoint
@@ -139,8 +139,12 @@ présente.
 seulement pour un modèle Inference Providers autre que celui par défaut (lecture de la correspondance) ; l'hôte de
 tout endpoint ajouté dans la console. `fal.media` n'est pas nécessaire (`sync_mode`).
 
-Le quota suit le fuseau des autres quotas (`BIRD_QUOTA_TZ`) et leur magasin partagé quand il existe ; la personne
-n'est jamais stockée, seulement une empreinte à clé du jour (visiteur) ou du compte.
+Création et retouche partagent la même image quotidienne par compte dans le fuseau `BIRD_QUOTA_TZ`.
+Réutiliser une illustration dans un document ne débite rien. Un compte connecté dont l’adresse vérifiée
+figure dans `BIRD_ADMIN_EMAILS` est exempt du plafond individuel. Le plafond de dépense global reste en vigueur.
+Le serveur réserve le quota avant l’appel et le restitue en cas d’échec du fournisseur. Si le compteur
+partagé est configuré et ne répond plus, la génération est suspendue pour éviter les doubles dépenses.
+Seule une empreinte à clé identifie le compte dans le compteur.
 
 ## 6. Console : « Génération d'image — endpoints » (`/admin/images`)
 

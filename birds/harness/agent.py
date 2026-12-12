@@ -2723,6 +2723,7 @@ class Agent:
                 sources=list(st["sources"]),
                 drafts=list(st["drafts"]),
                 files=list(st["files"]),
+                generated_pictures=list(st.get("generated_pictures", ())),
                 bytes_fetched=int(st["bytes_fetched"]),
                 lang=st["lang"],
                 request=str(st.get("request", "")),
@@ -2859,14 +2860,26 @@ class Agent:
 
             who = image_service.caller()
             editing = bool(who and who.edit_requested and "generate_image" in self._allowed() - routed)
-            if editing:
+            picture_task = agentfirst.illustration_route(req) if (docs_native or deck_native) and not editing else ""
+            if picture_task == "new" and "generate_image" not in self._allowed() - routed:
+                picture_task = ""
+            if editing or picture_task == "new":
                 deferred = [t for t in deferred if t["function"]["name"] != "generate_image"]
+            if picture_task:
+                first = ("First call generate_image ONCE. Wait for its result before writing the document. "
+                         "If the service cannot deliver a picture, report this and never retry generation. "
+                         if picture_task == "new" else
+                         "Reuse the requested existing picture. Do not generate or search for a replacement. ")
+                messages[-1]["content"] += (
+                    "\n(Bird Image: " + first + "For the latest Bird picture use the literal 'generated' in "
+                    "d.cover(image='generated') or the picture method. For a specific image use the exact filename. "
+                    "Finish and deliver the requested Office file in this turn.)")
             ctx.deferred = {t["function"]["name"] for t in deferred}
             self._deferred_all = sorted(ctx.deferred)
             ctx.todos = []
             # the conversation holds a Word, PowerPoint or Excel file: its editing tools are offered (officetools.py)
             ctx.office = agentfirst.office_on(ctx, cfg)
-            if not editing and not self.extras:
+            if not editing and not picture_task and not self.extras:
                 review_focus = agentfirst.review_focus(ctx)
             edit_focus = (editing and not ctx.active_draft and not ctx.knowledge
                           and not ctx.connectors and not ctx.office and not self.extras)
@@ -4584,6 +4597,12 @@ class Agent:
                 key = repair.canonical(c["name"], c["arguments"])
                 self._remember(step, result, run, memory, key)
                 self._mark(seen, key, step, step.tool in self.extras and not self.extras[step.tool].read_only)
+                if step.tool == "generate_image" and (step.info.get("widget") or {}).get("state") == "ok":
+                    # The exact same script can now resolve a previously missing image. Only failed
+                    # builds may run again. A successful build, a refusal or a quota card changes nothing.
+                    for failed_build in run.steps:
+                        if failed_build.tool in ("make_word", "make_deck") and failed_build.error and failed_build.decision == "allow":
+                            seen.discard(repair.canonical(failed_build.tool, failed_build.arguments))
                 if step.tool == "run_python" and step.decision != "rejected":
                     from birds.harness import pyfix
 
@@ -4684,6 +4703,7 @@ class Agent:
                     "sources": ctx.sources,
                     "drafts": ctx.drafts,
                     "files": ctx.files,
+                    "generated_pictures": ctx.generated_pictures,
                     "bytes_fetched": ctx.bytes_fetched,
                     "plan": taskplan.item_dicts(tplan),
                     "checked": checked,

@@ -494,7 +494,7 @@ def file_media(ctx, topic: str, *, web: bool = True) -> list:
     from birds.harness import office_media as om
 
     t0 = time.monotonic()
-    media: list = []
+    media: list = om.generated_images(ctx)
     try:
         media += om.user_images(ctx.workspace, getattr(ctx, "request", "") or "")
     except OSError:

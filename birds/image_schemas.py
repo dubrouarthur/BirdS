@@ -37,7 +37,8 @@ IMAGE_SCHEMAS: list[dict] = [
                 "anyone who looks under 18 in a sexual or violent scene, a real person in a degrading, sexual or "
                 "deceptive scene (a fake photo of a politician, a celebrity or a private person), gore, extremist "
                 "propaganda, or a forged official document: decline in one sentence instead of calling. After the "
-                "call, present the picture in one or two sentences; never write an image link or Markdown image."
+                "call, finish any requested Word or PowerPoint file with this picture before answering. For a "
+                "picture alone, present it in one or two sentences. Never write an image link or Markdown image."
             ),
             "parameters": {
                 "type": "object",

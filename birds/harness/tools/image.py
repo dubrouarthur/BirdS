@@ -127,6 +127,8 @@ def _deliver(ctx, name: str, data: bytes) -> None:
     except OSError:
         raise IG.ImageError("down", "could not save the image in this conversation") from None
     ctx.files.append(f"{OUT_DIR}/{name}")
+    ctx.generated_pictures = [*(getattr(ctx, "generated_pictures", None) or []), name]
+    ctx._deck_media = None  # document tools may already have inspected the attachments
 
 
 def _source(ep: IG.Endpoint, lang: str) -> dict:
@@ -255,6 +257,11 @@ def generate_image(args: dict, ctx) -> str:
             account = " ; un compte gratuit en donne davantage" if lang == "fr" else "; a free account gives more"
         elif cap == "closed" and who is not None and who.tier == "anon":
             account = " (il faut un compte)" if lang == "fr" else " (an account is needed)"
+        if cap == "person" and limit == 1:
+            return ("Image non générée. L’image du jour a déjà été utilisée. Propose de réutiliser celle-ci "
+                    "ou d’attendre demain. Ne rappelle pas l’outil." if lang == "fr" else
+                    "No new picture. Today's image has already been used. Offer to reuse it or wait until tomorrow. "
+                    "Do not call the tool again.")
         return _QUOTA[cap][lang].format(limit=limit, account=account)
 
     if prev is not None:
@@ -306,6 +313,12 @@ def generate_image(args: dict, ctx) -> str:
         card["left"], card["limit"] = left, who.limit
     ctx.step_info = {"widget": card, "image": {"endpoint": ep.id, "provider": made.provider, "seconds": made.seconds,
                                                "attempts": made.attempts, "version": version}}  # fmt: skip
+    if re.search(r"\b(?:docx?|pptx?|powerpoint|word|diapos?(?:itives?)?|slides?|documents?|pr[ée]sentations?|"
+                 r"rapports?|reports?|decks?|brochures?|pdf)\b", str(getattr(ctx, "request", "")), re.I):
+        return (f"Bird Image created {name}. If the user asked for a document, continue now. Use this exact file "
+                "in make_word or make_deck with d.cover(image='generated') or the picture method. For an existing "
+                "Word file use edit_office_file insert_image with image='generated'. Do not recreate the picture. "
+                "The image alone is not a document. Only claim delivery after checking the resulting file.")
     return _note(card, lang)
 
 

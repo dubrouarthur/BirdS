@@ -156,6 +156,11 @@ def limit_for(s, member) -> tuple[int, str]:
     """(pictures per day, tier) of the person behind a request."""
     if member is None:
         return int(getattr(s, "anon_daily_images", 0) or 0), "anon"
+    # Only the account resolved by the server can qualify. An admin console cookie, a chat
+    # preference or a paid subscription is not an authenticated administrator identity.
+    email = str(getattr(member, "email", "") or "").strip().lower()
+    if email and getattr(member, "id", None) and email in getattr(s, "admin_emails", ()):
+        return 0, "admin"
     if getattr(member, "tier", "free") == "pro":
         return int(getattr(s, "pro_daily_images", 0) or 0), "pro"
     return int(getattr(s, "user_daily_images", 0) or 0), "free"
@@ -175,6 +180,6 @@ def mount(app, s, *, store, quota_key: bytes, quota_zone: str, client_ip) -> Non
             key = IG.caller_key(quota_key, "anon", quota_mod.fingerprint(quota_key, day, client_ip(request)))
         # a tier whose setting is 0 makes no picture (BIRD_ANON_DAILY_IMAGES=0: an account is needed); never « no cap »
         return IG.Caller(key=key, limit=limit, tier=tier, day=day, resets=quota_mod.reset_at(now, quota_zone),
-                         closed=limit <= 0)  # fmt: skip
+                         closed=limit <= 0 and tier != "admin")  # fmt: skip
 
     app.state.image_caller = image_caller
