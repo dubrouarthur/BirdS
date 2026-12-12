@@ -49,6 +49,11 @@ async function run(browser, width, lang, colorScheme) {
   await page.goto(url.href);
   await page.waitForSelector("#composer-input");
   assert.equal(images.length, 0);
+  await page.goto(new URL("?connecteurs=1", url).href);
+  await check(".cn-tile img.cn-mono", 35);
+  assert.equal(new URL(page.url()).search, "");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".cn-tile", { state: "hidden" });
   await navTo(page, "#nav-settings");
   const panel = "#reglages-connecteurs";
   await page.waitForSelector(panel, { state: "attached" });

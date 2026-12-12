@@ -6411,8 +6411,13 @@ async function init() {
   const sharedIn = /[?&]partage=/.test(location.search);
   if (sharedIn) engine().then(() => V.share.resume(), needEngine);
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
-  const linked = quickFromLink() || academyFromLink();
-  if (!state.prefs.welcomed && !sharedIn) engine().then(() => V.openWelcome(), needEngine);
+  const catalog = location.search === "?connecteurs=1";
+  if (catalog) {
+    history.replaceState(history.state, "", location.pathname + location.hash);
+    openChatConnectors($(isNarrow() ? "btn-menu" : "nav-connectors"));
+  }
+  const linked = catalog || quickFromLink() || academyFromLink();
+  if (!state.prefs.welcomed && !sharedIn && !catalog) engine().then(() => V.openWelcome(), needEngine);
   else {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
     // hide the notes before anyone touched it
