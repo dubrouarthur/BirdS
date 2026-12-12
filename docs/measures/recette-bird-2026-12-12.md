@@ -1,0 +1,29 @@
+# Bird · Recette du 12 décembre 2026
+
+## Ce que les essais établissent
+
+| Parcours | En production | Essai complémentaire |
+|---|---|---|
+| Atelier et code | Après correction de l’authentification du relais, deux sessions ont obtenu 13 réponses HTTP 200 du modèle, dont deux fins de génération. Deux réponses 401 avaient précédé le correctif. | Avec le vrai programme Qwen Code 0.29.9 et Git en local, création, exécution, modification, reprise depuis un autre processus et lecture de documentation. Le modèle et la machine distante sont simulés dans cet essai. |
+| Photos de la tour Eiffel | Deux images de Wikimedia Commons ont pu être récupérées et décodées. | Chromium, avec les réponses publiques enregistrées, vérifie les crédits, le cadrage sur téléphone et le cas où une page est écartée. Une adresse non vérifiée ne prouve aucun refus du site. |
+| Excel | Sur deux tours avec le modèle, un budget passe de 260 à 270 avec une formule de somme et un graphique. | La grille est testée au-delà des 160 premières lignes, après annulation, changement de valeur répété et réponse invalide. Le fichier exporté est rouvert avec openpyxl. |
+| PowerPoint | Après correction du nombre de diapositives, un essai du modèle passe de quatre à cinq diapositives, modifie le chiffre demandé et insère le budget avant le calendrier. | Les dernières améliorations graphiques ont été contrôlées en rejouant le code de génération puis en examinant les rendus LibreOffice. Les formes et graphiques restent modifiables. |
+| Word | Deux générations ont révélé un total absent et une introduction modifiée. | Après correction, le code produit par le modèle a été rejoué localement. Les totaux passent de 120 000 à 130 000 euros et le texte protégé reste en place. |
+| Connecteurs | Le catalogue contient 36 entrées dans 10 catégories. Les 11 services sans compte ont répondu à la découverte des outils. | Les échanges OAuth et les erreurs sont testés avec des doubles. La découverte des outils ne valide pas toutes les opérations de chaque fournisseur. |
+| Academy et À propos | Les 55 leçons sont accessibles en français et en anglais, l’examen présente 30 questions et les deux pages de présentation proposent un formulaire de contact. | Les évaluations, la reprise, la vérification du certificat et les erreurs du formulaire sont testées dans Chromium. L’envoi du formulaire est simulé. |
+
+## Scénarios de régression à conserver
+
+- **Atelier** — `tests/test_atelier_qwen_cli.py` vérifie deux commits et un troisième tour de lecture sans nouveau commit. `tests/test_engine_execute.py` vérifie les lectures concurrentes. `tests/test_atelier_turn.py` couvre le filtrage des liens signés. La recherche doit être demandée explicitement. Les outils web de Bird traitent les requêtes. Les commandes du projet ne disposent pas d’un accès Internet général.
+- **Classeur** — `tests/e2e/workbook_preview.spec.js` attend 93 en B512 pendant l’aperçu puis 10 après annulation. B511 conserve 77. Après trois échecs de chargement, la personne peut réessayer. Sur un historique incomplet, seul le téléchargement explicite de la dernière version valide est proposé. La copie laisse intact le journal local.
+- **Documents et code** — `tests/e2e/doc_review.spec.js`, `tests/e2e/canvas_code_git.spec.js` et `tests/test_office_revision.py` contrôlent notamment le ciblage d’une révision, le retour arrière et l’export. La publication GitHub du scénario navigateur est simulée.
+- **Recherche et apprentissage** — `tests/e2e/chat_free_pictures.spec.js`, `tests/e2e/connectors_chat.spec.js` et `tests/e2e/academy_exam.spec.js` utilisent leurs serveurs de test. Chaque script décrit son lancement.
+
+## Points restant à vérifier
+
+1. Refaire le trajet complet chat authentifié, VM Railway neuve, tâche, fermeture de l’onglet et contrôle du contenu des deux commits sur le service déployé. Les journaux du relais valident le transport et la génération. Ils ne donnent pas cette preuve fonctionnelle. Le script isolé `scripts/atelier_chat_smoke.py` exige une configuration serveur et un environnement de test autorisé.
+2. Vérifier la reprise après interruption définitive du processus. Le reçu privé d’une tâche déjà démarrée permet de retrouver son résultat pendant quinze minutes. Il ne maintient pas un processus arrêté en vie.
+3. Tester des opérations de lecture avec les comptes des fournisseurs protégés. Ne conserver ni jetons, ni contenu personnel dans la recette.
+4. Réduire le temps d’ouverture des très grands classeurs. Sur la machine de test, la première lecture de 50 000 lignes a pris environ 15 à 17 secondes. Le défilement a parfois dépassé 50 ms pour une tâche du navigateur sous charge. Le serveur relit le fichier à chaque plage demandée.
+
+Les résultats des séries ciblées se recoupent. Ils ne doivent pas être additionnés pour annoncer un total de tests distincts. Les contrôles d’isolation Linux nécessitant des espaces de noms séparés restent à exécuter sur un noyau compatible.
