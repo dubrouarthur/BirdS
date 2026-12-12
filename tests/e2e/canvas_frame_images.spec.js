@@ -88,8 +88,8 @@ async function run(lang, width, scheme) {
   );
   const online =
     lang === "en"
-      ? "Online picture: shown once the page is published"
-      : "Image en ligne : visible une fois la page publiée";
+      ? "External image blocked in this preview"
+      : "Image externe bloquée dans cet aperçu";
   const absent =
     lang === "en" ? "Picture not in the preview" : "Image absente de l’aperçu";
   check(

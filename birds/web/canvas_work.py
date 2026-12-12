@@ -723,7 +723,8 @@ def _start(agent, p, request, ctx, *, token: str, extra: dict, sys_text: str, bo
     return loop, messages
 
 
-def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str, **_):
+def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
+             mode: str = "", **_):
     """The loop for this canvas turn; the harness Run, ``run.canvas`` set when the page changed. None when the page
     has no project and none could be seeded (the caller edits the page at once, as before)."""
     from birds.harness import guard
@@ -743,23 +744,42 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
              "meta": {k: v for k, v in (p.base or {}).items() if k != "code"},
              "kit": ((p.base or {}).get("code") or {}).get("kit"), "page": page, "base": repo.ref(),
              "seeded": seeded}  # fmt: skip
+    from . import project_pictures
+
+    try:
+        searches = []
+        ready, note = project_pictures.prepare(agent, p, ctx, repo, extra, words, history, lg, mode, searches)
+    except GitError as error:
+        from birds.harness.agent import Run
+
+        out = Run(lang=lg, answer=codegit_web.msg(error.code, lg), stop_reason="answer")
+        out.harness_answer = True
+        return out
+    if ready is not None:
+        return ready
     ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
     # the project's files are data, like a project_read result: secrets redacted, chat markers defanged, wrapped
     # as untrusted, and text that looks like orders makes every run ask (the same door as extras.call)
     overview = workmod.unforge(guard.defang(guard.redact(_overview(repo, lg, names))))
     body = ask + "\n\n" + guard.wrap_untrusted(overview, lg)
+    if note:
+        note = workmod.unforge(guard.defang(guard.redact(note)))
+        body += "\n\n" + guard.wrap_untrusted(note, lg)
     if not page and entry_of(_tree_text(repo)):
         body += "\n\n" + NO_RUNNER[lg]
     from . import atelier_turn
 
     managed = atelier_turn.attempt(agent, request, ctx, extra, body.removesuffix("\n\n" + NO_RUNNER[lg]),
-                                   history, lg, bool(guard.scan_injection(overview)))
+                                   history, lg, bool(guard.scan_injection(overview + note)))
     if managed is not None:
+        managed.steps = [*searches, *managed.steps]
         return managed
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
                             sys_text=_system(system, lg, PAGE_RULE[lg] if page else ""),
-                            tainted=bool(guard.scan_injection(overview)), shown=overview)  # fmt: skip
-    return _run_loop(loop, ctx, lg, messages)
+                            tainted=bool(guard.scan_injection(overview + note)), shown=overview)  # fmt: skip
+    out = _run_loop(loop, ctx, lg, messages)
+    out.steps = [*searches, *out.steps]
+    return out
 
 
 NEW_GATES = 4  # end gates of a project Bird builds: the tests, the page check, its fix, the to-do list
@@ -806,6 +826,7 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
              "kit": None, "new": True, "page": page, "attached": attached, "base": repo.ref()}  # fmt: skip
     if brief is not None:
         extra["brief"] = brief.state()
+        extra["requested_photos"] = bool((p.kit or {}).get("images"))
     ask = ("Demande de l'utilisateur" if lg == "fr" else "The user's request") + f" :\n{user_sent}"
     tainted, overview = False, ""
     if repo.ref():
@@ -832,6 +853,8 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     managed = atelier_turn.attempt(agent, request, ctx, extra, body.removesuffix("\n\n" + NO_RUNNER[lg]),
                                    history, lg, tainted)
     if managed is not None:
+        if brief and brief.steps:
+            managed.steps = [*brief.steps, *managed.steps]
         return managed
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
                             sys_text=_system(system, lg, BUILD[lg], PAGE_RULE[lg] if page else ""),
@@ -1219,47 +1242,45 @@ def summary(repo, project: dict, run, lang: str, page: bool = True, checker: boo
 
 
 def _guarded(run, loop, repo, ctx, doc: dict, lang: str) -> dict:
-    """A new page built with pictures or a research sheet (``Brief``): the same guard as the page written at once
-    (canvas_web.guard_code_pictures: credits, « Sources » footer, invented addresses), and what it changed is
-    committed to the project so the repository holds what the canvas shows. Never raises."""
-    from . import canvas_web, codegit_web
+    """Apply the picture and source guard on creation and revision. Surface save conflicts through finish()."""
+    from . import canvas_web, project_pictures
 
     extra = loop.extra
     brief = extra.get("brief") if isinstance(extra.get("brief"), dict) else None
-    if not brief or not (brief.get("pics") or brief.get("research")):
+    editing = bool(extra.get("picture_edit"))
+    requested = bool(extra.get("requested_photos"))
+    if not brief or not (brief.get("pics") or brief.get("research") or editing or requested):
         return doc
-    try:
-        pics = canvas_web.CodePictures(found=[(str(n), dict(e)) for n, e in brief.get("pics") or []],
-                                       media=dict(brief.get("media") or {}), asked=bool(brief.get("pics")),
-                                       create=True)  # fmt: skip
-        if brief.get("research"):
-            run.research = dict(brief["research"])
-        if brief.get("grounding"):
-            run.grounding = dict(brief["grounding"])
-        before = {f["name"]: f["text"] for f in codefiles.files_of(doc)}
-        p = turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or ""))
-        repairs: list[str] = []
-        canvas_web.guard_code_pictures(ctx, p, doc, run, str(extra.get("words") or ""), None, lang, "", loop.agent,
-                                       pics, repairs)  # fmt: skip
-        after = {f["name"]: f["text"] for f in codefiles.files_of(doc)}
-        changed = {k: v for k, v in after.items() if before.get(k) != v}
-        if changed:
-            token = str(extra.get("token") or "")
-            with codegit_web.STORE.lock(token):
-                files = {k: v.encode("utf-8") for k, v in _tree_text(repo).items()}
-                files.update({k: v.encode("utf-8") for k, v in changed.items()})
-                repo.commit(files, "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
-        said = canvas_web.code_pictures_said(doc, pics, lang)
-        if said:
-            run.answer = (run.answer or "") + "\n\n" + said
-        if run.research or (run.grounding or {}).get("status") in ("none", "unavailable"):
-            research = run.research or {}
-            run.answer = (run.answer or "") + canvas_web._research_line(
-                {"research": run.grounding or {"status": "found"}, "cited": len(research.get("sources") or []),
-                 "removed": research.get("removed") or 0}, lang)  # fmt: skip
-    except Exception:  # noqa: BLE001 - the page as the loop built it
-        return doc
-    return doc
+    before = codefiles.files_of(doc)
+    head, branch = repo.ref(), repo.head_branch()
+    pics = canvas_web.CodePictures(found=[(str(n), dict(e)) for n, e in brief.get("pics") or []],
+                                   media=dict(brief.get("media") or {}), asked=bool(brief.get("pics")),
+                                   create=not editing)
+    if brief.get("research"):
+        run.research = dict(brief["research"])
+    if brief.get("grounding"):
+        run.grounding = dict(brief["grounding"])
+    p = turn.Plan(mode="patch" if editing else "create", kind="code", aid=str(extra.get("aid") or ""),
+                  base=doc if editing else None)
+    previous = _files_at(repo, extra["base"], extra["names"]) if editing else None
+    updated = dict(doc)
+    paths = set(repo.read_tree(repo.commit_of(head).tree))
+    canvas_web.guard_code_pictures(ctx, p, updated, run, str(extra.get("words") or ""), None, lang, "", loop.agent,
+                                   pics, [], project_paths=paths, previous=previous)
+    project_pictures.save(extra["token"], head, branch, before, updated, pics.found,
+                          "Crédits des images et sources" if lang != "en" else "Picture credits and sources")
+    said = canvas_web.code_pictures_said(updated, pics, lang)
+    if (editing or requested) and not pics.found:
+        said = ("Aucune nouvelle photo sous licence libre n’a pu être intégrée." if lang != "en" else
+                "I could not include any new freely licensed photos.")
+    if said:
+        run.answer = said if editing or (requested and not pics.found) else (run.answer or "") + "\n\n" + said
+    if getattr(run, "research", None) or (run.grounding or {}).get("status") in ("none", "unavailable"):
+        research = getattr(run, "research", None) or {}
+        run.answer = (run.answer or "") + canvas_web._research_line(
+            {"research": run.grounding or {"status": "found"}, "cited": len(research.get("sources") or []),
+             "removed": research.get("removed") or 0}, lang)
+    return updated
 
 
 def finish_new(run, loop, repo, ctx, lang: str):
@@ -1389,6 +1410,13 @@ def _finish(run, loop, ctx, lang: str):
         # a code turn that ends with no file is a failure handled here, never a description shown as the result:
         # one more round with the file contract (live 11/12/2026, s5: a paragraph about a pomodoro, no code)
         return finish(_reask(run, loop, "new" if extra.get("new") else "edit", lang), loop, ctx, lang)
+    edited = None
+    if (extra.get("picture_edit") and head and not save_error and run.stop_reason == "answer"
+            and not run.report.get("engine_failure")):
+        _, current = page_files(repo, base, head, extra["names"])
+        if any(f["lang"] == "html" for f in current):
+            edited = _guarded(run, loop, repo, ctx, _patch_doc(extra, current), lang)
+            head = repo.ref()
     page = bool(extra.get("page")) or bool(entry_of(_tree_text(repo)))
     text = _no_memo((run.answer or "").strip())
     if save_error:
@@ -1430,7 +1458,7 @@ def _finish(run, loop, ctx, lang: str):
         return run
     p = turn.Plan(mode="patch", kind="code", aid=str(extra.get("aid") or turn.new_aid()),
                   version=int(extra.get("version") or 1))  # fmt: skip
-    doc = _patch_doc(extra, after)
+    doc = edited or _patch_doc(extra, after)
     # a page with no project yet (seeded this turn) is bound to it where projects are kept: later turns work in it
     ref = project_ref(extra, repo) if extra.get("seeded") and bound() else None
     canvas_web.emit_doc(ctx, p, doc, "final", lang, label=str(extra.get("words") or "")[:80], changes=changes,

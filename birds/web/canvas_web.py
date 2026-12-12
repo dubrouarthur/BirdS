@@ -908,7 +908,7 @@ def _source_name(m) -> str:
 
 
 def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: str, hooks=None,
-                       subject: str = "") -> CodePictures:  # fmt: skip
+                       subject: str = "", safe_query=None, reserved=None, subjects=None) -> CodePictures:  # fmt: skip
     """« ajoute des images » on a code page, or a new page that wants pictures (« Crée un mini-site sur Biarritz avec
     des images »: ``codekit`` decided it, ``subject`` is what the page is about): Bird chooses what each picture shows
     (``codemedia.ask``, structured; the page's headings, or the subject alone, stand in), the harness searches
@@ -924,9 +924,9 @@ def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: st
         return out
     until = time.monotonic() + budget
     files = codefiles.files_of(p.base) if p.mode != "create" else []
-    chosen = None
+    chosen = subjects
     llm = getattr(agent, "llm", None)
-    if mode != "demo" and llm is not None:
+    if chosen is None and mode != "demo" and llm is not None:
         try:
             from birds.canvas import codekit
 
@@ -939,7 +939,7 @@ def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: st
                                       **meta}))  # fmt: skip
         except Exception:  # noqa: BLE001 - the headings then
             chosen = None
-    out.source = "model" if chosen is not None else "headings" if files else "subject"
+    out.source = "model" if chosen is not None and not subjects else "headings" if files else "subject"
     plan = chosen if chosen is not None else codemedia.by_rule(files) if files else codemedia.by_subject(subject, lang, words)
     if not plan:
         out.source = "none" if chosen is not None else out.source
@@ -951,6 +951,8 @@ def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: st
     jobs = [(codemedia.with_subject(x["subject"], main) if k or not out.create else x["subject"], x.get("english") or "",
              x.get("alt") or x["subject"]) for k, x in enumerate(plan)]  # fmt: skip
     names = {j[0]: x["subject"] for j, x in zip(jobs, plan, strict=True)}
+    if safe_query:
+        jobs = [job for job in jobs if all(safe_query(t) for t in job)]
     t0 = time.monotonic()
     for i, j in enumerate(jobs):
         if hooks is not None and hooks.on_step_start:
@@ -968,7 +970,7 @@ def plan_code_pictures(ctx, p: turn.Plan, agent, words: str, lang: str, mode: st
             out.steps.append(_step(hooks, i, "find_images", {"query": query}, t0,
                                    _t(lang, f"même image que {twin}", f"same picture as {twin}")))  # fmt: skip
             continue
-        name, entry = codemedia.register(work, m, names[query], alt)
+        name, entry = codemedia.register(work, m, names[query], alt, reserved=reserved)
         out.found.append((name, entry))
         out.media[m.id] = work["media"][m.id]
         out.steps.append(_step(hooks, i, "find_images", {"query": query}, t0,
@@ -1014,7 +1016,7 @@ def _place_unused(files: list[dict], pics: CodePictures, doc: dict) -> list[dict
 
 
 def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, lang: str, mode: str, agent,
-                        pics: CodePictures, repairs: list[str]) -> None:  # fmt: skip
+                        pics: CodePictures, repairs: list[str], *, project_paths=None, previous=None) -> None:  # fmt: skip
     """After a code turn: the pictures Bird found are kept with the new version (unused ones placed under their
     heading or dropped), every picture address the model made up is replaced by a free picture of what it was meant
     to show or taken out (``codemedia.scan``), and the credit footer and alt texts are written. Never raises."""
@@ -1030,7 +1032,7 @@ def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, 
         allowed = codemedia.allowed_urls(words, said, [s.get("url") for s in getattr(run, "sources", None) or []
                                                        if isinstance(s, dict)],
                                          [m.get("source") for m in doc["media"].values()])  # fmt: skip
-        have = {f["name"] for f in files} | set(codemedia.assets(doc))
+        have = {f["name"] for f in files} | set(codemedia.assets(doc)) | set(project_paths or ())
         bad = codemedia.scan(files, allowed, have)
         put: dict[str, str] = {}
         if bad:
@@ -1044,6 +1046,17 @@ def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, 
                     put[x["url"]] = known[q.casefold()]
                 elif q and (q in queries or len(queries) < codemedia.MAX_GUARDED):
                     queries.setdefault(q, []).append(x["url"])
+            if previous is not None:
+                # Do not expose text from existing project files to another search. Keep unrelated artwork
+                # intact, but repair a previous remote placeholder when its subject has a local picture.
+                from . import project_pictures
+
+                old = {x["url"] for x in codemedia.scan(previous, allowed, have)}
+                for x in bad:
+                    if x["url"] not in put and (name := project_pictures.match(x["query"], pics.found)):
+                        put[x["url"]] = name
+                bad = [x for x in bad if x["url"] not in old or x["url"] in put]
+                queries.clear()
             budget = min(GUARD_IMAGE_SECONDS, max(0.0, ctx.seconds_left() - 25))
             # « sans images » (this turn, or an earlier one not taken back since): an invented address is taken out,
             # never replaced by a picture the person refused
@@ -1057,12 +1070,13 @@ def guard_code_pictures(ctx, p: turn.Plan, doc: dict, run, words: str, history, 
                         continue
                     name, entry = codemedia.register(doc, m, q, q)
                     new.append(entry)
+                    pics.found.append((name, entry))
                     for u in urls:
                         put[u] = name
                 if new:
                     ctx.emit({"type": "canvas_media", "aid": p.aid, "media": new})
             files = codemedia.apply(files, bad, put)
-            pics.guard = codemedia.report(bad, put, lang)
+            pics.guard = codemedia.report(bad, put, lang) if bad else ""
             repairs.append(f"invented picture addresses: {len(bad)} ({sum(1 for x in bad if put.get(x['url']))} "
                            "replaced by a free picture)")  # fmt: skip
         if pics.found:
@@ -1170,7 +1184,8 @@ def _new_version(p: turn.Plan, files: list[dict], media: dict) -> dict:
     return doc
 
 
-def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode: str, edit: dict):
+def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode: str, edit: dict, *,
+                          save=None, project=None):
     """« change l'image du haut » / « sans images » on a page with pictures: done by the harness itself (no
     patch the model writes, no address it could invent). Replace: a new free-licence picture of the same subject
     (or the one named), the one shown excluded, under a new file name in every place it was used; remove: the
@@ -1272,7 +1287,11 @@ def run_code_picture_edit(p: turn.Plan, ctx, agent, words: str, lang: str, mode:
     changes = codefiles.diff(codefiles.files_of(p.base), codefiles.files_of(doc))
     label = _t(lang, "Images retirées", "Pictures removed") if edit["op"] == "remove" else \
         _t(lang, "Image remplacée", "Picture replaced")  # fmt: skip
-    emit_doc(ctx, p, doc, "final", lang, label=label, changes=changes)
+    if save is not None:
+        head = save(doc, [] if edit["op"] == "remove" else [(name, entry)])
+        if project:
+            project = {**project, "head": head}
+    emit_doc(ctx, p, doc, "final", lang, label=label, changes=changes, project=project)
     version = p.version + 1
     # one line says what changed (the card and the change strip show the version and the files)
     run = Run(lang=lang, answer=said, stop_reason="answer", steps=steps)
@@ -1673,7 +1692,7 @@ def _run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str
         # the turn ends (birds/canvas/work.py), in its project or in one seeded from the canvas's files; every other
         # canvas turn runs as before
         worked = canvas_work.run_work(agent, p, request, ctx, user_sent=user_sent, words=words, system=system,
-                                      history=history, lang=lang)  # fmt: skip
+                                      history=history, lang=lang, mode=mode)  # fmt: skip
         if worked is not None:  # None: no project could be opened or seeded (quota, store down): edited at once
             return worked
     if p.mode == "create" and p.prior:
@@ -3281,8 +3300,8 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     // a picture cannot load here (img-src data: blob:): an online one (src, srcset, <picture>) or a file the page
     // does not carry becomes a placeholder that says why, in the page's language, instead of a broken icon
     + "function PH(rel){var en=/^en/i.test(document.documentElement.lang||'');var t=rel?(en?'Picture not in the "
-    + "preview':'Image absente de l’aperçu'):(en?'Online picture: shown once the page is published':"
-    + "'Image en ligne : visible une fois la page publiée');return 'data:image/svg+xml,'+encodeURIComponent('"
+    + "preview':'Image absente de l’aperçu'):(en?'External image blocked in this preview':"
+    + "'Image externe bloquée dans cet aperçu');return 'data:image/svg+xml,'+encodeURIComponent('"
     + "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"480\\" height=\\"300\\" viewBox=\\"0 0 480 300\\">"
     + "<rect width=\\"480\\" height=\\"300\\" rx=\\"16\\" fill=\\"#8a93a8\\" fill-opacity=\\".18\\"/>"
     + "<path d=\\"M200 170l30-36 26 30 18-20 34 40H172z\\" fill=\\"#8a93a8\\"/>"

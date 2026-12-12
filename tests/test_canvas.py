@@ -909,7 +909,7 @@ def test_preview_frame_is_sandboxed_and_offline(client):
     # a picture that cannot load (online src / srcset / <picture>, or a file the page lacks) is a placeholder in the
     # page's language, never a broken icon (tests/e2e/canvas_frame_images.spec.js drives it)
     assert "removeAttribute('srcset')" in r.text and "PICTURE" in r.text and "documentElement.lang" in r.text
-    assert "Online picture: shown once the page is published" in r.text and "Image absente de l’aperçu" in r.text
+    assert "External image blocked in this preview" in r.text and "Image absente de l’aperçu" in r.text
     assert client.get("/").headers["x-frame-options"] == "DENY"  # the app itself is still never framed
 
 

@@ -637,12 +637,12 @@ def lighter(m):
     return m
 
 
-def register(doc: dict, m, subject: str, alt: str) -> tuple[str, dict]:
+def register(doc: dict, m, subject: str, alt: str, *, reserved=None) -> tuple[str, dict]:
     """A found picture (``om.Media``) becomes a file of the page: (its file name, its browser entry)."""
     from . import images
 
     m = lighter(m)
-    taken = set(assets(doc))
+    taken = set(assets(doc)) | set(reserved or ())
     name = slug(subject, taken, m.fmt)
     entry = images.to_entry(m, subject)
     entry["alt"] = (alt or m.alt or subject)[:160]
