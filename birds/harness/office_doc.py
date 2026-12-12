@@ -286,29 +286,43 @@ def build(path, title: str, sections: list[dict], subtitle: str = "", preview: d
 
 def _build(path, title, sections, subtitle, preview, media, theme, sources, lang, options) -> dict:
     from docx import Document
+    from docx.oxml.ns import qn
+    from docx.shared import RGBColor
 
     secs, meta = expand_doc(title, sections, media, lang, sources, options)
     doc = Document()
     o._docx_styles(doc)
     _styles(doc)
+    for name in ("Title", "Subtitle"):
+        props = doc.styles[name].element.get_or_add_pPr()
+        for border in props.findall(qn("w:pBdr")):
+            props.remove(border)
+    doc.styles["Title"].font.color.rgb = RGBColor.from_string("000000")
+    if theme in {"warm", "forest"}:
+        for name in ("Title", "Heading 1", "Heading 2"):
+            doc.styles[name].font.name = "Times New Roman"
     doc.core_properties.title = title[:200]
     o._furniture(doc, title)
     cover, logo = meta["cover"], meta["logo"]
-    full = meta["toc"] or cover is not None
+    # A bibliography can be the fifth heading of a one-page brief. Keep explicit choices, but give
+    # short text the page immediately. Illustrations and tables can make a short text span many pages.
+    body = [s for s in secs if not SOURCES_TITLE.match(s["heading"])]
+    short = sum(len(s["content"].split()) for s in body) < 900
+    figures = any(s.get("figures") or "|" in s["content"] for s in body)
+    toc = meta["toc"] and ("toc" in options or not short or figures)
+    full = cover is not None or (toc and not short)
     if full:
         _cover_page(doc, title, subtitle, cover, logo, lang)
-        if meta["toc"]:
-            heads = []
-            for i, s in enumerate(secs):
-                heads.append((1, o.plain(s["heading"]), f"_bird_s{i}"))
-            _toc(doc, heads, lang)
-            _page_break(doc)
     else:
         if logo is not None:
             from docx.enum.text import WD_ALIGN_PARAGRAPH
 
             _picture(doc, logo, min(3.5, 1.2 * logo.ratio)).alignment = WD_ALIGN_PARAGRAPH.LEFT
         o._cover(doc, title, subtitle or dt.date.today().strftime("%d/%m/%Y"))
+    if toc:
+        heads = [(1, o.plain(s["heading"]), f"_bird_s{i}") for i, s in enumerate(secs)]
+        _toc(doc, heads, lang)
+        _page_break(doc)
     stats = {"sections": len(secs), "tables": 0, "items": 0, "figures": 0, "added": list(meta["added"])}
     fig = 0
     charts = 0

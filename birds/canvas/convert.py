@@ -4,8 +4,8 @@
   model gave them become a canvas document too, so a turn where the model falls back on its training (a JSON
   tool call instead of the text format) still opens a canvas, and the Mode Agent's decks do as well.
 * ``enrich``: a small model writes bullets, not blocks. A slide that is one list of « 2023 : 1,1 M€ » lines is a
-  chart; dated steps are a timeline; « « … » — Auteur » is a quotation; 1 to 4 short figures are key-figure tiles;
-  « Item : label value, label value » rows are a table. Same rules as the office engine (office_plan), so the
+  chart; dated steps are a timeline; « « … » — Auteur » is a quotation; short figures stay with their units;
+  readings with qualifiers are a table. Same rules as the office engine (office_plan), so the
   canvas and the .pptx agree. Nothing is invented: every value comes from the bullets.
 """
 
@@ -29,7 +29,31 @@ def _list_items(bullets) -> list[str]:
     return out
 
 
-def slide_parts(title: str, bullets: list[str]) -> list[dict]:
+def cover_subtitle(value: str) -> str:
+    """Some legacy decks kept the example ellipsis as a real subtitle."""
+    return "" if re.fullmatch(r"[\s.…_–—-]+", value) else value
+
+
+def _process(items: list[str]) -> dict | None:
+    """Only number a process if the author provided the same sequence from 1, with short step names."""
+    from birds.harness import office
+
+    if not 3 <= len(items) <= 5:
+        return None
+    labels = []
+    for i, raw in enumerate(items, 1):
+        line = office.plain(raw)
+        m = office._STEP.match(line)
+        if not m or re.match(r"\d+\.\d", line) or re.findall(r"\d+", m[0]) != [str(i)] or not line[m.end():].strip():
+            return None
+        labels.append(line[m.end():].strip())
+    steps = dsl.card_items(labels)
+    if len(steps) != len(labels) or any(not x["title"] or len(x["title"]) > 32 or len(x["text"]) > 90 for x in steps):
+        return None
+    return {"t": "steps", "items": steps}
+
+
+def slide_parts(title: str, bullets: list[str], lang: str = "fr") -> list[dict]:
     """The parts a list of bullets really is (see the module doc); a plain list when it is nothing else."""
     from birds.harness import office, office_plan
 
@@ -40,7 +64,9 @@ def slide_parts(title: str, bullets: list[str]) -> list[dict]:
             for w in (dsl.image_line(str(b)) for b in items) if w]  # fmt: skip
     if pics:
         items = [b for b in items if not dsl.image_line(str(b))]
-        return [*(slide_parts(title, items) if items else []), *pics[:2]]
+        # A caller explicitly placed photos. Making a table/chart next to them would hide the pictures.
+        points = [{"t": "list", "items": _list_items(items)[: dsl.MAX_ITEMS], "ordered": False}] if items else []
+        return [*points, *pics[:2]]
     if not items:
         return []
     if q := office_plan.quote_of(items):
@@ -61,6 +87,16 @@ def slide_parts(title: str, bullets: list[str]) -> list[dict]:
         return [{"t": "timeline", "items": [{"when": dsl._cut(w, 40), "what": dsl._cut(x, 300)} for w, x in tl]}]
     if rows := office_plan.table_of(items):
         return [{"t": "table", "rows": [[dsl._cut(c, 300) for c in r] for r in rows][: dsl.MAX_ROWS]}]
+    if rows := office_plan.measurements_of(items):
+        if any(detail or len(value) > 12 for _, value, detail in rows):
+            return [{"t": "table", "rows": office_plan.measurement_table(rows, lang)}]
+        return [{"t": "kpi", "items": [{"value": value, "label": label, "delta": ""} for label, value, _ in rows]}]
+    if step := _process(items):
+        return [step]
+    if not any(_CITES.search(line) for line in items) and (cmp := office_plan.compare_of(title, items)):
+        a, pa, b, pb = cmp
+        if all(sum(map(len, side)) <= 200 for side in (pa, pb)):
+            return [{"t": "compare", "columns": [{"title": a, "items": pa}, {"title": b, "items": pb}]}]
     # a citation « [1] » is never a figure (seen live: « Elle alimente le lac de Grand-Lieu [1] » drawn as the key
     # figure « 1 », its label « … [ ] »): the figures are read without the markers, which go back to the label
     bare = [_CITES.sub("", str(x)).strip() for x in items]
@@ -81,21 +117,27 @@ def slide_parts(title: str, bullets: list[str]) -> list[dict]:
 def enrich(doc: dict) -> dict:
     """Read the plain lists of a deck as what they are (in place); a slide with a block already chosen by the
     model, or with more than one list, is left as written."""
+    from . import layouts
+
     if doc.get("kind") != "deck":
         return doc
+    if doc.get("subtitle"):
+        doc["subtitle"] = cover_subtitle(doc["subtitle"])
     for b in doc.get("blocks") or []:
         if b.get("role") == "sources" or str(b.get("title") or "").strip().lower() in (
             "sources", "références", "references", "sources (suite)", "sources (cont.)",
         ):
             continue  # « [1] Titre — https://… » / « CC BY-SA 4.0 » is a reference, never a key figure (citations.attach)
-        if b.get("layout") == "grid":
-            continue  # a slide the model composed on the grid (grid.py): its boxes stay as written
+        if b.get("layout") == "grid" or (b.get("layout") and layouts.fits(b, b["layout"])):
+            continue  # a layout already chosen by the author, including a grid, stays as written
         parts = b.get("parts") or []
         lists = [p for p in parts if p.get("t") == "list"]
-        others = [p for p in parts if p.get("t") not in ("list", "image", "text")]
+        others = [p for p in parts if p.get("t") not in ("list", "text")]
         if len(lists) != 1 or others or lists[0].get("ordered") and len(lists[0]["items"]) > 6:
             continue
-        new = slide_parts(b.get("title") or "", lists[0]["items"])
+        new = slide_parts(b.get("title") or "", lists[0]["items"], doc.get("lang") or "fr")
+        if len(parts) > 1 and new and new[0]["t"] in layouts._MAIN_ONLY:
+            continue  # a standalone diagram would hide an accompanying sentence or add an unwanted slide
         if new and new[0]["t"] != "list":
             at = parts.index(lists[0])
             b["parts"] = parts[:at] + new + parts[at + 1 :]
@@ -117,12 +159,13 @@ def from_tool(tool: str, args: dict, lang: str = "fr") -> dict | None:
     a = args if isinstance(args, dict) else {}
     if tool == "make_slides":
         doc = dsl.empty("deck", lang)
+        doc["theme"] = dsl.theme_of(a.get("theme"))
         for s in (a.get("slides") or [])[: dsl.MAX_BLOCKS]:
             if not isinstance(s, dict):
                 continue
             bullets = [str(x) for x in (s.get("bullets") or []) if isinstance(x, str | int | float)]
             doc["blocks"].append({"id": dsl.new_id(doc), "title": dsl._cut(str(s.get("title") or ""), dsl.MAX_TITLE),
-                                  "parts": slide_parts(str(s.get("title") or ""), bullets),
+                                  "parts": slide_parts(str(s.get("title") or ""), bullets, lang),
                                   "notes": dsl._cut(str(s.get("notes") or ""), dsl.MAX_TEXT)})  # fmt: skip
     elif tool == "make_document" and _is_code(a):
         # code the model put in a « document » (« code moi une mini calculatrice web » → mini-calculatrice.html):
@@ -164,6 +207,8 @@ def from_tool(tool: str, args: dict, lang: str = "fr") -> dict | None:
         return None
     doc["title"] = dsl._cut(str(a.get("title") or ""), dsl.MAX_TITLE)
     doc["subtitle"] = dsl._cut(str(a.get("subtitle") or ""), dsl.MAX_TITLE)
+    if doc["kind"] == "deck":
+        doc["subtitle"] = cover_subtitle(doc["subtitle"])
     return doc
 
 

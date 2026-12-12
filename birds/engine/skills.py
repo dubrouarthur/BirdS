@@ -88,12 +88,15 @@ Quand : la personne demande un document à lire, envoyer, signer ou imprimer.
 1. La matière d'abord : rassemble les faits avec tes outils ({{lookup_entity}} pour la fiche d'un sujet réel, \
 {{get_statistics}} pour une série officielle, {{web_search}} puis {{web_fetch}} pour les pages). Aucun fait, chiffre ou \
 date de mémoire.
-2. Un document sur un sujet réel : {S[0]} à {S[1]} sections, chacune de {P[0]} à {P[1]} paragraphes de faits concrets \
-suivis de leur source [n]. Une section sur une série l'analyse avec toutes ses valeurs : la tendance, le point bas et \
+2. Adapte la composition au lecteur. Une fiche ou une note commence directement par le constat utile. Réserve \
+la couverture et le sommaire aux dossiers longs ou à une demande explicite. Pour une étude approfondie bien \
+documentée, vise {S[0]} à {S[1]} sections propres au sujet avec {P[0]} à {P[1]} paragraphes chacune. Cite les faits \
+avec source= et le numéro réel de l’outil. Analyse une série à partir de toutes ses valeurs, la tendance, le point bas et \
 le point haut avec leurs années, l'écart entre la première et la dernière valeur.
 3. Écris tout le document en un appel {{{FACTS['word']}}} (script {FACTS['word_lib']}, décrit par l'outil) : complet, \
 prêt à servir, sans question d'abord. Un fait que seule la personne connaît devient un champ {{{{Nom}}}}, jamais \
-inventé. Un graphique va dans la section qui en parle, avec les vraies valeurs et sa source.
+inventé. Choisis selon le contenu une chronologie modifiable pour des événements, une photo pertinente \
+disponible, un tableau comparatif ou un graphique natif avec les valeurs vérifiées. Explique ce qu’on y apprend.
 4. Lis le retour de l'outil : une erreur se corrige dans le script, puis l'outil se rappelle. Le document est fait \
 seulement quand l'outil l'a rendu.
 5. Pour le changer ensuite : le même outil avec path (son nom de fichier) et replace ; la version suivante du même \
@@ -105,12 +108,15 @@ la liste des sources : pas de section « Sources ».
 When: the person asks for a document to read, send, sign or print.
 1. Material first: gather the facts with your tools ({{lookup_entity}} for a real subject's entry, {{get_statistics}} \
 for an official series, {{web_search}} then {{web_fetch}} for pages). No fact, figure or date from memory.
-2. A document about a real subject: {S[0]} to {S[1]} sections, each of {P[0]} to {P[1]} paragraphs of concrete facts \
-followed by their source [n]. A section about a series analyses it from all its values: the trend, the lowest and the \
+2. Design for the reader. A short brief or memo opens directly on the finding. Reserve the cover and contents \
+for a long report or an explicit request. For in-depth research with enough evidence, aim for {S[0]} to {S[1]} \
+sections specific to the subject with {P[0]} to {P[1]} paragraphs each. Cite facts using source= with the real \
+tool reference number. Analyse a series from all its values, the trend, the lowest and the \
 highest point with their years, the change between the first and the last value.
 3. Write the whole document in one {{{FACTS['word']}}} call ({FACTS['word_lib']} script, described by the tool): \
 complete, ready to use, no question first. A fact only the person knows becomes a field {{{{Name}}}}, never invented. \
-A chart goes into the section that discusses it, with the real values and its source.
+Choose an editable timeline for events, a relevant available photo, a comparison table or a native chart with \
+verified figures as the content warrants. Explain what it shows.
 4. Read the tool's answer: an error is fixed in the script, then the tool is called again. The document is done only \
 once the tool has delivered it.
 5. To change it later: the same tool with path (its file name) and replace; the next version of the same file.
@@ -162,7 +168,9 @@ table.
 2. Écris un script birddeck avec {{{FACTS['deck']}}}. Chaque diapo porte une idée et son titre en donne le sens. \
 Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul \
 indicateur, une frise pour des dates. Garde les explications pour les notes.
-3. Vise {D[0]} à {D[1]} diapos sauf indication contraire. Respecte le total demandé, couverture comprise. \
+3. Pour un exposé détaillé, vise {D[0]} à {D[1]} diapos. Un sujet simple peut tenir en quatre diapos et une couverture. \
+Utilise la photo vérifiée du sujet si elle est disponible. Relie les faits à leurs sources avec source=. \
+Respecte le total demandé, couverture comprise. \
 Utilise d.save(sources_slide=False) pour garder les références dans les notes sans ajouter de diapo.
 4. Lis les contrôles du rendu et corrige les défauts. Pour réviser le fichier, réutilise le même outil avec path \
 et replace. Préserve l’ordre, la charte et les autres diapositives.
@@ -173,7 +181,8 @@ et replace. Préserve l’ordre, la charte et les autres diapositives.
 2. Write a birddeck script with {{{FACTS['deck']}}}. Use one idea per slide and make its title state the point. \
 Show the requested figures. Use an editable chart for a trend, a big number for a single metric and a timeline \
 for dates. Put explanations in the speaker notes.
-3. Aim for {D[0]} to {D[1]} slides unless specified. Respect the requested total including the cover. \
+3. Aim for {D[0]} to {D[1]} slides for a detailed talk. A short introduction may need four slides and a cover. \
+Use the verified photo of the subject when available. Credit facts with source=. Respect the requested total including the cover. \
 Use d.save(sources_slide=False) to keep references in the notes without adding a slide.
 4. Read the rendering checks and fix defects. On edits use the same tool with path and replace. Preserve order, \
 branding and other slides.

@@ -37,6 +37,13 @@ def offline(monkeypatch):
     geo.POLICY.sleep = __import__("time").sleep
 
 
+@pytest.mark.parametrize("writer", ["make_deck", "make_word", "make_excel"])
+def test_native_file_supersedes_the_research_card(writer):
+    article = SimpleNamespace(tool="lookup_entity", info={"widget": {"type": "entity", "title": "Tour Eiffel"}})
+    made = SimpleNamespace(tool=writer, info={})
+    assert build_widgets([article, made], "Tour Eiffel", "fr", NOW, b"secret") == []
+
+
 def provider_transport(seen):
     """Serves the recorded provider answers (same routing as the demo) and records every request."""
 

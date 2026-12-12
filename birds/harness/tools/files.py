@@ -360,6 +360,11 @@ def _no_rebuild(ctx, tool: str) -> None:
         from birds.harness import officetools
 
         officetools.no_rebuild(ctx, tool)
+    if getattr(ctx, "agent_first", False):
+        from birds.harness import agentfirst
+
+        if writer := agentfirst.native_writers(ctx).get(tool):
+            raise ToolError(agentfirst.writer_help(writer))
     if tool == "make_sheet" and getattr(ctx, "agent_first", False):
         # a table already open in Bird's spreadsheet is changed with edit_workbook (workbook/agenttool.py)
         from birds.harness.workbook import agenttool

@@ -942,14 +942,15 @@ let offered = null; // the last « prête » toast: a newer version replaces it
 function offer(a) {
   offered?.remove();
   offered = null;
-  const seq = ++offers;
-  // the card in the chat already says it with its own « Ouvrir »: no second call to action over it. The card is
-  // drawn after this event, so it is looked for a moment later.
-  setTimeout(() => {
-    // nor over the document itself once it is shown (review 10/12/2026: « Document prêt · Ouvrir » over its table)
-    const shown = panel && !panel.hidden && view.aid === a.aid;
-    if (seq === offers && !shown && !cardInView(a.aid)) showOffer(a);
-  }, 600);
+  const seq = ++offers, owner = conv;
+  // The trace collapses when the chat finishes. Give it a moment before measuring the card.
+  let retries = 6;
+  const check = () => {
+    if (seq !== offers || owner !== conv || (panel && !panel.hidden && view.aid === a.aid)) return;
+    if (handlers.busy() && retries-- > 0) return setTimeout(check, 250);
+    if (!cardInView(a.aid)) showOffer(a);
+  };
+  setTimeout(check, 600);
 }
 
 /** The newest card of deliverable ``aid`` is on screen, whole, in the chat's scroll area. */
@@ -1236,7 +1237,7 @@ export function canvasCard(turn) {
             : v
               ? t("cv.card.version", { n: v.n })
               : "",
-          sizeText(doc),
+          sizeText(doc, isPhone()),
           newer(a, v),
         ]
           .filter(Boolean)
@@ -1403,9 +1404,9 @@ function deckThumb(doc, aid) {
     h(
       "span",
       { class: `cv-dthumb cvt-${doc.theme || "corporate"}${url ? " has-img" : ""}`, "aria-hidden": "true" },
-      url ? h("img", { src: url, alt: "", decoding: "async" }) : h("span", { class: "cv-disc cv-disc-1" }),
-      h("span", { class: "cv-dthumb-veil" }),
-      h("span", { class: "cv-dthumb-bar" }),
+      url && h("img", { src: url, alt: "", decoding: "async" }),
+      url && h("span", { class: "cv-dthumb-veil" }),
+      url && h("span", { class: "cv-dthumb-bar" }),
       h("span", { class: "cv-dthumb-title", text: doc.title || "" }),
     ),
     doc,
@@ -1456,9 +1457,10 @@ export function canvasSuggestions(ref) {
   return out.slice(0, 3);
 }
 
-function sizeText(doc) {
+function sizeText(doc, compact = false) {
   if (doc.kind === "deck") {
     const n = (doc.blocks || []).length;
+    if (compact) return `${n + 1} ${t(n ? "cv.unit.slides" : "cv.unit.slide")}`;
     const kinds = new Set((doc.blocks || []).map((b, i) => pickLayout(b, i, n)));
     kinds.add("cover");
     // the slides as they are drawn and numbered (« 2 / 7 »), the cover included, as in the exported .pptx: the card
@@ -1902,7 +1904,7 @@ function head(a, doc) {
         { class: "cv-kind" },
         t(`cv.kind.${kind}`),
         // the size line joins the subtitle on a phone (the status row is gone there)
-        h("span", { class: "cv-sub", text: ` · ${sizeText(doc)}` }),
+        h("span", { class: "cv-sub", text: ` · ${sizeText(doc, true)}` }),
       ),
       titleOf(a, doc, kind),
     ),
@@ -4435,6 +4437,11 @@ export function present(start = 0) {
 
 const isPhone = () => !!window.matchMedia?.("(max-width: 640px)").matches;
 
+const presentOnTap = (index) => (e) => {
+  if (!isPhone() || e.target.closest(`.cv-block-tools, .cv-pop, ${OWN_CONTROLS}`)) return;
+  present(index);
+};
+
 function deckView(a, doc) {
   citeSources = doc.sources || [];
   const slides = [coverSlide(a, doc)];
@@ -4451,11 +4458,7 @@ function deckView(a, doc) {
           "data-block": b.id,
           "aria-label": b.title ? `${t("cv.slide.n", { n: slideNo(i) })} · ${b.title}` : t("cv.slide.n", { n: slideNo(i) }),
           ondragover: (e) => dragOver(e, b.id),
-          // a phone: touching a slide shows it full screen (its tools are behind ⋯)
-          onclick: (e) => {
-            if (!isPhone() || e.target.closest(`.cv-block-tools, .cv-pop, ${OWN_CONTROLS}`)) return;
-            present(i + 1);
-          },
+          onclick: presentOnTap(i + 1),
           ondragleave: (e) => e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
           ondrop: (e) => dropOn(e, b.id),
         },
@@ -4490,6 +4493,23 @@ function deckView(a, doc) {
  * content is drawn a little smaller, step by step (canvas.css .cv-fit-n), never spilled over the title. */
 const FIT_STEPS = 4;
 export function fitSlides(root) {
+  // Match deck_pptx's text boxes. Relative units travel with the slide into presentation mode and PDF.
+  for (const el of root.querySelectorAll(".cv-cover:not(.has-img) > .cv-ed, .cv-L-kpis .cv-kpis")) {
+    const w = el.closest(".cv-slide").clientWidth;
+    if (!w || !el.textContent) continue;
+    // Fit a row of numbers together to keep them on the same baseline at the same size.
+    const row = el.matches(".cv-kpis");
+    const boxes = row ? [...el.querySelectorAll(".cv-kpi-value")] : [el];
+    const prop = row ? "--figure-size" : "font-size";
+    const [max, height] = el.matches(".cv-kpis-dense") ? [el.nextElementSibling ? 3.75 : 4.7, 0.053] :
+      row ? [7, 0.0825] :
+      el.matches(".cv-cover-title") ? [8.3, 0.315] : [2.7, 0.116];
+    el.style.removeProperty(prop);
+    for (let size = max; size > 1.5 && boxes.some(box => box.scrollHeight > w * height + 1); ) {
+      size *= 0.9;
+      el.style.setProperty(prop, size + "cqi");
+    }
+  }
   for (const body of root.querySelectorAll(".cv-slide-body")) {
     for (let k = 1; k <= FIT_STEPS; k++) body.classList.remove(`cv-fit-${k}`);
     body.classList.remove("cv-fit-over");
@@ -4550,8 +4570,12 @@ const coverName = () => `${t("cv.slide.n", { n: 1 })} · ${t("cv.cover")}`;
 
 function coverSlide(a, doc) {
   const cv = doc.cover || {};
-  const url = cv.media && !cv.off ? mediaUrl(cv.media, doc) : null;
-  const meta = url ? mediaMeta(doc, cv.media) : null;
+  const url = cv.media && !cv.off ? mediaUrl(cv.media, doc, a.aid) : null;
+  const meta = url ? mediaMeta(doc, cv.media, a.aid) : null;
+  // Match convert.cover_subtitle on legacy decks where an ellipsis was saved as actual text.
+  const subtitle = /^[\s.…_–—-]+$/.test(doc.subtitle) ? "" : doc.subtitle || "";
+  const sub = editable("p", "cv-cover-sub", subtitle, "subtitle");
+  if (!subtitle) sub.dataset.hint = t("cv.edit.subtitle");
   const tools = h(
     "div",
     { class: "cv-block-tools cv-block-tools-cover", role: "toolbar", "aria-label": coverName() },
@@ -4574,22 +4598,18 @@ function coverSlide(a, doc) {
   );
   return h(
     "section",
-    { class: "cv-slide-wrap", "aria-label": coverName() },
+    { class: "cv-slide-wrap", "aria-label": coverName(), onclick: presentOnTap(0) },
     tools,
     h(
       "div",
       { class: `cv-slide cv-cover${url ? " has-img" : ""}`, "data-layout": "cover" },
-      url
-        ? h("img", { class: "cv-bleed", src: url, alt: meta?.alt || cv.query || "", decoding: "async" })
-        : [h("span", { class: "cv-disc cv-disc-1", "aria-hidden": "true" }), h("span", { class: "cv-disc cv-disc-2", "aria-hidden": "true" })],
+      url && h("img", { class: "cv-bleed", src: url, alt: meta?.alt || cv.query || "", decoding: "async" }),
       url && h("span", { class: "cv-veil", "aria-hidden": "true" }),
       url && creditLine(meta, "cv-credit-top"),
-      h("div", { class: "cv-cover-accent", "aria-hidden": "true" }),
+      url && h("div", { class: "cv-cover-accent", "aria-hidden": "true" }),
       editable("h3", "cv-cover-title", doc.title, "title", { label: t("cv.edit.title") }),
-      doc.subtitle || !doc.blocks?.length
-        ? editable("p", "cv-cover-sub", doc.subtitle || "", "subtitle")
-        : editable("p", "cv-cover-sub cv-faint", "", "subtitle"),
-      h("p", {
+      sub,
+      url && h("p", {
         class: "cv-cover-date",
         text: new Date().toLocaleDateString(state.prefs.lang === "en" ? "en-GB" : "fr-FR", {
           day: "numeric",
@@ -4840,8 +4860,8 @@ function slide(doc, b, index, layout, sections) {
       return shell([
         h(
           "div",
-          { class: `cv-kpis n${main.items.length}` },
-          main.items.slice(0, 4).map((it, i) =>
+          { class: `cv-kpis n${main.items.length}${main.items.length > 4 ? " cv-kpis-dense" : ""}` },
+          main.items.slice(0, 6).map((it, i) =>
             h(
               "div",
               { class: "cv-kpi" },

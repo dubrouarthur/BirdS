@@ -24,7 +24,7 @@ import json
 import re
 import zipfile
 
-MIN_CONTENT = 5  # content slides of a deck the person gave no length for
+MIN_CONTENT = 4  # a focused explanation can fit between a cover and a conclusion without padding
 FLOOR_PT = 14  # body text; sources, credits and slide numbers (meta roles) may be smaller
 META_ROLES = {"source", "number", "credit", "kicker", "source-list"}
 VISUAL = {"chart", "image_text", "compare", "table", "timeline", "steps", "big_number", "kpis", "quote"}
@@ -164,12 +164,17 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
                        "them (big_number, chart, compare, timeline, steps, two_columns, quote…)")  # fmt: skip
             break
     content = [x for x in lays if x not in ("cover", "sources", "closing", "section")]
-    if previous is None and len(content) < MIN_CONTENT and not asked_count(request):
-        out.append(f"deck: only {len(content)} content slides — a presentation has 5 to 10 between the cover and "
-                   "the closing (unless the person asked for fewer): add the slides the topic needs, each with "
-                   "its own layout")  # fmt: skip
-    if previous is None and len(content) >= 4 and not any(x in VISUAL for x in content):
-        out.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
+    if previous is None and len(content) < MIN_CONTENT and not asked_count(request) and not re.search(
+            r"\b(?:courte?|br[eè]ve|express|flash|succincte?|brief|short|concise)\b", request, re.I):
+        out.append(f"deck: only {len(content)} content slides — give at least {MIN_CONTENT} substantive slides "
+                   "with distinct evidence, not filler or section headings")
+    if previous is None and len(content) >= 4 and not re.search(
+            r"\b(?:puces|bullet(?:ed)?(?: points?)?|texte seul|text[ -]only)\b", request, re.I):
+        if not any(x in VISUAL or x == "custom" for x in content):
+            out.append("deck: no visual slide — show at least one figure, chart, comparison, timeline or picture")
+        if content.count("bullets") * 2 >= len(content):
+            out.append("deck: too many lists. Show the sequence, scale or contrast with editable visuals. "
+                       "Keep the facts and the requested slide count.")
     if request:
         missing = missing_figures(request, manifest)
         if previous is not None:

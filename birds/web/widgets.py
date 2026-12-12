@@ -277,7 +277,8 @@ def ask_user_card(w: dict, lang: str) -> dict | None:
     return clarify.card(w, w.get("lang") or lang, str(w.get("ask") or ""))
 
 
-DELIVERABLE_TOOLS = frozenset({"make_slides", "make_document", "make_sheet", "create_in_canvas"})
+DELIVERABLE_TOOLS = frozenset({"make_slides", "make_document", "make_sheet", "create_in_canvas",
+                               "make_deck", "make_word", "make_excel"})
 
 
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,

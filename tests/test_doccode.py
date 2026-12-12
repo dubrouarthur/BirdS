@@ -289,23 +289,23 @@ def test_the_agent_offers_make_word_and_make_excel_with_a_runner(cfg, tmp_path):
     assert json.dumps(doccode.schema("docx")) and json.dumps(doccode.schema("xlsx"))
 
 
-def test_with_make_word_the_templates_are_only_loadable_and_a_search_points_to_it():
+def test_with_make_word_the_templates_cannot_be_loaded_even_by_exact_name():
     tools = [{"type": "function", "function": {"name": n, "description": d, "parameters": {"properties": {}}}}
              for n, d in (("make_document", "Make a Word document report."), ("make_sheet", "Make a spreadsheet."),
                           ("web_search", "Search the web."))]  # fmt: skip
     shown, later = agentfirst.split(tools, docs=True)
-    assert "make_document" not in shown and {t["function"]["name"] for t in later} == {"make_document"}
+    assert "make_document" not in shown and not later
     assert "make_sheet" not in shown  # one spreadsheet system (owner, 12/12/2026): a table is make_excel, never the old sheet
     shown4b, later4b = agentfirst.split(tools)
     assert "make_document" in shown4b and not later4b
     agent = SimpleNamespace(tools=tools)
     ctx = SimpleNamespace(deferred={"make_document", "make_sheet"}, docs_native=True)
     out = agentfirst._search(agent, {"query": "document word report"}, None, ctx)
-    assert "make_word" in out and "make_document" in ctx.deferred
-    out = agentfirst._search(agent, {"query": "make_document"}, None, ctx)  # by its exact name: loaded
-    assert "- make_document:" in out and "make_document" not in ctx.deferred
+    assert "make_word" in out and "make_document" not in ctx.deferred
+    out = agentfirst._search(agent, {"query": "make_document"}, None, ctx)
+    assert "make_word" in out and "- make_document:" not in out
     index = json.dumps(agentfirst.schemas([tools[1]], False, None, docs=True))
-    assert "fallback only: a new Excel workbook is make_excel" in index
+    assert "make_excel" in index and "make_sheet" not in index
 
 
 def test_the_render_checks_name_the_defect_and_the_fix():

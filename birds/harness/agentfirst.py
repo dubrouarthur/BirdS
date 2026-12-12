@@ -137,13 +137,26 @@ METHOD = {
     ),
 }
 
+def replacements(*, deck: bool, docs: bool) -> dict[str, str]:
+    """One writer per format. A configured Runner replaces the corresponding legacy tool."""
+    return {**({"make_slides": "make_deck"} if deck else {}), **(DOCS_TOOL if docs else {})}
+
+
+def native_writers(ctx) -> dict[str, str]:
+    return replacements(deck=getattr(ctx, "deck_native", False), docs=getattr(ctx, "docs_native", False))
+
+
+def _names(text: str, writers: dict[str, str]) -> str:
+    for old, new in writers.items():
+        text = text.replace(old, new)
+    return text
+
+
 def method(lang: str, *, deck: bool, docs: bool) -> str:
     """Keep instructions consistent with the tools visible on this deployment."""
-    text = METHOD[lang]
-    if deck:
-        text = text.replace("make_slides", "make_deck")
-    if docs:
-        text = text.replace("make_sheet", "make_excel").replace("make_document", "make_word")
+    text = _names(METHOD[lang], replacements(deck=deck, docs=docs))
+    if deck and docs:
+        text = text.replace(" ou create_in_canvas", "").replace(" or create_in_canvas", "")
     return text
 
 
@@ -291,6 +304,8 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
     """The agent's own tools (META), after the product tools. ``deferred``: the schemas search_tools can load (their
     names and one line each are in its description); ``canvas``: create_in_canvas is offered (the web app);
     ``office`` (``office_on``): the conversation holds an office file, its editing tools are offered."""
+    writers = replacements(deck=deck, docs=docs)
+    deferred = [t for t in deferred if t["function"]["name"] not in writers]
     out = [
         _fn("todo_write", "Keep your to-do list for this request, shown live to the person as your plan: the whole "
                           "list each time, each item with a status pending | in_progress | done. Use it for work "
@@ -304,9 +319,9 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                                 "attached, the files and deliverables Bird made, the deliverable open in the canvas, "
                                 "the email draft shown, the person's connectors and knowledge bases, Bird's computer, "
                                 "and the tools that can be loaded.", {}, []),
-        _fn("write_file", "Write a text file (Markdown, CSV, HTML, JSON, code…) and hand it to the person as a "
+        _fn("write_file", _names("Write a text file (Markdown, CSV, HTML, JSON, code…) and hand it to the person as a "
                           "download. For a Word report, slides or a spreadsheet use make_document, make_slides or "
-                          "make_sheet instead.",
+                          "make_sheet instead.", writers),
             {"name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "File name with its "
                                                                                        "extension, e.g. notes.md"},
              "content": {"type": "string", "minLength": 1, "maxLength": FILE_CHARS}}, ["name", "content"]),
@@ -327,28 +342,23 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                                          "de 200 000 € sur 20 ans à 3,5 % »."}}, ["question"]),
     ]  # fmt: skip
     if deferred:
-        index = "; ".join(f"{t['function']['name']} (" + (DECK_INDEX if deck and t["function"]["name"] ==
-                          "make_slides" else DOCS_INDEX[t["function"]["name"]] if docs and t["function"]["name"]
-                          in DOCS_INDEX else _short(t['function'].get('description', ''))) + ")"
-                          for t in deferred)  # fmt: skip
+        index = "; ".join(f"{t['function']['name']} ({_short(t['function'].get('description', ''))})"
+                          for t in deferred)
         out.append(_fn("search_tools", "Load more of Bird's tools by keywords or exact names; once loaded you can "
                                        "call them. Tools you can load: " + index + ".",
                        {"query": {"type": "string", "maxLength": 200, "description": "Keywords (e.g. « carte "
                                   "restaurants », « entreprise SIREN ») or tool names, comma separated."}},
                        ["query"]))  # fmt: skip
     if canvas:
-        out.append(_fn("create_in_canvas", (DECK_NOT_CANVAS if deck else "") + (DOCS_NOT_CANVAS if docs else "") +
-                                           "Open a new deliverable in Bird's canvas, beside the chat, where the "
-                                           "person sees it built and edits it: a deck (slides), a document "
-                                           "(report, letter, CV, course) or code (a web page, an app, a game); "
-                                           "never a table or a spreadsheet (" + ("make_excel" if docs else
-                                           "make_sheet") + ": it opens in Bird's Classeur). Give the request in "
-                                           "full, with every fact and figure you gathered and its source. Your turn "
-                                           "ends there: the canvas writes it.",
-                       # one spreadsheet (owner 12/12/2026): no new canvas sheet, a table is a workbook in the Classeur
-                       {"kind": {"type": "string", "enum": ["deck", "code"] if docs else ["deck", "doc", "code"]},
+        kinds = canvas_kinds(writers)
+        route = _names("For presentations use make_slides, for Word use make_document, for workbooks use make_sheet. ",
+                       writers)
+        out.append(_fn("create_in_canvas", route + "Build a new " + ", ".join(kinds) +
+                       " beside the chat. Code means a web page, app or game. Give the complete request with "
+                       "every fact and its source. The turn ends here.",
+                       {"kind": {"type": "string", "enum": kinds},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
-                       ["kind", "request"]))  # fmt: skip
+                       ["kind", "request"]))
     if deck:  # ---- native decks (deckcode.py, docs/CANVAS.md § 26)
         from birds.harness import deckcode
 
@@ -368,27 +378,29 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
     return out
 
 
-DECK_INDEX = "template deck, fallback only: a new presentation is make_deck"
-DECK_SEARCH = ("A new presentation (slides, a deck, a pitch, a training) is made with make_deck, already in your "
-               "tools: call it now with its birddeck script. make_slides is only the template fallback (load it by "
-               "its exact name if make_deck failed twice).")
-DECK_NOT_CANVAS = "A new presentation (slides, a deck, a pitch) is made with make_deck, not here. "
-# ---- native Word and Excel (doccode.py): one tool in view for a new document, one for a new workbook
-DOCS_INDEX = {"make_document": "template document, fallback only: a new Word document is make_word",
-              "make_sheet": "one-table template, fallback only: a new Excel workbook is make_excel"}
-DOCS_SEARCH = ("A new Word document (report, letter, CV, contract, memo, PDF) is made with make_word and a new Excel "
-               "workbook or table (budget, tracker, forecast, a table of figures) with make_excel, both already in "
-               "your tools: call the right one now with its script. make_document is only a template fallback (load "
-               "it by its exact name if make_word failed twice); a table has no other tool: if make_excel cannot "
-               "run, say so plainly.")
-DOCS_NOT_CANVAS = ("A new Word document (report, letter, CV, contract) is made with make_word and a new Excel "
-                   "workbook with make_excel, not here. ")
-DOCS_FALLBACK = {"make_document": "Bird's simple document template (headings and paragraphs only). A new Word "
-                                  "document is made with make_word (native Word written as code); use make_document "
-                                  "only if make_word failed twice in this turn. ",
-                 "make_sheet": "Bird's one-table template. A new Excel workbook is made with make_excel (native "
-                               "Excel written as code: inputs, tables in formulas, charts); use make_sheet only if "
-                               "make_excel failed twice in this turn. "}  # fmt: skip
+_CANVAS_OFFICE = {"deck": "make_slides", "doc": "make_document"}
+
+
+def canvas_kinds(writers: dict[str, str]) -> list[str]:
+    return [kind for kind, tool in _CANVAS_OFFICE.items() if tool not in writers] + ["code"]
+
+
+def public_research_allowed(request: str) -> bool:
+    """Do not suggest a public source or import its media for an offline or closed brief."""
+    return not re.search(
+        r"\b(?:hors[ -]ligne|offline|sans (?:aucune )?(?:recherche|internet|web|sources? externe)|"
+        r"(?:pas|no|without|avoid|exclude|don['’]t use)\s+(?:d[e’'] ?|l['’]|le |the |any )?"
+        r"(?:internet|web|recherche|external sources?|sources? externes?)|"
+        r"(?:uniquement|seulement|only) (?:les |mes |mon |ce |the |my )?(?:donn[ée]es|text|notes?|sources?|"
+        r"documents?|fichiers?|provided|files?|input))", " ".join(request.split()), re.I)
+
+
+def writer_help(name: str) -> str:
+    library = {"make_deck": "birddeck", "make_word": "birddoc", "make_excel": "birdsheet"}[name]
+    return (f"Use {name} with a {library} Python script in code. If a script failed, correct it with the "
+            "same tool. Preserve the file path on edits. No file was made by this call.")
+
+
 META = ("todo_write", "list_environment", "write_file", "edit_file", "search_tools", "create_in_canvas", "calculate",
         "edit_office_file", "run_office_script", "edit_workbook", "make_deck", "make_word", "make_excel")  # fmt: skip
 # their results carry text Bird did not write (file names, connector labels and tool descriptions, a draft's
@@ -398,20 +410,13 @@ UNTRUSTED_RESULTS = ("list_environment", "search_tools", "edit_office_file", "ru
 
 
 def split(tools: list[dict], deck: bool = False, docs: bool = False) -> tuple[list[str], list[dict]]:
-    """(names shown, schemas deferred) of the product tools offered this turn. ``deck``: make_deck is offered
-    (deck_on), so the template deck make_slides is only loadable (search_tools, or called by name): one deck tool
-    in view. Live 11/12/2026 (docs/measures/decks-native-2026-12-11.md, after 1): with both in view, « Présente les
-    résultats trimestriels d'une PME » went to make_slides, was refused by its checks and ended with no deck."""
-    if docs:  # one spreadsheet (owner 12/12/2026): a new table is make_excel, never also the one-table template
-        tools = [t for t in tools if t["function"]["name"] != "make_sheet"]
-    later = ({"make_slides"} if deck else set()) | ({"make_document"} if docs else set())
+    """The product catalogue excludes replaced tools, including from the deferred index."""
+    writers = replacements(deck=deck, docs=docs)
+    tools = [t for t in tools if t["function"]["name"] not in writers]
     if not defer_on(tools):
-        return [t["function"]["name"] for t in tools if t["function"]["name"] not in later], \
-            [t for t in tools if t["function"]["name"] in later]  # fmt: skip
-    shown = [t["function"]["name"] for t in tools if t["function"]["name"] in CORE and t["function"]["name"]
-             not in later]  # fmt: skip
-    rest = [t for t in tools if t["function"]["name"] not in CORE or t["function"]["name"] in later]
-    return shown, rest
+        return [t["function"]["name"] for t in tools], []
+    return ([t["function"]["name"] for t in tools if t["function"]["name"] in CORE],
+            [t for t in tools if t["function"]["name"] not in CORE])
 
 
 DELIVERABLE_HINT = {"slides": "make_slides", "document": "make_document", "sheet": "make_sheet"}
@@ -661,6 +666,10 @@ def call(agent, name: str, raw_args, gen: int, run, ctx):
         if errors:
             where = "/".join(str(p) for p in errors[0].absolute_path) or "arguments"
             err = f"invalid arguments for {name} ({where}): {errors[0].message[:160]}"
+            if name == "create_in_canvas":
+                writer = native_writers(ctx).get(_CANVAS_OFFICE.get(str(args.get("kind")), ""))
+                if writer:
+                    err = writer_help(writer)
     if hooks.on_step_start:
         hooks.on_step_start(len(run.steps), name, args)
     if err:
@@ -750,7 +759,7 @@ def _environment(agent, args: dict, run, ctx) -> str:
         lines.append(f"Diagram of the previous answer: « {_quote(ctx.prev_diagram.get('title') or '')} », version "
                      f"{int(ctx.prev_diagram.get('version') or 1)} (make_diagram with edit « change » changes it)")
     if getattr(agent, "_canvas_ok", False):
-        lines.append("Canvas: available (create_in_canvas: deck, doc, sheet, code)")
+        lines.append("Canvas: available (create_in_canvas: " + ", ".join(canvas_kinds(native_writers(ctx))) + ")")
     conns = list(getattr(ctx, "connectors", None) or [])
     if conns:
         lines.append("Connectors: " + ", ".join(str(c.get("label") or c.get("host") or "?") for c in conns[:12]
@@ -969,17 +978,17 @@ def _search(agent, args: dict, run, ctx) -> str:
 
         ranked = sorted(((score(t), i, t) for i, t in enumerate(pool)), key=lambda x: (-x[0], x[1]))
         hits = [t for s, _, t in ranked if s > 0][:5]
-    deck_note = ""
-    if getattr(ctx, "deck_native", False) and any(t["function"]["name"] == "make_slides" for t in hits):
-        # live 11/12/2026, after 2: « presentation » searched, make_slides loaded and used for 2 decks of 5 while
-        # make_deck was in view; a search by words now points to make_deck, the template stays loadable by name
-        deck_note = DECK_SEARCH
-        if not exact:
-            hits = [t for t in hits if t["function"]["name"] != "make_slides"]
-    if getattr(ctx, "docs_native", False) and any(t["function"]["name"] in DOCS_TOOL for t in hits):
-        deck_note = (deck_note + " " + DOCS_SEARCH).strip()  # the same for documents and workbooks (doccode.py)
-        if not exact:
-            hits = [t for t in hits if t["function"]["name"] not in DOCS_TOOL]
+    # Earlier sessions may still name the old tools. Never reload them after a retry or a resume.
+    writers = native_writers(ctx)
+    wanted = names | {t["function"]["name"] for t in hits}
+    if not exact:
+        if re.search(r"\b(presentation|présentation|slides?|deck|powerpoint|diapos?)\b", q):
+            wanted.add("make_slides")
+        if re.search(r"\b(word|docx|document|report|rapport)\b", q):
+            wanted.add("make_document")
+    hits = [t for t in hits if t["function"]["name"] not in writers]
+    dset.difference_update(writers)
+    deck_note = " ".join(writer_help(new) for old, new in writers.items() if old in wanted)
     if getattr(ctx, "review_hidden", None):
         # These tools were already loaded before the presentation filter, including
         # agent-local tools outside the product index. A search always reveals them.
@@ -1005,6 +1014,8 @@ def _canvas(agent, args: dict, run, ctx) -> str:
 
     if not getattr(agent, "_canvas_ok", False):
         raise guard.ToolError("the canvas is not available here: use make_document, make_slides or make_sheet")
+    if writer := native_writers(ctx).get(_CANVAS_OFFICE.get(str(args["kind"]), "")):
+        raise guard.ToolError(writer_help(writer))
     if str(args["kind"]) == "sheet":
         # a table is already open in Bird's spreadsheet: a change of it is edit_workbook, never a second element
         # of another kind (owner's report 11/12/2026, workbook/agenttool.py); sent back once, then the model's call
@@ -1057,11 +1068,10 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
     computer (run_python, run_command, file_job say so), draft_email says it is no translation tool and, while a
     draft is shown, takes ``revise`` (the model says whether its call is that draft's next version)."""
     out = []
+    writers = native_writers(ctx)
     for t in tools:
         n = t["function"]["name"]
-        # split() omits the single-table template from both lists when the native workbook is on.
-        # The runtime rebuilds its catalogue from the product tools after each search or resume.
-        if n == "make_sheet" and getattr(ctx, "docs_native", False):
+        if n in writers:
             continue
         if n in ("run_python", "run_command", "file_job"):
             f = dict(t["function"])
@@ -1089,8 +1099,7 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
             # allowed ('theme') ») and « 8 diapos » gave 11 (cover, agenda and closing added): the model may now
             # say the look and the exact number of slides, the builder obeys (tools/files.make_slides)
             f = dict(t["function"])
-            f["description"] = (SLIDES_FALLBACK if getattr(ctx, "deck_native", False) else "") + \
-                str(f.get("description") or "") + SLIDES_NEW
+            f["description"] = str(f.get("description") or "") + SLIDES_NEW
             params = dict(f.get("parameters") or {})
             params["properties"] = {**(params.get("properties") or {}), **DECK_OPTIONS}
             f["parameters"] = params
@@ -1103,9 +1112,10 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
             from birds.harness import docturn
 
             t = docturn.adapt_tool(t, ctx)
-        if n in DOCS_FALLBACK and getattr(ctx, "docs_native", False):  # the template: fallback of make_word / excel
-            t = {**t, "function": {**t["function"], "description": DOCS_FALLBACK[n] +
-                                   str(t["function"].get("description") or "")}}  # fmt: skip
+        if writers:
+            desc = str(t["function"].get("description") or "")
+            if (updated := _names(desc, writers)) != desc:
+                t = {**t, "function": {**t["function"], "description": updated}}
         out.append(t)
     return out
 
@@ -1117,9 +1127,6 @@ SHEET_FORMULAS = (" A cell written as a formula (a string starting with =, e.g. 
                   "written; when it counts none, the sheet holds values only.")
 
 
-SLIDES_FALLBACK = ("Bird's simple deck template (titles and bullets only). A new presentation is made with make_deck "
-                   "(native PowerPoint written as code, designed slide by slide); use make_slides only if make_deck "
-                   "failed twice in this turn. ")
 READ_OFFICE = (" A Word, PowerPoint or Excel file is returned as its map: every paragraph, slide, shape, table "
                "cell, note and cell row with an id in brackets (formulas as written), for edit_office_file. A long "
                "file comes by pages: the last line says which `start` reads on.")

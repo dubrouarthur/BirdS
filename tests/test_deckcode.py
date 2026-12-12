@@ -219,8 +219,7 @@ def test_the_agent_offers_make_deck_with_a_runner_and_hints_it_for_a_new_deck(cf
     assert hinted4b == ["make_slides"]
     slides = {"type": "function", "function": {"name": "make_slides", "description": "Make slides.",
                                                "parameters": {"type": "object", "properties": {}}}}  # fmt: skip
-    desc = agentfirst.adapt([slides], ctx)[0]["function"]["description"]
-    assert desc.startswith("Bird's simple deck template")
+    assert not agentfirst.adapt([slides], ctx)
     os.environ[deckcode.ENV] = "0"
     try:
         assert not deckcode.offered(ctx.config)
@@ -243,11 +242,11 @@ def test_a_sketch_goes_back_unless_the_person_named_the_length(tmp_path):
     assert not any("content slides" in x for x in deckrender.check(data, man, [], "Fais 3 diapos sur X"))
 
 
-def test_with_make_deck_the_template_deck_is_only_loadable():
+def test_with_make_deck_the_template_deck_is_never_loadable():
     tools = [{"type": "function", "function": {"name": n, "description": "x", "parameters": {}}}
              for n in ("make_slides", "make_document", "web_search")]
     shown, later = agentfirst.split(tools, deck=True)
-    assert "make_slides" not in shown and [t["function"]["name"] for t in later] == ["make_slides"]
+    assert "make_slides" not in shown and not later
     shown4b, later4b = agentfirst.split(tools)
     assert "make_slides" in shown4b and not later4b
 
@@ -260,13 +259,13 @@ def test_a_search_for_a_presentation_points_to_make_deck():
     agent = SimpleNamespace(tools=tools)
     ctx = SimpleNamespace(deferred={"make_slides", "make_map"}, deck_native=True)
     out = agentfirst._search(agent, {"query": "présentation presentation"}, None, ctx)
-    assert out.startswith("A new presentation") and "make_deck" in out and "make_slides" in ctx.deferred
-    out = agentfirst._search(agent, {"query": "make_slides"}, None, ctx)  # by its exact name: loaded
-    assert "- make_slides:" in out and "make_slides" not in ctx.deferred
+    assert "make_deck" in out and "make_slides" not in ctx.deferred
+    out = agentfirst._search(agent, {"query": "make_slides"}, None, ctx)
+    assert "make_deck" in out and "- make_slides:" not in out
     ctx4b = SimpleNamespace(deferred={"make_slides"}, deck_native=False)
     assert "- make_slides:" in agentfirst._search(agent, {"query": "presentation"}, None, ctx4b)
     index = agentfirst.schemas([tools[0]], False, None, deck=True)
-    assert "fallback only: a new presentation is make_deck" in json.dumps(index)
+    assert "make_deck" in json.dumps(index) and "make_slides" not in json.dumps(index)
 
 
 def test_exact_total_and_single_insertion_keep_short_deck_and_version(cfg, tmp_path):

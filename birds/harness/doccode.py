@@ -88,18 +88,24 @@ ready to use, even when the person gave no details — never a question first: r
 fill in (shown highlighted) — never invented, never « à compléter » nor [X]. A field is a fact only they know, never \
 wording you can write: no field for a point, an action, a priority, a message — write those for real. No figures \
 given or read by a tool: no kpis, no chart, and tables hold real rows, not blanks. A letter, a CV or a contract the \
-person will send or sign is made here, never as chat text. Write for the reader: real headings, short paragraphs \
-of full sentences, a table or a chart where figures compare, key figures in kpis, one callout for the message to \
-remember.
-Script (blocks in reading order; d.save() last):
+person will send or sign is made here, never as chat text. Design for the reader. Compose the page in code. \
+Start with the finding or a concrete scene. Give each section a distinct purpose and a specific heading. Use \
+only the blocks that help: dated events in a timeline, comparable figures in an editable chart, choices in a \
+table, actions as numbered steps. Explain what changes and why. Use an actual relevant picture if available. \
+Avoid repeating numbers in three formats, generic conclusions, labels like 'Introduction' or decorative fillers.
+API (choose, do not copy this sequence; d.save() last):
 from birddoc import Doc
-d = Doc(title, subtitle="", kind="report", theme="corporate", lang="fr")  # kind: report | memo | letter | cv | \
-contract; theme: corporate | modern | warm | forest | night; accent="RRGGBB" if the person asks a colour
+d = Doc("Your title", subtitle="", lang="fr")  # set kind="memo" for concise work, "report" for depth, or \
+"letter", "cv", "contract". Set theme= warm | forest | modern | night | corporate. Optional serif=True for \
+editorial headings, accent="RRGGBB" for a distinctive readable colour.
 # report / memo / procedure / course
-d.cover(kicker="the organisation", facts=[("Période", "…"), ("Auteur", "{{Nom}}")])  # reports: first call
-d.toc()                                   # contents with page numbers, after the cover (4+ sections)
+# Open directly on useful content. Only for a long report or an explicit request, optionally start with
+# d.cover(kicker="…", summary="Main finding", facts=[("Période", "…")], image="img1")  # all optional
+# d.toc() for navigation in 5+ pages.
+d.lead("The most important insight in one or two precise sentences.", source=1)
 d.heading("A title that says the point", 1)   # levels 1-3
 d.para("Full sentences, **bold** key words, a {{field}}.", source=1)
+d.timeline([("Date", "What changed"), ("Date", "What followed")], source=1)
 d.bullets(["…", ("Label", "explanation")], numbered=False)
 d.kpis([("1 240", "clients", "+8 % sur un an"), ("36", "projets livrés")])
 d.table(["Poste", "Montant (€)"], [["Loyer", 12000], ["Énergie", 3400]], title="what it shows", total=True)
@@ -121,8 +127,9 @@ d.parties([("le Propriétaire", ["{{Nom}}", "{{Adresse}}"]), ("le Locataire", ["
 d.article("Objet", ["clause", "…"], items=["…"])     # numbered « Article 1 — Objet » for you
 d.signatures(["Le Propriétaire", "Le Locataire"])
 d.save()
-Every block takes source= (a number of sources.json, the pages your tools read, or a short text such as \
-"Chiffres communiqués"); images.json lists pictures (img1…). For a requested original illustration generate it \
+For lead, para, timeline, bullets, table, chart, kpis or quote, supply source= with the real source number or \
+list from your tools, or a short attribution such as "Chiffres communiqués". Omit it if unavailable. Never \
+type [n] into prose. images.json lists pictures (img1…). For a requested original illustration generate it \
 first, then d.image("generated", caption="…") or d.cover(image="generated"). To reuse a picture, pass its exact \
 conversation filename as a literal string. Never a URL or path. Credits are added automatically. Only birddoc, docx and plain standard modules; no file, no network. An error comes back with the \
 block and the fix: correct the script and call again. To CHANGE a document made this way (« ajoute une section », \
@@ -549,7 +556,11 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     metas = [meta for meta, _ in pics]
     out_name = f"out.{kind}"
     try:
-        runner.put_file(ctx.config, session, f"{k['lib']}.py", (LIBS / f"{k['lib']}.py").read_bytes())
+        library = (LIBS / f"{k['lib']}.py").read_bytes()
+        if kind == "docx" and base and base[4].get("word_layout", 1) == 1:
+            # Replaying a pre-versioned script must keep its original title band, typography and pagination.
+            library += b"\nWORD_LAYOUT = 1\n"
+        runner.put_file(ctx.config, session, f"{k['lib']}.py", library)
         runner.put_file(ctx.config, session, "sources.json", json.dumps(srcs, ensure_ascii=False).encode())
         for meta, pic in pics:
             runner.put_file(ctx.config, session, meta["file"], pic)
@@ -826,12 +837,15 @@ UNFINISHED = {
 
 
 def unfinished(steps, ctx) -> str:
-    """make_word / make_excel whose last call of the turn failed, none succeeding after it, and that may still run
+    """Native writer whose last call of the turn failed, none succeeding after it, and that may still run
     (live 12/12/2026: « J'ai fait le classeur », « L'onglet est ajouté » after a refused call, no file): its name."""
     last: dict[str, bool] = {}
     for s in steps or []:
-        if getattr(s, "tool", "") in TOOLS:
+        if getattr(s, "tool", "") in TOOLS or getattr(s, "tool", "") == "make_deck":
             last[s.tool] = not getattr(s, "error", None)
+    if (last.pop("make_deck", None) is False and getattr(ctx, "deck_native", False)
+            and getattr(ctx, "_deck_runs", 0) < deckcode.MAX_RUNS and not getattr(ctx, "deck_built", False)):
+        return "make_deck"
     states = getattr(ctx, "_doccode", None) or {}
     return next((t for t, ok in last.items() if not ok and (states.get(TOOLS[t]) or {}).get("runs", 0) < MAX_RUNS),
                 "")  # fmt: skip

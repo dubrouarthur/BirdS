@@ -1,0 +1,192 @@
+"""Checked team outlines feed a native Office writer, never an implicit second canvas."""
+import shutil
+
+import pytest
+from test_crew import Script, call, make_agent
+from test_deckcode import cfg  # noqa: F401 - shared isolated Runner fixture
+
+from birds.harness import crew_native, crew_plan, deckcode, doccode
+from birds.harness.agent import Hooks
+from birds.harness.crew import Brief, Crew, decide
+from birds.web.delivery_previews import delivered_previews
+
+ASK = "Prépare une présentation de 4 diapositives sur les collections du musée."
+SLIDES = {"title": "Le musée", "slides": [
+    {"title": "Le fonds", "bullets": ["330 objets conservés [1]", "La collection est ouverte."]},
+    {"title": "Le parcours", "bullets": ["1887, première exposition", "1889, ouverture"]},
+    {"title": "Le public", "bullets": ["Visite guidée", "Accès aux archives"]},
+]}
+SOURCES = [{"n": 1, "url": "https://museum.example.org/collection", "title": "Catalogue"}]
+DECK = """from birddeck import Deck
+d = Deck("Le musée", "Les collections et leur histoire", theme="warm")
+d.cover()
+d.big_number("330", "objets conservés", title="Le fonds est ouvert au public", source=1)
+d.timeline("La naissance du musée", [("1887", "Première exposition"), ("1889", "Ouverture")])
+d.two_columns("Deux façons de découvrir le musée", ("Visite", ["Parcours guidé"]), ("Recherche", ["Accès aux archives"]))
+d.save(sources_slide=False)
+"""
+WORD = """from birddoc import Doc
+d = Doc("Le musée", kind="memo", theme="warm")
+d.heading("Les collections")
+d.para("Le fonds compte 330 objets conservés et la collection est ouverte au public.", source=1)
+d.table(["Date", "Événement"], [["1887", "Première exposition"], ["1889", "Ouverture"]])
+d.save()
+"""
+DOC = {"title": "Le musée", "sections": [
+    {"heading": "Les collections", "content": "Le fonds compte 330 objets conservés [1]."},
+    {"heading": "Les dates", "content": "1887, première exposition. 1889, ouverture."},
+]}
+
+
+def setup(tmp_path, respond, runner=None, ask=ASK):
+    events = []
+    agent = make_agent(tmp_path, Script(respond), hooks=Hooks(on_agent=events.append))
+    agent.cfg.agent_first = True
+    agent.cfg.confirm_deliverables = False
+    agent.cfg.runner_url = runner.runner_url if runner else "http://127.0.0.1:1"
+    agent.cfg.runner_token = runner.runner_token if runner else "test"
+    decision = decide(ask, mode="on")
+    plan = crew_plan.make_plan(decision, ask)
+    plan, _ = crew_plan.apply_edits(plan, {"audience": "experts"})
+    crew = Crew(agent, decision, plan=plan)
+    crew.own = crew.instr = crew.message = ask
+    return crew, events
+
+
+def build(crew, tool="make_slides"):
+    b = Brief(tool, crew.instr, sources=SOURCES, n_slides=4)
+    outline = SLIDES if tool == "make_slides" else DOC
+    return crew._build(tool, outline, crew._answer_ctx(b, outline), [], SOURCES, brief=b)
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice required")
+@pytest.mark.parametrize("slides", [True, False])
+def test_native_assembly_through_real_runner(tmp_path, cfg, slides):  # noqa: F811
+    name = "make_deck" if slides else "make_word"
+    code = DECK if slides else WORD
+    prompt = ASK if slides else "Rédige une note de synthèse sur les collections du musée."
+    writer = "make_slides" if slides else "make_document"
+
+    def respond(tools, user, deadline):
+        assert tools == [name] and "330 objets" in user
+        return call(name, code=code)
+
+    crew, events = setup(tmp_path, respond, cfg, prompt)
+    run = build(crew, writer)
+    assert run.steps[-1].tool == name, [(s.tool, s.error) for s in run.steps]
+    assert not run.steps[-1].error and len(run.files) == 1 and not getattr(run, "canvas", None)
+    data = (tmp_path / run.files[0]).read_bytes()
+    source, meta = (deckcode if slides else doccode).embedded(data)
+    assert source.strip() == code.strip() and meta["sources"]["1"]["url"] == SOURCES[0]["url"]
+    preview, _ = delivered_previews(run)
+    assert preview[run.files[0]]["rendered"]
+    assert run.sources == [SOURCES[0]["url"]]
+    assert not any(e.get("type", "").startswith("canvas") for e in events)
+    if slides:
+        assert len(meta["slides"]) == 4 and "4 diapositives" in run.answer
+
+
+def test_wrong_fact_retried_without_rebuilding_canvas(tmp_path, monkeypatch):
+    crew, events = setup(tmp_path, lambda *a: call("make_deck", code=DECK))
+    from birds.canvas.birddeck import Deck
+
+    seen = []
+
+    def fixture(agent, args, run, ctx):
+        seen.append(args["code"])
+        mk = Deck("Le musée", folder=str(tmp_path))
+        mk.source(1, "Catalogue", SOURCES[0]["url"])
+        mk.cover()
+        mk.big_number("999" if len(seen) == 1 else "330", "objets conservés", title="Le fonds", source=1)
+        mk.timeline("Le musée", [("1887", "Première exposition"), ("1889", "Ouverture")])
+        mk.bullets("Le public", ["Visite guidée", "Accès aux archives"])
+        mk.save(sources_slide=False)
+        import json
+
+        data = (tmp_path / "out.pptx").read_bytes()
+        meta = json.loads((tmp_path / "deck.json").read_text())
+        return deckcode._deliver(ctx, run, DECK, data, meta, [], [], None, 0.1)
+
+    monkeypatch.setattr(deckcode, "run", fixture)
+    run = build(crew)
+    assert [s.tool for s in run.steps] == ["make_deck", "make_deck"]
+    assert "999" in run.steps[0].error and not run.steps[1].error
+    assert len(run.files) == len(list((tmp_path / "bird_out").glob("*.pptx"))) == 1
+    assert "999" in crew.llm.prompts[1]
+    assert not getattr(run, "canvas", None)
+
+
+def test_two_failures_are_explicit_and_never_switch_to_editing(tmp_path, monkeypatch):
+    crew, events = setup(tmp_path, lambda *a: call("make_deck", code=DECK, path="my.pptx"))
+    monkeypatch.setattr(deckcode, "run", lambda *a: pytest.fail("A creation cannot change an existing file"))
+    run = build(crew)
+    assert [s.tool for s in run.steps] == ["make_deck", "make_deck", "make_slides"]
+    assert all(s.decision == "rejected" for s in run.steps[:2])
+    assert "version simplifiée" in run.answer and run.files
+
+
+def test_permission_and_budget_boundaries(tmp_path, monkeypatch):
+    crew, _ = setup(tmp_path, lambda *a: pytest.fail("Unexpected generation"))
+    assert crew_native.available(crew, "make_slides")
+    crew.flagged = True
+    assert not crew_native.available(crew, "make_slides")
+    crew.flagged = False
+    crew.calls = crew.max_calls
+    assert "version simplifiée" in build(crew).answer
+    crew.cfg.runner_ask = True
+    assert not crew_native.available(crew, "make_slides")
+    crew.cfg.runner_ask = False
+    monkeypatch.setenv("BIRD_DECK_NATIVE", "0")
+    assert not crew_native.available(crew, "make_slides")
+    assert crew_native.available(crew, "make_document")
+    crew.cfg.allowed_tools = ()
+    assert not crew_native.available(crew, "make_document")
+
+
+def test_forced_team_does_not_replace_an_edited_file(tmp_path):
+    crew, _ = setup(tmp_path, lambda *a: "")
+    edit = "Ajoute une diapositive au début de la présentation"
+    assert not crew_native.edit_turn(crew.cfg, tmp_path, edit, "make_slides")
+    (tmp_path / "museum.pptx").touch()
+    assert crew_native.edit_turn(crew.cfg, tmp_path, edit, "make_slides")
+    assert not crew_native.edit_turn(crew.cfg, tmp_path, ASK + " Ajoute une diapositive sur les visites.", "make_slides")
+    assert not crew_native.edit_turn(crew.cfg, tmp_path, "Fais une présentation à partir de museum.pptx", "make_slides")
+
+
+def test_action_owner_and_due_date_must_stay_in_the_right_row():
+    actions = [{"action": "Ouvrir les archives", "owner": "Alice", "due": "lundi"},
+               {"action": "Installer les vitrines", "owner": "Bob", "due": "mardi"}]
+    table = {"kind": "table", "cols": 3,
+             "cells": ["Ouvrir les archives", "Alice", "lundi", "Installer les vitrines", "Bob", "mardi"]}
+    assert crew_native._actions_present(actions, [table])
+    table["cells"][2], table["cells"][5] = table["cells"][5], table["cells"][2]
+    assert not crew_native._actions_present(actions, [table])
+
+
+def test_plan_and_sourced_drafts_reach_the_native_writer(tmp_path, monkeypatch):
+    from test_crew import ASK_DECK, deck_script
+
+    scripted = deck_script()
+    attempts = []
+
+    def respond(tools, user, deadline):
+        if tools == ["make_deck"]:
+            attempts.append(user)
+            return call("make_deck", code=DECK)
+        return scripted(tools, user, deadline)
+
+    def rejected(agent, args, run, ctx):
+        assert ctx.sources == ["https://news.test/tt1", "https://news.test/tt2"]
+        raise guard.ToolError("synthetic transport failure")
+
+    from birds.harness import guard
+
+    monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(deckcode, "run", rejected)
+    crew, events = setup(tmp_path, respond, ask=ASK_DECK)
+    run = crew.run(ASK_DECK, ASK_DECK)
+    assert attempts and "verified_outline" in attempts[0] and "tt1" in attempts[0]
+    assert "37 %" not in attempts[0] and "26 %" in attempts[0]
+    assert all(x in attempts[0] for x in crew_plan.constraint_lines(crew.plan, "fr"))
+    assert any(s.tool == "make_deck" and s.error == "synthetic transport failure" for s in run.steps)
+    assert run.files and "version simplifiée" in run.answer and crew.calls <= crew.max_calls

@@ -44,6 +44,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Emu, Pt, RGBColor
 
 __all__ = ["Doc", "DocError", "THEMES", "KINDS"]
+WORD_LAYOUT = 2  # doccode pins this to 1 when the user revises a file made with the previous styles.
 
 # ---------------------------------------------------------------- design tokens
 # the palettes of birddeck.THEMES (tests/test_birddoc.py checks they are equal): one Bird look, decks and documents
@@ -111,6 +112,13 @@ def _rgb(hexa: str) -> RGBColor:
 
 def _words(text) -> int:
     return len(str(text or "").split())
+
+
+def _written_words(parts) -> int:
+    """Include actual explanations in native lists, captions and cells in the report length check.
+    Rows of numbers, punctuation and empty fields cannot substitute for prose."""
+    return sum(any(c.isalpha() for c in word) for part in parts
+               for word in FIELD.sub("", str(part or "")).split())
 
 
 def _num(v) -> bool:
@@ -346,7 +354,8 @@ class Doc:
     default) go on the cover and in the file's properties."""
 
     def __init__(self, title: str, subtitle: str = "", kind: str = "report", theme: str = "corporate",
-                 accent: str | None = None, lang: str = "fr", author: str = "", date: str = "", folder: str = "."):  # fmt: skip
+                 accent: str | None = None, lang: str = "fr", author: str = "", date: str = "", folder: str = ".",
+                 serif: bool | None = None):  # fmt: skip
         self.title, self.subtitle = str(title or "").strip(), str(subtitle or "").strip()
         self.lang = "en" if lang == "en" else "fr"
         self.w = WORDS[self.lang]
@@ -360,6 +369,8 @@ class Doc:
             self.problems.append(f"Doc: unknown theme {theme!r}; use one of {', '.join(THEMES)}")
             theme = "corporate"
         self.theme = theme
+        self.editorial = WORD_LAYOUT >= 2 and kind in ("report", "memo")
+        self.serif = self.editorial and (theme in ("warm", "forest") if serif is None else serif is True)
         self.c = dict(THEMES[theme])
         if accent:
             a = str(accent).lstrip("#")
@@ -461,8 +472,18 @@ class Doc:
             ppr = sty.element.get_or_add_pPr()
             for old in ppr.findall(qn("w:pBdr")):
                 ppr.remove(old)
-        h1 = st["Heading 1"].element.get_or_add_pPr()
-        _borders(h1, "pBdr", {"bottom": (6, self.c["hair"], 4)})
+        if self.editorial:
+            st["Title"].font.color.rgb = _rgb("000000")
+            st["Title"].font.size = Pt(24 if len(self.title) > 60 else 28 if self.kind == "memo" else 32)
+            st["Heading 1"].paragraph_format.space_before = Pt(15)
+            st["Heading 1"].paragraph_format.space_after = Pt(5)
+            if self.serif:
+                # Liberation Serif on the runner is the metric twin of Times New Roman in Word.
+                for name in ("Title", "Heading 1", "Heading 2"):
+                    st[name].font.name = "Times New Roman"
+        else:
+            h1 = st["Heading 1"].element.get_or_add_pPr()
+            _borders(h1, "pBdr", {"bottom": (6, self.c["hair"], 4)})
         for name in ("List Bullet", "List Number", "Caption", "Quote", "Header", "Footer"):
             sty = st[name]
             _plain_style_fonts(sty)
@@ -502,7 +523,7 @@ class Doc:
 
     def _header_footer(self) -> None:
         s = self.doc.sections[0]
-        s.different_first_page_header_footer = self.kind == "report"
+        s.different_first_page_header_footer = self.kind == "report" or self.editorial
         hp = s.header.paragraphs[0]
         hp.style = self.doc.styles["Header"]
         if self.kind != "contract":
@@ -532,8 +553,10 @@ class Doc:
 
     def _check(self, where: str, what: str, text, max_words: int) -> None:
         t = FIELD.sub("F", str(text or ""))
-        if PLACEHOLDER.search(t):
-            m = PLACEHOLDER.search(t)
+        m = PLACEHOLDER.search(t)
+        if self.editorial and not m:
+            m = re.fullmatch(r"\s*(?:\.{3,}|…)\s*", t)
+        if m:
             self.problems.append(f"{where}: {what} holds « {m.group(0)} », a placeholder: write the real text; a fact "
                                  "about the person you were not given (name, address, company, date, figure of "
                                  "theirs) is a field: {{Nom de la société}}")  # fmt: skip
@@ -567,13 +590,13 @@ class Doc:
                 hl.set(qn("w:val"), "yellow")
                 rpr.append(hl)
 
-    def _cite(self, where: str, source) -> str:
+    def _cite(self, where: str, source, *, inline: bool = False) -> str:
         """« Source : [1] Insee ; Chiffres communiqués » for a block, from numbers of sources.json or short texts."""
         out = []
         for s in source if isinstance(source, (list, tuple)) else [source] if source not in (None, "") else []:
             if isinstance(s, bool):
                 continue
-            if isinstance(s, int) or (isinstance(s, str) and s.strip().isdigit()):
+            if isinstance(s, int) or (isinstance(s, str) and s.strip().isdecimal()):
                 n = int(s)
                 if n not in self.sources:
                     known = ", ".join(str(k) for k in sorted(self.sources)) or "none"
@@ -582,7 +605,9 @@ class Doc:
                     continue
                 if n not in self.cited:
                     self.cited.append(n)
-                out.append(f"[{n}] {self.sources[n]['title']}")
+                # The bibliography already contains the full names. Avoid repeating a whole source title
+                # after every sentence. Keep plain-text attributions (e.g. data supplied by the user).
+                out.append(f"[{n}]" if inline else f"[{n}] {self.sources[n]['title']}")
             else:
                 out.append(str(s)[:140])
         return " ; ".join(out)
@@ -607,10 +632,10 @@ class Doc:
 
     # ------------------------------------------------------------ the cover, the contents
 
-    def cover(self, kicker: str = "", facts: list | None = None, image: str | None = None) -> None:
-        """The report's first page: a band in the theme's dark colour with the title and the subtitle, ``kicker`` (a
-        short line above the title: the organisation, the period), ``facts`` [(label, value)] at the foot (period,
-        author, version), ``image`` an id of images.json under the band. Reports and memos only, first call."""
+    def cover(self, kicker: str = "", facts: list | None = None, image: str | None = None,
+              summary: str = "") -> None:  # fmt: skip
+        """Optional opening page for a long report. All parts stay in normal Word flow, including a portrait
+        picture or a long title. Older documents retain their original title band when re-opened."""
         where = self._where("cover")
         if self.blocks:
             self.problems.append(f"{where}: cover() must be the first call")
@@ -619,6 +644,9 @@ class Doc:
             return
         self._check(where, "kicker", kicker, 12)
         self._has_cover = True
+        if self.editorial or summary:
+            self._front_page(where, kicker, facts, image, summary)
+            return
         band_h = 12.5 if not image else 10.5
         p = self._p()
         self._anchor_rect(p, 0, 0, PAGE_W, band_h, self.c["dark"])
@@ -657,6 +685,42 @@ class Doc:
         brk = self._p()
         brk.add_run().add_break(WD_BREAK.PAGE)
         self._block("cover", title=self.title, image=used, facts=len(rows))
+
+    def _front_page(self, where, kicker, facts, image, summary) -> None:
+        # A photograph can take up the upper half of the page. A text-only opening gives the hierarchy
+        # to the title and the finding. No absolute coordinates or white text on a floating background.
+        used = None
+        rows = [(str(a), str(b)) for a, b in (facts or [])][:5]
+        if not any(a.casefold() == "date" for a, _ in rows) and len(rows) < 5:
+            rows.append(("Date", self.date))
+        if image and (m := self._image(where, image)):
+            ip = self._p()
+            ip.paragraph_format.keep_with_next = True
+            place_picture(ip, m["path"], Cm(self.text_w), Cm(8.5), m.get("alt", ""))
+            self._credit_line(m)
+            used = m["id"]
+        if kicker:
+            p = self._p()
+            p.paragraph_format.space_before = Pt(16 if used else 68)
+            p.paragraph_format.keep_with_next = True
+            self._runs(p, str(kicker).upper(), 10, self.c["accent"], bold=True)
+        p = self._p("Title")
+        p.paragraph_format.space_before = Pt(4 if kicker else 18 if used else 80)
+        self._runs(p, self.title, 36 if len(self.title) <= 42 else 26)
+        if self.subtitle:
+            self._runs(self._p("Subtitle"), self.subtitle)
+        if summary:
+            self._check(where, "summary", summary, 60)
+            self._runs(self._p(), summary, 12, self.c["ink"])
+        for i, (label, value) in enumerate(rows):
+            self._check(where, "fact", value, 14)
+            p = self._p()
+            p.paragraph_format.space_before = Pt(18 if used or summary else 40) if i == 0 else Pt(0)
+            p.paragraph_format.space_after = Pt(4)
+            self._runs(p, label.upper() + "   ", SIZE["meta"], self.c["muted"], bold=True)
+            self._runs(p, value)
+        self._p().add_run().add_break(WD_BREAK.PAGE)
+        self._block("cover", title=self.title, image=used, facts=len(rows), text=str(summary))
 
     def toc(self) -> None:
         """The contents (« Sommaire »): one line per heading of level 1 and 2 with its page number (Word page
@@ -731,23 +795,68 @@ class Doc:
             self.toc_entries.append({"text": p.text, "level": level, "bookmark": mark})
         self._block("heading", level=level, text=str(text))
 
+    def lead(self, text: str, source=None) -> None:
+        """A short opening statement. Still a paragraph in the manifest, for introduction-preserving edits."""
+        self._para(text, source, "left", lead=True)
+
     def para(self, text: str, source=None, align: str = "left") -> None:
         """A paragraph of real sentences (≤ 170 words): **bold** for the key words, {{field}} for what the person
         fills in. ``align``: left | justify | center."""
-        where = self._where("para")
-        self._check(where, "paragraph", text, MAX["para"])
+        self._para(text, source, align, lead=False)
+
+    def _para(self, text, source, align, *, lead: bool) -> None:
+        where = self._where("lead" if lead else "para")
+        self._check(where, "paragraph", text, 70 if lead else MAX["para"])
         if not str(text or "").strip():
             self.problems.append(f"{where}: an empty paragraph")
-        p = self._p()
+        if lead and "Lead" not in self.doc.styles:
+            style = self.doc.styles.add_style("Lead", 1)
+            style.base_style = self.doc.styles["Normal"]
+            style.font.size = Pt(13)
+            style.font.color.rgb = _rgb(self.c["head"])
+            style.paragraph_format.keep_together = True
+            style.paragraph_format.space_before = Pt(7)
+            style.paragraph_format.space_after = Pt(12)
+        p = self._p("Lead" if lead else None)
         p.alignment = {"justify": WD_ALIGN_PARAGRAPH.JUSTIFY, "center": WD_ALIGN_PARAGRAPH.CENTER}.get(
             align, WD_ALIGN_PARAGRAPH.LEFT)
         self._runs(p, text)
-        cite = self._cite(where, source)
+        refs = source if isinstance(source, (list, tuple)) else [source]
+        inline = self.editorial and all(str(n).strip().isdecimal() for n in refs)
+        cite = self._cite(where, source, inline=inline)
         if cite:
-            r = p.add_run(f"  ({cite})")
+            r = p.add_run(" " + cite if inline else f"  ({cite})")
             r.font.size = Pt(SIZE["meta"])
             r.font.color.rgb = _rgb(self.c["muted"])
-        self._block("para", text=str(text), words=_words(text))
+        block = self._block("para", text=str(text), words=_words(text))
+        if lead:
+            block["style"] = "lead"
+
+    def timeline(self, events: list, source=None) -> None:
+        """Paired dates and events in the author's order. Each milestone stays together across page breaks."""
+        where = self._where("timeline")
+        rows = list(events or [])
+        if not 2 <= len(rows) <= 16 or any(not isinstance(x, (list, tuple)) or len(x) != 2 or
+                                         not all(str(v or "").strip() for v in x) for x in rows):
+            self.problems.append(f"{where}: use 2 to 16 (date, event) pairs, each with a date and a description")
+            return
+        t = self.doc.add_table(rows=len(rows), cols=2)
+        t.alignment = WD_TABLE_ALIGNMENT.CENTER
+        _cell_margins(t, 100, 100, 80, 80)
+        _borders(t._tbl.tblPr, "tblBorders", {"top": None, "bottom": None, "left": None, "right": None,
+                                              "insideH": (4, self.c["hair"]), "insideV": None})
+        date_w = max(2.5, min(5.2, max(len(str(a)) for a, _ in rows) * 0.26 + 0.6))
+        _widths(t, [date_w, self.text_w - date_w])
+        for row, (date, event) in zip(t.rows, rows, strict=True):
+            _no_split(row)
+            self._check(where, "date", date, 8)
+            self._check(where, "event", event, 45)
+            left, right = (c.paragraphs[0] for c in row.cells)
+            left.paragraph_format.space_after = right.paragraph_format.space_after = Pt(0)
+            self._runs(left, date, SIZE["body"], self.c["accent"], bold=True)
+            self._runs(right, event)
+        self._source_line(self._cite(where, source))
+        self._block("timeline", text=" ".join(f"{date} {event}" for date, event in rows))
 
     def bullets(self, items: list, numbered: bool = False, source=None) -> None:
         """A list (2-10 items, each ≤ 45 words): a string, or (label, text) shown « **label** — text »."""
@@ -770,7 +879,7 @@ class Doc:
         if len(set(seen)) < len(seen):
             self.problems.append(f"{where}: the same item twice")
         self._source_line(self._cite(where, source))
-        self._block("bullets", items=texts)
+        self._block("bullets", items=texts, words=_written_words(texts))
 
     def callout(self, text: str, kind: str = "key", title: str = "") -> None:
         """A framed box: ``kind`` key (the message to remember) | note | warning; ≤ 80 words."""
@@ -859,7 +968,8 @@ class Doc:
         self._source_line(self._cite(where, source))
         if not self._cite(where, source):
             self._p().paragraph_format.space_after = Pt(4)
-        self._block("kpis", items=[" ".join(str(x) for x in it) for it in items])
+        labels = [" ".join(str(x) for x in it) for it in items]
+        self._block("kpis", items=labels, words=_written_words(labels))
 
     def table(self, header: list, rows: list, title: str = "", total: bool | str = False, widths: list | None = None,
               source=None, note: str = "") -> None:  # fmt: skip
@@ -960,6 +1070,7 @@ class Doc:
         else:
             self._p().paragraph_format.space_after = Pt(4)
         self._block("table", title=str(title), header=header, rows=len(rows), cols=len(header),
+                    words=_written_words([title, note, *header]) + _written_words(c for r in rows for c in r),
                     cells=[self._show(c) for r in rows for c in r][:200])  # fmt: skip
 
     def _show(self, v) -> str:
@@ -1006,7 +1117,8 @@ class Doc:
         self._source_line(self._cite(where, source))
         if not self._cite(where, source):
             self._p().paragraph_format.space_after = Pt(2)
-        self._block("chart", chart=kind, title=str(title), categories=cats, series={k: v for k, v in ser.items()})
+        self._block("chart", chart=kind, title=str(title), categories=cats, series={k: v for k, v in ser.items()},
+                    words=_written_words([title]))
 
     def _native_chart(self, p, kind, cats, ser, unit, cx, cy, alt) -> None:
         from docx.opc.packuri import PackURI
@@ -1156,7 +1268,7 @@ class Doc:
             except Exception:  # noqa: BLE001 - a picture python-docx cannot read
                 self.problems.append(f"{where}: image {image!r} could not be placed")
             self._credit_line(m)
-        self._block("image", image=str(image), caption=str(caption))
+        self._block("image", image=str(image), caption=str(caption), words=_written_words([caption]))
 
     def _anchor_rect(self, p, x_cm, y_cm, w_cm, h_cm, color) -> None:
         """A filled rectangle anchored to the PAGE behind the text (a cover band, a CV band)."""
@@ -1550,6 +1662,7 @@ class Doc:
         out = os.path.join(self.folder, os.path.basename(path))
         self.doc.save(out)
         manifest = {"title": self.title, "subtitle": self.subtitle, "kind": self.kind, "theme": self.theme,
+                    "word_layout": WORD_LAYOUT,
                     "lang": self.lang, "blocks": self.blocks, "fields": sorted(set(self.fields)),
                     "field_uses": len(self.fields),
                     "toc": self.toc_entries if self._toc_par is not None else [],

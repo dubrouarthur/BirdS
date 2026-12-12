@@ -6,6 +6,6 @@ description: "Présentation de Bird (diapos, pitch, formation, résultats) avec 
 # Présentation avec Bird
 1. Identifie le public et la décision à prendre. Vérifie les faits avec tes outils. N’invente aucun chiffre.
 2. Écris un script birddeck avec make_deck. Chaque diapo porte une idée et son titre en donne le sens. Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul indicateur, une frise pour des dates. Garde les explications pour les notes.
-3. Vise 7 à 12 diapos sauf indication contraire. Respecte le total demandé, couverture comprise. Utilise d.save(sources_slide=False) pour garder les références dans les notes sans ajouter de diapo.
+3. Pour un exposé détaillé, vise 7 à 12 diapos. Un sujet simple peut tenir en quatre diapos et une couverture. Utilise la photo vérifiée du sujet si elle est disponible. Relie les faits à leurs sources avec source=. Respecte le total demandé, couverture comprise. Utilise d.save(sources_slide=False) pour garder les références dans les notes sans ajouter de diapo.
 4. Lis les contrôles du rendu et corrige les défauts. Pour réviser le fichier, réutilise le même outil avec path et replace. Préserve l’ordre, la charte et les autres diapositives.
 5. Résume en deux phrases ce que montre la présentation.

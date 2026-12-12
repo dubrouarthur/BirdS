@@ -143,7 +143,7 @@ def run_crew(
 ):
     """The crew run for this request, or None when the single agent answers (no recipe, mode off...).
     Activé with nothing to split up: an agent_done event tells the chip, then the single agent answers."""
-    from birds.harness import crew_plan
+    from birds.harness import crew_native, crew_plan
     from birds.harness.agent import Run
     from birds.harness.crew import Decision, team
 
@@ -157,6 +157,8 @@ def run_crew(
         plan = crew_plan.from_public(got.get("plan"))
         if plan is not None:
             plan, _ = crew_plan.apply_edits(plan, request.agent_plan.get("edits"))
+    if decision.mode == "on" and crew_native.edit_turn(agent.cfg, workspace, words, decision.deliverable):
+        return None  # the single agent edits the original, even when the team switch is on
     if decision.recipe is None:
         if decision.no_deliverable:
             ctx.emit({"type": "agent_done", "recipe": None, "ok": False, "reason": "no_deliverable",

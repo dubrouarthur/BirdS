@@ -152,6 +152,16 @@ test("thumbs down: known reasons only, a short plain comment, French and English
     for (const r of REASONS) assert.ok(ANSWER_STRINGS[lang][`fb.r.${r}`], `${lang} fb.r.${r}`);
 });
 
+test("native Office steps in chat and in Qwen Code use the same public labels", () => {
+  for (const [tool, label] of [["make_deck", "make_slides"], ["make_word", "make_document"], ["make_excel", "make_sheet"]]) {
+    for (const name of [tool, "mcp__bird__" + tool]) {
+      assert.equal(stepTool({ tool: name }), label);
+      assert.equal(toolLabel(name), toolLabel(label));
+      assert.notEqual(toolLabel(name), toolLabel("unknown"));
+    }
+  }
+});
+
 test("Atelier tools have live and saved labels in both languages", () => {
   for (const lang of ["fr", "en"]) {
     state.prefs.lang = lang;

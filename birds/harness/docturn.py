@@ -25,9 +25,9 @@ import re
 DOC_NEW = (
     " A document about a real subject (a town, a region, a person, a company, a period, a technology) is a real "
     "document: first gather its material with your tools — the encyclopedia entry with its whole article "
-    "(lookup_entity with article: true), the official series (get_statistics), the pages you read — then write 5 to "
-    "8 sections (the subject's own parts, e.g. for a town: presentation, history, geography, heritage, economy, "
-    "population with an analysis of the series, transport), each of 2 to 4 paragraphs of concrete facts (names, "
+    "(lookup_entity with article: true), the official series (get_statistics), the pages you read. Adapt the "
+    "length, voice and order to the reader. For an in-depth report with enough evidence, write 5 to "
+    "8 sections specific to this subject, each of 2 to 4 paragraphs of concrete facts (names, "
     "dates, figures) taken from those results only, never from memory, each fact followed by its source number "
     "[n]. A section about a series (a population, a rate…) analyses it from every value the tool gave, in 2 "
     "paragraphs: the trend period by period, the lowest and the highest point with their years, the change between "

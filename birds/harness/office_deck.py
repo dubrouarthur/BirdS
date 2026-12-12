@@ -481,7 +481,8 @@ def draw_timeline(s, bullets, ctx):
     k = len(items)
     sw = _CW // k
     tw = sw - int(0.25 * _IN)
-    date_size = 24 if k <= 4 else 20
+    date_h = int(0.7 * _IN)
+    date_size = min(_fit_size(date, tw, date_h, 24 if k <= 4 else 20, 12, 1, 0.56) for date, _ in items)
     text_size = min(_fit_size(t, tw, int(2.0 * _IN), 20 if k <= 4 else 17, 12, 1.15) for _, t in items)
     items = [(d, _cap(t)) for d, t in items]
     th = max(o._height(o._lines(o.plain(t), text_size, tw), text_size, 1.15) for _, t in items)
@@ -492,7 +493,7 @@ def draw_timeline(s, bullets, ctx):
     d = int(0.26 * _IN)
     for j, (date, text) in enumerate(items):
         x = _M + j * sw
-        tb = o._tb(s, x, y0, tw, int(0.45 * _IN))
+        tb = o._tb(s, x, line_y - date_h - int(0.15 * _IN), tw, date_h, _anchor("b"))
         o._par(tb.text_frame, date, date_size, C.BLUE, bold=True)
         dot = o._shape(s, MSO_SHAPE.OVAL, x, line_y - d // 2, d, d, C.BLUE if j < k - 1 else C.NAVY)
         del dot

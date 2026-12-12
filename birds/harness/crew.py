@@ -1,7 +1,7 @@
 """Mode Agent: a small team of single-purpose generations around one deliverable (docs/HARNESS.md, section 11).
 
     route (code) -> brief (0-3 parallel specialists, checked in code) -> N=2 parallel drafts (one tool)
-    -> deterministic checker -> 0-1 targeted fix -> the tool runs ONCE through Agent._call -> answer written by code
+    -> deterministic checker -> 0-1 targeted fix -> guarded assembly through Agent._call -> answer written by code
 
 Why: a 4B model is reliable at one short, typed job at a time and unreliable at long free-form plans. vLLM batches
 parallel requests on one GPU, so two drafts cost little more wall time than one, and a code checker picks the one that
@@ -774,10 +774,11 @@ class Crew:
         started = [(self._announce(lane, name, a), a) for a in arg_list]
         return list(self.pool.map(lambda ia: self._tool(lane, name, ia[1], index=ia[0]), started))
 
-    def _tool(self, lane: str, name: str, args: dict, *, forced: str | None = None, index: int | None = None):
+    def _tool(self, lane: str, name: str, args: dict, *, forced: str | None = None, index: int | None = None,
+              writer=None):
         if index is None:
             index = self._announce(lane, name, args)
-        ctx = Context(
+        ctx = writer.ctx if writer else Context(
             config=self.cfg,
             http=self.agent.http,
             search=self.agent.search,
@@ -791,7 +792,11 @@ class Crew:
         sub = Run(lang=self.lang, flagged=self.flagged)
         clone = copy.copy(self.agent)
         clone.hooks = Hooks()  # the crew reports its own steps (with the lane id)
-        if name == "read_page":  # page parsing (lxml) crashed the process when run in parallel: one page at a time
+        if writer:
+            clone._meta = [writer.schema]
+            step, result = clone._call(name, args, 0, sub, ctx, 0)
+            result = writer.check_result(step, result)
+        elif name == "read_page":  # page parsing (lxml) crashed the process when run in parallel: one page at a time
             with _PAGE_LOCK:
                 step, result = clone._call(name, args, 0, sub, ctx, 0, forced, frozenset())
         else:
@@ -1447,7 +1452,19 @@ class Crew:
             data += ("\n\nConsignes de la conversation :\n" if self.lang == "fr" else
                      "\n\nInstructions from the conversation:\n") + "\n".join(f"- {w}" for w in self.standing)  # fmt: skip
         data += "\n\n" + self.pasted[:4000] if self.pasted else ""
-        g = self._gen("planificateur", "brief", self._user(data, PROMPTS[self.lang]["planner"]), [], 400,
+        from birds.harness import agentfirst, crew_native
+
+        instruction = PROMPTS[self.lang]["planner"]
+        if (not self.pasted and not self.attached and self.agent.search and crew_native.available(self, tool)
+                and agentfirst.public_research_allowed(self.own)
+                and {"web_search", "read_page"} <= self.agent._allowed()):
+            instruction += (
+                " Pour un sujet public sans sources fournies, propose une recherche sur le sujet et sa source "
+                "primaire, même pour des faits historiques. Respecte toute consigne de ne pas chercher. "
+                "Ne cherche jamais de donnée privée." if self.lang == "fr" else
+                " For a public topic without supplied sources, plan a search for primary evidence even for "
+                "historical facts. Respect requests not to search. Never search for private information.")
+        g = self._gen("planificateur", "brief", self._user(data, instruction), [], 400,
                       temperature=0.0, until=self.t0 + BRIEF_S)  # fmt: skip
         plan = cc.json_repair((g or {}).get("parsed", {}).get("content", "")) if g else None
         plan = plan if isinstance(plan, dict) else {}
@@ -1561,6 +1578,15 @@ class Crew:
         return "\n".join(out)
 
     def _shape(self, b: Brief) -> str:
+        from birds.harness import crew_native
+
+        if b.tool == "make_slides" and crew_native.available(self, b.tool):
+            return (f"Prépare {b.n_slides} idées pour la mise en page. Donne à chaque idée un titre qui explique "
+                    "son intérêt et des éléments précis avec leurs sources [n]. Regroupe les dates, les "
+                    "comparaisons et les mesures de façon à pouvoir les illustrer" if self.lang == "fr" else
+                    f"Prepare {b.n_slides} ideas for design. Each needs a title explaining its significance "
+                    "and specific supporting evidence with sources [n]. Group dates, comparisons and figures "
+                    "for visual explanation")
         return SHAPE[self.lang][self._angle_key(b.tool)].format(n=b.n_slides)
 
     def _angle_key(self, tool: str) -> str:
@@ -2056,8 +2082,11 @@ class Crew:
             n = actx["n_sources"]
             what = "Les informations" if actx.get("recipe") == "doc_research" else "Les chiffres"
             what_en = "The information" if actx.get("recipe") == "doc_research" else "The figures"
-            lines.append(f"{what} viennent de {n} source(s) vérifiée(s), citées [n] et listées à la fin."
-                         if fr else f"{what_en} come from {n} checked source(s), cited [n] and listed at the end.")  # fmt: skip
+            if actx.get("native"):
+                lines.append(f"L’équipe a consulté {n} source(s)." if fr else f"The team consulted {n} source(s).")
+            else:
+                lines.append(f"{what} viennent de {n} source(s) vérifiée(s), citées [n] et listées à la fin."
+                             if fr else f"{what_en} come from {n} checked source(s), cited [n] and listed at the end.")  # fmt: skip
         if actx.get("team") and step is not None and not step.error and not step.decision.startswith("denied"):
             lines.append(("**Ce que l'équipe a fait** :\n" if fr else "**What the team did**:\n")
                          + "\n".join(f"- {x}" for x in actx["team"][:5]))  # fmt: skip
@@ -2148,7 +2177,7 @@ class Crew:
         actx["team"] = self._team_lines(b)
         self._emit_checks(b, args, final)
         self._take_notes("end", b)  # what arrives now is too late for this deliverable: said in the feed
-        run = self._build(b.tool, args, actx, caveats, b.sources, chosen=kept_lane, fixed=fixed)
+        run = self._build(b.tool, args, actx, caveats, b.sources, chosen=kept_lane, fixed=fixed, brief=b)
         run.widgets = [*getattr(run, "widgets", []), *self._modules(b)]
         return run
 
@@ -2302,17 +2331,23 @@ class Crew:
             out.append(("Vérification : " if fr else "Check: ") + ", ".join(bits))
         return out
 
-    def _build(self, tool, args, actx, caveats, sources, *, chosen=None, fixed=False, forced=None, carry=None) -> Run:
+    def _build(self, tool, args, actx, caveats, sources, *, chosen=None, fixed=False, forced=None, carry=None,
+               brief=None) -> Run:
+        from birds.harness import crew_native
+
         self._step("assembleur", "running", "build")
         if self.final_sources is not None:
             sources = self.final_sources  # renumbered in the order the deliverable cites them
         canvas = None
-        if forced is None and crew_canvas.available(tool):
+        native = None
+        if brief is not None and forced is None and crew_native.available(self, tool):
+            native = crew_native.assemble(self, brief, args, sources, actx, caveats)
+        if not native and forced is None and crew_canvas.available(tool):
             try:  # the checked deliverable, section by section into the canvas model (the file is built too)
                 canvas = crew_canvas.Sink(self._emit, tool, self.lang).write(args, str(args.get("title") or ""))
             except Exception as e:  # noqa: BLE001 - the canvas never costs the deliverable
                 self.agent.audit.log("crew_canvas_error", error=f"{type(e).__name__}: {str(e)[:120]}")
-        index, step, result, ctx = self._tool("assembleur", tool, args, forced=forced)
+        index, step, result, ctx = native or self._tool("assembleur", tool, args, forced=forced)
         run = Run(lang=self.lang, flagged=self.flagged)
         if canvas:
             run.canvas = canvas  # birds.web.canvas_web.ref reads it: the answer links to the canvas document
@@ -2356,8 +2391,9 @@ class Crew:
         if ok:
             name = ctx.files[0].rsplit("/", 1)[-1] if ctx.files else ""
             parts = args.get("slides") or args.get("sections") or []
-            self._emit({"type": "agent_deliverable", "tool": tool, "title": str(args.get("title") or args.get("subject")
-                        or "")[:200], "file": name, "parts": len(parts), "canvas": (canvas or {}).get("aid")})  # fmt: skip
+            self._emit({"type": "agent_deliverable", "tool": step.tool, "title": actx.get("title", "")[:200],
+                        "file": name, "parts": len(actx["titles"]) if native else len(parts),
+                        "canvas": (canvas or {}).get("aid")})  # fmt: skip
         run.answer = self._answer(actx, step, caveats)
         self._stream(run.answer)
         run.stop_reason = "answer"

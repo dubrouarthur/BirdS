@@ -23,7 +23,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # recorded on dc86cc9 (claude/hopeful-cray-drzc5i, before the free canvas), with this same script: 305fff1f…;
 # recorded again on 20ae707 (claude/hopeful-cray-drzc5i, 10/12/2026) once the chart-of-the-request renders were added
 # (same digest on the documents branch: the 4B prompt keeps its chart request)
-BASELINE = "d596ed5af8ac02f6f7141977318b673a7a36f40fe868e4c66bb3c8132307f486"
+# Recomputed on the unmodified mobile release 2005e31. Compared to 01b2f3d
+# (d596ed5a…), only birds.canvas.turn.CODE_PATCH changed in 5c54b8a, to preserve
+# linked styles and scripts when editing a website. All 134 other items match.
+BASELINE = "9133eaeb4520b339e4d70cf373f1523afab5641e4bade3b257d3cb5def4c8468"
 
 MODULES = ("birds.canvas.turn", "birds.canvas.progressive", "birds.canvas.patch", "birds.canvas.docops",
            "birds.canvas.templates", "birds.canvas.pictures", "birds.canvas.layouts")  # fmt: skip

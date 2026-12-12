@@ -123,7 +123,6 @@ html.cv-resizing .cv::after {content: "";position: fixed;inset: 0;z-index: 100}
     var(--t-accent, var(--accent)) 6%,
     transparent
   )}
-.cv-faint:empty::before {content: "…";opacity: 0.35}
 
 /* ------------------------------------------------------------ block tools */
 .cv-block-tools {display: flex;align-items:center;gap:2px;flex-wrap: wrap;margin-block-end: 6px;min-block-size: 32px;/* at rest the row is quieter in colour, never in opacity: its labels keep 4.5:1 (they were 2.6-2.9:1 at 0.55) */
@@ -169,15 +168,7 @@ ol.cv-list > li::before {content: counter(cv);inline-size:2.8cqi;block-size: 2.8
 .cv-tone-ok {border-color: var(--t-pos);background: #eaf6ef}
 
 /* cover */
-.cv-cover {grid-template-rows: 1fr auto auto auto;align-content: end;padding:7cqi 7cqi 6cqi;background: radial-gradient(
-    120% 90% at 100% 0%,
-    color-mix(in srgb, var(--t-accent) 55%, var(--t-navy)) 0%,
-    var(--t-navy) 62%
-  );color:#fff}
-.cv-cover-accent {align-self: start;inline-size:10cqi;block-size: 0.8cqi;border-radius:1cqi;background: var(--t-accent);filter: brightness(1.25)}
-.cv-cover-title {margin: 0;font: 700 6cqi/1.05 var(--t-head);letter-spacing: -0.02em;color:#fff}
-.cv-cover-sub {margin: 1.8cqi 0 0;font-size:2.4cqi;color:var(--t-on-dark)}
-.cv-cover-date {margin: 3cqi 0 0;font-size:1.5cqi;color:var(--t-on-dark);opacity: 0.8}
+.cv-cover-accent {align-self: start;background: var(--t-accent);filter: brightness(1.25)}
 .cv-cover .cv-ed:focus-visible,
 .cv-cover .cv-ed.is-editing {box-shadow: 0 0 0 2px rgb(255 255 255 / 0.7)}
 
@@ -191,6 +182,18 @@ ol.cv-list > li::before {content: counter(cv);inline-size:2.8cqi;block-size: 2.8
 .cv-delta {align-self: start;padding:0.35cqi 1.1cqi;border-radius:2cqi;font-size:2cqi;font-weight:600;color:var(--t-ink)}
 .cv-delta.is-up {background: color-mix(in srgb, var(--t-pos) 20%, transparent)}
 .cv-delta.is-down {background: color-mix(in srgb, var(--t-neg) 18%, transparent)}
+.cv-L-kpis .cv-kpis {grid-template-columns:none;grid-auto-columns:minmax(0,1fr);gap:2.9cqi}
+.cv-L-kpis .cv-kpi {gap:0;overflow-wrap:anywhere;border:0;background:none;padding:0}
+.cv-L-kpis .cv-kpi-value {font-size:var(--figure-size,7cqi);min-block-size:9.25cqi;align-content:end}
+.cv-L-kpis .cv-kpi-label {font-size:2.3cqi;line-height:1.1;color:var(--t-ink)}
+.cv-L-kpis .cv-delta {padding: 0;margin-block-start:1.2cqi;background:none;color:var(--t-pos);font-size:1.7cqi}
+.cv-L-kpis .cv-delta.is-down {color:var(--t-neg)}
+.cv-L-kpis .cv-kpis-dense {grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:row;row-gap:2.25cqi}
+.cv-kpis-dense .cv-kpi-value {min-block-size:5.9cqi;font-size:var(--figure-size,4.7cqi)}
+.cv-kpis-dense .cv-kpi-label {font-size:1.9cqi}
+.cv-kpis-dense .cv-delta {margin:0;font-size:1.5cqi}
+.cv-kpis-dense:not(:only-child) .cv-kpi-value {font-size:var(--figure-size,3.75cqi)}
+.cv-kpis-dense:not(:only-child) .cv-kpi-label {font-size:1.65cqi}
 
 /* chart */
 .cv-chart-slide {display: grid;grid-template-columns: 1fr;gap:1.4cqi;min-block-size: 0}
@@ -841,7 +844,6 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
 .cv-credit-top a {color: inherit}
 .cv-disc {position: absolute;border-radius:50%;pointer-events: none;background: var(--t-accent)}
 .cv-disc-1 {inline-size: 57cqi;aspect-ratio: 1;inset-inline-end: -16cqi;inset-block-start: -18cqi;opacity: 0.35}
-.cv-disc-2 {inline-size: 31cqi;aspect-ratio: 1;inset-inline-end: -12cqi;inset-block-start: 27cqi;background: var(--t-accent2);opacity: 0.16}
 .cv-disc-3 {inline-size: 48cqi;aspect-ratio: 1;inset-inline-start: -16.5cqi;inset-block-start: 25.5cqi;opacity: 0.22}
 /* the in-flow text above the full-bleed picture, its veil and the discs (absolute, under it) */
 .cv-slide {isolation: isolate}
@@ -853,12 +855,21 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
 .cv-slide > .cv-credit-top {position: absolute;z-index: 2}
 
 /* cover */
-.cv-cover {background: var(--t-dark);padding:0 5.6cqi 2.4cqi;grid-template-rows: 1fr auto auto auto auto}
-.cv-cover .cv-cover-accent {align-self: end;inline-size:7.5cqi;block-size: 0.6cqi;border-radius:0;background: var(--t-accent2);filter: none;margin-block-end: 1.9cqi}
-.cv-cover.has-img .cv-cover-accent {background: var(--t-accent)}
-.cv-cover-title {font: 700 5.6cqi/1 var(--t-head);max-inline-size: 81cqi}
-.cv-cover-sub {font-size: 2.3cqi;margin-block-start: 1.6cqi}
-.cv-cover-date {margin-block-start: 3.2cqi;font-size:1.35cqi;opacity: 1}
+.cv-cover {background: var(--t-dark);color:#fff;padding:0 5.6cqi;grid-template-columns: minmax(0,1fr);overflow-wrap:anywhere}
+.cv-cover:not(.has-img) {container-type: normal;align-content: center;grid-template-rows: auto auto}
+.cv-cover-title {margin: 0;font: 700 8.3cqi/1.04 var(--t-head);letter-spacing: -0.02em;color:#fff}
+.cv-cover-sub {margin: 2.4cqi 0 0;font-size:2.7cqi;line-height:1.15;color:var(--t-on-dark)}
+.cv-cover-sub:empty {margin:0}
+@media screen and (min-width: 641px) {
+  .cv-deck .cv-cover-sub:empty {min-block-size: 1.2em}
+  .cv:not(.is-old) .cv-cover:hover .cv-cover-sub:empty:not(.is-editing)::before,
+  .cv:not(.is-old) .cv-cover-sub:empty:focus-visible::before {content:attr(data-hint);opacity:0.75}
+}
+.cv-cover.has-img {padding-block-end: 2.4cqi;grid-template-rows: 1fr auto auto auto}
+.cv-cover .cv-cover-accent {align-self: end;inline-size:7.5cqi;block-size: 0.6cqi;filter: none;margin-block-end: 1.9cqi}
+.has-img .cv-cover-title {font-size: 5.6cqi;line-height:1;max-inline-size: 81cqi}
+.has-img .cv-cover-sub:not(:empty) {font-size: 2.3cqi;margin-block-start: 1.6cqi}
+.cv-cover-date {margin: 3.2cqi 0 0;font-size:1.35cqi;color:var(--t-on-dark)}
 
 /* dark slides: section, closing, full-bleed picture */
 .cv-L-section,
@@ -1002,7 +1013,6 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
     0 1px 2px rgb(18 26 46 / 0.12),
     0 8px 18px -12px rgb(18 26 46 / 0.5)}
 .cv-dthumb img {position: absolute;inset: 0;inline-size:100%;block-size: 100%;object-fit: cover}
-.cv-dthumb .cv-disc-1 {inline-size: 70px;inset-inline-end: -18px;inset-block-start: -24px;background: var(--d-accent)}
 .cv-dthumb-veil {position: absolute;inset: 0;background: linear-gradient(
     180deg,
     transparent 20%,
@@ -1016,8 +1026,9 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
 @media (max-width: 480px) {.cv-card.has-thumb .cv-dthumb {inline-size: 100%;border-radius:10px;}
   .cv-card.has-thumb .cv-dthumb-bar {inset-inline-start: 14px;inset-block-end: 46px;inline-size:22px;block-size: 3px;}
   .cv-card.has-thumb .cv-dthumb-title {inset-inline: 14px;inset-block-end: 12px;font-size:15px;}
-  .cv-card.has-thumb .cv-dthumb .cv-disc-1 {inline-size: 46%;}
 }
+.cv-dthumb:not(.has-img) {container-type: inline-size}
+.cv-card .cv-dthumb:not(.has-img) .cv-dthumb-title {inset-block: 50% auto;transform:translateY(-50%);font-size:8.3cqi;-webkit-line-clamp: 4;overflow-wrap:anywhere}
 
 /* the block a new version changed: brought into view and flashed for 1.5 s (canvas.js showChanged) */
 .cv-slide-wrap.is-changed {border-radius: var(--radius);animation: cv-changed 1.5s ease-out}
@@ -1081,9 +1092,6 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
   /* the cover's own row (another picture, no picture) stays a short row: two actions, nothing to fold */
   .cv-slide-wrap > .cv-block-tools-cover {position: static;justify-content: flex-start;}
   .cv-slide-wrap > .cv-block-tools-cover > :not(.cv-btools-more) {display: inline-flex;}
-}
-@media (max-width: 640px) {.cv-slide-wrap > .cv-block-tools-cover {flex-wrap: nowrap;}
-  .cv-slide-wrap > .cv-block-tools-cover > .cv-block-n {display: none;}
 }
 
 /* an older version is shown: read only, only « Restaurer cette version » and « Revenir à la dernière » act */
@@ -1212,6 +1220,12 @@ button.cv-change .cv-change-name {max-inline-size: 18ch;overflow: hidden;text-ov
    « Télécharger » with its formats in place (no second popover over the sheet) */
 @media (max-width: 640px) {.cv-head .cv-more,
   .cv-block-tools .cv-btools-more {color: var(--ink-2);}
+  .cv-deck {gap: 8px}
+  .cv-slide-wrap > .cv-block-tools:not(.is-more) {max-inline-size: 100%;inline-size:100%;margin: 0;justify-content: flex-end}
+  .cv-slide-wrap > .cv-block-tools-cover > .cv-block-n {margin-inline-end: auto;padding-inline-start:0}
+  .cv-slide-wrap[data-block] > .cv-block-tools:not(.is-more)::before {content:attr(aria-label);font-size:0.75rem;font-weight:600;margin-inline-end:auto}
+  .cv-slide-wrap > .cv-block-tools .cv-btools-more {border:0;background:none;box-shadow:none}
+  .cv-slide-wrap:has(.has-img) > .cv-block-tools-cover > .cv-block-n {display:none}
   .cv-head.is-more .cv-tools {flex-direction: column;align-items:stretch;gap:4px;max-block-size: 80dvh;overflow: auto;}
   .cv-head.is-more .cv-tools > :not(.cv-wide),
   .cv-head.is-more .cv-menu-wrap {display: flex;inline-size:100%;}

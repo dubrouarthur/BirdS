@@ -17,7 +17,7 @@ from birds.harness import office as o
 from birds.harness import office_deck as od
 from birds.harness.office_media import Media, fmt_num
 
-from . import layouts, tokens
+from . import convert, layouts, tokens
 
 IN = 914400
 W, H = 12192000, 6858000  # 13.333 x 7.5 in
@@ -500,30 +500,39 @@ def draw_figure(c, s, b, n):
 
 
 def draw_kpis(c, s, b, n):
-    from pptx.enum.text import PP_ALIGN
+    from .birddeck import text_width
 
     head(c, s, b.get("title"))
-    items = ((layouts.main_part(b) or {}).get("items") or [])[:4]
-    k = max(1, len(items))
+    items = ((layouts.main_part(b) or {}).get("items") or [])[:6]
+    compact = len(items) > 4  # the DSL accepts six. Five and six use a second row, just as on screen.
+    k = 3 if compact else max(1, len(items))
     gap = _i(0.35)
     tw = (CW - gap * (k - 1)) // k
-    y, th = _i(2.25), _i(2.6)
+    rest = _text_parts(b)
+    if compact:
+        top, stride = (_i(2.0), _i(1.7)) if rest else (_i(2.2), _i(2.2))
+        value_h, label_h, delta_h = (_i(0.56), _i(0.54), _i(0.33)) if rest else (_i(0.75), _i(0.7), _i(0.4))
+        value_pt, label_pt, delta_pt = (32, 14, 12) if rest else (40, 16, 13)
+    else:
+        top, stride = _i(2.25 if rest else 2.7), 0
+        value_h, label_h, delta_h = _i(1.1), _i(1.0), _i(0.5)
+        value_pt, label_pt, delta_pt = 60, 20, 14
+    # Keep one shared baseline and scale so a longer figure doesn't look less important than its peers.
+    widest = max((text_width(it.get("value") or "", value_pt, True) for it in items), default=0)
+    size = max(14, value_pt * min(1.0, tw / IN / max(widest, 0.01)))
     for j, it in enumerate(items):
-        x = M + j * (tw + gap)
-        box(s, x, y, tw, th, c.p["tint"], 0.06)
-        box(s, x, y, tw, _i(0.07), c.p["accent"])
-        v = it.get("value") or ""
-        text(s, x + _i(0.3), y + _i(0.35), tw - _i(0.6), _i(1.1), v, fit(v, tw - _i(0.6), _i(1.0), 48, 24, 0.9, 0.55),
-             c.p["accent"], bold=True, font=c.head_font)  # fmt: skip
-        text(s, x + _i(0.3), y + _i(1.5), tw - _i(0.6), _i(0.9), it.get("label") or "", 16, c.p["muted"], spacing=1.1)
+        x, y = M + (j % k) * (tw + gap), top + (j // k) * stride
+        text(s, x, y, tw, value_h, it.get("value") or "", size, c.p["accent"], bold=True, font=c.head_font,
+             anchor=od._anchor("b"))
+        label = it.get("label") or ""
+        h = label_h if it.get("delta") else label_h + delta_h
+        text(s, x, y + value_h, tw, h, label, fit(label, tw, h, label_pt, 11, 1.1), c.p["ink"], spacing=1.1)
         if it.get("delta"):
             down = bool(re.match(r"^[-−]", it["delta"]))
-            box(s, x + _i(0.3), y + th - _i(0.6), _i(1.2), _i(0.36), _pill(c, down)[0], 0.5)
-            text(s, x + _i(0.3), y + th - _i(0.6), _i(1.2), _i(0.36), it["delta"], 12, _pill(c, down)[1],
-                 bold=True, align=PP_ALIGN.CENTER, anchor=od._anchor("m"))  # fmt: skip
-    rest = _text_parts(b)
+            text(s, x, y + value_h + label_h, tw, delta_h, it["delta"], fit(it["delta"], tw, delta_h, delta_pt, 11),
+                 c.pal.neg if down else c.pal.pos, bold=True)
     if rest:
-        items_list(c, s, rest, M, y + th + _i(0.35), CW, _i(1.4), 16)
+        items_list(c, s, rest, M, _i(5.2), CW, _i(1.4), 16)
 
 
 def draw_versus(c, s, b, n):
@@ -577,10 +586,12 @@ def draw_timeline(c, s, b, n):
         x = M + j * gw
         d = _i(0.26)
         oval(s, x, ly - d // 2 + _i(0.025), d, c.p["accent"])
-        text(s, x, ly + _i(0.35), gw - _i(0.25), _i(0.5), it.get("when") or "", 20, c.p["accent"], bold=True,
-             font=c.head_font)  # fmt: skip
+        when = it.get("when") or ""
+        date_w = gw - _i(0.25)
+        date_size = fit(when, date_w, _i(0.62), 20, 12, 1, 0.56)
+        text(s, x, ly + _i(0.31), date_w, _i(0.62), when, date_size, c.p["accent"], bold=True, font=c.head_font)
         what = it.get("what") or ""
-        text(s, x, ly + _i(0.9), gw - _i(0.25), _i(2.8), what, fit(what, gw - _i(0.25), _i(2.8), 17, 9, 1.15, 0.56), c.p["ink"],
+        text(s, x, ly + _i(1.0), gw - _i(0.25), _i(2.8), what, fit(what, gw - _i(0.25), _i(2.8), 17, 9, 1.15, 0.56), c.p["ink"],
              spacing=1.1)  # fmt: skip
 
 
@@ -749,6 +760,11 @@ def draw_table(c, s, b, n):
     tbl = shape.table
     _plain_table(tbl)
     size = _row_size(len(rows))
+    if 2 <= ncol <= 5 and len(rows) <= 7:
+        # A short value column should leave room for a sentence in the next, like the browser's auto table.
+        widths = o._col_widths(rows, ncol, [False] * ncol, text_tw=CW // 635, pt=size, pad=350)
+        for column, width in zip(tbl.columns, widths, strict=True):
+            column.width = (width * 635 + CW // ncol) // 2
     if rest:
         items_list(c, s, rest, M, _i(1.95), CW, _i(0.5), 14)
     for r, row in enumerate(rows):
@@ -909,28 +925,37 @@ def draw_cover(c: _Ctx, s) -> None:
     cover = doc.get("cover") or {}
     m = None if cover.get("off") else c.media.get(cover.get("media") or "")
     bg(s, c.p["dark"])
-    if m is not None:
-        od._picture(s, m, 0, 0, W, H, focus=0.4)
-        veil = box(s, 0, 0, W, H, c.p["dark"])
-        od._gradient(veil, [(0, c.p["dark"], 0.1), (0.45, c.p["dark"], 0.45), (1, c.p["dark"], 0.94)], 90)
-        if m.credit:
-            from pptx.enum.text import PP_ALIGN
-
-            credit(c, s, m, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), band=False, color=c.p["on-dark"],
-               align=PP_ALIGN.RIGHT)
-    else:
-        disc = oval(s, W - _i(5.4), -_i(2.4), _i(7.6), c.p["accent"])
-        od._alpha(disc, 0.35)
-        disc2 = oval(s, W - _i(2.6), _i(3.6), _i(4.2), c.p["accent2"])
-        od._alpha(disc2, 0.16)
     t = o._cut(doc.get("title") or "", TITLE_MAX)
+    subtitle = convert.cover_subtitle(doc.get("subtitle") or "")
+    if m is None:
+        # A typographic cover, centred around the actual words. No stock decoration or generation date.
+        # As in .cv-cover:not(.has-img), short headings can use the full display scale.
+        title_size = fit(t, CW, _i(4.2), 80, 22, 1.04, 0.55)
+        title_h = o._height(o._lines(t, title_size, CW, 0.55), title_size, 1.04)
+        sub_size = fit(subtitle, CW, _i(1.55), 26, 14, 1.15, 0.53)
+        sub_h = o._height(o._lines(subtitle, sub_size, CW, 0.53), sub_size, 1.15) if subtitle else 0
+        gap = _i(0.32) if subtitle else 0
+        top = (H - title_h - gap - sub_h) // 2
+        title_box(c, s, t, M, top, CW, title_h, title_size, "FFFFFF", anchor="m")
+        if subtitle:
+            text(s, M, top + title_h + gap, CW, sub_h, subtitle, sub_size, c.p["on-dark"], spacing=1.15,
+                 font=c.body_font)
+        return
+    od._picture(s, m, 0, 0, W, H, focus=0.4)
+    veil = box(s, 0, 0, W, H, c.p["dark"])
+    od._gradient(veil, [(0, c.p["dark"], 0.1), (0.45, c.p["dark"], 0.45), (1, c.p["dark"], 0.94)], 90)
+    if m.credit:
+        from pptx.enum.text import PP_ALIGN
+
+        credit(c, s, m, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), band=False, color=c.p["on-dark"],
+               align=PP_ALIGN.RIGHT)
     size = fit(t, _i(10.8), _i(2.6), 54, 26, 0.95)
-    bottom = _i(5.25) if doc.get("subtitle") else _i(6.2)  # the last line right above the subtitle (or the date)
+    bottom = _i(5.25) if subtitle else _i(6.2)  # the last line right above the subtitle (or the date)
     th = min(_i(2.6), o._height(o._lines(o.plain(t), size, _i(10.8), 0.5), size, 0.95) + _i(0.1))
-    box(s, M, bottom - th - _i(0.3), _i(1.0), _i(0.08), c.p["accent2"] if m is None else c.p["accent"])
+    box(s, M, bottom - th - _i(0.3), _i(1.0), _i(0.08), c.p["accent"])
     title_box(c, s, t, M, bottom - th, _i(10.8), th, size, "FFFFFF", anchor="b")
-    if doc.get("subtitle"):
-        text(s, M, _i(5.35), _i(10.5), _i(0.8), o._cut(doc["subtitle"], 160), 22, c.p["on-dark"], spacing=1.1)
+    if subtitle:
+        text(s, M, _i(5.35), _i(10.5), _i(0.8), o._cut(subtitle, 160), 22, c.p["on-dark"], spacing=1.1)
     text(s, M, _i(6.6), _i(6), _i(0.35), _date(c.lang), 13, c.p["on-dark"])
 
 

@@ -47,7 +47,7 @@ _UNIT = re.compile(
     re.I,
 )
 _TIME = re.compile(
-    r"^(?:(?:19|20)\d{2}|[TQS][1-4](?:\s?(?:19|20)\d{2})?|(?:janv|f[ée]vr|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|"
+    r"^(?:(?:1\d|20)\d{2}|[TQS][1-4](?:\s?(?:19|20)\d{2})?|(?:janv|f[ée]vr|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|"
     r"d[ée]c|jan|feb|mar|apr|may|jun|jul|aug|sep)\w*\.?(?:\s(?:19|20)?\d{2})?|(?:semaine|week|mois|month|ann[ée]e|year)"
     r"\s?\d{1,2}|[ée]t[ée]|hiver|printemps|automne|summer|winter|spring|autumn)(?:\s(?:19|20)\d{2})?$",
     re.I,
@@ -92,27 +92,17 @@ def series_of(title: str, bullets: list[str]) -> dict | None:
             continue
         unit = _UNIT.match(value[nm.end() :])
         tail = value[nm.end() + (len(unit.group(0)) if unit else 0) :].strip(" .;,")
-        if len(tail) > 40 or re.match(r"^(?:à|a|to|-|–)\s*\d", tail):  # a sentence or a range, not a data point
-            rest.append(raw)
-            continue
+        if tail:  # No partial series that drops a qualifier, omits a second measurement or loses a unit.
+            return None
         v = number(nm.group(1))
         if v is None:
             rest.append(raw)
             continue
-        pts.append((label[:30], v, tail))
-        units.append((unit.group(1) if unit else "").lower())
+        pts.append((label[:30], v))
+        units.append(unit.group(1) if unit else "")  # 'm' and 'M' or 'mW' and 'MW' are not interchangeable
     if len(pts) < 3 or len(rest) > 2 or len(set(units)) != 1 or len({p[0].lower() for p in pts}) != len(pts):
         return None
-    unit = next((u for u in (_UNIT.match(" " + x) for x in units) if u), None)
-    unit_txt = ""
-    if units[0]:
-        # the unit as the user wrote it (case kept)
-        for raw in bullets:
-            um = re.search(r"\d\s?(" + re.escape(units[0]) + r")", _plain(raw), re.I)
-            if um:
-                unit_txt = um.group(1)
-                break
-    del unit
+    unit_txt = units[0]
     timeish = all(_TIME.match(p[0].strip()) for p in pts)
     share = unit_txt == "%" and 95 <= sum(p[1] for p in pts) <= 105 and not timeish
     kind = "line" if timeish and len(pts) >= 4 else "pie" if share and len(pts) <= 6 else "bar"
@@ -139,6 +129,41 @@ def _grounded(spec: dict | None, options: dict, lang: str) -> dict | None:
     if out is not None and spec.get("takeaway"):
         out["takeaway"] = spec["takeaway"]  # the bullets left beside the chart (office_deck panel)
     return out
+
+
+_MEASURE = re.compile(
+    r"(?P<label>[^\d:;,.]{1,34}?)(?:\s*[:=–—]\s*|\s+(?:de|of)\s+)"
+    rf"(?P<value>{_NUM.pattern}\s?(?:(?:mm|cm|km|m)[²³23]?|km/h|m/s|ha|kg|g|t|tonnes?|tons?|litres?|"
+    r"mètres?|met(?:er|re)s?|°[CF]|[kMGT]?W(?:h)?|[kMGT]?Hz))"
+    r"(?P<tail>(?:\s|[,.;]).{0,62})?$"
+)
+
+
+def measurements_of(bullets: list[str]) -> list[list[str]] | None:
+    """Keep labelled physical quantities with their units and qualifiers. A multiline fact such as
+    « Surface de 4 220 m², pour 2 500 personnes » carries two numbers, neither may be dropped."""
+    from birds.harness.office import plain
+
+    if not 2 <= len(bullets) <= 4 or any(b.startswith(("  ", "\t")) for b in bullets):
+        return None
+    rows = []
+    for raw in bullets:
+        m = _MEASURE.fullmatch(plain(raw).strip())
+        if not m:
+            return None
+        label = m["label"].strip()
+        detail = (m["tail"] or "").strip(" ,;.")
+        if not label or re.match(r"^(?:à|to|[-–])\s*\d", detail):
+            return None
+        rows.append([label, m["value"], detail])
+    return rows if len({r[0].casefold() for r in rows}) == len(rows) else None
+
+
+def measurement_table(rows: list[list[str]], lang: str) -> list[list[str]]:
+    head = ["Item", "Measurement", "Details"] if lang == "en" else ["Élément", "Mesure", "Précisions"]
+    if not any(r[2] for r in rows):
+        return [head[:2], *(r[:2] for r in rows)]
+    return [head, *rows]
 
 
 def table_of(bullets: list[str]) -> list[list[str]] | None:
@@ -178,9 +203,12 @@ def table_of(bullets: list[str]) -> list[list[str]] | None:
     return [header] + [[label] + [c[1] for c in cells] for label, cells in items]
 
 
+_MONTH = (r"(?:janv(?:ier)?|f[ée]vr(?:ier)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|ao[uû]t|sept(?:embre)?|"
+          r"oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|"
+          r"may|june?|july?|aug(?:ust)?|sep(?:tember)?|october|november|dec(?:ember)?)\.?")
 _DATE_HEAD = re.compile(
-    r"^\s*(?P<d>(?:(?:janv|f[ée]vr|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|d[ée]c|jan|feb|mar|apr|may|jun|jul|aug|"
-    r"sep)\w*\.?\s(?:19|20)\d{2}|(?:[TQS][1-4]|H[12])\s?(?:19|20)\d{2}|(?:19|20)\d{2}(?:\s?[-–]\s?(?:19|20)?\d{2})?|"
+    rf"^\s*(?P<d>(?:(?:\d{{1,2}}(?:er)?\s+)?{_MONTH}(?:\s+\d{{1,2}},?)?\s+(?:1\d|20)\d{{2}}|"
+    r"(?:[TQS][1-4]|H[12])\s?(?:19|20)\d{2}|(?:1\d|20)\d{2}(?:-\d{2}-\d{2}|\s?[-–]\s?(?:1\d|20)?\d{2})?|"
     r"(?:janv|f[ée]vr|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|d[ée]c)\w*\.?|\d{1,2}/\d{1,2}(?:/\d{2,4})?|"
     r"(?:semaine|week|mois|month|jour|day|J|M)\s?[+-]?\d{1,3}))\s*(?::|–|—|-)\s*(?P<t>.+)$",
     re.I,
@@ -194,9 +222,10 @@ def timeline_of(bullets: list[str]) -> list[tuple[str, str]] | None:
     out = []
     for b in bullets:
         m = _DATE_HEAD.match(_plain(b))
-        if not m or len(m.group("t")) > 150:
+        if not m or len(m.group("t")) > 150 or not m.group("t").strip():
             return None
-        out.append((m.group("d").strip(), m.group("t").strip()))
+        marks = "".join(f" {mark}" for mark in re.findall(r"\[\d{1,2}\]", str(b)))
+        out.append((m.group("d").strip(), m.group("t").strip() + marks))
     return out
 
 
@@ -307,6 +336,8 @@ def expand_deck(title: str, slides: list[dict], media: list[Media], lang: str = 
                 s["layout"], s["timeline"] = "timeline", tl
             elif bullets and (rows := table_of(bullets)):
                 s["layout"], s["table"] = "table", rows
+            elif bullets and "image" not in s and (rows := measurements_of(bullets)):
+                s["layout"], s["table"] = "table", measurement_table(rows, lang)
             elif bullets and (cmp := compare_of(t, bullets)):
                 s["layout"], s["compare"] = "compare", cmp
             elif not bullets and AGENDA_TITLE.match(t):

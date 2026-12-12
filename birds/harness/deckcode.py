@@ -54,9 +54,10 @@ PART = "/customXml/birdDeck.xml"
 # harness code put before the model's script (on the same line, so the script's line numbers hold): birddeck.py,
 # put in the session folder, loaded as the module « birddeck » (the runner's sandbox user may not list its folder by
 # its full path, so the import path cannot find it there)
-HEAD = ("import sys as _s, types as _t; _m = _t.ModuleType('birddeck'); _m.__file__ = 'birddeck.py'; "
-        "_s.modules['birddeck'] = _m; exec(compile(open('birddeck.py', encoding='utf-8').read(), 'birddeck.py', "
-        "'exec'), _m.__dict__); del _s, _t, _m; ")
+_LOAD = ("import sys as _s, types as _t; _m = _t.ModuleType('birddeck'); _m.__file__ = 'birddeck.py'; "
+         "_s.modules['birddeck'] = _m; exec(compile(open('birddeck.py', encoding='utf-8').read(), 'birddeck.py', "
+         "'exec'), _m.__dict__); ")
+HEAD = _LOAD + "del _s, _t, _m; "
 NS = "urn:bird:deck:1"
 ENV = "BIRD_DECK_NATIVE"  # 0: the tool is not offered (make_slides only)
 
@@ -76,15 +77,21 @@ the story, one idea per slide. Each title should say what the evidence means («
 exact titles. A cover needs a specific title and, only if useful, a distinct promise or context. Omit filler \
 (« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
 place. Use the supplied material and tools, never an invented figure about the person's own business. No fabricated quotes or sources. \
-For a requested topic without evidence, pose concrete questions for the audience to decide.
+For a public subject, research before writing. Select one question to answer and build an explanation, not a list \
+of attributes. Lead with the most revealing detail. Use concrete conclusions as titles, not labels like "Key dates". \
+Reconcile units, compare like with like and give the context behind each figure. Tie factual slides to source= and \
+use notes= for the supporting detail. No invented next step or generic closing for a historical subject.
 Choose a visual for each idea. Use a line for a trend, a bar for ranks or small shares, a comparison for choices, \
 a timeline for dates and steps for a process. One standout figure uses big_number, several comparable metrics use \
 kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Reserve bullets for brief \
 lists (at most a third of slides). A message adds an implication, never a repetition. Put the explanation, \
 example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
-illustrates. Without one, choose an editable cover motif to fit the topic. Preserve branding on edits.
+illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
+motif. Without photos use a purposeful visual (e.g. d.custom with native shapes for a labelled diagram). Match \
+theme and accent to the subject. Preserve branding on edits.
 Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
-to keep credits and links in notes without an extra slide. Aim for 7 to 12 slides unless the person specifies a length. \
+to keep credits and links in notes without an extra slide. For a detailed talk aim for 7 to 12 slides. For a simple \
+introduction, four substantive slides plus a cover can suffice. Follow the person's requested length. \
 No padding or repeated summary. Each slide call adds one slide. For a four-slide report with chart and table, \
 use e.g. cover + big_number + chart + table(message="recommendation"). No fifth d.closing() in that case.
 from birddeck import Deck
@@ -95,7 +102,7 @@ auto by theme, none for a plain cover
 d.cover(kicker="")  # optionally image="img1" only if available, replaces motif
 d.section(title, number=1, subtitle="")                # a divider (long decks only)
 d.bullets(title, ["≤ 14 words", ("Label", "text")], message="the one sentence to remember")  # 2-5 items
-d.big_number("330 m", "de hauteur", context="312 m en 1889", title="why it matters")  # one dominant figure
+d.big_number("15 min", "de trajet à vélo", context="30 min à pied", title="Le vélo divise le trajet par deux")
 d.kpis(title, [("2,4 M€", "chiffre d'affaires", "+12 % sur un an"), ("18 %", "marge")], message="")  # 2-4 figures
 d.two_columns(title, ("Avant", ["…", "…"]), ("Après", ["…", "…"]), message="")
 d.compare(title, ["Solaire", "Éolien"], [("Coût", "…", "…"), ("Emprise", "…", "…")], message="")  # 2-6 rows
@@ -112,7 +119,7 @@ for a few parts of one total, no subtotal. Preserve a requested chart type and s
 pass 3.5 with unit="%" (convert the raw ratio 0.035 once). Keep each compared column as a named series. Summarise the decisive \
 comparison in the title or message, with its figures. Use d.table for exact amounts the audience must read.
 d.quote("a real quotation", "Author", role="")
-d.closing("Ce qu'il faut retenir", ["…", "…", "…"], call="the next step")  # optional, counts as a slide
+d.closing("Trajet court et stationnement", ["Le vélo gagne 15 minutes", "Un abri est nécessaire"])  # optional call=
 d.save()
 Every slide method also takes source= (a number of sources.json, e.g. source=1, or a short text such as \
 source="Chiffres communiqués") and notes= (what the speaker says; written for you if omitted). sources.json holds \
@@ -200,14 +207,20 @@ def _media(ctx) -> list:
     """The pictures this turn holds (tools/files.file_media: attachments, free-licence pictures with credit, charts
     of real figures), at most MAX_IMAGES, cached on the turn."""
     got = getattr(ctx, "_deck_media", None)
-    names = tuple(getattr(ctx, "generated_pictures", None) or ())
+    # A failed script can be followed by research or a chart. Don't keep an empty media inventory forever.
+    names = tuple(getattr(ctx, "generated_pictures", None) or ()) + tuple(
+        (key, len(items)) for key in ("charts", "images", "places", "office_photos")
+        if (items := getattr(ctx, key, None)))
     if got is not None and getattr(ctx, "_deck_names", ()) == names:
         return got
     from birds.harness.tools.files import file_media
 
     topic = " ".join([str(getattr(ctx, "request", "") or "")])
     try:
-        got = [m for m in file_media(ctx, topic) if m.data][:MAX_IMAGES]
+        from birds.harness import office_media
+
+        photos = list(getattr(ctx, "office_photos", None) or [])
+        got = office_media.budget((photos + [m for m in file_media(ctx, topic) if m.data])[:MAX_IMAGES])
     except Exception:  # noqa: BLE001 - a picture source that fails is left out
         got = []
     try:
@@ -605,16 +618,20 @@ def _base(ctx, path: str) -> tuple[Path, int, dict, str, dict, bytes]:
     return src, version, fam, found[0], found[1], found[2]
 
 
-def _runnable(code: str) -> str:
+def _runnable(code: str, previous: dict | None = None) -> str:
     """The script with the harness's loader before it, on its first line (its line numbers hold). A ``from __future__``
     line is dropped (it may not follow the loader) and a script that opens with a block (def, for, with…) starts on
     the next line (gate 11/12/2026: both were a syntax error the model could not understand)."""
     code = re.sub(r"(?m)^[ \t]*from[ \t]+__future__[ \t]+import[^\n]*$", "", code)
+    # Keep untouched slides of an older file in their original layout. Never interpolate manifest text as code.
+    head = HEAD
+    if previous is not None and previous.get("art_version") != 2:
+        head = _LOAD + "_m.ART_VERSION = 1; del _s, _t, _m; "
     try:
-        ast.parse(HEAD + code)
+        ast.parse(head + code)
     except SyntaxError:
-        return HEAD.rstrip("; ") + "\n" + code
-    return HEAD + code
+        return head.rstrip("; ") + "\n" + code
+    return head + code
 
 
 def run(agent, args: dict, run_, ctx) -> str:
@@ -624,8 +641,8 @@ def run(agent, args: dict, run_, ctx) -> str:
         raise guard.ToolError("Bird's computer is not available here: use make_slides")
     runs = int(getattr(ctx, "_deck_runs", 0) or 0)
     if runs >= MAX_RUNS:
-        raise guard.ToolError(f"make_deck already ran {MAX_RUNS} times in this turn: deliver with make_slides, or "
-                              "tell the person what could not be done")  # fmt: skip
+        raise guard.ToolError(f"make_deck already ran {MAX_RUNS} times. Explain what remains unverified. "
+                              "Do not replace the file with a template.")
     path = str(args.get("path") or "").strip()
     code = str(args.get("code") or "")
     edits = list(args.get("replace") or [])
@@ -679,9 +696,10 @@ def run(agent, args: dict, run_, ctx) -> str:
         runner.put_file(ctx.config, session, "images.json", json.dumps(metas, ensure_ascii=False).encode())
         runner.execute(ctx.config, "import os\nfor f in ('out.pptx', 'deck.json', 'out.pdf', 'slides.zip'):\n"
                        "    os.path.exists(f) and os.remove(f)\n", timeout=10.0, session=session)  # fmt: skip
-        res = runner.execute(ctx.config, _runnable(code), timeout=RUN_SECONDS, session=session)
+        res = runner.execute(ctx.config, _runnable(code, base[4] if base else None), timeout=RUN_SECONDS, session=session)
     except runner.RunnerError as e:
-        raise guard.ToolError(f"Bird's computer could not run the deck ({e}): use make_slides") from None
+        raise guard.ToolError(f"Bird's computer could not run the deck ({e}). Retry make_deck once, then "
+                              "explain the issue if it persists. Do not claim a delivery.") from None
     if res.get("exit_code") != 0 or res.get("timed_out"):
         why = "the script timed out" if res.get("timed_out") else error_of(guard.redact(str(res.get("stderr") or "")))
         raise guard.ToolError("the deck was not made. Fix these and call make_deck again with the corrected "

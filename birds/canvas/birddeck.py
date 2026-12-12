@@ -47,6 +47,7 @@ from pptx.oxml.ns import nsdecls
 from pptx.util import Emu, Inches, Pt
 
 __all__ = ["Deck", "DeckError", "THEMES", "LAYOUTS"]
+ART_VERSION = 2  # replay older native scripts in their original layout (deckcode._runnable)
 
 # ---------------------------------------------------------------- design tokens
 # Bird's five deck palettes, the same values as birds/canvas/tokens.PRESETS[*]["deck"] + ["office"]["CHART"]
@@ -705,6 +706,41 @@ class Deck:
                        self.c["on-dark"], anchor="m", role="subtitle")
         return True
 
+    def _photo_cover(self, e, m, kicker, subtitle):
+        """Give a portrait the full height of the page and let a landscape claim more width.
+        Fit the copy to the space left by the photograph, including its credit. No crop or overlay."""
+        credit = str(m.get("credit") or "")
+        kicker = str(kicker or "").upper()
+        for minimum in (4.25, 5.2, 6.6):
+            pw = min(H * m["ratio"], W - 2 * M - minimum)
+            tw = W - 2 * M - pw
+            cap_h = text_height([credit], tw, 10) + 0.06 if credit else 0
+            kh = 0.55 if kicker else 0
+            sh = min(1.7, text_height([subtitle], tw, 25)) if subtitle else 0
+            if (kicker and text_width(kicker, 14, True) > tw) or (subtitle and text_height(
+                    [subtitle], tw, 20) > sh):
+                continue
+            # Use two or three well-sized lines for a headline. Never divide the name of the subject.
+            sizes = (88, 78, 70, 64, 58, 52, 48, 42, 38, 36)
+            max_h = min(3.55, H - 2 * M - cap_h - kh - sh - (0.35 if sh else 0))
+            pt = next((pt for pt in sizes if text_height([self.title], tw, pt, True) <= max_h
+                       and all(text_width(word, pt, True) <= tw for word in self.title.split())), None)
+            if not pt:
+                continue
+            th = text_height([self.title], tw, pt, True)
+            top = (H - cap_h - th - kh - sh - (0.35 if sh else 0)) / 2
+            self._picture(e, m, W - pw, 0, pw, H, caption_below=False)
+            if credit:
+                self._text(e, M, H - cap_h - 0.22, tw, cap_h, credit, (10,), self.c["on-dark"], role="credit")
+            if kicker:
+                self._text(e, M, top, tw, 0.36, kicker, (16, 14), self.c["accent2"], True, role="kicker")
+            self._title(e, self.title, M, top + kh, tw, th, "FFFFFF", (pt,), anchor="m")
+            if subtitle:
+                self._text(e, M, top + kh + th + 0.35, tw, sh, subtitle, (25, 22, 20),
+                           self.c["on-dark"], role="subtitle")
+            return True
+        return False
+
     def _items(self, entry, items, x, y, w, h, sizes=(22, 20, 18), marker=True, color=None, head_color=None,
                center=False, ruled=False):  # fmt: skip
         """A short list, one shape per item, spread evenly over ``h`` (a few items never crowd the top)."""
@@ -759,10 +795,13 @@ class Deck:
 
     # ------------------------------------------------------------ the layouts
 
-    def cover(self, image: str | None = None, kicker: str = "", notes: str | None = None) -> None:
+    def cover(self, image: str | None = None, kicker: str = "", notes: str | None = None, source=None) -> None:
         """The title slide: the deck's title and subtitle on the dark colour; ``image`` (an id of images.json)
         sits above or beside the title; ``kicker``: one short line above the title (an event, a date, a team)."""
         e = self._new("cover", self.title, notes, kicker=kicker, bg="dark")
+        # A photograph can use the full width or height. Keep the factual source in
+        # the notes and source index, and the picture credit beside the photograph.
+        e["sources"] = self._cite(e["_where"], source)
         e["_dark"] = True
         # A description of the format and the audience already named above the title
         # adds no information. Retain the original metadata and all substantive subtitles.
@@ -779,6 +818,8 @@ class Deck:
         tw = 6.6 if m else 7.15 if art else W - 2 * M
         if m:
             if self._panorama(e, m, kicker, subtitle):
+                return
+            if ART_VERSION >= 2 and m.get("kind") != "chart" and self._photo_cover(e, m, kicker, subtitle):
                 return
             # Give a short heading more room for its illustration without squeezing a longer subtitle.
             if (m["ratio"] > 1 and text_height([self.title], 5.1, 40, True) <= 2.6
@@ -804,9 +845,11 @@ class Deck:
         if art:
             self._motif(e, 7.85, 0, W - 7.85, H)
 
-    def section(self, title: str, number: int | str | None = None, subtitle: str = "", notes: str | None = None):
+    def section(self, title: str, number: int | str | None = None, subtitle: str = "", notes: str | None = None,
+                source=None):
         """A divider before a part of the deck: a big number and the part's title on the accent's tint."""
         e = self._new("section", title, notes, bg="tint")
+        e["sources"] = self._cite(e["_where"], source)
         s = e["_slide"]
         self._fill(s, 0, 0, 0.35, H, self.c["accent"], e, role="band")
         if number not in (None, ""):
@@ -869,7 +912,13 @@ class Deck:
         if useful, one line of ``context``. ``title``: the sentence that says why it matters."""
         show_label = bool(title and label and _copy_key(title) != _copy_key(label))
         standalone = not show_label and not context and self.motif != "none"
-        e = self._new("big_number", title or label, notes, source, kicker, bg="dark" if standalone else "bg")
+        # A compact headline statistic can occupy the full measure; its definition and
+        # comparison sit together underneath, with no paragraph beside a floating number.
+        display = (ART_VERSION >= 2 and show_label and text_width(str(value), 158, True) <= W - 2 * M
+                   and text_height([label], W - 2 * M, 24, True) <= 0.8
+                   and (not context or text_height([context], W - 2 * M, 18) <= 0.62))
+        dark = standalone or display
+        e = self._new("big_number", title or label, notes, source, kicker, bg="dark" if dark else "bg")
         where = e["_where"]
         self._check_text(where, "value", value, 4)
         self._check_text(where, "label", label, 12)
@@ -877,10 +926,19 @@ class Deck:
         if not re.search(r"\d", str(value)):
             self.problems.append(f"{where}: value « {value} » holds no figure: big_number is for a number "
                                  "(otherwise use bullets with message=)")  # fmt: skip
-        e["_dark"] = standalone
-        self._kicker(e, kicker, color=self.c["on-dark"] if standalone else None)
-        self._title(e, title or label, sizes=(34, 32, 30, 28, 26), color="FFFFFF" if standalone else None)
+        e["_dark"] = dark
+        self._kicker(e, kicker, color=self.c["on-dark"] if dark else None)
+        self._title(e, title or label, sizes=(34, 32, 30, 28, 26), color="FFFFFF" if dark else None)
         width = W - 2 * M
+        if display:
+            sizes = tuple(pt for pt in (204, 190, 174, 158) if text_width(str(value), pt, True) <= width)
+            self._text(e, M, 1.8, width, 3.4, str(value), sizes, _legible(self.c["accent2"], self.c["dark"]),
+                       True, anchor="m", role="value")
+            self._text(e, M, 5.22, width, 0.8, label, (36, 32, 28, 24), "FFFFFF", True, anchor="m", role="label")
+            if context:
+                self._text(e, M, 6.14, width, 0.62, context, (24, 21, 18), self.c["on-dark"], role="context")
+            self._footer(e)
+            return
         # A compact value and its unit read as one phrase across the page. Amounts that
         # need the full line keep their digit groups together, with the caption underneath.
         compact = show_label and text_width(str(value), 112, True) <= 5.85
@@ -960,12 +1018,16 @@ class Deck:
                        align="c", role="message")
         self._footer(e)
 
-    def _column(self, e, col, x, y, w, h):
+    @staticmethod
+    def _column_parts(col):
         if isinstance(col, dict):
             head, items = col.get("title") or col.get("heading") or "", col.get("items") or col.get("text") or []
         else:
             head, items = col[0], col[1]
-        items = [items] if isinstance(items, str) else list(items)
+        return str(head), [items] if isinstance(items, str) else list(items)
+
+    def _column(self, e, col, x, y, w, h):
+        head, items = col
         if len(items) > MAX_ITEMS["column_items"]:
             self.problems.append(f"{e['_where']}: a column has {len(items)} items, at most 5")
             items = items[:5]
@@ -973,6 +1035,27 @@ class Deck:
         self._text(e, x, y, w, 0.5, str(head), (26, 24, 22, 20), self.accent_ink, True, role="column-title")
         self._fill(e["_slide"], x, y + 0.62, w, 0.04, self.c["accent"], e, role="rule")
         self._items(e, items, x, y + 0.95, w, h - 0.95, sizes=(22, 20, 18), marker=True)
+
+    def _paired_statements(self, e, columns, width, message):
+        """Two single statements deserve the same visual weight, not a pair of one-item lists."""
+        if not all(len(items) == 1 and isinstance(items[0], str) and items[0].strip()
+                   and text_width(head, 20, True) <= width for head, items in columns):
+            return False
+        h = 2.45 if message else 3.2
+        sizes = (46, 42, 38, 34, 30, 26)
+        pt = next((pt for pt in sizes if all(text_height(items, width, pt, True) <= h
+                   and all(text_width(word, pt, True) <= width for word in items[0].split())
+                   for _, items in columns)), None)
+        if not pt:
+            return False
+        for i, (head, items) in enumerate(columns):
+            self._check_text(e["_where"], "column title", head, 8)
+            self._check_text(e["_where"], "item", items[0], MAX_WORDS["item"])
+            x = M + i * (width + 0.7)
+            self._text(e, x, 2.4, width, 0.4, head, (20,), self.c["muted"], True, role="column-title")
+            self._text(e, x, 2.98, width, h, items[0], (pt,), self.accent_ink if i else self.c["head"],
+                       True, role="item")
+        return True
 
     def two_columns(self, title: str, left, right, message: str = "", kicker: str = "", source=None,
                     notes: str | None = None) -> None:  # fmt: skip
@@ -982,8 +1065,10 @@ class Deck:
         self._title(e, title)
         h = 3.55 if message else 4.4
         cw = (W - 2 * M - 0.7) / 2
-        self._column(e, left, M, CONTENT_TOP + 0.2, cw, h)
-        self._column(e, right, M + cw + 0.7, CONTENT_TOP + 0.2, cw, h)
+        columns = self._column_parts(left), self._column_parts(right)
+        if ART_VERSION < 2 or not self._paired_statements(e, columns, cw, message):
+            self._column(e, columns[0], M, CONTENT_TOP + 0.2, cw, h)
+            self._column(e, columns[1], M + cw + 0.7, CONTENT_TOP + 0.2, cw, h)
         if message:
             self._check_text(e["_where"], "message", message, MAX_WORDS["message"])
             self._fill(e["_slide"], M, 5.95, W - 2 * M, 0.75, self.c["tint"], e)
@@ -1182,6 +1267,35 @@ class Deck:
             self._items(e, items, tx, y, tw, bh, sizes=(21, 20, 18))
         self._footer(e)
 
+    def _dated_rows(self, e, events):
+        """Long dates or dense event descriptions read down the page, with the copy aligned across rows."""
+        if len(events) < 2 or not all(len(ev) > 1 and str(ev[1]).strip() for ev in events):
+            return False
+        dates, copy = [str(ev[0]) for ev in events], [str(ev[1]) for ev in events]
+        width = W - 2 * M
+        if (len(events) <= 4 and all(text_width(d, 40, True) <= width / len(events) - 0.25 for d in dates)
+                and all(text_height([t], width / len(events) - 0.25, 26) <= 1.4 for t in copy)):
+            return False
+        step = (CONTENT_BOTTOM - CONTENT_TOP) / len(events)
+        h = step - 0.12
+        for dt, pt in ((46, 34), (40, 30), (34, 26), (30, 24), (26, 22), (22, 20), (20, 18), (18, 16)):
+            dw = min(5.5, max(2.5, max(text_width(d, dt, True) for d in dates) + 0.12))
+            tw = width - dw - 0.55
+            if (all(text_height([d], dw, dt, True) <= h for d in dates)
+                    and all(text_height([t], tw, pt) <= h for t in copy)):
+                break
+        else:
+            return False
+        for i, (date, text) in enumerate(zip(dates, copy, strict=True)):
+            y = CONTENT_TOP + step * i
+            self._check_text(e["_where"], "date", date, 4)
+            self._check_text(e["_where"], "event", text, MAX_WORDS["item"])
+            if i:
+                self._fill(e["_slide"], M, y, width, 0.015, self.c["hair"], e, role="rule")
+            self._text(e, M, y + 0.06, dw, h, date, (dt,), self.accent_ink, True, anchor="m", role="date")
+            self._text(e, M + dw + 0.55, y + 0.06, tw, h, text, (pt,), self.c["ink"], anchor="m", role="event")
+        return True
+
     def timeline(self, title: str, events: list, kicker: str = "", source=None, notes: str | None = None) -> None:
         """Dates in order on a line: events = [(date, what happened)], 2-6, ≤ 14 words each."""
         e = self._new("timeline", title, notes, source, kicker)
@@ -1199,13 +1313,22 @@ class Deck:
         interval = n == 2 and all(len(ev) == 1 or not str(ev[1]).strip() for ev in events)
         line_y = 4.05
         inset = 0.28 if interval else cw / 2
+        self._distinct(e["_where"], [ev[1] for ev in events if len(ev) > 1])
+        if ART_VERSION >= 2 and self._dated_rows(e, events):
+            self._footer(e)
+            return
+        date_sizes = (32, 28, 26, 24, 22, 20)
+        if ART_VERSION >= 2 and not interval:
+            common = next((pt for pt in (72, 62, 52, 44, 38)
+                           if all(text_width(str(ev[0]), pt, True) + 0.25 <= cw for ev in events)), None)
+            if common:
+                date_sizes = (common,)
         if interval:
             line = self._fill(e["_slide"], M + inset, 3.03, W - 2 * (M + inset), 2.22, self.c["accent"],
                               e, role="line")
             _curve(line, [(0, 1000), (600, 1000), (400, 0), (1000, 0)], 14, self.c["accent"])
         else:
             self._fill(e["_slide"], M + inset, line_y, W - 2 * (M + inset), 0.05, self.c["hair"], e, role="line")
-        self._distinct(e["_where"], [ev[1] for ev in events if len(ev) > 1])
         for i, ev in enumerate(events):
             date, text = str(ev[0]), str(ev[1]) if len(ev) > 1 else ""
             self._check_text(e["_where"], "date", date, 4)
@@ -1221,7 +1344,8 @@ class Deck:
                     self._fill(e["_slide"], dot - r, point_y - r, r * 2, r * 2, self.c[color],
                                e, MSO_SHAPE.OVAL, "dot")
             else:
-                self._text(e, x + 0.1, 2.95, cw - 0.2, 0.85, date, (32, 28, 26, 24, 22, 20),
+                date_h = 1.25 if date_sizes[0] > 32 else 0.85
+                self._text(e, x + 0.1, 3.8 - date_h, cw - 0.2, date_h, date, date_sizes,
                            self.accent_ink, True, align="c", anchor="b", role="date")
                 dot = x + cw / 2
                 self._fill(e["_slide"], dot - 0.14, line_y - 0.115, 0.28, 0.28, self.c["accent"],
@@ -1466,10 +1590,17 @@ class Deck:
         self._title(e, who, M + 1.0, 5.15, W - 2 * M - 1.6, 0.6, self.accent_ink, (22, 20, 18), anchor="t")
         self._footer(e)
 
-    def closing(self, title: str, takeaways: list, call: str = "", notes: str | None = None) -> None:
+    def closing(self, title: str, takeaways: list, call: str = "", notes: str | None = None, source=None) -> None:
         """The last slide: 2-4 takeaways on the dark colour and, if useful, one call to action (a decision, a next
         step, a contact)."""
-        e = self._new("closing", title, notes, bg="dark")
+        # A bare field label is not an action. Keep any specific instruction, including
+        # ones beginning with these words, and never strip the speaker's own notes.
+        if ART_VERSION >= 2 and _copy_key(call).rstrip(" :") in {
+            "le prochain pas", "prochain pas", "prochaine étape", "prochaines étapes", "la prochaine étape",
+            "appel à l’action", "appel à l'action", "the next step", "next step", "next steps", "call to action",
+        }:
+            call = ""
+        e = self._new("closing", title, notes, source, bg="dark")
         e["_dark"] = True
         s = e["_slide"]
         self._title(e, title, M, 0.7, W - 2 * M, 1.0, "FFFFFF", (36, 34, 32))
@@ -1507,7 +1638,7 @@ class Deck:
 
     def _notes(self, e, *, include_references=False) -> str:
         given = e.get("_notes")
-        if given and not include_references:
+        if given and not include_references and not (e["sources"] and e["layout"] in ("cover", "section")):
             return str(given)
         texts = [b.get("text") for b in e["boxes"] if b.get("role") in ("message", "value", "label", "item", "event",
                  "date", "takeaway", "call", "quote", "text", "subtitle", "step-label", "step-text", "context",
@@ -1569,7 +1700,7 @@ class Deck:
         props.subject = self.subtitle[:200]
         self.prs.save(os.path.join(self.folder, path))
         manifest = {"title": self.title, "subtitle": self.subtitle, "theme": self.theme, "motif": self.motif,
-                    "lang": self.lang,
+                    "lang": self.lang, "art_version": ART_VERSION,
                     "slides": [{k: v for k, v in e.items() if not k.startswith("_")} for e in self.slides],
                     "sources": {str(n): s for n, s in self.sources.items() if n in self.cited},
                     "images": [{"id": i, "credit": self.images[i].get("credit", "")} for i in self.credited]}  # fmt: skip

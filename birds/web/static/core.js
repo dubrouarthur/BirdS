@@ -487,6 +487,9 @@ const atelierLabels = new Map([
   ["glob", "grep_search"], ["read_many_files", "read_file"], ["zoom_image", "read_image"],
   ["tool_search", "search_tools"], ["mcp__bird__calculate", "calculate"],
   ["mcp__bird__get_statistics", "get_statistics"], ["mcp__bird__lookup_entity", "lookup_entity"],
+  ["make_deck", "make_slides"], ["mcp__bird__make_deck", "make_slides"],
+  ["make_word", "make_document"], ["mcp__bird__make_word", "make_document"],
+  ["make_excel", "make_sheet"], ["mcp__bird__make_excel", "make_sheet"],
 ]);
 const displayTool = (tool) =>
   atelierLabels.get(tool) || (typeof tool === "string" && tool.startsWith("mcp__connectors__") ? "connect_mcp" : tool);

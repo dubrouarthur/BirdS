@@ -121,11 +121,8 @@ def build(agent, ctx, session: dict) -> list[Tool]:
     ``agent`` and ``ctx`` are the turn's (``execute.Turn``): the descriptions follow the conversation exactly as in
     Bird's loop (an office file held, a draft shown, native documents available)."""
     names = offered(agent, session)
-    docs = bool(getattr(ctx, "docs_native", False))
     product = [t for t in agent.tools if t["function"]["name"] in names]
-    if docs:  # one spreadsheet (owner 12/12/2026): a new table is make_excel, never also the one-table template
-        product = [t for t in product if t["function"]["name"] != "make_sheet" or "make_excel" not in
-                   {m["function"]["name"] for m in getattr(agent, "_meta", [])}]  # fmt: skip
+    # Apply the same native writers as the chat before exposing tools to Qwen Code.
     product = agentfirst.adapt(product, ctx)
     allowed = set(session.get("tools") or ())
     meta = [t for t in getattr(agent, "_meta", []) if t["function"]["name"] in META_EXPOSED

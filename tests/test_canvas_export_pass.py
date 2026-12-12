@@ -1,6 +1,6 @@
 """Deck exports match the preview (review of 2 December 2026): charts drawn once in the deck's .docx with their
 source, nothing silently cut from the .pptx (rows, steps, code lines, long titles), the text beside a table kept,
-the cover title placed low as in the preview, the night theme's table, code panel and pills."""
+the cover title positioned for the background, the night theme's table, code panel and pills."""
 
 from __future__ import annotations
 
@@ -83,11 +83,26 @@ def test_long_titles_are_never_cut():
     assert title.endswith("dans la transition") and "…" not in title
 
 
-def test_cover_title_sits_low_just_above_the_subtitle():
-    s = list(_prs(_deck()).slides)[0]
+def test_plain_cover_centres_the_words_without_a_generated_date_or_background_shapes():
+    s = _prs(_deck()).slides[0]
     t = s.shapes.title
     sub = next(sh for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == "Comité de pilotage")
-    assert t.top + t.height <= sub.top and (t.top + t.height) / H > 0.6  # as .cv-cover: title anchored low
+    assert len(s.shapes) == 2 and t.top + t.height <= sub.top
+    assert abs(t.top - (H - sub.top - sub.height)) <= 1
+
+
+def test_photo_cover_title_sits_low_just_above_the_subtitle(tmp_path):
+    from pptx import Presentation
+
+    doc = _deck()
+    photo = images.generated("atelier équipe", "g1", "corporate", "fr")
+    doc["cover"] = {"media": photo.id}
+    path = tmp_path / "photo.pptx"
+    deck_pptx.build(path, doc, [photo])
+    s = Presentation(path).slides[0]
+    t = s.shapes.title
+    sub = next(sh for sh in s.shapes if sh.has_text_frame and sh.text_frame.text == "Comité de pilotage")
+    assert t.top + t.height <= sub.top and (t.top + t.height) / H > 0.6  # as .cv-cover.has-img
 
 
 def test_night_theme_table_without_white_grid_code_panel_and_dark_pills():

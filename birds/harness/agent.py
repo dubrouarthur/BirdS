@@ -2898,6 +2898,17 @@ class Agent:
                                                    office=bool(ctx.office), deck=deck_native, docs=docs_native)
             if hint_line:
                 messages[-1]["content"] += hint_line
+            # Only a fresh Office request can reuse the public article's credited photograph.
+            # Attachments, prior versions and explicit image requests keep their chosen sources.
+            if not (picture_task or editing or review_focus or run.privacy or attached or ctx.office):
+                ctx.office_subject = next((name for name in af_hinted if name in ("make_deck", "make_word")), "")
+                if (ctx.office_subject == "make_deck" and ctx.search is not None
+                        and {"web_search", "lookup_entity"} <= self._allowed()
+                        and agentfirst.public_research_allowed(req)):
+                    messages[-1]["content"] += (
+                        "\n(For a public subject use lookup_entity(article=true) for evidence and a credited picture. "
+                        "Build a visual explanation with make_deck. Cite the source numbers in source=, give the "
+                        "speaker one specific insight per slide in notes=. Follow the user's source constraints.)")
             if deck_native and not editing and not review_focus:
                 from birds.harness import deckrender
 
@@ -3813,7 +3824,8 @@ class Agent:
                         # a give-up while relevant tools were never tried (the production failure of 10/12/2026: a
                         # web search refused with 429, then « je ne peux pas remplir le tableau » with the official
                         # statistics one call away): sent back with those tools named; the model decides
-                        available = (self._allowed() - routed) | {t["function"]["name"] for t in self._meta}
+                        available = (self._allowed() - routed - set(agentfirst.native_writers(ctx))) | {
+                            t["function"]["name"] for t in self._meta}
                         names = agentfirst.untried(run.steps, available, af_hinted)
                         if names:
                             af_rounds += 1
@@ -3848,12 +3860,19 @@ class Agent:
                             gen += 1
                             continue
                     # ---- end docturn
-                    # ---- make_word / make_excel failed, answered as if made (doccode.py, live 12/12/2026): once
-                    if (af and run.stop_reason == "answer" and getattr(ctx, "docs_native", False)
+                    # A failed native write is not a delivery. Give the model one chance to repair the script.
+                    if (af and run.stop_reason == "answer" and agentfirst.native_writers(ctx)
                             and "doccode:unfinished" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
                         from birds.harness import doccode
 
                         unfinished = doccode.unfinished(run.steps, ctx)
+                        if (not unfinished and getattr(ctx, "office_subject", "") == "make_deck"
+                                and not run.files and not ctx.files and not run.privacy and not correcting
+                                and not any(s.tool == "make_deck" or s.decision.startswith("denied") for s in run.steps)
+                                and any(s.tool in ("lookup_entity", "read_page", "web_search", "get_statistics")
+                                        and not s.error for s in run.steps)):
+                            # A research card alone is not the requested PowerPoint.
+                            unfinished = "make_deck"
                         if unfinished:
                             run.notes.append("doccode:unfinished")
                             spare = max(spare, gen + 3 - cfg.max_steps)
@@ -3861,7 +3880,10 @@ class Agent:
                                 self._reset("check")
                             messages.append({"role": "assistant", "content": parsed["content"],
                                              "reasoning_content": parsed["reasoning"]})  # fmt: skip
-                            messages.append({"role": "tool", "content": doccode.unfinished_note(unfinished, run.lang)})
+                            note = doccode.unfinished_note(unfinished, run.lang)
+                            if unfinished == "make_deck" and not any(s.tool == unfinished for s in run.steps):
+                                note = "The research is ready but the requested presentation is missing. " + agentfirst.writer_help(unfinished)
+                            messages.append({"role": "tool", "content": note})
                             gen += 1
                             continue
                     # ---- end doccode
@@ -4724,6 +4746,13 @@ class Agent:
                 }
                 break
             bad_streak = 0 if ok else bad_streak + 1
+            if (af and bad_streak == 2 and "office:redirect" not in run.notes and run.steps
+                    and run.steps[-1].decision == "rejected" and any(
+                        run.steps[-1].error == agentfirst.writer_help(name) for name in agentfirst.native_writers(ctx).values())):
+                # The model can ask for both old routes before switching to the native writer.
+                # Grant exactly one more generation, never a successful step or a fabricated deliverable.
+                run.notes.append("office:redirect")
+                bad_streak = 1
             if (bad_streak >= 2 and not stuck_searched and getattr(cfg, "canvas_sink", None) is None
                     and time.monotonic() < deadline - 15):
                 # two refused calls in a row (a tool not offered, arguments it could not fix): the model said what it
@@ -5001,6 +5030,9 @@ class Agent:
         step = Step(generation=gen, tool=name, arguments=raw_args if isinstance(raw_args, dict) else {})
         step.repairs.extend(pre_notes or [])
         args, err = guard.validate_args(name, raw_args, self.cfg.allowed_tools, step.repairs)
+        if getattr(ctx, "agent_first", False) and name in self.cfg.allowed_tools:
+            if writer := agentfirst.native_writers(ctx).get(name):
+                err = agentfirst.writer_help(writer)
         if name in routed and name in self.cfg.allowed_tools:
             # not offered for this request (route): calling it anyway is not allowed, and the error names what IS
             # offered (never « call it again » for a tool the next call would refuse too)

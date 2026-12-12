@@ -307,6 +307,12 @@ def _image(ctx, summary: dict) -> dict | None:
     artist = http.clean((meta.get("Artist") or {}).get("value"), 80)
     # a Wikimedia thumbnail URL: the proxy fetches it from upload.wikimedia.org (thumb.wikimedia.org redirects there)
     src = src.replace("://thumb.wikimedia.org/", "://upload.wikimedia.org/").split("?", 1)[0]
+    if getattr(ctx, "office_subject", ""):
+        # A licence sufficient to *display* a thumbnail may not permit reuse in an editable document.
+        from birds.harness import office_media
+
+        if office_media.commons_file(src) == fname and (rights := office_media.commons_licence({"extmetadata": meta})):
+            ctx.office_rights = (src, rights)
     return {"src": src, "w": int(th.get("width") or 0), "h": int(th.get("height") or 0), "license": lic,
             "artist": artist, "page": "https://commons.wikimedia.org/wiki/File:" + quote(fname.replace(" ", "_"))}  # fmt: skip
 
@@ -469,6 +475,51 @@ def _asked(name: str, ctx) -> str:
 
 def _desc(h: dict) -> str:
     return http.clean(str(h.get("description") or ""), 120)
+
+
+def _office_photo(ctx, w: dict) -> str:
+    """Reuse the exact Commons file just identified. Never send the user's text to an image provider."""
+    from birds.harness import agentfirst
+    from birds.harness import office_media as om
+
+    writer = getattr(ctx, "office_subject", "")
+    src, rights = getattr(ctx, "office_rights", ("", None))
+    if not (writer and rights and getattr(ctx, "web_ok", False) and src == (w.get("image") or {}).get("src")):
+        return ""
+    if (getattr(ctx, "search_scope", None) or {}).get("sources", "web") != "web":
+        return ""
+    request = str(ctx.request)
+    if not agentfirst.public_research_allowed(request):
+        return ""
+    if re.search(r"\b(?:sans|pas d[e’']|aucune?|no|without|avoid|exclude|ne .*pas)\s*(?:d['’]|aucune? |any )?"
+                 r"(?:images?|photos?|illustrations?|visuels?|pictures?|photographs?)\b|\b(?:text[ -]only|texte seul)\b",
+                 request, re.I):
+        return ""
+    if writer == "make_word" and not re.search(r"\b(?:illustr\w+|photos?|images?|pictures?)\b", request, re.I):
+        return ""
+    subject = om.words(w["title"])
+    if not subject or not subject <= om.words(request) or not re.fullmatch(
+            r"https://upload\.wikimedia\.org/wikipedia/commons/thumb/[a-f0-9]/[a-f0-9]{2}/[^/?#]+/\d+px-[^/?#]+\.(?:png|jpe?g)",
+            src, re.I):
+        return ""
+    photos = getattr(ctx, "office_photos", None) or []
+    if len(photos) >= 2 or any(m.source == w["image"]["page"] for m in photos):
+        return ""
+    # Standard Commons thumbnail sizes. Use the same host, path and filename that the licence was checked for.
+    url = re.sub(r"/\d+px-", "/960px-", src, count=1)
+    try:
+        raw = om.Fetcher(ctx.http, ctx.config).image(url)
+        media = om.prepare(raw, f"entity{len(photos) + 1}", "web", title=w["title"], alt=w["title"],
+                           credit=f"{rights['author']} — {rights['licence']} — Wikimedia Commons",
+                           licence=rights["licence"], source=w["image"]["page"])
+    except Exception:  # noqa: BLE001 - optional media never costs the research result
+        return ""
+    if media.w < 400 or media.h < 260:
+        return ""
+    ctx.office_photos = [*photos, media]
+    ref = f"img{len(ctx.office_photos)}"
+    use = f'd.cover(image="{ref}") or d.image_text(title, "{ref}", text=...)' if writer == "make_deck" else f'd.image("{ref}")'
+    return f"\nVerified photo of this entry available in {writer}: {use}. Credit is automatic."
 
 
 def _agent_text(ctx, w: dict, extract: str, lines: str, fixed: str, lang: str, n_src: int) -> str:
@@ -734,7 +785,10 @@ def _lookup(args: dict, ctx) -> str:
     fixed_en = (f"\nSpelling corrected: the user wrote '{asked}'. Name '{w['title']}' and say it in passing, once "
                 f"('{w['title']} (spelling corrected)'), without dwelling on it." if respelt else "")  # fmt: skip
     if getattr(ctx, "agent_first", False):  # the 35B's agent loop: a chat answer or a deliverable, its choice
-        return _agent_text(ctx, w, extract, lines, fixed_fr if lang == "fr" else fixed_en, lang, n_src)
+        # A long article may be truncated for the model. Keep the usable image reference near the front.
+        photo = _office_photo(ctx, w)
+        return (photo.strip() + "\n" if photo else "") + _agent_text(
+            ctx, w, extract, lines, fixed_fr if lang == "fr" else fixed_en, lang, n_src)
     if lang == "fr":
         return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "." + fixed_fr
                 + (f" Résumé Wikipédia : {extract}" if extract else "")
