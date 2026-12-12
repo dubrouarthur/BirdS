@@ -6,7 +6,7 @@ import pytest
 
 from birds.harness.agent import Run, Step
 from birds.web import canvas_work
-from birds.workshop.engine import Mapper, classify
+from birds.workshop.engine import Mapper, classify, failure
 
 
 def step(name, args, text, failed=False, lang="fr"):
@@ -27,7 +27,19 @@ def test_shell_errors_have_an_error_code_in_the_saved_conversation():
     assert failed["info"]["work"]["exit"] == 7 and "code 7" in failed["summary"]
     # A successful command can print an earlier command's diagnostics.
     assert step("run_shell_command", {}, "Exit Code: 7")["status"] == "done"
+    assert step("run_shell_command", {}, "Command timed out")["status"] == "done"
+    assert step("run_shell_command", {}, "Command was cancelled")["status"] == "done"
     assert step("run_shell_command", {}, "Command timed out", failed=True)["code"] == "timeout"
+    assert step("run_shell_command", {}, "Command was cancelled", failed=True)["code"] == "cancelled"
+    no_exit = step("run_shell_command", {}, "permission denied", failed=True)
+    assert no_exit["status"] == "error" and "code" not in no_exit["summary"]
+    assert no_exit["info"]["work"]["exit"] is None
+
+
+@pytest.mark.parametrize("reason", ["relay_down", "quota", "busy", "budget", "context", "crash", "stopped", "timeout"])
+def test_engine_failures_cannot_attest_to_a_git_save(reason):
+    assert "enregistr" not in failure(reason, "fr")
+    assert "saved" not in failure(reason, "en")
 
 
 @pytest.mark.parametrize("lang,one", [("fr", "1 ligne"), ("en", "1 line")])

@@ -385,3 +385,56 @@ def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp
             req.canvas = {"project": {"id": token, "head": repo.ref()}, "doc": doc}
             plan = Plan(mode="patch", kind="code", aid=plan.aid, base=doc, version=i + 1)
             history += [dict(role="user", content=words), dict(role="assistant", content=run.answer)]
+
+
+def test_real_cli_failed_check_unrelated_success_and_retry(tmp_path, local_machine, monkeypatch):
+    """The model says 'Terminé.' on every turn, even when its own final tool call failed."""
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    history, results = [], []
+    check = ("run_shell_command", {"command": "python3 main.py", "description": "Exécuter le test"})
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        for i, words in enumerate(["Écris puis vérifie le script.", "Corrige la sortie.", "Corrige et teste à nouveau."]):
+            machine.home = tmp_path / f"task{i}"
+            machine.home.mkdir()
+            path = {"file_path": str(machine.home / "project/main.py")}
+            read = ("read_file", path)
+            machine.actions = [
+                [("write_file", {**path, "content": "raise SystemExit(4)\n"}), check,
+                 ("run_shell_command", {"command": "echo OK", "description": "Afficher du texte"}), None],
+                [read, ("edit", {**path, "old_string": "nonexistent_value", "new_string": "x"}), None],
+                [check, read, ("edit", {**path, "old_string": "raise SystemExit(4)", "new_string": "print('OK')"}),
+                 ("run_shell_command", {**check[1], "description": "Vérifier après correction"}), None],
+            ][i]
+            req.messages = [*history, {"role": "user", "content": words}]
+            events = []
+            ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
+                      cancel=threading.Event(), emit=events.append)
+            ctx.atelier_receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, f"{i:022d}")
+            projects = instance(remote, tmp_path, f"cache{i}")
+            monkeypatch.setattr(codegit_web, "STORE", projects)
+            invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
+            run = invoke(agent, plan, req, ctx, user_sent=words, words=words, history=history, lang="fr", system=None)
+            assert not run.report.get("engine_failure") and not machine.actions
+            assert len([e for e in events if e["type"] == "step" and e["status"] == "error"]) == 1
+            row = ctx.atelier_receipt.read()
+            assert row["end"] and not row["failed"] and row["incomplete"] is (i != 2)
+            assert "python3 main.py" not in str(row) and "nonexistent_value" not in str(row)
+            recovered = ctx.atelier_receipt.events(row, instance(remote, tmp_path, f"reconnect{i}"))
+            if i != 1:
+                assert ("Vérifiez le résultat" in recovered[-3]["content"]) is (i == 0)
+                if i == 0:
+                    token = run.canvas["project"]["id"]
+                repo = projects.open(token)
+                req.canvas = {"project": {"id": token, "head": repo.ref()}, "doc": run.canvas["doc"]}
+                plan = Plan(mode="patch", kind="code", aid=plan.aid, base=run.canvas["doc"], version=1 + i // 2)
+            else:
+                assert not recovered and not getattr(run, "canvas", None)
+            assert "python3 main.py" not in run.answer and "nonexistent_value" not in run.answer
+            history += [dict(role="user", content=words), dict(role="assistant", content=run.answer)]
+            results.append(run.answer)
+    assert remote.calls.count("commit") == 2 and repo.files_at(None)["main.py"] == b"print('OK')\n"
+    assert "Terminé." not in results[0] and "commande" in results[0] and "code 4" in results[0]
+    assert "Terminé." not in results[1] and "Aucun fichier modifié." in results[1]
+    assert "nouvel essai" in results[2] and "1 échec sur 2 commandes" in results[2]

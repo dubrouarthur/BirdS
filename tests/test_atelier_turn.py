@@ -286,3 +286,104 @@ def test_web_design_instructions_in_system_prompt_and_machine_skill(scenario, la
     for phrase in phrases:
         assert phrase in body
     assert "check_page" not in body  # this CLI has a shell, not the canvas loop's browser tool
+
+
+def _stream(ws, actions, answer, denied=False):
+    """Feed the private runner stream through the engine and web adapter."""
+    events = []
+    for i, (name, args, failed) in enumerate(actions):
+        use = {"type": "tool_use", "name": name, "input": args, "id": str(i)}
+        events.append({"type": "assistant", "message": {"content": [use]}})
+        if failed is None:
+            continue
+        result = {"type": "tool_result", "tool_use_id": str(i), "is_error": failed,
+                  "content": "private-output\nExit Code: 9" if failed else "private-output"}
+        events.append({"type": "user", "message": {"content": [result]}})
+    events.append({"type": "result", "subtype": "success", "result": answer,
+                   "permission_denials": [{"reason": "private-detail"}] if denied else []})
+    ws.read = lambda *a, **kw: {"text": "\n".join(map(json.dumps, events)), "status": "done", "exit_code": 0}
+
+
+def test_unresolved_failure_preserves_diagnostic_without_exposing_arguments(scenario, capsys):
+    args, _, _, ws = scenario
+    events = []
+    args["ctx"].emit = events.append
+    same = {"command": "private-cmd"}
+    _stream(ws, [("run_shell_command", {**same, "directory": "one"}, True),
+                 ("run_shell_command", {**same, "directory": "two"}, False)],
+            "**Done!** All tests passed.\nThe dependency is missing.\n```\nDone!\n```")
+    run, changes = turn.drive(**{**args, "lang": "en"})
+    assert not changes and "exit code 9" in run.answer and "All tests passed" not in run.answer
+    assert "The dependency is missing.\n```\nDone!\n```" in run.answer
+    log = _last_event(capsys)
+    assert log["outcome"] == "partial" and log["reason"] == "tool_error"
+    assert "private-" not in str([log, run.answer, run.report, events, run.steps])
+
+
+@pytest.mark.parametrize("actions,denied,expected", [
+    ([("edit", {"file_path": "one.py"}, True)], False, "file change failed"),
+    ([("mcp__bird__calculate", {"question": "x"}, True)], False, "workspace action failed"),
+    ([("read_file", {"file_path": "one.py"}, None)], False, "returned no result"),
+    ([], True, "not authorized"),
+])
+def test_unconfirmed_project_change(scenario, actions, denied, expected):
+    args, _, _, ws = scenario
+    _stream(ws, actions, "I updated the page. Check your environment.", denied)
+    run, changes = turn.drive(**{**args, "lang": "en"})
+    assert not changes and expected in run.answer and "updated" not in run.answer
+    assert run.report["atelier_incomplete"] and "Check your environment." in run.answer
+    assert "private-" not in str(run.report)
+
+
+def test_overlapping_success_cannot_clear_a_failure():
+    checks = turn._Checks()
+    call = {"tool": "run_shell_command", "arguments": {"command": "pytest"}}
+    for i, status in [(0, "running"), (1, "running"), (0, "error"), (1, "done")]:
+        checks.observe({**call, "index": i, "status": status})
+    assert "failed" in checks.notice("en") and "retry" not in checks.notice("en")
+    for status in ("running", "done"):
+        checks.observe({**call, "index": 2, "status": status})
+    assert "on retry" in checks.notice("en")
+
+
+def test_partial_save_preserves_the_reason_but_not_in_reports(scenario, capsys):
+    from birds.envs.sync import Accepted
+
+    args, _, _, ws = scenario
+    ws.harvest = lambda *_: Accepted(None, skipped=[{"path": "private-file", "why": "large"}])
+    _stream(ws, [("write_file", {"file_path": "private-file", "content": "private-data"}, False)],
+            "C’est fait. J’ai enregistré le fichier.")
+    run, changes = turn.drive(**args)
+    assert not changes and "non enregistrés" in run.answer and "C’est fait" not in run.answer
+    assert "J’ai enregistré" not in run.answer and run.report["atelier_incomplete"]
+    log = _last_event(capsys)
+    assert log["reason"] == "partial_save" and "private-" not in str([log, run.report])
+
+
+def test_stop_after_launch_takes_precedence_over_a_missing_result(scenario):
+    args, _, _, ws = scenario
+    stops = []
+
+    def start(*a, **kw):
+        args["ctx"].cancel.set()
+        return {"id": "test1"}
+
+    ws.start = start
+    ws.stop = lambda tid, **kw: stops.append(tid)
+    run, changes = turn.drive(**args)
+    assert stops == ["test1"] and not changes and run.report["engine_failure"] == "stopped"
+    assert run.answer == "Arrêté à votre demande."
+
+
+def test_new_project_failure_keeps_explanation_and_honours_consent():
+    from birds.harness.agent import Run
+
+    def execute(**kw):
+        return Run(answer="Terminé. J’ai créé le projet. Le paquet n’est pas disponible."), []
+
+    req = Obj(atelier_turn=execute, runner_ask=True)
+    call = (Obj(cfg=Obj()), req, Obj(), {"token": "p", "words": "crée", "new": True}, "crée", [], "fr", False)
+    assert turn.attempt(*call) is None
+    req.runner_ask = False
+    run = turn.attempt(*call)
+    assert run.answer == "Le paquet n’est pas disponible.\n\nAucun fichier n’a été enregistré dans le projet."

@@ -158,11 +158,12 @@ class Receipt:
         self.end(head, row.get("aid"), row.get("base"), True)
         return self.read()
 
-    def end(self, head, aid, version, failed):
+    def end(self, head, aid, version, failed, *, incomplete=False):
         if self.started:
             try:
                 self.store.update_session(self.id, lambda row: {**row, "end": True, "head": head,
-                                                                "aid": aid, "base": version, "failed": failed})
+                                                                "aid": aid, "base": version, "failed": failed,
+                                                                "incomplete": incomplete})
             except Exception:  # noqa: BLE001 - the Git save already stands
                 pass
 
@@ -229,6 +230,9 @@ class Receipt:
                      " Task completion could not be confirmed. Please check the result.")
         elif row.get("failed"):
             text += " La tâche a été interrompue." if fr else " The task was interrupted."
+        elif row.get("incomplete"):
+            text += (" Au moins une étape n’a pas abouti. Vérifiez le résultat." if fr else
+                     " At least one step did not complete successfully. Check the result.")
         return [*events, {"type": "answer", "content": text, "stop_reason": "answer"},
                 {"type": "final"}, {"type": "done"}]
 

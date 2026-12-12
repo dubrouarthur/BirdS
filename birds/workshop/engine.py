@@ -244,12 +244,12 @@ _EXIT = re.compile(r"^(?:Command exited with code|Exit Code):[ \t]*(-?\d{1,5})\s
 def shell_outcome(text: str, is_error: bool) -> dict:
     """What a shell step's result says (the engine's own words): exit code, timed out, cancelled, the output."""
     t = str(text or "")
-    timed_out = t.startswith("Command timed out")
-    cancelled = t.startswith(("Command was cancelled", "Command cancelled"))
+    timed_out = is_error and t.startswith("Command timed out")
+    cancelled = is_error and t.startswith(("Command was cancelled", "Command cancelled"))
     # Qwen 0.29.9 gives a failed command's diagnostic and exit code, but only
     # stdout for success. Console output can itself quote a previous exit code.
     matches = _EXIT.findall(t) if is_error else []
-    code = int(matches[-1]) if matches else (124 if timed_out else 1 if is_error else 0)
+    code = int(matches[-1]) if matches else (None if is_error else 0)
     out = t
     if is_error and t.startswith("Command exited with code") and "\n" not in t:
         out = ""
@@ -266,12 +266,14 @@ def _step(index: int, tool: str, arguments: dict, status: str, summary: str = ""
 
 SUMMARY = {
     "fr": {"run": "Commande exécutée (code {code})", "run_fail": "La commande a échoué (code {code})",
+           "cancelled": "Commande annulée", "run_error": "La commande a échoué",
            "timeout": "Délai de la commande dépassé", "write": "{path} écrit ({lines} lignes)",
            "write_one": "{path} écrit (1 ligne)",
            "edit": "{path} modifié (+{added} −{removed})", "read": "{path} lu", "search": "Recherche dans le projet",
            "files": "Fichiers du projet listés", "error": "Étape en échec", "web": "Recherche sur le web",
            "fetch": "Page lue", "done": "Étape terminée", "todo": "Plan mis à jour"},
     "en": {"run": "Command ran (exit {code})", "run_fail": "The command failed (exit {code})",
+           "cancelled": "Command cancelled", "run_error": "The command failed",
            "timeout": "Command timed out", "write": "{path} written ({lines} lines)",
            "write_one": "{path} written (1 line)",
            "edit": "{path} edited (+{added} −{removed})", "read": "{path} read", "search": "Searched the project",
@@ -413,12 +415,19 @@ class Mapper:
             from birds.harness.tools.actions import terminal_card
 
             got = shell_outcome(text, failed)
-            failed = failed or got["timed_out"] or got["exit_code"] not in (0, None)
+            exit_code = got["exit_code"]
             card = terminal_card(str(args.get("command") or "")[:4000],
-                                 {**got, "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh")  # fmt: skip
-            info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": got["exit_code"]})
-            summary = self.t("timeout") if got["timed_out"] else self.t("run_fail" if failed else "run", code=got["exit_code"])
-            code = "timeout" if got["timed_out"] else "engine_tool" if failed else None
+                                 {**got, "exit_code": exit_code if exit_code is not None else 1,
+                                  "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh")  # fmt: skip
+            info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": exit_code})
+            code = "engine_tool" if failed else None
+            if got["timed_out"] or got["cancelled"]:
+                code = "timeout" if got["timed_out"] else "cancelled"
+                summary = self.t(code)
+            elif failed and not exit_code:
+                summary = self.t("run_error")
+            else:
+                summary = self.t("run_fail" if failed else "run", code=exit_code)
             events.append(_step(index, name, shown, "error" if failed else "done", summary, secs, preview, info, code))
             events.append({"type": "widget", "index": index, "widgets": [card]})
             return events
@@ -505,37 +514,28 @@ def _usage(u) -> dict:
 # ------------------------------------------------------------------ failures in calm words
 
 FAILURES = {
-    "relay_down": ("Le modèle de Bird ne répond pas depuis l'espace de travail pour le moment. Vos fichiers sont "
-                   "enregistrés ; réessayez dans un instant.",
-                   "Bird's model is not answering the workspace right now. Your files are saved; try again in a "
-                   "moment."),
-    "quota": ("La limite d'usage de l'espace de travail est atteinte pour l'instant. Ce qui est fait est enregistré ; "
-              "réessayez dans quelques minutes.",
-              "The workspace's usage limit is reached for now. What is done is saved; try again in a few minutes."),
-    "busy": ("Le modèle de Bird est très demandé en ce moment. Ce qui est fait est enregistré ; réessayez dans un "
-             "instant.",
-             "Bird's model is very busy right now. What is done is saved; try again in a moment."),
-    "auth": ("L'accès de l'espace de travail au modèle a expiré. Relancez votre demande : un nouvel accès est créé.",
-             "The workspace's access to the model expired. Send your request again: a new access is made."),
-    "budget": ("J'ai atteint la limite de ce tour (nombre d'étapes ou durée). Ce qui est fait est enregistré ; "
-               "dites « continue » pour la suite.",
-               "I reached this turn's limit (steps or time). What is done is saved; say « continue » to go on."),
-    "context": ("Le travail est devenu trop long pour un seul tour. Ce qui est fait est enregistré ; dites « continue » "
-                "pour reprendre à partir de là.",
-                "The work grew too long for one turn. What is done is saved; say « continue » to pick up from there."),
-    "crash": ("Le travail s'est arrêté de façon inattendue. Ce qui a été fait est enregistré ; vous pouvez relancer "
-              "votre demande.",
-              "The work stopped unexpectedly. What was done is saved; you can send your request again."),
-    "stopped": ("Arrêté à votre demande. Ce qui a été fait est enregistré.",
-                "Stopped as you asked. What was done is saved."),
+    # Only the project summary can attest to saved files after a Git commit.
+    "relay_down": ("Le modèle de Bird ne répond pas pour le moment. Réessayez dans un instant.",
+                   "Bird’s model is not responding. Try again in a moment."),
+    "quota": ("La limite d’usage de l’Atelier est atteinte. Réessayez dans quelques minutes.",
+              "The workspace usage limit has been reached. Try again in a few minutes."),
+    "busy": ("Le modèle de Bird est très demandé en ce moment. Réessayez dans un instant.",
+             "Bird’s model is busy. Try again in a moment."),
+    "auth": ("L’accès de l’Atelier au modèle a expiré. Relancez votre demande pour le renouveler.",
+             "The workspace’s access to the model expired. Send your request again to renew it."),
+    "budget": ("J’ai atteint la limite de ce tour (nombre d’étapes ou durée). Dites « continue » pour reprendre.",
+               "I reached this turn’s limit on steps or time. Say “continue” to resume."),
+    "context": ("Le travail est devenu trop long pour un seul tour. Dites « continue » pour reprendre.",
+                "The task was too long for one turn. Say “continue” to resume."),
+    "crash": ("Le travail s’est arrêté de façon inattendue. Vous pouvez relancer votre demande.",
+              "The task stopped unexpectedly. You can send your request again."),
+    "stopped": ("Arrêté à votre demande.", "Stopped at your request."),
     "save": ("Je n’ai pas pu confirmer la sauvegarde. Vérifiez la dernière version du projet.",
              "I could not confirm the save. Check the latest project version."),
-    "unavailable": ("L'espace de travail n'est pas prêt pour le moment. Vos fichiers sont en sûreté ; réessayez dans "
-                    "un instant.",
-                    "The workspace is not ready right now. Your files are safe; try again in a moment."),
-    "timeout": ("Le travail a dépassé le temps prévu pour ce tour. Ce qui est fait est enregistré ; dites « continue » "
-                "pour la suite.",
-                "The work took longer than this turn allows. What is done is saved; say « continue » to go on."),
+    "unavailable": ("L’Atelier est indisponible pour le moment. Réessayez dans un instant.",
+                    "The workspace is unavailable. Try again in a moment."),
+    "timeout": ("Le travail a dépassé le temps prévu pour ce tour. Dites « continue » pour reprendre.",
+                "The task took longer than this turn allows. Say “continue” to resume."),
 }  # fmt: skip
 
 
@@ -583,6 +583,7 @@ class TurnResult:
     ms: int | None = None
     session: str = ""
     exit_code: int | None = None
+    denied: int = 0
 
 
 def history_prompt(prompt: str, history: list[dict] | None, lang: str = "fr") -> str:
@@ -775,7 +776,7 @@ class EngineTurn:
                 else answer + "\n\n" + failure(reason, self.lang)  # fmt: skip
         return TurnResult(ok=not reason, answer=answer, reason=reason, saved=saved, usage=usage,
                           steps=int(self.mapper.st.get("steps") or 0), turns=res.get("turns"), ms=res.get("ms"),
-                          session=self.st.get("session", ""), exit_code=exit_code)  # fmt: skip
+                          session=self.st.get("session", ""), exit_code=exit_code, denied=res.get("denied", 0))  # fmt: skip
 
 
 # ------------------------------------------------------------------ what the machine offers
