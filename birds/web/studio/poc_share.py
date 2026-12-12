@@ -53,7 +53,7 @@ MAX_INTRO, MAX_AUTHOR, MAX_COMMENT = 300, 40, 300
 MAX_MESSAGES, MAX_MESSAGE = 12, 4000  # a visitor's conversation, kept by their page only
 MAX_FILES, MAX_FILE_CHARS = 2, 200_000  # a visitor's attached text files, read and never kept
 TURN_PASSAGES = 24  # passages of the ticked documents sent with one visitor's turn (BM25 on their question)
-CONV = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
+CONV = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")  # the page's own uuid
 
 
 def enabled(raw: str | None = None) -> bool:
@@ -563,7 +563,7 @@ def register(app, pcfg: PocShareConfig, *, guard_request, client_ip, studio_cfg,
         payload["agent"]["tools"] = [t for t in payload["agent"]["tools"] if t in studio_cfg.tools and t not in poc.NEVER]
         question = body.messages[-1].content
         chat = {"messages": [m.model_dump() for m in body.messages[-MAX_MESSAGES * 2:]], "lang": lang, "conv_lang": lang,
-                "conversation_id": f"poc-{sid[:8]}-{body.conversation}", "agent": "off", "temporary": True,
+                "conversation_id": body.conversation, "agent": "off", "temporary": True,
                 "studio": {"agent": payload["agent"]}}  # fmt: skip
         k = visitor_knowledge(docs or [], question)
         if k is not None and payload["agent"].get("knowledge"):

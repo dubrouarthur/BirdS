@@ -309,7 +309,21 @@ def main(argv=None) -> int:
         run(drv, sid, CLEAN)
         name = checkpoint_name(a.chromium, a.toolbox)
         t = time.monotonic()
-        got = drv._gql(CHECKPOINT, {"environmentId": a.environment, "name": name, "sandboxId": sid})["sandboxCheckpointCreate"]
+        # a machine with the toolbox (≈ 4 GB written) takes longer to capture than a call waits (measured 12/12/2026:
+        # the answer did not come in 120 s, the point was there): wait longer, then ask the list before giving up
+        try:
+            got = drv._gql(CHECKPOINT, {"environmentId": a.environment, "name": name, "sandboxId": sid},
+                           600)["sandboxCheckpointCreate"]  # fmt: skip
+        except railway.DriverError:
+            got = {}
+            for _ in range(60):
+                got = next((c for c in drv._gql(CHECKPOINTS, {"environmentId": a.environment})["sandboxCheckpoints"]
+                            if c["key"] == name), {})  # fmt: skip
+                if got:
+                    break
+                time.sleep(10)
+            if not got:
+                raise
         out["checkpoint"], out["checkpoint_s"] = got["key"], round(time.monotonic() - t, 1)
         if a.prune:
             old = [c["id"] for c in drv._gql(CHECKPOINTS, {"environmentId": a.environment})["sandboxCheckpoints"]

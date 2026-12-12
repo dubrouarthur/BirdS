@@ -371,3 +371,32 @@ def test_a_letter_gets_no_sources_section_nor_chart(stat_ctx):
     doc = run.canvas["doc"]
     assert doc["template"] == "lettre" and [b["title"] for b in doc["blocks"]] == ["Objet", "Formule"]
     assert not any(p["t"] == "chart" for b in doc["blocks"] for p in b["parts"])
+
+
+def test_the_article_is_never_cut_after_an_initial_or_an_abbreviation():
+    """Live 12/12/2026 (review, real article): « la mairie … a été conçue par l'architecte J. » ended a section."""
+    text = ("La mairie, commencée en février 1870, est conçue par l'architecte J. Robert et achevée plus tard. "
+            "Le site est occupé dès 52 av. J.-C. par des Gaulois qui y bâtissent un habitat sur la colline.")
+    out = article.cut(text, 120)
+    assert out.endswith("achevée plus tard.") and "J. Robert" in out
+    assert article.cut(text, 160).endswith("achevée plus tard.")  # never « … 52 av. » nor « … av. J.-C. »
+    assert article.cut("Une phrase courte. Puis une autre bien plus longue qui dépasse.", 30) == "Une phrase courte."
+
+
+def test_an_article_asked_and_not_read_is_said_never_asked_again(monkeypatch):
+    """Live 12/12/2026 (review, Wikipedia 429): the article was asked by default and refused, and the entry still told
+    the agent to « call lookup_entity with article: true » — the same refused request again."""
+    from birds.harness.guard import ToolError
+    from birds.harness.tools.opendata import entity
+
+    def busy(*a, **k):
+        raise ToolError("Wikipedia is busy (429)")
+
+    monkeypatch.setattr(article, "fetch", busy)
+    w = {"title": "Saint-Cloud", "description": "commune française", "url": "https://fr.wikipedia.org/wiki/Saint-Cloud"}
+    ctx = _ctx()
+    ctx.entity_article = True
+    text = entity._agent_text(ctx, w, "Saint-Cloud est une commune.", "", "", "fr", 1)
+    assert "n'a pas pu être lu" in text and "article: true" not in text and ctx.step_info["article"] == 0
+    plain = entity._agent_text(_ctx(), w, "Saint-Cloud est une commune.", "", "", "en", 1)
+    assert "call lookup_entity with article: true" in plain  # not asked: the agent may still ask for it

@@ -332,7 +332,7 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
                                            "page, an app, a game). Give the request in full, with every fact and "
                                            "figure you gathered and its source. Your turn ends there: the canvas "
                                            "writes it.",
-                       {"kind": {"type": "string", "enum": ["deck", "doc", "sheet", "code"]},
+                       {"kind": {"type": "string", "enum": ["deck", "code"] if docs else ["deck", "doc", "sheet", "code"]},
                         "request": {"type": "string", "minLength": 3, "maxLength": 12_000}},
                        ["kind", "request"]))  # fmt: skip
     if deck:  # ---- native decks (deckcode.py, docs/CANVAS.md § 26)

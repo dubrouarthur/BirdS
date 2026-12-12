@@ -8,7 +8,8 @@ Through Bird's own code only: the ``Manager`` (warm pool of 1, then the claim fo
 ``Workspace`` (birds/workshop/workspace.py) and the qwen arm of the tools (birds/workshop/agent_tools.py) on a
 project in Bird's git (``codegit_web.Store``):
 
- 1. the pool is filled (time until its machine is ready), the project's first tool call claims it (time);
+ 1. the pool is filled (time until its machine is ready), the project's first tool call claims it (time); every
+    tool of the image is proven again on that machine (deploy/atelier/toolbox/check.py, 16 checks);
  2. write_file app.py → run_shell_command « pip install humanize » (the package gate: PyPI only) → run it, its output
     file committed (« Commande : … »);
  3. bird-new vite-react (the offline starter) → « npm run dev » in the background → its page read through the
@@ -146,6 +147,21 @@ def main(argv=None) -> int:
         facts = step(out, "facts", ws.facts) or {}
         out["facts"] = {"commands": len(facts.get("commands") or {}), "python": len(facts.get("python") or []),
                         "bird": facts.get("bird"), "timeout_s": facts.get("timeout_s"), "packages": facts.get("packages")}  # fmt: skip
+
+        def toolbox():  # every tool of the image, proven again on the machine restored from the checkpoint
+            got = drv.exec(by_url[target.runner_url], "cd /tmp && /usr/bin/python3 -I /opt/bird-atelier/toolbox/check.py", 95)
+            line = next((ln for ln in got["stdout"].splitlines() if ln.startswith("ATELIER-TOOLBOX ")), "")
+            res = json.loads(line.split(" ", 1)[1]) if line else {}
+            if res.get("ok") is not True:
+                raise RuntimeError(json.dumps({k: v for k, v in (res.get("checks") or {}).items() if not v.get("ok")})[:400]
+                                   or got["stdout"][-300:])  # fmt: skip
+            return res
+
+        res = step(out, "toolbox_check", toolbox) if target else None
+        if res:
+            out["toolbox_check"] = {"passed": res.get("passed"), "total_s": res.get("total_s"),
+                                    "mem_low_mb": res.get("mem_low_mb"), "mem_peak_mb": res.get("mem_peak_mb"),
+                                    "ms": {k: v.get("ms") for k, v in (res.get("checks") or {}).items()}}  # fmt: skip
         step(out, "write_file", lambda: call("write_file", file_path="app.py", content="import humanize\n"
                                              "print(humanize.intcomma(1234567))\n"))  # fmt: skip
         res = step(out, "pip_install", lambda: call("run_shell_command", command="pip install humanize", timeout=90000))

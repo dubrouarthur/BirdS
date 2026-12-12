@@ -128,8 +128,14 @@ def book_facts(data: bytes, recalc: bytes | None) -> dict:
 
 
 def lo(args: list[str], tmp: str) -> None:
-    subprocess.run(["soffice", "--headless", "--norestore", *args], env={**os.environ, "HOME": tmp}, check=True,
-                   capture_output=True, timeout=180)  # fmt: skip
+    """LibreOffice headless with Bird's render profile in French (docrender._profile): « 131 500 € », as the chat."""
+    from birds.harness.docrender import _profile
+
+    user = Path(tmp) / "lo" / "user"
+    user.mkdir(parents=True, exist_ok=True)
+    (user / "registrymodifications.xcu").write_text(_profile("fr"), encoding="utf-8")
+    subprocess.run(["soffice", "--headless", "--norestore", f"-env:UserInstallation=file://{Path(tmp) / 'lo'}", *args],
+                   env={**os.environ, "HOME": tmp}, check=True, capture_output=True, timeout=180)  # fmt: skip
 
 
 def recalc(path: Path) -> bytes | None:

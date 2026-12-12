@@ -109,3 +109,24 @@ def test_libreoffice_recalculates_every_formula_without_an_error(tmp_path):
     assert 500.0 in ca and 1500.0 in ca  # 40 × 12,5 and 120 × 12,5
     syn = [c.value for row in wb["Synthèse"].iter_rows() for c in row if isinstance(c.value, (int, float))]
     assert 3875.0 in syn and 2 in syn  # the period's CA, the months in loss (40 and 60 units)
+
+
+def test_a_cell_address_in_a_row_formula_goes_back_once_per_table(tmp_path):
+    # live 12/12/2026 (after 2): « =SUM(B2:E2) » in a table starting on row 5 summed the wrong row: 0 € of charges
+    b = Book("Charges", folder=str(tmp_path))
+    s = b.sheet("Charges", title="Charges")
+    s.table("C", ["Mois", "Loyer", "Énergie", "Total"], [["Janvier", 900, 120, "=SUM(B2:C2)"],
+                                                          ["Février", 900, 140, "=SUM(B3:C3)"]])
+    with pytest.raises(BookError) as e:
+        b.save()
+    assert str(e.value).count("name a cell address") == 1 and "2 formula(s) of table C" in str(e.value)
+    ok = Book("Charges", folder=str(tmp_path))
+    v = ok.sheet("Ventes", title="Ventes")
+    v.table("Ventes", ["Mois", "CA"], [["Janvier", 1000], ["Février", 1200]])
+    c = ok.sheet("Charges", title="Charges")
+    c.table("C", ["Mois", "Loyer", "Énergie", "Total", "Part du CA"],
+            [[m, 900, 120, "=SUM([Loyer]:[Énergie])", "=[Total]/Ventes[@CA]"] for m in ("Janvier", "Février")],
+            formats={"Part du CA": "pct"})
+    ws = openpyxl.load_workbook(ok.save())["Charges"]
+    flat = [x.value for row in ws.iter_rows() for x in row if isinstance(x.value, str) and x.value.startswith("=")]
+    assert "=SUM(C5:D5)" in flat and any("'Ventes'!C" in f for f in flat)

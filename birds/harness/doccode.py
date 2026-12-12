@@ -153,7 +153,8 @@ r.text("one line that says how to read the figures")
 b.save()
 Formulas (Excel functions in English: SUM, AVERAGE, IF, MAX, MIN, COUNTIF, SUMIF, ROUND…): [Col] this row of this \
 table, [^Col] the row above (not on the first row: give it its own formula), [A]:[B] a span of this row, \
-Table[Col] a whole column of a table on any sheet, the input names. Formats: eur, eur2, keur, pct, int, num, date, \
+Table[@Col] the same row of another table, Table[Col] a whole column (in SUM, MAX…), the input names; never a cell \
+address such as B2. Formats: eur, eur2, keur, pct, int, num, date, \
 month, text. total: True (sums) or {column: sum | avg | min | max | "=formula"}. highlight: negative | positive | \
 databar | scale | top. Python loops are fine to build the rows (12 months). Only birdsheet, openpyxl and plain \
 standard modules; no file, no network. An error comes back with the cell and the fix: correct the script and call \
@@ -443,7 +444,7 @@ def _st(ctx, kind: str) -> dict:
             ctx._doccode = states
         except AttributeError:
             pass
-    return states.setdefault(kind, {"runs": 0, "fixed": False, "code": ""})
+    return states.setdefault(kind, {"runs": 0, "fixed": 0, "code": ""})
 
 
 def run(agent, args: dict, run_, ctx, kind: str) -> str:
@@ -537,8 +538,9 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")
     except Exception:  # noqa: BLE001 - a check that fails never loses the file
         defects = []
-    if defects and not st["fixed"]:
-        st["fixed"] = True  # one fix round, then the file is delivered as it is
+    rounds = 2 if any("in error after recalculation" in d for d in defects) else 1  # a broken formula: 2 rounds
+    if defects and int(st["fixed"]) < rounds:
+        st["fixed"] = int(st["fixed"]) + 1  # one fix round (two for formulas in error), then delivered as it is
         raise guard.ToolError(f"Bird rendered the {k['what']} and found these defects (nothing was delivered yet). "
                               f"Fix them in the script and call {k['tool']} again now (whole `code`, or `replace` "
                               "without path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
@@ -596,7 +598,7 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
         info["preview"] = docrender.preview(manifest, rendered, kind)
     ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), **info}
     st = _st(ctx, kind)
-    st.update(runs=0, fixed=False)
+    st.update(runs=0, fixed=0)
     lines = [f"File created and shown to the person with its pages as rendered: {path.name}"
              + (f" (version {n} of the same {k['what']}; the earlier versions are kept)" if n > 1 else "")
              + (f", and its PDF {pdf_name}" if pdf_name else "") + ". Do not write its path."]
@@ -666,6 +668,34 @@ def context_line(ctx, lang: str) -> str:
                                               code=found[0]))  # fmt: skip
                 break
     return " ; ".join(out)
+
+
+# ---------------------------------------------------------------- a failed call answered as if the file were made
+
+UNFINISHED = {
+    "fr": "{tool} a échoué dans ce tour et rien n'a été livré : ta réponse ne peut pas dire que le fichier est fait. "
+          "Rappelle {tool} maintenant avec le script corrigé (son dernier message dit quoi changer). Si c'est vraiment "
+          "impossible, dis-le en une phrase, sans prétendre l'avoir fait.",
+    "en": "{tool} failed in this turn and nothing was delivered: your answer cannot say the file is made. Call {tool} "
+          "again now with the corrected script (its last message says what to change). If it really cannot be done, "
+          "say so in one sentence, without claiming it was made.",
+}  # fmt: skip
+
+
+def unfinished(steps, ctx) -> str:
+    """make_word / make_excel whose last call of the turn failed, none succeeding after it, and that may still run
+    (live 12/12/2026: « J'ai fait le classeur », « L'onglet est ajouté » after a refused call, no file): its name."""
+    last: dict[str, bool] = {}
+    for s in steps or []:
+        if getattr(s, "tool", "") in TOOLS:
+            last[s.tool] = not getattr(s, "error", None)
+    states = getattr(ctx, "_doccode", None) or {}
+    return next((t for t, ok in last.items() if not ok and (states.get(TOOLS[t]) or {}).get("runs", 0) < MAX_RUNS),
+                "")  # fmt: skip
+
+
+def unfinished_note(tool: str, lang: str) -> str:
+    return UNFINISHED["en" if lang == "en" else "fr"].format(tool=tool)
 
 
 def run_word(agent, args: dict, run_, ctx) -> str:

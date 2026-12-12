@@ -202,7 +202,20 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             "workflow_limits": {"steps": wf_mod.MAX_STEPS, "inputs": wf_mod.MAX_INPUTS, "uses": wf_mod.MAX_USES,
                                 "each": wf_mod.MAX_EACH, "deliverable": wf_mod.MAX_DELIVERABLE,
                                 "checks": wf_mod.HUMAN_ADVISED},
+            **cases_state(request, storage),
         }  # fmt: skip
+
+    def cases_state(request: Request, storage: str) -> dict:
+        """« Cas d'usage » (cases_api.py, BIRD_STUDIO_CASES): on or off, where they are kept (an account: sealed in
+        the database once migration 0024 is there), whether a trial version can be shared (poc_share.py)."""
+        from . import cases_api
+
+        on = cases_api.enabled(settings)
+        cases = getattr(app.state, "studio_cases", None) or {}
+        pshare = getattr(app.state, "poc_share", None)
+        kept = "account" if storage == "account" and cases.get("store") is not None and cases.get("ring") is not None else "browser"
+        return {"cases": on, "cases_storage": kept if on else None,
+                "poc_share": bool(on and pshare is not None and pshare.deploy(app) and storage == "account")}  # fmt: skip
 
     @app.get("/api/studio/connectors")
     def studio_connectors(request: Request) -> dict:

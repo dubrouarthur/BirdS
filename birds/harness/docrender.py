@@ -266,7 +266,14 @@ def check_doc(manifest: dict, r: Rendered, request: str = "") -> list[str]:
     if kind == "report" and n >= 5 and len(heads) >= 4 and not manifest.get("toc"):
         out.append(f"document: a report of {n} pages and {len(heads)} sections with no contents — add d.toc() after "
                    "the cover")  # fmt: skip
+    if kind in ("report", "memo") and manifest.get("toc") and 0 < n <= 3:
+        out.append(f"document: a contents page for a document of {n} pages — remove d.toc() (contents from 4 pages)")
     words = int(manifest.get("words") or 0)
+    uses = int(manifest.get("field_uses") or 0)
+    if kind in ("report", "memo") and uses > max(8, words // 12):
+        out.append(f"document: {uses} blanks for {words} words — a fill-in form, not a document: write the general "
+                   "content for real (what the section holds, how, why it matters) and keep fields for names and "
+                   "figures only, at most one per sentence")  # fmt: skip
     if kind == "report" and words < 350 and not asked:
         out.append(f"document: a report of {words} words — develop each section with real sentences (what was done, "
                    "results, next steps)")  # fmt: skip
@@ -294,6 +301,8 @@ def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:
         except Exception:  # noqa: BLE001 - no verdict on a file LibreOffice could not write
             wb = None
         errors, numbers, nonzero = [], 0, 0
+        inputs = {str(x.get("name")) for x in manifest.get("sheets") or []
+                  if [b.get("kind") for b in x.get("blocks") or []] == ["inputs"]}  # fmt: skip
         for ws in wb.worksheets if wb is not None else []:
             for row in ws.iter_rows():
                 for c in row:
@@ -301,13 +310,13 @@ def check_book(manifest: dict, r: Rendered, request: str = "") -> list[str]:
                     if isinstance(v, str) and _ERROR.match(v):
                         key = f"{ws.title}!{c.coordinate}"
                         errors.append(f"{key} = {v}" + (f" (formula {formulas[key]})" if key in formulas else ""))
-                    elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                    elif isinstance(v, (int, float)) and not isinstance(v, bool) and ws.title not in inputs:
                         numbers += 1
                         nonzero += v != 0
         if errors:
             out.append(f"workbook: {len(errors)} cell(s) in error after recalculation — " + "; ".join(errors[:6])
                        + " — fix those formulas (a column name, a division by an empty cell, a function name)")  # fmt: skip
-        if numbers >= 6 and nonzero == 0:
+        if numbers >= 6 and nonzero <= numbers // 10:
             out.append("workbook: every number is 0 — fill the inputs and the rows with realistic values the person "
                        "will replace (say so in a note), so the formulas and charts show something")  # fmt: skip
     for w in manifest.get("warnings") or []:

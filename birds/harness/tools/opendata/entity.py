@@ -479,8 +479,8 @@ def _agent_text(ctx, w: dict, extract: str, lines: str, fixed: str, lang: str, n
     from . import article
 
     fr = lang == "fr"
-    body = ""
-    if getattr(ctx, "entity_article", False) and w.get("url"):
+    body, asked = "", bool(getattr(ctx, "entity_article", False) and w.get("url"))
+    if asked:
         try:
             body = article.digest(article.fetch(ctx, w["title"], lang))
         except (ToolError, Blocked):
@@ -498,12 +498,15 @@ def _agent_text(ctx, w: dict, extract: str, lines: str, fixed: str, lang: str, n
         return head + ("\nUne fiche est affichée sous ta réponse (résumé, image, faits, sources). Dans une réponse de "
                        "chat : 2 ou 3 phrases à partir de ces éléments seulement, sans tout recopier. Pour un "
                        "document, un rapport ou des diapos : sers-toi de tous ces faits, sans rien ajouter de ta "
-                       "mémoire" + ("" if body else " ; pour sa matière (histoire, géographie, économie, patrimoine…), "
-                       "appelle lookup_entity avec article: true") + f". Source à citer : [{n_src}].")  # fmt: skip
+                       "mémoire" + ("" if body else " ; l'article Wikipédia n'a pas pu être lu pour le moment : "
+                       "un document plus court, de ces seuls faits" if asked else " ; pour sa matière (histoire, "
+                       "géographie, économie, patrimoine…), appelle lookup_entity avec article: true")
+                       + f". Source à citer : [{n_src}].")  # fmt: skip
     return head + ("\nA card is shown under your answer (summary, picture, facts, sources). In a chat answer: 2 or 3 "
                    "sentences from these facts only, without copying everything. For a document, a report or slides: "
-                   "use all these facts, adding nothing from memory" + ("" if body else "; for its material "
-                   "(history, geography, economy, heritage…), call lookup_entity with article: true")
+                   "use all these facts, adding nothing from memory" + ("" if body else "; the Wikipedia article "
+                   "could not be read for now: a shorter document, from these facts only" if asked else "; for its "
+                   "material (history, geography, economy, heritage…), call lookup_entity with article: true")
                    + f". Source to cite: [{n_src}].")  # fmt: skip
 
 

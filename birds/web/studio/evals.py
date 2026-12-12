@@ -31,6 +31,7 @@ import re
 import statistics
 import time
 import unicodedata
+import uuid
 
 from birds.harness import guard
 
@@ -101,7 +102,7 @@ def clean_case(raw, i: int) -> dict:
             if names:
                 wfin[k] = names
     crits, seen = [], set()
-    for j, c in enumerate((raw.get("criteria") or [])[: MAX_CRITERIA * 2] if isinstance(raw.get("criteria"), list) else []):
+    for c in (raw.get("criteria") or [])[: MAX_CRITERIA * 2] if isinstance(raw.get("criteria"), list) else []:
         if not isinstance(c, dict):
             continue
         text = _t(c.get("text"), MAX_CRITERION, "cases.criteria.text")
@@ -373,7 +374,9 @@ def verdict(case: dict, grades: dict, rubric: dict, thumbs: dict | None = None) 
     elif "unverified" in musts:
         status = "unverified"
     elif shoulds and sum(1 for s in shoulds if s == "pass") < rubric.get("should_share", 0.5) * len(shoulds):
-        status = "fail"
+        # the share of « should » missed: failed when the unverified ones could not make it up, else unverified
+        reach = sum(1 for s in shoulds if s in ("pass", "unverified"))
+        status = "unverified" if reach >= rubric.get("should_share", 0.5) * len(shoulds) else "fail"
     else:
         status = "pass"
     if thumbs.get("case") in ("up", "down"):
@@ -396,6 +399,7 @@ def metrics(results: list[dict]) -> dict:
     done = [r for r in results if r.get("status") in ("pass", "fail", "unverified")]
     n = len(done)
     passed = sum(1 for r in done if r["status"] == "pass")
+    decided = sum(1 for r in done if r["status"] in ("pass", "fail"))  # an unverified case is said apart, never 0 %
     by_crit: dict = {}
     agree = total = 0
     for r in done:
@@ -409,7 +413,7 @@ def metrics(results: list[dict]) -> dict:
     whs = [float(r["wh"]) for r in done if isinstance(r.get("wh"), (int, float))]
     tin = [int(r.get("tokens_in") or 0) for r in done]
     tout = [int(r.get("tokens_out") or 0) for r in done]
-    out = {"cases": n, "passed": passed, "pass_rate": round(100 * passed / n, 1) if n else None,
+    out = {"cases": n, "passed": passed, "pass_rate": round(100 * passed / decided, 1) if decided else None,
            "unverified": sum(1 for r in done if r["status"] == "unverified"),
            "by_criterion": by_crit, "by_case": {r["id"]: r["status"] for r in done},
            "latency_p50": _pct(secs, 0.5), "latency_p95": _pct(secs, 0.95),
@@ -500,9 +504,11 @@ def import_rows(name: str, data: bytes) -> list[dict]:
     if ii is None or ci is None:
         raise ValueError("columns")
     cases = []
+    def cell(r: list, i: int | None) -> str:
+        return (r[i] if i is not None and i < len(r) else "").strip()
+
     for r in rows[1:]:
-        cell = lambda i: (r[i] if i is not None and i < len(r) else "").strip()  # noqa: E731
-        text, crit_text = cell(ii), cell(ci)
+        text, crit_text = cell(r, ii), cell(r, ci)
         if not text and not crit_text:
             continue
         crits = []
@@ -512,7 +518,7 @@ def import_rows(name: str, data: bytes) -> list[dict]:
             m = _PREFIX.match(part)
             kind = {"obligatoire": "must", "souhaité": "should", "souhaite": "should"}.get((m.group(1).lower() if m else ""), m.group(1).lower() if m else "must")
             crits.append({"text": part[m.end():] if m else part.strip(), "kind": kind})
-        cases.append({"title": cell(ti) or text[:60], "input": {"text": text}, "criteria": crits, "source": "import"})
+        cases.append({"title": cell(r, ti) or text[:60], "input": {"text": text}, "criteria": crits, "source": "import"})
         if len(cases) >= max_cases():
             break
     return [clean_case(c, i) for i, c in enumerate(cases)]
@@ -522,12 +528,12 @@ def import_rows(name: str, data: bytes) -> list[dict]:
 
 
 def case_body(case: dict, payload: dict, *, lang: str, run: str, knowledge: dict | None = None) -> dict:
-    """The chat request of one case: the very body the chat and the Tester send (a temporary conversation: nothing
-    kept), with the workflow started when the case gives its inputs."""
+    """The chat request of one case: the very body the chat and the Tester send (a temporary conversation of its own:
+    nothing kept; its resumes reuse it), with the workflow started when the case gives its inputs."""
     flow = (payload.get("agent") or {}).get("workflow")
     text = case["input"]["text"]
     body: dict = {"messages": [{"role": "user", "content": text or ("Lancer le déroulé" if lang != "en" else "Run the workflow")}],
-                  "lang": lang, "conv_lang": lang, "conversation_id": f"eval-{run}-{case['id']}", "agent": "off",
+                  "lang": lang, "conv_lang": lang, "conversation_id": str(uuid.uuid4()), "agent": "off",
                   "temporary": True, "studio": payload}  # fmt: skip
     if flow and (case["input"]["workflow_inputs"] or not text):
         inputs = dict(case["input"]["workflow_inputs"])

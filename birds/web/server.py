@@ -1116,8 +1116,8 @@ def create_app(
             # every answer says the deployed front-end version: a page left open learns of a deployment at its next
             # request, whatever it is (update.js), not only at its next chat message
             response.headers["X-Bird-Version"] = assets.current()
-        if path.startswith("/s/"):  # a shared conversation's public page: no frame at all (birds/web/share.py)
-            from .share import SHARE_CSP
+        if path.startswith("/s/") or path.startswith("/p/"):  # a shared conversation's or trial version's public page:
+            from .share import SHARE_CSP  # no frame at all (birds/web/share.py, birds/web/studio/poc_share.py)
 
             response.headers["Content-Security-Policy"] = SHARE_CSP
         if path == "/canvas/frame":
@@ -1942,11 +1942,12 @@ def create_app(
     # Bird AI Studio: agents, skills, MCP servers (birds/web/studio/api.py, docs/STUDIO.md)
     from .studio import api as studio_api
 
-    def studio_quota(request: Request) -> dict:
+    def studio_quota(request: Request, m: int = 1, a: int = 0) -> dict:
         """« Décrivez votre agent » with the hosted model: counted as one message of the daily quota (an account:
         in the database; a visitor: the signed cookie and the shared store), refused past the cap like a chat
-        message. Returns the headers to send (the counter's cookie), with ``_undo``: the refund when the draft then
-        fails on the server (like a chat turn, it costs nothing). Called in a thread (the store may be slow)."""
+        message (an evaluation of the Studio's use cases: ``a`` missions, one per 5 cases). Returns the headers to
+        send (the counter's cookie), with ``_undo``: the refund when the draft then fails on the server (like a chat
+        turn, it costs nothing). Called in a thread (the store may be slow)."""
         mode = default_mode()
         member = member_of(request) if quota_applies(mode) else None
         qp = quota_policy(mode, member)
@@ -1954,37 +1955,47 @@ def create_app(
             return {}
         now = app.state.quota_clock()
         if member is not None:
-            got = accounts.charge(member, qp, 1, 0, now)
+            got = accounts.charge(member, qp, m, a, now)
             if got is None:
                 return {}
             state, scope = got
             if scope is not None:
                 raise quota_refuse(qp, state, scope, now)
-            return {**quota_mod.headers(qp, state, now), "_undo": lambda: accounts.adjust(member, -1, 0, now)}
+            return {**quota_mod.headers(qp, state, now), "_undo": lambda: accounts.adjust(member, -m, -a, now)}
         state = quota_state(request, qp, now)
-        scope = quota_mod.refusal(qp, state, 1, 0)
+        scope = quota_mod.refusal(qp, state, m, a)
         if scope is not None:
             raise quota_refuse(qp, state, scope, now)
         shared, ip = app.state.quota_shared, client_ip(request)
-        counts = shared.charge(state, ip, 1, 0, now, qp.tz) if shared else None
-        scope = quota_mod.store_refusal(qp, counts, 1, 0) if counts is not None else None
+        counts = shared.charge(state, ip, m, a, now, qp.tz) if shared else None
+        scope = quota_mod.store_refusal(qp, counts, m, a) if counts is not None else None
         if scope is not None:
-            shared.adjust(state, ip, -1, 0, now, qp.tz)
-            quota_mod.realign(state, {"t": counts["t"] - 1, "ta": counts["ta"], "i": 0, "ia": 0})
+            shared.adjust(state, ip, -m, -a, now, qp.tz)
+            quota_mod.realign(state, {"t": counts["t"] - m, "ta": counts["ta"] - a, "i": 0, "ia": 0})
             raise quota_refuse(qp, state, scope, now, quota_cookie(request, qp, state, now))
-        state.m += 1
+        state.m, state.a = state.m + m, state.a + a
         if counts is not None:
             quota_mod.realign(state, counts)
 
         def undo() -> None:  # the cookie is not sent on a failure: the store comes back to it
             if counts is not None:
-                shared.adjust(state, ip, -1, 0, now, qp.tz)
+                shared.adjust(state, ip, -m, -a, now, qp.tz)
 
         return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now), "_undo": undo}
 
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
                                      getattr(server or demo, "tools", None), backend=side or demo,
                                      quota_gate=studio_quota)  # fmt: skip
+    # the Studio's use cases: cadrage, POC, evaluation (docs/STUDIO_WORKFLOWS.md § 9-17, birds/web/studio/cases_api.py)
+    # and the trial versions shared by a link (poc_share.py: off unless BIRD_STUDIO_POC_SHARE, never on Bird local)
+    from .studio import cases_api as studio_cases
+    from .studio import poc_share as studio_poc
+
+    studio_cases.register(app, s, guard_request=guard_request, client_ip=client_ip, studio_cfg=studio_cfg,
+                          backend=side or demo, quota_gate=studio_quota,
+                          store=getattr(app.state, "studio_cases_store", None))  # fmt: skip
+    studio_poc.register(app, studio_poc.config_from(s, store=getattr(app.state, "poc_links_store", None)),
+                        guard_request=guard_request, client_ip=client_ip, studio_cfg=studio_cfg, settings=s)  # fmt: skip
     # the chat's MCP connectors (docs/MCP.md): add from a card or Réglages › Connecteurs, their tools in the turns
     from .studio import chat_connectors as connectors_api
 
@@ -2053,11 +2064,14 @@ def create_app(
             chat_streams.release(client_ip(request), slot)  # refused before its stream: the slot is free at once
             raise
 
-    async def chat_turn(body: ChatBody, request: Request, slot: int) -> StreamingResponse:
+    async def chat_turn(body: ChatBody, request: Request, slot: int, preset: dict | None = None) -> StreamingResponse:
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
-        mode = resolve_mode(request)
+        # a turn the server runs for the Studio (an evaluation case, a trial version's visitor): ``preset`` carries
+        # the validated agent (``studio_in``), whether its quota is already counted (``paid``) and, for a visitor,
+        # the deployment's own mode (never an endpoint or an access code the visitor would send)
+        mode = default_mode() if preset is not None and preset.get("mode") == "default" else resolve_mode(request)
         if mode == "server" and getattr(app.state, "bird_local", None) is None and selector.all_off():
             # every model switched off in the console (birds/web/model_switch.py): refused before anything is
             # counted or called, with a code of its own (the page shows its « Bird est en bêta » dialog)
@@ -2110,7 +2124,11 @@ def create_app(
             raise ApiError(422, "invalid_request", "approve or deny, not both")
 
         studio_in = None
-        if body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
+        if preset is not None and preset.get("studio_in") is not None:  # validated by the Studio's route
+            studio_in = preset["studio_in"]
+            body.agent = "off"
+            body.reflexion = studio_in["payload"]["agent"]["reflexion"]
+        elif body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
             studio_in = await studio_api.resolve_chat(request, body.studio, studio_cfg)
             body.agent = "off"
             # the agent's own reasoning level, from its validated payload: the Studio's « Tester » and the chat run
@@ -2248,7 +2266,8 @@ def create_app(
         # an agent step (409), so a refused request costs nothing; debited at admission, because the stream's headers
         # leave before the model answers
         member = await asyncio.to_thread(member_of, request) if quota_applies(mode) else None
-        qp = quota_policy(mode, member)
+        # an evaluation's cases were counted by its route; a trial version's runs by its link (the owner's budget)
+        qp = None if preset is not None and preset.get("paid") else quota_policy(mode, member)
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
         if qp is not None and member is not None:  # a free account: counted atomically per person, in the database
             q_now = app.state.quota_clock()
@@ -2616,6 +2635,46 @@ def create_app(
         return StreamingResponse(follow_turn(live, 0), media_type="text/event-stream",
                                  headers={**headers, "X-Bird-Turn": live.id})  # fmt: skip
 
+    async def preset_turn(request: Request, raw: dict, preset: dict) -> StreamingResponse:
+        """A chat turn the server builds for the Studio (birds/web/studio/cases_api.py, poc_share.py): the very
+        ``/api/chat`` path, its body validated like the page's, its stream slot taken for the requester."""
+        try:
+            body = ChatBody.model_validate(raw)
+        except ValidationError:
+            raise ApiError(422, "invalid_request", "invalid chat request") from None
+        slot = chat_streams.acquire(client_ip(request))
+        if slot is None:
+            raise ApiError(429, "concurrency_limit", "too many answers running at once, wait a moment",
+                           headers={"Retry-After": "5"})  # fmt: skip
+        try:
+            return await chat_turn(body, request, slot, preset)
+        except BaseException:
+            chat_streams.release(client_ip(request), slot)
+            raise
+
+    async def studio_turn(request: Request, raw: dict, preset: dict) -> list[dict]:
+        """``preset_turn`` read to its end: the turn's events (an evaluation case grades them all at once)."""
+        try:
+            resp = await preset_turn(request, raw, preset)
+        except HTTPException as e:  # refused before its stream (a limit, an invalid workflow): the case's error
+            d = e.detail if isinstance(e.detail, dict) else {}
+            return [{"type": "error", "code": str(d.get("code") or "error"), "message": str(d.get("message") or "")}]
+        events, buf = [], ""
+        async for chunk in resp.body_iterator:
+            buf += chunk if isinstance(chunk, str) else chunk.decode("utf-8", "replace")
+            while "\n\n" in buf:
+                frame, buf = buf.split("\n\n", 1)
+                for line in frame.splitlines():
+                    if line.startswith("data:"):
+                        try:
+                            events.append(json.loads(line[5:].strip()))
+                        except ValueError:
+                            pass
+        return events
+
+    app.state.studio_preset_turn = preset_turn
+    app.state.studio_turn = studio_turn
+
     async def follow_turn(live, after: int):
         yield ": bird\n\n"  # first bytes at once, so proxies open the stream
         try:
@@ -2694,8 +2753,11 @@ def create_app(
     @app.exception_handler(404)
     async def not_found(request: Request, exc: Exception) -> JSONResponse:
         detail = getattr(exc, "detail", None)
-        # « sync_off », « memory_off », « share_off », « expired », « turn_gone »: the page says which
-        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/", "/api/chat/resume")) and isinstance(detail, dict):
+        # « sync_off », « memory_off », « share_off », « expired », « turn_gone », « cases_off », « poc_share_off »,
+        # « agent_not_found »: the page says which
+        if request.url.path.startswith(("/api/workspace", "/api/share", "/api/s/", "/api/chat/resume", "/api/studio/cases",
+                                        "/api/studio/cadrage", "/api/studio/poc", "/api/studio/eval", "/api/p/")) \
+                and isinstance(detail, dict):
             return JSONResponse({"detail": detail}, status_code=404)
         return JSONResponse({"detail": {"code": "not_found", "message": "not found"}}, status_code=404)
 

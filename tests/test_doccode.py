@@ -34,8 +34,10 @@ d.cover(kicker="Collège des Tilleuls", facts=[("Date", "{{Date}}"), ("Rédigé 
 d.toc()
 d.heading("Les horaires", 1)
 d.para("Les cours commencent à **8 h 15** et finissent à 16 h 45. La pause de midi dure une heure et demie.")
+d.page_break()
 d.heading("La cantine", 1)
 d.table(["Jour", "Service"], [["Lundi", "Self"], ["Mardi", "Self"], ["Jeudi", "Repas à thème"]], title="Les services")
+d.page_break()
 d.heading("Les clubs", 1)
 d.bullets(["Théâtre le mardi", "Robotique le jeudi", ("Chorale", "le vendredi midi")])
 d.callout("Les inscriptions aux clubs ferment le 20 septembre.", kind="key", title="À retenir")
@@ -190,7 +192,7 @@ def test_a_document_is_made_rendered_and_then_changed_as_its_next_version(cfg, t
 
 
 @LO
-def test_a_workbook_is_recalculated_and_its_errors_go_back_once(cfg, tmp_path):
+def test_a_workbook_is_recalculated_and_its_errors_go_back_twice(cfg, tmp_path):
     ctx = _ctx(cfg, tmp_path, "Un suivi des dépenses du club avec un graphique")
     text = doccode.run(None, {"code": EXCEL}, _Run(), ctx, "xlsx")
     assert "3 sheet(s)" in text and "recalculated" in text and "cotisation" in text
@@ -202,9 +204,10 @@ def test_a_workbook_is_recalculated_and_its_errors_go_back_once(cfg, tmp_path):
     ctx2 = _ctx(cfg, tmp_path, "Un suivi des dépenses du club")
     bad = EXCEL.replace('("Solde", "=cotisation*membres-SUM(Depenses[Total])", "eur")',
                         '("Par membre", "=SUM(Depenses[Total])/(membres-60)", "eur")')
-    with pytest.raises(guard.ToolError) as e:
-        doccode.run(None, {"code": bad}, _Run(), ctx2, "xlsx")
-    assert "#DIV/0!" in str(e.value) and "Synthèse!" in str(e.value) and not ctx2.files
+    for _ in range(2):  # a formula in error: two fix rounds (other defects: one)
+        with pytest.raises(guard.ToolError) as e:
+            doccode.run(None, {"code": bad}, _Run(), ctx2, "xlsx")
+        assert "#DIV/0!" in str(e.value) and "Synthèse!" in str(e.value) and not ctx2.files
     text = doccode.run(None, {"code": bad}, _Run(), ctx2, "xlsx")
     assert "Still seen" in text and len(ctx2.files) == 1
 
@@ -293,3 +296,53 @@ def test_the_render_checks_name_the_defect_and_the_fix():
     assert docrender.pages_asked("un rapport en deux pages") == 2 and docrender.pages_asked("un rapport") is None
     out = docrender.check_book({"charts": 0}, docrender.Rendered(), "un budget avec graphiques")
     assert any("asked for charts" in x for x in out)
+
+
+def _page(down: float) -> bytes:
+    from PIL import Image, ImageDraw
+
+    im = Image.new("L", (600, 850), 255)
+    ImageDraw.Draw(im).rectangle((60, 60, 540, int(850 * down)), fill=40)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_the_render_checks_see_a_half_empty_cv_a_needless_contents_and_a_form():
+    half = docrender.Rendered(jpegs=[_page(0.5)], texts=["Jeanne\nDéveloppeuse"], pages=1)
+    out = docrender.check_doc({"kind": "cv", "words": 200}, half, "")
+    assert any("the CV fills" in x for x in out)
+    full = docrender.Rendered(jpegs=[_page(0.85)], texts=["Jeanne\nDéveloppeuse"], pages=1)
+    assert not any("the CV fills" in x for x in docrender.check_doc({"kind": "cv", "words": 400}, full, ""))
+    out = docrender.check_doc({"kind": "memo", "words": 500, "toc": True}, docrender.Rendered(pages=3), "")
+    assert any("remove d.toc()" in x for x in out)
+    out = docrender.check_doc({"kind": "memo", "words": 500, "toc": True}, docrender.Rendered(pages=4), "")
+    assert not any("remove d.toc()" in x for x in out)
+    out = docrender.check_doc({"kind": "report", "words": 480, "field_uses": 50}, docrender.Rendered(pages=4), "")
+    assert any("a fill-in form" in x for x in out)
+    out = docrender.check_doc({"kind": "contract", "words": 480, "field_uses": 50}, docrender.Rendered(pages=2), "")
+    assert not any("a fill-in form" in x for x in out)  # a contract's blanks are its parties, dates, sums
+
+
+def test_a_failed_make_call_answered_as_made_is_sent_back_while_runs_remain():
+    def step(tool, error=None):
+        return SimpleNamespace(tool=tool, error=error)
+
+    ctx = SimpleNamespace(_doccode={"docx": {"runs": 1}, "xlsx": {"runs": 1}})
+    assert doccode.unfinished([step("make_excel", "defects")], ctx) == "make_excel"
+    assert doccode.unfinished([step("make_excel", "defects"), step("make_excel")], ctx) == ""
+    assert doccode.unfinished([step("make_word"), step("web_search", "x")], ctx) == ""
+    ctx._doccode["xlsx"]["runs"] = doccode.MAX_RUNS  # nothing left to try: the honest failure answer stands
+    assert doccode.unfinished([step("make_excel", "defects")], ctx) == ""
+    assert "make_excel" in doccode.unfinished_note("make_excel", "fr") and "nothing was delivered" in \
+        doccode.unfinished_note("make_excel", "en")
+
+
+def test_with_make_word_the_canvas_no_longer_offers_documents_or_sheets():
+    def kinds(docs):
+        tool = [t for t in agentfirst.schemas([], True, None, docs=docs) if t["function"]["name"] ==
+                "create_in_canvas"][0]  # fmt: skip
+        return tool["function"]["parameters"]["properties"]["kind"]["enum"]
+
+    assert kinds(True) == ["deck", "code"]
+    assert {"doc", "sheet"} <= set(kinds(False))

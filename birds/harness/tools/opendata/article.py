@@ -27,6 +27,8 @@ _SKIP = re.compile(
     re.I,
 )
 _HEAD = re.compile(r"^(={2,6})\s*(.+?)\s*={2,6}\s*$", re.M)
+# what may stand before a « . » that ends no sentence: an initial (« J. Robert »), a title or a usual abbreviation
+_ABBR = re.compile(r"(?:^|[\s('’])(?:[A-ZÀ-Ý]|M|MM|Mme|Mgr|Dr|St|Ste|av|apr|J\.-C|cf|vol|éd|dir|p|env|hab)$")
 
 
 def fetch(ctx, title: str, lang: str) -> str:
@@ -76,7 +78,10 @@ def cut(text: str, n: int) -> str:
     if len(t) <= n:
         return t
     head = t[:n]
-    end = max(head.rfind(". "), head.rfind(" ; "), head.rfind("! "), head.rfind("? "))
+    # a « . » after an initial or an abbreviation is no sentence end (review 12/12/2026, live: « la mairie … a été
+    # conçue par l'architecte J. » cut before « Robert »; « av. J.-C. »)
+    ends = [m.start() for m in re.finditer(r"[.!?](?= )", head) if m.group() != "." or not _ABBR.search(head[: m.start()])]
+    end = max(ends[-1] if ends else -1, head.rfind(" ; "))
     return head[: end + 1].strip() if end >= n // 3 else head.rsplit(" ", 1)[0] + " …"
 
 

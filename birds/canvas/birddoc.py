@@ -768,7 +768,7 @@ class Doc:
         _borders(tblPr, "tblBorders", {"insideV": (24, "FFFFFF"), "top": None, "bottom": None, "left": None,
                                        "right": None, "insideH": None})  # fmt: skip
         _widths(t, [self.text_w / len(items)] * len(items))
-        blank = [str(it[0]) for it in items if _only_field(str(it[0]))]
+        blank = [str(it[0]) for it in items if FIELD.search(str(it[0])) and not re.search(r"\d", FIELD.sub("", str(it[0])))]
         if blank:
             self.problems.append(f"{where}: « {blank[0]} » as a key figure is no figure — kpis show figures you have "
                                  "(given or read by a tool); without them leave kpis out and say it in a sentence "
@@ -1484,6 +1484,7 @@ class Doc:
         self.doc.save(out)
         manifest = {"title": self.title, "subtitle": self.subtitle, "kind": self.kind, "theme": self.theme,
                     "lang": self.lang, "blocks": self.blocks, "fields": sorted(set(self.fields)),
+                    "field_uses": len(self.fields),
                     "toc": [{k: e[k] for k in ("text", "level", "bookmark")} for e in self.toc_entries]
                     if self._toc_par is not None else [],
                     "sources": {str(n): self.sources[n] for n in self.cited if n in self.sources},

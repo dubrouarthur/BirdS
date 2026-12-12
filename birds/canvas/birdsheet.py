@@ -468,6 +468,7 @@ class Book:
         self.names: dict[str, dict] = {}
         self.formulas: dict[str, str] = {}  # sheet!A1 -> the formula as written by the script (for the checks)
         self._pending: list[tuple] = []
+        self._addressed: dict[str, list] = {}  # table -> (cell, formula) of row formulas naming a cell address
         self.charts = 0
         self.inputs_sheet: str | None = None
         if not self.title:
@@ -519,6 +520,13 @@ class Book:
                 t = self.tables.get(tname)
                 if t is None:
                     raise ValueError(f"{tname}[…]: no table {tname} (tables: {', '.join(self.tables) or 'none'})")
+                if tcol.strip().startswith("@"):  # Ventes[@CA HT]: the same row of another table
+                    col = col_of(t, tcol.strip()[1:].strip())
+                    if i is None or table is None or i > t["last"] - t["first"]:
+                        raise ValueError(f"{tname}[@…] needs a row: use it in a table's row with no more rows than "
+                                         f"{tname} ({t['last'] - t['first'] + 1})")  # fmt: skip
+                    ref = f"{col}{t['first'] + i}"
+                    return ref if t["sheet"] == sheet.name else f"'{t['sheet']}'!{ref}"
                 col = col_of(t, tcol.strip())
                 rng = f"${col}${t['first']}:${col}${t['last']}"
                 return rng if t["sheet"] == sheet.name else f"'{t['sheet']}'!{rng}"
@@ -532,6 +540,9 @@ class Book:
             row = table["first"] + i if i < table["last"] - table["first"] + 1 else table.get("total_row") or cell.row
             return f"{col_of(table, this.strip())}{row}"
 
+        if table is not None and i is not None and re.search(r"(?<![\w$'!:\[])\$?[A-Z]{1,3}\$?\d{1,7}(?![\w(])",
+                                                              re.sub(r'"[^"]*"|[^\W\d]?\w*\[[^\[\]]*\]', "", formula)):  # fmt: skip
+            self._addressed.setdefault(table["name"], []).append((where, formula))
         try:
             out = _TOKEN.sub(sub, formula)
         except ValueError as e:
@@ -628,6 +639,11 @@ class Book:
             self.problems.append("Book: the workbook has no sheet (b.sheet(…) or b.inputs(…))")
         for sheet, cell, formula, table, i in self._pending:
             cell.value = self._resolve(sheet, cell, formula, table, i)
+        for name, cells in self._addressed.items():  # one line a table (live 12/12/2026: =SUM(B2:E2) summed row 2)
+            self.problems.append(f"{cells[0][0]}: {len(cells)} formula(s) of table {name} name a cell address "
+                                 f"({cells[0][1]!r}) — in a table write [Col] for this row, [^Col] for the row "
+                                 "above, [A]:[B] for a span, Table[@Col] for the same row of another table, an "
+                                 "input's name; never B2 (its rows are not where you think)")  # fmt: skip
         used = " ".join(f for f in self.formulas.values())
         for key in self.names:
             if not re.search(rf"(?<![\w]){re.escape(key)}(?![\w])", used):

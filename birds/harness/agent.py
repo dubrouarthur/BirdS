@@ -3716,6 +3716,23 @@ class Agent:
                             gen += 1
                             continue
                     # ---- end docturn
+                    # ---- make_word / make_excel failed, answered as if made (doccode.py, live 12/12/2026): once
+                    if (af and run.stop_reason == "answer" and getattr(ctx, "docs_native", False)
+                            and "doccode:unfinished" not in run.notes and time.monotonic() < deadline - 25):  # fmt: skip
+                        from birds.harness import doccode
+
+                        unfinished = doccode.unfinished(run.steps, ctx)
+                        if unfinished:
+                            run.notes.append("doccode:unfinished")
+                            spare = max(spare, gen + 3 - cfg.max_steps)
+                            if stream is not None and stream.streamed and hooks.on_reset:
+                                self._reset("check")
+                            messages.append({"role": "assistant", "content": parsed["content"],
+                                             "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                            messages.append({"role": "tool", "content": doccode.unfinished_note(unfinished, run.lang)})
+                            gen += 1
+                            continue
+                    # ---- end doccode
                     if (critic.draft and run.stop_reason == "answer" and not critic.searching
                             and len((content or "").strip()) >= max(60, len(critic.draft) // 2)
                             and not persist.gives_up(content) and not content.rstrip().endswith("?")):  # fmt: skip
