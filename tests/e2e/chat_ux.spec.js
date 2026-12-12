@@ -57,7 +57,9 @@ async function newChat(page) {
   await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
   await closeDrawer(page);
   const narrow = await page.evaluate(() => innerWidth < 900);
-  await page.click(narrow ? "#btn-new-top" : "#btn-new").catch(() => {});
+  const fresh = page.locator(narrow ? "#btn-new-top" : "#btn-new");
+  // A phone already on an empty chat disables the pencil. Do not wait for a click timeout.
+  if (await fresh.isEnabled()) await fresh.click();
   await page.waitForTimeout(250);
 }
 
@@ -391,12 +393,20 @@ part("scope", async (page, name, fail, shot) => {
   // the keyboard: Shift+Tab from the message box reaches the choice, the arrows change it, Escape goes back
   await page.focus("#composer-input");
   await page.keyboard.press("Shift+Tab");
+  // The optional notepad and Runner controls follow search in the same tools menu.
+  for (const selector of [".nt-menu-open", "#ra-switch"]) {
+    if (await page.locator(selector + ":focus").count()) await page.keyboard.press("Shift+Tab");
+  }
   const at = await page.evaluate(() => document.activeElement?.dataset?.ss || "");
   if (at !== "depth:fast") fail(`scope: Shift+Tab reached « ${at} »`);
   await page.keyboard.press("ArrowRight");
   if ((await checked("depth:deep")) !== "true") fail("scope: the arrow did not choose « Approfondi »");
   if (await hasHScroll(page)) fail("scope: horizontal scroll with the menu open");
   await shot("5-scope-menu");
+  await page.keyboard.press("Shift+Tab");
+  if (!(await page.locator('[data-ss="sources:public"]:focus').count())) fail("scope: the selected source is not reachable");
+  await page.keyboard.press("Shift+Tab");
+  if (!(await page.locator('#slash-menu [data-act="cn-catalog"]:focus').count())) fail("scope: the connector catalogue is not reachable");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
   if (!(await page.locator("#slash-menu").isHidden())) fail("scope: Escape did not close the menu");

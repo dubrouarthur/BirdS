@@ -2629,7 +2629,8 @@ function updateSlash() {
     ...(header ? [header] : []),
     h(
       "ul",
-      { role: "listbox", id: "slash-list", "aria-label": t("qa.title") },
+      // Arrow navigation stays on the combobox. A scrollable list must not introduce a dead Tab stop.
+      { role: "listbox", id: "slash-list", tabindex: "-1", "aria-label": t("qa.title") },
       mine
         ? runs.map((r, k) =>
             group(r.mine ? (k ? "slash-g-mine-more" : "slash-g-mine") : "slash-g-bird", r.mine ? t("am.slash.mine") : t(withDoc() ? "qa.withdoc" : "am.slash.bird"), r.list, r.from),
