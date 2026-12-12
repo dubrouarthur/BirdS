@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Bird dans vos applications · Maquette interactive</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--text:#14213a;--sub:#546377;--edge:#dce1e8;--blue:#184dd3;--tint:#edf3ff;--green:#146448;--mint:#e2f6ec}
+body{background:#f4f6fa;color:var(--text);font:15px/1.5 system-ui,sans-serif;margin:0}
+main{width:min(1150px,94%);margin:clamp(16px,5vh,58px) auto}
+header,nav,.line,.controls,.brand,.status{display:flex;align-items:center;gap:10px}
+header,.line{justify-content:space-between}
+header{margin-bottom:20px;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font-size:clamp(22px,2.4vw,32px);line-height:1.28;letter-spacing:-.04em}
+.note,.hint,small{font-size:13px;color:var(--sub)}
+.note{margin-top:5px}
+button{color:inherit;background:white;border:1px solid var(--edge);font:inherit;font-weight:560;min-height:44px;padding:8px 14px;border-radius:10px;cursor:pointer}
+button:hover{background:#eef1f7}
+button:focus-visible,summary:focus-visible{outline:3px solid #3471ec;outline-offset:3px}
+nav{gap:4px;padding:4px;border:1px solid var(--edge);background:white;border-radius:14px;flex-wrap:wrap}
+nav button{font-size:14px;border:0}
+button[aria-pressed=true]{color:white;background:var(--text)}
+.shell{border-radius:18px;border:1px solid var(--edge);box-shadow:0 12px 40px #18295909;background:white;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,31%,380px)}
+.workspace{background:#f3f5f8;min-width:0;display:grid;grid-template-rows:auto 1fr}
+.line{padding:10px 20px;min-height:62px;background:white;border-bottom:1px solid var(--edge);flex-wrap:wrap;gap:5px}
+.file{font-weight:620;overflow-wrap:anywhere}
+.badge{font-size:12px;padding:4px 10px;border-radius:5px;background:var(--tint);color:var(--blue);font-weight:600}
+.done .badge{color:var(--green);background:var(--mint)}
+#scene{display:grid;align-content:center;container-type:inline-size;padding:clamp(18px,3vw,40px);min-width:0}
+aside{min-width:0;border-left:1px solid var(--edge);display:flex;flex-direction:column;min-height:510px}
+.brand{font-size:21px;font-weight:680;letter-spacing:-.05em;gap:7px}
+.brand svg{height:28px}
+.link{border:none;padding:0 4px;color:var(--blue);font-size:14px}
+.panel{padding:22px;display:grid;gap:18px}
+.scope{color:var(--sub);font-size:13px;overflow-wrap:anywhere}
+.active .scope:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--green)}
+.ask{padding:12px 15px;border-radius:16px 16px 3px 16px;background:#eff1f5;margin-left:12px}
+h2{font-size:18px;line-height:1.3;letter-spacing:-.02em}
+.status{align-items:flex-start;flex-direction:column;gap:6px}
+.status p{color:#394960}
+.controls{flex-wrap:wrap;gap:8px}
+.controls button{flex:auto;font-size:14px}
+.primary{color:white;background:var(--blue);border-color:transparent}
+.primary:hover{background:#0f39a1}
+.hint{padding:16px 22px;margin-top:auto;border-top:1px solid var(--edge)}
+summary{cursor:pointer;font-weight:580}
+details p{margin-top:8px}
+.paper{border:1px solid var(--edge);box-shadow:0 4px 16px #13284908;min-width:0;background:white;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:clamp(12px,2.8cqw,16px);text-align:right}
+caption{background:#155340;color:white;text-align:left;font-size:1.15em;padding:1em;font-weight:600}
+th,td{font-weight:inherit;border:1px solid var(--edge);padding:.84em .65em}
+thead th,tbody th{color:#526774;background:#f7f9fa;text-align:center}
+tbody tr:first-child td{font-weight:630}
+td:nth-child(2){text-align:left}
+tbody td:last-child{width:24%}
+td.new{background:var(--tint);color:var(--blue);font-weight:580}
+.done td.new{background:var(--mint);color:var(--green)}
+.formula{padding:10px 14px;font-size:clamp(12px,2.8cqw,15px)}
+code{color:var(--sub)}
+.slide{aspect-ratio:16/9;display:grid;grid-template-rows:auto 2.4fr 4fr;gap:4cqw;padding:5.2cqw;color:#e3fcf4;background:#123d3a}
+.slide>div:first-child{display:flex;justify-content:space-between;color:#91d8c2;font-size:2cqw;letter-spacing:.16em;font-weight:bold}
+.headline{font:500 5.3cqw/1.06 Georgia,serif;text-wrap:balance;align-self:start;letter-spacing:-.02em}
+.chart{display:flex;align-items:end;justify-content:space-around;gap:2.5cqw;border-bottom:1px solid #59847a}
+.bar{background:#5e9588;width:21%;display:flex;align-items:center;justify-content:center;color:white}
+.bar:last-child{background:#b4edaa}
+.bar span{font-size:2.2cqw;color:#fff;position:relative;align-self:flex-end;top:3.5cqw}
+.bar{position:relative}
+.bar b{position:absolute;top:-3.3cqw;font-size:2.2cqw}
+.letter{font:clamp(15px,3.8cqw,22px)/1.52 Georgia,serif;padding:7cqw 10cqw}
+.letter h2{font-size:1.65em;margin:12px 0}
+.letter p{margin-bottom:.5em}
+.letter small,.crm small{font:600 .72em system-ui;color:#586579;letter-spacing:.1em}
+mark{color:inherit;background:var(--tint)}
+.done mark{background:var(--mint)}
+.crm{padding:6cqw;display:grid;gap:2.2cqw}
+.crm h2{font-size:clamp(19px,4cqw,27px)}
+.field{padding:12px 15px;border:1px solid var(--edge);border-radius:8px}
+.field p{font-size:clamp(14px,3cqw,17px)}
+.field .new{color:var(--blue);font-weight:560}
+.done .new{color:var(--green)}
+@media(min-width:740px) and (max-width:980px){
+  .shell{grid-template-columns:minmax(0,1fr) 302px}
+  .line{padding:8px 13px}#scene{padding:12px}
+  .panel{padding:16px;gap:14px}.controls button{padding-inline:7px;font-size:13px}
+  main{margin:16px auto}header{justify-content:center;text-align:center;gap:12px}
+}
+@media(max-width:739px){
+main{max-width:680px}header{justify-content:center;text-align:center;gap:14px}
+.shell{grid-template-columns:minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--edge);min-height:0}
+#scene{padding:15px}.line{padding:5px 15px;min-height:48px}.panel{padding:15px;gap:12px}
+.hint{padding:15px}table th,table td{padding:.52em .32em}
+nav{width:100%}nav button{flex:auto;font-size:13px;padding:6px}
+}
+@media(max-width:540px){
+main{width:100%;margin:9px auto}header{margin:0 7px 7px;gap:7px}
+h1{font-size:20px}.note{font-size:12px;margin:0}.shell{border-radius:0;border-inline:none}
+.line{font-size:13px;gap:4px}.badge{font-size:11px;padding:3px 6px}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,auto));gap:1px}
+nav button{font-size:12px;padding:4px 2px}
+#scene{padding:9px}.ask{padding:9px 13px}.panel{font-size:14px}
+table{font-size:clamp(11px,3.6cqw,13px)}
+caption{padding:.75em}th,td,table th,table td{padding:.35em .3em}
+.workspace .line{min-height:36px}.panel{padding:10px 13px 13px;gap:9px}
+.status{gap:3px}.ask{padding:7px 10px}.brand{font-size:18px}.brand svg{height:23px}
+.controls button{padding-inline:7px}
+.slide>div:first-child{font-size:2.5cqw}.bar span,.bar b{font-size:2.8cqw}.bar b{top:-4.3cqw}.bar span{top:4.4cqw}
+.formula{padding:5px 9px}.letter{padding:4cqw 6cqw}.letter h2{margin:7px 0}.letter p{margin-bottom:.32em}.crm{padding:4cqw}.field{padding:7px}
+}
+@media(max-width:350px){header{margin:0 2px 6px}nav button{font-size:11.5px}.controls button{font-size:13px}}
+@media(max-width:314px){nav{grid-template-columns:repeat(2,1fr)}}
+</style>
+<main>
+<header>
+<div><h1>Bird dans vos applications</h1><p class="note">Maquette hors ligne · Aucun accès à votre appareil</p></div>
+<nav aria-label="Choisir un exemple">
+<button>Excel</button><button>PowerPoint</button><button>Word</button><button>Navigateur</button>
+</nav>
+</header>
+<div class="shell">
+<section class="workspace" aria-label="Exemple de document">
+<div class="line"><span id="file" class="file"></span><span class="badge" id="badge"></span></div>
+<div id="scene"></div>
+</section>
+<aside aria-label="Panneau Bird">
+<div class="line"><span class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 56" role="img" aria-label="Bird"><title>Bird</title><g fill="#0B1B3F"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg> Bird</span><button id="stop" class="link">Arrêter</button></div>
+<div class="panel">
+<p class="scope" id="scope"></p><p id="ask" class="ask"></p>
+<div aria-live="polite" class="status"><h2 id="title"></h2><p id="description"></p></div>
+<div class="controls"><button id="primary" class="primary"></button><button id="secondary"></button></div>
+</div>
+<details class="hint"><summary>Quelles données seraient partagées ?</summary><p id="privacy"></p></details>
+</aside>
+</div>
+</main>
+<script>
+"use strict";
+// Static, fictional examples. No browser extension, document access or network.
+const $ = id => document.getElementById(id);
+const months = [["Janv.",12000,8700], ["Févr.",13600,9200], ["Mars",15200,9800], ["Avril",16500,11000], ["Mai",18000,11600]];
+const number = n => new Intl.NumberFormat("fr-FR").format(n);
+function sheet(changed) {
+  const rows = months.map(([month, sales, costs], i) => `<tr><th scope="row">${i+3}</th>
+    <td>${month}</td><td>${number(sales)}</td><td>${number(costs)}</td>
+    <td class="new">${changed ? number(sales-costs) : ""}</td></tr>`).join("");
+  return `<div class="paper"><table><caption>Atelier Rivage · Ventes en euros</caption>
+    <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead>
+    <tbody><tr><th>2</th><td>Mois</td><td>Ventes</td><td>Coûts</td><td>Marge</td></tr>${rows}</tbody></table>
+    <div class="formula"><code>D3　 ƒx　</code>${changed ? "=B3-C3" : "Cellule vide"}</div></div>`;
+}
+function slide(changed) {
+  const bars = months.map(([m,v]) => `<div class="bar" style="height:${v/245}%">
+    <b>${number(v)} €</b><span>${m}</span></div>`).join("");
+  return `<div class="slide"><div><span>ATELIER RIVAGE　 /　 VENTES</span><span>03</span></div>
+    <div class="headline">${changed ? "Les ventes progressent de 50 % entre janvier et mai" : "Évolution des ventes"}</div>
+    <div class="chart">${bars}</div></div>`;
+}
+function letter(changed) {
+  const txt = changed ? "Nous avons vendu pour 18 000 € en mai, soit 50 % de plus qu’en janvier."
+    : "Il est à noter que le montant des ventes constatées au mois de mai, qui s’élève à 18 000 €, est en augmentation de 50 % par rapport à celui du mois de janvier.";
+  return `<div class="paper letter"><small>ATELIER RIVAGE</small><h2>Lettre de l’atelier</h2>
+    <p>Bonjour à toutes et à tous,</p><p><mark>${txt}</mark></p>
+    <p>Merci à toute l’équipe pour ce début d’année.</p></div>`;
+}
+function form(changed) {
+  return `<div class="paper crm"><small>CARNET CLIENTS　/　SUIVI</small><h2>Librairie du Port</h2>
+    <p>« On se rappelle jeudi à 10 h pour confirmer les quantités. »</p>
+    <div class="field"><small>PROCHAINE ACTION</small><p class="new">${changed ? "Appeler pour confirmer les quantités" : "Vide"}</p></div>
+    <div class="field"><small>RENDEZ-VOUS</small><p class="new">${changed ? "Jeudi à 10 h" : "Vide"}</p></div>
+    <p class="note">Brouillon · Enregistrement manuel</p></div>`;
+}
+const scenarios = [
+  {file:"Suivi des ventes.xlsx", scope:"Ventes · A2:D7", view:sheet, ask:"Calcule la marge de chaque mois.",
+   title:"5 formules en D3:D7", detail:"Marge = ventes − coûts. Le calcul se met à jour automatiquement.",
+   apply:"Insérer les formules", done:"5 formules insérées", report:"La marge de mai est de 6 400 €. Les colonnes A à C restent intactes.",
+   privacy:"Seuls la demande, les en-têtes et les chiffres sélectionnés seraient transmis à Bird. Les autres feuilles resteraient privées."},
+  {file:"Bilan commercial.pptx", scope:"Diapo 3 · Titre et graphique", view:slide, ask:"Fais ressortir la hausse des ventes dans le titre.",
+   title:"Un nouveau titre", detail:"De 12 000 € à 18 000 €, la hausse est de 50 %. Le graphique reste intact.",
+   apply:"Remplacer le titre", done:"Titre remplacé", report:"Le titre reste modifiable dans PowerPoint. Les données et les autres diapositives sont inchangées.",
+   privacy:"Bird recevrait votre demande, le titre et les valeurs sélectionnées du graphique. Si les valeurs sont inaccessibles, Bird vous les demandera."},
+  {file:"Lettre de mai.docx", scope:"Page 1 · Paragraphe sélectionné", view:letter, ask:"Raccourcis ce passage en gardant les chiffres.",
+   title:"Un paragraphe plus court", detail:"Je conserve les deux mois, le montant et la hausse de 50 %.",
+   apply:"Remplacer le texte", done:"Paragraphe remplacé", report:"Le reste de la lettre n’a pas changé.",
+   privacy:"Bird recevrait uniquement votre demande et le paragraphe sélectionné. Les commentaires et les autres pages resteraient privés."},
+  {file:"Carnet clients · Onglet actif", scope:"Cet onglet · 2 champs autorisés", view:form, ask:"Prépare un rappel avec cette note.",
+   title:"Deux champs à remplir", detail:"Vous déciderez de l’enregistrement.",
+   apply:"Préremplir", done:"Brouillon prêt", report:"Aucun envoi. Relisez les champs avant d’enregistrer dans votre application.",
+   privacy:"Après votre accord, Bird recevrait votre demande, la note et les libellés des deux champs. L’accès cesserait au changement d’onglet. La maquette suppose un formulaire sans enregistrement automatique."}
+];
+const tabs = [...document.querySelectorAll("nav button")];
+let current = 0, mode = "preview";
+const states = ["Aperçu", "Original", "Modifié", "Accès arrêté", "Annulé", "Sans accès"];
+const start = () => current === 3 ? "permission" : "preview";
+function render(next) {
+  mode = next;
+  const s = scenarios[current];
+  const applied = mode === "applied", stopped = mode === "stopped", preview = mode === "preview";
+  const permission = mode === "permission";
+  const state = ["preview", "original", "applied", "stopped", "undone", "permission"].indexOf(mode);
+  document.querySelector(".shell").classList.toggle("done", applied);
+  document.querySelector(".shell").classList.toggle("active", preview || mode === "original");
+  tabs.forEach((b,i) => b.setAttribute("aria-pressed", i === current));
+  $("file").textContent = s.file;
+  $("badge").textContent = states[state];
+  $("scene").innerHTML = s.view(applied || preview);
+  $("scope").hidden = permission || stopped;
+  $("scope").textContent = stopped || permission ? "Aucun accès" : applied || mode === "undone" ? "Opération terminée" : s.scope;
+  $("ask").textContent = s.ask;
+  $("title").textContent = [s.title, "Version d’origine", s.done, "Accès arrêté", "Modification annulée", "Utiliser cet onglet une fois ?"][state];
+  $("description").textContent = [s.detail, "Vous regardez l’original. Revenez à l’aperçu pour valider la proposition.",
+    s.report, "La proposition a été écartée. Rien n’a été modifié.", "Vous avez retrouvé la version d’origine.",
+    "Bird recevrait la note et les noms des deux champs du formulaire. Aucun envoi automatique."][state];
+  $("privacy").textContent = s.privacy;
+  $("primary").textContent = [s.apply, "Revoir l’aperçu", "Annuler la modification", "Relancer l’exemple", "Revoir l’aperçu", "Autoriser une fois"][state];
+  $("primary").onclick = () => render(["applied", "preview", "undone", start(), start(), "preview"][state]);
+  $("secondary").textContent = permission ? "Refuser" : "Voir l’original";
+  $("secondary").hidden = !preview && !permission;
+  $("stop").hidden = stopped || applied || mode === "undone" || permission;
+}
+tabs.forEach((b,i) => b.onclick = () => {
+  if (current === i) return;
+  current = i;
+  document.querySelector("details").open = false;
+  render(start());
+});
+$("secondary").onclick = () => { render(mode === "permission" ? "stopped" : "original"); $("primary").focus(); };
+$("stop").onclick = () => { render("stopped"); $("primary").focus(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && mode === "permission") $("secondary").click();
+  else if (e.key === "Escape" && !$("stop").hidden) $("stop").click();
+});
+render("preview");
+</script>
+</html>
