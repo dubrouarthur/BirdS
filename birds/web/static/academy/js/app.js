@@ -6,7 +6,6 @@ import { accountControls } from "./account.js";
 import { ProgressSync } from "./sync.js";
 import { art, credit, loadArt } from "./art.js";
 import { learnerProgram } from "./program.js";
-import { awardText, certificatePNG, certificateView } from "./cert.js";
 import { button, fill, h, icon, tr } from "./dom.js";
 import { guide } from "./guide.js";
 import { translator } from "./i18n.js";
@@ -33,12 +32,13 @@ const sync = new ProgressSync(kv, (changed) => {
   if (!catalog) return;
   if (switched) {
     if (was && was.split(":")[0] === scope.split(":")[0]) clearAttempts(was);
+    document.querySelector(".ac-claim")?.close();
     account.close();
     program.reset();
     program.refresh();
   }
   // Keep the current activity intact when another device merely advances a different lesson.
-  if (switched || (changed && main.querySelector(".ac-progress-panel"))) route(false, false);
+  if (switched || (changed && main.querySelector(".ac-progress-panel, .ac-diplomas"))) route(false, false);
   else if (changed) header();
   account.update();
 });
@@ -118,7 +118,7 @@ function header() {
     h("nav", { class: "ac-nav", "aria-label": t("app.name") },
       h("a", { href: `${BASE}#parcours`, data: { nav: "" }, text: t("nav.courses") }),
       h("a", { href: `${BASE}/${SEG.glossary}`, data: { nav: "" }, text: t("nav.glossary") }),
-      h("a", { href: `${BASE}/${SEG.exam}`, data: { nav: "" }, text: t("nav.exam") })),
+      h("a", { href: `${BASE}/${SEG.cert}`, data: { nav: "" }, text: t("nav.cert") })),
     h("div", { class: "ac-bar-end" }, langLink, themeBtn, account.header(), h("a", { class: "ac-btn ac-btn-small", href: "/", text: t("nav.chat") }))));
   const skip = document.getElementById("ac-skip");
   skip.textContent = t("nav.skip");
@@ -278,10 +278,11 @@ async function home() {
   const resume = catalog.courses.find((c) => c.id === next?.course)?.lessons.find((l) => l.id === next.lesson);
   const completed = catalog.courses.reduce((count, c) => count + (c.lessons || []).filter((l) => P.completed(progress, P.lessonKey(c.id, l.id))).length, 0);
   const review = catalog.courses.find((c) => c.quiz && !progress.receipts[c.id]);
-  const cta = next ? lessonUrl(next.course, next.lesson) : review ? `${courseUrl(review.id)}#quiz`
-    : catalog.exam.open ? `${BASE}/${SEG.exam}` : first ? courseUrl(first.id) : `${BASE}#parcours`;
-  const start = started && next ? copy("Reprendre", "Resume") : started && review ? t("lesson.toQuiz")
-    : started && catalog.exam.open ? t("home.examCta") : copy("Commencer", "Get started");
+  const earned = P.eligible(progress, catalog);
+  const cta = earned ? `${BASE}/${SEG.cert}` : next ? lessonUrl(next.course, next.lesson) : review ? `${courseUrl(review.id)}#quiz`
+    : catalog.certificate?.open ? `${BASE}/${SEG.cert}` : first ? courseUrl(first.id) : `${BASE}#parcours`;
+  const start = earned ? t("home.certCta") : started && next ? copy("Reprendre", "Resume") : started && review ? t("lesson.toQuiz")
+    : started && catalog.certificate?.open ? t("home.certCta") : copy("Commencer", "Get started");
   fill(main, program.notice(),
     program.board(catalog, progressBar) || h("section", { class: "ac-hero" },
       h("div", { class: "ac-hero-text" },
@@ -291,7 +292,7 @@ async function home() {
           "Découvrez comment l’IA écrit, vérifiez ses réponses et estimez sa consommation d’énergie. Chaque leçon vous propose une expérience à faire vous-même.",
           "Explore how AI writes, learn to check its answers and estimate its energy use. Try a hands-on activity in every lesson.") }),
         h("div", { class: "ac-actions" }, link(cta, [start, icon("arrow")], "ac-btn ac-btn-primary"), link(`${BASE}#parcours`, t("home.see"), "ac-btn ac-btn-quiet")),
-        started && resume ? h("p", { class: "ac-resume", text: `${tr(resume.title, lang)} · ${t("course.minutes", resume.minutes)}` }) : null,
+        !earned && started && resume ? h("p", { class: "ac-resume", text: `${tr(resume.title, lang)} · ${t("course.minutes", resume.minutes)}` }) : null,
         program.entry()),
       h("div", { class: "ac-hero-art" }, art("chemin-drapeaux", { lang, eager: true, decorative: false, sizes: "(max-width: 700px) 68vw, 460px" }))),
     practiceLinks(),
@@ -308,9 +309,9 @@ async function home() {
           link(`${BASE}#ac-prog-h`, t("progress.title"), "ac-muted"))),
       account.invitation(),
       h("ol", { class: "ac-grid" }, catalog.courses.map(courseCard))),
-    h("section", { class: "ac-split ac-exam-card" },
+    h("section", { class: "ac-split ac-cert-card" },
       h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang }), art("obj-parchemin", { lang, cls: "ac-seal-mini" })),
-      h("div", {}, h("h2", { text: t("home.examTitle") }), h("p", { text: t(catalog.exam.open ? "home.examText" : "exam.closed") }), link(`${BASE}/${SEG.exam}`, t("home.examCta"), "ac-btn"))),
+      h("div", {}, h("h2", { text: t("home.certTitle") }), h("p", { text: t("home.certText") }), link(`${BASE}/${SEG.cert}`, t("home.certCta"), "ac-btn"))),
     h("section", { class: "ac-story" },
       h("div", { class: "ac-story-photo" }, art("bandeau-geants", { lang, decorative: false, sizes: "(max-width: 700px) 92vw, 1024px" })),
       h("div", { class: "ac-story-text" }, h("p", { class: "ac-kicker", text: copy("Énergie et environnement", "Energy and the environment") }), h("h2", { text: t("home.storyTitle") }), h("p", { text: t("home.storyText") }),
@@ -396,19 +397,22 @@ async function coursePage(id) {
 
 function quizSection(entry) {
   const owner = sync.scope;
-  const st = progress.receipts[entry.id] ? P.peek(progress.receipts[entry.id]) : null;
+  const st = P.peek(progress.receipts[entry.id]);
+  const earned = h("div", { class: "ac-quiz-earned" },
+    st ? h("p", { class: "ac-pill is-pass" }, icon("check"), t("course.passed", st.s, st.n)) : null,
+    st || progress.certificates[entry.id] ? certActions(entry) : null);
   return h("section", { class: "ac-quiz-card", id: "quiz", "aria-labelledby": "ac-quiz-h" },
     h("div", { class: "ac-quiz-art" }, art("obj-badge", { lang })),
     h("div", { class: "ac-quiz-body" },
       h("h2", { id: "ac-quiz-h", text: t("course.quiz") }),
-      st ? h("p", { class: "ac-pill is-pass" }, icon("check"), t("course.passed", st.s, st.n)) : null,
+      earned,
       entry.quiz ? h("p", { text: t("course.quizText") }) : h("p", { class: "ac-muted", text: t("course.quizSoon") }),
-      entry.quiz ? remoteQuiz({ url: `/api/academy/quiz/${entry.id}`, lang, t, kind: "course", scope: owner, onResult: (res) => {
+      entry.quiz ? remoteQuiz({ url: `/api/academy/quiz/${entry.id}`, lang, t, scope: owner, onResult: (res) => {
         if (owner === sync.scope && res.passed && res.receipt) {
           P.setReceipt(progress, entry.id, res.receipt);
           save();
-          const back = program.back(entry.id);
-          if (back) main.querySelector("#quiz .ac-remote")?.append(back);
+          earned.replaceChildren();
+          return [certActions(entry, true), program.back(entry.id)];
         }
       } }) : null));
 }
@@ -577,60 +581,68 @@ async function lessonPage(cid, lid, visit) {
   updateOutline();
 }
 
-async function examPage() {
-  const owner = sync.scope;
-  document.title = `${t("exam.title")} · ${t("app.name")}`;
-  const open = catalog.exam.open;
-  const status = h("ul", { class: "ac-status" }, catalog.courses.map((c) => {
-    const ok = !!progress.receipts[c.id];
-    return h("li", { class: ok ? "is-pass" : "" }, icon(ok ? "check" : "clock"),
-      !ok && c.quiz ? link(courseUrl(c.id) + "#quiz", tr(c.title, lang)) : h("span", { text: tr(c.title, lang) }),
-      h("span", { class: "ac-muted", text: ok ? ` · ${t("course.badge")}` : c.published ? "" : ` · ${t("course.soon")}` }));
-  }));
-  fill(main, crumbs([t("app.name"), BASE], [t("exam.title")]),
-    h("section", { class: "ac-split ac-exam-head" },
-      h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang, eager: true }), art("obj-mortier", { lang, cls: "ac-seal-mini" })),
-      h("div", {}, h("h1", { tabindex: "-1", text: t("exam.title") }), h("p", { class: "ac-lead", text: t("exam.lead") }), h("p", { class: "ac-muted", text: t("exam.rules") }))),
-    h("section", { class: "ac-box" }, h("h2", { text: t("exam.status") }), status),
-    open ? h("section", { class: "ac-box" }, remoteQuiz({ url: "/api/academy/exam", lang, t, kind: "exam", scope: owner, onResult: (res) => {
-      if (owner === sync.scope && res.passed && res.receipt) {
-        progress.exam = res.receipt;
-        save();
-        main.querySelector(".ac-remote")?.append(h("p", {}, link(`${BASE}/${SEG.cert}`, t("exam.toCert"), "ac-btn ac-btn-primary")));
-      }
-    } })) : guide("thinking", t("exam.closed"), { lang }),
-    progress.exam ? h("p", {}, link(`${BASE}/${SEG.cert}`, t("exam.toCert"), "ac-btn ac-btn-primary")) : null);
+const credentials = `${BASE}/${SEG.cert}`;
+
+function certAction(entry, fresh = false) {
+  const token = entry ? progress.certificates[entry.id] : progress.cert;
+  const cls = `ac-btn ${entry ? "ac-btn-small ac-course-cert" : "ac-btn-primary ac-final-cert"}`;
+  const label = entry ? tr(entry.title, lang) : t("cert.final");
+  if (token && !fresh) {
+    const text = t(entry ? "cert.courseSee" : "cert.finalSee");
+    return h("a", { href: `${credentials}/${token}`, class: cls, data: { nav: "" }, "aria-label": `${text} · ${label}` }, icon("check"), text);
+  }
+  const text = t(entry ? "cert.courseGet" : "cert.finalGet");
+  return button(text, () => claimCertificate(entry), { class: cls, "aria-label": `${text} · ${label}`, "aria-haspopup": "dialog" });
 }
 
-async function certPage() {
-  const owner = sync.scope;
+function certActions(entry, fresh = false) {
+  if (document.documentElement.dataset.cert === "off") return h("p", { class: "ac-muted", text: t("cert.unavailable") });
+  return h("div", { class: "ac-actions ac-earned-actions" }, certAction(entry, fresh),
+    P.eligible(progress, catalog) ? certAction(null) : link(credentials, t("home.certCta")));
+}
+
+// /examen and /exam remain useful bookmarks for the same, single overview.
+function certPage() {
   document.title = `${t("cert.title")} · ${t("app.name")}`;
-  const head = h("section", { class: "ac-split" },
-    h("div", { class: "ac-split-art" }, art("oiseau-diplome", { lang, eager: true }), art("obj-parchemin", { lang, cls: "ac-seal-mini" })),
-    h("div", {}, h("h1", { tabindex: "-1", text: t("cert.title") }), h("p", { class: "ac-lead", text: t("cert.lead") })));
-  const parts = [crumbs([t("app.name"), BASE], [t("cert.title")]), head];
-  if (progress.cert) parts.push(h("p", {}, link(`${BASE}/${SEG.cert}/${progress.cert}`, t("cert.yours"), "ac-btn ac-btn-primary")));
-  if (!P.eligible(progress, catalog)) {
-    const missing = catalog.courses.filter((c) => !progress.receipts[c.id]).map((c) => {
-      const label = t("cert.missingCourse", tr(c.title, lang));
-      return h("li", {}, c.quiz ? link(courseUrl(c.id) + "#quiz", label) : label);
-    });
-    if (!progress.exam) missing.push(h("li", {}, link(`${BASE}/${SEG.exam}`, t("cert.missingExam"))));
-    parts.push(h("section", { class: "ac-box" }, h("h2", { text: t("cert.missing") }), h("ul", { class: "ac-list" }, missing)));
-    fill(main, ...parts);
-    return;
-  }
-  if (document.documentElement.dataset.cert === "off") {
-    parts.push(guide("thinking", t("cert.unavailable"), { lang }));
-    fill(main, ...parts);
-    return;
-  }
+  const count = catalog.courses.filter(c => progress.receipts[c.id]).length;
+  const ready = P.eligible(progress, catalog);
+  const canIssue = document.documentElement.dataset.cert !== "off" && catalog.certificate?.open;
+  const rows = catalog.courses.map(c => {
+    const passed = !!progress.receipts[c.id], saved = !!progress.certificates[c.id];
+    const score = P.peek(progress.receipts[c.id]);
+    const title = tr(c.title, lang);
+    return h("li", { class: "ac-diploma" + (passed ? " is-pass" : "") },
+      art(c.hero, { lang, sizes: "54px" }),
+      h("div", {}, h("h3", {}, link(courseUrl(c.id), title)),
+        score ? h("span", { class: "ac-grade" }, icon("check"), t("course.passed", score.s, score.n))
+          : h("span", { class: "ac-muted", text: t("course.n", c.order) })),
+      saved || (passed && canIssue) ? certAction(c) :
+        c.quiz ? h("a", { href: courseUrl(c.id) + "#quiz", data: { nav: "" }, class: "ac-take-quiz",
+          "aria-label": `${t("cert.action")} · ${title}` }, t("cert.action"), icon("arrow")) : null);
+  });
+  fill(main, crumbs([t("app.name"), BASE], [t("cert.title")]),
+    h("section", { class: "ac-credentials" },
+      h("div", {}, h("h1", { tabindex: "-1", text: t("cert.title") }),
+        h("p", { text: ready ? t("cert.allReady") : t("cert.lead") }),
+        h("div", { class: "ac-cert-meter" }, h("strong", { text: t("cert.count", count) }), progressBar(count, 8, t("cert.count", count))),
+        progress.cert || (ready && canIssue) ? certAction(null) : null,
+        !canIssue ? h("p", { class: "ac-muted", text: t("cert.unavailable") }) : null),
+      art(ready ? "oiseau-diplome" : "oiseau-sage", { lang, eager: true, sizes: "178px" })),
+    h("h2", { id: "ac-results-title", text: t("cert.overview") }),
+    h("ol", { class: "ac-diplomas", "aria-labelledby": "ac-results-title" }, rows),
+    h("p", { class: "ac-small ac-muted" }, icon("lock"), " ", t("cert.local")));
+}
+
+function claimCertificate(entry) {
+  const owner = sync.scope;
+  const dialog = h("dialog", { class: "ac-account-dialog ac-claim", "aria-labelledby": "ac-claim-title" });
+  const selected = entry ? [entry] : catalog.courses;
   const msg = h("p", { class: "ac-form-msg", role: "alert" });
   const name = h("input", { id: "ac-name", class: "aw-input", type: "text", autocomplete: "name", minlength: "2", maxlength: "60", required: true, "aria-describedby": "ac-name-hint" });
   const withPledges = h("input", { id: "ac-pl", type: "checkbox" });
   const form = h("form", { class: "ac-form", novalidate: true },
     h("label", { for: "ac-name", text: t("cert.name") }), name, h("p", { id: "ac-name-hint", class: "ac-muted", text: t("cert.nameHint") }),
-    progress.pledges.length === 3 ? h("p", { class: "ac-check-line" }, withPledges, h("label", { for: "ac-pl", text: t("cert.pledges") })) : null,
+    !entry && progress.pledges.length === 3 ? h("p", { class: "ac-check-line" }, withPledges, h("label", { for: "ac-pl", text: t("cert.pledges") })) : null,
     h("button", { type: "submit", class: "ac-btn ac-btn-primary", text: t("cert.get") }), msg);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -650,7 +662,8 @@ async function certPage() {
     let r, body;
     try {
       r = await fetch("/api/academy/certificate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        name: value, lang, receipts: catalog.courses.map(c => progress.receipts[c.id]), exam: progress.exam, pledges: withPledges.checked ? progress.pledges : [] }) });
+        name: value, lang, course: entry?.id, receipts: selected.map(c => progress.receipts[c.id]),
+        pledges: !entry && withPledges.checked ? progress.pledges : [] }) });
       body = await r.json().catch(() => null);
     } catch {
       msg.textContent = t("cert.offline");
@@ -666,20 +679,38 @@ async function certPage() {
       const code = body?.detail?.code || "";
       if (code.startsWith("name")) return invalidName();
       msg.textContent = t("cert.error");
-      if (["bad_receipt", "courses_missing", "bad_exam"].includes(code))
-        msg.append(" ", link(BASE + "/" + SEG.exam, t("exam.status")));
+      if (["bad_receipt", "courses_missing"].includes(code)) {
+        const missing = body?.detail?.missing || [];
+        for (const c of selected.filter(c => !missing.length || missing.includes(c.id))) {
+          const retry = link(courseUrl(c.id) + "#quiz", tr(c.title, lang));
+          retry.addEventListener("click", () => dialog.close());
+          msg.append(" ", retry);
+        }
+      }
       return;
     }
-    if (owner !== sync.scope || !form.isConnected) return;
-    progress.cert = body.token;
-    save();
-    go(body.url);
+    if (owner !== sync.scope || !dialog.open) return;
+    if (entry) progress.certificates[entry.id] = body.token;
+    else progress.cert = body.token;
+    sync.cache();
+    dialog.close();
+    go(`${credentials}/${body.token}`);
   });
-  parts.push(h("section", { class: "ac-box" }, form));
-  fill(main, ...parts);
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.append(button([icon("cross"), h("span", { class: "ac-sr", text: t("account.close") })],
+    () => dialog.close(), { class: "ac-icon-btn" }),
+    art("obj-parchemin", { lang, sizes: "82px" }),
+    h("h2", { id: "ac-claim-title", text: t(entry ? "cert.course" : "cert.final") }),
+    h("p", { class: "ac-muted", text: entry ? tr(entry.title, lang) : t("cert.count", 8) }), form);
+  document.body.append(dialog);
+  dialog.showModal();
+  name.focus();
 }
 
 async function verifyPage(token, partner = false) {
+  const href = location.href;
+  const { awardText, certificateText, certificatePNG, certificateView } = await import("./cert.js");
+  if (location.href !== href) return;
   const ui = partner ? awardText(lang, t) : t;
   document.title = `${ui("cert.heading")} · ${t("app.name")}`;
   const banner = h("p", { class: "ac-banner", role: "status", text: ui("cert.checking") });
@@ -707,13 +738,19 @@ async function verifyPage(token, partner = false) {
   banner.className = "ac-banner is-good";
   fill(banner, icon("check"), h("strong", { text: ui("cert.valid") }), h("span", { class: "ac-muted", text: ` · ${data.id}` }));
   const say = h("p", { class: "ac-muted ac-small", "aria-live": "polite" });
-  const action = (key, short) => partner ? [h("span", { class: "ac-award-long", text: ui(key) }),
-    h("span", { class: "ac-award-short", "aria-hidden": "true", text: short })] : ui(key);
+  const action = (key, short) => [h("span", { class: "ac-award-long", text: ui(key) }),
+    h("span", { class: "ac-award-short", "aria-hidden": "true", text: short })];
   const language = data.lang || lang;
-  const options = { lang: language, t: partner ? awardText(language, translator(language), data) : translator(language), staticBase: STATIC };
+  const words = partner ? awardText : certificateText;
+  const options = { lang: language, t: words(language, translator(language), data), staticBase: STATIC };
   const view = certificateView(data, options);
-  fill(main, h("h1", { class: "ac-sr", tabindex: "-1", text: `${ui("cert.heading")} · ${data.name}` }), banner,
-    h("p", { class: "ac-actions ac-cert-actions" + (partner ? " ac-award-actions" : "") },
+  document.title = `${options.t("cert.heading")} · ${t("app.name")}`;
+  const entry = catalog.courses.find(c => c.id === data.course);
+  const local = entry ? progress.certificates[entry.id] : progress.cert;
+  const canRename = local === token && (entry ? !!progress.receipts[entry.id] : P.eligible(progress, catalog));
+  fill(main, !partner ? h("div", { class: "ac-cert-return" }, link(credentials, [icon("back"), t("cert.title")]),
+    canRename ? button(t("cert.change"), () => claimCertificate(entry), { class: "ac-alt" }) : null) : null, h("h1", { class: "ac-sr", tabindex: "-1", text: `${ui("cert.heading")} · ${data.name}` }), banner,
+    h("p", { class: "ac-actions ac-cert-actions ac-award-actions" },
       button([icon("print"), action("cert.print", "PDF")], () => window.print(), { class: "ac-btn", "aria-label": ui("cert.print") }),
       button([icon("download"), action("cert.png", "PNG")], async (event) => {
         const btn = event.currentTarget;
@@ -737,16 +774,41 @@ async function verifyPage(token, partner = false) {
 
 async function glossaryPage() {
   document.title = `${t("glossary.title")} · ${t("app.name")}`;
+  const href = location.href;
+  const index = await json("glossary-" + lang + ".json");
+  if (location.href !== href) return;
+  const norm = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
   const entries = [];
-  for (const c of catalog.courses.filter((x) => x.published)) {
-    const data = await course(c.id);
-    for (const l of data.lessons) for (const g of l.glossary) entries.push({ g, c: c.id, l });
+  for (const c of catalog.courses) {
+    for (const l of c.lessons || []) {
+      const title = tr(l.title, lang);
+      for (const [term, def] of index[c.id]?.[l.id] || []) {
+        const row = h("div", {}, h("dt", { text: term }), h("dd", {}, h("span", { text: def }), " ",
+          h("span", { class: "ac-muted" }, t("glossary.in") + " ", link(lessonUrl(c.id, l.id), title))));
+        entries.push({ term, row, text: norm([term, def, title].join(" ")) });
+      }
+    }
   }
-  entries.sort((a, b) => tr(a.g.term, lang).localeCompare(tr(b.g.term, lang), lang));
+  entries.sort((a, b) => a.term.localeCompare(b.term, lang));
+  const search = h("input", { type: "search", class: "aw-input", id: "ac-lookup",
+    placeholder: copy("Par exemple, biais ou modèle", "For example, bias or model") });
+  const count = h("p", { class: "ac-muted ac-small", role: "status" });
+  const filter = () => {
+    const words = norm(search.value).split(/\s+/);
+    let n = 0;
+    for (const item of entries) {
+      item.row.hidden = !words.every(w => item.text.includes(w));
+      if (!item.row.hidden) n++;
+    }
+    count.textContent = !n ? copy("Aucun résultat. Essayez un autre mot.", "No results. Try another word.") :
+      n === 1 ? copy("1 définition", "1 definition") : n + copy(" définitions", " definitions");
+  };
+  search.addEventListener("input", filter);
+  filter();
   fill(main, crumbs([t("app.name"), BASE], [t("glossary.title")]),
     h("h1", { tabindex: "-1", text: t("glossary.title") }), h("p", { class: "ac-lead", text: t("glossary.lead") }),
-    h("dl", { class: "ac-gloss ac-gloss-all" }, entries.map(({ g, c, l }) => h("div", {}, h("dt", { text: tr(g.term, lang) }),
-      h("dd", {}, h("span", { text: tr(g.def, lang) }), " ", h("span", { class: "ac-muted" }, `${t("glossary.in")} `, link(lessonUrl(c, l.id), tr(l.title, lang))))))));
+    h("label", { class: "aw-field ac-gloss-all" }, copy("Chercher un terme ou une définition", "Find a term or definition"), search),
+    count, h("dl", { class: "ac-gloss ac-gloss-all" }, entries.map(e => e.row)));
 }
 
 function notFound() {
@@ -760,7 +822,7 @@ async function route(focus = false, visit = true) {
   const parts = location.pathname.replace(/\/+$/, "").split("/").filter(Boolean).slice(lang === "en" ? 2 : 1).map(decodeURIComponent);
   try {
     if (!parts.length) await home();
-    else if (parts[0] === SEG.exam && parts.length === 1) await examPage();
+    else if (parts[0] === SEG.exam && parts.length === 1) certPage();
     else if (parts[0] === SEG.cert && parts.length === 1) await certPage();
     else if (parts[0] === SEG.cert && parts.length === 2) await verifyPage(parts[1]);
     else if (parts[0] === "attestation" && parts.length === 2) await verifyPage(parts[1], true);

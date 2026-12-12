@@ -53,7 +53,7 @@ test("a guest is not imported until requested, detailed checks, certificates and
   assert.equal(env.writes.length, 0);
   assert(await first.importGuest());
   assert.deepEqual(P.read(kv), P.empty());
-  assert.deepEqual(env.current.progress, { v: 1, seen: { [idea]: 100 }, done: [idea], receipts: {}, exam: "" });
+  assert.deepEqual(env.current.progress, { v: 1, seen: { [idea]: 100 }, done: [idea], receipts: {} });
   await second.refresh();
   assert(P.completed(second.progress, idea));
   assert.deepEqual(second.progress.check, {});
@@ -80,7 +80,7 @@ test("same-epoch 409 merges timestamps, passed quizzes and completed lessons, th
   await b.save();
   assert.equal(env.writes.length, 3);
   assert.deepEqual(env.current.progress, { v: 1, seen: { [idea]: 42, [history]: 50 }, done: [idea],
-    receipts: { decouvrir: receipt(10), langage: receipt(11) }, exam: "" });
+    receipts: { decouvrir: receipt(10), langage: receipt(11) } });
   assert.equal(b.pending, false);
   assert.deepEqual(b.progress.check, {});
   env.expired = true;

@@ -365,10 +365,55 @@ button.ac-choice { text-align: start; }
 .ac-explain li.is-right .ac-explain-q .ac-icon { color: var(--eco); }
 .ac-explain li.is-wrong .ac-explain-q .ac-icon { color: var(--danger-ink); }
 .ac-why { color: var(--muted); }
-.ac-status { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.ac-status li { display: flex; align-items: center; gap: 8px; }
-.ac-status li .ac-icon { color: var(--muted); }
-.ac-status li.is-pass .ac-icon { color: var(--eco); }
+/* Quiz results and individual credentials */
+.ac-credentials {
+  background: linear-gradient(110deg, var(--wool-blue), var(--wool-eco)); border-radius: var(--radius);
+  display: grid; grid-template-columns: minmax(0, 1fr) 175px; padding: 22px 34px; align-items: center; gap: 20px; margin-bottom: 24px;
+}
+.ac-credentials h1 { font-size: clamp(1.7rem, 3.2vw, 2.45rem); margin: 0 0 6px; }
+.ac-credentials p { max-width: 62ch; line-height: 1.45; margin-bottom: 10px; }
+.ac-credentials .ac-art { object-fit: contain; max-height: 155px; }
+.ac-cert-meter { display: flex; gap: 16px; align-items: center; font-size: .92rem; }
+.ac-cert-meter .ac-bar { background: var(--surface); width: min(230px, 42%); margin: 0; }
+.ac-credentials .ac-btn { margin-top: 16px; }
+.ac-diplomas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 0; margin: 0 0 15px; list-style: none; }
+.ac-diploma { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; border: 1px solid var(--line); background: var(--surface); padding: 13px 15px; border-radius: 16px; }
+.ac-diploma .ac-art { height: 50px; object-fit: contain; }
+.ac-diploma h3 { margin: 0 0 3px; font-size: 1rem; }
+.ac-diploma h3 a { color: var(--ink); text-decoration: none; }
+.ac-diploma h3 a:hover { text-decoration: underline; }
+.ac-diploma > div { font-size: .84rem; line-height: 1.35; }
+.ac-diploma .ac-grade { display: inline-flex; gap: 4px; color: var(--eco); align-items: center; }
+.ac-diploma.is-pass { border-color: color-mix(in srgb, var(--eco) 30%, var(--line)); }
+.ac-take-quiz { display: flex; gap: 6px; align-items: center; font-size: .91rem; font-weight: 600; text-decoration: none; min-height: 44px; }
+.ac-take-quiz:hover { text-decoration: underline; }
+.ac-diploma .ac-btn { background: var(--accent-soft); color: var(--accent-strong); border: 1px solid transparent; font-size: .87rem; padding-inline: 12px; }
+.ac-diploma .ac-btn:hover { border-color: var(--accent); }
+.ac-earned-actions .ac-btn { min-height: 44px; }
+.ac-earned-actions .ac-course-cert { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.ac-earned-actions .ac-course-cert:hover { background: var(--accent-strong); }
+.ac-cert-return { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 12px; font-size: .94rem; }
+.ac-cert-return a { display: flex; align-items: center; gap: 6px; min-height: 44px; text-decoration: none; }
+.ac-cert-return a:hover { text-decoration: underline; }
+.ac-claim .ac-check-line { font-size: .91rem; margin-block: 4px; }
+.ac-claim .ac-check-line input { flex: none; }
+@media (max-width: 980px) {
+  .ac-diplomas { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+@media (max-width: 600px) {
+  .ac-credentials { grid-template-columns: minmax(0, 1fr); padding: 19px; margin-bottom: 18px; font-size: .95rem; }
+  .ac-credentials .ac-art { display: none; }
+  .ac-cert-meter { gap: 10px; font-size: .86rem; }
+  .ac-diploma { grid-template-columns: minmax(0, 1fr) minmax(96px, 39%); gap: 7px; padding: 12px; }
+  .ac-diploma .ac-art { display: none; }
+  .ac-diploma .ac-btn, .ac-diploma .ac-take-quiz { font-size: .83rem; padding-inline: 7px; min-height: 44px; text-align: center; justify-content: center; }
+  .ac-diploma h3 { font-size: .96rem; }
+  .ac-diploma .ac-grade { font-size: .8rem; }
+  .ac-credentials .ac-btn { width: 100%; }
+}
+@media (max-width: 400px) {
+  .ac-nav a { font-size: .87rem; padding-inline: 7px; }
+}
 
 /* ------------------------------------------------------------------ certificate form and verify */
 
@@ -959,3 +1004,16 @@ pre.aw-doc { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywher
 @media (max-width: 640px) { .aw-frame-row { grid-template-columns: minmax(0, 1fr); } }
 ul.aw-advice { list-style: none; margin: 0; display: grid; gap: 6px; }
 .aw-radar .aw-axis-label { font-size: 13px; }
+
+@media screen and (max-width: 710px) {
+  .ac-public .ac-cert-frame { padding: 23px; }
+  .ac-public .ac-cert-art { order: 2; max-width: 118px; }
+  .ac-public .ac-cert-verify { flex-wrap: wrap; }
+  .ac-public .ac-cert-head { flex-wrap: wrap; gap: 6px; }
+  .ac-public .ac-cert-title { overflow-wrap: anywhere; }
+}
+@media print {
+  .ac-cert-return { display: none; }
+  .ac-public .ac-cert-frame { min-height: 182mm; display: grid; grid-template-rows: auto 1fr auto auto; }
+  .ac-public .ac-cert-bird { max-height: 72mm; object-fit: contain; }
+}

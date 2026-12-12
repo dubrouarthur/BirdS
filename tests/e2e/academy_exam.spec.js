@@ -23,7 +23,12 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       locale: lang, colorScheme: lang === "fr" ? "light" : "dark",
       viewport: { width: lang === "fr" ? 360 : 1280, height: 800 },
     });
-    const errors = [];
+    const errors = [], claims = [];
+    page.on("request", r => {
+      const url = new URL(r.url());
+      if (url.pathname === "/api/academy/exam") errors.push("unexpected ninth test");
+      if (url.pathname === "/api/academy/certificate" && r.method() === "POST") claims.push(r.postDataJSON());
+    });
     page.setDefaultTimeout(7500);
     page.on("pageerror", e => errors.push(e.message));
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -56,40 +61,86 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       assert.equal(await loc(".ac-explain li").count(), n);
       assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith("bird.academy.attempt:")).length), 0);
     }
-    await page.goto(base + cert);
-    await loc('.ac-list a[href$="#quiz"]').first().waitFor();
-    assert.equal(await loc('.ac-list a[href$="#quiz"]').count(), catalog.courses.filter(c => c.quiz).length);
+    await page.goto(base + exam); // old bookmarks go to the list too
+    await loc(".ac-diplomas").waitFor();
+    assert.equal(await loc(".ac-take-quiz").count(), 8);
+    assert.equal(await loc(".ac-final-cert").count(), 0);
+    await shot("empty");
+    async function issue(number) {
+      const field = loc("#ac-name");
+      await field.fill("42");
+      await loc(".ac-claim .ac-form button").click();
+      await loc('#ac-name[aria-invalid="true"]').waitFor();
+      await field.fill("Camille Exemple");
+      await loc(".ac-claim .ac-form button").click();
+      await loc(".ac-cert-name").waitFor();
+      assert.equal(await loc(".ac-cert-name").textContent(), "Camille Exemple");
+      assert.equal(await loc(".ac-cert-courses li").count(), number);
+      assert.equal(await loc(".ac-cert-qr path").count(), 1);
+      const meta = await loc(".ac-cert-meta").innerText();
+      assert(meta.includes(number === 8 ? "80/80" : "10/10"), meta);
+      assert(!/exam/i.test(meta));
+      const data = claims.at(-1);
+      assert.equal(data.receipts.length, number);
+      assert(!("exam" in data));
+      return page.url();
+    }
+    async function download(label) {
+      const downloading = page.waitForEvent("download");
+      await loc(".ac-cert-actions button").nth(1).click();
+      const file = await downloading;
+      assert.equal(await file.failure(), null);
+      const png = fs.readFileSync(await file.path());
+      assert.equal(png.readUInt32BE(16), 3508);
+      assert.equal(png.readUInt32BE(20), 2480);
+      const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      assert.equal((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1);
+      if (out) {
+        fs.writeFileSync(path.join(out, lang + "-" + label + ".png"), png);
+        fs.writeFileSync(path.join(out, lang + "-" + label + ".pdf"), pdf);
+      }
+    }
+    const urls = [];
     for (const c of catalog.courses.filter(c => c.quiz)) {
       await page.goto(base + "/" + c.id + "#quiz");
       await answer(10, c.id === "travail");
+      await loc(".ac-remote .ac-course-cert").click();
+      urls.push(await issue(1));
+      assert.equal(claims.at(-1).course, c.id);
+      if (urls.length === 1) {
+        await shot("course");
+        await download("single");
+      }
+      await loc(".ac-cert-return a").click();
+      await loc(".ac-diplomas").waitFor();
+      assert.equal(await loc(".ac-diploma.is-pass").count(), urls.length);
+      assert.equal(await loc(".ac-final-cert").count(), urls.length === 8 ? 1 : 0);
+      if (urls.length === 2) await shot("partial");
     }
-    assert(catalog.exam.open, "all courses expected for this check");
-    await page.goto(base + exam);
-    await loc(".ac-status").waitFor();
-    assert.equal(await loc(".ac-status .is-pass").count(), 8);
-    await answer(30, true);
-    await loc('.ac-remote a[href$="' + cert + '"]').click();
-    await loc("#ac-name").fill("42");
-    await loc(".ac-form button").click();
-    await loc('#ac-name[aria-invalid="true"]').waitFor();
-    await loc("#ac-name").fill("Camille Exemple");
-    await loc(".ac-form button").click();
-    await loc(".ac-cert-name").waitFor();
-    assert.equal(await loc(".ac-cert-name").textContent(), "Camille Exemple");
-    assert.equal(await loc(".ac-cert-courses li").count(), 8);
-    assert.equal(await loc(".ac-cert-qr path").count(), 1);
     await page.reload();
-    await loc(".ac-cert-name").waitFor();
+    await loc(".ac-final-cert").waitFor();
+    assert.deepEqual(await loc(".ac-diploma a.ac-course-cert").evaluateAll(els => els.map(a => a.href)), urls);
+    await shot("ready");
+    await loc(".ac-final-cert").click();
+    const final = await issue(8);
+    assert.equal(claims.length, 9);
+    assert(!("course" in claims.at(-1)));
     await shot("certificate");
-    const downloading = page.waitForEvent("download");
-    await loc(".ac-cert-actions button").nth(1).click();
-    const download = await downloading;
-    assert.equal(await download.failure(), null);
-    if (out) {
-      await download.saveAs(path.join(out, lang + "-result.png"));
-      await page.pdf({ path: path.join(out, lang + "-result.pdf"), format: "A4", preferCSSPageSize: true, printBackground: true });
+    await download("result");
+    await page.goto(base + cert);
+    await loc("a.ac-final-cert").waitFor();
+    assert.equal(await loc("a.ac-final-cert").evaluate(a => a.href), final);
+    await loc(".ac-diploma a.ac-course-cert").first().click();
+    await loc(".ac-cert-name").waitFor();
+    assert.equal(page.url(), urls[0]);
+    const publicPage = await b.newPage();
+    for (const href of [urls[0], final]) {
+      await publicPage.goto(href);
+      await publicPage.locator(".ac-banner.is-good").waitFor({ timeout: 5000 });
+      assert.equal(await publicPage.locator(".ac-cert-return button").count(), 0);
     }
+    await publicPage.close();
     assert.deepEqual(errors, []);
-    console.log("ok: " + lang + " eight quizzes, reload, exam, certificate, verification and PNG");
+    console.log("ok: " + lang + " eight quizzes, eight individual certificates, one final, public verification, PDF and PNG");
   } finally { await b.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

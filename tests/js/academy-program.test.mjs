@@ -37,7 +37,7 @@ test("programme order, own signed receipts and retakes are distinct from public 
   progress.receipts.usage = token({ c: "usage", s: 9, n: 10, u: "alice" });
   rows = programmeSteps(company, catalog, progress, "alice");
   assert(rows[0].passed && !rows[1].passed);
-  assert(!P.eligible(progress, catalog), "the separate public exam still needs to be passed");
+  assert(!P.eligible(progress, catalog), "a shorter company programme does not unlock the full certificate");
 });
 
 test("a later anonymous pass cannot evict an account-bound receipt and no named award syncs", () => {

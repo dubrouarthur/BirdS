@@ -236,7 +236,7 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
           h("div", {}, h("p", { class: "ac-kicker", text: title }), h("strong", { text: current.partner }))),
         h("h1", { id: "ac-company-name", tabindex: "-1", text: current.title }),
         h("p", { text: !current.active ? inactive : next
-          ? copy("Réussissez le quiz de chaque parcours pour obtenir votre attestation. Aucun examen final n’est nécessaire.", "Pass each course quiz to earn your award. No final exam is required.")
+          ? copy("Réussissez le quiz de chaque parcours pour obtenir votre attestation.", "Pass each course quiz to earn your award.")
           : copy("Bravo, tous vos quiz sont validés ! Votre attestation est prête.", "You passed every quiz! Your award is ready.") }),
         h("div", { class: "ac-actions" },
           next ? anchor(url(next), [action(next), icon("arrow")], "ac-btn ac-btn-primary") :

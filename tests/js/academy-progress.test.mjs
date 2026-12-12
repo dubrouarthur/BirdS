@@ -27,7 +27,7 @@ test("a corrupted or foreign value reads as an empty state", () => {
   assert.deepEqual(dirty.seen, { "decouvrir.une-idee": 5 });
   assert.deepEqual(dirty.check, { "decouvrir.une-idee": [1, 0, 1, 0] });
   assert.deepEqual(dirty.receipts, { decouvrir: TOKEN });
-  assert.equal(dirty.exam, "");
+  assert(!("exam" in dirty));
   assert.deepEqual(dirty.pledges, ["verifier", "sobriete", "humain"]);
   assert.ok(!("extra" in dirty));
 });
@@ -76,9 +76,13 @@ test("course status, next lesson and eligibility", () => {
   assert.deepEqual(s, { seen: 2, done: 1, total: 2, passed: true, score: [8, 10] });
   assert.equal(P.eligible(st, catalog), false);
   P.setReceipt(st, "langage", TOKEN);
-  assert.equal(P.eligible(st, catalog), false); // the exam is still missing
-  st.exam = TOKEN;
-  assert.equal(P.eligible(st, catalog), true);
+  assert.equal(P.eligible(st, catalog), false); // two courses alone cannot earn the full certificate
+  const courses = Array.from({ length: 8 }, (_, i) => ({ id: "course-" + i }));
+  for (const c of courses.slice(0, 7)) P.setReceipt(st, c.id, TOKEN);
+  assert.equal(P.eligible(st, { courses }), false);
+  P.setReceipt(st, courses[7].id, TOKEN);
+  assert.equal(P.eligible(st, { courses }), true);
+  assert.equal(P.eligible(st, { courses: Array(8).fill(courses[0]) }), false);
   assert.equal(P.eligible(st, { courses: [] }), false);
   assert.equal(P.peek("%%%"), null);
 });
@@ -102,4 +106,11 @@ test("resume reopens the most recent unfinished lesson, then stays on that cours
   P.recordCheck(st, "langage", "taille", [1, 1, 1]);
   assert.equal(P.resumeLesson(st, { courses: [catalog.courses[1]] }), null);
   assert.deepEqual(P.resumeLesson(st, catalog), { course: "decouvrir", lesson: "histoire" });
+});
+
+test("personal certificate links are local and older named certificates remain accessible", () => {
+  const local = P.parse({ v: 1, exam: TOKEN, cert: TOKEN, certificates: { usage: TOKEN, ignored: "bad" } });
+  assert.equal(local.cert, TOKEN);
+  assert.deepEqual(P.parse(P.serialize(local)).certificates, { usage: TOKEN });
+  assert.deepEqual(P.shared(local), { v: 1, seen: {}, done: [], receipts: {} });
 });

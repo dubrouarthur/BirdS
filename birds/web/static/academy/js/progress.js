@@ -6,7 +6,7 @@ const COURSE = /^[a-z0-9-]{2,24}$/;
 const TOKEN = /^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$/;
 const PLEDGE = /^[a-z-]{2,24}$/;
 
-export const empty = () => ({ v: 1, seen: {}, done: [], check: {}, receipts: {}, exam: "", cert: "", pledges: [] });
+export const empty = () => ({ v: 1, seen: {}, done: [], check: {}, receipts: {}, cert: "", certificates: {}, pledges: [] });
 
 /** A stored value (string or object) as a clean state: anything unexpected is dropped, never trusted. */
 export function parse(raw) {
@@ -27,7 +27,9 @@ export function parse(raw) {
     if (LESSON.test(k) && Array.isArray(r) && r.length <= 8) out.check[k] = r.map((x) => (x ? 1 : 0));
   for (const [k, t] of Object.entries(data.receipts || {}))
     if (COURSE.test(k) && typeof t === "string" && TOKEN.test(t)) out.receipts[k] = t;
-  if (typeof data.exam === "string" && TOKEN.test(data.exam)) out.exam = data.exam;
+  // Named links stay on this device. Old final certificates are still readable via the original cert key.
+  for (const [k, token] of Object.entries(data.certificates || {}).slice(0, 8))
+    if (COURSE.test(k) && typeof token === "string" && TOKEN.test(token)) out.certificates[k] = token;
   if (typeof data.award === "string" && TOKEN.test(data.award)) out.award = data.award;
   if (typeof data.cert === "string" && TOKEN.test(data.cert)) out.cert = data.cert;
   if (Array.isArray(data.pledges))
@@ -69,8 +71,8 @@ export const completed = (state, key) => !!state.check[key]?.length || state.don
 
 /** The only information allowed to leave the device for progress sync. */
 export function shared(state) {
-  const { seen, done, check, receipts, exam } = parse(state);
-  return { v: 1, seen, done: [...new Set([...done, ...Object.keys(check).filter((key) => check[key].length)])].sort(), receipts, exam };
+  const { seen, done, check, receipts } = parse(state);
+  return { v: 1, seen, done: [...new Set([...done, ...Object.keys(check).filter((key) => check[key].length)])].sort(), receipts };
 }
 
 /** Keep private data local. Only replay unsent work on top of a fresh server snapshot of the SAME epoch. */
@@ -88,7 +90,7 @@ export function reconcile(local, remote, pending, account = "") {
       return !b || first?.iat > second?.iat ? a : b;
     };
     for (const [id, token] of Object.entries(local.receipts)) server.receipts[id] = newer(token, server.receipts[id]);
-    server.exam = newer(local.exam, server.exam);
+
   }
   return parse({ ...local, ...server });
 }
@@ -168,10 +170,10 @@ export function resumeLesson(state, catalog) {
   return nextLesson(state, catalog);
 }
 
-/** Every course quiz of the plan passed and the exam passed: the certificate can be asked for. */
+/** Eight distinct course passes unlock the final certificate. Only the server can issue it. */
 export function eligible(state, catalog) {
   const ids = (catalog.courses || []).map((c) => c.id);
-  return ids.length > 0 && ids.every((id) => state.receipts[id]) && !!state.exam;
+  return ids.length === 8 && new Set(ids).size === 8 && ids.every((id) => state.receipts[id]);
 }
 
 export const exportJSON = (state) => JSON.stringify(parse(state), null, 2);

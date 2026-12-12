@@ -1,5 +1,5 @@
 // Bird Academy quizzes: the lesson checks (graded here, answers in the course data, immediate feedback) and the
-// course quizzes and final exam (graded by the server: answers never reach the browser, docs/ACADEMY.md § 6).
+// course quizzes (graded by the server: answers never reach the browser, docs/ACADEMY.md § 6).
 
 import { button, fill, h, icon, live, tr } from "./dom.js";
 import { guide } from "./guide.js";
@@ -146,8 +146,8 @@ export function readAttempt(raw, now = Date.now()) {
   } catch { return null; }
 }
 
-/** A course quiz or the final exam, graded by the server: one question at a time, then the explanations. */
-export function remoteQuiz({ url, lang, t, kind = "course", scope = "", onResult }) {
+/** A course quiz, graded by the server: one question at a time, then the explanations. */
+export function remoteQuiz({ url, lang, t, scope = "", onResult }) {
   const key = attemptKey(scope) + url.slice(1);
   function discard() {
     try { sessionStorage.removeItem(key); } catch { /* unavailable */ }
@@ -165,8 +165,8 @@ export function remoteQuiz({ url, lang, t, kind = "course", scope = "", onResult
 
   const fail = (code) => {
     const key = code === "offline" ? "err.offline" : code === "rate_limited" ? "err.rate" : code === "bad_ticket" ? "err.ticket"
-      : code === "exam_closed" ? "err.closed" : "err.generic";
-    const retry = quiz && code !== "bad_ticket" && code !== "exam_closed" && complete(quiz.questions, answers);
+      : "err.generic";
+    const retry = quiz && code !== "bad_ticket" && complete(quiz.questions, answers);
     if (!retry) discard();
     fill(body, guide("surprised", t(key), { lang }), h("p", {},
       retry ? button(t("quiz.retrySend"), send, { class: "ac-btn ac-btn-primary" }) : null,
@@ -227,13 +227,12 @@ export function remoteQuiz({ url, lang, t, kind = "course", scope = "", onResult
     if (error || !data) return fail(error || "response");
     discard();
     results(data);
-    onResult?.(data);
+
   }
 
   function results(res) {
     const pct = percent(res.score, res.total);
-    const msg = res.passed ? t(kind === "exam" ? "exam.passed" : "quiz.passed", res.score, res.total, pct)
-      : t(kind === "exam" ? "exam.failed" : "quiz.failed", res.score, res.total, pct);
+    const msg = t(res.passed ? "quiz.passed" : "quiz.failed", res.score, res.total, pct);
     const list = h("ol", { class: "ac-explain" });
     res.explanations.forEach((e, i) => {
       const q = quiz.questions[i];
@@ -248,6 +247,7 @@ export function remoteQuiz({ url, lang, t, kind = "course", scope = "", onResult
         h("p", { class: "ac-score-num" }, h("span", { text: `${res.score}` }), h("small", { text: ` / ${res.total}` })),
         h("p", { class: "ac-score-pct", text: `${pct} %` })),
       guide(res.passed ? "happy" : "surprised", msg, { lang }),
+      onResult?.(res),
       res.note === "already_graded" ? h("p", { class: "ac-muted", text: t("quiz.already") }) : null,
       h("details", { class: "ac-details", open: !res.passed }, h("summary", { text: t("quiz.explanations") }), list),
       h("p", {}, button(t("quiz.restart"), start, { class: "ac-btn ac-btn-quiet" })));
@@ -267,7 +267,7 @@ export function remoteQuiz({ url, lang, t, kind = "course", scope = "", onResult
       button(t("quiz.restart"), start, { class: "ac-btn ac-btn-quiet" })));
   } else {
     discard();
-    body.append(h("p", {}, button(t(kind === "exam" ? "exam.start" : "quiz.start"), start, { class: "ac-btn ac-btn-primary" })));
+    body.append(h("p", {}, button(t("quiz.start"), start, { class: "ac-btn ac-btn-primary" })));
   }
   return root;
 }

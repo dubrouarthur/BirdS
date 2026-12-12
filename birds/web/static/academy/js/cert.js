@@ -32,6 +32,18 @@ export const shortUrl = (u) => {
   return x.length > 64 ? `${x.slice(0, 52)}…${x.slice(-8)}` : x;
 };
 
+/** Legacy links keep the original exam label and score. New credentials use only the signed quiz results. */
+export function certificateText(lang, t, data) {
+  if (data.legacy_exam || !data.scope) return t;
+  const single = data.scope === "course";
+  return (key, ...args) => {
+    if (key === "cert.heading") return t(single ? "cert.course" : "cert.final");
+    if (key === "cert.sub" && single) return data.courses[0].title[lang];
+    if (key === "cert.score") return `${t(single ? "cert.quizScore" : "cert.totalScore")} · ${args[0]}/${args[1]} · ${args[2]} %`;
+    return t(key, ...args);
+  };
+}
+
 /** Partner awards never assert an exam score, a diploma, or completion of all eight public courses. */
 export function awardText(lang, t, data) {
   const fr = lang !== "en";
@@ -56,7 +68,7 @@ const metadata = (c, lang, t) => [t("cert.date", fmtDate(c.date, lang)),
 export function certificateView(c, { lang, t, staticBase }) {
   const url = shortUrl(c.url || location.href);
   const logo = (dark) => h("img", { class: `ac-cert-logo ${dark ? "is-dark" : "is-light"}`, src: `${staticBase}brand/logo-horizontal${dark ? "-dark" : ""}.svg`, alt: dark ? "" : "Bird", width: 150, height: 40 });
-  return h("article", { class: c.program_id ? "ac-cert ac-award" : "ac-cert", "aria-label": t("cert.heading") },
+  return h("article", { class: c.program_id ? "ac-cert ac-award" : "ac-cert ac-public", "aria-label": t("cert.heading") },
     h("div", { class: "ac-cert-frame" },
       h("header", { class: "ac-cert-head" }, logo(false), logo(true),
         c.program_id ? h("div", { class: "ac-award-partner" }, h("strong", { text: c.partner }), partnerLogo(c.logo))
@@ -68,7 +80,7 @@ export function certificateView(c, { lang, t, staticBase }) {
           h("p", { class: "ac-cert-awarded", text: t("cert.awarded") }),
           h("p", { class: "ac-cert-name", text: c.name }),
           h("p", { class: "ac-cert-meta", text: metadata(c, lang, t) }),
-          h("p", { class: "ac-cert-k", text: t("cert.courses") }),
+          h("p", { class: "ac-cert-k", text: c.scope === "course" ? "Bird Academy" : t("cert.courses") }),
           h("ul", { class: "ac-cert-courses" }, c.courses.map((x) => h("li", {}, s("svg", { viewBox: "0 0 20 20", class: "ac-icon", "aria-hidden": "true" }, s("path", { d: "M4.5 10.5l3.5 3.5 7.5-8" })), (x.title && x.title[lang]) || x.id))),
           c.pledges && c.pledges.length ? h("div", { class: "ac-cert-pledges" }, h("p", { class: "ac-cert-k", text: t("cert.pledgesTitle") }),
             h("ul", {}, c.pledges.map((p) => h("li", { text: pledgeLabel(p, lang) })))) : null),
@@ -144,7 +156,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   if (c.program_id) {
     g.fillStyle = "#193e63";
     g.fillText(t("cert.heading"), x, 640, 2100);
-  } else g.fillText(t("cert.heading"), x, 640);
+  } else g.fillText(t("cert.heading"), x, 640, 2100);
   g.fillStyle = muted;
   g.font = "500 64px 'DM Sans', system-ui, sans-serif";
   if (c.program_id) {
@@ -156,7 +168,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
       g.fillText(value.slice(0, split), x, 730, 2070);
       g.fillText(value.slice(split).trim(), x, 802, 2070);
     } else g.fillText(value, x, 750);
-  } else g.fillText(t("cert.sub"), x, 740);
+  } else g.fillText(t("cert.sub"), x, 740, 2100);
   g.font = "italic 400 60px 'DM Sans', system-ui, sans-serif";
   g.fillText(t("cert.awarded"), x, 900);
   g.fillStyle = ink;
@@ -179,7 +191,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.fillText(metadata(c, lang, t), x, 1220);
   g.fillStyle = ink;
   g.font = "700 50px 'DM Sans', system-ui, sans-serif";
-  g.fillText(t("cert.courses").toUpperCase(), x, 1360);
+  g.fillText(c.scope === "course" ? "BIRD ACADEMY" : t("cert.courses").toUpperCase(), x, 1360);
   g.font = "500 54px 'DM Sans', system-ui, sans-serif";
   c.courses.forEach((co, i) => {
     const col = i % 2;

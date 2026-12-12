@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { pct, qrOk, shortUrl } from "../../birds/web/static/academy/js/cert.js";
+import { certificateText, pct, qrOk, shortUrl } from "../../birds/web/static/academy/js/cert.js";
 import { BRAND, STRINGS, translator } from "../../birds/web/static/academy/js/i18n.js";
 import { REGISTRY } from "../../birds/web/static/academy/widgets/index.js";
 
@@ -27,9 +27,9 @@ test("interface strings: same keys, same arguments, nothing empty, French first"
   assert.equal(fr["app.brand"], BRAND.fr);
   assert.equal(BRAND.fr, "Rapprocher les besoins de l'énergie disponible");
   assert.equal(BRAND.en, "Bringing needs closer to available energy");
-  assert.equal(translator("en")("nav.exam"), "Exam");
+  assert.equal(translator("en")("nav.cert"), "Certificates");
   assert.equal(translator("en")("course.n", 3), "Course 3");
-  assert.equal(translator("de")("nav.exam"), "Examen"); // an unknown language falls back to French
+  assert.equal(translator("de")("nav.cert"), "Certificats"); // an unknown language falls back to French
 });
 
 test("every key the pages ask for exists", () => {
@@ -91,4 +91,18 @@ test("certificate helpers: percentage rounded down, short address, QR path check
   assert.ok(qrOk({ path: "M4 4h1v1h-1z", size: 25 }));
   for (const bad of [null, {}, { path: "M4 4h1v1h-1z", size: 3 }, { path: "M0 0L9 9z", size: 25 }, { path: "M4 4h1v1h-1z<script>", size: 25 }])
     assert.equal(qrOk(bad), false);
+});
+
+test("only legacy certificates show a separate exam score", () => {
+  for (const lang of ["fr", "en"]) {
+    const t = translator(lang);
+    const legacy = certificateText(lang, t, { scope: "final", legacy_exam: true });
+    assert.match(legacy("cert.score", 28, 30, 93), /exam/i);
+    assert.match(legacy("cert.score", 28, 30, 93), /28\/30/);
+    const single = certificateText(lang, t, { scope: "course", courses: [{ title: { fr: "Cours", en: "Course" } }] });
+    const final = certificateText(lang, t, { scope: "final" });
+    assert.doesNotMatch(single("cert.score", 9, 10, 90), /exam/i);
+    assert.doesNotMatch(final("cert.score", 77, 80, 96), /exam/i);
+    assert.notEqual(single("cert.heading"), final("cert.heading"));
+  }
 });

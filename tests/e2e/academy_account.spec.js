@@ -7,7 +7,7 @@ const path = require("node:path");
 
 const origin = new URL(process.env.BIRD_URL || "http://127.0.0.1:9420").origin;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const empty = () => ({ v: 1, seen: {}, done: [], receipts: {}, exam: "" });
+const empty = () => ({ v: 1, seen: {}, done: [], receipts: {} });
 const user = account => ({ signed_in: true, account, rev: 0, epoch: 0, progress: empty() });
 const alice = user("a"), bob = user("b"), errors = [];
 const guest = { signed_in: false, enabled: true, providers: ["google", "azure", "not-a-provider"], email_code: true };
@@ -54,7 +54,7 @@ async function device(browser, member, mobile) {
     if (data.account !== current.account) return ok({}, 403);
     if (data.rev !== current.rev || data.epoch !== current.epoch) return ok(current, 409);
     if (req.method() === "PUT") {
-      assert.deepEqual(Object.keys(data.progress).sort(), ["done", "exam", "receipts", "seen", "v"]);
+      assert.deepEqual(Object.keys(data.progress).sort(), ["done", "receipts", "seen", "v"]);
       current.progress = data.progress;
     } else {
       assert.equal(req.method(), "DELETE");

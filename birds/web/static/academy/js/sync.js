@@ -23,7 +23,7 @@ const API = "/api/academy/progress";
 const key = (account) => `bird.academy.user:${account}`;
 const valid = (value) => value?.signed_in === true && typeof value.account === "string" && value.account.length > 0 &&
   Number.isSafeInteger(value.rev) && Number.isSafeInteger(value.epoch) && value.progress?.v === 1;
-const hasWork = (p) => !!(Object.keys(p.seen).length || p.done.length || Object.keys(p.receipts).length || p.exam);
+const hasWork = (p) => !!(Object.keys(p.seen).length || p.done.length || Object.keys(p.receipts).length);
 
 /** Serialize requests. A pending edit is attached to one opaque account and reset epoch, even after a reload.
  *  notify() updates status only. notify(true) means the visible page should pick up a new snapshot. */
@@ -179,6 +179,7 @@ export class ProgressSync {
       ...guest, ...this.progress, check: { ...guest.check, ...this.progress.check },
       pledges: this.progress.pledges.length ? this.progress.pledges : guest.pledges,
       cert: this.progress.cert || guest.cert, award: this.progress.award,
+      certificates: { ...guest.certificates, ...this.progress.certificates },
     }, guest, true, this.session.account);
     await this.save();
     if (this.scope !== scope || this.pending || this.offline || this.localError) return false;
