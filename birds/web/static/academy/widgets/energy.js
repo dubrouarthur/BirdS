@@ -24,7 +24,7 @@ export const STR = {
     answers: "Nombre de réponses", waterFor: (n, ml) => `${n} réponses ≈ ${ml} d'eau (centre de données, électricité comprise)`,
     oneAnswer: "Une même réponse", gridBars: "Émissions de la même réponse selon le réseau",
     giant: "Modèle géant (milliards de paramètres)", light: "Modèle léger (milliards de paramètres)",
-    ratio: (r) => `Le géant fait environ ${r} fois plus de calcul par mot.`, perWord: (a, b) => `${a} contre ${b} opérations par mot`,
+    ratio: (r) => `Le géant fait environ ${r} fois plus de calcul par jeton.`, perWord: (a, b) => `${a} contre ${b} opérations par jeton`,
     move: "Déplacez l'oiseau vers une source d'énergie", at: (x) => `L'oiseau est ${x}`,
     place: { fr: "sur le réseau français", eu: "sur le réseau européen", world: "sur le réseau mondial moyen", sun: "près d'un parc solaire", wind: "près d'un parc éolien", water: "près d'une centrale hydraulique" },
     local: "Installé près d'une source renouvelable, un modèle léger peut tourner quand l'énergie est là : c'est rapprocher les besoins de l'énergie disponible.",
@@ -48,7 +48,7 @@ export const STR = {
     answers: "Number of answers", waterFor: (n, ml) => `${n} answers ≈ ${ml} of water (data centre, electricity included)`,
     oneAnswer: "One same answer", gridBars: "Emissions of the same answer by grid",
     giant: "Giant model (billions of parameters)", light: "Light model (billions of parameters)",
-    ratio: (r) => `The giant does about ${r} times more computation per word.`, perWord: (a, b) => `${a} versus ${b} operations per word`,
+    ratio: (r) => `The giant does about ${r} times more computation per token.`, perWord: (a, b) => `${a} versus ${b} operations per token`,
     move: "Move the bird towards an energy source", at: (x) => `The bird is ${x}`,
     place: { fr: "on the French grid", eu: "on the European grid", world: "on the average world grid", sun: "near a solar farm", wind: "near a wind farm", water: "near a hydro plant" },
     local: "Installed near a renewable source, a light model can run when the energy is there: that is bringing needs closer to available energy.",
@@ -77,7 +77,7 @@ export const waterFor = (wh) => water(wh);
 /** Pure: g CO2e of an energy on a grid key. */
 export const co2For = (wh, gridKey) => grams(wh, (GRIDS[gridKey] || GRIDS.fr).g_per_kwh);
 
-/** Pure: how many times more computation per word a model of pBig parameters does than one of pSmall. */
+/** Pure: how many times more computation per token a model of pBig parameters does than one of pSmall. */
 export const ratio = (pBig, pSmall) => (pSmall > 0 ? (FLOPS.per_param * pBig) / (FLOPS.per_param * pSmall) : Infinity);
 
 /** Wh, kWh, MWh, GWh: an energy in the unit that keeps it readable. */

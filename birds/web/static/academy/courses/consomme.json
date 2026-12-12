@@ -139,8 +139,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird en tient compte. Dans le panneau Empreinte, l'énergie mesurée pendant le calcul est multipliée par un facteur qui couvre la machine hôte et le centre de données. Le chiffre affiché sous chaque réponse ne s'arrête donc pas à la puce : il inclut le bâtiment.",
-        "en": "Bird takes this into account. In the Footprint panel, the energy measured during computation is multiplied by a factor covering the host machine and the data centre. The figure shown under each answer therefore does not stop at the chip: it includes the building."
+        "fr": "Imaginez un centre qui consomme 120 kWh pendant une heure. Ses serveurs en absorbent 100. Son PUE vaut 120 divisé par 100, soit 1,2. Pour une tâche estimée à 10 Wh côté serveurs, cela donnerait 12 Wh à l’échelle du bâtiment si ce rapport reste le même. Vérifiez le périmètre avant de multiplier. Un chiffre qui comprend déjà le refroidissement compterait deux fois cette dépense.",
+        "en": "Imagine a facility that uses 120 kWh in one hour. Its servers use 100. Its PUE is 120 divided by 100, or 1.2. A task estimated at 10 Wh on the servers would account for 12 Wh across the facility if that ratio holds. Check the boundaries first. Applying the factor to a figure that already includes cooling would count that cost twice."
        }
       }
      ]
@@ -233,8 +233,8 @@
        "kind": "tip",
        "mood": "happy",
        "text": {
-        "fr": "Le levier le plus puissant reste le plus simple : calculer moins. C'est exactement le pari de Bird, avec un modèle léger qui se met en veille quand personne ne l'utilise.",
-        "en": "The most powerful lever remains the simplest: compute less. That is exactly Bird's bet, with a light model that goes to sleep when nobody is using it."
+        "fr": "Pour réduire une consommation, commencez par repérer les tâches inutiles. Si dix personnes résument le même document public chaque matin, un résumé partagé et mis à jour en cas de changement peut leur éviter neuf traitements.",
+        "en": "Look for work that people repeat. If ten people summarise the same public document every morning, a shared summary updated when it changes could save nine runs."
        }
       },
       {
@@ -431,7 +431,6 @@
     "google-pue",
     "lbnl-2024",
     "google-2025",
-    "bird-energie",
     "unesco-2021"
    ]
   },
@@ -614,31 +613,31 @@
     },
     {
      "title": {
-      "fr": "Bird : l'usage d'abord",
-      "en": "Bird: usage first"
+      "fr": "Quand l’usage prend le dessus",
+      "en": "When use overtakes training"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Puisque l'usage domine, c'est là que Bird concentre ses efforts. Un modèle léger fait moins de calcul à chaque mot, et ce gain se répète à chaque réponse, pour chaque personne, chaque jour. Bird se met en veille quand personne ne l'utilise : aucun calcul quand il n'y a rien à faire. Et il s'appuie sur des outils pour les calculs et les faits du jour, plutôt que de tout produire mot à mot.",
-        "en": "Since usage dominates, that is where Bird focuses its efforts. A light model does less computation for every word, and this gain is repeated with every answer, for every person, every day. Bird goes to sleep when nobody is using it: no computation when there is nothing to do. And it relies on tools for calculations and the day's facts, rather than producing everything word by word."
+        "fr": "Imaginez une expérience qui coûte 1 000 kWh à préparer, puis 1 Wh par utilisation. Au bout d’un million d’utilisations, le service a dépensé autant d’énergie à répondre qu’à se préparer. Si le projet s’arrête après mille essais, la préparation domine encore largement. Ces chiffres fictifs montrent pourquoi deux équipes utilisant la même technologie peuvent avoir des priorités différentes. Pour comparer deux solutions, demandez combien de tâches elles accompliront pendant toute leur durée de vie et à quelle fréquence elles seront réentraînées.",
+        "en": "Imagine an experiment that takes 1,000 kWh to set up and then consumes 1 Wh each time it runs. After one million uses, serving requests has cost as much energy as preparation. If the project ends after a thousand trials, preparation still accounts for most of the total. These fictional figures explain why two teams using the same technology can have different priorities. To compare two solutions, ask how many tasks each will complete during its lifetime and how often the model will be retrained."
        }
       },
       {
        "kind": "list",
        "items": [
         {
-         "fr": "Sous chaque réponse, un compteur indique les jetons lus et écrits, le temps de calcul et l'énergie estimée.",
-         "en": "Under each answer, a counter shows the tokens read and written, the compute time and the estimated energy."
+         "fr": "Estimez le nombre de demandes annuelles par personne.",
+         "en": "Estimate how many requests each person makes in a year."
         },
         {
-         "fr": "Le panneau Empreinte additionne ces chiffres sur toute votre conversation.",
-         "en": "The Footprint panel adds these figures up over your whole conversation."
+         "fr": "Comparez deux scénarios de consommation par réponse.",
+         "en": "Compare two scenarios for energy use per answer."
         },
         {
-         "fr": "Ces totaux restent dans votre navigateur : rien n'est stocké côté serveur.",
-         "en": "These totals stay in your browser: nothing is stored server-side."
+         "fr": "Ajoutez le coût de préparation une fois, puis les mises à jour éventuelles.",
+         "en": "Add the initial cost once, then include any updates."
         }
        ]
       },
@@ -834,7 +833,6 @@
     "patterson-2022",
     "google-2025",
     "ai-act",
-    "bird-sobriete",
     "unesco-2021"
    ]
   },
@@ -936,8 +934,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird suit le même raisonnement par couches. Pendant votre requête, il mesure le temps de calcul de la carte graphique, sans compter la latence du réseau ni l'attente, puis applique un facteur qui couvre la machine hôte et le centre de données. Le périmètre est écrit à côté du chiffre, pour que vous sachiez toujours ce qui est compté.",
-        "en": "Bird follows the same layered reasoning. During your request, it measures the graphics card's compute time, leaving out network latency and waiting, then applies a factor covering the host machine and the data centre. The boundary is written next to the figure, so you always know what is counted."
+        "fr": "Deux équipes peuvent annoncer des résultats différents pour la même tâche. L’une divise la consommation quotidienne du site par le nombre de requêtes. L’autre mesure la puissance des puces pendant quelques réponses et multiplie par leur durée. La première inclut les temps creux, la seconde dépend des exemples retenus. Pour les comparer, demandez quelles machines, quelle période et quelles réponses ont été prises en compte.",
+        "en": "Two teams may report different figures for the same task. One divides daily facility consumption by the number of requests. The other measures chip power for a few answers and multiplies by their duration. The first includes idle periods. The second depends on the examples chosen. To compare them, ask which machines, time period and answers each calculation covered."
        }
       }
      ]
@@ -967,8 +965,8 @@
          "en": "The length of the context: a long document to read costs, even for a short answer."
         },
         {
-         "fr": "La taille du modèle : le calcul par mot suit à peu près le nombre de paramètres.",
-         "en": "The size of the model: computation per word roughly follows the number of parameters."
+         "fr": "La taille du modèle : le calcul par jeton suit à peu près le nombre de paramètres.",
+         "en": "The size of the model: computation per token roughly follows the number of parameters."
         },
         {
          "fr": "La réflexion : une phase de raisonnement peut multiplier les jetons écrits.",
@@ -1037,22 +1035,22 @@
     },
     {
      "title": {
-      "fr": "Ce que Bird affiche",
-      "en": "What Bird shows"
+      "fr": "Lire une estimation sans se tromper",
+      "en": "How to read an estimate"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Bird ne vous demande pas de le croire sur parole. Sous chaque réponse, un compteur indique les jetons lus et écrits, le temps de calcul et l'énergie estimée. Dans le panneau Empreinte du chat, Bird explique qu'il tourne sur une carte graphique (GPU), et détaille l'énergie et les émissions de votre conversation, avec leurs sources et leur méthode.",
-        "en": "Bird does not ask you to take its word for it. Under each answer, a counter shows the tokens read and written, the compute time and the estimated energy. In the chat's Footprint panel, Bird explains that it runs on a graphics card (GPU), and details the energy and emissions of your conversation, with their sources and method."
+        "fr": "Un tableau de bord affiche 500 jetons et 0,3 Wh. Le logiciel peut compter les jetons directement. Pour l’énergie, il lui faut une mesure électrique ou une estimation à partir de tests sur le matériel concerné. Repérez l’unité, le périmètre et la date de la méthode. Si vous ne les trouvez pas, gardez le chiffre comme un ordre de grandeur.",
+        "en": "A dashboard shows 500 tokens and 0.3 Wh. Software can count tokens directly. Energy needs an electrical measurement or an estimate based on tests of the hardware involved. Look for the unit, the measurement boundary and the date of the method. If these are missing, treat the figure as a rough guide."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Chaque chiffre porte une étiquette : compté, mesuré, estimé ou indisponible. Quand le serveur ne sait pas, Bird l'écrit ; il n'affiche jamais zéro à la place.",
-        "en": "Each figure carries a label: counted, measured, estimated or unavailable. When the server does not know, Bird says so; it never shows zero instead."
+        "fr": "Dans un bilan, séparez les valeurs mesurées des estimations. Une donnée absente mérite la mention « indisponible ». Un zéro ferait baisser la moyenne sans justification.",
+        "en": "In a report, separate measurements from estimates. Mark missing data as unavailable. Entering zero would bring down the average without justification."
        }
       },
       {
@@ -1067,8 +1065,8 @@
        "kind": "tip",
        "mood": "thinking",
        "text": {
-        "fr": "Ouvrez le panneau Empreinte après quelques échanges : vous verrez la différence entre une question courte et une longue analyse.",
-        "en": "Open the Footprint panel after a few exchanges: you will see the difference between a short question and a long analysis."
+        "fr": "Repérez dans une fiche technique ce qui est mesuré. Si la méthode ne donne aucune durée ou puissance, pouvez-vous retrouver les wattheures en partant du seul nombre de mots ?",
+        "en": "Look for measurements in a technical report. If the method provides no time or power data, can you recover watt-hours from word count alone?"
        }
       }
      ]
@@ -1139,8 +1137,8 @@
       "en": "Counter"
      },
      "def": {
-      "fr": "Affichage sous chaque réponse de Bird : jetons, temps de calcul, énergie estimée.",
-      "en": "Display under each Bird answer: tokens, compute time, estimated energy."
+      "fr": "Indicateur précisant ce qui est compté, par exemple les jetons produits.",
+      "en": "An indicator that states what is counted, such as generated tokens."
      }
     }
    ],
@@ -1256,7 +1254,6 @@
     "altman-2025",
     "epoch-2025",
     "jegham-2025",
-    "bird-energie",
     "unesco-2021"
    ]
   },
@@ -1471,8 +1468,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "La règle la plus sûre reste la plus simple : moins de calcul, c'est moins de chaleur à évacuer, donc moins d'électricité pour refroidir et moins d'eau. Un modèle léger chauffe moins à chaque mot. Un modèle qui se met en veille quand personne ne l'utilise ne chauffe pas pour rien. C'est la voie que suit Bird. Et chaque calcul confié à un outil plutôt qu'écrit mot à mot ne fait presque rien chauffer.",
-        "en": "The safest rule remains the simplest: less computation means less heat to remove, so less electricity for cooling and less water. A light model heats less with every word. A model that goes to sleep when nobody is using it does not heat for nothing. That is the path Bird follows. And every calculation handed to a tool rather than written word by word barely warms anything at all."
+        "fr": "Imaginons deux centres identiques, l’un refroidi par ventilation et l’autre par évaporation. Réduire les calculs évite de produire une partie de la chaleur dans les deux cas. En revanche, la quantité d’eau économisée sur place peut être très différente. Pensez aussi à l’eau utilisée pour produire leur électricité. Pour présenter un résultat honnête, indiquez la région, la saison et les postes inclus. Si l’un des chiffres manque, précisez-le au lieu de choisir une moyenne éloignée de la situation.",
+        "en": "Consider two similar facilities. One cools its machines with fans, the other uses evaporative cooling. Reducing computation avoids some heat in both cases. Yet the amount of water saved on site can vary considerably. Remember the water used to generate electricity too. When reporting your results, state the region, the season and which items you included. If a number is missing, say so instead of picking an average from a very different situation."
        }
       },
       {
@@ -1709,8 +1706,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Le calcul est simple : émissions en grammes = énergie en wattheures ÷ 1 000 × intensité carbone. C'est exactement la méthode qu'affiche Bird dans son panneau Empreinte, avec l'intensité retenue, déclarée par l'opérateur du serveur.",
-        "en": "The calculation is simple: emissions in grams = energy in watt-hours ÷ 1,000 × carbon intensity. That is exactly the method Bird displays in its Footprint panel, with the intensity used, as declared by the server's operator."
+        "fr": "Pour passer aux émissions en grammes, divisez l’énergie en wattheures par mille, puis multipliez par l’intensité carbone en grammes par kilowattheure. Avec 10 Wh et un réseau à 50 g CO₂e/kWh, on obtient 0,01 × 50, soit 0,5 g CO₂e.",
+        "en": "To calculate emissions in grams, divide energy in watt-hours by a thousand, then multiply by the carbon intensity in grams per kilowatt-hour. With 10 Wh and a grid at 50 g CO₂e/kWh, the result is 0.01 × 50, or 0.5 g CO₂e."
        }
       },
       {
@@ -1893,8 +1890,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Un réseau bas carbone est un atout précieux pour l'IA : un modèle léger, installé là où l'électricité est propre, cumule les deux avantages.",
-        "en": "A low-carbon grid is a precious asset for AI: a light model, installed where electricity is clean, combines both advantages."
+        "fr": "Comparer deux lieux suppose de connaître le lieu du calcul. Votre ordinateur peut envoyer la demande à un serveur dans un autre pays. Si vous ignorez où le calcul a lieu, présentez plusieurs scénarios en précisant vos hypothèses.",
+        "en": "A comparison across locations needs the location of the computation. Your device may send a request to a server in a different country. If you do not know where it runs, present several scenarios with explicit assumptions."
        }
       },
       {
@@ -2090,7 +2087,6 @@
     "ember-world-2025",
     "google-2025",
     "ademe-arcep-2025",
-    "bird-energie",
     "unesco-2021"
    ]
   },
@@ -2349,29 +2345,29 @@
     },
     {
      "title": {
-      "fr": "La sobriété selon Bird",
-      "en": "Frugality, the Bird way"
+      "fr": "Un test à mener en équipe",
+      "en": "A team experiment"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "La sobriété est au cœur de la conception de Bird. Le modèle est léger, pour que chaque mot demande peu de calcul. Le mode Auto laisse Bird choisir l'oiseau selon la demande, et réserve le grand frère aux tâches qui le justifient. Les calculs et les faits du jour passent par des outils. Et Bird se met en veille quand personne ne l'utilise.",
-        "en": "Frugality is at the heart of Bird's design. The model is light, so that each word needs little computation. Auto mode lets Bird choose the bird according to the request, and keeps the big brother for tasks that justify it. Calculations and the day's facts go through tools. And Bird goes to sleep when nobody is using it."
+        "fr": "Prenez dix demandes fréquentes et retirez les données personnelles. Définissez ce qui fait une réponse acceptable. Si vous extrayez les dates et les montants de factures fictives, préparez un corrigé. Essayez un petit modèle sur ces dix exemples, puis un second. Pour chacun, notez les champs manquants, les erreurs, le nombre de corrections et le temps total. Conservez les mêmes consignes et les mêmes documents pour les deux essais.",
+        "en": "Choose ten common requests and remove personal information. Define what makes an answer acceptable. If you are extracting dates and amounts from fictional invoices, prepare an answer key. Try a small model on all ten examples, then a second one. For each, record missing fields, mistakes, corrections and total time. Use the same instructions and documents for both trials."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Le résultat se voit sous chaque réponse, dans le compteur de jetons, de temps de calcul et d'énergie. Plus d'outils, moins de calcul : c'est la sobriété sans renoncer à l'efficacité.",
-        "en": "The result can be seen under each answer, in the counter of tokens, compute time and energy. More tools, less computation: that is frugality without giving up effectiveness."
+        "fr": "Dans votre tableau, gardez une colonne pour les corrections manuelles. Des essais sur des exemples variés peuvent révéler une excellente performance sur les factures imprimées et beaucoup de difficultés sur les factures manuscrites.",
+        "en": "Keep a column for manual corrections. Trying a range of examples may show excellent performance on printed invoices and many problems with handwritten ones."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "La légèreté ouvre aussi une liberté rare : avec Bird local, le modèle s'installe sur votre propre ordinateur et garde toutes les fonctions du mode en ligne. Un modèle sobre n'est pas un modèle au rabais ; c'est un modèle qui va là où on a besoin de lui.",
-        "en": "Lightness also opens up a rare freedom: with Bird local, the model installs on your own computer and keeps all the features of the online mode. A frugal model is not a cut-price model; it is a model that goes wherever it is needed."
+        "fr": "Comptez le travail nécessaire pour arriver à un résultat juste. Une première réponse courte perd vite son intérêt si cinq relances sont nécessaires. Pour les cas difficiles, prévoyez un deuxième avis et une vérification humaine. Recommencez le test après une mise à jour importante du service.",
+        "en": "Count the work needed for a correct result. A short first answer quickly loses its advantage if it takes five more requests to fix it. For difficult cases, plan a second opinion and a human check. Repeat the test after a major service update."
        }
       }
      ]
@@ -2556,7 +2552,6 @@
    "sources": [
     "luccioni-2024",
     "patterson-2022",
-    "bird-sobriete",
     "unesco-2021"
    ]
   },
@@ -2566,12 +2561,12 @@
    "art": "robot-enveloppe",
    "checked": null,
    "title": {
-    "fr": "Gros modèles, oiseau léger",
-    "en": "Big models, light bird"
+    "fr": "Que change la taille d’un modèle ?",
+    "en": "How does model size matter?"
    },
    "goal": {
-    "fr": "À la fin, vous saurez pourquoi le calcul par mot suit la taille d'un modèle, ce qu'un modèle léger change à chaque réponse, et pourquoi petit ne veut pas dire faible.",
-    "en": "By the end, you will know why computation per word follows a model's size, what a light model changes with every answer, and why small does not mean weak."
+    "fr": "À la fin, vous saurez pourquoi le calcul par jeton suit la taille d'un modèle, ce qu'un modèle léger change à chaque réponse, et pourquoi petit ne veut pas dire faible.",
+    "en": "By the end, you will know why computation per token follows a model's size, what a light model changes with every answer, and why small does not mean weak."
    },
    "sections": [
     {
@@ -2583,8 +2578,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Souvenez-vous : un modèle de langage est un immense réseau de paramètres, et chaque mot écrit le traverse de part en part. Les lois d'échelle établies en 2020 donnent une règle simple : produire un jeton demande environ deux opérations par paramètre. Un modèle dense de 400 milliards de paramètres effectue donc près de 800 milliards d'opérations pour chaque mot, à chaque réponse, pour chaque personne.",
-        "en": "Remember: a language model is a huge network of parameters, and every word written passes right through it. The scaling laws established in 2020 give a simple rule: producing one token takes about two operations per parameter. A dense 400-billion-parameter model therefore carries out nearly 800 billion operations for every word, in every answer, for every person."
+        "fr": "Pour un modèle dense, un ordre de grandeur utile est de deux opérations par paramètre pour produire un jeton. L’une multiplie, l’autre additionne. Avec 400 milliards de paramètres, on approche donc 800 milliards d’opérations. Cette approximation simplifie le coût de l’attention, qui dépend aussi de la longueur du contexte. Un mot peut représenter plusieurs jetons.",
+        "en": "For a dense model, a useful rough estimate is two operations per parameter to produce a token. One multiplies and one adds. A model with 400 billion parameters would therefore perform around 800 billion operations. This estimate simplifies the cost of attention, which also depends on context length. A single word may span several tokens."
        }
       },
       {
@@ -2622,8 +2617,8 @@
        "key": "giant-vs-bird",
        "props": {
         "prompt": {
-         "fr": "Comparez le calcul par mot d'un géant et d'un modèle léger.",
-         "en": "Compare the computation per word of a giant and a light model."
+         "fr": "Comparez le calcul par jeton d'un géant et d'un modèle léger.",
+         "en": "Compare the computation per token of a giant and a light model."
         },
         "big": 400,
         "small": 4
@@ -2632,8 +2627,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Avec 400 milliards de paramètres d'un côté et 4 milliards de l'autre, le rapport est de cent. Bird S, avec ses 4 milliards de paramètres, est environ cent fois plus petit qu'un modèle dense de 400 milliards : jusqu'à cent fois moins de calcul par mot, en théorie.",
-        "en": "With 400 billion parameters on one side and 4 billion on the other, the ratio is a hundred. Bird S, with its 4 billion parameters, is about a hundred times smaller than a dense 400-billion model: up to a hundred times less computation per word, in theory."
+        "fr": "Divisez 400 milliards par 4 milliards. Le rapport est de cent. Dans cette expérience, les deux modèles sont denses et de même famille. Le plus grand utilise environ cent fois plus de paramètres à chaque étape. Un modèle à experts peut n’en activer qu’une partie, ce qui change le calcul.",
+        "en": "Divide 400 billion by 4 billion. The ratio is a hundred. In this experiment both models are dense and belong to the same family. The larger one uses about a hundred times as many parameters at each step. A mixture of experts may activate only some parameters, which changes the calculation."
        }
       },
       {
@@ -2643,16 +2638,16 @@
         "en": "≈ 100 times"
        },
        "caption": {
-        "fr": "plus petit qu'un modèle dense de 400 milliards de paramètres : c'est Bird S.",
-        "en": "smaller than a dense 400-billion-parameter model: that is Bird S."
+        "fr": "le nombre de paramètres quand on passe de 4 à 400 milliards.",
+        "en": "as many parameters when moving from 4 to 400 billion."
        },
-       "source": "bird-sobriete"
+       "source": "kaplan-2020"
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Pourquoi « en théorie » ? Parce que l'énergie réelle dépend aussi du matériel, de la façon dont le service regroupe les demandes et de la longueur des réponses. C'est pour cela que Bird ne se contente pas de la théorie : il mesure, et affiche sous chaque réponse ce qu'elle a réellement demandé.",
-        "en": "Why \"in theory\"? Because real energy also depends on the hardware, the way the service groups requests together and the length of the answers. That is why Bird does not settle for theory: it measures, and shows under each answer what it really took."
+        "fr": "Peut-on en déduire qu’il faut cent fois plus de wattheures ? Plusieurs facteurs interviennent encore. Le matériel transfère des données, regroupe parfois plusieurs demandes et lit le contexte. Un modèle peut aussi produire une réponse plus longue que son voisin. Comparez les mesures sur des tâches terminées avec la même qualité attendue.",
+        "en": "Does that mean a hundred times as many watt-hours? Other factors matter. Hardware moves data, sometimes batches requests and reads the context. One model might also produce a longer answer. Compare measurements for completed tasks with the same quality requirements."
        }
       }
      ]
@@ -2715,24 +2710,24 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird calcule quand vous lui écrivez, et se met en veille quand personne ne l'utilise : aucun calcul quand il n'y a rien à faire. Associée à la légèreté du modèle, cette veille fait de chaque wattheure un wattheure utile.",
-        "en": "Bird computes when you write to it, and goes to sleep when nobody is using it: no computation when there is nothing to do. Combined with the model's lightness, this sleep mode makes every watt-hour a useful one."
+        "fr": "Dans une bibliothèque qui ferme le soir, l’équipe peut suspendre le service de classement des livres pendant la nuit. Le matin, le premier traitement attendra le démarrage du serveur. Un service de traduction utilisé à toute heure aura probablement intérêt à garder une machine prête. Ce choix dépend de la fréquentation et du délai acceptable.",
+        "en": "A library that closes in the evening can suspend its book classification service overnight. The first job in the morning will wait for the server to start. A translation service used around the clock may prefer to keep a machine ready. The choice depends on demand and acceptable response times."
        }
       },
       {
        "kind": "list",
        "items": [
         {
-         "fr": "Un modèle léger : moins de calcul à chaque mot.",
-         "en": "A light model: less computation with every word."
+         "fr": "Essayez un modèle compact sur quelques exemples représentatifs.",
+         "en": "Try a compact model on a few representative examples."
         },
         {
-         "fr": "Des outils : moins de mots à produire, et des résultats exacts.",
-         "en": "Tools: fewer words to produce, and exact results."
+         "fr": "Pour un calcul répétitif, vérifiez une formule dans un tableur.",
+         "en": "For repeated calculations, check a formula in a spreadsheet."
         },
         {
-         "fr": "La veille : aucun calcul quand personne n'en a besoin.",
-         "en": "Sleep mode: no computation when nobody needs it."
+         "fr": "Si le délai le permet, regroupez plusieurs traitements.",
+         "en": "If deadlines allow, batch several jobs together."
         }
        ]
       }
@@ -2740,23 +2735,23 @@
     },
     {
      "title": {
-      "fr": "Le grand frère, quand il le faut",
-      "en": "The big brother, when needed"
+      "fr": "Quand demander un deuxième avis",
+      "en": "When to get a second opinion"
      },
      "blocks": [
       {
        "kind": "art",
        "key": "grand-frere",
        "caption": {
-        "fr": "Le grand frère de Bird prend le relais pour les tâches difficiles.",
-        "en": "Bird's big brother takes over for hard tasks."
+        "fr": "Le même problème peut demander plusieurs niveaux d’analyse.",
+        "en": "One problem may need several levels of analysis."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Être sobre ne veut pas dire s'interdire la puissance. Bird a un grand frère, plus grand, pour les analyses vraiment complexes. En mode Auto, Bird choisit l'oiseau selon la demande : le plus léger pour l'essentiel, le grand frère quand la tâche le justifie. Vous gardez la main et pouvez imposer votre choix.",
-        "en": "Being frugal does not mean forbidding yourself power. Bird has a big brother, larger, for truly complex analyses. In Auto mode, Bird chooses the bird according to the request: the lightest for most things, the big brother when the task justifies it. You stay in control and can impose your choice."
+        "fr": "Un musée classe des courriers par sujet. Les demandes de tarifs sont faciles à reconnaître. Une lettre qui évoque une restitution d’œuvre exige une lecture attentive, même si elle est courte. L’équipe peut confier le tri courant à un petit modèle et orienter tout cas sensible vers une personne compétente. Un modèle plus puissant peut l’aider à repérer des passages à vérifier. La décision appartient à l’équipe.",
+        "en": "A museum sorts mail by topic. Requests for admission prices are easy to recognise. A letter about returning an artwork requires careful reading, even if it is short. The team can use a small model for routine sorting and send sensitive cases to an expert. A more powerful model may help highlight passages that need checking. The team makes the decision."
        }
       },
       {
@@ -2786,8 +2781,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "La légèreté a un dernier avantage, décisif : elle rend le modèle mobile. Un géant exige d'immenses centres de données. Un modèle léger peut s'installer dans un centre plus modeste, près d'une source d'énergie renouvelable, ou même sur votre propre ordinateur avec Bird local. C'est ce qui permet de rapprocher les besoins de l'énergie disponible, le sujet de la dernière leçon.",
-        "en": "Lightness has one last, decisive advantage: it makes the model mobile. A giant demands huge data centres. A light model can be installed in a more modest centre, near a renewable energy source, or even on your own computer with Bird local. That is what makes it possible to bring needs closer to available energy, the subject of the last lesson."
+        "fr": "Un modèle compact peut parfois fonctionner sur les équipements déjà disponibles dans une école ou une entreprise. Avant de le choisir, mesurez sa vitesse, sa qualité et l’électricité consommée pour un lot représentatif de travaux. Un serveur distant utilisé par plusieurs équipes peut aussi être efficace. Le prochain exercice explore ce que le lieu et l’heure du calcul changent pour les émissions.",
+        "en": "A compact model may run on equipment already available at a school or company. Before choosing one, measure its speed, quality and electricity use for a representative set of jobs. A remote server shared across several teams can also be efficient. The next exercise explores how location and time affect emissions."
        }
       }
      ]
@@ -2799,16 +2794,16 @@
      "en": "Producing a word costs about two operations per parameter: computation follows size."
     },
     {
-     "fr": "Bird S est environ cent fois plus petit qu'un modèle dense de 400 milliards de paramètres.",
-     "en": "Bird S is about a hundred times smaller than a dense 400-billion-parameter model."
+     "fr": "Un modèle dense de 400 milliards de paramètres en compte cent fois plus qu’un modèle de 4 milliards.",
+     "en": "A dense model with 400 billion parameters has a hundred times as many as one with 4 billion."
     },
     {
      "fr": "Les petits modèles progressent vite : petit ne veut pas dire faible.",
      "en": "Small models are progressing fast: small does not mean weak."
     },
     {
-     "fr": "La veille évite de calculer pour rien ; le grand frère reste là pour les cas difficiles.",
-     "en": "Sleep mode avoids computing for nothing; the big brother remains there for hard cases."
+     "fr": "La mise en veille économise de l’énergie et peut ralentir la première demande.",
+     "en": "Sleep mode saves energy and may delay the first request."
     }
    ],
    "glossary": [
@@ -2854,20 +2849,20 @@
     },
     {
      "term": {
-      "fr": "Grand frère",
-      "en": "Big brother"
+      "fr": "Routage des tâches",
+      "en": "Task routing"
      },
      "def": {
-      "fr": "Modèle plus grand de Bird, réservé aux tâches qui le justifient.",
-      "en": "Bird's larger model, kept for the tasks that justify it."
+      "fr": "Répartition des demandes en fonction de leur complexité et des risques.",
+      "en": "Assigning requests according to their complexity and risk."
      }
     }
    ],
    "check": [
     {
      "q": {
-      "fr": "Combien d'opérations environ pour produire un mot avec un modèle dense ?",
-      "en": "Roughly how many operations to produce a word with a dense model?"
+      "fr": "Combien d'opérations environ pour produire un jeton avec un modèle dense ?",
+      "en": "Roughly how many operations to produce a token with a dense model?"
      },
      "choices": [
       {
@@ -2891,8 +2886,8 @@
     },
     {
      "q": {
-      "fr": "Un modèle de 400 milliards contre un modèle de 4 milliards : quel rapport de calcul par mot ?",
-      "en": "A 400-billion model against a 4-billion model: what ratio of computation per word?"
+      "fr": "Un modèle de 400 milliards contre un modèle de 4 milliards : quel rapport de calcul par jeton ?",
+      "en": "A 400-billion model against a 4-billion model: what ratio of computation per token?"
      },
      "choices": [
       {
@@ -2911,7 +2906,7 @@
      "answer": 1,
      "why": {
       "fr": "400 ÷ 4 = 100 : le géant fait environ cent fois plus de calcul à chaque mot.",
-      "en": "400 ÷ 4 = 100: the giant does about a hundred times more computation per word."
+      "en": "400 ÷ 4 = 100: the giant does about a hundred times more computation per token."
      }
     },
     {
@@ -2941,40 +2936,39 @@
     },
     {
      "q": {
-      "fr": "Que fait Bird quand personne ne l'utilise ?",
-      "en": "What does Bird do when nobody is using it?"
+      "fr": "Quelle option permet de réduire la consommation d’un serveur inutilisé la nuit ?",
+      "en": "Which option helps reduce energy use when a server is idle overnight?"
      },
      "choices": [
       {
-       "fr": "Il continue à calculer",
-       "en": "It keeps computing"
+       "fr": "Multiplier les traitements en attente",
+       "en": "Schedule more jobs"
       },
       {
-       "fr": "Il s'entraîne",
-       "en": "It trains"
+       "fr": "Entraîner une copie supplémentaire",
+       "en": "Train another copy"
       },
       {
-       "fr": "Il se met en veille",
-       "en": "It goes to sleep"
+       "fr": "Le mettre en veille",
+       "en": "Put it to sleep"
       }
      ],
      "answer": 2,
      "why": {
-      "fr": "Aucun calcul quand il n'y a rien à faire : chaque wattheure est utile.",
-      "en": "No computation when there is nothing to do: every watt-hour is useful."
+      "fr": "Il reste possible de consommer un peu d’énergie en veille. Le réveil du serveur peut rallonger la première demande.",
+      "en": "Sleep mode can still use some power. Waking up the server may delay the first request."
      }
     }
    ],
    "tryIt": {
-    "fr": "Explique-moi pourquoi un modèle de 4 milliards de paramètres fait environ cent fois moins de calcul par mot qu'un modèle de 400 milliards, avec une analogie tirée de [la cuisine].",
-    "en": "Explain why a 4-billion-parameter model does about a hundred times less computation per word than a 400-billion model, with an analogy drawn from [cooking]."
+    "fr": "Explique-moi pourquoi un modèle de 4 milliards de paramètres fait environ cent fois moins de calcul par jeton qu'un modèle de 400 milliards, avec une analogie tirée de [la cuisine].",
+    "en": "Explain why a 4-billion-parameter model does about a hundred times less computation per token than a 400-billion model, with an analogy drawn from [cooking]."
    },
    "sources": [
     "kaplan-2020",
     "ai-index-2025",
     "fedus-2022",
     "google-2025",
-    "bird-sobriete",
     "unesco-2021"
    ]
   },
@@ -2988,8 +2982,8 @@
     "en": "Bringing needs closer to available energy"
    },
    "goal": {
-    "fr": "À la fin, vous saurez ce que signifie rapprocher les besoins de l'énergie disponible, pourquoi la légèreté d'un modèle en est la clé, et comment utiliser Bird de la façon qui vous convient.",
-    "en": "By the end, you will know what bringing needs closer to available energy means, why a model's lightness is the key to it, and how to use Bird in the way that suits you."
+    "fr": "Vous saurez choisir où et quand faire un calcul, en tenant compte des délais, de la confidentialité et des émissions liées à l’électricité.",
+    "en": "You will learn to decide where and when to run a task, considering deadlines, confidentiality and electricity emissions."
    },
    "sections": [
     {
@@ -3035,30 +3029,29 @@
     },
     {
      "title": {
-      "fr": "C'est ça Bird",
-      "en": "That is Bird"
+      "fr": "Le lieu et l’heure du calcul",
+      "en": "Where and when to run a task"
      },
      "blocks": [
       {
-       "kind": "quote",
+       "kind": "tip",
        "text": {
-        "fr": "Rapprocher les besoins de l'énergie disponible.",
-        "en": "Bringing needs closer to available energy."
-       },
-       "source": "bird-energie"
-      },
-      {
-       "kind": "p",
-       "text": {
-        "fr": "Voilà le message de Bird. Plutôt que de construire toujours plus de centres géants et de tirer toujours plus sur des réseaux déjà sollicités, Bird conçoit des modèles légers, qui s'installent là où l'énergie est disponible, sur des sources d'énergie variées. Le besoin va vers l'énergie, et non l'inverse.",
-        "en": "That is Bird's message. Rather than building ever more giant centres and drawing ever more on already stretched grids, Bird designs light models, which are installed wherever energy is available, on a variety of energy sources. The need goes to the energy, not the other way round."
+        "fr": "Commencez par demander quand le résultat est nécessaire.",
+        "en": "Start by asking when the result is needed."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Cette liberté repose sur la légèreté. Un géant exige un centre de données hors norme ; un modèle léger tient dans un centre plus modeste, au plus près d'un parc solaire, d'un parc éolien ou d'une centrale hydraulique, ou même sur votre propre ordinateur. La légèreté n'est pas une contrainte : c'est ce qui rend le choix possible.",
-        "en": "This freedom rests on lightness. A giant demands an outsized data centre; a light model fits in a more modest centre, as close as possible to a solar farm, a wind farm or a hydro plant, or even on your own computer. Lightness is not a constraint: it is what makes the choice possible."
+        "fr": "Un service municipal souhaite transcrire des réunions publiques avant vendredi. Il peut traiter chaque enregistrement dès sa réception ou attendre une plage horaire où le réseau émet moins de carbone. La seconde option est possible parce que le délai laisse une marge. Pour un sous-titrage en direct, cette marge disparaît.",
+        "en": "A local council wants to transcribe public meetings before Friday. It could process each recording as it arrives or wait until the grid has a lower carbon intensity. The second option works because the deadline allows some flexibility. Live captions leave no such margin."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le choix du lieu est une deuxième piste. Un modèle compact tient parfois sur un ordinateur existant. Un serveur partagé peut traiter de nombreuses requêtes ensemble. Mesurez la consommation par tâche et l’intensité carbone de l’électricité au lieu du calcul. Les deux facteurs interviennent dans le bilan.",
+        "en": "Location is another option. A compact model might fit on an existing computer. A shared server can batch many requests together. Measure energy per task and the carbon intensity of electricity where that task runs. Both affect the result."
        }
       },
       {
@@ -3114,62 +3107,62 @@
     },
     {
      "title": {
-      "fr": "Trois façons d'utiliser Bird",
-      "en": "Three ways to use Bird"
+      "fr": "Où traiter vos documents ?",
+      "en": "Where to process documents"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "La légèreté donne aussi le choix de la façon d'utiliser Bird. Il en existe trois :",
-        "en": "Lightness also gives a choice in how to use Bird. There are three:"
+        "fr": "Une équipe qui étudie plusieurs solutions peut commencer par examiner ces trois possibilités.",
+        "en": "A team comparing ways to process documents might start with these three options."
        }
       },
       {
        "kind": "list",
        "items": [
         {
-         "fr": "En ligne : rien à installer, Bird est prêt à l'emploi dans votre navigateur.",
-         "en": "Online: nothing to install, Bird is ready to use in your browser."
+         "fr": "Un service en ligne partage ses machines entre de nombreux clients. Vérifiez où vos documents sont traités et conservés.",
+         "en": "An online service shares hardware across many customers. Check where it processes and stores your files."
         },
         {
-         "fr": "Bird local : le modèle s'installe sur votre ordinateur et garde toutes les fonctions du mode en ligne ; pour ce qui demande une clé côté serveur, Bird passe par son relais.",
-         "en": "Bird local: the model installs on your computer and keeps all the features of the online mode; for what needs a server-side key, Bird goes through its relay."
+         "fr": "Un modèle installé sur votre ordinateur peut traiter certains fichiers localement. Vérifiez séparément ses extensions, qui peuvent appeler des services en ligne.",
+         "en": "A model installed on your computer may process some files locally. Check its extensions separately because they may call online services."
         },
         {
-         "fr": "Le mode sécurisé : une page isolée sur votre machine, la seule à pouvoir accéder à votre ordinateur, hors ligne garanti par le système, dont les conversations ne sortent jamais.",
-         "en": "Secure mode: an isolated page on your machine, the only one able to access your computer, offline guaranteed by the system, whose conversations never leave."
+         "fr": "Une infrastructure interne permet de définir qui accède aux documents. Il faut aussi entretenir les machines, les sécuriser et mesurer leur consommation pendant les heures creuses.",
+         "en": "An in-house system lets an organisation control document access. It also needs maintenance, security and a way to measure electricity use during quiet hours."
         }
        ]
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Dans les trois cas, vous gardez la main sur vos données. Et dans les trois cas, c'est la même philosophie : un modèle juste assez grand, là où il est le plus utile.",
-        "en": "In all three cases, you stay in control of your data. And in all three cases, it is the same philosophy: a model just big enough, wherever it is most useful."
+        "fr": "Pour un dossier confidentiel, vérifiez d’abord les règles de votre organisation. Une application qui ressemble à un logiciel installé peut aussi envoyer du texte à un fournisseur distant.",
+        "en": "For a confidential file, check your organisation’s rules first. Even an application that looks like local software may send text to a remote provider."
        }
       }
      ]
     },
     {
      "title": {
-      "fr": "Conçu en France",
-      "en": "Designed in France"
+      "fr": "Le cas du réseau français",
+      "en": "The French grid in context"
      },
      "blocks": [
       {
        "kind": "art",
        "key": "obj-france",
        "caption": {
-        "fr": "Bird, un modèle conçu en France.",
-        "en": "Bird, a model designed in France."
+        "fr": "La production électrique varie d’une région à l’autre.",
+        "en": "Electricity generation varies by region."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Bird est conçu en France, par une équipe française. Le pays dispose d'un atout rare : en 2025, plus de 95 % de son électricité était bas carbone, grâce au nucléaire, à l'hydraulique et aux renouvelables. Conçu en France, léger par nature, Bird va là où l'énergie est propre.",
-        "en": "Bird is designed in France, by a French team. The country has a rare asset: in 2025, over 95 % of its electricity was low-carbon, thanks to nuclear, hydro and renewables. Designed in France, light by nature, Bird goes where energy is clean."
+        "fr": "La France fournit un exemple de réseau où le nucléaire, l’hydraulique et les autres renouvelables occupent une place importante. RTE indique que plus de 95 % de la production française en 2025 provenait de sources bas carbone. Ce pourcentage porte sur une année entière. Il ne permet pas de retrouver la source précise de l’électricité utilisée par un serveur à une heure donnée.",
+        "en": "France illustrates a grid where nuclear, hydro and other renewable sources play an important role. RTE reports that over 95% of French generation in 2025 came from low-carbon sources. This percentage covers a whole year. It cannot identify the exact source of electricity used by a server in any given hour."
        }
       },
       {
@@ -3187,8 +3180,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Et l'ambition va plus loin que le bas carbone : Bird se fixe l'objectif d'une électricité 100 % renouvelable pour chaque réponse d'ici 2030, et porte l'ambition d'investir dans une énergie renouvelable destinée aux centres de données. Petit par nature, renouvelable demain.",
-        "en": "And the ambition goes further than low-carbon: Bird has set itself the goal of 100 % renewable electricity for every answer by 2030, and aims to invest in renewable energy for data centres. Small by nature, renewable tomorrow."
+        "fr": "Le nucléaire est classé parmi les sources bas carbone. Son combustible provient de ressources limitées. Le vent et le soleil se renouvellent naturellement. Un rapport qui annonce une part élevée d’électricité bas carbone peut donc afficher une part plus faible d’électricité renouvelable. Lisez la définition qui accompagne chaque pourcentage.",
+        "en": "Nuclear power is classed as low-carbon. Its fuel comes from finite resources. Wind and sunlight naturally replenish. A report showing a high share of low-carbon electricity can therefore show a lower share of renewable power. Read the definition accompanying each percentage."
        }
       }
      ]
@@ -3202,8 +3195,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Vous savez maintenant où va l'électricité, ce que coûte une réponse en énergie, en eau et en carbone, et pourquoi la juste taille change tout. Il reste à le voir de vos propres yeux. Dans le panneau Empreinte du chat, Bird explique qu'il tourne sur une carte graphique (GPU), et détaille l'énergie et les émissions de votre conversation, avec leurs sources.",
-        "en": "You now know where the electricity goes, what an answer costs in energy, water and carbon, and why the right size changes everything. All that remains is to see it with your own eyes. In the chat's Footprint panel, Bird explains that it runs on a graphics card (GPU), and details the energy and emissions of your conversation, with their sources."
+        "fr": "Votre association veut estimer les émissions liées à la rédaction de sa lettre mensuelle avec un assistant. Commencez par un essai sur un texte public, en conservant les mêmes exigences de qualité. Si le service fournit une estimation, gardez sa méthode avec les résultats.",
+        "en": "Your association wants to estimate emissions from writing its monthly newsletter with an assistant. Start with a public text and keep quality requirements consistent. If the service provides an estimate, keep its method alongside the results."
        }
       },
       {
@@ -3214,8 +3207,8 @@
          "en": "Ask a short question, then ask for a long analysis, and compare the counters."
         },
         {
-         "fr": "Laissez le mode Auto choisir l'oiseau, et observez quand le grand frère intervient.",
-         "en": "Let Auto mode choose the bird, and notice when the big brother steps in."
+         "fr": "Si le lieu du calcul reste inconnu, faites le calcul pour deux réseaux électriques différents.",
+         "en": "If the processing location is unknown, calculate the result for two different grids."
         },
         {
          "fr": "Confiez un calcul à un outil plutôt qu'au texte, et regardez les jetons écrits.",
@@ -3251,12 +3244,12 @@
      "en": "The model's lightness makes this choice possible, right down to your own computer."
     },
     {
-     "fr": "Bird s'utilise en ligne, en local ou en mode sécurisé, avec la même philosophie.",
-     "en": "Bird can be used online, locally or in secure mode, with the same philosophy."
+     "fr": "Avant de partager un document, vérifiez où le modèle et ses extensions le traitent.",
+     "en": "Before sharing a document, check where the model and its extensions process it."
     },
     {
-     "fr": "Conçu en France, Bird vise une électricité 100 % renouvelable pour chaque réponse d'ici 2030.",
-     "en": "Designed in France, Bird aims for 100 % renewable electricity for every answer by 2030."
+     "fr": "Bas carbone et renouvelable décrivent deux propriétés différentes d’une source d’énergie.",
+     "en": "Low-carbon and renewable describe two different properties of an energy source."
     }
    ],
    "glossary": [
@@ -3282,32 +3275,32 @@
     },
     {
      "term": {
-      "fr": "Bird local",
-      "en": "Bird local"
+      "fr": "Traitement local",
+      "en": "Local processing"
      },
      "def": {
-      "fr": "Façon d'utiliser Bird avec le modèle installé sur votre ordinateur.",
-      "en": "Way of using Bird with the model installed on your computer."
+      "fr": "Exécution d’une tâche sur l’appareil utilisé, avec ses propres ressources.",
+      "en": "Running a task on the device itself using its resources."
      }
     },
     {
      "term": {
-      "fr": "Mode sécurisé",
-      "en": "Secure mode"
+      "fr": "Infrastructure interne",
+      "en": "In-house infrastructure"
      },
      "def": {
-      "fr": "Mode isolé et hors ligne, le seul à pouvoir accéder à votre ordinateur.",
-      "en": "Isolated, offline mode, the only one able to access your computer."
+      "fr": "Ensemble de machines géré par une organisation pour ses propres besoins.",
+      "en": "Equipment an organisation manages for its own use."
      }
     },
     {
      "term": {
-      "fr": "Panneau Empreinte",
-      "en": "Footprint panel"
+      "fr": "Report de charge",
+      "en": "Load shifting"
      },
      "def": {
-      "fr": "Panneau du chat qui détaille l'énergie et les émissions de votre conversation.",
-      "en": "Chat panel detailing the energy and emissions of your conversation."
+      "fr": "Déplacer dans le temps une opération qui peut attendre.",
+      "en": "Moving a flexible task to a different time."
      }
     }
    ],
@@ -3364,52 +3357,52 @@
     },
     {
      "q": {
-      "fr": "Quel mode est le seul à pouvoir accéder à votre ordinateur ?",
-      "en": "Which mode is the only one able to access your computer?"
+      "fr": "Quel travail se prête le mieux à un report de quelques heures ?",
+      "en": "Which job could most easily wait a few hours?"
      },
      "choices": [
       {
-       "fr": "Le mode en ligne",
-       "en": "Online mode"
+       "fr": "Afficher les sous-titres en direct",
+       "en": "Showing live captions"
       },
       {
-       "fr": "Aucun",
-       "en": "None"
+       "fr": "Traduire un appel en cours",
+       "en": "Translating a live call"
       },
       {
-       "fr": "Le mode sécurisé",
-       "en": "Secure mode"
+       "fr": "Transcrire les archives pour le mois prochain",
+       "en": "Transcribing archive material for next month"
       }
      ],
      "answer": 2,
      "why": {
-      "fr": "Le mode sécurisé, isolé et hors ligne, est un mode à part.",
-      "en": "Secure mode, isolated and offline, is a mode of its own."
+      "fr": "Une échéance éloignée permet de choisir une heure où l’électricité est moins carbonée.",
+      "en": "A flexible deadline allows a team to choose a time when electricity has a lower carbon intensity."
      }
     },
     {
      "q": {
-      "fr": "Où voir l'énergie et les émissions de votre conversation avec Bird ?",
-      "en": "Where can you see the energy and emissions of your conversation with Bird?"
+      "fr": "Que signifie « électricité bas carbone » ?",
+      "en": "What does low-carbon electricity mean?"
      },
      "choices": [
       {
-       "fr": "Dans le panneau Empreinte du chat",
-       "en": "In the chat's Footprint panel"
+       "fr": "Elle émet peu de gaz à effet de serre par kWh",
+       "en": "It has low greenhouse gas emissions per kWh"
       },
       {
-       "fr": "Nulle part",
-       "en": "Nowhere"
+       "fr": "Elle provient uniquement du vent",
+       "en": "It comes entirely from wind"
       },
       {
-       "fr": "Seulement sur demande écrite",
-       "en": "Only on written request"
+       "fr": "Elle est produite sans équipement",
+       "en": "It requires no equipment"
       }
      ],
      "answer": 0,
      "why": {
-      "fr": "Le panneau Empreinte détaille énergie et émissions, avec leurs sources.",
-      "en": "The Footprint panel details energy and emissions, with their sources."
+      "fr": "L’indicateur décrit les émissions rapportées à la quantité d’électricité produite.",
+      "en": "The measure relates emissions to the quantity of electricity produced."
      }
     }
    ],
@@ -3419,8 +3412,6 @@
    },
    "sources": [
     "iea-2025",
-    "bird-energie",
-    "bird-sobriete",
     "rte-2025",
     "unesco-2021"
    ]

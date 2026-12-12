@@ -199,8 +199,8 @@
   },
   {
    "q": {
-    "fr": "Quand le serveur ne connaît pas l'énergie d'une réponse, que montre Bird ?",
-    "en": "When the server does not know an answer's energy, what does Bird show?"
+    "fr": "Un service ne dispose d’aucune estimation fiable de l’énergie par réponse. Quelle indication est honnête ?",
+    "en": "A service has no reliable estimate for energy per response. Which label is honest?"
    },
    "choices": [
     {
@@ -451,8 +451,8 @@
   },
   {
    "q": {
-    "fr": "Un modèle dense de 400 milliards de paramètres effectue environ combien d'opérations par mot ?",
-    "en": "A dense 400-billion-parameter model carries out roughly how many operations per word?"
+    "fr": "Un modèle dense de 400 milliards de paramètres effectue environ combien d'opérations par jeton ?",
+    "en": "A dense 400-billion-parameter model carries out roughly how many operations per token?"
    },
    "choices": [
     {
@@ -479,27 +479,27 @@
   },
   {
    "q": {
-    "fr": "Qu'est-ce qui permet à Bird d'aller là où l'énergie est disponible ?",
-    "en": "What allows Bird to go where energy is available?"
+    "fr": "Quelle caractéristique facilite le déploiement d’un modèle sur une petite machine déjà disponible ?",
+    "en": "What makes a model easier to run on a small computer you already have?"
    },
    "choices": [
     {
-     "fr": "La légèreté de son modèle",
-     "en": "Its model's lightness"
+     "fr": "Des besoins en mémoire compatibles avec cette machine",
+     "en": "Memory requirements that fit the machine"
     },
     {
-     "fr": "Un câble plus long",
-     "en": "A longer cable"
+     "fr": "Une réponse rédigée dans une seule langue",
+     "en": "An answer written in one language"
     },
     {
-     "fr": "Des batteries géantes",
-     "en": "Giant batteries"
+     "fr": "Un abonnement à plusieurs services en ligne",
+     "en": "Multiple online subscriptions"
     }
    ],
    "answer": 0,
    "why": {
-    "fr": "Un modèle léger tient dans un centre modeste, près d'une source d'énergie, ou sur votre ordinateur.",
-    "en": "A light model fits in a modest centre, near an energy source, or on your computer."
+    "fr": "Vérifiez la mémoire nécessaire aux paramètres et au traitement du document avant de choisir la machine.",
+    "en": "Check how much memory the weights and document processing require before choosing the machine."
    },
    "id": "consomme-q18",
    "lesson": "energie-disponible",
@@ -507,27 +507,27 @@
   },
   {
    "q": {
-    "fr": "Quel objectif Bird s'est-il fixé pour 2030 ?",
-    "en": "What goal has Bird set itself for 2030?"
+    "fr": "Dans un bilan électrique, quelle source est bas carbone et dépend d’un combustible non renouvelable ?",
+    "en": "In an electricity report, which source is low-carbon and relies on non-renewable fuel?"
    },
    "choices": [
     {
-     "fr": "Une électricité 100 % renouvelable pour chaque réponse",
-     "en": "100 % renewable electricity for every answer"
+     "fr": "Le nucléaire",
+     "en": "Nuclear power"
     },
     {
-     "fr": "Doubler sa consommation",
-     "en": "Doubling its consumption"
+     "fr": "L’éolien",
+     "en": "Wind power"
     },
     {
-     "fr": "Construire le plus grand centre de données d'Europe",
-     "en": "Building Europe's largest data centre"
+     "fr": "Le solaire photovoltaïque",
+     "en": "Solar photovoltaics"
     }
    ],
    "answer": 0,
    "why": {
-    "fr": "Petit par nature, renouvelable demain : au-delà du bas carbone.",
-    "en": "Small by nature, renewable tomorrow: beyond low-carbon."
+    "fr": "L’uranium est une ressource finie. Le vent et la lumière du soleil sont renouvelables.",
+    "en": "Uranium is a finite resource. Wind and sunlight are renewable."
    },
    "id": "consomme-q19",
    "lesson": "energie-disponible",
