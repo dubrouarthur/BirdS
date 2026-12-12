@@ -573,11 +573,12 @@ if (typeof document !== "undefined") {
 }
 
 /** Open a version Bird delivered (the « Ouvrir dans le tableur » of its card, officeedit.js). */
-export async function openDelivered(file, { lang = langOf({}) } = {}) {
+export async function openDelivered(file, { lang = langOf({}), source = null } = {}) {
   const fam = K.officeFamily(file);
   const got = K.newestDelivered(state.conv?.turns, file);
-  const exact = (state.conv?.turns || []).flatMap((t) => (t?.role === "assistant" && Array.isArray(t.files) ? t.files : []))
-    .reverse().find((f) => f?.name === file && typeof f.data === "string" && f.data);
+  const all = (state.conv?.turns || []).flatMap((t) => (t?.role === "assistant" && Array.isArray(t.files) ? t.files : []));
+  const exact = all.reverse().find((f) => (!source || f === source) && f?.name === file && typeof f.data === "string" && f.data);
+  if (source && !exact) return toast(L(lang).fileGone, "info");
   if (!exact && !got) return toast(L(lang).fileGone, "info");
   const att = (state.conv?.attachments || []).find((a) => { const x = K.officeFamily(a.name); return x.stem === fam.stem && x.ext === fam.ext; });
   deliveredRecord(exact ? { name: file, data: exact.data, version: fam.n } : got, att?.name || `${fam.stem}${fam.ext}`);
@@ -613,7 +614,10 @@ async function canvasHost() {
 
 /** Open the user's workbook, beside the chat on a large screen (full screen on a phone). `at`: {sheet, ref}. */
 export async function openViewer(name, { lang = langOf({}), at = null, changed = null, exactFile = false } = {}) {
+  const owner = state.conv;
+  const my = ++openSeq;
   await ensureCss();
+  if (my !== openSeq || state.conv !== owner) return;
   const w = L(lang);
   // the person's file that Bird has since edited: the grid opens the newest delivered version, never the old one
   const newer = K.newestDelivered(state.conv?.turns, name);
@@ -624,9 +628,8 @@ export async function openViewer(name, { lang = langOf({}), at = null, changed =
   const att = exactFile ? records().get(name) : record(name);
   if (!usable(att)) return toast(w.fileGone, "info");
   const opener = document.activeElement;
-  const my = ++openSeq;
   const cv = splitFits() ? await canvasHost() : null;
-  if (my !== openSeq) return; // another card asked meanwhile
+  if (my !== openSeq || state.conv !== owner) return; // another card or conversation took over
   const mode = cv?.host && !prefersFull() ? "split" : "full";
   // another workbook beside the chat gives way to this one in place (the canvas replaces it, no closing glide)
   if (viewer && !(viewer.mode === "split" && mode === "split")) viewer.close(false);
@@ -905,6 +908,7 @@ class Viewer {
 
   describe(data) {
     this.data = data;
+    if (data.import_notice) this.importNotice = data.import_notice;
     this.sheets = data.sheets;
     this.version = data.version;
     this.versions = data.versions || [];
@@ -1014,7 +1018,9 @@ class Viewer {
     const note = this.att.delivered
       ? h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: fill(w.delivered, { n: this.att.delivered.version }) }))
       : null;
-    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` }, note || this.fmtBar,
+    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` },
+      this.importNotice && h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: this.importNotice })),
+      note || this.fmtBar,
       h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.att.delivered ? null : this.fmtBtn, names)); // prettier-ignore
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",

@@ -2499,7 +2499,7 @@ async function onFiles(files) {
       addImage(file, () => (renderAttachments(), updateComposer(), renderEmpty()));
       continue;
     }
-    if (file.size > 2_000_000 && !/\.(pdf|docx|xlsx|pptx)$/i.test(file.name)) {
+    if (file.size > 2_000_000 && !/\.(pdf|docx|xlsx|xlsm|xls|pptx)$/i.test(file.name)) {
       toast(
         t("composer.attach.toolarge", {
           name: file.name,
@@ -4515,6 +4515,16 @@ function send(text, opts = {}) {
   scrollToEnd(true);
   announce(t("live.sent"));
   if (!scope) afterSend(); // the panel keeps the focus in its own input
+  // The explicit Spreadsheet action opens the original even if Bird only replies in prose.
+  // Never pick arbitrarily between two books, or switch files on a background/queued turn.
+  if (!scope && !sheetSel && [t("qa.sheet.doc"), t("qa.sheet.tpl")].includes(content)) {
+    const books = (newDocs.some((a) => qa.SHEET_FILE.test(a.name)) ? newDocs : conv.attachments)
+      .filter((a) => !a.lost && a.content && /\.(xlsx|xlsm|xls|csv|tsv)$/i.test(a.name));
+    if (books.length === 1) import("./workbook.js").then((m) => {
+      if (state.conv === conv && state.view === "chat" && conv.turns.at(-1) === turn && conv.attachments.includes(books[0]))
+        return m.openViewer(books[0].name);
+    }).catch(() => { if (state.conv === conv) toast(t("files.lost"), "error"); });
+  }
   // written while the hosted model's machine starts: the card above the message box says it waits (redrawn by
   // renderChat above); an open waiting sheet says « Votre message est gardé »
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });

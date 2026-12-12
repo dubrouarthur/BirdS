@@ -143,15 +143,15 @@ export const byKey = (key) => ACTIONS.find((a) => a.key === key) || null;
 export const SHEET_FILE = /\.(xlsx|xlsm|xls|ods|csv|tsv)$/i;
 
 /** Files only Bird's remote computer opens (birds/harness/runner.py COMPUTER_FILES; tests keep the two in step). */
-export const COMPUTER_FILE = /\.(zip|tar|gz|tgz|odt|ods|odp|rtf|doc|xls|ppt|db|sqlite|epub)$/i;
+export const COMPUTER_FILE = /\.(zip|tar|gz|tgz|odt|ods|odp|rtf|doc|ppt|db|sqlite|epub)$/i;
 const KINDS = [
   ["archive", /\.(zip|tar|gz|tgz|epub)$/i],
   ["database", /\.(db|sqlite)$/i],
-  ["oldoffice", /\.(odt|ods|odp|rtf|doc|xls|ppt)$/i],
+  ["oldoffice", /\.(odt|ods|odp|rtf|doc|ppt)$/i],
   ["image", /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i],
   ["pdf", /\.pdf$/i],
   ["table", /\.(csv|tsv)$/i],
-  ["workbook", /\.(xlsx|xlsm)$/i],
+  ["workbook", /\.(xlsx|xlsm|xls)$/i],
   ["office", /\.(docx|pptx)$/i],
 ];
 /** The kind of a file by its name: what Bird can do with it follows (fileActions). "text" for anything else. */

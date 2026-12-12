@@ -6,7 +6,7 @@
 // checked again there, and the content is data.
 
 export const MADE_MAX = 8; // files sent back with one message
-export const MADE_SUFFIX = /\.(?:docx|pptx|xlsx|pdf|png|jpe?g|webp|gif|csv|tsv|json|txt|md|zip)$/i;
+export const MADE_SUFFIX = /\.(?:docx|pptx|xlsx|xlsm|pdf|png|jpe?g|webp|gif|csv|tsv|json|txt|md|zip)$/i;
 const B64 = /^[A-Za-z0-9+/=]+$/;
 
 /**

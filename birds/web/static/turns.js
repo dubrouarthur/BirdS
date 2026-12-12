@@ -1124,8 +1124,13 @@ function renderFiles(turn) {
       const preview = filePreview(p, save, edit);
       const review = p.rendered && (p.pages?.length || p.slides?.length);
       const word = ext === "DOCX" && file.data;
+      // Download-only workbooks can still be present in previously saved conversations.
+      const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data;
       const conv = state.conv;
-      const actions = (review || word) && h("div", { class: "file-actions" },
+      const actions = (review || word || sheet) && h("div", { class: "file-actions" },
+        sheet ? button("btn-outline btn-small", "make_sheet", t("att.sheet.open"),
+          () => import("./workbook.js").then(m => state.conv === conv && m.openDelivered(file.name, { source: file })),
+          { "data-act": "open-workbook", "aria-label": t("att.sheet.label", { name: file.name }) }) : null,
         review ? button("btn-outline btn-small", "expand", p.kind === "slides"
           ? (en ? "Review by slide" : "Réviser par diapositive") : (en ? "Review by page" : "Réviser par page"),
           () => import("./doc-review.js").then(m => m.openReview(file, save, conv))) : null,
@@ -2887,6 +2892,17 @@ function renderUser(turn, i) {
               const doc = typeof a === "string" ? { name: a } : a;
               const full = (state.conv?.attachments || []).find((x) => x.name === doc.name);
               const excerpt = full && full.encoding !== "base64" && full.content ? full.content : "";
+              if (full?.content && !full.lost && /\.(xlsx|xlsm|xls|csv|tsv)$/i.test(doc.name)) {
+                const open = () => import("./workbook.js").then((m) =>
+                  state.conv?.attachments?.includes(full) && m.openViewer(doc.name));
+                const sheet = docCard(doc, { compact: true, onOpen: open });
+                const label = t("att.sheet.label", { name: doc.name });
+                sheet.setAttribute("role", "button");
+                sheet.setAttribute("aria-description", label);
+                return h("div", { class: "att-docx" }, sheet,
+                  button("btn-quiet btn-small att-docx-open", "make_sheet", t("att.sheet.open"), open,
+                    { "data-act": "open-sheet", "aria-label": label }));
+              }
               const card = docCard(doc, { compact: true, excerpt });
               // a Word file: opened in the canvas, edited by hand or by Bird, downloaded as the same file
               if (!(full?.encoding === "base64" && full.content && /\.docx$/i.test(doc.name))) return card;

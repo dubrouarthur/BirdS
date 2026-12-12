@@ -140,7 +140,7 @@ export function outputsOf(conv) {
     for (const f of turn.files || []) {
       const name = str(f?.name, 160);
       if (!name || inCanvas.has(name)) continue;
-      const kind = f.preview?.kind || (/\.pptx$/i.test(name) ? "deck" : /\.docx$/i.test(name) ? "document" : /\.(xlsx|csv)$/i.test(name) ? "sheet" : "file");
+      const kind = f.preview?.kind || (/\.pptx$/i.test(name) ? "deck" : /\.docx$/i.test(name) ? "document" : /\.(xlsx|xlsm|xls|csv)$/i.test(name) ? "sheet" : "file");
       out.push({ id: `f:${turn.id}:${name}`, type: "file", kind: KIND[kind] || "file", name: str(f.preview?.title, 120) || name,
         size: int(f.size) || null, turn: turn.id, at: Number(turn.ts) || i }); // prettier-ignore
     }

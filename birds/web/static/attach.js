@@ -18,7 +18,7 @@ import {
 
 export const TEXT_EXT =
   /\.(txt|md|markdown|csv|tsv|json|log|rst|yaml|yml|xml|html?)$/i;
-export const BINARY_EXT = /\.(pdf|docx|xlsx|xlsm|pptx)$/i;
+export const BINARY_EXT = /\.(pdf|docx|xlsx|xlsm|xls|pptx)$/i;
 export const IMAGE_TYPES = /^image\/(png|jpeg|webp|heic|heif|gif|bmp|avif)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i;
 const MAX_SIDE = 1568; // long side sent to the model: 1568 px = 49 patches of 32 px (Qwen3.5 vision: 16 px x merge 2)
@@ -408,7 +408,7 @@ export async function readDocument(file) {
   if (BINARY_EXT.test(name) || computerFile(name)) {
     if (file.size > MAX_BINARY)
       return {
-        error: /\.(xlsx|xlsm)$/i.test(name) ? "att.sheet.toolarge" : "att.doc.toolarge",
+        error: /\.(xlsx|xlsm|xls)$/i.test(name) ? "att.sheet.toolarge" : "att.doc.toolarge",
         name,
         size: file.size,
       };
