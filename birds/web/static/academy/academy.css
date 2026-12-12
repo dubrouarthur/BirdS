@@ -1018,3 +1018,6 @@ ul.aw-advice { list-style: none; margin: 0; display: grid; gap: 6px; }
   .ac-public .ac-cert-frame { min-height: 182mm; display: grid; grid-template-rows: auto 1fr auto auto; }
   .ac-public .ac-cert-bird { max-height: 72mm; object-fit: contain; }
 }
+.ac-business-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; }
+.ac-business-links a.ac-company-entry { text-align: left; }
+.ac-business-links a.ac-company-entry svg { flex: 0 0 16px; width: 16px; height: 16px; }

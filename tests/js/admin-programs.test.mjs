@@ -22,3 +22,14 @@ test("invitation contains one code separate from a public, language-specific lin
     assert.equal(text.split(code).length, 2);
   }
 });
+
+
+test("team invitations contain one guest link, never private creator details", () => {
+  const program = { self_service: true, title: "L’IA au quotidien", partner: "Équipe R&D",
+    contact_email: "qa@example.org", contact_first: "Test", contact_last: "Personne" };
+  for (const [lang, path] of [["fr", "/academie"], ["en", "/en/academy"]]) {
+    const text = invite(lang, "https://example.test", program, "DEMO-SAMP-LE00-TEST");
+    assert.ok(text.endsWith("https://example.test" + path + "#programme=DEMO-SAMP-LE00-TEST"));
+    assert.doesNotMatch(text, /qa@example|Personne|sign in|connectez-vous|×/i);
+  }
+});

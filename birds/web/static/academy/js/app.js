@@ -18,6 +18,7 @@ const STATIC = new URL("../../", import.meta.url).href;
 const lang = document.documentElement.lang === "en" ? "en" : "fr";
 const t = translator(lang);
 const BASE = lang === "en" ? "/en/academy" : "/academie";
+const COMPANY = lang === "en" ? "companies" : "entreprises";
 const SEG = lang === "en" ? { exam: "exam", cert: "certificate", glossary: "glossary" } : { exam: "examen", cert: "certificat", glossary: "glossaire" };
 const OTHER = lang === "en" ? { base: "/academie", exam: "examen", cert: "certificat", glossary: "glossaire" } : { base: "/en/academy", exam: "exam", cert: "certificate", glossary: "glossary" };
 const kv = {
@@ -90,6 +91,7 @@ function setPref(k, v) {
 function altHref() {
   const parts = location.pathname.replace(/\/+$/, "").split("/").filter(Boolean).slice(lang === "en" ? 2 : 1);
   const map = { [SEG.exam]: OTHER.exam, [SEG.cert]: OTHER.cert, [SEG.glossary]: OTHER.glossary };
+  map[COMPANY] = lang === "en" ? "entreprises" : "companies";
   if (parts[0] in map) parts[0] = map[parts[0]];
   return [OTHER.base, ...parts].join("/");
 }
@@ -293,7 +295,9 @@ async function home() {
           "Explore how AI writes, learn to check its answers and estimate its energy use. Try a hands-on activity in every lesson.") }),
         h("div", { class: "ac-actions" }, link(cta, [start, icon("arrow")], "ac-btn ac-btn-primary"), link(`${BASE}#parcours`, t("home.see"), "ac-btn ac-btn-quiet")),
         !earned && started && resume ? h("p", { class: "ac-resume", text: `${tr(resume.title, lang)} · ${t("course.minutes", resume.minutes)}` }) : null,
-        program.entry()),
+        h("div", { class: "ac-business-links" },
+          link(`${BASE}/${COMPANY}`, [copy("Créez un parcours personnalisé", "Create a custom learning path"), icon("arrow")], "ac-company-entry"),
+          program.entry())),
       h("div", { class: "ac-hero-art" }, art("chemin-drapeaux", { lang, eager: true, decorative: false, sizes: "(max-width: 700px) 68vw, 460px" }))),
     practiceLinks(),
     h("section", { class: "ac-section", id: "parcours", "aria-labelledby": "ac-courses-h" },
@@ -307,7 +311,7 @@ async function home() {
             copy(`${catalog.courses.filter(c => c.published).length} parcours · ${totalLessons()} leçons`, `${catalog.courses.filter(c => c.published).length} courses · ${totalLessons()} lessons`) }),
           started ? progressBar(completed, totalLessons(), t("course.done", completed, totalLessons())) : null,
           link(`${BASE}#ac-prog-h`, t("progress.title"), "ac-muted"))),
-      account.invitation(),
+      program.shared ? null : account.invitation(),
       h("ol", { class: "ac-grid" }, catalog.courses.map(courseCard))),
     h("section", { class: "ac-split ac-cert-card" },
       h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang }), art("obj-parchemin", { lang, cls: "ac-seal-mini" })),
@@ -824,10 +828,21 @@ function notFound() {
 
 // ------------------------------------------------------------------ router
 
+async function companyPage() {
+  const href = location.href;
+  document.title = copy("Créez un parcours personnalisé", "Create a custom learning path") + " · Bird Academy";
+  if (!document.getElementById("ac-creator-css")) {
+    document.head.append(h("link", { id: "ac-creator-css", rel: "stylesheet", href: new URL("creator.css", ROOT).href }));
+  }
+  const { creator } = await import("./creator.js");
+  if (location.href === href) await creator({ main, lang, catalog });
+}
+
 async function route(focus = false, visit = true) {
   const parts = location.pathname.replace(/\/+$/, "").split("/").filter(Boolean).slice(lang === "en" ? 2 : 1).map(decodeURIComponent);
   try {
     if (!parts.length) await home();
+    else if (parts[0] === COMPANY && parts.length === 1) await companyPage();
     else if (parts[0] === SEG.exam && parts.length === 1) certPage();
     else if (parts[0] === SEG.cert && parts.length === 1) await certPage();
     else if (parts[0] === SEG.cert && parts.length === 2) await verifyPage(parts[1]);

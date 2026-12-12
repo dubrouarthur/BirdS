@@ -183,6 +183,12 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             title = f"{w[kind + '_t']} · {w['title']}"
             alt = f"{o['home']}/{o[kind]}"
             noindex = kind == "cert"
+        elif kind == "creator":
+            title = ("Créez un parcours personnalisé" if lang == "fr" else "Create a custom learning path") + " · Bird Academy"
+            desc = ("Choisissez vos cours d’IA et partagez un lien avec votre équipe, sans inscription."
+                    if lang == "fr" else "Choose AI courses and share a link with your team, with no signup required.")
+            alt = "/en/academy/companies" if lang == "fr" else "/academie/entreprises"
+            body = f"<h1>{_e(title)}</h1><p>{_e(desc)}</p><p>{_e(w['noscript'])}</p>"
         elif kind in ("verify", "attestation"):
             if not TOKEN_PATH.match(token):
                 # Older printed awards displayed a shortened URL with an ellipsis.
@@ -228,6 +234,9 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         def p_glossary(request: Request):
             return page(request, lang, "glossary")
 
+        def p_creator(request: Request):
+            return page(request, lang, "creator")
+
         def p_verify(request: Request, token: str):
             return page(request, lang, "verify", token=token)
 
@@ -240,11 +249,11 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         def p_lesson(request: Request, course: str, lesson: str):
             return page(request, lang, "lesson", ok_id(course), ok_id(lesson))
 
-        return p_home, p_exam, p_cert, p_glossary, p_verify, p_attestation, p_course, p_lesson
+        return p_home, p_exam, p_cert, p_glossary, p_verify, p_attestation, p_course, p_lesson, p_creator
 
     for lang, w in WORDS.items():
         home = w["home"]
-        p_home, p_exam, p_cert, p_glossary, p_verify, p_attestation, p_course, p_lesson = bind(lang)
+        p_home, p_exam, p_cert, p_glossary, p_verify, p_attestation, p_course, p_lesson, p_creator = bind(lang)
         opts = {"methods": ["GET", "HEAD"], "include_in_schema": False, "response_class": HTMLResponse}
         app.add_api_route(home, p_home, **opts)
         app.add_api_route(home + "/", p_home, **opts)
@@ -252,6 +261,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         app.add_api_route(f"{home}/{w['cert']}", p_cert, **opts)
         app.add_api_route(f"{home}/{w['cert']}s", p_cert, **opts)
         app.add_api_route(f"{home}/attestation", p_cert, **opts)
+        app.add_api_route(f"{home}/{'entreprises' if lang == 'fr' else 'companies'}", p_creator, **opts)
         app.add_api_route(f"{home}/{w['glossary']}", p_glossary, **opts)
         app.add_api_route(f"{home}/{w['cert']}/{{token}}", p_verify, **opts)
         app.add_api_route(f"{home}/attestation/{{token}}", p_attestation, **opts)

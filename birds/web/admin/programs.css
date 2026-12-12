@@ -62,3 +62,5 @@
   .pr-sequence li { grid-template-columns: 18px 1fr 34px 34px; padding: 6px }
   .pr-options label { padding-left: 6px }
 }
+.pr-contact { display: grid; gap: 4px; overflow-wrap: anywhere }
+.pr-result #pr-code { overflow-wrap: anywhere; word-break: break-word }

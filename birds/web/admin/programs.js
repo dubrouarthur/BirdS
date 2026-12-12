@@ -13,6 +13,9 @@ export function moveCourse(ids, id, by) {
 
 export function invite(lang, origin, program, code) {
   const link = origin + (lang === "en" ? "/en/academy" : "/academie") + "#programme";
+  if (program.self_service) return [program.title, program.partner, "",
+    lang === "en" ? "Open your learning path without signing up." : "Ouvrez votre parcours sans inscription.",
+    link + "=" + encodeURIComponent(code)].join("\n");
   const name = "Bird Academy × " + program.partner;
   return [name, program.title, "", lang === "en"
     ? "Open the link, sign in with your Bird account and enter the code."
@@ -71,7 +74,7 @@ export function programs(data, { h, call, url, askConfirm, toast, failed, refres
   const heading = h("h2", { id: "pr-heading", tabindex: "-1" });
   const head = h("div", { class: "pr-head" }, [h("div", {}, [subtitle, heading])]);
   const cover = h("img", { alt: "", width: 124, height: 124, src: "/static/academy/img/oiseau-academie-480.webp" });
-  const newLabel = msg("Créer un parcours", "Create programme");
+  const newLabel = msg("Configurer un partenaire", "Configure partner");
   const addButton = btn(newLabel, () => compose(), "btn-primary", { id: "pr-new" });
   const report = h("p", { class: "error", role: "alert", hidden: true });
   const failure = (r) => {
@@ -89,8 +92,10 @@ export function programs(data, { h, call, url, askConfirm, toast, failed, refres
     heading.textContent = msg("Votre invitation est prête", "Your invitation is ready");
     addButton.remove();
     const card = h("div", { class: "pr-result" });
-    const output = h("code", { id: "pr-code", text: code, tabindex: "0" });
     const body = invite(lang, location.origin, program, code);
+    const shared = program.self_service;
+    const value = shared ? body.split("\n").at(-1) : code;
+    const output = h("code", { id: "pr-code", text: value, tabindex: "0" });
     const copy = async (value) => {
       try {
         await navigator.clipboard.writeText(value);
@@ -108,11 +113,14 @@ export function programs(data, { h, call, url, askConfirm, toast, failed, refres
     card.append(
       h("p", { class: "pr-kicker", text: program.partner }),
       h("h3", { text: program.title }), output,
-      h("p", { class: "muted", text: msg("Ce code ne s’affiche qu’une fois. L’invitation contient le lien et le code à transmettre à l’équipe.",
+      h("p", { class: "muted", text: shared ? msg(
+        "Copiez le lien maintenant. L’ancien lien ne permet plus d’ouvrir le parcours.",
+        "Copy the link now. The previous link no longer opens this learning path.") :
+        msg("Ce code ne s’affiche qu’une fois. L’invitation contient le lien et le code à transmettre à l’équipe.",
         "This code is shown only once. The invitation includes the link and code to share with your team.") }),
       h("div", { class: "pr-actions" }, [
         btn(msg("Copier l’invitation", "Copy invitation"), () => copy(body), "btn-primary", { id: "pr-copy" }),
-        btn(msg("Copier le code", "Copy code"), () => copy(code)),
+        btn(shared ? msg("Copier le lien", "Copy link") : msg("Copier le code", "Copy code"), () => copy(value)),
       ]),
       btn(msg("Retour aux parcours", "Back to programmes"), () => refresh(true), "btn-quiet", { id: "pr-back" })
     );
@@ -125,12 +133,21 @@ export function programs(data, { h, call, url, askConfirm, toast, failed, refres
     if (/^data:image\/png;base64,iVBORw0KGgo[a-zA-Z0-9+/]*={0,2}$/.test(p.logo)) {
       showLogo(icon, new Blob([Uint8Array.from(atob(p.logo.split(",")[1]), ch => ch.charCodeAt(0))], { type: "image/png" }));
     }
-    const status = !p.active ? msg("Suspendu", "Paused") : p.has_code ?
+    const status = !p.active ? msg("Suspendu", "Paused") : p.self_service ?
+      (p.has_code ? msg("Lien actif", "Active link") : msg("Lien révoqué", "Revoked link")) : p.has_code ?
       msg("Inscriptions ouvertes", "Enrolment open") : msg("Inscriptions fermées", "Enrolment closed");
     const count = lang === "en" ? p.enrolled + " enrolled" : p.enrolled + (p.enrolled === 1 ? " inscrit" : " inscrits");
     const actions = h("div", { class: "pr-actions" });
+    const actionNames = p.self_service ? { ...labels, rotate: msg("Nouveau lien", "New link"),
+      revoke: msg("Révoquer le lien", "Revoke link") } : labels;
+    const hints = p.self_service ? {
+      rotate: msg("Le nouveau lien remplacera immédiatement l’ancien.", "The new link immediately replaces the old link."),
+      revoke: msg("L’équipe ne pourra plus utiliser ce lien.", "The team will no longer be able to use this link."),
+      pause: msg("L’accès et les nouvelles attestations seront suspendus.", "Access and new awards will be paused."),
+      resume: msg("L’équipe pourra reprendre avec un lien actif.", "The team can resume with an active link."),
+    } : notes;
     const change = async action => {
-      if (!(await askConfirm({ title: labels[action] + " · " + p.partner, body: notes[action], ok: labels[action] }))) return;
+      if (!(await askConfirm({ title: actionNames[action] + " · " + p.partner, body: hints[action], ok: actionNames[action] }))) return;
       if (!root.isConnected) return;
       root.inert = true;
       const r = await call(url + "/" + encodeURIComponent(p.id) + "/" + action, { method: "POST", body: {} });
@@ -145,21 +162,26 @@ export function programs(data, { h, call, url, askConfirm, toast, failed, refres
     if (p.active) options.push("rotate");
     if (p.has_code) options.push("revoke");
     for (const action of options)
-      actions.append(btn(labels[action], () => change(action), action === "revoke" ? "btn-danger-quiet" : "btn-outline", { "data-action": action }));
+      actions.append(btn(actionNames[action], () => change(action), action === "revoke" ? "btn-danger-quiet" : "btn-outline", { "data-action": action }));
     return h("article", { class: "pr-item" }, [
-      h("div", { class: "pr-summary" }, [icon,
+      h("div", { class: "pr-summary" }, [p.logo ? icon : null,
         h("div", { class: "pr-name" }, [h("span", { class: "muted", text: p.partner }), h("h3", { text: p.title })]),
         h("span", { class: "pr-state" + (p.active && p.has_code ? " pr-open" : ""), text: status }),
       ]),
       h("details", {}, [
-        h("summary", { text: p.courses.length + msg(" cours · ", p.courses.length === 1 ? " course · " : " courses · ") + count }),
+        h("summary", { text: p.courses.length + msg(" cours · ", p.courses.length === 1 ? " course · " : " courses · ") +
+          (p.self_service ? msg("Créé sans compte", "Created without an account") : count) }),
+        p.self_service && p.contact_email ? h("p", { class: "pr-contact" }, [
+          h("strong", { text: msg("Contact déclaré", "Submitted contact") }),
+          h("span", { text: [p.contact_first, p.contact_last, p.contact_email].filter(Boolean).join(" ") }),
+        ]) : null,
         h("ol", {}, p.courses.map(id => h("li", { text: courseTitle(id) }))),
       ]), actions,
     ]);
   }
 
   function list() {
-    heading.textContent = msg("Parcours partenaires", "Partner programmes");
+    heading.textContent = msg("Parcours personnalisés", "Custom learning paths");
     head.append(addButton);
     root.replaceChildren(head, report);
     if (!data.programs.length) {

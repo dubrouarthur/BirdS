@@ -108,6 +108,17 @@ def test_printed_links_use_canonical_host_behind_proxy(monkeypatch):
     assert public_url("http://gateway.invalid/", path) == "https://www.example.org" + path
 
 
+@pytest.mark.parametrize(("path", "alternate", "text"), [
+    ("/academie/entreprises", "/en/academy/companies", "Créez un parcours personnalisé"),
+    ("/en/academy/companies", "/academie/entreprises", "Create a custom learning path"),
+])
+def test_creator_page_is_public_and_deferred(client, path, alternate, text):
+    r = client.get(path)
+    assert r.status_code == 200 and text in r.text and f'href="{alternate}"' in r.text
+    home = client.get(path.rsplit("/", 1)[0])
+    assert "creator.js" not in home.text and "creator.css" not in home.text
+
+
 def test_noscript_copy_is_readable_and_escaped(client):
     html = client.get("/academie/decouvrir/une-idee").text
     nos = re.search(r"<noscript>(.*)</noscript>", html, re.S).group(1)
