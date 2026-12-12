@@ -101,7 +101,7 @@ def test_default_endpoint_is_the_hugging_face_router_with_qwen_image_and_the_key
     ep = IG.active()
     assert (ep.kind, ep.base_url, ep.model, ep.key_env) == ("hf_providers", "https://router.huggingface.co",
                                                             "Qwen/Qwen-Image-2512", "HF_TOKEN")  # fmt: skip
-    assert ep.model_label == "Qwen-Image-2512" and ep.license == "Apache-2.0"
+    assert ep.model_label == ep.label == "Bird Image" and ep.license == "Apache-2.0"
     assert "key" not in ep.public() and KEY not in json.dumps(ep.public())
 
 
@@ -313,12 +313,12 @@ def test_a_picture_is_made_stored_as_a_file_of_the_answer_and_shown_as_a_card(tm
     assert card["type"] == "image" and card["state"] == "ok" and card["version"] == 1 and card["history"] == []
     assert card["title"] == "Chat astronaute" and card["aspect"] == "landscape" and card["seed"] == 11
     assert card["alt"].startswith("Image générée par IA : Chat astronaute")
-    assert card["source"] == {"label": "Hugging Face Inference Providers", "model": "Qwen-Image-2512",
+    assert card["source"] == {"label": "Hugging Face Inference Providers", "model": "Bird Image",
                               "license": "Apache-2.0"}  # fmt: skip
     assert p.body()["image_size"] == {"width": 1216, "height": 832}
     assert c.files == [f"bird_out/{card['file']}"] and IG.FILE_NAME.fullmatch(card["file"])
     meta = IG.read_meta(tmp_path / "bird_out" / card["file"])
-    assert meta["prompt"].startswith("an astronaut cat") and meta["model"] == "Qwen-Image-2512" and meta["date"]
+    assert meta["prompt"].startswith("an astronaut cat") and meta["model"] == "Bird Image" and meta["date"]
     assert "Image affichée" in note and "n'écris aucun lien" in note  # what the model reads: never a link
     assert "data:" not in json.dumps(card) and "http" not in json.dumps(card).lower()  # the card holds no address
     assert c.step_info["image"]["provider"] == "fal-ai"
@@ -572,7 +572,7 @@ CARD = {"type": "image", "v": 1, "state": "ok", "id": "0a1b2c3d", "version": 2, 
         "mime": "image/jpeg", "width": 1344, "height": 768, "bytes": 204_000, "title": "Chat astronaute",
         "alt": "Image générée par IA : Chat astronaute.", "prompt": "a photorealistic astronaut cat at sunset",
         "negative": "", "seed": 11, "aspect": "wide", "date": "2026-12-11T10:00:00+00:00", "lang": "fr",
-        "source": {"label": "Hugging Face Inference Providers", "model": "Qwen-Image-2512", "license": "Apache-2.0"},
+        "source": {"label": "Hugging Face Inference Providers", "model": "Bird Image", "license": "Apache-2.0"},
         "history": [{"version": 1, "file": "bird-image-0a1b2c3d-v1.jpg", "title": "Chat astronaute",
                      "prompt": "an astronaut cat", "seed": 11}], "left": 1, "limit": 3}  # fmt: skip
 
@@ -580,6 +580,8 @@ CARD = {"type": "image", "v": 1, "state": "ok", "id": "0a1b2c3d", "version": 2, 
 def test_the_card_is_rebuilt_from_its_shape_before_it_leaves_the_server():
     got = images_web.card({**CARD, "html": "<script>", "url": "https://evil.example/x.jpg"})
     assert got == CARD
+    for model in ("Qwen-Image-2512", "Qwen Image Edit Plus", "", None):
+        assert images_web.card({**CARD, "source": {**CARD["source"], "model": model}}) == CARD
     assert images_web.card({**CARD, "file": "../../etc/passwd"}) is None
     assert images_web.card({**CARD, "file": "bird-image-ffffffff-v2.jpg"}) is None  # not this element's file
     assert images_web.card({**CARD, "version": 3}) is None

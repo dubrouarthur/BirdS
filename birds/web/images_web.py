@@ -59,6 +59,7 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
     if not text or _DOCUMENT.search(text) or _READ_ONLY.search(text) or not _EDIT.search(text):
         return who
     photos = tuple(i["url"] for i in request.images)
+    selected = None
     if photos:
         if len(photos) > 1 and not _GROUP.search(text):
             return who
@@ -68,7 +69,8 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
         if (request.canvas or request.attachments or not request.made
                 or not IG.FILE_NAME.fullmatch(request.made[0]["name"])):
             return who
-    return replace(who, edit_requested=True, references=photos)
+        selected = (request.made[0].get("turn", 0), request.made[0]["name"])
+    return replace(who, edit_requested=True, references=photos, edit_source=selected)
 
 
 def _int(v, lo: int, hi: int):
@@ -113,7 +115,7 @@ def card(w) -> dict | None:
         prompt=IG._text(w.get("prompt"), PROMPT_MAX), negative=IG._text(w.get("negative"), NEGATIVE_MAX),
         seed=_int(w.get("seed"), 0, SEED_MAX), aspect=w.get("aspect") if w.get("aspect") in ASPECTS else "square",
         date=w.get("date") if isinstance(w.get("date"), str) and _DATE.fullmatch(w["date"]) else "",
-        source={"label": IG._text(src.get("label"), 80), "model": IG._text(src.get("model"), 60),
+        source={"label": IG._text(src.get("label"), 80), "model": IG.IMAGE_BRAND,
                 "license": IG._text(src.get("license"), 40)},
         history=history,
     )  # fmt: skip

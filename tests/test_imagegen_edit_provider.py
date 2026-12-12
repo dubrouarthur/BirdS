@@ -56,7 +56,7 @@ def test_edit_uses_actual_conditioning_on_same_gateway_with_clean_oriented_pixel
     editor = IG.edit_endpoint(ep)
     assert editor.model == "Qwen/Qwen-Image-Edit-2511" and editor.provider == "fal-ai"
     assert (editor.key_env, editor.base_url) == (ep.key_env, ep.base_url)
-    assert editor.model_label == "Qwen Image Edit Plus" and IG.edit_endpoint(editor) == editor
+    assert editor.label == editor.model_label == "Bird Image" and IG.edit_endpoint(editor) == editor
     refs = [uri("JPEG", orientation=6), uri("PNG", color="green"), uri("WEBP", color="blue")]
     assert IG.validate_references(refs) == (52, 88)
     assert IG.validate_references([refs[1]]) == (88, 52)

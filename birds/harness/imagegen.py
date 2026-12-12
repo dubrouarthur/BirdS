@@ -56,6 +56,7 @@ KIND_LABEL = {
 HF_ROUTER = "https://router.huggingface.co"
 HF_HUB_API = "https://huggingface.co/api/models/"
 DEFAULT_MODEL = "Qwen/Qwen-Image-2512"
+IMAGE_BRAND = "Bird Image"
 DEFAULT_KEY_ENV = "HF_TOKEN"
 # Public Hub inferenceProviderMapping for Qwen/Qwen-Image-Edit-2511 (task image-to-image).
 # Keep this separate from text-to-image discovery: never submit an edit to a generator.
@@ -129,17 +130,15 @@ class Endpoint:
 
     @property
     def model_label(self) -> str:
-        """What people read: « Qwen-Image-2512 » for « Qwen/Qwen-Image-2512 »."""
-        if self.model == EDIT_MODEL and self.provider == "fal-ai":
-            return "Qwen Image Edit Plus"
-        return self.model.rsplit("/", 1)[-1].split(":", 1)[0][:60] or self.label
+        """Public name in cards and downloaded image metadata. The provider receives self.model."""
+        return IMAGE_BRAND
 
     def kind_label(self, lang: str = "fr") -> str:
         fr, en = KIND_LABEL[self.kind]
         return en if lang == "en" else fr
 
 
-BUILTIN = Endpoint(id="hf-qwen-image", label="Qwen-Image (Hugging Face)", kind="hf_providers", base_url=HF_ROUTER,
+BUILTIN = Endpoint(id="hf-qwen-image", label=IMAGE_BRAND, kind="hf_providers", base_url=HF_ROUTER,
                    model=DEFAULT_MODEL, key_env=DEFAULT_KEY_ENV, enabled=True, default=True, provider="",
                    steps=0, license="Apache-2.0")  # fmt: skip
 
@@ -372,7 +371,7 @@ def edit_endpoint(ep: Endpoint | None) -> Endpoint | None:
                 ep,
                 model=EDIT_MODEL,
                 provider="fal-ai",
-                label="Qwen Image Edit Plus (Hugging Face)",
+                label=IMAGE_BRAND,
                 license="Apache-2.0",
             )
         return None
@@ -884,6 +883,7 @@ class Caller:
     closed: bool = False
     references: tuple[str, ...] = field(default=(), repr=False, compare=False)
     edit_requested: bool = False
+    edit_source: tuple[int, str] | None = field(default=None, repr=False)  # exact turn and file selected for this edit
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)
