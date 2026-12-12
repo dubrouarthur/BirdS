@@ -373,3 +373,18 @@ diagnostic a rendu, TaskStop `w1xbq9zhl` puis reprise `resumeFromRunId: "wf_fd6f
   - Gardés : boîte à outils v2 (le moteur s'en sert), multi-tours code/docs et audit agent (production actuelle et
     repli tant que le moteur n'est pas activé, et chat simple), documents natifs, Saint-Cloud, Studio, Academy,
     connecteurs, moteur (durcissement + partout).
+
+## 12/12 · 02:10 — le moteur gère toutes les conversations ; outils et MCP ; agent en production
+
+- **Production** : correctifs de l'agent (s'arrêter honnêtement au lieu d'inventer, vérifier les chiffres, rapporter
+  fidèlement, formules réelles) — commit prod 9421de1, déploiement dpl_De8uRriLJAZuoDp4fDQyL6ps3nGu. Revue « OK pour
+  la production » sur le sous-ensemble ; 630 tests ciblés verts, banc 38565/38565, ruff propre. Fusion dans la
+  branche de travail (c537013, versions de travail gardées : elles contiennent tout le correctif).
+- **Décision du propriétaire** : « je veux qu'il gère toutes les conversations ». Le chantier « moteur partout »
+  (wf_1a92147b-9b2) reçoit une phase « Design+ » à la fin de sa conception : (1) toutes les conversations — où tourne
+  le moteur sans machine (service moteur dans bird-atelier, profil chat sans shell, outils = passerelle MCP de Bird),
+  latence mesurée, parité des modules, Bird local et mode sécurisé, repli, interrupteur « chat » ; (2) outils,
+  connecteurs et MCP — une seule passerelle MCP sur le serveur de Bird (outils de Bird + connecteurs de la personne,
+  jetons OAuth jamais dans la machine, consentement pour les actions, nombre d'outils mesuré), compétences, Studio,
+  boîte à outils ; (3) critique de complétude. Puis branchement de toutes les conversations, mesures par mode
+  (dont le chat simple), revue. Rien n'est activé en production avant d'être mesuré meilleur.
