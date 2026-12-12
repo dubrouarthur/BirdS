@@ -456,11 +456,12 @@ button.ac-choice { text-align: start; }
 .ac-cert-foot p { margin: 0.15em 0; }
 .ac-cert-sig { width: 170px; height: auto; fill: none; stroke: #1e3a8a; stroke-width: 2; stroke-linecap: round; }
 .ac-cert-verify { display: flex; gap: 14px; align-items: center; text-align: left; max-width: 520px; }
-.ac-cert-qr { width: 92px; height: 92px; flex: none; }
+.ac-cert-qr { max-width: 100%; height: auto; flex: none; }
 .ac-qr-paper { fill: #ffffff; }
 .ac-qr-ink { fill: #0d0d10; }
-.ac-cert-id { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.04em; }
+.ac-cert-id { display: inline-block; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.04em; }
 .ac-cert-url { overflow-wrap: anywhere; color: var(--pmuted); }
+.ac-cert-url a { color: inherit; font-weight: 700; text-decoration: underline; }
 .ac-cert-brand { text-align: center; color: var(--pmuted); font-size: 0.78rem; margin: 18px 0 0; }
 @container (max-width: 620px) {
   .ac-cert-body { grid-template-columns: 1fr; }
@@ -928,7 +929,7 @@ circle.aw-spot.is-on { fill: var(--s5); }
   .ac-cert-courses, .ac-cert-pledges ul, .ac-cert-foot { font-size: 9pt; }
   .ac-cert-foot { margin-top: 5mm; padding-top: 3mm; }
   .ac-cert-brand { margin: 3mm 0 0; font-size: 8pt; }
-  .ac-cert-qr { width: 25mm; height: 25mm; }
+  .ac-cert-qr { width: 30mm; height: 30mm; }
   .ac-cert-body { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .ac-cert-logo.is-dark { display: none !important; }
   .ac-cert-logo.is-light { display: block !important; }

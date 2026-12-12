@@ -77,6 +77,9 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       assert.equal(await loc(".ac-cert-name").textContent(), "Camille Exemple");
       assert.equal(await loc(".ac-cert-courses li").count(), number);
       assert.equal(await loc(".ac-cert-qr path").count(), 1);
+      assert.equal(await loc(".ac-cert-url a").getAttribute("href"), page.url());
+      assert.match(await loc(".ac-cert-url").innerText(), /QR/);
+      assert.doesNotMatch(await loc(".ac-cert-url").innerText(), /…|\.\.\./);
       const meta = await loc(".ac-cert-meta").innerText();
       assert(meta.includes(number === 8 ? "80/80" : "10/10"), meta);
       assert(!/exam/i.test(meta));
@@ -94,6 +97,7 @@ const banks = catalog.courses.filter(c => c.quiz).flatMap(c => require("../../bi
       assert.equal(png.readUInt32BE(16), 3508);
       assert.equal(png.readUInt32BE(20), 2480);
       const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      assert.ok(pdf.toString("latin1").includes("/URI (" + page.url() + ")"), "complete verification link in PDF");
       assert.equal((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1);
       if (out) {
         fs.writeFileSync(path.join(out, lang + "-" + label + ".png"), png);

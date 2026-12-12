@@ -422,8 +422,9 @@ le certificat. Partager ce lien ou le QR code révèle le nom déclaré, le rés
     en sceau ;
   - ligne de signature « Pour Bird — l'équipe Bird Academy » (signature graphique maison en SVG), mention « conçu en
     France » et message de marque en pied ;
-  - bloc vérification : ID court + adresse de vérification courte + « certificat de suivi et de réussite, non
-    diplômant » ; crédit des illustrations.
+  - identifiant court, domaine et QR code de vérification, mention « certificat de suivi et de réussite, non diplômant »
+    et crédit des illustrations. Le lien cliquable à l’écran et dans le PDF contient l’adresse signée complète,
+    reprise par le QR code dans le document et son export PNG. L’identifiant seul ne permet pas de vérifier le certificat.
 - Actions : **Imprimer / Enregistrer en PDF** (`window.print()`, CSS d'impression : fond blanc, pas d'en-tête de
   page, images en `-1024`) ; **Télécharger** (PNG 3508 × 2480 rendu localement par `canvas` à partir du SVG du certificat et des
   images locales) ; **Copier le lien de vérification**.

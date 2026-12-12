@@ -20,7 +20,7 @@ async function shot(page, filename) {
   if (!out) return;
   await page.evaluate(() => Promise.all([...document.querySelectorAll(".ac-company img, .ac-award img, .ac-enrol img")]
     .map(img => { img.loading = "eager"; return img.decode(); })));
-  await page.screenshot({ path: path.join(out, filename + ".png") });
+  await page.screenshot({ path: path.join(out, filename + ".png"), fullPage: filename.endsWith("-award") });
 }
 
 async function setup(browser) {
@@ -144,10 +144,14 @@ async function learner(browser, lang) {
   assert.equal(await l(".ac-award-partner strong").innerText(), partner);
   assert.equal(await l(".ac-cert-courses li").count(), 2);
   assert.equal(await l(".ac-cert-qr").count(), 1);
+  assert.equal(await l(".ac-cert-url a").getAttribute("href"), url);
+  assert.match(await l(".ac-cert-url").innerText(), /QR/);
+  assert.doesNotMatch(await l(".ac-cert-url").innerText(), /…|\.\.\./);
   assert(!/Final exam|Examen final/.test(await l(".ac-award").innerText()));
   assert(await l(".ac-partner-logo").evaluate(img => img.naturalWidth > 0));
   await shot(page, lang + "-award");
   const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  assert.ok(pdf.toString("latin1").includes("/URI (" + url + ")"), "complete award link in PDF");
   assert.equal((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1, "one printable award");
   if (out) fs.writeFileSync(path.join(out, lang + "-print.pdf"), pdf);
   const downloading = page.waitForEvent("download");

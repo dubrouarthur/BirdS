@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { certificateText, pct, qrOk, shortUrl } from "../../birds/web/static/academy/js/cert.js";
+import { certificateText, pct, qrOk, verificationLink } from "../../birds/web/static/academy/js/cert.js";
 import { BRAND, STRINGS, translator } from "../../birds/web/static/academy/js/i18n.js";
 import { REGISTRY } from "../../birds/web/static/academy/widgets/index.js";
 
@@ -80,14 +80,25 @@ test("course files only name widgets of the registry", () => {
   }
 });
 
-test("certificate helpers: percentage rounded down, short address, QR path checked", () => {
+test("the verification link keeps the complete signed address and drops unrelated data", () => {
+  const token = "a".repeat(200) + ".bbbbbbbb";
+  for (const [fr, en] of [["certificat", "certificate"], ["attestation", "attestation"]]) {
+    const url = "https://askbird.example/academie/" + fr + "/" + token;
+    const alt = "https://askbird.example/en/academy/" + en + "/" + token;
+    assert.equal(verificationLink(url, alt), url);
+    const canonical = url.replace("askbird.example", "www.askbird.io");
+    assert.equal(verificationLink(canonical, alt), canonical);
+    assert.equal(verificationLink(url + "?campaign=1#fragment", url), url);
+    for (const invalid of ["", null, "..", "javascript:void(0)", "https://other.invalid/" + token, url + "x", "https://%"]) {
+      assert.equal(verificationLink(invalid, url + "?campaign=1#fragment"), url);
+    }
+  }
+});
+
+test("certificate helpers: percentage rounded down, QR path checked", () => {
   assert.equal(pct(24, 30), 80);
   assert.equal(pct(239, 300), 79); // never 80 % shown for 79.7 %
   assert.equal(pct(1, 0), 0);
-  const long = `https://askbird.example/academie/certificat/${"a".repeat(200)}.bbbbbbbb`;
-  const s = shortUrl(long);
-  assert.ok(s.length <= 64 && s.startsWith("askbird.example/academie") && s.endsWith("bbbbbbbb"));
-  assert.equal(shortUrl("http://x.fr/a"), "x.fr/a");
   assert.ok(qrOk({ path: "M4 4h1v1h-1z", size: 25 }));
   for (const bad of [null, {}, { path: "M4 4h1v1h-1z", size: 3 }, { path: "M0 0L9 9z", size: 25 }, { path: "M4 4h1v1h-1z<script>", size: 25 }])
     assert.equal(qrOk(bad), false);

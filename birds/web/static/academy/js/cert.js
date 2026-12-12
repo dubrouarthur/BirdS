@@ -22,15 +22,26 @@ export const qrOk = (q) => !!q && typeof q.path === "string" && QR_PATH.test(q.p
 
 function qrSvg(q) {
   if (!qrOk(q)) return null;
-  return s("svg", { class: "ac-cert-qr", viewBox: `0 0 ${q.size} ${q.size}`, "shape-rendering": "crispEdges", "aria-hidden": "true" },
+  const width = Math.min(224, 2 * q.size);
+  return s("svg", { class: "ac-cert-qr", width, height: width, viewBox: `0 0 ${q.size} ${q.size}`, "shape-rendering": "crispEdges", "aria-hidden": "true" },
     s("rect", { width: q.size, height: q.size, class: "ac-qr-paper" }), s("path", { d: q.path, class: "ac-qr-ink" }));
 }
 
-/** « askbird.io/academie/certificat/eyJ…Q » : the link, shortened for print (the QR code holds it whole). */
-export const shortUrl = (u) => {
-  const x = String(u || "").replace(/^https?:\/\//, "");
-  return x.length > 64 ? `${x.slice(0, 52)}…${x.slice(-8)}` : x;
-};
+// A shortened signed address cannot verify anything. Keep the whole token in the
+// link, never in the visible caption or a tracking query. The API can supply the
+// original language's route for a certificate opened in the other language.
+export function verificationLink(issued, current) {
+  const page = new URL(current);
+  page.hash = page.search = "";
+  try {
+    const url = new URL(issued, page);
+    if ((url.origin === page.origin || url.origin === "https://www.askbird.io") && !url.username && !url.password &&
+        /^\/(?:academie\/(?:certificat|attestation)|en\/academy\/(?:certificate|attestation))\//.test(url.pathname) &&
+        url.pathname.split("/").pop() === page.pathname.replace(/\/+$/, "").split("/").pop())
+      return url.origin + url.pathname;
+  } catch { /* use the verified page */ }
+  return page.href;
+}
 
 /** Legacy links keep the original exam label and score. New credentials use only the signed quiz results. */
 export function certificateText(lang, t, data) {
@@ -66,7 +77,8 @@ const metadata = (c, lang, t) => [t("cert.date", fmtDate(c.date, lang)),
   c.program_id ? "" : t("cert.score", c.score, c.total, pct(c.score, c.total))].filter(Boolean).join(" · ");
 
 export function certificateView(c, { lang, t, staticBase }) {
-  const url = shortUrl(c.url || location.href);
+  const url = new URL(c.url);
+  const qr = qrSvg(c.qr);
   const logo = (dark) => h("img", { class: `ac-cert-logo ${dark ? "is-dark" : "is-light"}`, src: `${staticBase}brand/logo-horizontal${dark ? "-dark" : ""}.svg`, alt: dark ? "" : "Bird", width: 150, height: 40 });
   return h("article", { class: c.program_id ? "ac-cert ac-award" : "ac-cert ac-public", "aria-label": t("cert.heading") },
     h("div", { class: "ac-cert-frame" },
@@ -87,9 +99,11 @@ export function certificateView(c, { lang, t, staticBase }) {
         h("div", { class: "ac-cert-art" }, art("oiseau-diplome", { lang, eager: true, cls: "ac-cert-bird" }), art("obj-parchemin", { lang, eager: true, cls: "ac-cert-seal" }))),
       h("footer", { class: "ac-cert-foot" },
         h("div", { class: "ac-cert-signer" }, signature(), h("p", { text: t("cert.sign") })),
-        h("div", { class: "ac-cert-verify" }, qrSvg(c.qr),
+        h("div", { class: "ac-cert-verify" }, qr,
           h("div", {}, h("p", {}, h("span", { class: "ac-cert-k", text: `${t("cert.id")} ` }), h("strong", { class: "ac-cert-id", text: c.id })),
-          h("p", { class: "ac-cert-url", text: `${t("cert.verifyAt")} ${url}` }),
+          h("p", { class: "ac-cert-url" },
+            h("a", { href: url.href, rel: "noreferrer", text: t("cert.verifyAt", url.host) }),
+            qr ? " " + t("cert.scan") : ""),
           h("p", { text: t("cert.mention") })))),
       h("p", { class: "ac-cert-brand", text: `${t("app.brand")} · ${t("app.made")} · ${t("foot.credit")}` })));
 }
@@ -105,7 +119,8 @@ function load(src) {
 
 /** The certificate as a PNG (A4 landscape at 300 dpi: 3508 × 2480), drawn from local files only. */
 export async function certificatePNG(c, { lang, t, staticBase }) {
-  const verifyUrl = shortUrl(c.url || location.href);
+  const host = new URL(c.url).host;
+  const hasQr = qrOk(c.qr);
   const W = 3508;
   const H = 2480;
   const cv = document.createElement("canvas");
@@ -235,7 +250,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.fillStyle = muted;
   g.font = "500 46px 'DM Sans', system-ui, sans-serif";
   g.fillText(t("cert.sign"), sx, sy + 110);
-  if (qrOk(c.qr)) {
+  if (hasQr) {
     const q = Math.floor(360 / c.qr.size) * c.qr.size;
     const k = q / c.qr.size;
     g.fillStyle = "#ffffff";
@@ -253,7 +268,7 @@ export async function certificatePNG(c, { lang, t, staticBase }) {
   g.fillText(c.id, W - 260, 2000);
   g.fillStyle = muted;
   g.font = "500 40px 'DM Sans', system-ui, sans-serif";
-  g.fillText(`${t("cert.verifyAt")} ${verifyUrl}`, W - 260, 2070);
+  g.fillText(t(hasQr ? "cert.scanAt" : "cert.noQr", host), W - 260, 2070, 1750);
   g.fillText(t("cert.mention"), W - 260, 2130);
   g.textAlign = "center";
   g.font = "500 38px 'DM Sans', system-ui, sans-serif";

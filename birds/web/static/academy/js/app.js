@@ -621,6 +621,11 @@ function certPage() {
           "aria-label": `${t("cert.action")} · ${title}` }, t("cert.action"), icon("arrow")) : null);
   });
   fill(main, crumbs([t("app.name"), BASE], [t("cert.title")]),
+    new URLSearchParams(location.search).get("link") === "incomplete" ?
+      h("p", { class: "ac-banner", role: "status" }, copy(
+        "Ce lien est incomplet. Scannez le QR code du certificat ou demandez à son titulaire de vous envoyer le lien de vérification complet.",
+        "This link is incomplete. Scan the QR code on the certificate or ask its holder for the full verification link."
+      )) : null,
     h("section", { class: "ac-credentials" },
       h("div", {}, h("h1", { tabindex: "-1", text: t("cert.title") }),
         h("p", { text: ready ? t("cert.allReady") : t("cert.lead") }),
@@ -709,7 +714,7 @@ function claimCertificate(entry) {
 
 async function verifyPage(token, partner = false) {
   const href = location.href;
-  const { awardText, certificateText, certificatePNG, certificateView } = await import("./cert.js");
+  const { awardText, certificateText, certificatePNG, certificateView, verificationLink } = await import("./cert.js");
   if (location.href !== href) return;
   const ui = partner ? awardText(lang, t) : t;
   document.title = `${ui("cert.heading")} · ${t("app.name")}`;
@@ -743,6 +748,7 @@ async function verifyPage(token, partner = false) {
   const language = data.lang || lang;
   const words = partner ? awardText : certificateText;
   const options = { lang: language, t: words(language, translator(language), data), staticBase: STATIC };
+  data.url = verificationLink(data.url, href);
   const view = certificateView(data, options);
   document.title = `${options.t("cert.heading")} · ${t("app.name")}`;
   const entry = catalog.courses.find(c => c.id === data.course);
@@ -767,7 +773,7 @@ async function verifyPage(token, partner = false) {
         window.setTimeout(() => URL.revokeObjectURL(url), 2000);
       }, { class: "ac-btn ac-btn-quiet", "aria-label": ui("cert.png") }),
       button([icon("link"), action("cert.copy", copy("Lien", "Link"))], async () => {
-        try { await navigator.clipboard.writeText(data.url || location.href); say.textContent = ui("cert.copied"); }
+        try { await navigator.clipboard.writeText(data.url); say.textContent = ui("cert.copied"); }
         catch { say.textContent = copy("Copiez le lien depuis la barre d’adresse.", "Copy the link from the address bar."); }
       }, { class: "ac-btn ac-btn-quiet", "aria-label": ui("cert.copy") })), say, view);
 }
