@@ -30,8 +30,8 @@ from birds.canvas import code
 from birds.canvas.turn import Plan
 from birds.engine import execute, mcp_server, session
 from birds.engine.store import EngineStore, MemoryCalls
+from birds.web import atelier_resume, canvas_work, codegit_web
 from birds.web import atelier_turn as turn
-from birds.web import canvas_work, codegit_web
 from birds.web.workspace.crypto import Keyring
 from birds.workshop import engine, lifecycle, relay, relay_gate, store
 from birds.workshop.workspace import Workspace
@@ -206,6 +206,8 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
             ][i]
             events = []
             ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=events.append)
+            turn_id = f"{i:022d}"
+            ctx.atelier_receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, turn_id)
             projects = instance(remote, tmp_path, f"cache{i}")
             monkeypatch.setattr(codegit_web, "STORE", projects)
             invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
@@ -221,7 +223,15 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
             assert len(repo.log()) == min(i + 1, 2)
             assert repo.files_at(None)["main.py"] == expected.encode()
             canvases = [e for e in events if e["type"] == "canvas"]
+            # The browser reconnects on a different worker with neither Git nor the run in memory.
+            reader = atelier_resume.Receipt(EngineStore(machine.db.raw, machine.db.ring), SECRET, ALICE, turn_id)
+            saved = reader.read()
+            assert saved and saved.get("end") and not saved.get("failed")
+            recovered = reader.events(saved, instance(remote, tmp_path, f"reconnect{i}"))
             if i < 2:
+                assert saved["head"] == repo.ref()
+                assert [e["type"] for e in recovered] == ["project", "canvas", "answer", "final", "done"]
+                assert code.files_of(recovered[1]["doc"])[0]["text"] == expected
                 assert "1 commande terminée sans erreur" in run.answer and "aucun test ni programme" not in run.answer
                 assert "python3 main.py" not in run.answer
                 assert len(canvases) == 1 and canvases[0]["phase"] == "final"
@@ -230,9 +240,9 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
                 request.canvas = {"project": {"id": token, "head": repo.ref()}, "doc": run.canvas["doc"]}
                 plan = Plan(mode="patch", kind="code", aid=plan.aid, base=run.canvas["doc"], version=i + 1)
             else:
-                assert not canvases and "Aucun fichier modifié." in run.answer
+                assert not recovered and not canvases and "Aucun fichier modifié." in run.answer
             history += [dict(role="user", content=prompt), dict(role="assistant", content=run.answer)]
-    assert remote.gets == 2 and remote.calls.count("commit") == 2 and len(remote.rows) == 1
+    assert remote.gets == 4 and remote.calls.count("commit") == 2 and len(remote.rows) == 1
     assert len(machine.requests) == 10
     assert "Bonjour" in json.dumps(machine.requests[3]["messages"][-1])
     assert "Hello" in json.dumps(machine.requests[7]["messages"][-1])

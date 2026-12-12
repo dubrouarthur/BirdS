@@ -564,7 +564,7 @@ a {
   color: var(--warn-ink);
 }
 
-/* ------------------------------------------------------------ app shell */
+/* — app shell */
 .app {
   display: flex;
   block-size: 100dvh;
@@ -847,7 +847,7 @@ html[data-first] #btn-new {
   padding-block: 28px 24px;
 }
 
-/* ------------------------------------------------------------ empty state (hero: see « first impression ») */
+/* — empty state (hero: see « first impression ») */
 /* a stored conversation opens (theme.js marks it before the first paint): no hero shown first, then replaced by its
    turns once they are drawn (app.js init) */
 html[data-restoring] #empty {
@@ -942,7 +942,7 @@ html[data-restoring] #empty {
   }
 }
 
-/* ------------------------------------------------------------ turns */
+/* — turns */
 .conversation {
   display: grid;
   /* the column, never its turns' remembered width: a turn out of view (content-visibility below) keeps its last
@@ -2988,7 +2988,7 @@ details[open] > summary > .chev {
   background: var(--line-strong);
 }
 
-/* ------------------------------------------------------------ the receipt (signature) */
+/* — the receipt (signature) */
 .receipt-fold {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3184,7 +3184,7 @@ details[open] > summary > .chev {
   line-height: 1.45;
 }
 
-/* ------------------------------------------------------------ composer */
+/* — composer */
 .dock {
   position: relative;
   background: var(--bg);
@@ -3606,7 +3606,7 @@ details[open] > summary > .chev {
   }
 }
 
-/* ------------------------------------------------------------ pages (footprint, settings, about) */
+/* — pages (footprint, settings, about) */
 .column-page {
   max-inline-size: calc(42rem + 2 * var(--gutter));
 }
@@ -4145,7 +4145,7 @@ details[open] > summary > .chev {
   color: var(--link);
 }
 
-/* ------------------------------------------------------------ dialogs and toasts */
+/* — dialogs and toasts */
 dialog {
   color: var(--ink);
 }
@@ -4263,7 +4263,7 @@ kbd {
   opacity: 0;
 }
 
-/* ------------------------------------------------------------ small screens */
+/* — small screens */
 @media (max-width: 900px) {
   .side,
   .side-closed .side,
@@ -4441,7 +4441,7 @@ kbd {
   }
 }
 
-/* ------------------------------------------------------------ print: the conversation only */
+/* — print: the conversation only */
 @media print {
   body {
     overflow: visible;
@@ -6807,7 +6807,7 @@ ol.a4-list > li::before {
   }
 }
 
-/* ------------------------------------------------------------------ code blocks */
+/* — code blocks */
 .md figure.code-block {
   margin-inline: 0;
   margin-block-end: 0;
@@ -9966,7 +9966,7 @@ span.wx-tile {
   white-space: nowrap;
 }
 /* ==================================================================== footprint.js (end) */
-/* ------------------------------------------------------------------ task plan (plan.js, w1-harness) */
+/* — task plan (plan.js, w1-harness) */
 .tplan-wrap {
   display: grid;
   gap: 6px;
@@ -10088,7 +10088,7 @@ span.wx-tile {
   }
 }
 
-/* ---------------------------------------------------------------- maps, wave 2 (lists, groups, full screen) */
+/* — maps, wave 2 (lists, groups, full screen) */
 
 /* an answer written by the harness from the results, when the model could not write one */
 .answer-note {
@@ -10488,7 +10488,7 @@ span.wx-tile {
   }
 }
 
-/* ------------------------------------------------------------------ office engine: pictures, charts, tables,
+/* — office engine: pictures, charts, tables,
    themes and the editor (birds/harness/office_deck.py, office_doc.py; static/previews.js, editor.js) */
 .sh-img {
   object-fit: cover;
@@ -12199,7 +12199,7 @@ span.wx-tile {
     min-block-size: 44px;
   }
 }
-/* ------------------------------------------------------------ Réglages, lot 3 (docs/UX.md) */
+/* — Réglages, lot 3 (docs/UX.md) */
 /* model cards: as many columns as fit, no hole in the grid; the title and hint sit at the top (SET-03) */
 .modes {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -12353,7 +12353,7 @@ body:has(#dock:not([hidden])) .toasts {
   }
 }
 
-/* ------------------------------------------------------------ the switch (role=switch; docs/UX.md « Design system »)
+/* — the switch (role=switch; docs/UX.md « Design system »)
    A 36×20 track (--line off, --accent on), a 16 px thumb that slides; 44 px to tap on a touch screen. Its row may
    be the label (Studio's tool families): the state reads at a glance in light, dark and forced colours. */
 .switch {
@@ -12599,7 +12599,7 @@ html.acct-walled #empty .empty-title {
   z-index: 3;
 }
 
-/* ------------------------------------------------------------ menus with a second line (« Refaire autrement ») */
+/* — menus with a second line (« Refaire autrement ») */
 .menu-item.menu-two {
   min-block-size: 48px;
   padding-block: 6px;
@@ -12693,7 +12693,7 @@ html.acct-walled #empty .empty-title {
   display: none;
 }
 
-/* ------------------------------------------------------------ UX pass, 07/12/2026 (docs/UX.md « Passe du 07/12 ») */
+/* — UX pass, 07/12/2026 (docs/UX.md « Passe du 07/12 ») */
 /* « Réflexion » opens like the other lines of an answer (the steps, the flight, the receipt): the chevron after the words */
 .reasoning > summary > .chev {
   order: 9;

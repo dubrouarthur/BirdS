@@ -466,6 +466,11 @@ a {
   color: var(--muted);
   opacity: 1;
 }
+.btn-outline {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
 .btn-outline:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-2);
@@ -3490,10 +3495,41 @@ body.rp-open {
 .act-ctx:not(:empty) + .act-slow:not([hidden])::before {
   content: " · ";
 }
+.wk-reserve:has(.wk-sub-ctx:not(:empty), .wk-sub-slow:not([hidden])) .wk-peek {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  block-size: calc(3em - 22px); /* the quiet line (20 px) and the gap (2 px) come out of the two lines */
+}
 :not(:empty):not([hidden]) ~ .act-held-pill:not([hidden])::before {
   content: "·";
   margin-inline-end: 4px;
   color: var(--muted);
+}
+.nt-menu {
+  margin-block-start: 10px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+.nt-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-block-size: 36px;
+}
+.nt-menu-hint {
+  flex: 1 1 12rem;
+  font-size: var(--fs-xs, 12px);
+  color: var(--muted);
+}
+.nt-menu-open {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .nt-menu-foot {
+      position: static;
+    }
 }
 #btn-notes .icon {
   color: var(--ink-2, var(--ink));
