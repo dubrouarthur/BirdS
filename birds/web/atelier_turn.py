@@ -16,7 +16,7 @@ from birds.envs import route
 from birds.harness import guard, runner
 from birds.harness.agent import Run, Step
 from birds.harness.tools import scope
-from birds.web import atelier_sources
+from birds.web import atelier_plan, atelier_sources
 from birds.workshop import engine, relay, relay_gate, store
 from birds.workshop.workspace import Workspace, WorkspaceError, manager_connect
 
@@ -189,6 +189,8 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     # A picture receipt can replace the model's answer during finalization.
     if notice and not run.answer.startswith(notice) and not run.report.get("project_error"):
         run.answer = notice + "\n\n" + run.answer
+    if run.report.get("atelier_plan_open") and not run.report.get("project_error"):
+        run.chips = [atelier_plan.resume_chip(lang), *(run.chips or [])[:2]]
     return run
 
 
@@ -203,6 +205,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
     started = False
     run = Run(lang=lang, stop_reason="answer")
     checks = _Checks()
+    plan = None
     since = time.monotonic()
     stage, reason = "owner", ""
     try:
@@ -281,7 +284,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
                    "Inspect the current files before editing. Keep the requested goal and acceptance checks in "
                    "your plan. Test the changed behavior. Never weaken a test to pass. After a failure, fix its "
-                   "cause and rerun the same check. Report unresolved failures. Do not claim a save or a commit.")
+                   "cause and rerun the same check. Report unresolved failures. Do not claim a save or a commit. "
+                   "When resuming, compare the original request with the current files and continue only the "
+                   "unfinished work. Before answering, match each requested outcome to actual files or test "
+                   "results. Update todo_write if used. Leave unverified items open and say what remains.")
         offered = (*engine.MACHINE_TOOLS, *sorted(allowed))
         names = voice.resolve(offered, "atelier", True)
         guides = {name: skills.render(name, lang, names) for name in skills.for_turn("atelier", offered)}
@@ -298,7 +304,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                 receipt.begin(token, lang)
             next_stop_check = time.monotonic() + 6
             started = True
-            active.start(prompt, history=history, system_prompt=system, voice_settings=voice.settings(), skills=guides)
+            # The pinned CLI leaves todo_write disabled by default, even when the prompt advertises it.
+            cli_settings = voice.settings()
+            cli_settings.setdefault("tools", {})["todoWrite"] = {"enabled": True}
+            active.start(prompt, history=history, system_prompt=system, voice_settings=cli_settings, skills=guides)
             if receipt is not None and receipt.started:
                 receipt.track(ws, turn_id, active.run["tid"])
             stage = "poll"
@@ -317,6 +326,12 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                     checks.observe(event)
                     # Tool stdout, arguments and file contents may contain project secrets.
                     label = guard.redact(event["summary"].replace(auth, "***").replace(mcp_token, "***"))[:200]
+                    progress = atelier_plan.Progress.from_step(event)
+                    if progress is not None:
+                        plan = progress
+                        label = plan.summary(lang)
+                        if receipt is not None:
+                            receipt.progress = plan
                     ctx.emit({**event, "arguments": {}, "summary": label, "preview": "", "info": {"engine": True}})
                     if event["status"] != "running":
                         run.steps.append(Step(len(run.steps), event["tool"], {}, result=label,
@@ -337,8 +352,12 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         save_note = result.saved.note(lang) if result.saved and (result.saved.skipped or result.saved.conflicts) else ""
         notice = checks.notice(lang, result.denied) if result.ok else ""
         issue = checks.failures or checks.pending or result.denied
-        if result.ok and (issue or save_note):
-            reason = "tool_error" if issue else "partial_save"
+        pending = plan and plan.open and reason != "stopped"
+        if pending:
+            run.report["atelier_plan_open"] = True
+            notice = " ".join(filter(None, (notice, plan.notice(lang))))
+        if result.ok and (issue or save_note or pending):
+            reason = "tool_error" if issue else "partial_save" if save_note else "open_plan"
             run.report["atelier_incomplete"] = True
         if reason or (not commits and (checks.wrote or _SAVED.match(run.answer.lstrip(" #*✅-")))):
             run.answer = _without_verdict(run.answer, unsaved=not commits or bool(save_note))

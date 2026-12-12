@@ -1,0 +1,90 @@
+"""Plan state through the private Qwen CLI, reconnect and a fresh workspace for the follow-up."""
+import threading
+import time
+from types import SimpleNamespace as Obj
+
+import httpx
+import pytest
+
+from birds.canvas.turn import Plan
+from birds.web import atelier_plan, atelier_resume, atelier_turn, canvas_work, codegit_web
+from birds.workshop.workspace import Workspace
+from tests.test_atelier_qwen_cli import CLI, SECRET, _isolated_project, local_machine, local_request  # noqa: F401
+from tests.test_codegit_store import ALICE, instance
+
+
+def _tasks(*statuses):
+    return ("todo_write", {"todos": [{"id": str(i), "content": f"private-task-{i}", "status": status}
+                                     for i, status in enumerate(statuses)]})
+
+
+@pytest.mark.skipif(not CLI, reason="set BIRD_TEST_QWEN_CLI to the pinned Qwen Code entry")
+def test_real_cli_recovers_open_plan_before_finishing_in_new_workspace(tmp_path, local_machine, monkeypatch):  # noqa: F811
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    history = []
+    words = "Crée un script de salutation et vérifie qu’il fonctionne."
+    with httpx.Client(transport=httpx.MockTransport(lambda r: local_request(machine, r))) as client:
+        monkeypatch.setattr(atelier_turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        for i in range(2):
+            machine.home = tmp_path / f"task{i}"
+            machine.home.mkdir()
+            path = {"file_path": str(machine.home / "project/main.py")}
+            if i == 0:
+                machine.actions = [_tasks("in_progress", "pending"), ("write_file", {**path, "content": "print(2)\n"}),
+                                   _tasks("completed", "in_progress"), None]
+            else:
+                machine.actions = [("read_file", path), ("run_shell_command", {"command": "python3 main.py"}),
+                                   _tasks("completed", "completed"), None]
+            events = []
+            req.messages = [*history, {"role": "user", "content": words}]
+            tid = f"{i:022d}"
+            receipt = atelier_resume.Receipt(machine.db, SECRET, ALICE, tid)
+            ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
+                      cancel=threading.Event(), emit=events.append, atelier_receipt=receipt)
+            projects = instance(remote, tmp_path, f"cache{i}")
+            monkeypatch.setattr(codegit_web, "STORE", projects)
+            invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
+            run = invoke(agent, plan, req, ctx, user_sent=words, words=words, history=history, lang="fr", system=None)
+            assert not run.report.get("engine_failure") and not machine.actions
+            row = atelier_resume.Receipt(machine.db, SECRET, ALICE, tid).read()
+            assert row["end"] and not row["failed"] and row["incomplete"] is (i == 0)
+            assert row["plan"] == {"done": 1 + i, "total": 2}
+            assert f"{1+i} / 2" in str(events)
+            assert "private-task-" not in str([row, events, run.answer, run.report, run.chips])
+            if not i:
+                assert "Terminé." not in run.answer and "1 étape sur 2" in run.answer
+                assert run.chips[0]["label"] == "Reprendre le plan"
+                recovered = receipt.events(row, instance(remote, tmp_path, "reconnected"))
+                answer = next(e["content"] for e in recovered if e["type"] == "answer")
+                chip = next(e["items"][0] for e in recovered if e["type"] == "suggestions")
+                assert chip == run.chips[0] and "1 étape sur 2" in answer
+                history = [*req.messages, {"role": "assistant", "content": answer}]
+                words = chip["prompt"]
+                req.canvas = {"project": run.canvas["project"], "doc": run.canvas["doc"]}
+                plan = Plan(mode="patch", kind="code", aid=plan.aid, base=run.canvas["doc"], version=1)
+            else:
+                assert "Terminé." in run.answer and "plan reste ouvert" not in run.answer
+                assert not any(c["label"] == "Reprendre le plan" for c in run.chips)
+    assert remote.calls.count("commit") == 1
+
+
+def test_plan_counts_keep_no_text_and_skip_failed_snapshots():
+    tool, args = _tasks("pending", "in_progress", "completed")
+    step = {"tool": tool, "arguments": args, "status": "done"}
+    progress = atelier_plan.Progress.from_step(step)
+    assert progress.snapshot() == {"done": 1, "total": 3}
+    assert "private-task-" not in str(progress)
+    assert progress.open and "1 of 3" in progress.notice("en")
+    assert atelier_plan.Progress.restore({"plan": progress.snapshot()}) == progress
+    assert not atelier_plan.Progress.from_step({**step, "status": "running"})
+    assert not atelier_plan.Progress.from_step({**step, "status": "error"})
+    assert not atelier_plan.Progress.from_step({**step, "preview": "Todo completion blocked: denied"})
+    assert not atelier_plan.Progress.from_step({**step, "tool": "mcp__other__todo_write"})
+    assert not atelier_plan.Progress.from_step({**step, "arguments": {"todos": []}}).open
+
+
+@pytest.mark.parametrize("plan", [None, "private", [], {"done": "2", "total": 3},
+                                  {"done": False, "total": 3}, {"done": 5, "total": 4}])
+def test_legacy_or_invalid_progress_is_ignored(plan):
+    assert atelier_plan.Progress.restore({"plan": plan}) is None

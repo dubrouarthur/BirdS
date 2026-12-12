@@ -1,6 +1,6 @@
 """Recover a private Atelier commit after a reload on a different web instance.
 
-Only a short-lived pointer goes into the existing sealed engine store. Never store
+Only short-lived pointers and checklist counts go into the existing sealed engine store. Never store
 the transcript, prompt, stdout, answer or credentials in the recovery record.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ import re
 import time
 
 from birds.engine.session import owner_key
+from birds.web import atelier_plan
 
 TTL = 900
 LEASE = 36  # the worker renews while polling; leave time for a slow runner read
@@ -31,6 +32,7 @@ class Receipt:
         self.id = base64.b32encode(digest).decode().lower().rstrip("=")
         self.started = False
         self.canvas = (None, None)
+        self.progress = None
 
     def begin(self, token, lang):
         try:
@@ -67,6 +69,10 @@ class Receipt:
         def renew(row):
             if row.get("end") or row.get("collecting"):
                 raise _Busy
+            # Piggyback on lease renewal (including the pre-save renewal). A replacement
+            # worker without a live plan must leave the previous checkpoint intact.
+            if self.progress is not None:
+                row = {**row, "plan": self.progress.snapshot()}
             return {**row, "recover_after": time.time() + seconds}
 
         try:
@@ -233,8 +239,13 @@ class Receipt:
         elif row.get("incomplete"):
             text += (" Au moins une étape n’a pas abouti. Vérifiez le résultat." if fr else
                      " At least one step did not complete successfully. Check the result.")
-        return [*events, {"type": "answer", "content": text, "stop_reason": "answer"},
-                {"type": "final"}, {"type": "done"}]
+        plan = atelier_plan.Progress.restore(row)
+        if plan and plan.open:
+            text += " " + plan.notice(lang)
+        events.extend([{"type": "answer", "content": text, "stop_reason": "answer"}, {"type": "final"}])
+        if plan and plan.open:
+            events.append({"type": "suggestions", "items": [atelier_plan.resume_chip(lang)], "source": "harness"})
+        return [*events, {"type": "done"}]
 
 
 def for_request(request, turn):

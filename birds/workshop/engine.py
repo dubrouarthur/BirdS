@@ -148,7 +148,7 @@ def settings(win: int, *, web: bool = True, mcp: dict | None = None, profile: st
     deny = [] if web else ["web_fetch", "web_search"]
     if web and not web_search:
         deny.append("web_search")
-    eager = ["run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search"]
+    eager = ["run_shell_command", "read_file", "write_file", "edit", "glob", "grep_search", "todo_write"]
     if profile == "chat":
         eager = []
         deny += ["run_shell_command", "write_file", "edit", "read_file", "glob", "grep_search", "list_directory",
