@@ -116,10 +116,6 @@ import {
   ManagedRuntimeOutcomeUnknownError,
 } from '../services/execution-environment.js';
 import { isTieredEffortWireModel } from '../core/modalityDefaults.js';
-import {
-  DashScopeOpenAICompatibleProvider,
-  selectDashScopeThinkingKnob,
-} from '../core/openaiContentGenerator/provider/dashscope.js';
 
 // Services
 import { FileDiscoveryService } from '../services/fileDiscoveryService.js';
@@ -7877,56 +7873,9 @@ export class Config {
    * effort still wins budget.
    */
   getReasoningEffortOverride(): ReasoningEffortOverride | undefined {
-    const cfg = this.getContentGeneratorConfig();
-    if (!cfg || !DashScopeOpenAICompatibleProvider.isDashScopeProvider(cfg)) {
-      return undefined;
-    }
-
-    const configuredReasoning = resolveReasoningForModel(this, cfg);
-    const model = getRequestModel(cfg);
-    const tieredModel = isTieredEffortWireModel(model, configuredReasoning);
-    if (!tieredModel) return undefined;
-
-    const currentEffort = this.getReasoningEffort();
-    const selected = selectDashScopeThinkingKnob(
-      model,
-      cfg.extra_body,
-      cfg.samplingParams,
-      currentEffort,
-      tieredModel,
-    );
-    if (
-      !selected ||
-      selected.source === 'reasoning' ||
-      (selected.field === 'reasoning_effort' &&
-        selected.value === currentEffort)
-    ) {
-      return undefined;
-    }
-    if (selected.field === 'enable_thinking' && selected.value === true) {
-      // An on-switch never blocks the tier — the wire drops the switch and
-      // ships it — so only a request-level effort override can still shadow
-      // the current tier from under it.
-      if (selected.source !== 'extra_body') {
-        return undefined;
-      }
-      const below = selectDashScopeThinkingKnob(
-        model,
-        undefined,
-        cfg.samplingParams,
-        currentEffort,
-        tieredModel,
-      );
-      if (
-        below?.source === 'samplingParams' &&
-        below.field === 'reasoning_effort' &&
-        below.value !== currentEffort
-      ) {
-        return { source: below.source, field: below.field };
-      }
-      return undefined;
-    }
-    return { source: selected.source, field: selected.field };
+    // Bird: the DashScope thinking-knob override was vendor specific; Bird's
+    // relay applies the unified reasoning setting as is.
+    return undefined;
   }
 
   /**

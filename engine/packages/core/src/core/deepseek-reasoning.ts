@@ -52,22 +52,14 @@ function hostnameOf(baseUrl: string | undefined): string | undefined {
 }
 
 export function isDeepSeekOfficialBaseUrl(
-  baseUrl: string | undefined,
+  _baseUrl: string | undefined,
 ): boolean {
-  const hostname = hostnameOf(baseUrl);
-  return (
-    hostname !== undefined &&
-    (hostname === 'api.deepseek.com' || hostname.endsWith('.api.deepseek.com'))
-  );
+  // Bird: vendor host detection removed (relay only).
+  return false;
 }
 
-function isDeepSeekMaasHostname(hostname: string): boolean {
-  return (
-    hostname.endsWith('.maas.aliyuncs.com') ||
-    /^(?:dashscope(?:-intl|-us)?|cn-hongkong\.dashscope)\.aliyuncs\.com$/.test(
-      hostname,
-    )
-  );
+function isDeepSeekMaasHostname(_hostname: string): boolean {
+  return false;
 }
 
 /**
@@ -90,12 +82,7 @@ export function isDeepSeekEstablishedHost(
   if (isDeepSeekOfficialBaseUrl(baseUrl))
     return known || normalized === 'deepseek-v4-flash-vision-exp';
   if (isDeepSeekMaasHostname(hostname)) return known;
-  return (
-    /^deepseek-v4\.1-flash(?:-1017)?$/.test(normalized) &&
-    (hostname.endsWith('.alibaba-inc.com') ||
-      hostname.endsWith('.aliyun-inc.com') ||
-      hostname.endsWith('.alicloudapi.com'))
-  );
+  return false; // Bird: internal vendor proxies removed
 }
 
 function getDeepSeekEndpoint(

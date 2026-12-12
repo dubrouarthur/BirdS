@@ -2606,6 +2606,9 @@ export function widgetAsks(w) {
       return plain(connectorAsks(w));
     case "identifier":
       return plain(identifierAsks(w));
+    case "workbook": // a workbook Bird made (harness/workbook/made.py chips): the fix of a column found empty, the
+      // total or the chart it does not have yet; the person's own workbook has none (it asks through its panel)
+      return w.made ? plain(w.chips) : [];
     case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
       // « Une autre version » can be asked again and again: the one chip offered under its own result
       return plain(w.asks).map((a) => (/^(?:une autre version|another version)$/i.test(a.prompt) ? { ...a, repeat: true } : a));

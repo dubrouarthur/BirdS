@@ -2,6 +2,13 @@
    docs/STUDIO_WORKFLOWS.md § 12 and § 15): sober, much space, light or dark as the system says (theme.js and the
    app's tokens from the bundle). One column of reading width on a desk, the same column at 360 px. */
 
+/* the bundle fixes the chat's html and body to the window (the chat scrolls inside): a reading page scrolls itself */
+html.poc-html,
+html.poc-html body {
+  block-size: auto;
+  min-block-size: 100%;
+  overflow: visible;
+}
 .poc-html {
   background: var(--bg);
 }
@@ -160,14 +167,6 @@
 }
 .poc-input:disabled {
   opacity: 0.6;
-}
-.poc-file-input {
-  max-inline-size: 100%;
-  font-size: var(--fs-s);
-}
-.poc-file-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 .poc-wf {
   display: grid;

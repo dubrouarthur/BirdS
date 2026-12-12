@@ -18,7 +18,6 @@ import {
   corroborateTruncationFromCompletionTokens,
   OpenAIContentConverter,
 } from './converter.js';
-import { DashScopeOpenAICompatibleProvider } from './provider/dashscope.js';
 import {
   applyOfficialOpenAIPromptCaching,
   isOfficialOpenAIEndpoint,
@@ -91,6 +90,10 @@ import {
   resolveReasoningDeclaration,
   resolveReasoningForModel,
 } from '../reasoning-overrides.js';
+
+// Bird: vendor endpoint detection removed — the engine only talks to the
+// OpenAI-compatible base URL given by config (Bird's relay).
+const isVendorDashScopeEndpoint = (_config: unknown): boolean => false;
 
 const debugLogger = createDebugLogger('OPENAI_PIPELINE');
 
@@ -1631,7 +1634,7 @@ export class ContentGenerationPipeline {
       baseRequest.tools = await OpenAIContentConverter.convertLlmToolsToOpenAI(
         request.config.tools,
         this.contentGeneratorConfig.schemaCompliance ?? 'auto',
-        DashScopeOpenAICompatibleProvider.isDashScopeProvider({
+        isVendorDashScopeEndpoint({
           ...this.contentGeneratorConfig,
           baseUrl: this.client.baseURL,
         }),
@@ -1696,7 +1699,7 @@ export class ContentGenerationPipeline {
     // wire: a "disabled" shape is a guaranteed request failure, so the flag
     // also overrides the config-level `reasoning: false` opt-out.
     const model = (context.model ?? '').toLowerCase();
-    const isDashScope = DashScopeOpenAICompatibleProvider.isDashScopeProvider(
+    const isDashScope = isVendorDashScopeEndpoint(
       this.contentGeneratorConfig,
     );
     const explicitThinkingMandatory =
@@ -2632,7 +2635,7 @@ export class ContentGenerationPipeline {
         'parts',
       useAudioDataUri:
         providerOverrides.useAudioDataUri ??
-        DashScopeOpenAICompatibleProvider.isDashScopeProvider(
+        isVendorDashScopeEndpoint(
           this.contentGeneratorConfig,
         ),
       ...(toolCallParser ? { toolCallParser } : {}),

@@ -16,11 +16,8 @@ import {
 const debugLogger = createDebugLogger('OUTBOUND_CORRELATION');
 
 export const SESSION_ID_HEADER = 'session_id';
-export const SESSION_ID_HEADER_HOSTS: readonly string[] = [
-  'routify.alibaba-inc.com',
-  'routify-online.alibaba-inc.com',
-  'routify-pub.alibaba-inc.com',
-];
+// Bird: vendor gateway hosts removed; no session id header is ever added.
+export const SESSION_ID_HEADER_HOSTS: readonly string[] = [];
 
 type FetchLike = (
   input: string | URL | Request,

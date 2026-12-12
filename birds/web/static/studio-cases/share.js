@@ -45,7 +45,7 @@ export function mount(box, uc, deps) {
         st === "live" ? h("a", { class: "uc-link-url", href: x.url, target: "_blank", rel: "noopener noreferrer", text: x.url.replace(/^https?:\/\//, "") }) : h("span", { class: "uc-hint", text: x.title || x.id }),
         st === "live" ? copyBtn(x.url) : null,
         st === "live" ? button("btn-quiet btn-small uc-revoke", "ban", t("case.share.revoke"), (e) => revoke(e.currentTarget, x.id)) : null),
-      h("p", { class: "uc-hint num", text: [t("case.share.counts", { views: x.views, runs: x.runs_total, today: `${x.runs_today}/${x.max_day}` }), t("case.share.feedback", { up: x.up, down: x.down }), x.expires && st === "live" ? fmtDate(x.expires) : ""].filter(Boolean).join(" · ") }),
+      h("p", { class: "uc-hint num", text: [t("case.share.counts", { views: x.views, runs: x.runs_total, today: `${x.runs_today}/${x.max_day}` }), t("case.share.feedback", { up: x.up, down: x.down }), x.expires && st === "live" ? t("case.share.until", { date: fmtDate(x.expires) }) : ""].filter(Boolean).join(" · ") }),
       comments);
   }
 
@@ -170,7 +170,7 @@ export function mount(box, uc, deps) {
       h("p", { class: "uc-rep-name", text: r.name }),
       h("p", { class: "uc-hint", text: [r.workflow?.steps ? t("case.share.rep.wf", { n: r.workflow.steps }) : "", ...(r.docs || []).map((d) => d.name), ...(r.servers || []).map((s) => s.label)].filter(Boolean).join(" · ") }),
       r.excluded?.length ? h("div", { class: "uc-rep-ex" }, h("p", { class: "uc-flabel", text: t("case.share.excluded") }), h("ul", {}, ...r.excluded.map((x) => h("li", {}, icon("shield"), h("span", { text: why(x) }))))) : null,
-    ];
+    ].filter(Boolean); // replaceChildren writes « null » for a null child
   }
 
   draw();

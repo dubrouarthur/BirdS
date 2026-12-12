@@ -457,3 +457,12 @@ Propriétaire : « l'Atelier et le moteur Qwen Code sont prioritaires ».
 - Décision : la machine reste l'Atelier de Bird (confinement, quotas, réserve chaude, outils documents), le moteur
   tourne dedans. On reprend du runtime hébergé : ses 18 paquets de base comme plancher de la boîte à outils, ses
   contrôles au build, les vérifications d'état privé de son lanceur. Lot Toolbox v2 corrigé et relancé (wf_d5f53904-386).
+
+## 12/12 03:50 — Quota presque épuisé : on livre ce qui est prêt
+
+- Mis en pause pour garder le quota pour les mises en prod (fichiers gardés, étapes finies en cache, reprise par
+  `Workflow({scriptPath, resumeFromRunId})`) : moteur adopt wf_12fa98ef-da5, moteur partout wf_1a92147b-9b2,
+  Atelier wf_00b07c5b-04d, boîte à outils v2 wf_d5f53904-386, Academy wf_0192eb16-1f2 (et docs natifs wf_582009b8-f03).
+- Restent actifs, car proches de la prod : revues Saint-Cloud (wf_7aee209b-aef), connecteurs (wf_8ab392ff-4fa),
+  documents multitours (wf_f44fa961-d5a), workflows Studio (wf_6e803876-aec) ; correctif tableur (wf_fd6fccc1-d31).
+- Aucune machine Railway restée allumée dans bird-atelier (liste des services vide).

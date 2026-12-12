@@ -101,15 +101,22 @@ function paintStarters() {
 function launchBox() {
   const fields = (flow.inputs || []).map((i) => {
     const id = `poc-wf-${i.id}`;
-    const label = h("label", { for: id, class: "poc-label" }, h("span", { text: i.label || i.id }), i.required ? h("span", { class: "poc-req", text: ` · ${t("poc.try.required")}` }) : null);
+    const words = [h("span", { text: i.label || i.id }), i.required ? h("span", { class: "poc-req", text: ` · ${t("poc.try.required")}` }) : null];
     if (i.kind === "file") {
+      // the browser's own picker writes « Choose File » in its language: a button of the page's, the input hidden
       st.wfFiles[i.id] ||= [];
       const list = h("ul", { class: "poc-files" });
-      const paint = () => paintFileList(list, st.wfFiles[i.id], paint);
-      const input = h("input", { id, type: "file", class: "poc-file-input", multiple: i.multiple ? true : null, accept: ".txt,.md,.markdown,.csv,.tsv,.json,text/plain,text/markdown,text/csv", "aria-describedby": `${id}-hint`,
+      const input = h("input", { type: "file", class: "sr-only", tabindex: "-1", "aria-hidden": "true", multiple: i.multiple ? true : null, accept: ".txt,.md,.markdown,.csv,.tsv,.json,text/plain,text/markdown,text/csv",
         onchange: (e) => pick(e.target, st.wfFiles[i.id], paint, i.multiple ? P.MAX_FILES : 1) });
-      return h("div", { class: "poc-field" }, label, input, h("p", { class: "poc-hint", id: `${id}-hint`, text: t("poc.try.wf.file") }), list);
+      const btn = h("button", { id, class: "btn btn-outline btn-small poc-file-pick", type: "button", "aria-labelledby": `${id}-l ${id}-b`, "aria-describedby": `${id}-hint`, onclick: () => input.click() },
+        icon("clip"), h("span", { id: `${id}-b`, text: t("poc.try.file.pick") }));
+      const paint = () => {
+        paintFileList(list, st.wfFiles[i.id], paint);
+        btn.disabled = st.wfFiles[i.id].length >= (i.multiple ? P.MAX_FILES : 1);
+      };
+      return h("div", { class: "poc-field" }, h("p", { class: "poc-label", id: `${id}-l` }, ...words), h("div", { class: "poc-row" }, btn, input), h("p", { class: "poc-hint", id: `${id}-hint`, text: t("poc.try.wf.file") }), list);
     }
+    const label = h("label", { for: id, class: "poc-label" }, ...words);
     const input = h("textarea", { id, class: "poc-input", rows: "2", maxlength: "20000", oninput: (e) => (st.wfValues[i.id] = e.target.value) });
     return h("div", { class: "poc-field" }, label, input);
   });
