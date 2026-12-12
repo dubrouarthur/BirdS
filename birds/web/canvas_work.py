@@ -484,7 +484,7 @@ def check_tool(agent, token: str, lang: str, ctx, st: dict, words: str, base=Non
         head = repo.ref()
         doc = page_doc(_tree_text(repo), lang=lang)
         if doc is None:
-            if not head:  # the end gate's own check of a turn that wrote nothing: the file contract, at once
+            if not head:  # the model explicitly checked an empty project: the file contract, at once
                 raise guard.ToolError("the project is empty: no file was written. The request expects a program, "
                                       "not its description: write it now with project_write (index.html for a "
                                       "page), whole, then check it")  # fmt: skip
@@ -776,8 +776,8 @@ def _target_repo(request, words: str, lang: str) -> tuple[str, bool]:
 def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
             brief: Brief | None = None, **_):  # fmt: skip
     """A new code request built by the work loop from its first file (module docstring « Every new code request »);
-    None when no project can be made (the owner's quota, the store unreachable): the caller writes the page at
-    once. ``brief``: the pictures and the research the harness prepared first (canvas_web.loop_brief)."""
+    None when no project can be made or two attempts left a pristine project with time for the single-page
+    writer. ``brief``: the pictures and the research the harness prepared first (canvas_web.loop_brief)."""
     from birds.harness import guard
 
     from . import codegit_web
@@ -786,6 +786,7 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     try:
         token, attached = _target_repo(request, words, lg)
         repo = codegit_web.STORE.open(token)
+        original = {} if attached else codegit_web.STORE.meta(token)
     except Exception:  # noqa: BLE001 - quota reached, store down, no owner: the page is written at once, as before
         return None
     page = checks_page(agent, repo, new=True)
@@ -832,16 +833,16 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
             and not out.flagged and not out.pending and not out.files
             and all(step.tool in {"todo_write", "project_list", "project_read", "check_page"} for step in out.steps)
             and not (brief and (brief.steps or brief.note))
-            and not (getattr(ctx, "cancel", None) and ctx.cancel.is_set())
-            and (_deadline(ctx) is None or _deadline(ctx) - time.monotonic() > 45)):
+            and not (getattr(ctx, "cancel", None) and ctx.cancel.is_set())):
         try:
-            with codegit_web.STORE.lock(token):
-                if codegit_web.STORE.open(token).ref():
-                    return out
-            codegit_web.STORE.drop(token)
-        except Exception:  # noqa: BLE001 - never drop a different project or block the single-page writer
+            if not codegit_web.STORE.discard_empty(token, original):
+                return out
+        except Exception:  # noqa: BLE001 - if another writer is active or the store is down, never replay the turn
             return out
-        return None
+        deadline = _deadline(ctx)
+        if (deadline is None or deadline - time.monotonic() > 45) and not (
+                getattr(ctx, "cancel", None) and ctx.cancel.is_set()):
+            return None
     if brief is not None and brief.steps:  # the searches the person already saw, first in « Ce que Bird a fait »
         out.steps = [*brief.steps, *(out.steps or [])]
     return out
@@ -1326,7 +1327,9 @@ def finish(run, loop, ctx, lang: str):
     if pg.get("card") and (pg.get("head") == head or not pg.get("checked")):
         run.widgets = [*(getattr(run, "widgets", None) or []), dict(pg["card"])]  # the last check, if still true
     if extra.get("new"):
-        out = finish_new(run, loop, repo, ctx, lang) if head else run
+        if not head:
+            return run  # no project link to publish, especially if the independent writer takes over
+        out = finish_new(run, loop, repo, ctx, lang)
         _project_event(ctx, extra, repo)
         return out
     if not base or not head or base == head:

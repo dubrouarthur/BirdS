@@ -174,6 +174,26 @@ def files_of(store, token):
     return store.open(token).files_at(None)
 
 
+def test_discard_empty_releases_only_an_unpublished_reservation_under_lock(tmp_path):
+    fake = FakeSupabase()
+    a, b = instance(fake, tmp_path, "a"), instance(fake, tmp_path, "b")
+    token, _ = a.new("Minuteur", {"kind": "bird"}, owner=OWNER)
+    original = a.meta(token)
+    with pytest.raises(GitError, match="not_found"):
+        b.open(token)  # a zero-version reservation is private to the creating instance
+    with a.lock(token):
+        with pytest.raises(GitError, match="conflict"):
+            a.discard_empty(token, original)
+    assert not a.discard_empty(token, original)  # the lock published version 1, even without files
+    assert not b.open(token).ref()
+    assert len(fake.rows) == 1 and len(fake.objects) == 1
+
+    empty, _ = a.new("Autre", {"kind": "bird"}, owner=OWNER)
+    assert a.discard_empty(empty, a.meta(empty))
+    assert len(fake.rows) == 1 and len(fake.objects) == 1
+    assert fake.calls.count("commit") == 1  # no upload and no publication for a discarded project
+
+
 def test_a_project_made_on_one_instance_opens_on_another_and_is_cached_by_version(tmp_path):
     fake = FakeSupabase()
     a, b = instance(fake, tmp_path, "a"), instance(fake, tmp_path, "b")

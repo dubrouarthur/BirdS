@@ -10,6 +10,8 @@ tests/test_runner_accept.py)."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from birds.canvas import acceptance, turn
@@ -191,15 +193,16 @@ def test_a_runner_that_plays_no_scenario_is_said_and_never_owed(store, tmp_path,
 
 
 @pytest.mark.usefixtures("fake_runner")
-def test_a_description_instead_of_a_file_meets_the_end_gate_which_asks_for_the_file(store, tmp_path, monkeypatch):
+def test_a_description_instead_of_a_file_is_reasked_before_any_browser_check(store, tmp_path, monkeypatch):
     script_checks(monkeypatch, [checked()])
     script_accept(monkeypatch, [result(True, True)])
     texts = [say("Voici un minuteur avec un grand cadran et trois boutons."), WRITE, call("check_page", checks=CHECKS),
              say("Le minuteur est dans index.html.")]  # fmt: skip
     run = new(agent_for(tmp_path, texts))
-    # the gate's own page check found an empty project: its result is the file contract, the model then wrote
-    tool = [m["content"] for m in run.messages if m["role"] == "tool"]
-    assert "the project is empty: no file was written" in tool[0] and "not its description" in tool[0]
+    # No automatic check_page on a project with no head. The file contract comes from the harness once.
+    asked = [m for m in run.messages if m["role"] == "user" and canvas_work.FILE_CONTRACT["new"]["fr"] in m["content"]]
+    assert len(asked) == 1
+    assert [step.tool for step in run.steps] == ["project_write", "check_page"]
     assert run.canvas and run.canvas["version"] == 1 and "Projet créé : 1 fichier" in run.answer
     assert run.answer.startswith("Le minuteur est dans index.html.") and "cadran" not in run.answer
 
@@ -218,15 +221,98 @@ def test_without_a_runner_the_turn_that_wrote_nothing_is_asked_once_more_with_th
 
 @pytest.mark.parametrize("lang", ["fr", "en"])
 @pytest.mark.usefixtures("fake_runner")
-def test_still_no_file_after_the_second_try_is_said_plainly_with_a_retry(store, tmp_path, lang):
+def test_still_no_file_with_too_little_time_for_the_independent_writer_gives_a_retry(store, tmp_path, lang):
     ctx = Ctx()
+    ctx.deadline = time.monotonic() + 240
     words = "Crée un minuteur pomodoro" if lang == "fr" else "Build me a pomodoro timer"
-    run = new(agent_for(tmp_path, [say("Voici un minuteur avec un grand cadran.")] * 6), ctx, words=words, lang=lang)
+    agent = agent_for(tmp_path, [say("Voici un minuteur avec un grand cadran.")] * 6)
+    generate = agent.llm.generate
+
+    def slow(*args, **kw):
+        response = generate(*args, **kw)
+        if len(agent.llm.prompts) == 2:  # the second generation consumed most of the remaining budget
+            ctx.deadline = time.monotonic() + 44
+        return response
+
+    agent.llm.generate = slow
+    run = new(agent, ctx, words=words, lang=lang)
     assert run.answer == canvas_work.NO_FILE[lang] and getattr(run, "canvas", None) is None and run.harness_answer is True
     assert run.chips == [canvas_web.retry_chip(words, lang)]
     assert not [e for e in ctx.events if e["type"] == "canvas" and e.get("phase") == "final"]
+    assert not [e for e in ctx.events if e["type"] == "project"]
+    assert not list(store.root.iterdir())
     asked = [m for m in run.messages if m["role"] == "user" and canvas_work.FILE_CONTRACT["new"][lang] in m["content"]]
     assert len(asked) == 1  # once, never a loop of re-asks
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_explicit_check_of_an_empty_project_returns_the_file_contract(store, tmp_path, monkeypatch):
+    script_checks(monkeypatch, [checked()])
+    script_accept(monkeypatch, [result(True, True)])
+    texts = [call("check_page", checks=CHECKS), WRITE, call("check_page", checks=CHECKS), say("Minuteur créé.")]
+    run = new(agent_for(tmp_path, texts))
+    tool = [m["content"] for m in run.messages if m["role"] == "tool"]
+    assert "the project is empty: no file was written" in tool[0] and "not its description" in tool[0]
+    assert run.canvas and run.canvas["version"] == 1
+
+
+@pytest.mark.parametrize("change", ["commit", "branch", "rename"])
+def test_project_changed_before_cleanup_is_never_deleted_or_replayed(store, tmp_path, monkeypatch, change):
+    discard = store.discard_empty
+    kept = []
+
+    def race(token, original):
+        kept.append(token)
+        with store.lock(token):
+            repo = store.open(token)
+            if change == "rename":
+                store.write_meta(token, {**original, "name": "Mon projet"})
+            else:
+                if change == "branch":
+                    repo.set_head("work")
+                repo.commit({"test.txt": b"mon travail"}, "Ajout")
+                if change == "branch":
+                    repo.set_head("main")
+        return discard(token, original)
+
+    monkeypatch.setattr(store, "discard_empty", race)
+    ctx = Ctx()
+    run = new(agent_for(tmp_path, [say("Voici le minuteur.")] * 6), ctx)
+    assert run.answer == canvas_work.NO_FILE["fr"]
+    assert not [e for e in ctx.events if e["type"] == "project"]
+    (token,) = kept
+    if change == "rename":
+        assert store.meta(token)["name"] == "Mon projet"
+    else:
+        assert store.open(token).ref("work" if change == "branch" else "main")
+
+
+@pytest.mark.parametrize("failure", ["", "save", "unavailable"])
+def test_no_file_after_atelier_start_never_replays_the_turn(store, tmp_path, monkeypatch, failure):
+    from birds.harness.agent import Run
+    from birds.workshop import engine
+
+    calls = []
+
+    def execute(**kw):
+        calls.append(kw["token"])
+        run = Run(lang="fr", stop_reason="answer", answer=engine.failure(failure) if failure else "Terminé.")
+        if failure:
+            run.report["engine_failure"] = failure
+        return run, []
+
+    def unexpected(*a, **kw):
+        pytest.fail("the conventional loop was launched after Atelier")
+
+    monkeypatch.setattr(canvas_work, "_start", unexpected)
+    req, ctx = Req(), Ctx()
+    req.atelier_turn, req.runner_ask = execute, False
+    run = canvas_work.run_new(agent_for(tmp_path, []), plan(), req, ctx, user_sent="Minuteur", words="Minuteur",
+                              system=None, history=[], lang="fr")
+    assert len(calls) == 1 and run is not None
+    assert run.answer == (engine.failure(failure) if failure else "Aucun fichier n’a été enregistré dans le projet.")
+    assert run.chips == [canvas_web.retry_chip("Minuteur", "fr")]
+    assert not [e for e in ctx.events if e["type"] in ("canvas", "project")]
 
 
 # ------------------------------------------------------------------ one user turn, one version

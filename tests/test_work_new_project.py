@@ -387,6 +387,9 @@ def test_empty_game_uses_independent_canvas_writer(store, tmp_path, monkeypatch)
     script_checks(monkeypatch, [checked()])
     agent = agent_for(tmp_path, ["C'est prêt."] * 8)
     words = "Crée un jeu de fps"
-    run = canvas_work.run_new(agent, plan(), Req(), Ctx(), user_sent=words, words=words,
+    ctx = Ctx()
+    run = canvas_work.run_new(agent, plan(), Req(), ctx, user_sent=words, words=words,
                               system=None, history=[], lang="fr")
     assert run is None  # run_canvas continues with its independent single-page writer
+    assert not list(store.root.iterdir())
+    assert not [e for e in ctx.events if e["type"] in ("canvas", "project")]

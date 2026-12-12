@@ -166,6 +166,19 @@ class Store:
     def drop(self, token: str) -> None:
         shutil.rmtree(self._dir(token), ignore_errors=True)
 
+    def _pristine(self, token: str, original: dict) -> bool:
+        repo = gitrepo.Repo(self._dir(token))
+        return (bool(original) and repo.head_branch() == gitrepo.BRANCH and not repo.branches()
+                and not repo.shallow() and self.meta(token) == original)
+
+    def discard_empty(self, token: str, original: dict) -> bool:
+        """Release only a still-unused project created for this turn. Check all branches under the write lock."""
+        with self.lock(token):
+            if not self._pristine(token, original):
+                return False
+            self.drop(token)
+            return True
+
     def sweep(self, now: float | None = None) -> int:
         """Remove projects untouched for longer than the TTL (at most once an hour)."""
         now = now or time.time()

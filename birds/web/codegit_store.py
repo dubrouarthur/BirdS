@@ -536,6 +536,17 @@ class RemoteStore(Store):
             pass  # the sweep removes it later
         self._forget(d.name, d)
 
+    def discard_empty(self, token: str, original: dict) -> bool:
+        """Only this instance can open a version-zero reservation (_sync). Never delete a published project.
+        Use the same local write lock as lock(), without publishing an empty archive on exit."""
+        d = self._dir(token)
+        with super().lock(token), self._sync_lock(d.name):
+            if self._sync(token).version != 0 or not self._pristine(token, original):
+                return False
+            got = self._call("delete", {"id": d.name})
+            self._forget(d.name, d)
+            return bool(got.get("ok"))
+
     def usage(self, owner: str) -> dict:
         got = self._call("usage", {"owner": owner})
         return {"projects": int(got.get("projects") or 0), "bytes": int(got.get("bytes") or 0),
