@@ -33,6 +33,7 @@ import datetime as _dt
 import json
 import os
 import re
+from decimal import Decimal
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
@@ -120,10 +121,63 @@ def fmt_number(v, lang: str = "fr", dec: int | None = None) -> str:
     """« 42 000 », « 3,5 » (fr: narrow no-break space for thousands, comma for decimals); « 42,000 », « 3.5 » (en)."""
     if dec is None:
         dec = 0 if float(v).is_integer() else min(2, len(repr(round(float(v), 2)).split(".")[1]))
-    s = f"{float(v):,.{dec}f}"
+    value = v if isinstance(v, Decimal) else float(v)
+    s = f"{value:,.{dec}f}"
     if lang == "fr":
         s = s.replace(",", " ").replace(".", ",")
     return s
+
+
+# A cell is parsed as a whole. Never pick the number out of a date, percentage,
+# range or comment. Spaces in thousands groups may be ordinary, NBSP or narrow NBSP.
+_AMOUNT = re.compile(
+    r"(?P<sign>[-+−]?) *(?P<prefix>[$£€]|EUR|USD|GBP)? *"
+    r"(?P<number>[0-9][0-9 .,]*) *(?P<suffix>[$£€]|EUR|USD|GBP|k€|M€|Md€|h|j|kg|t|km|m²|m)?")
+_NON_ADDITIVE = re.compile(r"^(?:dates?|années?|years?|mois|months?|id|code|référence|taux|rate)\b|%", re.I)
+
+
+def _column_total(header: str, values: list, lang: str) -> str:
+    """Sum a complete, compatible column. An unknown value must never yield a partial sum."""
+    if _NON_ADDITIVE.search(header.strip()):
+        return ""
+    numbers, unit, prefix, places = [], "", False, 0
+    for cell in values:
+        if _num(cell):
+            number = Decimal(str(cell))
+            if not number.is_finite():
+                return ""
+        else:
+            text = " ".join(str(cell).split())
+            if not text:
+                continue
+            if text.startswith("**") and text.endswith("**"):
+                text = text[2:-2].strip()
+            match = _AMOUNT.fullmatch(text)
+            if not match or (match["prefix"] and match["suffix"]):
+                return ""
+            token = match["prefix"] or match["suffix"]
+            if token:
+                if unit and token != unit:
+                    return ""
+                if not unit:
+                    unit, prefix = token, bool(match["prefix"])
+            raw = match["number"].rstrip()
+            # A bare comma in English separates thousands, in French it means decimals.
+            if lang == "en" and "," in raw:
+                if not re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?", raw):
+                    return ""
+                raw = raw.replace(",", "")
+            if not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[,.][0-9]{1,2})?", raw):
+                return ""
+            number = Decimal(match["sign"].replace("−", "-") + raw.replace(" ", "").replace(",", "."))
+        numbers.append(number)
+        places = max(places, min(2, -number.as_tuple().exponent))
+    if not numbers:
+        return ""
+    text = fmt_number(sum(numbers), lang, places)
+    if prefix:
+        return unit + (" " if unit.isalpha() else "") + text
+    return text + (" " + unit if unit else "")
 
 
 # ---------------------------------------------------------------- low-level XML helpers
@@ -799,8 +853,8 @@ class Doc:
               source=None, note: str = "") -> None:  # fmt: skip
         """A real Word table: ``header`` the column names, ``rows`` lists of cells (numbers as numbers: 42000 shows
         « 42 000 », right-aligned), ``title`` its caption (« Tableau 2 — Budget par poste »), ``total`` True: a total
-        row summing the numeric columns (or the label to show), ``widths`` relative widths. ≤ 8 columns, ≤ 60
-        rows; the header row repeats on each page."""
+        row summing numeric columns, including amounts such as « 80 000 € » with a consistent unit. The first
+        column holds the total's label. ``widths`` relative widths. ≤ 8 columns, ≤ 60 rows. The header repeats."""
         where = self._where("table")
         header = [str(h) for h in header or []]
         rows = [list(r) for r in rows or [] if isinstance(r, (list, tuple))]
@@ -827,9 +881,16 @@ class Doc:
                                  "for a value the person alone has, or leave the table out")  # fmt: skip
         for h in header:
             self._check(where, "header", h, 8)
-        numeric = [bool(rows) and all(_num(r[j]) or NUMERIC.match(str(r[j])) or str(r[j]).strip() == "" for r in rows
-                                      if j < len(r)) and any(_num(r[j]) for r in rows if j < len(r))
-                   for j in range(len(header))]  # fmt: skip
+        columns = [[r[j] for r in rows if j < len(r)] for j in range(len(header))]
+        totals = [_column_total(header[j], col, self.lang) if total and j else "" for j, col in enumerate(columns)]
+        if total and not any(totals):
+            self.problems.append(f"{where}: total=True but no column can be summed. Put numbers in a column "
+                                 "after the row labels, with one common unit in the header, or omit total.")
+        numeric = [bool(totals[j]) or (any(_num(v) for v in col)
+                   and all(_num(v) or NUMERIC.match(str(v)) or not str(v).strip() for v in col))
+                   for j, col in enumerate(columns)]  # fmt: skip
+        if total and totals:
+            totals[0] = str(total) if isinstance(total, str) else self.w["total"]
         if title:
             self._n["table"] += 1
             self._check(where, "title", title, 16)
@@ -844,12 +905,10 @@ class Doc:
                                               "bottom": (8, self.c["head"]), "insideH": (4, self.c["hair"])})  # fmt: skip
         ws = list(widths or [])
         if len(ws) != len(header) or not all(_num(x) and x > 0 for x in ws):
-            ws = [max(4, min(30, max([len(str(h)) for h in [header[j]]] + [len(self._show(r[j])) for r in rows
-                                                                              if j < len(r)])))
-                  for j in range(len(header))]  # fmt: skip
+            ws = [max(4, min(30, max([len(header[j]), len(totals[j])] + [len(self._show(v)) for v in col])))
+                  for j, col in enumerate(columns)]
         tot = float(sum(ws)) or 1.0
         _widths(t, [self.text_w * wj / tot for wj in ws])
-        sums = [0.0] * len(header)
         for j, h in enumerate(header):
             c = t.cell(0, j)
             _shade(c, self.c["head"])
@@ -862,8 +921,6 @@ class Doc:
             _no_split(t.rows[i])
             for j in range(len(header)):
                 v = r[j] if j < len(r) else ""
-                if _num(v):
-                    sums[j] += float(v)
                 self._check(where, "cell", v, MAX["cell"])
                 c = t.cell(i, j)
                 if i % 2 == 0:
@@ -879,10 +936,8 @@ class Doc:
                 _shade(c, self.c["soft"])
                 p = c.paragraphs[0]
                 p.paragraph_format.space_after = Pt(0)
-                text = (str(total) if isinstance(total, str) else self.w["total"]) if j == 0 else \
-                    (fmt_number(sums[j], self.lang) if numeric[j] else "")  # fmt: skip
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[j] else WD_ALIGN_PARAGRAPH.LEFT
-                self._runs(p, text, SIZE["small"] + 0.5, self.c["head"], bold=True)
+                self._runs(p, totals[j], SIZE["small"] + 0.5, self.c["head"], bold=True)
         cite = self._cite(where, source)
         if note or cite:
             np_ = self._p()

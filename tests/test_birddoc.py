@@ -14,6 +14,44 @@ from birds.canvas import birddeck, birddoc
 from birds.canvas.birddoc import Doc, DocError
 
 
+@pytest.mark.parametrize("items,expected", [
+    ([["Pistes cyclables", "80 000 €", "mars 2027"], ["Arrêts de bus", "40 000 €", "juin 2027"]], "120 000 €"),
+    ([["Pistes cyclables", "85 000 €", "mars 2027"], ["Signalétique", "5 000 €", "mai 2027"],
+      ["Arrêts de bus", "40 000 €", "juin 2027"]], "130 000 €"),
+])
+def test_word_totals_after_creation_and_revision_of_a_municipal_budget(tmp_path, items, expected):
+    d = Doc("Mobilité 2027", kind="report", folder=str(tmp_path))
+    d.table(["Action", "Montant", "Date"], items, title="Actions de mobilité 2027", total=True)
+    table = Document(d.save()).tables[0]
+    assert [[cell.text for cell in row.cells] for row in table.rows[1:-1]] == items
+    assert [cell.text for cell in table.rows[-1].cells] == ["Total", expected, ""]
+    assert all(row.cells[1].paragraphs[0].alignment == birddoc.WD_ALIGN_PARAGRAPH.RIGHT for row in table.rows)
+
+
+@pytest.mark.parametrize("lang,values,expected", [
+    ("fr", ["**1 250,10 €**", "−1 000,40 €", 50, "0,30 €"], "300,00 €"),
+    ("fr", ["5 000", 400, "-5 400"], "0"),
+    ("fr", [0.1, 0.2], "0,3"),
+    ("en", ["$1,200.20", "$30.15", 10], "$1,240.35"),
+    ("en", [1000, 100000], "101,000"),
+])
+def test_word_totals_use_every_amount_and_keep_the_columns_unit(tmp_path, lang, values, expected):
+    d = Doc("Budget", kind="memo", folder=str(tmp_path), lang=lang)
+    d.table(["Name", "Price", "Year", "Rate"], [[f"Item {i}", x, 2027, "10%"] for i, x in enumerate(values)],
+            total="Net")
+    total = Document(d.save()).tables[0].rows[-1]
+    assert [cell.text for cell in total.cells] == ["Net", expected, "", ""]
+
+
+@pytest.mark.parametrize("values", [["20 €", "30 $"], ["2 k€", "100 €"], [42, "{{Montant}}"], [8, "12 %"],
+                                    ["23/05/2027", "27/05/2027"], ["1 25 €", "20 €"]])
+def test_word_totals_never_publish_an_empty_or_partial_sum(tmp_path, values):
+    d = Doc("Budget", kind="memo", folder=str(tmp_path))
+    d.table(["Poste", "Montant"], [["Un", values[0]], ["Deux", values[1]]], total=True)
+    with pytest.raises(DocError, match="no column can be summed"):
+        d.save()
+
+
 def _report(folder, **kw):
     d = Doc("Bilan de l'année", subtitle="Une année de croissance mesurée", folder=str(folder), **kw)
     d.cover(kicker="Coopérative des Monts", facts=[("Période", "2026"), ("Rédigé par", "{{Nom du rédacteur}}")])

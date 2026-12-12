@@ -418,3 +418,22 @@ def test_repair_without_path_uses_the_same_word_file(cfg, tmp_path):
     assert ctx2.files[0].endswith("-v2.docx")
     assert "Les ateliers" in [p.text for p in Document(tmp_path / ctx2.files[0]).paragraphs]
     assert "Les clubs" in [p.text for p in Document(original).paragraphs]
+
+
+def test_word_table_revisions_respect_the_original_introduction_and_title():
+    first = {"title": "Mobilité", "kind": "report", "words": 7,
+             "blocks": [{"kind": "para", "text": "Notre plan. Deux projets."}, {"kind": "table", "rows": 2}]}
+    edited = {**first, "blocks": [first["blocks"][0], {"kind": "table", "rows": 3}]}
+    other = {**edited, "title": "Budget", "blocks": [{"kind": "para", "text": "Trois projets."}]}
+    request = "Ajoute une ligne et garde le titre et l'introduction inchangés."
+    assert not docrender.word_problems(request, edited, first)
+    assert len(docrender.word_problems(request, other, first)) == 2
+    assert len(docrender.word_problems("Keep the title and the introduction unchanged", other, first)) == 2
+    assert len(docrender.word_problems("Conserve le titre et modifie l’introduction", other, first)) == 1
+    assert not docrender.word_problems("Change le titre et l’introduction", other, first)
+    assert not docrender.check_doc(edited, docrender.Rendered(), request, revision=True)
+    assert docrender.check_doc(first, docrender.Rendered(), "Écris un rapport détaillé")
+    for prompt in ("Une introduction de deux phrases, puis un tableau.", "A two-sentence introduction and a table."):
+        assert not docrender.check_doc(first, docrender.Rendered(), prompt)
+        assert not docrender.word_problems(prompt, first, None)
+        assert docrender.word_problems(prompt, other, None)

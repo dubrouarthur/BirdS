@@ -238,7 +238,54 @@ def _bottom(jpeg: bytes) -> float:
     return 0.0
 
 
-def check_doc(manifest: dict, r: Rendered, request: str = "") -> list[str]:
+def _intro(manifest: dict) -> list[str]:
+    """The opening paragraphs, before the next section or table. Ignore front matter."""
+    result = []
+    for block in manifest.get("blocks") or []:
+        kind = block.get("kind")
+        if not result and kind in ("cover", "toc", "page_break"):
+            continue
+        if not result and kind == "heading" and str(block.get("text")).strip().casefold() in ("introduction", "intro"):
+            continue
+        if kind != "para":
+            break
+        result.append(str(block.get("text", "")))
+    return result
+
+
+_PRESERVE = re.compile(
+    r"\b(?:garde[rz]?|conserve[rz]?|préserve[rz]?|sans (?:modifier|changer|toucher à)|"
+    r"ne (?:modifie|change) pas|keep|retain|preserve|do not (?:change|edit)|leave)\s+"
+    r"(?P<parts>(?:(?:le |la |l[’']|the )?(?:titre|title|intro(?:duction)?)\b(?:\s+(?:et|and)\s+|,\s*)?){1,2})"
+)
+_INTRO_LENGTH = re.compile(
+    r"\b(?:intro(?:duction)? (?:de |en |of |in )?(\d|une|deux|trois|one|two|three) (?:phrases?|sentences?)"
+    r"|(\d|one|two|three)[ -]sentence intro(?:duction)?)\b", re.I
+)
+
+
+def word_problems(request: str, manifest: dict, previous: dict | None) -> list[str]:
+    """Explicit constraints take priority over a report's usual target length."""
+    errors = []
+    if previous:
+        for keep in _PRESERVE.finditer(request.lower()):
+            parts = keep["parts"]
+            if re.search(r"\b(?:titre|title)\b", parts) and previous.get("title") != manifest.get("title"):
+                errors.append("restore the exact original document title")
+            if "intro" in parts and _intro(previous) and _intro(previous) != _intro(manifest):
+                errors.append("restore the original introduction verbatim, even when updating a table")
+    length = _INTRO_LENGTH.search(request.lower())
+    if length:
+        count = length[1] or length[2]
+        wanted = {"une": 1, "deux": 2, "trois": 3, "one": 1, "two": 2, "three": 3}.get(count, count)
+        text = " ".join(_intro(manifest)).strip()
+        # Only enforce an unambiguous shortage. Punctuation inside an abbreviation can inflate this count.
+        if len(re.findall(r"[.!?…]+(?:[»”\"])?(?=\s|$)", text)) + int(bool(text and text[-1].isalnum())) < int(wanted):
+            errors.append(f"write the requested {wanted} sentences in the introduction, before the table or sections")
+    return list(dict.fromkeys(errors))
+
+
+def check_doc(manifest: dict, r: Rendered, request: str = "", *, revision: bool = False) -> list[str]:
     """The defects of the rendered Word document, each « where: what — expected fix ». [] = nothing seen."""
     out: list[str] = []
     kind = str(manifest.get("kind") or "report")
@@ -284,7 +331,10 @@ def check_doc(manifest: dict, r: Rendered, request: str = "") -> list[str]:
         out.append(f"document: {uses} blanks for {words} words — a fill-in form, not a document: write the general "
                    "content for real (what the section holds, how, why it matters) and keep fields for names and "
                    "figures only, at most one per sentence")  # fmt: skip
-    if kind == "report" and words < 350 and not asked:
+    compact = _INTRO_LENGTH.search(request) or re.search(
+        r"\b(?:tableau|table)\b", request, re.I) and not heads and any(
+            b.get("kind") == "table" for b in manifest.get("blocks") or [])
+    if kind == "report" and words < 350 and not (asked or revision or compact):
         out.append(f"document: a report of {words} words — develop each section with real sentences (what was done, "
                    "results, next steps)")  # fmt: skip
     fields = list(manifest.get("fields") or [])

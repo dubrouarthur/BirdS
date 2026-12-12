@@ -542,6 +542,11 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         raise guard.ToolError(f"the {k['what']} cites pages no tool read in this conversation: " +
                               "; ".join(unread)[:500] + ". Cite only the numbers of sources.json, or say who gave the "
                               "figure as text (source=\"Chiffres communiqués\"); never an address from memory.")  # fmt: skip
+    if kind == "docx":
+        problems = docrender.word_problems(request, manifest, base[4] if base else None)
+        if problems:
+            raise guard.ToolError("No file was delivered. " + "; ".join(problems) +
+                                  ". Correct the script with replace without path or resend the full code.")
     try:
         rendered = docrender.render(ctx.config, session, out_name, str(getattr(ctx, "lang", "fr") or "fr"))
     except Exception as e:  # noqa: BLE001 - a render that fails never loses the file; the other checks still run
@@ -553,7 +558,7 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
 
             defects = docrender.check_book({**manifest, "values": made.typed_values(data)}, rendered, request)
         else:
-            defects = docrender.check_doc(manifest, rendered, request)
+            defects = docrender.check_doc(manifest, rendered, request, revision=base is not None)
         if base is None and metas and kind == "docx" and not manifest.get("images"):
             defects.append("document: no picture used, while Bird found " + "; ".join(
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")
