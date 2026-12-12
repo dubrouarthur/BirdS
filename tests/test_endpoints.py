@@ -139,6 +139,43 @@ def test_stream_shapes_of_each_engine(name, body, usage):
     assert sent["model"] == "bird" and sent["stream_options"] == {"include_usage": True}
 
 
+def test_inference_breakdown_separates_first_call_and_measured_pairs():
+    from birds.harness import meter
+
+    body = sse(
+        choice("Bonjour", usage={"prompt_tokens": 500, "completion_tokens": 3,
+                                 "prompt_tokens_details": {"cached_tokens": 200}},
+               timings={"prompt_ms": 52.125, "predicted_ms": 41, "predicted_n": 3, "url": TOKEN}),
+        "[DONE]",
+    )
+    out = client_for(lambda r: stream_response(body)).generate("x", 8, STOP)
+    assert 0 <= out["inference"]["headers_ms"] <= out["inference"]["event_ms"]
+    assert TOKEN not in str(out)
+    second = {**out, "prompt_tokens": 4096, "first_token_seconds": 25, "wake_attempts": 2}
+    third = client_for(lambda r: stream_response(LLAMACPP)).generate("x", 8, STOP)
+    metrics = meter.inference_metrics([{"kind": "router"}, out, second, third])
+    assert metrics["inference_first_index"] == 1 and metrics["instrumented_calls"] == 3
+    assert metrics["inference_first_sse"] is True and metrics["inference_first_prompt_tokens"] == 500
+    assert metrics["inference_first_cached_tokens"] == 200 and metrics["inference_first_prompt_ms"] == 52.125
+    assert metrics["timed_calls"] == 2 and metrics["timed_predicted_n"] == 6
+    assert metrics["timed_predicted_ms"] == 82 and metrics["timed_prompt_ms"] == 104.25
+    assert metrics["max_ttft_ms"] == 25000 and metrics["wake_attempts"] == 2
+    assert "Bonjour" not in str(metrics)
+
+
+def test_inference_ignores_invalid_or_unrelated_server_fields():
+    from birds.harness import meter
+
+    timings = {"prompt_ms": float("inf"), "predicted_ms": -2, "predicted_n": TOKEN, "provider": TOKEN}
+    body = {"choices": [{"text": "Bonjour"}], "timings": timings}
+    out = client_for(lambda r: httpx.Response(200, content=json.dumps(body))).generate("x", 8, STOP)
+    assert set(out["inference"]) == {"sse", "headers_ms"}
+    assert out["inference"]["sse"] is False
+    assert meter.inference_metrics([{}]) == {}
+    metrics = meter.inference_metrics([out, {"inference": timings, "wake_attempts": TOKEN}])
+    assert "timed_calls" not in metrics and TOKEN not in str(metrics)
+
+
 def test_plain_json_answer_when_the_server_does_not_stream():
     body = {
         "choices": [{"text": "Bonjour !<|im_end|>ignored", "finish_reason": "stop"}],

@@ -79,6 +79,51 @@ class GpuMeter:
 CHARS_PER_TOKEN = 4  # rough, for the labelled fallback only
 
 
+def inference_metrics(usage: list[dict]) -> dict:
+    """Numbers for the run log only. Keep the first instrumented call separate
+    from turn totals and the UI. Auxiliary or cached calls may lack measurements.
+    """
+    def number(value, limit=3_600_000):
+        return type(value) in (float, int) and 0 <= value <= limit
+
+    calls = [u for u in usage if isinstance(u.get("inference"), dict) and u["inference"]]
+    if not calls:
+        return {}
+    first = calls[0]
+    metrics = {
+        "instrumented_calls": len(calls),
+        "inference_first_index": usage.index(first),
+    }
+    for key in ("wake_attempts", "transient_retries"):
+        metrics[key] = sum(u[key] for u in calls if number(u.get(key), 100))
+    ttfts = [u["first_token_seconds"] for u in calls if number(u.get("first_token_seconds"), 3600)]
+    if ttfts:
+        metrics["max_ttft_ms"] = round(1000 * max(ttfts))
+    if number(first.get("first_token_seconds"), 3600):
+        metrics["inference_first_ttft_ms"] = round(1000 * first["first_token_seconds"])
+    for key in ("prompt_tokens", "cached_tokens"):
+        if number(first.get(key), 10_000_000):
+            metrics["inference_first_" + key] = first[key]
+    if isinstance(first["inference"].get("sse"), bool):
+        metrics["inference_first_sse"] = first["inference"]["sse"]
+    for key in ("headers_ms", "event_ms", "prompt_ms", "predicted_ms"):
+        value = first["inference"].get(key)
+        if number(value):
+            metrics["inference_first_" + key] = value
+    # Count decode tokens only for calls with both measurements. Dividing
+    # whole-turn output by partial server timings overstates throughput.
+    keys = ("prompt_ms", "predicted_ms", "predicted_n")
+    timed = [
+        t for t in (u["inference"] for u in calls)
+        if all(number(t.get(k)) for k in keys) and t["predicted_ms"] > 0
+    ]
+    if timed:
+        metrics["timed_calls"] = len(timed)
+        for key in keys:
+            metrics["timed_" + key] = round(sum(t[key] for t in timed), 3)
+    return metrics
+
+
 def _tokens(u: dict, side: str) -> int:
     n = u.get(f"{side}_tokens")
     if n is not None:

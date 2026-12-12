@@ -3601,6 +3601,9 @@ class Agent:
                             "seconds",
                             "busy_seconds",
                             "first_token_seconds",
+                            "inference",
+                            "wake_attempts",
+                            "transient_retries",
                             "finish_reason",
                             "cached_tokens",
                             "prompt_chars",
@@ -4804,6 +4807,7 @@ class Agent:
             sources=run.sources,
             files=run.files,
             drafts=len(run.drafts),
+            **meter.inference_metrics(run.usage),
             **run.report,
         )
         return run

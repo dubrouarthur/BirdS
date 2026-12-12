@@ -118,7 +118,7 @@ def _usage(obj: dict) -> tuple[int | None, int | None]:
 
 
 def _meta(obj: dict, meta: dict | None) -> None:
-    """finish_reason (stop | length | ...) and prompt tokens served from the prefix cache, when reported."""
+    """Keep usage and bounded scalar timings only. The endpoint can be user-supplied."""
     if meta is None:
         return
     choices = obj.get("choices") or []
@@ -128,6 +128,12 @@ def _meta(obj: dict, meta: dict | None) -> None:
     details = u.get("prompt_tokens_details") if isinstance(u, dict) else None
     if isinstance(details, dict) and details.get("cached_tokens") is not None:
         meta["cached_tokens"] = details["cached_tokens"]
+    timings = obj.get("timings")
+    if isinstance(timings, dict):
+        for key in ("prompt_ms", "predicted_ms", "predicted_n"):
+            value = timings.get(key)
+            if type(value) in (float, int) and 0 <= value <= 3_600_000:
+                meta[key] = round(value, 3)
 
 
 _ESCAPES = re.compile(r"\\[nrt\"\\/]|\\u[0-9a-fA-F]{4}")  # JSON escapes are not letters
@@ -357,6 +363,9 @@ class CompletionsClient:
         timeout = httpx.Timeout(read_timeout, connect=min(15.0, read_timeout))
         try:
             with self.http.stream("POST", target, json=body, headers=headers, extensions=ext, timeout=timeout) as r:
+                if meta is not None:
+                    meta["headers_at"] = time.monotonic()
+                    meta["sse"] = "text/event-stream" in r.headers.get("content-type", "")
                 if r.status_code >= 300:
                     detail = r.read()[:400].decode("utf-8", "replace")
                     err = _http_error(r.status_code, detail)
@@ -399,6 +408,8 @@ class CompletionsClient:
                     if obj.get("error"):
                         err = obj["error"]
                         raise EndpointError("server", _safe(err.get("message") if isinstance(err, dict) else err))
+                    if meta is not None and "event_at" not in meta:
+                        meta["event_at"] = time.monotonic()
                     _meta(obj, meta)
                     a, b = _usage(obj)
                     tin, tout = (a if a is not None else tin), (b if b is not None else tout)
@@ -612,8 +623,16 @@ class CompletionsClient:
         if loop.cut is not None:
             text, meta["finish_reason"] = text[: loop.cut].rstrip(), loop.reason
         end = time.monotonic()
+        # A first SSE event can be a role or an incomplete tool call. Keep it
+        # separate from the first parsed piece, and from server-side prefill.
+        timing = {k: meta[k] for k in ("sse", "prompt_ms", "predicted_ms", "predicted_n") if k in meta}
+        for at, key in (("headers_at", "headers_ms"), ("event_at", "event_ms")):
+            if at in meta:
+                timing[key] = round((meta[at] - mark["start"]) * 1000)
         return {
             "text": text,
+            "inference": timing,
+            "transient_retries": again,
             "prompt_tokens": tin,
             "completion_tokens": tout,
             "prompt_chars": _chars if _chars is not None else len(prompt),
