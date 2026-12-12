@@ -7,32 +7,54 @@ from urllib.parse import unquote, urlsplit
 
 from birds.harness import guard
 
-# These are opt-ins, not topic routing. Never obtain a permission or a URL from a project,
-# an earlier turn, a system instruction or the browser's persisted source preferences.
+# Recognise an explicit instruction, not a feature name like "add a web search button".
+# The model still decides whether to use the readers. The account and deployment allowlists still apply.
 _ASK_WEB = re.compile(
-    r"^(?:please |merci de |peux-tu |pourrais-tu |tu peux |can you |could you )?"
+    r"(?:^|[.:;!?,] +|\b(?:et|puis|ensuite|and|then|also) +)"
+    r"(?:please |merci de |peux-tu |pourrais-tu |tu peux |can you |could you )?"
     r"(?:(?:(?:re)?cherche(?:r|z)?|(?:faire|fais) une recherche|consult(?:e|er)|v[ée]rifi(?:e|er)) "
     r"(?:en ligne|sur (?:le web|internet))|(?:(?:faire|fais) une )?recherche web|"
     r"(?:utilise|utiliser|consulte|consulter) (?:le web|internet)|search (?:the web|online|the internet)|"
-    r"use the web|look up online)\b", re.I
+    r"use the web|look up online|"
+    r"(?:(?:re)?cherche(?:r|z)?|consult(?:e|er)|v[ée]rifi(?:e|er)|check|look up|search for) "
+    r"(?=[^.!?;,]{0,80}\b(?:docs?|documentation|api)\b)[^.!?;,]{1,90} "
+    r"(?:en ligne|sur (?:internet|le web)|online|on the web))\b", re.I
 )
 _NO_WEB = re.compile(
-    r"\b(?:hors ligne|offline|sans (?:le )?(?:web|internet|recherche|accès)|ne (?:cherche|consulte|va|fais) "
-    r"(?:pas|rien)|no (?:web|internet|search)|do not|don['’]t)\b", re.I
+    r"\b(?:hors ligne|offline|uniquement en local|only local files|recherche web interdite|"
+    r"(?:sans|pas de|aucune?) (?:(?:jamais )?(?:utiliser|consulter|ouvrir|aller sur|faire) )?"
+    r"(?:(?:le|la|une?) )?(?:web|internet|recherche|acc[eè]s|connexion|requ[eê]tes? externes?)|"
+    r"pas d['’](?:acc[eè]s|internet)|"
+    r"(?:ne |n['’])(?:utilise|ouvre|cherche|recherche|consulte|va|fais|te connecte) (?:surtout )?(?:pas|rien|jamais)|"
+    r"no (?:web|internet|search|external|network)|"
+    r"(?:do not|don['’]t|never|without) (?:ever )?(?:use|using|access|accessing|search|searching|browse|browsing|"
+    r"open|opening|visit|fetch|go online|going online|internet|web))\b", re.I
 )
+_CODE = re.compile(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|^[ \t]*>[^\n]*|`[^`\n]*`", re.M | re.S)
+_QUOTED = re.compile(r'"[^"\n]*"|«[^»\n]*»|“[^”\n]*”|‘[^’\n]*’')
+_URL = re.compile(r"""https?://[^\s<>"')\]]+""", re.I)
 
 
 def web_access(request, offered: set[str]) -> tuple[str, set[str]]:
     messages = getattr(request, "messages", None) or []
     last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
-    words = last.get("content") if last.get("role") == "user" else None
-    if not isinstance(words, str) or not words.strip() or _NO_WEB.search(words):
+    text = last.get("content") if last.get("role") == "user" else None
+    if not isinstance(text, str):
         return "", set()
-    words = " ".join(words.split())
+
+    # Session.request also determines which words and addresses can leave the workspace. Exclude
+    # pasted code, block quotes, signed URLs and credentials before supplying those words to MCP.
+    text = _CODE.sub(" ", text)
+    text = _URL.sub(lambda m: m[0] if publishable_source(m[0].rstrip(".,;:")) else " ", text)
+    words = " ".join(guard.redact(text).split())
+    instructions = _QUOTED.sub(" ", text)
+    commands = " ".join(_URL.sub("<link>", instructions).split())
+    if not words or _NO_WEB.search(commands):
+        return "", set()
     tools = set()
-    if getattr(request, "redo", None) == "web" or _ASK_WEB.match(words):
+    if getattr(request, "redo", None) == "web" or _ASK_WEB.search(commands):
         tools.update(("web_search", "read_page"))
-    elif re.search(r"https?://[^\s]+", words, re.I):
+    elif _URL.search(instructions):
         tools.add("read_page")
     return words, tools & offered
 
