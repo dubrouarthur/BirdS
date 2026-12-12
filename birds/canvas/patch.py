@@ -774,6 +774,11 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         # (contre-revue 03/12/2026) nor a new search; the canvas has no picture filter: the model answers
         return None
     theme = _THEME_NAME.search(text)
+    if theme and re.search(r"\b(?:plus|moins|trop|un peu|more|less|a bit)\s+$", text[: theme.start()], re.I):
+        # « rends le style plus sobre »: a comparison with the look shown, not the name of a theme (live 11/12/2026,
+        # journey MA t3: « sobre » named the deck's own theme and the answer was « déjà ainsi : rien à changer »);
+        # EditIntent (birds/canvas/intent.py) restyles it
+        theme = None
     # a theme named (« passe en thème Nuit »): applied as said. A vague ask (« change le design », « plus épuré ») no
     # longer cycles to the next preset: it goes to EditIntent (birds/canvas/intent.py), which restyles or asks; a
     # colour word after « couleurs » (« les couleurs en vert ») is a colour, not the Forest theme (intent too)

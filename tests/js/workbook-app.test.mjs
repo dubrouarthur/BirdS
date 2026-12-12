@@ -141,3 +141,14 @@ test("a panel question leaves the quotes and files of the message box for the ne
   assert.match(APP, /if \(!scope\) conv\.quotes = \[\];/);
   assert.match(APP, /if \(!scope\) \{\n\s+pending\.images = \[\];\n\s+input\(\)\.value = "";\n\s+setDraft\(conv, ""\);\n\s+renderQuotes\(\);/);
 });
+
+// docs/measures/multiturn-docs-2026-12-11.md: a version the agent delivered (edit_office_file) is what the grid shows
+test("the grid opens and follows the newest version Bird delivered, read only, said above the grid", () => {
+  assert.match(WB, /const newer = K\.newestDelivered\(state\.conv\?\.turns, name\);/); // openViewer
+  assert.match(WB, /document\.addEventListener\("bird:turn", \(e\) => \{\n\s+const v = viewer;/);
+  assert.match(WB, /export async function openDelivered\(file/);
+  // every edit path of the grid refuses with a word on a delivered version
+  for (const fn of ["commit", "redo", "undo"]) assert.match(WB, new RegExp(`async ${fn}\\([^)]*\\) \\{\\n(?:.*\\n){0,2}\\s+if \\(this\\.readOnly\\(\\)\\) return`));
+  assert.match(WB, /if \(!n \|\| n === this\.version \|\| this\.readOnly\(\)\) return;/);
+  assert.match(WB, /h\("p", \{ class: "wb-delivered", role: "note" \}/);
+});

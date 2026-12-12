@@ -182,3 +182,37 @@ def test_a_game_that_steps_twice_a_second_is_seen_moving(service):
         {"name": "au repos", "steps": [{"do": "wait", "ms": 200}], "expect": {"moving": False}}], "acc-slow")  # fmt: skip
     assert got["avance lentement"]["pass"], got["avance lentement"]["why"]
     assert got["au repos"]["pass"]
+
+
+# A driving game that opens on its failure state (owner's report, production, 11/12/2026: « Mini GTA 3D » showed
+# « COLLISION » at load, speed 0): the car is placed inside an obstacle, so the state the keys should cause is there
+# before any key.
+CRASHED = """<!doctype html><html><head><meta charset=utf-8><title>Mini GTA</title></head><body>
+<div id=hud>Vitesse: <b id=v>0</b> km/h</div><div id=msg></div><canvas id=c width=300 height=200></canvas>
+<script>const car={x:150,v:0},wall={x:START,w:40},msg=document.getElementById('msg'),v=document.getElementById('v');
+function step(){ const hit=car.x>wall.x&&car.x<wall.x+wall.w; msg.textContent=hit?'COLLISION':''; if(hit) car.v=0;
+  car.x+=car.v; v.textContent=car.v; requestAnimationFrame(step); }
+document.addEventListener('keydown',e=>{ if(e.key==='ArrowUp') car.v=2; }); step();</script></body></html>"""
+
+
+@needs_browser
+def test_a_game_that_opens_on_its_failure_state_is_seen_before_any_key(service):
+    url, _ = service
+    cfg = SimpleNamespace(runner_url=url, runner_token=TOKEN, conversation_id="acc-crashed")
+    checks = [{"name": "foncer dans le mur", "steps": [{"do": "press", "key": "ArrowUp", "times": 3}, {"do": "wait", "ms": 1200}],
+               "expect": {"text": "COLLISION"}},
+              {"name": "la vitesse est affichée", "steps": [{"do": "wait", "ms": 300}], "expect": {"text": "km/h"}}]  # fmt: skip
+
+    def play(start: int, session: str):
+        doc = {"kind": "code", "code": {"files": [{"name": "index.html", "lang": "html",
+                                                    "text": CRASHED.replace("START", str(start))}]}}  # fmt: skip
+        return acceptance.run(cfg, doc, (FRAME_HTML, FRAME_CSP), checks, session=session)
+
+    bad = play(130, "acc-crashed")  # the car starts inside the wall
+    assert bad.ran and not bad.ok and bad.outcomes[0].vacuous and bad.outcomes[1].passed
+    assert bad.outcomes[0].facts["text_at_start"] is True and "COLLISION" in bad.outcomes[0].facts["text_before"]
+    assert "« COLLISION » was already on the page before the first step" in bad.failures()[0]
+    assert "Page text at load, before any input: « Vitesse: 0 km/h COLLISION »" in bad.lines()
+    good = play(200, "acc-driving")  # the wall is ahead: the keys cause the collision, the same check is a proof
+    assert good.ok and good.outcomes[0].facts["text_at_start"] is False
+    assert "COLLISION" not in good.outcomes[0].facts["text_before"]

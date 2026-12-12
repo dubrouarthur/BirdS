@@ -6,6 +6,8 @@ live turn at their real pace, so the page's states WHILE Bird works can be looke
     then, in the chat:  « rig work »      a code work turn (to-do list, reads, edits, a failing then passing test run,
                                            the page check) — the step events of birds/web/codegit_tools.py work_tools
                         « rig work-fail » the same ending on a failed check
+                        « rig edit-fail » the same change refused four times, the file read again between each
+                                           (the report of 11/12/2026), with the real refusals and the real step events
                         « rig card »      a card that arrives 6 s before the answer (weather), then the answer
                         « rig notes »     a turn that writes a note (the `notes` event of birds/web/notes_web.py)
     Anything else is the ordinary recorded backend.
@@ -112,6 +114,75 @@ def work_turn(emit, sleep, fail=False):
     emit({"type": "answer", "content": text, "sources": [], "widgets": [], "charts": [], "files": []})
 
 
+GAME = "\n".join(["function placeCars() {", "  for (let i = -2; i < 12; i++) {", "    addCar(i * 12, 0);", "  }", "}",
+                  "function placeTrees() {", "  for (let j = 0; j < 5; j++) {", "    addTree(j * 9, 4);", "  }", "}"]) + "\n"  # fmt: skip
+
+
+def edit_fail_turn(emit, sleep, lang="fr"):
+    """The owner's report of 11/12/2026: the same ``project_edit`` refused four times, the file read again between
+    each. The steps are the REAL ones: the refusal is raised by ``exactedit.apply`` on a real text, wrapped as
+    ``codegit_tools`` does, recorded as ``harness/extras.call`` does (``info.studio``), and turned into the page's
+    event by ``HarnessBackend._step_event`` — nothing about the card is written here."""
+    from birds.canvas import exactedit, gitrepo
+    from birds.harness.agent import Step
+    from birds.web.backends import HarnessBackend, step_event
+
+    server = "Projet · Un mini jeu 3D style GTA où on"
+
+    def studio(tool, title, label, read_only):
+        return {"server": server, "tool": tool, "title": title, "project": True, "label": label, "read_only": read_only}
+
+    n = 0
+
+    def call(tool, args, secs, studio_info, error="", extra=None, result=""):
+        nonlocal n
+        emit(step_event(n, tool, args, "running", info={"studio": dict(studio_info)}))
+        sleep(secs)
+        step = Step(generation=0, tool=tool, arguments=args)
+        step.decision, step.seconds, step.result, step.chars = "allow", secs, result, len(result)
+        step.info = {"studio": dict(studio_info), **(extra or {})}
+        if error:
+            step.error = error
+            step.info["studio"]["failed"] = {"code": "tool_error", "detail": ""}  # what extras.call records today
+        emit(HarnessBackend._step_event(n, step, lang))
+        n += 1
+
+    def refusal(edits):
+        try:
+            exactedit.apply(GAME, edits)
+        except exactedit.EditError as e:
+            return str(gitrepo.GitError("edit_failed", str(e)))
+        raise AssertionError("the rig's edit was meant to be refused")
+
+    read = studio("project_read", "Lire un fichier", "Lecture d'un fichier", True)
+    edit = studio("project_edit", "Modifier (commit)", "Modification", False)
+    wrong = [{"old": " for (let i = -2; i < 14; i++) {", "new": " for (let i = 0; i < 6; i++) {"}]
+    args = {"path": "index.html", "edits": wrong, "message": "Corriger la boucle de positionnement des voitures"}
+    emit({"type": "reflexion", "level": "faucon", "auto": True})
+    sleep(0.8)
+    call("project_files", {}, 0.3, studio("project_files", "Fichiers du projet", "Fichiers du projet", True))
+    for _ in range(4):
+        call("project_read", {"path": "index.html"}, 0.4, read, result=GAME)
+        call("project_edit", args, 0.6, edit, error=refusal(wrong))
+    twice = [{"old": "  }\n}", "new": "  }\n  spawnPlayer();\n}"}]
+    call("project_edit", {"path": "index.html", "edits": twice, "message": "Placer le joueur après le décor"}, 0.6, edit,
+         error=refusal(twice))  # fmt: skip
+    good = [{"old": "    addCar(i * 12, 0);", "new": "    addCar(i * 12 + 20, 0);"}]
+    files = [{"path": "index.html", "plus": 1, "minus": 1}]
+    view = {"kind": "diff", "files": files, "rows": [["@", "@@ -2,3 +2,3 @@"], [" ", "  for (let i = -2; i < 12; i++) {"],
+                                                     ["-", "    addCar(i * 12, 0);"], ["+", "    addCar(i * 12 + 20, 0);"],
+                                                     [" ", "  }"]]}  # fmt: skip
+    call("project_edit", {"path": "index.html", "edits": good, "message": "Écarter les voitures du joueur"}, 0.7,
+         {**edit, "view": view}, extra={"work": {"kind": "edit", "sha": "5c1e9a2", "files": files}},
+         result="Saved as version 5c1e9a2")
+    text = ("Les voitures démarraient sur le joueur, d'où la collision dès le départ : elles sont maintenant placées "
+            "20 unités plus loin.")  # fmt: skip
+    for i in range(0, len(text), 14):
+        emit({"type": "delta", "content": text[i:i + 14]})
+        sleep(0.05)
+    emit({"type": "answer", "content": text, "sources": [], "widgets": [], "charts": [], "files": []})
+
+
 def card_turn(emit, sleep):
     """A pre-called tool's card arrives long before the answer (the owner's « fiches »)."""
     from birds.web import demo_widgets
@@ -164,7 +235,9 @@ def install() -> None:
                 ctx.emit(event)
 
         emit({"type": "user", "content": last, "conv_lang": "fr", "conv_lang_src": "text"})
-        if word.startswith("rig work"):
+        if word.startswith("rig edit-fail"):
+            edit_fail_turn(emit, sleep, "en" if getattr(request, "lang", "fr") == "en" else "fr")
+        elif word.startswith("rig work"):
             work_turn(emit, sleep, fail="fail" in word)
         elif word.startswith("rig notes"):
             notes_turn(emit, sleep)

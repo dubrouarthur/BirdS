@@ -77,7 +77,16 @@ function glyph(name) {
 }
 
 const langOf = (card) => (card?.lang === "en" ? "en" : state.prefs?.lang === "en" ? "en" : "fr");
-const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || null;
+// a version Bird delivered by editing the person's file (« ventes-v3.xlsx », officeedit.js): shown in the grid, read
+// only (its edits would be kept nowhere: the next turn starts from the delivered file, never from the grid's log)
+const deliveredRecs = new Map();
+const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || deliveredRecs.get(name) || null;
+/** The record of a delivered version: the answer's file as the grid reads it. */
+function deliveredRecord(got, family) {
+  const rec = { name: got.name, content: got.data, encoding: "base64", wb: { patches: [] }, delivered: { version: got.version, family } };
+  deliveredRecs.set(got.name, rec);
+  return rec;
+}
 const usable = (att) => att && att.content && !att.lost;
 const save = () => document.dispatchEvent(new CustomEvent("bird:saveconv"));
 const ask = (text) => document.dispatchEvent(new CustomEvent("bird:ask", { detail: text }));
@@ -507,6 +516,36 @@ if (typeof document !== "undefined")
     save();
     refreshViewer(act.name, act.patch.diff?.changed, null, actOf(card, att));
   });
+// a turn of the chat delivered a new version of the workbook open beside the chat (edit_office_file,
+// run_office_script): the grid moves to it at once, said aloud, and stays read only there
+if (typeof document !== "undefined")
+  document.addEventListener("bird:turn", (e) => {
+    const v = viewer;
+    const turns = e.detail?.conv?.turns;
+    if (!v?.root?.isConnected || !v.sheet || !Array.isArray(turns) || turns[turns.length - 1] !== e.detail?.turn) return;
+    const shown = v.att.delivered?.version || 1;
+    const newer = K.newestDelivered([e.detail.turn], v.att.name);
+    if (!newer || newer.version <= shown || newer.name === v.att.name) return;
+    v.att = deliveredRecord(newer, v.att.delivered?.family || v.att.name);
+    v.reload({ focus: false }).then(() => {
+      const msg = fill(v.w.deliveredShown, { n: newer.version });
+      if (v.live) v.live.textContent = msg;
+      announce(msg);
+    }).catch(() => {});
+  });
+
+/** Open a version Bird delivered (the « Ouvrir dans le tableur » of its card, officeedit.js). */
+export async function openDelivered(file, { lang = langOf({}) } = {}) {
+  const fam = K.officeFamily(file);
+  const got = K.newestDelivered(state.conv?.turns, file);
+  const exact = (state.conv?.turns || []).flatMap((t) => (t?.role === "assistant" && Array.isArray(t.files) ? t.files : []))
+    .reverse().find((f) => f?.name === file && typeof f.data === "string" && f.data);
+  if (!exact && !got) return toast(L(lang).fileGone, "info");
+  const att = (state.conv?.attachments || []).find((a) => { const x = K.officeFamily(a.name); return x.stem === fam.stem && x.ext === fam.ext; });
+  deliveredRecord(exact ? { name: file, data: exact.data, version: fam.n } : got, att?.name || `${fam.stem}${fam.ext}`);
+  return openViewer(exact ? file : got.name, { lang });
+}
+
 const FULL_KEY = "bird.wb.full";
 const ASSIST_COLUMN = 760; // the viewer's width from which the Bird panel is a column (a bottom sheet below)
 const narrow = (px) => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches;
@@ -538,6 +577,12 @@ async function canvasHost() {
 export async function openViewer(name, { lang = langOf({}), at = null, changed = null } = {}) {
   await ensureCss();
   const w = L(lang);
+  // the person's file that Bird has since edited: the grid opens the newest delivered version, never the old one
+  const newer = K.newestDelivered(state.conv?.turns, name);
+  if (newer && newer.name !== name && K.officeFamily(newer.name).n > K.officeFamily(name).n) {
+    deliveredRecord(newer, K.officeFamily(name).n === 1 ? name : record(name)?.delivered?.family || name);
+    name = newer.name;
+  }
   const att = record(name);
   if (!usable(att)) return toast(w.fileGone, "info");
   const opener = document.activeElement;
@@ -840,7 +885,7 @@ class Viewer {
     this.tools = h("div", { class: "wb-vtools", id: toolsId,
       // a narrow pane: the popover closes once one of its actions is used (not while the download list opens)
       onclick: (e) => e.target.closest?.(".wb-btn, .wb-dl-item") && !e.target.closest("summary") && this.setMore(false) },
-      versionSel, this.undoBtn, downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
+      ...(this.att.delivered ? [] : [versionSel, this.undoBtn]), downloadMenu(this.att, this.lang, this.sheet.name)); // prettier-ignore
     this.moreBtn = h("button", { type: "button", class: "btn btn-quiet btn-icon wb-more", "aria-label": w.tools, title: w.tools,
       "aria-expanded": "false", "aria-controls": toolsId, onclick: () => this.setMore(!this.top.classList.contains("is-wbmore")) },
       icon("more")); // prettier-ignore
@@ -848,7 +893,7 @@ class Viewer {
     this.top = h("header", { class: "wb-vtop" },
       h("span", { class: "wb-badge", "aria-hidden": "true" }, icon("make_sheet")),
       h("h2", { class: "wb-vtitle", text: this.att.name }),
-      chip(fill(w.version, { n: this.version }), "wb-ver"),
+      chip(fill(w.version, { n: this.att.delivered?.version || this.version }), "wb-ver"),
       this.tools,
       // « Demander à Bird »: the Bird panel opens beside the grid (or under it), the workbook stays open
       // (sheet-assist.js); in the bar itself, never folded into « ⋯ »: an icon when the pane is narrow
@@ -872,8 +917,12 @@ class Viewer {
       "aria-expanded": String(!!this.fmtOpen), "aria-controls": fmtId, onclick: () => this.setFmt(!this.fmtOpen) }, glyph("format")); // prettier-ignore
     this.fbar.addEventListener("focus", () => this.placeFloat()); // typing in a cell: the selection's button steps aside
     this.fbar.addEventListener("blur", () => this.placeFloat());
-    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` }, this.fmtBar,
-      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.fmtBtn, names)); // prettier-ignore
+    // a version Bird delivered: said above the formula line (read only, how to change it), in place of « Mise en forme »
+    const note = this.att.delivered
+      ? h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: fill(w.delivered, { n: this.att.delivered.version }) }))
+      : null;
+    const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` }, note || this.fmtBar,
+      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.att.delivered ? null : this.fmtBtn, names)); // prettier-ignore
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint() }); // prettier-ignore
@@ -1919,8 +1968,16 @@ class Viewer {
   // -- changes: every one is a patch (the formula gate refuses an error), then a new version
   /** `op`: one op, or the ops of one change (a formatting on several ranges): one patch, one version, one « Annuler ».
    * `plain`: a change of look only — the cells are not tinted as « modified » (the tint would hide the new look). */
+  /** A version Bird delivered is shown, not edited here (its changes would be kept nowhere): said, never silent. */
+  readOnly() {
+    if (!this.att?.delivered) return false;
+    toast(this.w.deliveredOnly, "info");
+    return true;
+  }
+
   async commit(op, title = "", confirmed = false, { plain = false } = {}) {
     const w = this.w;
+    if (this.readOnly()) return;
     if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
     try {
       const res = await (await call("apply", this.att, this.lang, { patch: { ops: Array.isArray(op) ? op : [op], origin: "user", ...(title ? { title } : {}) },
@@ -2241,6 +2298,7 @@ class Viewer {
   }
 
   async redo() {
+    if (this.readOnly()) return;
     const back = (this.redos || []).pop();
     // only on the version it was undone from: a turn of the chat in between makes another history (nothing to redo)
     if (!back || back.at !== K.logOf(this.att).length) return (this.redos = []), undefined;
@@ -2253,6 +2311,7 @@ class Viewer {
   }
 
   async undo() {
+    if (this.readOnly()) return;
     const gone = K.undoPatch(this.att);
     if (!gone) return;
     (this.redos ||= []).push({ patch: gone, at: K.logOf(this.att).length }); // Ctrl+Y brings it back, until something else is done
@@ -2264,7 +2323,7 @@ class Viewer {
   }
 
   async restore(n) {
-    if (!n || n === this.version) return;
+    if (!n || n === this.version || this.readOnly()) return;
     if (n > this.version) return;
     K.restoreVersion(this.att, n);
     save();

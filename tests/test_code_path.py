@@ -448,10 +448,10 @@ class FakeRunner:
 
     def post(self, url, json=None, **kw):
         self.calls.append([c["name"] for c in json["accept"]])
-        rows = [{"name": c["name"], "ran": i == 0, "pass": i == 0 and self.verdicts[c["name"]],
+        rows = [{"name": c["name"], "ran": i == 0, "pass": i == 0 and self.verdicts.get(c["name"], True),
                  "why": "" if i == 0 else "not run: the check's time was spent", "timeout": i > 0, "facts": {}}
                 for i, c in enumerate(json["accept"])]  # fmt: skip
-        if not self.verdicts[json["accept"][0]["name"]]:
+        if not self.verdicts.get(json["accept"][0]["name"], True):
             rows[0]["why"] = "nothing visible changed on the page after the steps"
 
         class R:
@@ -473,7 +473,8 @@ def test_checks_the_browser_had_no_time_for_are_played_again_alone_and_never_cal
     checks = [{"name": n, "steps": [{"do": "press", "key": "p"}], "expect": {"moving": True}} for n in names]
     fake = FakeRunner({"lancer": True, "piloter": True, "pause": False, "reprise": True})
     res = acceptance.run(cfg, doc, (canvas_web.FRAME_HTML, canvas_web.FRAME_CSP), checks, session="s", client=fake)
-    # three calls at most: each plays what the one before had no time for
+    # three calls at most: each plays what the one before had no time for (no call left to look at the page at
+    # load: acceptance.AT_LOAD_CHECK is never sent with the model's checks, it would take their time)
     assert fake.calls == [names, names[1:], names[2:]]
     assert [(o.name, o.passed, o.timed) for o in res.outcomes] == [
         ("lancer", True, False), ("piloter", True, False), ("pause", False, False), ("reprise", False, True)]

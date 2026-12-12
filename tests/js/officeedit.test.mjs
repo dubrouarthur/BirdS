@@ -117,3 +117,11 @@ test("nothing found, something lost, and hostile text from the file stays text",
   assert.match(sp(oe.officeEditText(CARD)), /- paragraphe : « Rapport Acme 2026 » → « Rapport Orion 2026 »/);
   assert.equal(view({}).file, "");
 });
+
+test("a workbook version offers « Ouvrir dans le tableur », a deck or a first version does not", () => {
+  state.prefs = { ...(state.prefs || {}), lang: "fr" };
+  const x = { ...CARD, kind: "xlsx", file: "ventes-v3.xlsx", name: "ventes.xlsx", version: 3 };
+  assert.equal(view(x).open, "Ouvrir dans le tableur");
+  assert.equal(view(CARD).open, "");
+  assert.equal(view({ ...x, version: 1 }).open, "");
+});

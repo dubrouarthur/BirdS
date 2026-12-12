@@ -425,6 +425,11 @@ MAKE_RETRY = (
     "with the arguments fixed (arrays and objects as JSON values, never as a string), then answer with one sentence. "
     "Never say the tool is unavailable."
 )
+OFFICE_RETRY = (
+    "Your {tool} call on the person's file changed nothing, so no new version exists: {error}. The tool works: call "
+    "{tool} again now with only the corrected operations (or the corrected script), then answer from its report. "
+    "Never answer that it is done, and never promise a correction for later."
+)
 DO_IT_NUDGE = (
     "Do it now, in this turn: call the tool you need (for example read_file on the attached file or image) and then "
     "answer with the result. Do not wait for the user to confirm."
@@ -1029,6 +1034,15 @@ def _made_file(run, ctx: Context) -> bool:
         # a new version of the person's own file, delivered by edit_office_file / run_office_script (live 11/12/2026:
         # « Le fichier n'est pas encore créé : « Créer le fichier »… » written under the delivered -v2.pptx)
         isinstance(e, dict) and e.get("delivered") for e in getattr(ctx, "office_reports", None) or [])
+
+
+def _office_unfinished(run, ctx: Context):
+    """The turn's last step is an edit_office_file / run_office_script that changed nothing, and no version of an
+    office file was delivered in the turn: that step (its error is what the model must fix), else None."""
+    last = run.steps[-1] if run.steps else None
+    if last is None or last.tool not in ("edit_office_file", "run_office_script") or not last.error:
+        return None
+    return None if _made_file(run, ctx) else last
 
 
 def _runner_gave(run) -> bool:
@@ -3657,6 +3671,7 @@ class Agent:
                             and not run.privacy and not correcting and not canvas
                             and not turnchecks.small_talk(ctx.request, history)
                             and agentfirst.should_send_back(content, ctx.request, run.steps)
+                            and _office_unfinished(run, ctx) is None
                             and time.monotonic() < deadline - 15):  # fmt: skip
                         # a give-up while relevant tools were never tried (the production failure of 10/12/2026: a
                         # web search refused with 429, then « je ne peux pas remplir le tableau » with the official
@@ -3743,6 +3758,10 @@ class Agent:
                         continue
                     bad_make = next((s for s in reversed(run.steps) if s.tool.startswith("make_") and s.tool != "make_chart"
                                      and s.decision == "rejected" and s.error), None)  # fmt: skip
+                    if bad_make is None:
+                        # live 11/12/2026 (excel-charts r2X): a formula refused the whole edit, the answer said so and
+                        # promised a fix it never made. The reason goes back once, like a refused make_*
+                        bad_make = _office_unfinished(run, ctx)
                     if (bad_make is not None and not make_retried and not canvas and not _made_file(run, ctx)
                             and bad_make.tool in offered_names and gen < cfg.max_steps + spare
                             and time.monotonic() < deadline):  # fmt: skip
@@ -3755,8 +3774,9 @@ class Agent:
                             self._reset("check")
                         messages.append({"role": "assistant", "content": parsed["content"],
                                          "reasoning_content": parsed["reasoning"]})  # fmt: skip
-                        messages.append({"role": "tool", "content": MAKE_RETRY.format(
-                            tool=bad_make.tool, error=str(bad_make.error)[:400])})  # fmt: skip
+                        retry = OFFICE_RETRY if bad_make.tool in ("edit_office_file", "run_office_script") else MAKE_RETRY
+                        messages.append({"role": "tool", "content": retry.format(
+                            tool=bad_make.tool, error=str(bad_make.error)[:600 if retry is OFFICE_RETRY else 400])})  # fmt: skip
                         gen += 1
                         continue
                     draft_why = "" if file_nudged or canvas or ctx.drafts or "draft_email" not in offered_names else (

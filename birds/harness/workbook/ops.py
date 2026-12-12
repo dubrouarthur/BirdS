@@ -552,9 +552,39 @@ def op_clear(state, op, touched):
     return {"n": n, "range": a.text()}
 
 
+def _first_row_check(formula: str, a) -> None:
+    """A formula filled down a range is the FIRST cell's: refused when every cell it reads on its own sheet is on
+    one other row of that range (« =B4+C4 » for D2:D13: each total would add the figures of two rows further down,
+    and the last two would read empty cells). Live 11/12/2026, multi-turn journey MB: « ajoute une colonne total »
+    wrote D2 = B4 + C4 (the row of the planner's example) and said so. The reason gives the formula of the first
+    row, so the model can correct it."""
+    if a.rows < 2:
+        return
+    rows = set()
+    for sh, r0, _c0, r1, _c1 in F.references(formula, a.sheet):
+        if (sh or a.sheet).lower() != a.sheet.lower():
+            continue
+        if r0 != r1:
+            return  # a range (=SUM(B2:B13)): not this mistake
+        rows.add(r0)
+    if len(rows) != 1:
+        return
+    row = next(iter(rows))
+    if row == a.r0 or not a.r0 < row <= a.r1 or "$" in formula:
+        return
+    fixed = F.translate(formula, cell_name(row, a.c0), cell_name(a.r0, a.c0))
+    raise PatchError(
+        f"the formula is written for the first cell {cell_name(a.r0, a.c0)} and filled down, but it reads row {row}: "
+        f"write {fixed}",
+        f"la formule est celle de la première cellule {cell_name(a.r0, a.c0)}, recopiée vers le bas, mais elle lit la "
+        f"ligne {row} : écris {fixed}")  # fmt: skip
+
+
 def op_set_formula(state, op, touched):
     a = resolve(state, op["range"])
     fill = op.get("fill") or ("down" if a.rows > 1 else "right" if a.cols > 1 else "none")
+    if fill == "down":
+        _first_row_check(op["formula"], a)
     cells = [(a.sheet, r, c) for r, c in a.cells()]
     stored, vals, unchecked = gate(state, op["formula"], cells, fill_from=(a.r0, a.c0))
     ws = _ws(state, a.sheet)

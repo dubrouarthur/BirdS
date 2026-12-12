@@ -2165,3 +2165,23 @@
 .wb-c.is-bird-pending.has-bg {
   background: transparent;
 }
+/* a version Bird delivered (edit_office_file), shown read only above the grid */
+.wb-delivered {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.wb-delivered .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+  color: var(--accent);
+}

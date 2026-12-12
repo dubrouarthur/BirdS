@@ -174,7 +174,10 @@ EDIT_DESC = (
     "Operations: set_text {id, text} (a paragraph, a shape, a table cell such as t1.r2.c3, notes; lines split by "
     "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
     "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
-    "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; add_rows {id: a table "
+    "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; move_slide {id: « s3 », "
+    "position: its new number, 1 = first} (the slide and everything on it moves, the others keep their order); "
+    "format_text {id: a paragraph « p1 » or a shape « s2.3 », bold?, italic?, align?: left|center|right|justify} "
+    "(the look of the text, never its words); add_rows {id: a table "
     "or « Sheet! », rows: [[cells]]}; set_value {id: « Sheet!A1 » or a range « Sheet!F2:F41 », value, format?} (a "
     "formula is written for the FIRST cell with real A1 references, =AVERAGE(Ventes!B2:B4), and is filled down the "
     "range, its references shifting by themselves: never a template such as B{r}; format is an Excel number "
@@ -185,7 +188,9 @@ EDIT_DESC = (
     "values become the categories; the report says the exact ranges used; a computed series such as a moving "
     "average or a trend is first a COLUMN of formulas, one per row, written with set_value on a range, and the "
     "chart then plots that column); add_sheet {id: « Name! »}; set_theme "
-    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB}. Each operation is applied or refused on its own: a "
+    "{colors: {accent1: RRGGBB, …}, background?: RRGGBB} (the theme of the file's template), or {theme: corporate "
+    "(navy, vivid blue) | modern (slate grey, teal) | warm (brown, orange) | forest (greens)} for a deck Bird made "
+    "(its map says « a deck made by Bird »: its slides and charts are painted again in that look). Each operation is applied or refused on its own: a "
     "refused one comes back with its reason while the others are done, so call again in the same turn with ONLY "
     "the corrected operations. The result is a report verified by Bird: tell the person only what it shows. An "
     "empty list of operations on « name-v2.ext » restores that version as the newest."
@@ -260,6 +265,13 @@ def _next_path(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
 
     stem, ext, _ = family(src.name)
     n = max(got) + 1
+    if max(got) == 1 and ext == ".xlsx":
+        # the person's workbook already changed in the Classeur (its card said « version 2, 3… »: the browser's
+        # patch log, replayed on this copy by workbook/hooks._as_seen): the file's next version comes after those,
+        # never a second « version 2 » (journey MB, 11/12/2026)
+        from birds.harness.workbook import agenttool
+
+        n = max(n, agenttool.patch_count(ctx.workspace, got[1].name) + 2)
     if n > MAX_VERSIONS:
         raise guard.ToolError("this file already has 99 versions")
     out = Path(ctx.workspace).resolve() / OUT_DIR
@@ -340,6 +352,14 @@ def model_text(entry: dict) -> str:
         lines.append("Applied: " + "; ".join(rep["applied"][:20]))
     if rep["refused"]:
         lines.append("REFUSED (not done): " + "; ".join(rep["refused"][:20]))
+    if rep.get("values"):
+        lines.append("Values of the formulas written, computed by Bird: " + "; ".join(
+            x.removeprefix("values ") for x in rep["values"][:8]))  # fmt: skip
+    if rep.get("warnings"):
+        # (live 11/12/2026, second lot: a total filled down read B3:B14, B4:B15… and the summary was wrong without
+        # a word; the model now reads what its formulas give and fixes them in the same turn)
+        lines.append("CHECK THESE FORMULAS (written, but their values may not be what was asked; fix them now with "
+                     "set_value if so): " + "; ".join(x.removeprefix("warning ") for x in rep["warnings"][:6]))
     kept = ", ".join(f"{p['what']} {p['after']}" for p in rep["preserved"] if p["kept"])
     lines.append(f"Preserved: {kept}." if kept else "")
     lost = _lost(rep)
@@ -693,6 +713,18 @@ _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
      "graphique en {id} : aucune valeur numérique dans {r}"),
     (r"^operation (?P<n>\d+): (?P<why>.*)$", "opération {n} : {why}"),
     (r"^set_theme background.*$", "fond : ce fichier n'a pas de fond de thème modifiable"),
+    (r"^set_theme theme=(?P<t>\w+): this deck was not made by Bird.*$",
+     "style « {t} » : cette présentation n'a pas été faite par Bird (ses couleurs sont celles de son modèle)"),
+    (r"^set_theme theme=(?P<t>\w+): a deck goes from a light look to the dark one.*$",
+     "style « {t} » : passer d'un style clair au style sombre se fait en refaisant la présentation"),
+    (r"^set_theme theme=(?P<t>\w+): the deck already has this look$", "style « {t} » : c'est déjà le style de la présentation"),
+    (r"^move_slide (?P<id>.+?) to position (?P<n>\d+): the deck has (?P<k>\d+) slides$",
+     "déplacer {id} en position {n} : la présentation n'a que {k} diapos"),
+    # workbook/ops._first_row_check, as edit_office_file's set_value logs it (review 12/12/2026: shown in English)
+    (r"^set_value on (?P<id>.+?): the formula is written for the first cell (?P<c>\w+) and filled down, but it reads "
+     r"row (?P<r>\d+): write (?P<f>.+)$",
+     "{id} : la formule est celle de la première cellule {c}, recopiée vers le bas, mais elle lit la ligne {r} "
+     "(formule attendue : {f})"),
 ))  # fmt: skip
 
 

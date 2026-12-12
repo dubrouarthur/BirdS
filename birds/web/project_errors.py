@@ -34,9 +34,11 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "Le texte à remplacer apparaît plusieurs fois dans {file} : Bird ne sait pas lequel changer.",
         "The text to replace appears several times in {file}: Bird cannot tell which one to change.",
     ),
+    # the text to replace is missing and the replacement stands somewhere in the file: the change may be made
+    # already, or the text to replace was misquoted (exactedit._done); the page says what is known, never « done »
     "edit_done": (
-        "Ce changement est déjà présent dans {file}.",
-        "This change is already in {file}.",
+        "Le texte à remplacer n'est pas dans {file}, mais le texte de remplacement s'y trouve déjà.",
+        "The text to replace is not in {file}, but the replacement text is already there.",
     ),
     "edit_empty": (
         "Aucun texte à remplacer n'a été indiqué pour {file}.",

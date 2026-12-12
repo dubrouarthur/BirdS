@@ -272,9 +272,11 @@ TODO_MAX = 12
 WORK_DESC = {
     "project_edit": "Change one file of the open code project with exact replacements: each edit replaces the text "
                     "`old` (quoted exactly as in the file, without line numbers; it must match once unless "
-                    "replace_all) by `new`. All edits apply or none. Saved as a new version (git commit) with "
-                    "`message`: one imperative line ≤ 72 characters. On failure the error shows the nearest lines. "
-                    "The file must have been read first (project_read).",
+                    "replace_all; when it is in the file several times, `line` gives the line number of the one to "
+                    "change) by `new`. All edits apply or none. Saved as a new version (git commit) with "
+                    "`message`: one imperative line ≤ 72 characters. On failure the error shows the file's lines: "
+                    "correct the call from them, without reading the file again. The file must have been read "
+                    "first (project_read).",
     "project_files": "List the files of the open code project (path and size). `glob` filters (`js/*.js`, "
                      "`**/*.test.js`); sort: \"recent\" lists the most recently changed first.",
     "project_read": "Read a file of the open code project, with line numbers (from_line / to_line for a long file; "
@@ -1359,7 +1361,8 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         tool("project_edit", {"path": path_s, "edits": {"type": "array", "minItems": 1, "maxItems": 20, "items": {
                  "type": "object", "additionalProperties": False, "required": ["old", "new"], "properties": {
                      "old": {"type": "string", "minLength": 1, "maxLength": 20_000},
-                     "new": {"type": "string", "maxLength": 60_000}, "replace_all": {"type": "boolean"}}}},
+                     "new": {"type": "string", "maxLength": 60_000}, "replace_all": {"type": "boolean"},
+                     "line": {"type": "integer", "minimum": 1}}}},
              "message": msg}, ["path", "edits", "message"], run_edit, "write",
              ("Modifier et enregistrer", "Change and save"), ("Modifier (commit)", "Change (commit)")),
         tool("project_write", {"path": path_s, "content": {"type": "string", "maxLength": WRITE_MAX}, "message": msg,

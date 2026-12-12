@@ -135,6 +135,12 @@ def test_deck_themes_by_words_and_cycle():
     # a vague ask no longer cycles to the next preset (design-flex, 03/12/2026): EditIntent asks which style
     assert patch.direct_ops("change le thème", d) is None
     assert patch.direct_ops("change le design", d) is None
+    # « plus sobre » compares with the look shown: the model restyles (journey MA t3, 11/12/2026: « sobre » named
+    # the deck's own theme and the answer was « déjà ainsi »); a theme said by its name is still applied as said
+    d = dsl.parse("---\ntitle: T\ntheme: corporate\n---\n# A\n- x\n# B\n- y\n", "deck")
+    for ask in ("rends le style plus sobre", "un style un peu moins sombre", "make the look less dark"):
+        assert patch.direct_ops(ask, d) is None, ask
+    assert patch.direct_ops("passe au style sobre", d)[0] == [{"op": "theme", "theme": "corporate"}]
 
 
 def test_css_palettes_mirror_the_pptx_palettes():

@@ -5,8 +5,19 @@ match exactly once (or ``replace_all``), two edits may not touch the same lines,
 applied. The error names the edit and the reason, with line numbers, so the model can fix its call instead of
 guessing:
 
-- « edit 2: 3 matches (lines 40, 88, 131): add a line of context to `old`, or set replace_all »;
+- « edit 2: `old` matches 3 times (lines 40, 88, 131) » followed by each match with the line before and after it,
+  numbered, and the one argument that settles it: ``"line": 88`` (the line of the match to change), or replace_all;
 - « edit 3: not found. Nearest lines 52-58: » followed by those lines, numbered.
+
+An error is written so that the next call can be right without reading the file again (the file has not changed):
+it shows the lines themselves. Owner's report, 11/12/2026 (production, « Mini GTA 3D »): the same one-line edit of
+a `for` loop failed three times in six seconds, the file read again in between; the error named line numbers but
+showed no line, or said « this change looks done already » because the replacement's text stood somewhere else in
+the file (docs/measures/edit-failures-2026-12-11.md).
+
+When `old` is found several times, two things settle it without a guess: the edit's ``line`` (the match that
+covers that line of the file, as project_read numbers it), or `old` being a whole line of the file in exactly one
+place while its other occurrences are parts of longer lines (« x = 1 » against « max = 10 »).
 
 Matching is a cascade, deterministic and never a guess (the order of Codex's ``seek_sequence`` and OpenCode's
 ``edit``): the exact text; then the same lines with trailing spaces set aside; then with leading and trailing spaces
@@ -21,6 +32,7 @@ Pure functions: no I/O, no git. ``birds/canvas/code.py`` keeps the SEARCH/REPLAC
 
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import re
 from dataclasses import dataclass
@@ -35,7 +47,12 @@ _ASCII = str.maketrans({"’": "'", "‘": "'", "‚": "'", "“": '"', "”": '
 
 
 class EditError(ValueError):
-    """An edit that cannot be applied: the message is meant for the model (what failed, where, what to do)."""
+    """An edit that cannot be applied: the message is meant for the model (what failed, where, what to do).
+    ``near``: on a miss, the line ranges (0-based, end excluded) of the file closest to `old`."""
+
+    def __init__(self, message: str, near: list[tuple[int, int]] | None = None):
+        super().__init__(message)
+        self.near = near or []
 
 
 @dataclass
@@ -44,6 +61,7 @@ class Span:
     end: int  # one past its last line
     how: str  # exact | rstrip | strip | ascii
     exact_at: int = -1  # character offset when ``how == "exact"`` and the match is not on whole lines
+    note: str = ""  # how one of several matches was chosen (``line``, the only whole line), said in the result
 
 
 def _lead(line: str) -> str:
@@ -55,7 +73,8 @@ def reindent(found: list[str], old: list[str], new: list[str]) -> list[str]:
     the first non-blank line pair: the file's indentation is the model's plus a prefix (added to every non-blank
     replacement line) or minus one (taken from the lines that start with it). When ``new`` already carries the
     file's indentation (the model quoted ``old`` flush left but wrote ``new`` in place), it is written as is: never
-    indented twice. Anything else: ``new`` as written."""
+    indented twice. When the two indentations are of different kinds (a tab against spaces) and ``new`` carries the
+    model's own, that prefix is swapped for the file's. Anything else: ``new`` as written."""
     pair = next(((f, o) for f, o in zip(found, old, strict=False) if f.strip() and o.strip()), None)
     if pair is None:
         return new
@@ -74,6 +93,10 @@ def reindent(found: list[str], old: list[str], new: list[str]) -> list[str]:
     if gave.endswith(have):
         drop = gave[: len(gave) - len(have)]
         return [ln[len(drop):] if ln.startswith(drop) else ln for ln in new]
+    if gave and all(ln.startswith(gave) for ln in new if ln.strip()):
+        # another kind of indentation altogether (the file has a tab, the model typed spaces in `old` and in `new`
+        # alike): the model's prefix is swapped for the file's, what follows it is kept
+        return [have + ln[len(gave):] if ln.strip() else ln for ln in new]
     return new
 
 
@@ -94,6 +117,15 @@ def _line_matches(lines: list[str], want: list[str]) -> tuple[list[int], str]:
         if got:
             return got, how
     return [], ""
+
+
+def _whole_lines(lines: list[str], want: list[str]) -> list[int]:
+    """Start lines where ``want`` is whole lines of the file, leading and trailing spaces set aside."""
+    n, w = len(want), [x.strip() for x in want]
+    if not n or n > len(lines):
+        return []
+    norm = [x.strip() for x in lines]
+    return [i for i in range(len(lines) - n + 1) if norm[i] == w[0] and norm[i : i + n] == w]
 
 
 _WORD = re.compile(r"\w+")
@@ -149,48 +181,109 @@ def numbered(lines: list[str], a: int, b: int) -> str:
     return "\n".join(f"{i + 1:>5}  {lines[i]}" for i in range(a, b))
 
 
-def _find(text: str, lines: list[str], old: str, idx: int, replace_all: bool) -> list[Span]:
+MANY_SHOWN = 6  # matches shown with their context when `old` is found several times
+
+
+def _many(lines: list[str], spans: list[tuple[int, int]], idx: int, count: int, what: str, line: int | None) -> EditError:
+    """`old` found ``count`` times and nothing settles which: every match (the first MANY_SHOWN) with the line
+    before and after it, and the one argument to add. The first line keeps « matches N times (lines …) »: the page
+    reads the count and the lines from it (birds/web/project_errors.py)."""
+    where = ", ".join(str(a + 1) for a, _ in spans[:8]) + (", …" if count > 8 else "")
+    shown = "\n...\n".join(numbered(lines, max(0, a - 1), min(len(lines), b + 1)) for a, b in spans[:MANY_SHOWN])
+    first = spans[0][0] + 1
+    miss = f" No match covers line {line}." if line else ""
+    return EditError(
+        f"edit {idx}: `old` matches {count} {what} (lines {where}):{miss}\n{shown}\n"
+        f"To change one of them, send this same edit with \"line\": the number of the line where that match starts "
+        f"(for the first one: \"line\": {first}); to change all {count}, set \"replace_all\": true. The file has not "
+        "changed: do not read it again.")  # fmt: skip
+
+
+def _pick(spans: list[Span], line: int | None) -> Span | None:
+    """The one match that covers ``line`` (1-based, as project_read numbers it), when exactly one does."""
+    if not line:
+        return None
+    got = [s for s in spans if s.start <= line - 1 < s.end]
+    return dataclasses.replace(got[0], note=f"the match at line {got[0].start + 1} was changed (\"line\": {line})") \
+        if len(got) == 1 else None  # fmt: skip
+
+
+def _find(text: str, lines: list[str], old: str, idx: int, replace_all: bool, line: int | None = None) -> list[Span]:
     count = text.count(old)
     if count > MAX_MATCHES:
         raise EditError(f"edit {idx}: `old` matches {count} times: more than {MAX_MATCHES} at once is refused. "
                         "Quote a longer `old`, or rewrite the file with project_write.")  # fmt: skip
-    if count == 1 or (count > 1 and replace_all):
-        spans, at, line, seen = [], 0, 0, 0
+    height = old.count("\n") + (0 if old.endswith("\n") else 1)
+    want = old.removesuffix("\n").split("\n")
+    if count:
+        spans, at, row, seen = [], 0, 0, 0
         for _ in range(count):
             pos = text.index(old, at)
-            line += text.count("\n", seen, pos)  # counted from the previous match: linear in the file
+            row += text.count("\n", seen, pos)  # counted from the previous match: linear in the file
             seen = pos
             # the lines ``old`` touches: a final newline ends its last line, it does not reach into the next one
-            spans.append(Span(line, line + old.count("\n") + (0 if old.endswith("\n") else 1), "exact", pos))
+            spans.append(Span(row, row + height, "exact", pos))
             at = pos + len(old)
-        return spans
-    if count > 1:
-        starts, at = [], 0
-        for _ in range(min(count, 8)):
-            pos = text.index(old, at)
-            starts.append(text.count("\n", 0, pos) + 1)
-            at = pos + len(old)
-        where = ", ".join(map(str, starts)) + (", …" if count > 8 else "")
-        raise EditError(f"edit {idx}: `old` matches {count} times (lines {where}): add a line of context to `old` "
-                        "so it matches once, or set replace_all to change every match.")  # fmt: skip
-    want = old.removesuffix("\n").split("\n")
+        if count == 1 or replace_all:
+            return spans
+        one = _pick(spans, line)
+        if one is not None:
+            return [one]
+        # `old` is a whole line (or whole lines) of the file in exactly one place, its other occurrences are parts
+        # of longer lines: that place is the one quoted (« x = 1 » against « max = 10 »). Counted with the
+        # indentation set aside: « x = 1 » at the top and « ····x = 1 » in a function are two whole lines, and
+        # which one a flush-left quote meant is a guess (review 12/12/2026), so the error lists both
+        whole, how = _line_matches(lines, want)
+        if len(whole) == 1 and how in ("rstrip", "strip") and len(_whole_lines(lines, want)) == 1:
+            return [Span(whole[0], whole[0] + len(want), how, note=(
+                f"`old` is also part of {count - 1} longer line{'s' if count > 2 else ''}; the one place where it "
+                f"is the whole line (line {whole[0] + 1}) was changed"))]  # fmt: skip
+        raise _many(lines, [(s.start, s.end) for s in spans], idx, count, "times", line)
     starts, how = _line_matches(lines, want)
     if len(starts) > MAX_MATCHES:
         raise EditError(f"edit {idx}: `old` matches {len(starts)} places: more than {MAX_MATCHES} at once is "
                         "refused. Quote a longer `old`.")  # fmt: skip
-    if len(starts) == 1 or (starts and replace_all):
-        return [Span(s, s + len(want), how) for s in starts]
-    if starts:
-        where = ", ".join(str(s + 1) for s in starts[:8])
-        raise EditError(f"edit {idx}: `old` matches {len(starts)} places once spacing is set aside (lines {where}): "
-                        "quote it exactly, with a line of context, or set replace_all.")  # fmt: skip
+    found = [Span(s, s + len(want), how) for s in starts]
+    if len(found) == 1 or (found and replace_all):
+        return found
+    if found:
+        one = _pick(found, line)
+        if one is not None:
+            return [one]
+        raise _many(lines, [(s.start, s.end) for s in found], idx, len(found), "places once spacing is set aside", line)
     near = _nearest(lines, old)
     if not near:
         raise EditError(f"edit {idx}: `old` is not in the file, and nothing in it is close. Read the file again "
                         "(project_read) and quote its lines exactly.")  # fmt: skip
     shown = "\n...\n".join(f"lines {a + 1}-{b}:\n{numbered(lines, a, b)}" for a, b in near)
     raise EditError(f"edit {idx}: `old` is not in the file. The nearest lines are:\n{shown}\nQuote the lines exactly "
-                    "as they are (without the line numbers), then call project_edit again.")  # fmt: skip
+                    "as they are (without the line numbers), then call project_edit again. The file has not "
+                    "changed: do not read it again.", near)  # fmt: skip
+
+
+def _done(text: str, lines: list[str], new: str, idx: int, err: EditError) -> EditError:
+    """`old` is not in the file and the text of `new` is. Either the change was made already (this same edit sent
+    twice), or `old` was misquoted and `new` happens to stand somewhere else (a common line: another loop with the
+    same bounds). The file alone cannot tell which, so the error shows where `new` is and the other lines close to
+    `old`: the model sees which of the two it is, without reading the file again. (Until 11/12/2026 it said « this
+    change looks done already. Read the file to check », whatever the place: a wrong diagnosis in the second case,
+    and the nearest lines were withheld.)"""
+    at = text.index(new)
+    a = text.count("\n", 0, at)
+    b = min(len(lines), a + new.removesuffix("\n").count("\n") + 1)
+    more = text.count(new) - 1
+    here = numbered(lines, a, min(b, a + 8)) + ("\n..." if b > a + 8 else "")
+    others = [(x, y) for x, y in err.near if y <= a or x >= b]
+    close = "\n...\n".join(f"lines {x + 1}-{y}:\n{numbered(lines, x, y)}" for x, y in others)
+    return EditError(
+        f"edit {idx}: `old` is not in the file, but `new` already is (line{'s' if b - a > 1 else ''} "
+        f"{a + 1}{f'-{b}' if b - a > 1 else ''}{f', and {more} more place' + ('s' if more > 1 else '') if more else ''}):\n"
+        f"{here}\nIf that is the place you meant to change, the change is already made: do not send it again, go on. "
+        + (f"If you meant another place, these are the other lines closest to `old`:\n{close}\nQuote the lines of "
+           "that place exactly as they are (without the line numbers)." if close else
+           "If you meant another place, `old` is not written like that anywhere: quote that place's lines exactly "
+           "as they are.")
+        + " The file has not changed: do not read it again.", err.near)  # fmt: skip
 
 
 @dataclass
@@ -232,17 +325,20 @@ def apply(text: str, edits: list[dict]) -> Result:
             raise EditError(f"edit {n}: `old` is empty. To create or replace a whole file use project_write.")
         if old == new:
             raise EditError(f"edit {n}: `old` and `new` are the same: nothing would change.")
+        at_line = e.get("line")
+        at_line = at_line if isinstance(at_line, int) and not isinstance(at_line, bool) and at_line > 0 else None
         try:
-            found = _find(text, lines, old, n, bool(e.get("replace_all")))
+            found = _find(text, lines, old, n, bool(e.get("replace_all")), at_line)
         except EditError as err:
             if new.strip() and new in text and "not in the file" in str(err):
-                raise EditError(f"edit {n}: `old` is not in the file, but `new` already is: this change looks done "
-                                "already. Read the file (project_read) to check before editing again.") from None  # fmt: skip
+                raise _done(text, lines, new, n, err) from None
             raise
         total += len(found)
         if total > MAX_MATCHES:
             raise EditError(f"more than {MAX_MATCHES} replacements in one call: split the change.")
         for span in found:
+            if span.note:
+                notes.append(f"edit {n}: {span.note}")
             if span.how == "exact":
                 lead = text[starts[span.start] : span.exact_at]
                 if lead and not lead.strip() and old == old.lstrip() and new.startswith(lead):
@@ -270,6 +366,8 @@ def apply(text: str, edits: list[dict]) -> Result:
                 elif a > 0:
                     a -= 1
             plan.append((a, b, repl, n, span.start, span))
+            if span.note and span.how == "rstrip":
+                continue  # the whole line, as quoted: nothing was set aside worth a second note
             notes.append(f"edit {n}: matched with {'trailing spaces' if span.how == 'rstrip' else 'spacing'} set aside"
                          + (" and typographic quotes read as ASCII" if span.how == "ascii" else "")
                          + ("; the new lines got the file's indentation" if span.how != "rstrip" else ""))  # fmt: skip

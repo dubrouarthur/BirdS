@@ -27,8 +27,8 @@ Ids, stable for a given file (they always name the file AS READ, whatever is ins
 - .xlsx: ``<sheet>!<A1>`` a cell, ``<sheet>!<A1>:<B9>`` a range, ``<sheet>!`` the sheet.
 
 Operations (``OP_SCHEMA``): set_text, set_value (a cell, or a range filled down from a formula), insert_after,
-delete, replace_text (everywhere or under an id, run by run: the formatting stays), add_slide, add_rows, set_theme,
-add_chart, add_sheet. An unknown id or a wrong operation is refused by name, never guessed; the result must open
+delete, replace_text (everywhere or under an id, run by run: the formatting stays), add_slide, move_slide, add_rows,
+set_theme, add_chart, add_sheet, set_format, format_text (bold / italic / alignment of a paragraph or a shape). An unknown id or a wrong operation is refused by name, never guessed; the result must open
 again or nothing is returned. Pure, no network: the reading side of a file the person attached, and the writing
 side of the model's operations, in the harness (never code the model wrote: that is officecode.py)."""
 
@@ -55,7 +55,9 @@ HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
                "hlink", "folHlink")  # fmt: skip
 OPS = ("set_text", "set_value", "insert_after", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
-       "add_chart", "add_sheet", "set_format")  # fmt: skip
+       "add_chart", "add_sheet", "set_format", "move_slide", "format_text")  # fmt: skip
+ALIGNS = ("left", "center", "right", "justify")
+LOOKS = ("corporate", "modern", "warm", "forest", "night")  # the looks of the decks Bird makes (tokens.PRESETS)
 MAX_FORMAT = 60
 # an Excel number format as the file stores it: « 0.0% », « #,##0 € », « 0.00 », « dd/mm/yyyy »
 FORMAT_RE = re.compile(r"""^(?=.*[0#?@dmyhsDMYHS])[0-9#?.,% €$£¥"'+()/:;\[\]A-Za-z_*@\\ -]{1,60}$""")
@@ -85,13 +87,17 @@ OP_SCHEMA = {
                   "chart": {"enum": ["bar", "line", "pie"]},
                   "categories": {"type": "string", "maxLength": 80},
                   "values": {"type": "string", "maxLength": 240},
-                  "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT}}},
+                  "format": {"type": "string", "minLength": 1, "maxLength": MAX_FORMAT},
+                  "position": {"type": "integer", "minimum": 1, "maximum": 999},
+                  "bold": {"type": "boolean"}, "italic": {"type": "boolean"},
+                  "align": {"enum": list(ALIGNS)},
+                  "theme": {"enum": list(LOOKS)}}},
 }  # fmt: skip
 # what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id",), "insert_after": ("id", "text"), "delete": ("id",),
           "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
           "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
-          "set_format": ("id", "format")}  # fmt: skip
+          "set_format": ("id", "format"), "move_slide": ("id", "position"), "format_text": ("id",)}  # fmt: skip
 
 
 def kind_of(name: str) -> str | None:
@@ -160,6 +166,27 @@ def _has_page_break(p) -> bool:
                                                   "type") == "page") for el in p._p.iter())  # fmt: skip
 
 
+_ALIGN_NAMES = {"CENTER": "center", "RIGHT": "right", "JUSTIFY": "justify", "DISTRIBUTE": "justify",
+                "LEFT": "left"}  # fmt: skip
+
+
+def _docx_look(p) -> str:
+    """The paragraph's own look as the map shows it and the report compares (« centered, bold »): its alignment when
+    it is not the default, bold / italic when every run that holds text is. '' for a plain paragraph."""
+    out = []
+    a = p.paragraph_format.alignment
+    if a is None and p.style is not None:
+        a = p.style.paragraph_format.alignment
+    name = _ALIGN_NAMES.get(str(a).split(".")[-1].split(" ")[0]) if a is not None else None
+    if name and name != "left":
+        out.append("centered" if name == "center" else f"aligned {name}")
+    runs = [r for r in p.runs if r.text.strip()]
+    for attr in ("bold", "italic"):
+        if runs and all(getattr(r, attr) for r in runs):
+            out.append(attr)
+    return ", ".join(out)
+
+
 def _docx_items(data: bytes) -> list[dict]:
     from docx import Document
 
@@ -170,7 +197,7 @@ def _docx_items(data: bytes) -> list[dict]:
             pics = _docx_pictures(obj)
             items.append({"id": f"p{n}", "type": "paragraph", "style": obj.style.name if obj.style is not None else "",
                           "text": obj.text, "marker": _docx_marker(obj), "pictures": pics,
-                          "page_break": _has_page_break(obj)})  # fmt: skip
+                          "page_break": _has_page_break(obj), "look": _docx_look(obj)})  # fmt: skip
         else:
             rows = list(obj.rows)
             style = obj.style.name if obj.style is not None else ""
@@ -257,6 +284,22 @@ def _master_bg(prs) -> str:
         return ""
 
 
+def _frame_look(tf) -> str:
+    """A shape's text look as the map shows it (« centered, bold »): what every paragraph / run holding text shares,
+    set on the shape itself (what the layout gives is not listed)."""
+    paras = [p for p in tf.paragraphs if p.text.strip()]
+    out = []
+    aligns = {str(p.alignment).split(".")[-1].split(" ")[0] if p.alignment is not None else "" for p in paras}
+    name = _ALIGN_NAMES.get(next(iter(aligns))) if len(aligns) == 1 else None
+    if name and name != "left":
+        out.append("centered" if name == "center" else f"aligned {name}")
+    runs = [r for p in paras for r in p.runs if r.text.strip()]
+    for attr in ("bold", "italic"):
+        if runs and all(getattr(r.font, attr) for r in runs):
+            out.append(attr)
+    return ", ".join(out)
+
+
 def _pptx_items(data: bytes) -> list[dict]:
     from pptx import Presentation
 
@@ -268,7 +311,7 @@ def _pptx_items(data: bytes) -> list[dict]:
         "id": "deck", "type": "deck", "text": "", "slides": len(slides),
         "size": f"{prs.slide_width / 914400:.2f} × {prs.slide_height / 914400:.2f} in",
         "layouts": [lay.name for lay in prs.slide_layouts], "masters": len(prs.slide_masters), "theme": theme,
-        "background": _master_bg(prs)}]
+        "background": _master_bg(prs), "look": bird_look(prs)}]
     for k, s in enumerate(slides, 1):
         items.append({"id": f"s{k}", "type": "slide", "layout": s.slide_layout.name, "text": ""})
         for sh, depth in _walk(s.shapes):
@@ -292,7 +335,8 @@ def _pptx_items(data: bytes) -> list[dict]:
             elif sh.has_text_frame:
                 ph = _ph(sh) if sh.is_placeholder else ""
                 kind = "title" if ph in _TITLES else "text"
-                items.append({**base, "type": kind, "text": sh.text_frame.text, "placeholder": ph})
+                items.append({**base, "type": kind, "text": sh.text_frame.text, "placeholder": ph,
+                              "look": _frame_look(sh.text_frame)})  # fmt: skip
             else:
                 items.append({**base, "type": "shape", "text": ""})
         # always listed, even empty: « écris dans les notes » needs an id to write to (live 10/12/2026)
@@ -302,6 +346,104 @@ def _pptx_items(data: bytes) -> list[dict]:
 
 
 # ------------------------------------------------------------------ reading: .xlsx
+
+
+def _engine(wb):
+    """Bird's own formula engine over an openpyxl workbook (birds/harness/workbook/formula.py: bounded, no eval), or
+    False when the workbook cannot be read by it. A formula openpyxl wrote has no cached value: without this the map,
+    the report and the model saw « =SUM(Ventes!B3:B14) » and never the number it gives."""
+    try:
+        from birds.harness.workbook import formula as F
+        from birds.harness.workbook.model import book_from_openpyxl
+
+        return F.Engine(book_from_openpyxl(wb, "book.xlsx"), max_seconds=1.5)
+    except Exception:  # noqa: BLE001 - the values are a comfort: the formulas alone still read
+        return False
+
+
+def _value_text(v) -> str | None:
+    """A computed value as the map and the report write it: « 172450 », « 0.29 », « #DIV/0! », « Nord »."""
+    from birds.harness.workbook import values as V
+
+    if v is None:
+        return None
+    if isinstance(v, V.XLError):
+        return str(v.code) if hasattr(v, "code") else str(v)
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() and abs(v) < 1e15 else f"{v:.4g}" if abs(v) < 1 else f"{v:.2f}"
+    return _short(str(v), 40)
+
+
+def _formulas_of(wb) -> dict:
+    return {(ws.title, c.row, c.column): c.value for ws in wb.worksheets for c in ws._cells.values()
+            if isinstance(c.value, str) and c.value.startswith("=")}  # fmt: skip
+
+
+def _formula_notes(wb, before: dict, max_runs: int = 8) -> list[str]:
+    """What the formulas written by this edit give, computed by Bird's engine, for the operations' log: one
+    « values » line per run of cells (the model reads the numbers its formulas produce), and a « warning » for a
+    formula that gives an error or reads past the last value of a column (the signature of a range that shifted
+    when it was filled down: live 11/12/2026, second lot, « =SUM(Ventes!B2:B13) » filled down a summary became
+    B3:B14, B4:B15…, and the totals were wrong without a word). The harness says what it computed; the model
+    decides what to do with it."""
+    from openpyxl.utils import get_column_letter
+
+    from birds.harness.workbook import formula as F
+    from birds.harness.workbook import values as V
+
+    written = sorted(((k, f) for k, f in _formulas_of(wb).items() if before.get(k) != f),
+                     key=lambda x: (x[0][0], x[0][2], x[0][1]))  # a column's cells together, top to bottom
+    if not written:
+        return []
+    eng = _engine(wb)
+    if not eng:
+        return []
+    runs: list[list] = []  # [sheet, col, first row, last row, [values]]
+    warnings: list[str] = []
+    last_row: dict[tuple[str, int], int] = {}
+
+    def last_filled(sheet: str, col: int) -> int:
+        if (sheet, col) not in last_row:
+            s = eng.book.sheet(sheet)
+            last_row[(sheet, col)] = max((r for (r, c), v in s.cells.items() if c == col and v not in (None, "")),
+                                         default=0)  # fmt: skip
+        return last_row[(sheet, col)]
+
+    for (sheet, r, c), f in written[:400]:
+        try:
+            v = eng.value(sheet, r, c)
+        except Exception:  # noqa: BLE001 - a value Bird cannot compute is not reported
+            continue
+        text = _value_text(v)
+        ref = f"{sheet}!{get_column_letter(c)}{r}"
+        if runs and runs[-1][0] == sheet and runs[-1][1] == c and runs[-1][3] == r - 1:
+            runs[-1][3] = r
+            runs[-1][4].append(text)
+        else:
+            runs.append([sheet, c, r, r, [text]])
+        if isinstance(v, V.XLError) and len(warnings) < 6:
+            warnings.append(f"warning {ref}: {_short(f, 60)} gives {text}")
+            continue
+        for sh, r0, c0, r1, c1 in F.references(f, sheet):
+            if r1 - r0 < 1 or r1 > 1_000_000 or not eng.book.has_sheet(sh) or len(warnings) >= 6:
+                continue
+            sh = eng.book.sheet_name(sh)
+            past = [col for col in range(c0, c1 + 1) if r0 <= last_filled(sh, col) < r1]
+            if past:
+                col = past[0]
+                warnings.append(f"warning {ref}: {_short(f, 60)} reads {sh}!{get_column_letter(col)}"
+                                f"{last_filled(sh, col) + 1}:{get_column_letter(col)}{r1}, past the last value of "
+                                f"that column (row {last_filled(sh, col)}). If the range shifted when filled, fix it "
+                                f"with $ (e.g. ${get_column_letter(col)}$2) or write each cell's own formula")  # fmt: skip
+                break
+    lines = []
+    for sheet, c, r0, r1, vals in runs[:max_runs]:
+        where = f"{sheet}!{get_column_letter(c)}{r0}" + (f":{get_column_letter(c)}{r1}" if r1 > r0 else "")
+        shown = ", ".join(str(x) for x in vals[:8]) + (f", … ({len(vals)} cells)" if len(vals) > 8 else "")
+        lines.append(f"values {where} computed by Bird: {shown}")
+    return lines + warnings
 
 
 def _xlsx_items(data: bytes) -> list[dict]:
@@ -319,6 +461,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
         names.append(f"{key} = {getattr(dn, 'attr_text', '') or getattr(dn, 'value', '')}")
     items: list[dict] = [{"id": "workbook", "type": "workbook", "text": "", "sheets": wb.sheetnames, "names": names,
                           "theme": _theme_of(getattr(wb, "loaded_theme", None))}]  # fmt: skip
+    computed = None  # Bird's formula engine, built on the first formula without a cached value
     for ws in wb.worksheets:
         formats: dict[str, list[str]] = {}
         every: list[str] = []  # every formatted cell, for the report: a number format changed is a change
@@ -330,6 +473,9 @@ def _xlsx_items(data: bytes) -> list[dict]:
                     if v is not None:
                         values[(r, c)] = v
         formulas = 0
+        if computed is None and any(isinstance(c.value, str) and c.value.startswith("=") and (c.row, c.column) not in
+                                    values for row in ws.iter_rows() for c in row):  # fmt: skip
+            computed = _engine(wb)
         for row in ws.iter_rows():
             cells, first, last = [], None, None
             for c in row:
@@ -342,6 +488,8 @@ def _xlsx_items(data: bytes) -> list[dict]:
                 if text.startswith("="):
                     formulas += 1
                     v = values.get((c.row, c.column))
+                    if v is None and computed:  # written by openpyxl (no cached value): Bird's engine computes it
+                        v = _value_text(computed.value(ws.title, c.row, c.column))
                     text = f"{text} (= {v})" if v is not None else text
                 if c.number_format and c.number_format != "General":
                     formats.setdefault(c.number_format, []).append(c.column_letter)
@@ -385,7 +533,9 @@ def _line(it: dict) -> str | None:
                                                                                                   "lt2")))  # fmt: skip
         return (f"[deck] {it['slides']} slides, {it['size']}, {it['masters']} master(s); layouts: "
                 f"{', '.join(it['layouts'])}" + (f"; theme « {th.get('name')} »: {cols}" if th else "")
-                + (f"; master background={it['background']}" if it.get("background") else ""))
+                + (f"; master background={it['background']}" if it.get("background") else "")
+                + (f"; a deck made by Bird, look « {it['look']} » (set_theme theme: {' | '.join(LOOKS)} recolours "
+                   "its slides and charts)" if it.get("look") else ""))
     if t == "workbook":
         return (f"[workbook] sheets: {', '.join(it['sheets'])}"
                 + (f"; names: {'; '.join(it['names'][:12])}" if it.get("names") else ""))
@@ -401,7 +551,8 @@ def _line(it: dict) -> str | None:
         pics = "".join(f" [picture: {_short(a, 60) or 'no alt text'}]" for a in it.get("pictures") or [])
         if not it["text"].strip() and not pics:
             return f"[{i}] page break" if it.get("page_break") else None
-        style = f" ({it['style']})" if it.get("style") else ""
+        style = ", ".join(x for x in (it.get("style"), it.get("look")) if x)
+        style = f" ({style})" if style else ""
         return f"[{i}] paragraph{style}: {it.get('marker') or ''}{_short(it['text'], 600)}{pics}"
     if t == "table":
         style = f" « {it['style']} »" if it.get("style") else f" « {it['name']} »" if it.get("name") else ""
@@ -420,6 +571,7 @@ def _line(it: dict) -> str | None:
     if t == "shape":
         return f"{pad}[{i}] shape « {it.get('name')} » (no text)"
     extra = it.get("placeholder") if t == "text" and it.get("placeholder") else it.get("name") if t != "title" else ""
+    extra = ", ".join(x for x in (extra, it.get("look")) if x)
     text = " ⏎ ".join(x for x in str(it["text"]).split("\n")) if t in ("text", "title") else it["text"]
     return f"{pad}[{i}] {t}{f' ({extra})' if extra else ''}: {_short(text, 600) or '(empty)'}"
 
@@ -566,8 +718,20 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: {op['op']} needs a text")
         elif any(isinstance(op.get(k), str) and len(op[k]) > MAX_TEXT for k in ("text", "replace", "notes")):
             bad.append(f"operation {i + 1}: text longer than {MAX_TEXT}")
-        elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")):
-            bad.append(f"operation {i + 1}: set_theme needs colors and / or background")
+        elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")
+                                              or op.get("theme")):  # fmt: skip
+            bad.append(f"operation {i + 1}: set_theme needs theme, colors and / or background")
+        elif op["op"] == "set_theme" and op.get("theme") is not None and op["theme"] not in LOOKS:
+            bad.append(f"operation {i + 1}: set_theme theme is one of {' | '.join(LOOKS)}")
+        elif op["op"] == "format_text" and not any(k in op for k in ("bold", "italic", "align")):
+            bad.append(f"operation {i + 1}: format_text needs bold, italic and / or align")
+        elif op["op"] == "format_text" and (op.get("align") is not None and op["align"] not in ALIGNS
+                                            or any(k in op and not isinstance(op[k], bool) for k in ("bold", "italic"))):
+            bad.append(f"operation {i + 1}: format_text takes bold / italic as true or false and align as "
+                       f"{' | '.join(ALIGNS)}")
+        elif op["op"] == "move_slide" and (not isinstance(op.get("position"), int) or isinstance(op["position"], bool)
+                                           or op["position"] < 1):  # fmt: skip
+            bad.append(f"operation {i + 1}: move_slide needs position, the slide's new number (1 = first)")
         elif op["op"] == "add_rows" and not (isinstance(op.get("rows"), list) and op["rows"]
                                              and all(isinstance(r, list) for r in op["rows"])):  # fmt: skip
             bad.append(f"operation {i + 1}: add_rows needs rows, a list of lists of cells")
@@ -579,8 +743,9 @@ def _wrong(op: dict, kind: str, log: list[str]) -> None:
                if op["op"] in _FOR[kind] else f"refused {op['op']}: not an operation for a .{kind} file")  # fmt: skip
 
 
-_FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme"},
-        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme"},
+_FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
+        "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme", "move_slide",
+                 "format_text"},
         "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet",
                  "set_format"}}  # fmt: skip
 
@@ -625,6 +790,13 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         hf = re.fullmatch(r"(hdr|ftr)(\d+)\.p(\d+)", oid)
         if name == "set_theme":
             _docx_theme(d, op, log)
+        elif name == "format_text" and m and int(m.group(1)) in paras:
+            p = paras[int(m.group(1))]
+            if p._p.getparent() is None:
+                log.append(f"refused format_text on {oid}: this paragraph was deleted by an earlier operation")
+                continue
+            _format_docx(p, op)
+            log.append(f"format_text {oid}: {_look_said(op)}")
         elif name == "replace_text":
             scope = None
             if m and int(m.group(1)) in paras:
@@ -722,6 +894,38 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     out = io.BytesIO()
     d.save(out)
     return out.getvalue()
+
+
+def _look_said(op: dict) -> str:
+    parts = [("bold" if op["bold"] else "not bold") if "bold" in op else "",
+             ("italic" if op["italic"] else "not italic") if "italic" in op else "",
+             f"aligned {op['align']}" if op.get("align") else ""]  # fmt: skip
+    return ", ".join(x for x in parts if x)
+
+
+def _format_docx(p, op: dict) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    if op.get("align"):
+        p.alignment = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
+                       "right": WD_ALIGN_PARAGRAPH.RIGHT, "justify": WD_ALIGN_PARAGRAPH.JUSTIFY}[op["align"]]  # fmt: skip
+    for r in _docx_all_runs(p):
+        for attr in ("bold", "italic"):
+            if attr in op:
+                setattr(r, attr, bool(op[attr]))
+
+
+def _format_frame(tf, op: dict) -> None:
+    from pptx.enum.text import PP_ALIGN
+
+    for para in tf.paragraphs:
+        if op.get("align"):
+            para.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT,
+                              "justify": PP_ALIGN.JUSTIFY}[op["align"]]  # fmt: skip
+        for r in para.runs:
+            for attr in ("bold", "italic"):
+                if attr in op:
+                    setattr(r.font, attr, bool(op[attr]))
 
 
 def _uniform_runs(p) -> bool:
@@ -848,6 +1052,19 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             continue
         s = slides[k - 1]
         part, ri, ci = m.group(2), m.group(3), m.group(4)
+        if name == "move_slide" and part is None:
+            lst = prs.slides._sldIdLst
+            el = by_id[id(s)]
+            n = len(lst)
+            to = int(op["position"])
+            if to > n:
+                log.append(f"refused move_slide {oid} to position {to}: the deck has {n} slides")
+                continue
+            was = list(lst).index(el) + 1
+            lst.remove(el)
+            lst.insert(to - 1, el)
+            log.append(f"move_slide {oid}: slide {was} is now slide {to}")
+            continue
         if name == "delete" and part is None:
             el = by_id[id(s)]
             prs.part.drop_rel(el.rId)
@@ -909,6 +1126,9 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         elif name == "set_text" and ri is None and sh.has_text_frame:
             _set_frame(sh.text_frame, op["text"])
             log.append(f"set_text {oid}")
+        elif name == "format_text" and ri is None and sh.has_text_frame:
+            _format_frame(sh.text_frame, op)
+            log.append(f"format_text {oid}: {_look_said(op)}")
         elif name == "replace_text" and ri is None:
             frames = [c.text_frame for r in table.rows for c in r.cells] if table is not None else \
                 [sh.text_frame] if sh.has_text_frame else []  # fmt: skip
@@ -922,7 +1142,82 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     return out.getvalue()
 
 
+def _palettes() -> dict[str, dict[str, str]]:
+    from birds.canvas import tokens
+
+    return {k: tokens.office_c(tokens.resolve({"base": k})[0]) for k in LOOKS}
+
+
+def _slide_colours(prs) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for s in prs.slides:
+        for v in re.findall(r'srgbClr val="([0-9A-Fa-f]{6})"', s._element.xml):
+            counts[v.upper()] = counts.get(v.upper(), 0) + 1
+    return counts
+
+
+def bird_look(prs) -> str:
+    """The look of a deck Bird made (make_slides paints its slides with one palette of ``LOOKS``), read from the
+    colours its slides use: '' for any other deck (the person's own template is never taken for one of Bird's)."""
+    used = _slide_colours(prs)
+    if not used:
+        return ""
+    plain = {"FFFFFF", "000000"}
+    scores = []
+    for name, pal in _palettes().items():
+        mine = {v.upper() for k, v in pal.items() if k != "CHART"} - plain
+        scores.append((sum(n for c, n in used.items() if c in mine), name))
+    scores.sort(reverse=True)
+    total = sum(n for c, n in used.items() if c not in plain)
+    best, name = scores[0]
+    return name if best >= 6 and best >= 0.8 * total and best > scores[1][0] else ""
+
+
+def _recolour(prs, new: str, log: list[str]) -> None:
+    """A deck Bird made, painted again with another of its looks: every colour of its palette, role by role (navy,
+    blue, ink, muted…), on the slides and in the charts. Never on the person's own template."""
+    old = bird_look(prs)
+    if not old:
+        log.append(f"refused set_theme theme={new}: this deck was not made by Bird (its colours are its template's); "
+                   "use colors / background, or a script")  # fmt: skip
+        return
+    if "night" in (old, new) and old != new:
+        log.append(f"refused set_theme theme={new}: a deck goes from a light look to the dark one (night) or back "
+                   "only by being made again (make_slides with its theme)")  # fmt: skip
+        return
+    if old == new:
+        log.append(f"refused set_theme theme={new}: the deck already has this look")
+        return
+    pals = _palettes()
+    a, b = pals[old], pals[new]
+    swap: dict[str, str] = {}
+    for role, value in a.items():
+        if role == "CHART":
+            for x, y in zip(value.split(","), b[role].split(","), strict=False):
+                swap.setdefault(x.upper(), y.upper())
+        elif role in b:
+            swap.setdefault(value.upper(), b[role].upper())
+    n = 0
+    tag = "{http://schemas.openxmlformats.org/drawingml/2006/main}srgbClr"
+    for part in prs.part.package.iter_parts():
+        name = str(part.partname)
+        if not name.startswith(("/ppt/slides/slide", "/ppt/charts/")) or not hasattr(part, "_element"):
+            continue
+        for el in part._element.iter(tag):
+            v = str(el.get("val") or "").upper()
+            if v in swap and swap[v] != v:
+                el.set("val", swap[v])
+                n += 1
+        if old == "warm":  # its titles are in Georgia, the other looks' in Calibri (deck_pptx.HEAD_FONT)
+            for latin in part._element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}latin"):
+                if latin.get("typeface") == "Georgia":
+                    latin.set("typeface", "Calibri")
+    log.append(f"set_theme theme {old} -> {new}: {n} colour(s) of the slides and charts painted again")
+
+
 def _pptx_theme(prs, op: dict, log: list[str]) -> None:
+    if op.get("theme"):
+        _recolour(prs, str(op["theme"]), log)
     if isinstance(op.get("colors"), dict):
         part = _pptx_theme_part(prs)
         if part is None:
@@ -1018,6 +1313,7 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(data))
+    formulas = _formulas_of(wb)
     for op in ops:
         # one operation that fails is refused by name with its reason; the others are applied (live 11/12/2026: one
         # invalid formula raised when the file was saved and the whole edit was lost, a valid chart included)
@@ -1026,6 +1322,10 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         except Exception as exc:  # noqa: BLE001
             log.append(f"refused {op['op']} on {op.get('id') or 'the file'}: {type(exc).__name__}: "
                        f"{_short(str(exc), 120)}")  # fmt: skip
+    try:
+        log.extend(_formula_notes(wb, formulas))
+    except Exception:  # noqa: BLE001 - the computed values are a comfort, never a reason to lose the edit
+        pass
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -1110,6 +1410,17 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
             log.append(f"refused set_value on {oid}: more than {MAX_FILL} cells")
             return
         origin = ws.cell(row=r1, column=c1).coordinate
+        if formula and r2 > r1:
+            # the first cell's formula reading another row of the range (« =B4+C4 » down D2:D13): refused with the
+            # formula of the first row (the same check as the Classeur's, workbook/ops.py _first_row_check)
+            from birds.harness.workbook.ops import PatchError, _first_row_check
+            from birds.harness.workbook.refs import Area
+
+            try:
+                _first_row_check(value, Area(sheet, r1, c1, r2, c2))
+            except PatchError as exc:
+                log.append(f"refused set_value on {oid}: {exc}")
+                return
         # every cell's value first (a formula is written for the first cell and filled down / across like a
         # spreadsheet does): a formula that cannot be shifted refuses the range before anything is written
         filled = {(r, c): Translator(value, origin=origin).translate_formula(ws.cell(row=r, column=c).coordinate)
@@ -1363,7 +1674,7 @@ _ADDED_OK = {"slides", "paragraphs", "rows", "formulas", "charts", "sheets", "ta
 
 def _sig(it: dict) -> str:
     extra = it.get("layout") or it.get("style") or (it.get("formats_all") if it["type"] == "sheet" else "") or ""
-    return f"{it['type']}|{extra}|{it.get('text') or ''}|{it.get('alt') or ''}"
+    return f"{it['type']}|{extra}|{it.get('look') or ''}|{it.get('text') or ''}|{it.get('alt') or ''}"
 
 
 def _where(kind: str, items: list[dict], index: int) -> str:
@@ -1409,8 +1720,12 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                 new = y.get("text") or y.get("layout") or ""
                 if x["type"] == "sheet":  # only its number formats make a sheet's own line differ (``_sig``)
                     old, new = (f"format {v.get('formats') or 'General'}" for v in (x, y))
+                elif x["type"] == "deck" and x.get("look") != y.get("look"):  # set_theme theme: the look changed
+                    old, new = (f"{v.get('look') or 'template'}" for v in (x, y))
                 elif x["type"] in ("deck", "workbook", "table", "group"):
                     old, new = _line(x) or "", _line(y) or ""
+                elif old == new and x.get("look") != y.get("look"):  # format_text: the look is the change
+                    old, new = (f"{v.get('look') or 'plain'}: {v.get('text') or ''}" for v in (x, y))
                 note("changed", b, j1 + k, old, new)
             else:
                 note("removed", a, i1 + k, x.get("text") or x["type"])
@@ -1457,6 +1772,9 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
                                                  and isinstance(fb.get(k), int) and fb[k] >= fa[k])}
                  for k in fa]  # fmt: skip
     log = list(log or [])
-    return {"kind": kind, "applied": [x for x in log if not x.startswith("refused")],
+    notes = ("values ", "warning ")  # what the harness computed on the result (``_formula_notes``): not operations
+    return {"kind": kind, "applied": [x for x in log if not x.startswith(("refused", *notes))],
             "refused": [x for x in log if x.startswith("refused")], "changes": changes, "counts": counts,
+            "values": [x for x in log if x.startswith("values ")],
+            "warnings": [x for x in log if x.startswith("warning ")],
             "preserved": preserved, "facts": fb, "same": before == after or not any(counts.values())}  # fmt: skip

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini GTA 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10141c; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: fixed; top: 12px; left: 12px; color: #fff; font-size: 16px; line-height: 1.5;
+         background: rgba(0, 0, 0, 0.45); padding: 8px 12px; border-radius: 8px; }
+  #msg { position: fixed; top: 40%; left: 0; right: 0; text-align: center; color: #ff5252; font-size: 40px;
+         font-weight: 700; text-shadow: 0 2px 8px #000; }
+  #help { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; color: #cfd8dc; font-size: 14px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">Vitesse : <b id="speed">0</b> km/h<br>Score : <b id="score">0</b></div>
+<div id="msg"></div>
+<div id="help">Flèches ou ZQSD pour conduire · R pour rejouer</div>
+<script type="module">
+import * as THREE from "three";
+
+const canvas = document.getElementById("game");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87b5e0);
+scene.fog = new THREE.Fog(0x87b5e0, 60, 220);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(40, 80, 20);
+scene.add(sun);
+
+const BLOCK = 16;
+const obstacles = [];
+const speedEl = document.getElementById("speed");
+const scoreEl = document.getElementById("score");
+const msgEl = document.getElementById("msg");
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(600, 600),
+  new THREE.MeshLambertMaterial({ color: 0x3a7d44 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+function box(w, h, d, color) {
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+}
+
+function addObstacle(mesh, w, d) {
+  scene.add(mesh);
+  obstacles.push({ x: mesh.position.x, z: mesh.position.z, w: w / 2, d: d / 2 });
+}
+
+// Routes : une avenue le long de l'axe z, des rues qui la croisent
+function buildRoads() {
+  const avenue = box(10, 0.1, 280, 0x2b2f36);
+  avenue.position.set(0, 0.05, 90);
+  scene.add(avenue);
+  for (let i = -2; i < 14; i++) {
+    const street = box(120, 0.1, 6, 0x2b2f36);
+    street.position.set(0, 0.06, i * BLOCK);
+    scene.add(street);
+  }
+}
+
+// Immeubles à gauche de l'avenue
+function buildLeftBuildings() {
+  for (let i = -2; i < 14; i++) {
+    const h = 8 + ((i * 7) % 5) * 4;
+    const b = box(10, h, 9, 0x8d99ae);
+    b.position.set(-14, h / 2, i * BLOCK + 8);
+    addObstacle(b, 10, 9);
+  }
+}
+
+// Immeubles à droite de l'avenue
+function buildRightBuildings() {
+  for (let i = -2; i < 14; i++) {
+    const h = 10 + ((i * 5) % 4) * 5;
+    const b = box(10, h, 9, 0xb08968);
+    b.position.set(14, h / 2, i * BLOCK + 8);
+    addObstacle(b, 10, 9);
+  }
+}
+
+function makeCar(color) {
+  const car = new THREE.Group();
+  const body = box(2, 0.8, 4, color);
+  body.position.y = 0.7;
+  const roof = box(1.7, 0.6, 2, 0x222222);
+  roof.position.set(0, 1.4, -0.2);
+  car.add(body, roof);
+  return car;
+}
+
+// Voitures garées le long de l'avenue
+function buildParkedCars() {
+  for (let i = -2; i < 14; i++) {
+    const parked = makeCar(i % 2 ? 0x1d70b8 : 0xf4a261);
+    parked.position.set(i % 2 ? 3.2 : 0, 0, i * BLOCK);
+    addObstacle(parked, 2, 4);
+  }
+}
+
+buildRoads();
+buildLeftBuildings();
+buildRightBuildings();
+buildParkedCars();
+
+const player = makeCar(0xe63946);
+scene.add(player);
+
+const state = { x: 0, z: 0, angle: 0, speed: 0, score: 0, crashed: false };
+const keys = {};
+
+function reset() {
+  state.x = 0;
+  state.z = 0;
+  state.angle = 0;
+  state.speed = 0;
+  state.score = 0;
+  state.crashed = false;
+  msgEl.textContent = "";
+}
+
+window.addEventListener("keydown", (e) => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.toLowerCase() === "r") reset();
+});
+window.addEventListener("keyup", (e) => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+function hits(x, z) {
+  for (const o of obstacles) {
+    if (Math.abs(x - o.x) < o.w + 1 && Math.abs(z - o.z) < o.d + 2) return true;
+  }
+  return false;
+}
+
+function update(dt) {
+  const up = keys["arrowup"] || keys["z"] || keys["w"];
+  const down = keys["arrowdown"] || keys["s"];
+  const left = keys["arrowleft"] || keys["q"] || keys["a"];
+  const right = keys["arrowright"] || keys["d"];
+  if (!state.crashed) {
+    if (up) state.speed = Math.min(state.speed + 22 * dt, 34);
+    else if (down) state.speed = Math.max(state.speed - 30 * dt, -10);
+    else state.speed *= Math.max(0, 1 - 1.5 * dt);
+    const turn = (left ? 1 : 0) - (right ? 1 : 0);
+    state.angle += turn * 1.8 * dt * Math.min(1, Math.abs(state.speed) / 6);
+    const nx = state.x + Math.sin(state.angle) * state.speed * dt;
+    const nz = state.z + Math.cos(state.angle) * state.speed * dt;
+    if (hits(nx, nz)) {
+      state.crashed = true;
+      state.speed = 0;
+      msgEl.textContent = "COLLISION";
+    } else {
+      state.x = nx;
+      state.z = nz;
+      state.score += Math.abs(state.speed) * dt;
+    }
+  }
+  player.position.set(state.x, 0, state.z);
+  player.rotation.y = state.angle;
+  speedEl.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
+  scoreEl.textContent = String(Math.round(state.score));
+}
+
+function follow() {
+  const back = 9;
+  camera.position.set(
+    state.x - Math.sin(state.angle) * back,
+    4.5,
+    state.z - Math.cos(state.angle) * back
+  );
+  camera.lookAt(state.x, 1.2, state.z + Math.cos(state.angle) * 4);
+}
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  follow();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
