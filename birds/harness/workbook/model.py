@@ -719,6 +719,10 @@ def map_text(m: WorkbookMap, findings: list | None = None, lang: str = "fr", max
         if s.hidden:
             head += ", masquée" if fr else ", hidden"
         lines.append(head + ")")
+        # Planner references must use the worksheet's native indexes, not the filtered preview order.
+        anchors = [f"{i}={at}" for i, at in enumerate(s.charts[:8]) if re.fullmatch(r"[A-Z]{1,3}\d{1,7}", at)]
+        if anchors:
+            lines.append(("Graphiques (index=cellule) " if fr else "Charts (index=cell) ") + ", ".join(anchors))
         for g in m.regions.get(s.name, []):
             what = (f"  tableau Excel {g.table} " if g.table else "  région ") if fr else (
                 f"  Excel table {g.table} " if g.table else "  region ")  # fmt: skip

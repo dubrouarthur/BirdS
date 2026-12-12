@@ -412,3 +412,13 @@ test("the family of a delivered version and the newest one of a conversation", (
   assert.equal(K.newestDelivered(turns, "rapport.xlsx"), null);
   assert.equal(K.newestDelivered(null, "ventes.xlsx"), null);
 });
+
+test("chart anchors snap to variable widths, respect frozen panes and allow placement beyond data", () => {
+  const edges = K.lefts([120, 80, 48]);
+  assert.deepEqual(K.chartAnchor(edges, 28, 59, 13), { r: 1, c: 1 });
+  assert.deepEqual(K.chartAnchor(edges, 28, 63, 15), { r: 2, c: 2 });
+  assert.deepEqual(K.chartAnchor(edges, 28, 167, 224), { r: 9, c: 3 });
+  assert.deepEqual(K.chartAnchor(edges, 28, 248 + 96, 56), { r: 3, c: 5 });
+  assert.deepEqual(K.chartAnchor(edges, 28, -40, -100, 2, 1), { r: 2, c: 3 });
+  assert.deepEqual(K.chartAnchor(edges, 28, 1e9, 1e9), { r: K.MAX_ROW, c: K.MAX_COL });
+});

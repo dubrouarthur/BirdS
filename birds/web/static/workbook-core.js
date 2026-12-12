@@ -138,6 +138,19 @@ export function colAt(left, x) {
   return lo;
 }
 
+// A chart can live beyond the last data column. Snap its top-left corner to
+// the closest grid boundary using the same extra column widths as colLeft.
+export function chartAnchor(left, rowH, x, y, frozenCols = 0, frozenRows = 0) {
+  const end = left.length - 1;
+  const c = colAt(left, x);
+  const closest = x >= left[end] ? end + Math.round((x - left[end]) / 96) :
+    c + Number(x >= (left[c] + left[c + 1]) / 2);
+  return {
+    c: Math.min(MAX_COL, Math.max(frozenCols + 1, closest)),
+    r: Math.min(MAX_ROW, Math.max(frozenRows + 1, 1 + Math.round(y / rowH))),
+  };
+}
+
 // -- « Mise en forme »: the look of the cells
 
 /** The number formats the grid offers (Excel's own codes, the ones of birds/harness/workbook/numfmt.py PRESETS):
@@ -804,6 +817,8 @@ export const WORDS = {
     fullscreen: "Plein écran", dock: "Afficher à côté du chat", tools: "Autres outils du classeur",
     dockNoRoom: "La fenêtre est trop étroite pour afficher le classeur à côté du chat", synced: "Classeur à jour : version {n}",
     chartsOn: "Graphiques de la feuille", chartCite: "Valeurs lues par Bird dans {range}",
+    moveChart: "Déplacer", moveChartView: "Déplacer dans la vue",
+    moveChartHint: "Déplacer le graphique par glissement ou avec les flèches du clavier",
     askSel: "Demander à Bird sur {range}", askAll: "Demander à Bird sur tout le classeur", copyMulti: "La copie ne fonctionne pas sur une sélection multiple : copiez une plage à la fois.",
     selAll: "Tout sélectionner", selCol: "Sélectionner la colonne {col}", selRow: "Sélectionner la ligne {row}", selMore: "{range} et {n} autre(s) plage(s)",
     selMax: "Dix plages au plus dans une sélection : la vôtre est conservée.", selGrip: "Étendre la sélection", openSheet: "Ouvrir dans le tableur",
@@ -887,6 +902,8 @@ export const WORDS = {
     fullscreen: "Full screen", dock: "Show beside the chat", tools: "More workbook tools",
     dockNoRoom: "The window is too narrow to show the workbook beside the chat", synced: "Workbook up to date: version {n}",
     chartsOn: "Charts of the sheet", chartCite: "Values read by Bird in {range}",
+    moveChart: "Move", moveChartView: "Move in this view",
+    moveChartHint: "Drag the chart or move it with the arrow keys",
     askSel: "Ask Bird about {range}", askAll: "Ask Bird about the whole workbook", copyMulti: "Copy does not work on a multiple selection: copy one range at a time.",
     selAll: "Select all", selCol: "Select column {col}", selRow: "Select row {row}", selMore: "{range} and {n} more range(s)",
     selMax: "Ten ranges at most in a selection: yours is kept.", selGrip: "Extend the selection", openSheet: "Open in the spreadsheet",

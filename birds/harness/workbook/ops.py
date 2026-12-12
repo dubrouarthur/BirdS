@@ -45,7 +45,7 @@ MAX_DIFF = 400
 OPS = ("set_values", "set_formula", "fix", "replace_lookup", "number_format", "style", "col_width", "freeze",
        "to_table", "cond_format", "validation_list", "insert_rows", "delete_rows", "insert_cols", "delete_cols",
        "add_column", "clean", "dedupe", "sort_range", "split_column", "merge_columns", "fill_blanks", "add_sheet",
-       "rename_sheet", "delete_sheet", "write_query", "add_chart", "named_range", "clear")  # fmt: skip
+       "rename_sheet", "delete_sheet", "write_query", "add_chart", "move_chart", "named_range", "clear")  # fmt: skip
 DESTRUCTIVE = ("delete_rows", "delete_cols", "dedupe", "delete_sheet")
 FILLS = {"header": ("DCE6F2", None), "accent": ("FFF2CC", None), "none": (None, None)}
 CF_FILLS = {"bad": ("FFC7CE", "9C0006"), "good": ("C6EFCE", "006100"), "neutral": ("FFEB9C", "9C5700")}
@@ -68,7 +68,7 @@ _KEYS = {
     "split_column": {"col", "sep", "into"}, "merge_columns": {"region", "cols", "sep", "header"},
     "fill_blanks": {"range", "with", "value"}, "add_sheet": {"name"}, "rename_sheet": {"name", "new_name"},
     "delete_sheet": {"name"}, "write_query": {"query", "to", "as"}, "add_chart": {"sheet", "data", "type", "title", "at"},
-    "named_range": {"name", "ref"}, "clear": {"range"},
+    "move_chart": {"sheet", "index", "from", "at"}, "named_range": {"name", "ref"}, "clear": {"range"},
 }  # fmt: skip
 
 
@@ -303,6 +303,8 @@ def validate(patch, state: State) -> dict:
                         raise PatchError("values are text, numbers or booleans", "valeurs : texte, nombres, booléens")
         if op["op"] == "style":
             op = _check_style(op)
+        if op["op"] == "move_chart":
+            op = _check_chart_move(op)
         for key in ("range", "region", "to", "data"):
             if key in op and op["op"] not in ("write_query",) and not isinstance(op[key], str):
                 raise PatchError(f"{key} must be a reference", f"{key} doit être une référence")
@@ -1458,6 +1460,60 @@ def op_add_chart(state, op, touched):
     return {"kind": "chart", "type": kind, "title": title, "data": a.text(), "sheet": sheet, "at": at}
 
 
+def _check_chart_move(op):
+    if not isinstance(op.get("sheet"), str) or not op["sheet"].strip():
+        raise PatchError("a sheet is needed", "il faut une feuille")
+    if type(op.get("index")) is not int or op["index"] < 0:
+        raise PatchError("invalid chart index", "numéro de graphique invalide")
+    out = dict(op)
+    for key in ("from", "at"):
+        try:
+            ref = op.get(key)
+            out[key] = cell_name(*parse_cell(ref if isinstance(ref, str) else ""))
+        except RefError:
+            raise PatchError("chart position must be a cell like C18",
+                             "la position du graphique doit être une cellule comme C18") from None
+    if out["from"] == out["at"]:
+        raise PatchError("the chart is already there", "le graphique se trouve déjà ici")
+    return out
+
+
+def op_move_chart(state, op, touched):
+    """Translate the existing Excel drawing. Never recreate the chart or its series, style or extents."""
+    sheet = _sheet(state, op["sheet"])
+    charts = state.wb[sheet]._charts
+    index = op["index"]
+    if index >= len(charts):
+        raise PatchError("chart not found", "graphique introuvable")
+    chart = charts[index]
+    anchor = chart.anchor
+    start = getattr(anchor, "_from", None)
+    if isinstance(anchor, str):  # A chart added in this patch log has not been saved to XLSX yet.
+        try:
+            old = parse_cell(anchor)
+        except RefError:
+            raise PatchError("invalid chart position", "position de graphique invalide") from None
+    elif start is not None:
+        old = (start.row + 1, start.col + 1)
+    else:
+        raise PatchError("the chart is not anchored to a cell", "ce graphique n’est pas ancré à une cellule")
+    if old != parse_cell(op["from"]):
+        raise PatchError("the chart has moved, refresh the sheet",
+                         "le graphique a changé de position, actualisez la feuille")
+    row, col = parse_cell(op["at"])
+    if start is None:
+        chart.anchor = op["at"]
+    else:
+        end = getattr(anchor, "to", None)
+        if end is not None:  # Excel two-cell anchor: keep both offsets and the original span.
+            r, c = end.row + row - old[0], end.col + col - old[1]
+            if not (0 <= r < MAX_ROW and 0 <= c < MAX_COL):
+                raise PatchError("the chart would extend beyond the sheet", "le graphique dépasserait de la feuille")
+            end.row, end.col = r, c
+        start.row, start.col = row - 1, col - 1
+    return {"kind": "move_chart", "sheet": sheet, "index": index, "from": op["from"], "at": op["at"]}
+
+
 def op_write_query(state, op, touched):
     from birds.harness.workbook.query import QueryError, run_query, write_result
 
@@ -1498,7 +1554,8 @@ _APPLY = {
     "add_column": op_add_column, "clean": op_clean, "dedupe": op_dedupe, "sort_range": op_sort_range,
     "split_column": op_split_column, "merge_columns": op_merge_columns, "fill_blanks": op_fill_blanks,
     "add_sheet": op_add_sheet, "rename_sheet": op_rename_sheet, "delete_sheet": op_delete_sheet,
-    "write_query": op_write_query, "add_chart": op_add_chart, "named_range": op_named_range, "clear": op_clear,
+    "write_query": op_write_query, "add_chart": op_add_chart, "move_chart": op_move_chart,
+    "named_range": op_named_range, "clear": op_clear,
 }  # fmt: skip
 
 

@@ -229,7 +229,8 @@ def _charts(st, sheet: str, lang: str) -> list[dict]:
     out = []
     ws = st.wb[sheet] if sheet in st.wb.sheetnames else None
     book = st.book
-    for ch in (getattr(ws, "_charts", None) or [])[:MAX_CHARTS]:
+    # Keep the native index even when an unsupported chart is omitted from the preview.
+    for index, ch in enumerate((getattr(ws, "_charts", None) or [])[:MAX_CHARTS]):
         try:
             tag = getattr(ch, "tagname", "")
             kind = {"lineChart": "line", "pieChart": "pie", "doughnutChart": "donut", "areaChart": "area"}.get(tag)
@@ -273,7 +274,7 @@ def _charts(st, sheet: str, lang: str) -> list[dict]:
                                    "series": [{**s, "values": s["values"][:MAX_CHART_POINTS]} for s in series]}, lang)
             spec["source"] = "file"
             spec["source_label"] = st.name[:80]
-            out.append({"at": cell_name(r, c), "r": r, "c": c, "w": round(float(ch.width or 15), 1),
+            out.append({"index": index, "at": cell_name(r, c), "r": r, "c": c, "w": round(float(ch.width or 15), 1),
                         "h": round(float(ch.height or 7.5), 1), "data": ", ".join(refs[:3]), "spec": spec})  # fmt: skip
         except Exception:  # noqa: BLE001 - a chart the reader cannot follow (external ref, pivot chart): not drawn
             continue

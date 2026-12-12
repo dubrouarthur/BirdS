@@ -854,6 +854,7 @@ class Viewer {
     this.actor = null;
     this.ro?.disconnect();
     this.endDrag?.();
+    this.cancelChartDrag?.();
     if (this.fmtAway) document.removeEventListener("pointerdown", this.fmtAway, true);
     if (this.assistOpen) this.assist?.unmount();
     clearTimeout(this.selTimer);
@@ -1410,6 +1411,7 @@ class Viewer {
   }
 
   drawCharts() {
+    this.cancelChartDrag?.();
     const w = this.w;
     const list = (this.sheet?.charts || []).slice(0, 8);
     this.chartNodes = list.map((ch) => {
@@ -1430,14 +1432,123 @@ class Viewer {
           box.showModal();
         } }, icon("expand"));
       fig.querySelector(".c2-title-row")?.append(zoom);
-      const node = h("figure", { class: "wb-chartbox", "data-at": ch.at, tabindex: "0" },
-        fig, h("figcaption", { class: "wb-chartcap" }, icon("shield"), h("span", { text: fill(w.chartCite, { range: ch.data }) }))); // prettier-ignore
+      const local = this.att.delivered || this.previewing || !Number.isInteger(ch.index);
+      const handle = h("div", { class: "wb-chartmove", tabindex: "0", role: "group", title: w.moveChartHint,
+        "aria-label": w.moveChartHint, "aria-keyshortcuts": "ArrowUp ArrowDown ArrowLeft ArrowRight" },
+        local ? w.moveChartView : w.moveChart, h("span", { text: ch.at }));
+      const node = h("figure", { class: "wb-chartbox", "data-at": ch.at },
+        handle, fig, h("figcaption", { class: "wb-chartcap" }, icon("shield"), h("span", { text: fill(w.chartCite, { range: ch.data }) }))); // prettier-ignore
       node.style.inlineSize = `${Math.round(Math.min(narrow(640) ? 300 : 560, Math.max(280, (ch.w || 15) * 30)))}px`;
       node._at = ch;
+      this.bindChartMove(node, handle, local);
       return node;
     }).filter(Boolean);
     this.chartLayer.replaceChildren(...this.chartNodes);
     this.chartLayer.hidden = !this.chartNodes.length;
+    this.chartSpace();
+    this.placeCharts();
+  }
+
+  bindChartMove(node, handle, local) {
+    const position = handle.querySelector("span");
+    const place = async ({ r, c }) => {
+      const old = node._at;
+      const at = K.refName(r, c);
+      if (at === old.at || this.chartSaving) return this.placeCharts();
+      node._at = { ...old, r, c, at };
+      position.textContent = node.dataset.at = at;
+      this.chartSpace();
+      this.placeCharts();
+      if (local) {
+        this.live.textContent = this.w.moveChartView + " · " + at;
+        return;
+      }
+      this.chartSaving = true;
+      try {
+        await this.commit({ op: "move_chart", sheet: this.sheet.name, index: old.index, from: old.at, at },
+          "", false, { plain: true });
+        if (node.isConnected) {
+          // A refused edit leaves the old grid in place.
+          node._at = old;
+          position.textContent = node.dataset.at = old.at;
+          this.chartSpace();
+          this.placeCharts();
+          return;
+        }
+        const moved = this.chartNodes.find(n => n._at.index === old.index && n._at.at === at);
+        // A position-only edit should not reset the chosen chart view, legend or sort.
+        if (moved && JSON.stringify(moved._at.spec) === JSON.stringify(old.spec))
+          moved.querySelector(".c2-card")?.replaceWith(node.querySelector(".c2-card"));
+        if (moved && document.activeElement === this.grid) moved.querySelector(".wb-chartmove").focus({ preventScroll: true });
+      } finally {
+        this.chartSaving = false;
+      }
+    };
+    handle.addEventListener("keydown", e => {
+      const delta = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+      if (!delta || this.cancelChartDrag || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const { r, c } = node._at;
+      place({ r: Math.min(K.MAX_ROW, Math.max((this.sheet.freeze?.r || 0) + 1, r + delta[0])),
+        c: Math.min(K.MAX_COL, Math.max(this.frozenCols() + 1, c + delta[1])) });
+    });
+    node.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || !e.isPrimary || this.chartSaving || this.cancelChartDrag ||
+          e.target.closest("button,a,input,select,summary,details,[role=button]") ||
+          !e.target.closest(".wb-chartmove,.c2-head,.wb-chartcap")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handle.focus({ preventScroll: true });
+      node.setPointerCapture(e.pointerId);
+      const box = node.getBoundingClientRect();
+      const pane = this.chartLayer.getBoundingClientRect();
+      const freeze = this.frozenCols(), rows = this.sheet.freeze?.r || 0;
+      const controller = new AbortController();
+      const options = { signal: controller.signal, capture: true };
+      let destination;
+      const move = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY;
+        if (!destination && Math.hypot(dx, dy) < 4) return;
+        const x = Math.max(-this.grid.scrollLeft, Math.min(box.left - pane.left + dx, pane.width - 80));
+        const y = Math.max(-this.grid.scrollTop, Math.min(box.top - pane.top + dy, pane.height - 44));
+        destination = K.chartAnchor(this.left, this.rowH, x + this.grid.scrollLeft + this.left[freeze + 1],
+          y + this.grid.scrollTop + rows * this.rowH, freeze, rows);
+        node.style.transform = "translate(" + x + "px," + y + "px)";
+        position.textContent = K.refName(destination.r, destination.c);
+      };
+      const finish = commit => {
+        controller.abort();
+        this.cancelChartDrag = null;
+        if (node.hasPointerCapture(e.pointerId)) node.releasePointerCapture(e.pointerId);
+        node.classList.remove("is-moving");
+        this.root.classList.remove("is-wbdragging");
+        position.textContent = node._at.at;
+        if (commit && destination) place(destination);
+        else this.placeCharts();
+      };
+      const stop = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (ev.type === "pointerup") move(ev);
+        finish(ev.type === "pointerup");
+      };
+      this.cancelChartDrag = () => finish(false);
+      this.root.classList.add("is-wbdragging");
+      node.classList.add("is-moving");
+      node.addEventListener("pointermove", move, options);
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) node.addEventListener(type, stop, options);
+      window.addEventListener("blur", this.cancelChartDrag, options);
+      window.addEventListener("keydown", ev => {
+        if (ev.key !== "Escape") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish(false);
+      }, options);
+    });
+  }
+
+  chartSpace() {
     // under the column heads and the frozen rows, as in Excel (a chart scrolls under them, never over them)
     this.chartLayer.style.insetBlockStart = `${this.rowH * (1 + (this.sheet.freeze?.r || 0))}px`;
     const right = Math.max(0, ...this.chartNodes.map((n) => this.colLeft(n._at.c) + 600));
@@ -1445,7 +1556,8 @@ class Viewer {
       this.canvas.style.width = `${this.headW + right}px`;
       this.colHead.style.width = `${this.headW + right}px`;
     }
-    this.placeCharts();
+    const bottom = Math.max(this.sheet.rows * this.rowH, ...this.chartNodes.map(n => (n._at.r - 1) * this.rowH + 520));
+    this.canvas.style.height = bottom + "px";
   }
 
   /** The charts where the grid is scrolled, under the frozen rows and columns too (the frozen columns change with

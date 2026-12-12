@@ -242,6 +242,53 @@ def _sheets(data: bytes) -> dict:
         return {n: z.read(n) for n in z.namelist() if n.startswith("xl/") and n.endswith(".xml")}
 
 
+def test_chart_move_translates_both_markers_of_a_two_cell_anchor():
+    from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
+
+    st = state()
+    chart, = st.wb["Ventes"]._charts
+    chart.anchor = TwoCellAnchor(
+        _from=AnchorMarker(col=6, row=2, colOff=317), to=AnchorMarker(col=14, row=19, rowOff=567),
+        editAs="twoCell",
+    )
+    op = {"op": "move_chart", "sheet": "Ventes", "index": 0, "from": "G3", "at": "XFD1048576"}
+    with pytest.raises(O.PatchError):
+        O.apply(st, O.validate({"ops": [op]}, st))
+    op["at"] = "c18"
+    res = O.apply(st, O.validate({"ops": [op]}, st))
+    assert S.lines(res["facts"], "en") == ["Chart moved from G3 to C18 on Ventes"]
+    data, *_ = E.save(st)
+    a = openpyxl.load_workbook(io.BytesIO(data))["Ventes"]._charts[0].anchor
+    assert (a._from.row, a._from.col, a._from.colOff) == (17, 2, 317)
+    assert (a.to.row, a.to.col, a.to.rowOff) == (34, 10, 567)
+    assert a.editAs == "twoCell"
+
+
+@pytest.mark.parametrize("bad", [
+    {"index": -1}, {"index": False}, {"index": 3}, {"index": "0"}, {"at": "J3"}, {"at": "XFE1"},
+    {"at": "A0"}, {"at": "A1048577"}, {"at": "Prix!C18"}, {"from": "B7"}, {"from": None}, {"sheet": "Prix"},
+])
+def test_chart_move_rejects_bad_position_and_stale_reference(bad):
+    st = state()
+    op = {"op": "move_chart", "sheet": "Ventes", "index": 0, "from": "J3", "at": "C18", **bad}
+    with pytest.raises(O.PatchError):
+        O.apply(st, O.validate({"ops": [op]}, st))
+    a = st.wb["Ventes"]._charts[0].anchor._from
+    assert (a.col, a.row, st.version) == (9, 2, 1)
+
+
+def test_chart_added_in_session_can_move_before_export():
+    st = state()
+    ops = [{"op": "add_chart", "data": "Ventes!C3:D15", "type": "line", "at": "F30"},
+           {"op": "move_chart", "sheet": "Ventes", "index": 1, "from": "F30", "at": "A40"}]
+    O.apply(st, O.validate({"ops": ops}, st))
+    assert st.wb["Ventes"]._charts[1].anchor == "A40"
+    assert "0=J3, 1=A40" in map_text(st.map)
+    data, *_ = E.save(st)
+    chart = openpyxl.load_workbook(io.BytesIO(data))["Ventes"]._charts[1]
+    assert chart.tagname == "lineChart" and (chart.anchor._from.row, chart.anchor._from.col) == (39, 0)
+
+
 def test_export_keeps_everything_and_writes_cached_values():
     st = state()
     O.apply(st, O.validate(O.fix_all(st), st))

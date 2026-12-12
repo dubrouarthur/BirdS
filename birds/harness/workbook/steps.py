@@ -43,6 +43,7 @@ LABELS: dict[str, tuple[str, str]] = {
     "delete_sheet": ("supprime la feuille « {name} »", "deletes the sheet '{name}'"),
     "write_query": ("écrit le résultat en {t}", "writes the result in {t}"),
     "chart": ("ajoute un graphique en {t}", "adds a chart at {t}"),
+    "move_chart": ("déplace le graphique en {t}", "moves the chart to {t}"),
     "named_range": ("nomme {ref} « {name} »", "names {ref} '{name}'"),
     "set_values": ("modifie {t}", "edits {t}"),
     "clear": ("efface {t}", "clears {t}"),
@@ -111,7 +112,7 @@ def target_of(state, fact: dict) -> dict | None:
         a = Area(str(fact.get("name")), 1, 1, 1, 1)
     elif k == "rename_sheet":
         a = Area(str(fact.get("new_name")), 1, 1, 1, 1)
-    elif k == "chart" and sheet:
+    elif k in ("chart", "move_chart") and sheet:
         a = _area(state, fact.get("at") or "A1", sheet)
     elif k == "named_range":
         a = _area(state, fact.get("ref") or "")

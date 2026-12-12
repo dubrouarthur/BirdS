@@ -254,6 +254,48 @@ def test_charts_are_listed_with_the_values_the_engine_reads(client):
         assert abs(old["r"] - new["r"]) >= 18 or abs(old["c"] - new["c"]) >= 9
 
 
+def test_chart_move_keeps_native_index_after_skipped_chart_and_survives_export(client):
+    from openpyxl.chart import RadarChart, Reference
+
+    book = openpyxl.load_workbook(io.BytesIO(base64.b64decode(B64)))
+    sheet = book["Ventes"]
+    original, = sheet._charts
+    original.anchor._from.colOff = 542
+    skipped = RadarChart()
+    skipped.add_data(Reference(sheet, min_col=4, min_row=4, max_row=8))
+    sheet.add_chart(skipped, "B22")
+    sheet._charts.reverse()
+    data = io.BytesIO()
+    book.save(data)
+    source = base64.b64encode(data.getvalue()).decode()
+
+    def request(url, **kw):
+        return client.post("/api/workbook/" + url, json=body(content=source, **kw))
+
+    def chart(d):
+        one, = d["sheets"][0]["charts"]
+        return one
+
+    before = chart(request("open").json())
+    assert (before["index"], before["at"]) == (1, "J3")
+    op = {"op": "move_chart", "sheet": "Ventes", "index": before["index"], "from": before["at"], "at": "C18"}
+    moved = request("apply", patch={"ops": [op]}).json()
+    assert moved["ok"] and moved["version"] == 2
+    assert chart(moved) == {**before, "at": "C18", "r": 18, "c": 3}
+    assert moved["steps"][0]["ref"] == "C18" and "déplace" in moved["steps"][0]["label"]
+    assert "J3" in moved["lines"][0] and "C18" in moved["lines"][0]
+    log = [moved["patch"]]
+    assert chart(request("open", patches=log).json()) == chart(moved)
+    assert not request("apply", patches=log, patch={"ops": [op]}).json()["ok"]  # stale drag
+    assert chart(request("open").json()) == before
+    data = request("export", patches=log).content
+    radar, result = openpyxl.load_workbook(io.BytesIO(data))["Ventes"]._charts
+    assert (radar.anchor._from.row, radar.anchor._from.col) == (21, 1)
+    assert (result.anchor._from.row, result.anchor._from.col, result.anchor._from.colOff) == (17, 2, 542)
+    assert result.anchor.ext == original.anchor.ext and type(result) is type(original)
+    assert result.series[0].val.numRef.f == original.series[0].val.numRef.f
+
+
 def test_a_panel_turn_sends_its_selection(client):
     chat = {"messages": [{"role": "user", "content": "mets en euros"}], "lang": "fr",
             "attachments": [{"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "fresh": True,

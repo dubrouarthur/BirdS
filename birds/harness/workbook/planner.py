@@ -63,6 +63,7 @@ _HEAD = {
         "{range, rule gt|lt|ge|le|eq|between|top_n|duplicate, value, fill bad|good|neutral}, sort_range {region, by "
         "[{col, dir asc|desc}]}, add_column {region, header, formula}, dedupe {region}, clear {range}, freeze, "
         "to_table, col_width, validation_list, clean, replace_lookup xlookup|index_match, add_chart {data, type}, "
+        "move_chart {sheet, index, from, at} (index et cellule de départ indiqués dans la carte, destination en A1), "
         "write_query vers une nouvelle feuille, add_sheet, rename_sheet… "
         "Plages en A1 avec la feuille (Ventes!F4:F15) ; formules en anglais avec des virgules (=SUM, =AVERAGE, =IF, "
         "=XLOOKUP), écrites pour la première ligne de données. Sélection = la plage que la personne a sélectionnée "
@@ -86,6 +87,7 @@ _HEAD = {
         "{range, rule gt|lt|ge|le|eq|between|top_n|duplicate, value, fill bad|good|neutral}, sort_range {region, by "
         "[{col, dir asc|desc}]}, add_column {region, header, formula}, dedupe {region}, clear {range}, freeze, "
         "to_table, col_width, validation_list, clean, replace_lookup xlookup|index_match, add_chart {data, type}, "
+        "move_chart {sheet, index, from, at} (use the map's index and source cell, destination in A1), "
         "write_query to a new sheet, add_sheet, rename_sheet… Ranges in A1 with the sheet (Ventes!F4:F15); formulas "
         "in English with commas (=SUM, =AVERAGE, =IF, =XLOOKUP), written for the first data row. Selection = the "
         'range the person selected in the sheet: "this", "here", "this column", "these cells", "the selection" '
@@ -329,6 +331,8 @@ def _op_schemas(enum, s80, value, sheets, regions, headers, fids, query) -> list
         "write_query": ({"query": query, "to": a1, "as": enum(["formulas", "values"])}, ["query"]),
         "add_chart": ({"sheet": enum(sheets), "data": a1, "type": enum(["bar", "hbar", "line", "pie", "donut"]),
                        "title": {"type": "string", "maxLength": 80}, "at": {"type": "string", "maxLength": 10}}, ["data"]),
+        "move_chart": ({"sheet": enum(sheets), "index": {"type": "integer", "minimum": 0}, "from": a1, "at": a1},
+                       ["sheet", "index", "from", "at"]),
         "named_range": ({"name": text, "ref": a1}, ["name", "ref"]),
         "clear": ({"range": a1}, ["range"]),
     }  # fmt: skip

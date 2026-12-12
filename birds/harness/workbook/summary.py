@@ -192,6 +192,9 @@ def _line(f: dict, fr: bool, lang: str) -> str:
     if k == "chart":
         t = f" « {f['title']} »" if f.get("title") else ""
         return (f"Graphique{t} ajouté sur {f['sheet']}!{f['at']}" if fr else f"Chart{t} added on {f['sheet']}!{f['at']}")
+    if k == "move_chart":
+        return (f"Graphique déplacé de {f['from']} à {f['at']} sur {f['sheet']}" if fr else
+                f"Chart moved from {f['from']} to {f['at']} on {f['sheet']}")
     if k == "named_range":
         return (f"Nom « {f['name']} » = {f['ref']}" if fr else f"Name '{f['name']}' = {f['ref']}")
     if k == "lookup_replaced":
