@@ -157,7 +157,7 @@ async function download(att, lang, fmt = "xlsx", sheet = null) {
   }
 }
 
-// ------------------------------------------------------------------ the card
+// — the card
 
 function chip(text, cls = "") {
   return h("span", { class: `wb-chip ${cls}`.trim(), text });
@@ -475,7 +475,7 @@ export function workbookText(card) {
   return out.join("\n");
 }
 
-// ------------------------------------------------------------------ the viewer (beside the chat, or full screen)
+// — the viewer (beside the chat, or full screen)
 // On a laptop or a desktop (> 1000 px) the grid opens beside the chat, in the canvas panel (canvas.js host(): the
 // divider, Escape, the focus given back); « Plein écran » turns it into the full-screen dialog and back, and the
 // choice is remembered in this browser. Phones and tablets keep the full-screen dialog.

@@ -146,7 +146,7 @@ function knowledge() {
 }
 import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
-// ------------------------------------------------------------------ the conversation's modules, after the first screen
+// — the conversation's modules, after the first screen
 // The empty chat and its composer need none of these: the turns and their answers (turns.js, Markdown, previews,
 // footprint), the pages (views.js: Réglages, Empreinte, À propos, the welcome), agents, research, the task plan,
 // Bird's next steps, code blocks, the small delights. They come when the page is idle, at once when a stored
@@ -280,7 +280,7 @@ state.agent = loadAgentMode(globalThis.localStorage, globalThis.sessionStorage);
 const PASTE_AS_FILE = 3000; // characters: longer pasted text becomes an attached document
 const KEEP_FILE_B64 = 400_000; // larger generated files are not kept in localStorage
 
-// ------------------------------------------------------------------ conversations (localStorage)
+// — conversations (localStorage)
 
 // The answers being written, by conversation id: {conv, turn, controller}. Each conversation has its own; the
 // composer's busy state and Stop follow the conversation on screen.
@@ -294,7 +294,7 @@ function syncBusy() {
   renderQueue();
 }
 
-// ------------------------------------------------------------------ the message queue (chatux.js, queue-data.js)
+// — the message queue (chatux.js, queue-data.js)
 
 /** The messages written while Bird answers, above the message box (nothing until chatux.js is here). */
 function renderQueue() {
@@ -677,7 +677,7 @@ function loadTurns(list) {
     });
 }
 
-// ------------------------------------------------------------------ drafts, one per conversation
+// — drafts, one per conversation
 // What is typed and not sent stays with its own conversation: a new chat starts empty, coming back gives the text
 // back. In memory for every conversation, in this browser for a saved one (bird.draft.<id>); a temporary chat never
 // writes it. Cleared on send.
@@ -840,7 +840,7 @@ async function proposeTitle(conv, turn) {
   }
 }
 
-// ------------------------------------------------------------------ sidebar
+// — sidebar
 
 let search = "";
 let menuFor = null;
@@ -1406,7 +1406,7 @@ function trapDrawer(e) {
 }
 const closeDrawer = () => isNarrow() && setSidebar(false);
 
-// ------------------------------------------------------------------ the profile row (N3)
+// — the profile row (N3)
 // One row pinned at the foot of the sidebar: the person's initials and name, « Se connecter », or « Sur cet appareil »
 // where the deployment has no accounts. It opens a short menu (Réglages, Empreinte, Studio et MCP, Raccourcis,
 // À propos, the legal pages, Se déconnecter) in place of the five rows the footer used to stack.
@@ -1486,7 +1486,7 @@ function bindProfileMenu() {
   syncProfile();
 }
 
-// ------------------------------------------------------------------ views and chrome
+// — views and chrome
 
 function showView(view, hash = VIEW_HASH[view]) {
   if (view !== "settings") state.userPanel = false; // an unfinished « Mon propre serveur » draft is dropped
@@ -1821,7 +1821,7 @@ function showBanner(text) {
   $("banner").hidden = !text;
 }
 
-// ------------------------------------------------------------------ empty state and suggestions
+// — empty state and suggestions
 
 /** An empty chat (C1): the title and the message box sit together in the middle of the page, the chips under the box;
  *  the first message brings the box down to its place. A first visit (no conversation kept in this browser) shows the
@@ -1898,7 +1898,7 @@ function renderChat() {
   updateTop();
 }
 
-// ------------------------------------------------------------------ scrolling
+// — scrolling
 
 let stick = true;
 // pinned: a long answer reached the top of the view; we hold it there so it is read from its start, and the scroll
@@ -1991,7 +1991,7 @@ function updateJump() {
   btn.title = t(key); // a round arrow, as in other chat apps: its words on hover and for screen readers
 }
 
-// ------------------------------------------------------------------ composer
+// — composer
 
 const input = () => $("composer-input");
 
@@ -2864,7 +2864,7 @@ function syncPlaceholder() {
   }, 4500);
 }
 
-// ------------------------------------------------------------------ the model: state, menu, pauses (TURN-01/07)
+// — the model: state, menu, pauses (TURN-01/07)
 
 /** The calm line above the message box while the hosted model wakes up or is paused. */
 function syncStatusLine(ms = modelState()) {
@@ -3139,7 +3139,7 @@ function openModelMenu(anchor) {
   MP.toggleModelPicker(anchor);
 }
 
-// ------------------------------------------------------------------ chat engine
+// — chat engine
 
 function newAssistantTurn() {
   return {
@@ -3744,7 +3744,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "error":
       turn.error = {
         code: event.code || "internal",
-        message: String(event.message || t("turn.error")),
+        message: event.code === "turn_gone" ? t("rs.gone") : String(event.message || t("turn.error")),
         detail: event.detail ? String(event.detail) : "",
       };
       turn.status = "error";
@@ -3858,7 +3858,7 @@ function adsAfter(turn, conv) {
     .catch(() => {});
 }
 
-// ------------------------------------------------------------------ answers that pick up (docs/RESUME.md)
+// — answers that pick up (docs/RESUME.md)
 
 const RESUME_WAITS = [400, 1500, 4000, 8000]; // ms before each try to read on (the network often comes back fast)
 const RESUME_OFFLINE_MS = 30000; // offline: how long to wait for the network before showing « Reprendre »
@@ -3949,15 +3949,16 @@ function resumeTurn(turn) {
   const conv = state.conv;
   if (state.busy || !conv || conv.turns[conv.turns.length - 1] !== turn || !canResume(turn)) return;
   const key = { id: turn.resume.id, at: turn.resume.at, n: 0 };
+  const partial = { ...turn };
   const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
   for (const k of Object.keys(turn)) delete turn[k];
   Object.assign(turn, newAssistantTurn(), kept, { resume: key });
   renderChat();
   scrollToEnd(true);
-  runTurn(turn, { reattach: true });
+  runTurn(turn, { reattach: true }, partial);
 }
 
-async function runTurn(turn, extra = {}) {
+async function runTurn(turn, extra = {}, partial = null) {
   const conv = state.conv; // the conversation this answer belongs to, even if the user opens another one
   if (state.late) state.late.abort(); // the previous turn's late next steps: this new request comes first
   const controller = new AbortController();
@@ -4191,6 +4192,12 @@ async function runTurn(turn, extra = {}) {
         if (late && event.pending.includes("suggestions") && turn.answer)
           FU.chipsWaiting.add(turn);
         break;
+      } else if (partial?.canvasMade && event.type === "canvas" && event.aid === partial.canvasMade.aid &&
+                 ["stream", "final"].includes(event.phase)) {
+        // A reload after a final event must not push the same canvas version or commit it a second time.
+        turn.canvasMade = partial.canvasMade;
+        turn.canvasLive = partial.canvasLive;
+        if (event.phase === "final") partial.canvasMade = null;
       } else
         handleEvent(
           turn,
@@ -4301,6 +4308,12 @@ async function runTurn(turn, extra = {}) {
     endThinking(turn); // Stop, an error, a lost connection: the live reasoning goes with the wait
     delete turn.workFrom;
     keepPartial(turn);
+    // A replay can fail earlier than the original stream. Keep the longer answer and any files already received.
+    if (partial && turn.status === "error") {
+      if ((partial.answer?.content?.length || 0) > (turn.answer?.content?.length || 0)) turn.answer = partial.answer;
+      if (!turn.files.length) turn.files = partial.files || [];
+      if (!turn.canvasMade && partial.canvasMade) turn.canvasMade = partial.canvasMade;
+    }
     if (turn.cont) {
       delete turn.cont; // « Continuer » is over: the answer is one text again
       delete turn.stepBase;
@@ -4592,7 +4605,7 @@ function showVersion(i, j) {
   )?.focus({ preventScroll: true });
 }
 
-// ------------------------------------------------------------------ helpers that need no model
+// — helpers that need no model
 
 /** Run a file step again on the server (same validation and generator, no model call). */
 async function retryStep(turn, step) {
@@ -4845,7 +4858,7 @@ async function agentOff(turn) {
   runTurn(fresh, againFor(conv.turns[conv.turns.length - 2]));
 }
 
-// ------------------------------------------------------------------ Mode Agent, wave 2: plan, notes, slices
+// — Mode Agent, wave 2: plan, notes, slices
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && teamDone) {
@@ -5219,7 +5232,7 @@ function stop() {
   state.abort.abort();
 }
 
-// ------------------------------------------------------------------ wiring
+// — wiring
 
 function bind() {
   const el = input();
@@ -6382,7 +6395,7 @@ async function init() {
   }
 }
 
-// ------------------------------------------------------------------ a newer deployment (update.js)
+// — a newer deployment (update.js)
 // The page's version is the one its URLs carry (birds/web/assets.py); the server says its own (/api/health
 // « version », X-Bird-Version on a chat response). Only when they differ is update.js loaded: it reloads the page at a
 // safe moment (once per version) or offers « Nouvelle version de Bird disponible · Recharger » above the message box.

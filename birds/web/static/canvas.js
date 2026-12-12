@@ -164,7 +164,7 @@ export function setup(h_) {
   );
 }
 
-// ------------------------------------------------------------------ words selected → « Demander à Bird »
+// — words selected → « Demander à Bird »
 
 // Words selected in a document or a deck show a small bar over them (ChatGPT Canvas, Google Docs): « Demander à
 // Bird » opens a field there, and the next message carries the section and those words (payload: target + quote,
@@ -352,7 +352,7 @@ function setModal(on) {
   }
 }
 
-// ------------------------------------------------------------------ store (on the conversation)
+// — store (on the conversation)
 
 function store(c = conv) {
   if (!c) return { list: {}, active: null };
@@ -416,7 +416,7 @@ function pushVersion(a, doc, label, changes = null, opts = {}) {
   return out;
 }
 
-// ------------------------------------------------------------------ code projects (git), canvas-git.js
+// — code projects (git), canvas-git.js
 
 let git = null; // canvas-git.js, once loaded
 let gitQuiet = false; // a version that comes from the repository itself: nothing to commit
@@ -593,7 +593,7 @@ function offerUndo(a, v, text) {
   });
 }
 
-// ------------------------------------------------------------------ events from the chat stream
+// — events from the chat stream
 
 export function setConversation(c) {
   const prev = conv;
@@ -760,9 +760,9 @@ export function onEvent(c, turn, ev) {
     // a project Bird built (canvas_work.run_new): the page is bound to its repository, which already holds these
     // files (nothing to commit back); later turns send the project and Bird works in it again
     const bind = projectOf(ev);
-    if (bind && !a.project) {
-      a.project = bind;
-      gitQuiet = true;
+    if (bind) {
+      if (!a.project || a.project.id === bind.id) a.project = bind;
+      gitQuiet = true; // the project already holds this version, including a recovered commit
     }
     try {
       pushVersion(
@@ -1171,7 +1171,7 @@ export function shownCharts(c) {
   return out.slice(-2);
 }
 
-// ------------------------------------------------------------------ the chat card
+// — the chat card
 
 export function canvasCard(turn) {
   const ref = turn.answer?.canvas || turn.canvasLive;
@@ -1545,7 +1545,7 @@ async function originalOf(doc) {
   return got;
 }
 
-// ------------------------------------------------------------------ the panel
+// — the panel
 
 function ensurePanel() {
   if (panel) return panel;
@@ -2007,7 +2007,7 @@ function renameHintId() {
   return "cv-rename-hint";
 }
 
-// ------------------------------------------------------------------ find and replace (documents and decks)
+// — find and replace (documents and decks)
 
 const findable = () => {
   const a = art(view.aid);
@@ -2860,7 +2860,7 @@ function withTokens(el, doc) {
   return el;
 }
 
-// ------------------------------------------------------------------ inline editing
+// — inline editing
 
 const finePointer = () => !!window.matchMedia?.("(pointer: fine)").matches;
 /** The one « Entrée pour modifier » every editable block points to (aria-describedby), made once in the page. */
@@ -3405,7 +3405,7 @@ export function setPath(doc, path, value) {
   return true;
 }
 
-// ------------------------------------------------------------------ block tools (move, duplicate, delete, image, ask)
+// — block tools (move, duplicate, delete, image, ask)
 
 function moveBlock(id, delta) {
   commit((d) => {
@@ -3857,7 +3857,7 @@ async function shrink(file, id) {
   };
 }
 
-// ------------------------------------------------------------------ pictures
+// — pictures
 
 
 function picture(doc, b, part, { cls = "", eager = false } = {}) {
@@ -3913,12 +3913,12 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
   );
 }
 
-// ------------------------------------------------------------------ the deck
+// — the deck
 
 // The layout of each slide comes from canvas-layouts.js (the same choice as the exported .pptx: deck_pptx.py).
 const slideCount = (doc) => (doc.blocks || []).length + 1;
 
-// ------------------------------------------------------------------ « Présenter »: one slide at a time, full screen
+// — « Présenter »: one slide at a time, full screen
 
 const WIDE_KEY = "bird.cv.wide";
 /** « Agrandir » on a laptop: the panel takes ~70 % of the width (remembered in this browser only). */
@@ -3948,7 +3948,7 @@ export function wideWidth(vw, room) {
   return { width: Math.max(normal, cap), useful: cap > normal + 40 };
 }
 
-// ------------------------------------------------------------------ the divider between the chat and the canvas
+// — the divider between the chat and the canvas
 // Beside the chat (> 1000 px) the panel's width follows the divider: dragged (mouse, touch, pen), moved with the
 // arrow keys, reset with a double click or Enter. Its share of the room (chat + panel) is remembered in this browser
 // only, so the sidebar opening or the window resizing keeps the same balance. The chat never goes under CHAT_MIN px,
@@ -4106,7 +4106,7 @@ function leaveWide() {
   }
 }
 
-// ------------------------------------------------------------------ the table's « ⋯ » and « Plein écran »
+// — the table's « ⋯ » and « Plein écran »
 /** The « ⋯ » of a narrow table: its tools in a popover (Escape, a press outside or one of its actions closes it). */
 function sheetMoreSet(row, on, refocus = false) {
   if (!row) return;
@@ -4213,7 +4213,7 @@ function resetWidth(say = false) {
   if (say) announce(t("cv.resize.reset"));
 }
 
-// ------------------------------------------------------------------ a view the canvas hosts (the workbook)
+// — a view the canvas hosts (the workbook)
 // The workbook (« Classeur », workbook.js) draws itself; the canvas lends it its place beside the chat, the divider,
 // the full-screen sheet on phones and tablets, Escape, the focus given back and the sidebar folded while it is open.
 let hosted = null; // { node, onClose }
@@ -4463,7 +4463,7 @@ export function fitSlides(root) {
   }
 }
 
-// ------------------------------------------------------------------ drag to reorder (the arrows do the same by keyboard)
+// — drag to reorder (the arrows do the same by keyboard)
 
 let dragging = null;
 function dragStart(e, id) {
@@ -4504,7 +4504,7 @@ function dragEnd(e) {
   );
 }
 
-// ------------------------------------------------------------------ the cover
+// — the cover
 
 const coverName = () => `${t("cv.slide.n", { n: 1 })} · ${t("cv.cover")}`;
 
@@ -4655,7 +4655,7 @@ function storeMedia(d, m, query) {
   };
 }
 
-// ------------------------------------------------------------------ one slide
+// — one slide
 
 const layoutOf = (b, i, total) => pickLayout(b, i, total);
 const isDark = (layout) => ["section", "closing", "image-full"].includes(layout);
@@ -5196,7 +5196,7 @@ function tableOf(b, p, k) {
   );
 }
 
-// ------------------------------------------------------------------ the document
+// — the document
 
 /** Each body cell of a text's table names its column (data-label): a narrow page reads every row as « label :
  * value » pairs instead of cramped columns (canvas.css, review 10/12/2026). */
@@ -5442,7 +5442,7 @@ function docPart(doc, b, p, k) {
   return null;
 }
 
-// ------------------------------------------------------------------ Word-like documents (canvas-doc.js lays out)
+// — Word-like documents (canvas-doc.js lays out)
 
 const docApi = {
   editable,
@@ -5460,7 +5460,7 @@ const docApi = {
   variantsBox: (a, doc, b, pending) => variantsBox(a, doc, b, pending),
 };
 
-// ------------------------------------------------------------------ the rich editor (canvas-editor.js, ProseMirror)
+// — the rich editor (canvas-editor.js, ProseMirror)
 
 let editing = null; // {aid, bid, ed}: the section open in the rich editor
 
@@ -5862,7 +5862,7 @@ function variantsBox(a, doc, b, pending) {
   );
 }
 
-// ------------------------------------------------------------------ code
+// — code
 
 const PREVIEW = new Set(["html", "svg", "js", "css", "mermaid", "markdown"]);
 const DEVICES = [
@@ -6147,7 +6147,7 @@ function docChangeStrip(a) {
   return el;
 }
 
-// ------------------------------------------------------------------ « Afficher les modifications »
+// — « Afficher les modifications »
 
 /** A version shown that has one before it (a document, a deck or code: a sheet's cells have their own history). */
 const canCompare = (a) => !!a && !a.draft && a.cur > 0 && a.kind !== "sheet" && current(a)?.kind !== "sheet";
@@ -6929,7 +6929,7 @@ function onFrameMessage(e) {
   }
 }
 
-// ------------------------------------------------------------------ the mini-sheet
+// — the mini-sheet
 
 function sheetView(a, doc) {
   const sh = doc.sheet || { columns: [], rows: [] };
@@ -7245,7 +7245,7 @@ const fmtNum = (v) =>
     maximumFractionDigits: 6,
   }).format(v);
 
-// ------------------------------------------------------------------ print (PDF)
+// — print (PDF)
 
 function printDoc(doc, a = art(view.aid)) {
   const kind = doc.kind;

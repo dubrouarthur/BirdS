@@ -103,7 +103,7 @@ function details(cls, open, remember, summaryChildren, ...body) {
   return el;
 }
 
-// ------------------------------------------------------------------ a tool call being written
+// — a tool call being written
 
 // « step_pending » (birds/harness/agent.py AnswerStream._writing, about every 250 ms): the model is writing a call of
 // a declared tool. Only its name and its size come, never its arguments: the activity line says « Bird prépare le
@@ -139,7 +139,7 @@ export function pendingText(p) {
   return p.chars > 0 ? t("live.pending.chars", { n: fmtInt(p.chars) }) : "";
 }
 
-// ------------------------------------------------------------------ live status
+// — live status
 
 function liveLine(turn) {
   if (turn.status !== "running") return null;
@@ -245,7 +245,7 @@ export function tick() {
   }
 }
 
-// ------------------------------------------------------------------ steps
+// — steps
 
 function argRows(args) {
   const a = args && typeof args === "object" ? args : {};
@@ -731,7 +731,7 @@ function ignoredQuote(step) {
   );
 }
 
-// ------------------------------------------------------------------ confirmation sheet
+// — confirmation sheet
 
 function renderConfirm(turn) {
   const c = turn.confirm;
@@ -823,7 +823,7 @@ function renderConfirm(turn) {
   );
 }
 
-// ------------------------------------------------------------------ result cards
+// — result cards
 
 const ICON_SRC = /^\/api\/icon\?d=[a-z0-9.-]+&s=[0-9a-f]{24}$/;
 function monoHue(domain) {
@@ -1351,7 +1351,7 @@ function renderEmail(turn) {
   );
 }
 
-// ------------------------------------------------------------------ the receipt (resource meter)
+// — the receipt (resource meter)
 
 export function meterRows(usage) {
   const demo = usage.tokens_kind === "scripted";
@@ -1668,7 +1668,7 @@ function fullReceipt(turn) {
   );
 }
 
-// ------------------------------------------------------------------ answer (streaming-stable Markdown)
+// — answer (streaming-stable Markdown)
 
 function paintMarkdown(turn, entry) {
   const streaming = turn.status === "running" && !turn.answer;
@@ -3149,7 +3149,7 @@ export function forgetRendered() {
   rendered = new WeakMap();
 }
 
-// ------------------------------------------------------------------ export as Markdown
+// — export as Markdown
 
 export function exportMarkdown(conv) {
   const lines = [`# ${conv.title || t("export.title")}`, ""];

@@ -12332,11 +12332,6 @@ body:has(#dock:not([hidden])) .toasts {
   body:has(#dock:not([hidden])) .toasts {
     inset-block: calc(64px + var(--safe-t, 0px)) auto;
   }
-  /* « Aller à la fin » at the end side, as on Claude's phone app: off the middle of the last line */
-  .btn-jump {
-    inset-inline: auto 12px;
-    margin: 0;
-  }
 }
 /* HOME-06: the first screen keeps few controls. « + Outils » in the composer opens the whole catalogue: no second
    « Plus d'outils » under the cards (a phone keeps its tile in the grid) */

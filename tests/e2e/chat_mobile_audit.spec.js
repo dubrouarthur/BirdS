@@ -316,10 +316,11 @@ const CHECKS = {
     }));
     if (!first.sheets.includes("all.css") || first.sheets.includes("first-screen.css"))
       fail(`late modules: all.css did not replace first-screen.css (${first.sheets})`);
-    // views.js draws the starters on its arrival: the Bird local tile init had added is drawn again with them
+    // Bird local now occupies its own line below the starters, including after views.js loads.
     await page.waitForSelector("#starters [data-starter]");
-    if (!(await page.locator("#starters .local-tile").count()))
-      fail("late modules: the Bird local tile is gone from the starters once views.js came");
+    const local = page.locator("#local-strip");
+    if (!(await local.isVisible()) || !(await local.innerText()).trim())
+      fail("late modules: Bird local is missing below the starters once views.js came");
     await ctx.close();
     // turns.js held for 2.5 s: the message waits, then goes once
     const c2 = await browser.newContext({ ...DESK, locale: "fr-FR" });

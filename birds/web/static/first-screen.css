@@ -2337,10 +2337,6 @@ body:has(#dock:not([hidden])) .toasts {
   .toasts, body:has(#dock:not([hidden])) .toasts {
       inset-block: calc(64px + var(--safe-t, 0px)) auto;
     }
-  .btn-jump {
-      inset-inline: auto 12px;
-      margin: 0;
-    }
 }
 .starters-more {
   display: none;
