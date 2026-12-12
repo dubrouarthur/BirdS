@@ -3506,13 +3506,13 @@ def frame_request_refused(request) -> bool:
     return dest in ("iframe", "frame", "embed", "object", "fencedframe") and request.url.path != "/canvas/frame"
 
 
-def frame_headers(response) -> None:
+def frame_headers(headers) -> None:
     """The preview frame's own headers (set by the app's security middleware after the common ones)."""
-    response.headers["Content-Security-Policy"] = FRAME_CSP
-    response.headers["X-DNS-Prefetch-Control"] = "off"
-    response.headers["Permissions-Policy"] = (
+    headers["Content-Security-Policy"] = FRAME_CSP
+    headers["X-DNS-Prefetch-Control"] = "off"
+    headers["Permissions-Policy"] = (
         "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), hid=(), bluetooth=(), "
         "payment=(), publickey-credentials-get=(), clipboard-read=(), screen-wake-lock=()"
     )
-    response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    headers["X-Frame-Options"] = "SAMEORIGIN"
+    headers["Cross-Origin-Resource-Policy"] = "same-origin"

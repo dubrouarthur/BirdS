@@ -647,12 +647,13 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
 
     app.state.account_of = member
 
-    @app.middleware("http")
-    async def session_cookie(request: Request, call_next):
-        response = await call_next(request)
+    from .http_headers import HTTPHeaders
+
+    def session_cookie(request: Request, status, headers):
         for value in getattr(request.state, "bird_cookies", None) or []:
-            response.headers.append("set-cookie", value)
-        return response
+            headers.append("set-cookie", value)
+
+    app.add_middleware(HTTPHeaders, update=session_cookie)
 
     def refuse(status: int, code: str, headers: dict | None = None):
         return api_error(status, code, GENERIC.get(code, code), headers=headers)

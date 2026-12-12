@@ -1092,44 +1092,47 @@ def create_app(
     app.state.image_client = lambda: image_client(s)
     app_csp = csp_for(s.local_bird_port)
 
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next):
+    from .http_headers import HTTPHeaders
+
+    def refuse_frame(request: Request):
         from .canvas_web import frame_request_refused
 
-        if frame_request_refused(request):  # only /canvas/frame may load in a frame (the sandboxed preview)
-            response = PlainTextResponse("frame refused", status_code=403)
-        else:
-            response = await call_next(request)
+        if frame_request_refused(request):
+            return PlainTextResponse("frame refused", status_code=403)
+        return None
+
+    def security_headers(request: Request, status, headers):
         for key, value in SECURITY_HEADERS.items():
-            response.headers[key] = value
-        response.headers["Content-Security-Policy"] = app_csp
+            headers[key] = value
+        headers["Content-Security-Policy"] = app_csp
         path = request.url.path
-        if path.startswith("/static/v/") and response.status_code == 200:
+        if path.startswith("/static/v/") and status == 200:
             pass  # versioned (birds.web.assets): immutable, or no-cache for a version this process does not serve
         elif path.startswith("/static/"):
             # unversioned URLs (manifest icons, old pages): browsers revalidate; a CDN may keep a copy a day
-            response.headers["Cache-Control"] = assets.REVALIDATE
+            headers["Cache-Control"] = assets.REVALIDATE
         elif path == "/" or path == "/manifest.webmanifest":
-            response.headers["Cache-Control"] = "no-cache"
-        elif path == "/api/img" and response.status_code == 200:
+            headers["Cache-Control"] = "no-cache"
+        elif path == "/api/img" and status == 200:
             pass  # a re-encoded public image, signed URL: cacheable (set by the route)
-        elif path in ("/api/map", "/api/icon") and response.status_code == 200:
+        elif path in ("/api/map", "/api/icon") and status == 200:
             pass  # same-origin images: "private, max-age=86400" set by birds.web.mapimg
         elif path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store"
-        if path.startswith("/api/") and "X-Bird-Version" not in response.headers:
+            headers["Cache-Control"] = "no-store"
+        if path.startswith("/api/") and "X-Bird-Version" not in headers:
             # every answer says the deployed front-end version: a page left open learns of a deployment at its next
             # request, whatever it is (update.js), not only at its next chat message
-            response.headers["X-Bird-Version"] = assets.current()
+            headers["X-Bird-Version"] = assets.current()
         if path.startswith("/s/"):  # a shared conversation's public page: no frame at all (birds/web/share.py)
             from .share import SHARE_CSP
 
-            response.headers["Content-Security-Policy"] = SHARE_CSP
+            headers["Content-Security-Policy"] = SHARE_CSP
         if path == "/canvas/frame":
             from .canvas_web import frame_headers
 
-            frame_headers(response)  # the sandboxed preview frame has its own, stricter-on-network policy
-        return response
+            frame_headers(headers)  # the sandboxed preview frame has its own, stricter-on-network policy
+
+    app.add_middleware(HTTPHeaders, guard=refuse_frame, update=security_headers)
 
     # the project's own vercel.app aliases (a mistyped or old link) go to the real domain, path and query kept;
     # deployment URLs (bird-<hash>-<team>.vercel.app, previews) are not touched: they are how a build is checked
@@ -1139,13 +1142,14 @@ def create_app(
     mistaken = {h.strip().lower() for h in (_os.environ.get("BIRD_REDIRECT_HOSTS")
                                             or "bird-s.vercel.app,bird-s-dubrou.vercel.app").split(",") if h.strip()}  # fmt: skip
 
-    @app.middleware("http")
-    async def canonical_host(request: Request, call_next):
+    def canonical_host(request: Request):
         host = (request.headers.get("host") or "").split(":")[0].strip().lower()
         if canonical and host in mistaken and host != canonical:
             url = f"https://{canonical}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
             return RedirectResponse(url, status_code=308)
-        return await call_next(request)
+        return None
+
+    app.add_middleware(HTTPHeaders, guard=canonical_host)
 
     # ------------------------------------------------------------------ request guards
 

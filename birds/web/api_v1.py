@@ -1075,21 +1075,20 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
               demo_factory=lambda: DemoBackend(delay=0))  # fmt: skip
     app.state.api = api
 
-    @app.middleware("http")
-    async def api_headers(request: Request, call_next):
-        response = await call_next(request)
-        if request.url.path.startswith("/api/v1/"):
-            for h in [h for h in response.headers if h.lower() == "set-cookie"]:
-                del response.headers[h]
-            for h in [h for h in response.headers if h.lower().startswith("access-control-")]:
-                del response.headers[h]
-            response.headers["Cache-Control"] = "no-store"
-            response.headers["Referrer-Policy"] = "no-referrer"
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            rid = getattr(request.state, "api_rid", None)
-            if rid:
-                response.headers["X-Request-Id"] = rid
-        return response
+    from .http_headers import HTTPHeaders
+
+    def api_headers(request: Request, status, headers):
+        for name in set(headers):
+            if name.lower() == "set-cookie" or name.lower().startswith("access-control-"):
+                del headers[name]
+        headers["Cache-Control"] = "no-store"
+        headers["Referrer-Policy"] = "no-referrer"
+        headers["X-Content-Type-Options"] = "nosniff"
+        rid = getattr(request.state, "api_rid", None)
+        if rid:
+            headers["X-Request-Id"] = rid
+
+    app.add_middleware(HTTPHeaders, update=api_headers, prefix="/api/v1/")
 
     def fail_response(fail: ApiFail, rid: str, lang: str) -> JSONResponse:
         return JSONResponse(envelope(fail, rid, lang), status_code=fail.status,
