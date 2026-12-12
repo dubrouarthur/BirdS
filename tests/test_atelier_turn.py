@@ -270,3 +270,19 @@ def test_signed_sources_never_reach_the_chat_even_in_a_fragment(suffix):
 def test_documentation_links_keep_their_search_terms_and_anchors():
     assert atelier_sources.publishable_source("https://docs.example/page?query=signature%20v4#code-examples")
     assert atelier_sources.publishable_source("https://docs.example/#/python?version=3&lang=fr")
+
+
+@pytest.mark.parametrize(("lang", "phrases"), [
+    ("fr", ["hors ligne", "SVG intégré", "faits fournis ou vérifiés", "clavier", "focus visible",
+            "cartes identiques", "360 et 1280 px", "N’invente jamais d’URL", "Ne simule pas"]),
+    ("en", ["offline", "inline SVG", "supplied or verified facts", "keyboard", "visible focus",
+            "identical cards", "360 and 1280 px", "Never invent URLs", "Never fake"]),
+])
+def test_web_design_instructions_in_system_prompt_and_machine_skill(scenario, lang, phrases):
+    args, spec, *_ = scenario
+    turn.drive(**{**args, "lang": lang})
+    body = spec["skills"]["bird-code-project"].split("---\n", 2)[2].strip()
+    assert body in spec["system_prompt"]
+    for phrase in phrases:
+        assert phrase in body
+    assert "check_page" not in body  # this CLI has a shell, not the canvas loop's browser tool

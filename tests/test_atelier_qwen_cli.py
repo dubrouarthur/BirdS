@@ -275,8 +275,7 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
     assert "Hello" in json.dumps(machine.requests[7]["messages"][-1])
 
 
-def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_machine, monkeypatch):
-    """The CLI finished on the VM. Another worker must save the files without another model turn."""
+def _isolated_project(local_machine, monkeypatch):
     machine = local_machine
     driver = lifecycle.FakeDriver(boot_polls=0)
     manager = lifecycle.Manager(store.MemoryStore(), driver, SECRET, health=driver.health, poll_s=0.01)
@@ -293,6 +292,13 @@ def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_ma
     req = Obj(code_owner=lambda: owner, runner_ask=False, canvas=None,
               atelier_turn=partial(turn.drive, settings=settings, owner=owner, state=state))
     plan = Plan(mode="create", kind="code", aid="a0123456789ab")
+    return req, agent, settings, plan, remote, manager
+
+
+def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_machine, monkeypatch):
+    """The CLI finished on the VM. Another worker must save the files without another model turn."""
+    machine = local_machine
+    req, agent, settings, plan, remote, manager = _isolated_project(machine, monkeypatch)
     prompt = "Crée un script de salutation."
     req.messages = [{"role": "user", "content": prompt}]
     machine.home = tmp_path / "turn"
@@ -329,3 +335,53 @@ def test_recover_first_qwen_edit_after_worker_dies_before_git(tmp_path, local_ma
         assert [e["type"] for e in events] == ["project", "canvas", "answer", "final", "done"]
         assert events[1]["aid"] == plan.aid and "Bonjour" in str(events[1]["doc"])
         assert len(machine.requests) == 2 and remote.calls.count("commit") == 1
+
+
+def test_real_cli_passes_web_design_guide_to_model_for_creation_and_revision(tmp_path, local_machine, monkeypatch):
+    """Check the actual system message after the launcher, CLI and relay, not only the turn file."""
+    machine = local_machine
+    req, agent, _, plan, remote, _ = _isolated_project(machine, monkeypatch)
+    site = ('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            '<title>Herbier</title><main><h1>Herbier</h1><p>Feuilles</p></main></html>')
+    revised = "<details><summary>Feuilles</summary><p>Observez les nervures.</p></details>"
+    history = []
+    with httpx.Client(transport=httpx.MockTransport(lambda req: local_request(machine, req))) as client:
+        monkeypatch.setattr(turn, "Workspace", lambda *a, **kw: Workspace(*a, client=client, **kw))
+        for i, (lang, words, expected) in enumerate([
+            ("fr", "Crée une page web sur un herbier.", "Si tu crées ou modifies une interface web"),
+            ("en", "Make the leaf section expandable, keeping the title.", "When building or editing a web interface"),
+        ]):
+            machine.home = tmp_path / f"web-{lang}"
+            machine.home.mkdir()
+            path = {"file_path": str(machine.home / "project/index.html")}
+            machine.actions = [
+                [("write_file", {**path, "content": site}), None],
+                [("read_file", path), ("edit", {**path, "old_string": "<p>Feuilles</p>", "new_string": revised}), None],
+            ][i]
+            before = len(machine.requests)
+            req.messages = [*history, {"role": "user", "content": words}]
+            ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240,
+                      cancel=threading.Event(), emit=lambda _: None)
+            projects = instance(remote, tmp_path, f"cache-{lang}")
+            monkeypatch.setattr(codegit_web, "STORE", projects)
+            invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
+            run = invoke(agent, plan, req, ctx, user_sent=words, words=words, history=history, lang=lang, system=None)
+            assert not run.report.get("engine_failure") and not machine.actions
+            guide = (machine.home / ".bird/skills/bird-code-project/SKILL.md").read_text()
+            assert expected in guide
+            calls = machine.requests[before:]
+            assert len(calls) == 2 + i
+            for body in calls:
+                system = json.dumps([m["content"] for m in body["messages"] if m["role"] == "system"],
+                                    ensure_ascii=False)
+                assert expected in system and "index.html" in system and "SVG" in system and "1280" in system
+            doc = run.canvas["doc"]
+            text = code.files_of(doc)[0]["text"]
+            assert "<h1>Herbier</h1>" in text and (revised in text) == bool(i)
+            if not i:
+                token = run.canvas["project"]["id"]
+            repo = projects.open(token)
+            assert len(repo.log()) == i + 1 and repo.files_at(None)["index.html"].decode() == text
+            req.canvas = {"project": {"id": token, "head": repo.ref()}, "doc": doc}
+            plan = Plan(mode="patch", kind="code", aid=plan.aid, base=doc, version=i + 1)
+            history += [dict(role="user", content=words), dict(role="assistant", content=run.answer)]

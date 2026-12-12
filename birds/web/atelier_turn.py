@@ -177,7 +177,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         names = voice.resolve(offered, "atelier", True)
         guides = {name: skills.render(name, lang, names) for name in skills.for_turn("atelier", offered)}
         if "bird-code-project" in guides:
-            system += "\n" + guides["bird-code-project"].split("---\n")[-1]
+            system += "\n" + skills.body("bird-code-project", lang, names)
         with manager.heartbeat(owner, project):
             # Preparing the model's context and opening the session may outlast a cancellation.
             if ctx.cancel.is_set() or ctx.seconds_left() < 100:
