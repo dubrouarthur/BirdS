@@ -1,0 +1,555 @@
+/* The public page of a shared trial version (/p/<id>: birds/web/studio/poc_share.py page_html, poc-page.js;
+   docs/STUDIO_WORKFLOWS.md § 12 and § 15): sober, much space, light or dark as the system says (theme.js and the
+   app's tokens from the bundle). One column of reading width on a desk, the same column at 360 px. */
+
+.poc-html {
+  background: var(--bg);
+}
+.poc-page {
+  --poc-col: 44rem;
+  --poc-gutter: var(--sp-4);
+  min-block-size: 100dvh;
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--fs-m) / 1.6 var(--sans);
+}
+.poc-page .sh-mark {
+  inline-size: 28px;
+  block-size: 24px;
+  fill: currentcolor;
+}
+.poc-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3) var(--poc-gutter);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+.poc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: 40px;
+  color: var(--ink);
+  font: 700 1.05rem / 1 var(--display);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.poc-brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+.poc-banner {
+  padding: 2px var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.poc-main {
+  display: grid;
+  gap: var(--sp-6);
+  max-inline-size: calc(var(--poc-col) + 2 * var(--poc-gutter));
+  margin: 0 auto;
+  padding: var(--sp-6) var(--poc-gutter) var(--sp-7);
+}
+.poc-head {
+  display: grid;
+  gap: var(--sp-2);
+}
+.poc-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 700 clamp(1.6rem, 1.2rem + 1.6vw, 2.2rem) / 1.2 var(--display);
+  letter-spacing: -0.015em;
+}
+.poc-desc,
+.poc-intro {
+  margin: 0;
+  color: var(--ink-2);
+}
+.poc-intro {
+  padding-inline-start: var(--sp-3);
+  border-inline-start: 3px solid var(--line-strong);
+  white-space: pre-line;
+}
+.poc-by {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.poc-can {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.poc-can h2 {
+  margin: 0;
+  font: 600 var(--fs-m) / 1.3 var(--display);
+}
+.poc-can ul {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* ------------------------------------------------------------ the trial zone */
+.poc-try {
+  display: grid;
+  gap: var(--sp-4);
+}
+.poc-try-title {
+  margin: 0;
+  font: 650 var(--fs-l) / 1.3 var(--display);
+}
+.poc-label {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.poc-req {
+  font-weight: 400;
+  color: var(--muted);
+}
+.poc-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--muted);
+}
+.poc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.poc-field {
+  display: grid;
+  gap: var(--sp-1);
+}
+.poc-input {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+.poc-input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.poc-input:disabled {
+  opacity: 0.6;
+}
+.poc-file-input {
+  max-inline-size: 100%;
+  font-size: var(--fs-s);
+}
+.poc-file-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.poc-wf {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.poc-wf-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font: 600 var(--fs-m) / 1.3 var(--display);
+}
+.poc-wf-title .icon {
+  color: var(--accent);
+}
+.poc-wf-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: poc-step;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.poc-wf-steps li {
+  counter-increment: poc-step;
+}
+.poc-wf-steps li::before {
+  content: counter(poc-step) ". ";
+  font-weight: 600;
+  color: var(--muted);
+}
+.poc-wf-steps li + li::before {
+  content: "→  " counter(poc-step) ". ";
+}
+.poc-or {
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--muted);
+}
+.poc-thread {
+  display: grid;
+  gap: var(--sp-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.poc-thread:empty {
+  display: none;
+}
+.poc-turn {
+  display: grid;
+  gap: var(--sp-2);
+  min-inline-size: 0;
+}
+.poc-turn.is-user {
+  justify-items: end;
+}
+.poc-bubble {
+  max-inline-size: min(36rem, 92%);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: 18px 18px 4px 18px;
+  background: var(--user-bg);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.poc-who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.poc-who-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.poc-md {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.poc-wfc:empty,
+.poc-tail:empty {
+  display: none;
+}
+.poc-tail {
+  display: grid;
+  gap: var(--sp-3);
+}
+.poc-dots {
+  display: inline-flex;
+  gap: 5px;
+  padding-block: var(--sp-2);
+}
+.poc-dots span {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: poc-dot 1.2s var(--ease) infinite;
+}
+.poc-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.poc-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes poc-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+.poc-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius-s);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: var(--fs-s);
+}
+.poc-starters,
+.poc-next {
+  display: grid;
+  gap: var(--sp-2);
+}
+.poc-starters:empty {
+  display: none;
+}
+.poc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.poc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-inline-size: 100%;
+  min-block-size: 40px;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  text-align: start;
+  cursor: pointer;
+}
+.poc-chip .icon {
+  color: var(--accent);
+}
+.poc-chip:hover {
+  background: var(--hover);
+}
+.poc-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.poc-fb {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+.poc-thumb.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.poc-fb-done {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--eco);
+}
+
+/* the composer: the chat's shape, reduced */
+.poc-composer {
+  display: grid;
+  gap: var(--sp-2);
+}
+.poc-box {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border: 1px solid var(--control-line);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.poc-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.poc-box .poc-input {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  resize: none;
+  field-sizing: content;
+  max-block-size: 40vh;
+}
+.poc-box-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.poc-files-hint {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.poc-send,
+.poc-stop {
+  flex: none;
+}
+.poc-send[hidden],
+.poc-stop[hidden] {
+  display: none;
+}
+.poc-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.poc-files:empty {
+  display: none;
+}
+.poc-file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-inline-size: 100%;
+  padding-inline: var(--sp-2) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  font-size: var(--fs-s);
+}
+.poc-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.poc-status {
+  min-block-size: 1.4em;
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.poc-noscript {
+  margin: 0;
+  color: var(--warn-ink);
+}
+
+/* ------------------------------------------------------------ the foot and the « gone » page */
+.poc-foot {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-2);
+  padding-block-start: var(--sp-5);
+  border-block-start: 1px solid var(--line);
+  text-align: center;
+}
+.poc-foot p {
+  margin: 0;
+}
+.poc-privacy {
+  max-inline-size: 34rem;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.poc-expires {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.poc-made {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.poc-made .sh-mark {
+  flex: none;
+  inline-size: 22px;
+  block-size: 19px;
+}
+.poc-report,
+.poc-report-ask {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.poc-report {
+  min-block-size: 32px;
+}
+.poc-report[data-state="ask"] {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+.poc-gone .poc-main {
+  place-items: center;
+  min-block-size: 70vh;
+}
+.poc-gone-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-3);
+  max-inline-size: 26rem;
+  text-align: center;
+}
+.poc-gone-card .sh-mark {
+  inline-size: 56px;
+  block-size: 48px;
+  color: var(--muted);
+}
+.poc-gone-card h1 {
+  margin: 0;
+  font: 700 1.4rem / 1.25 var(--display);
+}
+.poc-gone-card p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+@media (max-width: 40rem) {
+  .poc-page {
+    --poc-gutter: var(--sp-3);
+  }
+  .poc-main {
+    gap: var(--sp-5);
+    padding-block-start: var(--sp-4);
+  }
+  .poc-wf,
+  .poc-can {
+    padding: var(--sp-3);
+  }
+  .poc-send span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .poc-dots span {
+    animation: none;
+    opacity: 0.6;
+  }
+}

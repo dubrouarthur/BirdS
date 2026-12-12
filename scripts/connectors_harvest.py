@@ -309,7 +309,9 @@ def build(kept: list[dict], probes: dict, cur: dict, old: dict, day: str) -> dic
         # built again from today's probe (so an address that answers now flips to verified, or available)
         if k["id"] in previous and previous[k["id"]]["verified"]["result"] != "unverified":
             e = dict(previous[k["id"]])
-            e.update(category=k["category"], website=website, transport=k["transport"])
+            # the review stays the source of the words (a description rewritten there reaches the catalogue too)
+            e.update(name=k["name"], publisher=k["publisher"], description=k["description"], category=k["category"],
+                     website=website, transport=k["transport"])  # fmt: skip
             same = p.get("result") == e["verified"]["result"] == "open" and p.get("tools") is not None
             if same and httpx.URL(k["url"]).host == httpx.URL(e["url"]).host:  # re-observed today: the new figures
                 e["verified"] = {**e["verified"], "date": day, "server": p["server"], "tools": p["tools"], "read_only": p["read_only"]}

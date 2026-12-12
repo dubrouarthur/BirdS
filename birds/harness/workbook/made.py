@@ -383,6 +383,31 @@ def sample_bytes(data: bytes | None, ctx) -> bool:
         return False
 
 
+def typed_values(data: bytes | None, limit: int = 4000) -> list:
+    """The values typed in a workbook's cells (formulas left out), for the checks that look for the person's own
+    figures: make_excel's manifest holds the structure, not the rows (live 12/12/2026: « 9999 » given and written,
+    then called missing)."""
+    if not data:
+        return []
+    import io
+
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(io.BytesIO(data), read_only=True)
+        out: list = []
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(values_only=True):
+                for v in row:
+                    if v is not None and not (isinstance(v, str) and v.startswith("=")):
+                        out.append(v if isinstance(v, int | float | str) else str(v))
+                        if len(out) >= limit:
+                            return out
+        return out
+    except Exception:  # noqa: BLE001 - nothing found rather than a crash
+        return []
+
+
 def check_bytes(data: bytes | None) -> list[dict]:
     """``check`` on a workbook's bytes (the file the runner made, before it is delivered)."""
     if not data:

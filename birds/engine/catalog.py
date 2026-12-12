@@ -40,8 +40,7 @@ PARENT = {"make_deck": "make_slides", "make_word": "make_document", "make_excel"
 # web requests from Bird's central server: offered only when the turn's sandbox does not read the web itself
 CENTRAL_WEB = ("web_search", "read_page", "look_at_site", "find_recipe")
 # the engine keeps its name; Bird's tool takes this one (DESIGN § 3.2: read_file reads the workspace in the engine)
-RENAMES = {"read_file": "read_attachment", "web_search": "bird_web_search", "read_page": "bird_read_page",
-           "todo_write": "bird_todo", "save_memory": "bird_memory"}  # fmt: skip
+RENAMES = {"read_file": "read_attachment", "web_search": "bird_web_search", "read_page": "bird_read_page"}
 # what the engine registers by itself, per profile, when the driver does not say (the hardened fork's set)
 ENGINE_TOOLS = {
     "machine": ("read_file", "write_file", "edit", "glob", "grep_search", "list_directory", "run_shell_command",
@@ -94,7 +93,7 @@ def engine_tools(session: dict) -> set[str]:
     if named:
         return named
     base = set(ENGINE_TOOLS["chat" if session.get("mode") == "chat" else "machine"])
-    if session.get("web") == "off":  # the machine's internet cut: the engine's own web tools are off too
+    if session.get("web") != "engine":  # « off »: the internet cut; « bird »: Bird's readers instead of the engine's
         base -= {"web_search", "web_fetch"}
     return base
 

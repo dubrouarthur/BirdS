@@ -363,6 +363,7 @@ export const CASES_STRINGS = {
     "poc.try.ask": "Ou posez votre question",
     "poc.fb.fail": "L'avis n'a pas pu être envoyé. Réessayez.",
     "poc.report.fail": "Le signalement n'a pas abouti. Réessayez.",
+    "poc.report.ok": "Oui, signaler",
   },
   en: {
     "case.list.title": "Your use cases",
@@ -725,5 +726,6 @@ export const CASES_STRINGS = {
     "poc.try.ask": "Or ask your question",
     "poc.fb.fail": "The feedback could not be sent. Try again.",
     "poc.report.fail": "The report did not go through. Try again.",
+    "poc.report.ok": "Yes, report",
   },
 };

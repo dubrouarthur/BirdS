@@ -103,6 +103,21 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
             "intercom", "canva", "figma", "webflow", "wix", "vercel", "supabase", "neon", "zapier", "datagouv"} <= ids  # fmt: skip
 
 
+def test_the_catalogue_says_what_the_review_says_and_its_names_read_in_both_languages():
+    # the human review (scripts/connectors_curation.json) is the source of every name, publisher and description: a
+    # hand edit of connectors.json alone would be lost at the next harvest (« Bird (messagerie) » had drifted so)
+    cur = json.loads((ROOT / "scripts" / "connectors_curation.json").read_text(encoding="utf-8"))
+    reviewed = {e["id"]: e for e in [*cur["registry"].values(), *cur["vendor_docs"]]}
+    entries = connectors.load()
+    assert {e["id"] for e in entries} == set(reviewed)
+    for e in entries:
+        r = reviewed[e["id"]]
+        assert (e["name"], e["publisher"], e["category"]) == (r["name"], r["publisher"], r["category"]), e["id"]
+        assert e["description"] == r["description"], e["id"]
+        # a name is one string for both languages: a product's own name, never French words in the English page
+        assert not re.search(r"[À-ÿ]|\b(messagerie|médias|vidéo|analyse|productivité|médiathèque)\b", e["name"], re.I), e["name"]
+
+
 ICON = {"file": "si-github.svg", "kind": "glyph", "color": "181717", "source": "simple-icons", "license": "CC0-1.0"}
 
 

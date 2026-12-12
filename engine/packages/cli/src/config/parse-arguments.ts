@@ -335,16 +335,6 @@ export async function parseArguments(): Promise<CliArgs> {
 
   await registerTopLevelCommands(yargsInstance, rawArgv);
 
-  // /review skill helpers (presubmit checks, cleanup). The module pulls in
-  // every review subcommand, so it is only loaded when it can match.
-  if (rawArgv.includes('review')) {
-    const { reviewCommand } = await import('../commands/review.js');
-    yargsInstance.command(reviewCommand);
-  }
-  if (rawArgv.includes('autofix-pr')) {
-    const { autofixPrCommand } = await import('../commands/autofix-pr.js');
-    yargsInstance.command(autofixPrCommand);
-  }
 
   for (const [option, message] of Object.entries(
     TOP_LEVEL_DEPRECATED_OPTIONS,

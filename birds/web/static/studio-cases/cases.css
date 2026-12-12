@@ -566,29 +566,32 @@ textarea.uc-input,
   font-weight: 600;
   white-space: nowrap;
 }
+/* the mark: a full disc (complete), a half disc (to refine), a ring (missing), drawn, never a font's glyph */
 .uc-st::before {
-  font-size: 0.9em;
+  content: "";
+  flex: none;
+  inline-size: 0.6rem;
+  block-size: 0.6rem;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
 }
 .uc-st.is-complete {
   background: var(--eco-soft);
   color: var(--eco);
 }
 .uc-st.is-complete::before {
-  content: "✓";
+  background: currentcolor;
 }
 .uc-st.is-partial {
   background: var(--warn-bg);
   color: var(--warn-ink);
 }
 .uc-st.is-partial::before {
-  content: "◐";
+  background: linear-gradient(90deg, currentcolor 50%, transparent 50%);
 }
 .uc-st.is-missing {
   border: 1px solid var(--line-strong);
   color: var(--muted);
-}
-.uc-st.is-missing::before {
-  content: "○";
 }
 .uc-questions {
   display: grid;

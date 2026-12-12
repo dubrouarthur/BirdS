@@ -484,8 +484,8 @@
    },
    "category": "productivity",
    "description": {
-    "fr": "Chercher, lire et mettre à jour votre espace Notion.",
-    "en": "Search, read and update your Notion workspace."
+    "fr": "Chercher, lire et mettre à jour les pages et bases de votre espace Notion.",
+    "en": "Search, read and update the pages and databases of your Notion workspace."
    },
    "url": "https://mcp.notion.com/mcp",
    "status": "soon",
@@ -521,8 +521,8 @@
    },
    "category": "observability",
    "description": {
-    "fr": "Suivi des erreurs, tickets et débogage avec Sentry.",
-    "en": "Error monitoring, issue tracking and debugging with Sentry."
+    "fr": "Erreurs, tickets et performances de vos applications suivies par Sentry.",
+    "en": "Errors, issues and performance of your apps monitored by Sentry."
    },
    "url": "https://mcp.sentry.dev/mcp",
    "status": "soon",
@@ -558,8 +558,8 @@
    },
    "category": "payments",
    "description": {
-    "fr": "Clients, produits, paiements et plus dans Stripe.",
-    "en": "Customers, products, payments and more in Stripe."
+    "fr": "Clients, produits, paiements et factures de votre compte Stripe.",
+    "en": "Customers, products, payments and invoices of your Stripe account."
    },
    "url": "https://mcp.stripe.com",
    "status": "soon",
@@ -1026,8 +1026,8 @@
    },
    "category": "public-data",
    "description": {
-    "fr": "Données géographiques fiables de Google Maps.",
-    "en": "Trusted geospatial data from Google Maps."
+    "fr": "Lieux, itinéraires et données cartographiques de Google Maps.",
+    "en": "Places, routes and map data from Google Maps."
    },
    "url": "https://mapstools.googleapis.com/mcp",
    "transport": "streamable-http",
@@ -1233,8 +1233,8 @@
    },
    "category": "databases",
    "description": {
-    "fr": "Construire et gérer des pipelines de données.",
-    "en": "Build and manage data pipelines."
+    "fr": "Les pipelines de données Airbyte : sources, destinations, synchronisations.",
+    "en": "Data pipelines on Airbyte: sources, destinations, syncs."
    },
    "url": "https://mcp.airbyte.com/mcp",
    "transport": "streamable-http",
@@ -2394,8 +2394,8 @@
    "monogram": "Ch",
    "category": "cloud",
    "description": {
-    "fr": "Déployer et gérer des nœuds blockchain sur plus de 70 protocoles.",
-    "en": "Deploy and manage blockchain nodes across 70+ protocols."
+    "fr": "Faire tourner des nœuds blockchain sur plus de 70 protocoles avec Chainstack.",
+    "en": "Run blockchain nodes on 70+ protocols with Chainstack."
    },
    "url": "https://mcp.chainstack.com/mcp",
    "transport": "streamable-http",
@@ -3023,8 +3023,8 @@
    "monogram": "Cu",
    "category": "communication",
    "description": {
-    "fr": "Contacts, conversations et base de connaissances Customerly.",
-    "en": "Customerly contacts, conversations and knowledge base."
+    "fr": "Le support client Customerly : contacts, conversations, articles d'aide.",
+    "en": "Customer support on Customerly: contacts, conversations, help articles."
    },
    "url": "https://mcp.customerly.io/mcp",
    "transport": "streamable-http",
@@ -3123,8 +3123,8 @@
    "monogram": "De",
    "category": "ecommerce",
    "description": {
-    "fr": "Ventes, commandes, menus et horaires de votre restaurant.",
-    "en": "Your restaurant's sales, orders, menus and opening hours."
+    "fr": "Les données de votre restaurant dans Deliverect : ventes, commandes, menus, horaires.",
+    "en": "Live restaurant data from Deliverect: sales, orders, menus, hours."
    },
    "url": "https://mcp.deliverect.com/mcp",
    "transport": "streamable-http",
@@ -3559,8 +3559,8 @@
    "monogram": "EE",
    "category": "marketing",
    "description": {
-    "fr": "Envoyer des e-mails, gérer contacts, listes, modèles et campagnes.",
-    "en": "Send email, manage contacts, lists, templates and campaigns."
+    "fr": "L'envoi d'e-mails avec Elastic Email : contacts, listes, modèles, campagnes.",
+    "en": "Email sending with Elastic Email: contacts, lists, templates, campaigns."
    },
    "url": "https://mcp.elasticemail.com",
    "transport": "streamable-http",
@@ -3667,8 +3667,8 @@
    "monogram": "Ev",
    "category": "markets",
    "description": {
-    "fr": "Données de staking non dépositaire sur plus de 130 réseaux.",
-    "en": "Non-custodial staking data across 130+ networks."
+    "fr": "Données de staking Everstake sur plus de 130 réseaux, où vous gardez vos fonds.",
+    "en": "Everstake staking data for 130+ networks, where you keep custody."
    },
    "url": "https://mcp.everstake.com",
    "transport": "streamable-http",
@@ -4000,7 +4000,7 @@
    "category": "web-search",
    "description": {
     "fr": "Extraction de pages, recherche, captures d'écran et tests de sites.",
-    "en": "Page scraping, search, screenshots and website checks."
+    "en": "Geekflare's web tools: scraping, search, screenshots, site tests."
    },
    "url": "https://mcp.geekflare.com/mcp",
    "transport": "streamable-http",
@@ -4268,8 +4268,8 @@
    "monogram": "Gr",
    "category": "marketing",
    "description": {
-    "fr": "Programmes de parrainage et d'affiliation GrowSurf.",
-    "en": "GrowSurf referral and affiliate programmes."
+    "fr": "Les programmes GrowSurf qui récompensent parrainages et affiliations.",
+    "en": "GrowSurf programmes that reward referrals and affiliates."
    },
    "url": "https://mcp.growsurf.com",
    "transport": "streamable-http",
@@ -4888,8 +4888,8 @@
    },
    "category": "documentation",
    "description": {
-    "fr": "Chercher dans la documentation de Langfuse.",
-    "en": "Search the Langfuse documentation."
+    "fr": "Des réponses tirées de la documentation Langfuse, pages lues en Markdown.",
+    "en": "Answers from the Langfuse docs, pages read as Markdown."
    },
    "url": "https://langfuse.com/api/mcp",
    "transport": "streamable-http",
@@ -4981,8 +4981,8 @@
    "monogram": "LA",
    "category": "design",
    "description": {
-    "fr": "Créer des images et des projets créatifs avec Leonardo.Ai.",
-    "en": "Create images and creative projects with Leonardo.Ai."
+    "fr": "Images et créations par l'IA avec Leonardo.Ai.",
+    "en": "AI images and creative work made with Leonardo.Ai."
    },
    "url": "https://mcp.leonardo.ai/v2/mcp",
    "transport": "streamable-http",
@@ -5314,8 +5314,8 @@
    },
    "category": "development",
    "description": {
-    "fr": "Les API de développement et la documentation de Mapbox.",
-    "en": "Mapbox developer APIs and documentation."
+    "fr": "Les outils de développement Mapbox : styles de carte, jetons d'accès, documentation des API.",
+    "en": "Mapbox developer tools: map styles, access tokens, API docs."
    },
    "url": "https://mcp-devkit.mapbox.com/mcp",
    "transport": "streamable-http",
@@ -6217,8 +6217,8 @@
    "monogram": "Op",
    "category": "research",
    "description": {
-    "fr": "Chercher parmi 250 millions d'articles scientifiques, citations et auteurs.",
-    "en": "Search 250M research papers, citations and authors."
+    "fr": "Plus de 250 millions de travaux scientifiques dans OpenAlex : articles, citations, auteurs.",
+    "en": "250M+ scholarly works in OpenAlex: papers, citations, authors."
    },
    "url": "https://mcp.openalex.org/mcp",
    "transport": "streamable-http",
@@ -6310,8 +6310,8 @@
    "monogram": "Op",
    "category": "ai",
    "description": {
-    "fr": "Traces, expériences, jeux de données et prompts Opik.",
-    "en": "Opik traces, experiments, datasets and prompts."
+    "fr": "Vos exécutions de LLM dans Opik : traces, évaluations, jeux de données, prompts.",
+    "en": "Your LLM runs in Opik: traces, evaluations, datasets, prompts."
    },
    "url": "https://www.comet.com/opik/api/v1/mcp",
    "transport": "streamable-http",
@@ -7211,8 +7211,8 @@
    },
    "category": "cloud",
    "description": {
-    "fr": "Développer, gérer et déboguer projets et déploiements Railway.",
-    "en": "Develop, manage and debug Railway projects and deployments."
+    "fr": "Vos projets Railway : déployer, gérer et dépanner leurs services.",
+    "en": "Your Railway projects: deploy, manage and troubleshoot their services."
    },
    "url": "https://mcp.railway.com/",
    "transport": "streamable-http",
@@ -8083,8 +8083,8 @@
    "monogram": "St",
    "category": "productivity",
    "description": {
-    "fr": "Générer et gérer des présentations Storydoc.",
-    "en": "Generate and manage Storydoc presentations."
+    "fr": "Des présentations interactives Storydoc, générées et tenues à jour.",
+    "en": "Interactive Storydoc decks, generated and kept up to date."
    },
    "url": "https://mcp.storydoc.com/mcp",
    "transport": "streamable-http",
@@ -8478,8 +8478,8 @@
    "monogram": "TD",
    "category": "documentation",
    "description": {
-    "fr": "Documentation et bonnes pratiques PostgreSQL.",
-    "en": "PostgreSQL documentation and best practices."
+    "fr": "Le savoir-faire PostgreSQL : le manuel et les bonnes pratiques.",
+    "en": "PostgreSQL know-how: the manual and proven practices."
    },
    "url": "https://mcp.tigerdata.com/docs",
    "transport": "streamable-http",
@@ -8855,8 +8855,8 @@
    "monogram": "Vi",
    "category": "ai",
    "description": {
-    "fr": "Regarder, chercher et découper des vidéos.",
-    "en": "Watch, search and clip videos."
+    "fr": "La vidéo comprise par VideoDB : regarder, chercher, découper.",
+    "en": "Video understanding with VideoDB: watch, search, clip."
    },
    "url": "https://mcp.videodb.io/mcp",
    "transport": "streamable-http",
@@ -8923,8 +8923,8 @@
    },
    "category": "design",
    "description": {
-    "fr": "Concevoir et gérer vos sites Webflow.",
-    "en": "Design and manage your Webflow sites."
+    "fr": "Vos sites Webflow : pages, contenus et mise en page.",
+    "en": "Your Webflow sites: pages, content and layout."
    },
    "url": "https://mcp.webflow.com/mcp",
    "transport": "streamable-http",
@@ -9238,8 +9238,8 @@
    },
    "category": "databases",
    "description": {
-    "fr": "Projets et branches de bases Postgres Xata.",
-    "en": "Xata projects and Postgres database branches."
+    "fr": "Vos projets Xata et les branches de leurs bases Postgres.",
+    "en": "Your Xata projects and the branches of their Postgres databases."
    },
    "url": "https://api.xata.tech/mcp",
    "transport": "streamable-http",
@@ -9660,8 +9660,8 @@
    },
    "category": "productivity",
    "description": {
-    "fr": "Feuilles, notes et diapos Zoom.",
-    "en": "Zoom Sheets, Paper and Slides."
+    "fr": "La suite bureautique de Zoom : Sheets, Paper et Slides.",
+    "en": "Zoom's office suite: Sheets, Paper and Slides."
    },
    "url": "https://mcp.zoom.us/mcp/productivity/streamable",
    "transport": "streamable-http",

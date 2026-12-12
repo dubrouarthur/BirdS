@@ -140,6 +140,52 @@ def test_a_document_asked_and_not_made_is_sent_back_once(request_, want):
     assert "make_document" in docturn.missing_note("fr") and "make_document" in docturn.missing_note("en")
 
 
+# the fixed set of the send-back (review 12/12/2026): before the guard, 6 of the 15 requests that ask for no document
+# were sent back (« donne-moi les documents nécessaires pour une carte grise » would come back as a document); after,
+# 0 of 15, and the 14 that ask for one are still found
+MISSING_CASES = [
+    ("fr", "crée un document sur la ville de Saint-Cloud et mets-y des graphiques de l'évolution de la population", True),
+    ("fr", "Fais un document sur Lyon avec des graphiques sur sa population", True),
+    ("fr", "Un document sur l'évolution du chômage en France avec un graphique", True),
+    ("fr", "Crée un rapport sur la Bretagne avec des chiffres clés", True),
+    ("fr", "peux-tu me faire un rapport sur Lyon ?", True),
+    ("fr", "un compte rendu de la réunion d'hier stp", True),
+    ("fr", "rédige un document Word sur la Bretagne", True),
+    ("fr", "Je voudrais un document sur l'histoire de Rome", True),
+    ("fr", "J'ai besoin d'un rapport sur la Bretagne", True),
+    ("fr", "Fais-moi une note de synthèse sur la réforme des retraites", True),
+    ("en", "write a report on renewable energy in Europe", True),
+    ("en", "Create a document about Paris with charts of its population", True),
+    ("en", "make me a report on unemployment in Spain", True),
+    ("en", "Can you write me a report on the history of Rome?", True),
+    ("fr", "Je dois écrire un document sur la cybersécurité, tu as des conseils ?", False),
+    ("fr", "J'écris un rapport sur la Bretagne : quelles sources me conseilles-tu ?", False),
+    ("fr", "donne-moi les documents nécessaires pour une carte grise", False),
+    ("fr", "Quels documents faut-il pour renouveler un passeport ?", False),
+    ("fr", "liste les documents à fournir pour un dossier de location", False),
+    ("fr", "Quels sont les documents obligatoires pour vendre une voiture ?", False),
+    ("fr", "donne-moi les documents requis pour une demande de naturalisation", False),
+    ("fr", "Comment rédiger un bon document de cadrage ?", False),
+    ("fr", "traduis ce document en anglais", False),
+    ("fr", "résume le document que je t'ai envoyé hier", False),
+    ("fr", "quelle est la population de Saint-Cloud ?", False),
+    ("en", "what documents do I need for a visa?", False),
+    ("en", "give me the documents required for a French visa", False),
+    ("en", "I have to write a report on climate change, any tips?", False),
+    ("en", "list the documents needed to rent a flat in Paris", False),
+]
+
+
+def test_the_send_back_set_no_false_trigger_and_every_document_found():
+    got = [(text, docturn.missing(text, [], False, lang), want) for lang, text, want in MISSING_CASES]
+    assert [t for t, g, w in got if g and not w] == []  # false triggers: 6 before the guard
+    assert [t for t, g, w in got if w and not g] == []  # documents asked and missed: 0 before and after
+    # on such a turn the entry's article is not fetched by default either (asks_document reads the same)
+    ctx = SimpleNamespace(request="donne-moi les documents nécessaires pour une carte grise", lang="fr")
+    assert docturn.take("lookup_entity", {"name": "Carte grise"}, ctx) == {"name": "Carte grise"}
+    assert not getattr(ctx, "entity_article", False)
+
+
 # ------------------------------------------------------------------ the document completed from the tools
 
 

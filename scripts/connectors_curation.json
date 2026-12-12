@@ -192,8 +192,8 @@
    "category": "design",
    "domain": "leonardo.ai",
    "description": {
-    "fr": "Créer des images et des projets créatifs avec Leonardo.Ai.",
-    "en": "Create images and creative projects with Leonardo.Ai."
+    "fr": "Images et créations par l'IA avec Leonardo.Ai.",
+    "en": "AI images and creative work made with Leonardo.Ai."
    }
   },
   "ai.ludo/game-assets": {
@@ -544,8 +544,8 @@
    "category": "cloud",
    "domain": "chainstack.com",
    "description": {
-    "fr": "Déployer et gérer des nœuds blockchain sur plus de 70 protocoles.",
-    "en": "Deploy and manage blockchain nodes across 70+ protocols."
+    "fr": "Faire tourner des nœuds blockchain sur plus de 70 protocoles avec Chainstack.",
+    "en": "Run blockchain nodes on 70+ protocols with Chainstack."
    }
   },
   "com.circleci/mcp": {
@@ -720,8 +720,8 @@
    "category": "ecommerce",
    "domain": "deliverect.com",
    "description": {
-    "fr": "Ventes, commandes, menus et horaires de votre restaurant.",
-    "en": "Your restaurant's sales, orders, menus and opening hours."
+    "fr": "Les données de votre restaurant dans Deliverect : ventes, commandes, menus, horaires.",
+    "en": "Live restaurant data from Deliverect: sales, orders, menus, hours."
    }
   },
   "com.devcycle/mcp": {
@@ -819,8 +819,8 @@
    "category": "marketing",
    "domain": "elasticemail.com",
    "description": {
-    "fr": "Envoyer des e-mails, gérer contacts, listes, modèles et campagnes.",
-    "en": "Send email, manage contacts, lists, templates and campaigns."
+    "fr": "L'envoi d'e-mails avec Elastic Email : contacts, listes, modèles, campagnes.",
+    "en": "Email sending with Elastic Email: contacts, lists, templates, campaigns."
    }
   },
   "com.evernote/mcp": {
@@ -841,8 +841,8 @@
    "category": "markets",
    "domain": "everstake.com",
    "description": {
-    "fr": "Données de staking non dépositaire sur plus de 130 réseaux.",
-    "en": "Non-custodial staking data across 130+ networks."
+    "fr": "Données de staking Everstake sur plus de 130 réseaux, où vous gardez vos fonds.",
+    "en": "Everstake staking data for 130+ networks, where you keep custody."
    }
   },
   "com.figma.mcp/mcp": {
@@ -864,7 +864,7 @@
    "domain": "geekflare.com",
    "description": {
     "fr": "Extraction de pages, recherche, captures d'écran et tests de sites.",
-    "en": "Page scraping, search, screenshots and website checks."
+    "en": "Geekflare's web tools: scraping, search, screenshots, site tests."
    }
   },
   "com.geonode/mcp": {
@@ -1026,8 +1026,8 @@
    "category": "public-data",
    "domain": "google.com",
    "description": {
-    "fr": "Données géographiques fiables de Google Maps.",
-    "en": "Trusted geospatial data from Google Maps."
+    "fr": "Lieux, itinéraires et données cartographiques de Google Maps.",
+    "en": "Places, routes and map data from Google Maps."
    },
    "listing_only": true
   },
@@ -1109,8 +1109,8 @@
    "category": "marketing",
    "domain": "growsurf.com",
    "description": {
-    "fr": "Programmes de parrainage et d'affiliation GrowSurf.",
-    "en": "GrowSurf referral and affiliate programmes."
+    "fr": "Les programmes GrowSurf qui récompensent parrainages et affiliations.",
+    "en": "GrowSurf programmes that reward referrals and affiliates."
    }
   },
   "com.heygen/hyperframes": {
@@ -1208,8 +1208,8 @@
    "category": "documentation",
    "domain": "langfuse.com",
    "description": {
-    "fr": "Chercher dans la documentation de Langfuse.",
-    "en": "Search the Langfuse documentation."
+    "fr": "Des réponses tirées de la documentation Langfuse, pages lues en Markdown.",
+    "en": "Answers from the Langfuse docs, pages read as Markdown."
    }
   },
   "com.listennotes/mcp": {
@@ -1659,8 +1659,8 @@
    "category": "cloud",
    "domain": "railway.com",
    "description": {
-    "fr": "Développer, gérer et déboguer projets et déploiements Railway.",
-    "en": "Develop, manage and debug Railway projects and deployments."
+    "fr": "Vos projets Railway : déployer, gérer et dépanner leurs services.",
+    "en": "Your Railway projects: deploy, manage and troubleshoot their services."
    }
   },
   "com.resend/mcp": {
@@ -1824,8 +1824,8 @@
    "category": "productivity",
    "domain": "storydoc.com",
    "description": {
-    "fr": "Générer et gérer des présentations Storydoc.",
-    "en": "Generate and manage Storydoc presentations."
+    "fr": "Des présentations interactives Storydoc, générées et tenues à jour.",
+    "en": "Interactive Storydoc decks, generated and kept up to date."
    }
   },
   "com.streamkap/tools": {
@@ -1989,8 +1989,8 @@
    "category": "design",
    "domain": "webflow.com",
    "description": {
-    "fr": "Concevoir et gérer vos sites Webflow.",
-    "en": "Design and manage your Webflow sites."
+    "fr": "Vos sites Webflow : pages, contenus et mise en page.",
+    "en": "Your Webflow sites: pages, content and layout."
    }
   },
   "com.whimsical/mcp": {
@@ -2220,8 +2220,8 @@
    "category": "communication",
    "domain": "customerly.io",
    "description": {
-    "fr": "Contacts, conversations et base de connaissances Customerly.",
-    "en": "Customerly contacts, conversations and knowledge base."
+    "fr": "Le support client Customerly : contacts, conversations, articles d'aide.",
+    "en": "Customer support on Customerly: contacts, conversations, help articles."
    }
   },
   "io.draw/mcp": {
@@ -2297,8 +2297,8 @@
    "category": "databases",
    "domain": "airbyte.com",
    "description": {
-    "fr": "Construire et gérer des pipelines de données.",
-    "en": "Build and manage data pipelines."
+    "fr": "Les pipelines de données Airbyte : sources, destinations, synchronisations.",
+    "en": "Data pipelines on Airbyte: sources, destinations, syncs."
    }
   },
   "io.github.algolia/algolia-docsearch": {
@@ -2352,8 +2352,8 @@
    "category": "ai",
    "domain": "comet.com",
    "description": {
-    "fr": "Traces, expériences, jeux de données et prompts Opik.",
-    "en": "Opik traces, experiments, datasets and prompts."
+    "fr": "Vos exécutions de LLM dans Opik : traces, évaluations, jeux de données, prompts.",
+    "en": "Your LLM runs in Opik: traces, evaluations, datasets, prompts."
    }
   },
   "io.github.diffbot/diffbot-mcp": {
@@ -2418,8 +2418,8 @@
    "category": "development",
    "domain": "mapbox.com",
    "description": {
-    "fr": "Les API de développement et la documentation de Mapbox.",
-    "en": "Mapbox developer APIs and documentation."
+    "fr": "Les outils de développement Mapbox : styles de carte, jetons d'accès, documentation des API.",
+    "en": "Mapbox developer tools: map styles, access tokens, API docs."
    }
   },
   "io.github.mapbox/mcp-docs-server": {
@@ -2517,8 +2517,8 @@
    "category": "documentation",
    "domain": "tigerdata.com",
    "description": {
-    "fr": "Documentation et bonnes pratiques PostgreSQL.",
-    "en": "PostgreSQL documentation and best practices."
+    "fr": "Le savoir-faire PostgreSQL : le manuel et les bonnes pratiques.",
+    "en": "PostgreSQL know-how: the manual and proven practices."
    }
   },
   "io.github.upstash/context7": {
@@ -2561,8 +2561,8 @@
    "category": "databases",
    "domain": "xata.io",
    "description": {
-    "fr": "Projets et branches de bases Postgres Xata.",
-    "en": "Xata projects and Postgres database branches."
+    "fr": "Vos projets Xata et les branches de leurs bases Postgres.",
+    "en": "Your Xata projects and the branches of their Postgres databases."
    }
   },
   "io.github.zoom/zoom-admin": {
@@ -2627,8 +2627,8 @@
    "category": "productivity",
    "domain": "zoom.com",
    "description": {
-    "fr": "Feuilles, notes et diapos Zoom.",
-    "en": "Zoom Sheets, Paper and Slides."
+    "fr": "La suite bureautique de Zoom : Sheets, Paper et Slides.",
+    "en": "Zoom's office suite: Sheets, Paper and Slides."
    }
   },
   "io.github.zoom/zoom-revenue-accelerator": {
@@ -2946,8 +2946,8 @@
    "category": "ai",
    "domain": "videodb.io",
    "description": {
-    "fr": "Regarder, chercher et découper des vidéos.",
-    "en": "Watch, search and clip videos."
+    "fr": "La vidéo comprise par VideoDB : regarder, chercher, découper.",
+    "en": "Video understanding with VideoDB: watch, search, clip."
    }
   },
   "io.wordlift/mcp-server": {
@@ -2979,8 +2979,8 @@
    "category": "research",
    "domain": "openalex.org",
    "description": {
-    "fr": "Chercher parmi 250 millions d'articles scientifiques, citations et auteurs.",
-    "en": "Search 250M research papers, citations and authors."
+    "fr": "Plus de 250 millions de travaux scientifiques dans OpenAlex : articles, citations, auteurs.",
+    "en": "250M+ scholarly works in OpenAlex: papers, citations, authors."
    }
   },
   "org.openweathermap/agents": {

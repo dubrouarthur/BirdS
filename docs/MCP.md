@@ -60,7 +60,9 @@ Captures (360 et 1280 px, clair et sombre, FR et EN) : `docs/screenshots/connect
 `birds/web/studio/connectors.json` compte **284 connecteurs** de 235 éditeurs (contre 9), en 23 catégories FR/EN.
 Ils viennent de deux sources faisant autorité, moissonnées par `scripts/connectors_harvest.py` (relançable :
 `fetch` → `probe` → `write`) et revues à la main dans `scripts/connectors_curation.json` (nom, éditeur, catégorie,
-description courte écrite par nous en français et en anglais ; le texte du registre n'est jamais recopié) :
+description courte écrite par nous en français et en anglais ; le texte du registre n'est jamais recopié, et la
+revue reste la source des mots : `write` les reprend aussi pour une entrée déjà vérifiée, un test vérifie que le
+catalogue dit mot pour mot ce que dit la revue) :
 
 - le **registre officiel MCP** : 89 791 serveurs lus, 61 875 avec une adresse distante https ; on ne garde que les
   espaces de noms qui prouvent l'éditeur (domaine vérifié par le registre et hôte sous ce domaine, ou organisation
@@ -79,12 +81,12 @@ dans le registre. Chiffres, hôtes refusés et exclusions : `docs/measures/conne
 
 Chaque connecteur montre le vrai logo de son éditeur, servi par Bird depuis `birds/web/static/connectors/icons/`
 (CSP stricte : le navigateur ne contacte aucun tiers, aucun logo n'est chargé depuis un autre site). **157 connecteurs
-sur 284** (115 éditeurs sur 237) ont leur logo ; les 122 autres éditeurs gardent un monogramme soigné (initiales sur
+sur 284** (114 éditeurs sur 235) ont leur logo ; les 121 autres éditeurs gardent un monogramme soigné (initiales sur
 une teinte calculée à partir du nom), jamais un logo approchant.
 
 | Source | Licence | Logos |
 |---|---|---|
-| [Simple Icons](https://simpleicons.org) 16.40 | CC0 1.0 (une icône peut porter sa propre licence, gardée) | 75 |
+| [Simple Icons](https://simpleicons.org) 16.40 | CC0 1.0 (une icône peut porter sa propre licence, gardée) | 74 |
 | [SVG Logos](https://github.com/gilbarbara/logos) (Gil Barbara, via Iconify) | CC0 1.0 | 15 |
 | [Lobe Icons](https://github.com/lobehub/lobe-icons) | MIT | 11 |
 | [theSVG](https://thesvg.org) | MIT pour le paquet ; licence propre à l'icône notée, sinon « marque déposée » | 14 |
@@ -92,8 +94,9 @@ une teinte calculée à partir du nom), jamais un logo approchant.
 
 Les logos et noms de marque appartiennent à leurs propriétaires ; ils désignent le service, sans partenariat. Le crédit
 est affiché en pied de bibliothèque : il nomme, chacune avec sa licence, les seules sources dont le catalogue tire
-vraiment ses logos (`logoSources`, « sites des éditeurs » n'y figure qu'une fois un logo pris sur l'un d'eux) ; la
-fiche de chaque connecteur dit d'où vient son logo et sous quelle licence.
+vraiment ses logos (`logoSources`, « sites des éditeurs » n'y figure qu'une fois un logo pris sur l'un d'eux) et
+renvoie à la fiche, qui dit d'où vient chaque logo et sous quelle licence (identifiant SPDX, ou « marque de
+l'éditeur » pour une marque déposée comme pour la licence « custom » de Simple Icons, jamais un code brut).
 
 - **Schéma** : `icon = {file, kind, color?, source, license?, url?}`. `file` suit `^(si|logos|lobe|tsvg|site)-…\.(svg|png|webp)$`
   et doit exister ; le préfixe dit la source. `kind` vaut `glyph` (forme monochrome, peinte dans la couleur de la
@@ -101,8 +104,9 @@ fiche de chaque connecteur dit d'où vient son logo et sous quelle licence.
   licence ; seule une icône de site porte son adresse `url` (https). Le validateur refuse tout le reste.
 - **Assainissement** (`birds/web/studio/connector_icons.py`) : chaque SVG est reconstruit depuis une liste blanche
   (formes, dégradés, masques ; ni script, ni style, ni texte, ni image, ni lien extérieur, ni DOCTYPE/entité ; seules
-  les références internes `#id`), les règles de classe et le style en ligne deviennent des attributs ; taille, nombre de
-  nœuds et profondeur bornés. Un fichier servi est exactement ce que l'assainisseur rend (`is_clean`).
+  les références internes `#id`), les règles de classe et le style en ligne deviennent des attributs ; une valeur n'appelle que des fonctions
+  de couleur, de transformation ou `url(#id)`, sans égard à la casse (`URL(…)`, `image-set(…)`, `attr(…)` sont
+  écartés, revue du 12/12/2026) ; taille, nombre de nœuds et profondeur bornés. Un fichier servi est exactement ce que l'assainisseur rend (`is_clean`).
 - **Lisibilité** : une forme `glyph` prend la couleur de la marque, ajustée pour un contraste d'au moins 3:1 en clair
   comme en sombre (`connector-tile.js`, vérifié par les tests) ; une marque presque noire ou presque blanche reste
   neutre. Un logo qui ne se charge pas retombe sur le monogramme.

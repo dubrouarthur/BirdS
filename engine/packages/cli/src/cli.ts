@@ -14,8 +14,7 @@ import {
 } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import semver from 'semver';
-import type { ArgumentsCamelCase, Argv, Options } from 'yargs';
-import { FatalError } from '@qwen-code/qwen-code-core/utils/errors.js';
+import type { Options } from 'yargs';
 import {
   DEFAULT_COMMAND,
   DEFAULT_COMMAND_DESC,
@@ -27,7 +26,6 @@ import {
 import { clearInheritedPeerMessagingEnv } from './peerMessaging/env.js';
 import { normalizeServeFastPathArgv } from './utils/serve-fast-path-argv.js';
 import { initStartupProfiler } from './utils/startupProfiler.js';
-import { installBundledChunkResolver } from './utils/bundled-chunk-resolver.js';
 import { initCpuProfiler } from './utils/cpuProfiler.js';
 import { CHECKED_NODE_VERSION_ENV } from './utils/env-provenance.js';
 import {
@@ -50,52 +48,8 @@ type BootstrapRoute =
   | 'version'
   | 'default';
 
-export const TOP_LEVEL_COMMANDS = [
-  ['agents <command>', 'Session agents: join a coordinator as a runtime'],
-  [
-    'attach --session <session-id>',
-    'Attach a terminal to a running daemon session',
-  ],
-  [
-    'autofix-pr <command>',
-    'Internal helpers used by the /autofix-pr skill (PR worktree setup, change snapshot and its gate probe, CI logs, guarded push, replies, re-runs, the scheduled task, status, cleanup)',
-  ],
-  ['auth', 'Configure authentication (removed)'],
-  [
-    'batch <command>',
-    'Run many independent requests through the DashScope Batch API',
-  ],
-  ['board <command>', 'Share work with other agents through a board'],
-  ['channel <command>', 'Manage messaging channels (Telegram, Discord, etc.)'],
-  ['extensions <command>', 'Manage Qwen Code extensions.'],
-  ['hooks', 'Manage Qwen Code hooks (use /hooks in interactive mode).'],
-  ['mcp', 'Manage MCP servers'],
-  ['memory', 'Preview and import external memories'],
-  [
-    'review <command>',
-    'Run a review non-interactively (`run`), plus the internal helpers used by the /review skill (PR worktree setup, context fetch, rules loading, presubmit checks, cleanup)',
-  ],
-  [
-    'sandbox [cmd...]',
-    'Inspect the sandbox backend, or run a command inside it',
-  ],
-  [
-    'serve',
-    'Run Qwen Code as a local HTTP daemon (Stage 1 experimental: --http-bridge)',
-  ],
-  ['daemon <command>', 'Inspect and control local qwen serve daemons'],
-  ['sessions <command>', 'Manage Qwen Code sessions'],
-  ['update', 'Check for Qwen Code updates and install if available'],
-] as const;
-
-export const MCP_COMMANDS = [
-  ['add <name> <commandOrUrl> [args...]', 'Add a server'],
-  ['remove <name>', 'Remove a server'],
-  ['list', 'List all configured MCP servers'],
-  ['reconnect [server-name]', 'Reconnect to MCP servers'],
-  ['approve [name]', 'Approve a pending MCP server'],
-  ['reject [name]', 'Reject a pending MCP server'],
-] as const;
+// Bird: no subcommands; the engine runs sessions only.
+export const TOP_LEVEL_COMMANDS: ReadonlyArray<readonly [string, string]> = [];
 
 function flagName(name: string): string {
   return name.length === 1 ? `-${name}` : `--${name}`;
@@ -288,7 +242,7 @@ async function buildTopLevelHelpParser() {
   const { default: yargs } = await import('yargs');
   const parser = yargs([])
     .locale('en')
-    .scriptName('qwen')
+    .scriptName('bird-engine')
     .usage(TOP_LEVEL_USAGE)
     .version(process.env['CLI_VERSION'] || 'unknown')
     .alias('v', 'version')
@@ -343,13 +297,6 @@ function firstPositionalArg(argv: readonly string[]): string | undefined {
     }
   }
   return undefined;
-}
-
-function normalizeMcpFastPathArgv(argv: readonly string[]): readonly string[] {
-  if (argv[0] === 'mcp' && argv[1] === '--') {
-    return [argv[0], ...argv.slice(2)];
-  }
-  return argv;
 }
 
 export function resolveBootstrapRoute(
@@ -426,32 +373,6 @@ async function printTopLevelHelp(): Promise<void> {
   writeStdoutLine(help);
 }
 
-function printMcpHelp(): void {
-  const lines = [
-    'Usage: qwen mcp <command>',
-    '',
-    'Manage MCP servers',
-    '',
-    'Commands:',
-    ...MCP_COMMANDS.map(
-      ([command, description]) => `  qwen mcp ${command}  ${description}`,
-    ),
-  ];
-  writeStdoutLine(lines.join('\n'));
-}
-
-function printMemoryHelp(): void {
-  const lines = [
-    'Usage: qwen memory <command>',
-    '',
-    'Preview and import external memories',
-    '',
-    'Commands:',
-    '  qwen memory import codex  Preview Codex memory; explicitly confirm selected sections to consolidate',
-  ];
-  writeStdoutLine(lines.join('\n'));
-}
-
 async function printBootstrapVersion(): Promise<void> {
   if (process.env['CLI_VERSION']) {
     writeStdoutLine(process.env['CLI_VERSION']);
@@ -462,282 +383,50 @@ async function printBootstrapVersion(): Promise<void> {
   writeStdoutLine(await getCliVersion());
 }
 
-async function runMcpFastPath(rawArgv: readonly string[]): Promise<void> {
-  const argv: readonly string[] = normalizeMcpFastPathArgv(
-    normalizeServeFastPathArgv(rawArgv),
-  );
-  const hasSubcommand = argv.length > 1 && !argv[1]!.startsWith('-');
-  if (!hasSubcommand) {
-    printMcpHelp();
-    return;
-  }
-
-  const [{ default: yargsInstance }, { mcpCommand }] = await Promise.all([
-    import('yargs'),
-    import('./commands/mcp.js'),
-  ]);
-
-  const parser = yargsInstance([])
-    .scriptName('qwen')
-    .command(mcpCommand)
-    .version(false)
-    .help()
-    .alias('h', 'help')
-    .strict()
-    .strictCommands()
-    .demandCommand(1, 'You need at least one command before continuing.')
-    .fail((message: string | null, error: Error | undefined, yargs: Argv) => {
-      writeStderrLine(message || error?.message || 'Unknown argument error');
-      yargs.showHelp();
-      process.exitCode = 1;
-    })
-    .exitProcess(false);
-
-  if (hasFlag(argv.slice(2), '--help', '-h')) {
-    await parseYargsHelp(parser, argv);
-    return;
-  }
-
-  await parseYargsCommand(parser, argv);
-}
-
-async function runMemoryFastPath(rawArgv: readonly string[]): Promise<void> {
-  const argv: readonly string[] = normalizeServeFastPathArgv(rawArgv);
-  const hasSubcommand = argv.slice(1).some((token) => !token.startsWith('-'));
-  if (!hasSubcommand) {
-    printMemoryHelp();
-    return;
-  }
-
-  const [{ default: yargsInstance }, { memoryCommand }] = await Promise.all([
-    import('yargs'),
-    import('./commands/memory.js'),
-  ]);
-
-  const parser = yargsInstance([])
-    .scriptName('qwen')
-    .command(memoryCommand)
-    .version(false)
-    .help()
-    .alias('h', 'help')
-    .strict()
-    .strictCommands()
-    .demandCommand(1, 'You need at least one command before continuing.')
-    .fail((message: string | null, error: Error | undefined, yargs: Argv) => {
-      writeStderrLine(message || error?.message || 'Unknown argument error');
-      yargs.showHelp();
-      process.exitCode = 1;
-    })
-    .exitProcess(false);
-
-  if (hasFlag(argv.slice(2), '--help', '-h')) {
-    await parseYargsHelp(parser, argv);
-    return;
-  }
-
-  await parseYargsCommand(parser, argv);
-}
-
-async function parseYargsHelp(
-  parser: Argv,
-  argv: readonly string[],
-): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    parser.parse(
-      argv,
-      (error: Error | undefined, _argv: ArgumentsCamelCase, output: string) => {
-        if (output) {
-          writeStdoutLine(output);
-        }
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve();
-      },
-    );
-  });
-}
-
-async function parseYargsCommand(
-  parser: Argv,
-  argv: readonly string[],
-): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    void Promise.resolve(
-      parser.parse(
-        argv,
-        (
-          error: Error | undefined,
-          _argv: ArgumentsCamelCase,
-          output: string,
-        ) => {
-          if (error instanceof FatalError) {
-            reject(error);
-            return;
-          }
-          if (output) writeStdoutLine(output);
-          if (error) {
-            writeStderrLine(error.message);
-            process.exitCode = 1;
-          }
-          resolve();
-        },
-      ),
-    ).catch(reject);
-  });
-}
-
 export async function runCliEntry(
   rawArgv: readonly string[] = process.argv.slice(2),
 ): Promise<void> {
-  if (
-    rawArgv[0] === 'managed-runtime-bootstrap' &&
-    (rawArgv.length === 1 ||
-      (rawArgv.length === 2 &&
-        ['--help', '--workspace-file-upload'].includes(rawArgv[1]!)))
-  ) {
-    const { runManagedRuntimeBootstrap } = await import(
-      './serve/managed-runtime-bootstrap.js'
-    );
-    await runManagedRuntimeBootstrap(
-      rawArgv[1] === '--help',
-      rawArgv[1] === '--workspace-file-upload',
-    );
-    return;
-  }
-  if (
-    rawArgv.length === 2 &&
-    rawArgv[0] === 'managed-runtime-bootstrap-worker'
-  ) {
-    const { runManagedRuntimeBootstrapWorker } = await import(
-      './serve/managed-runtime-ssh-worker.js'
-    );
-    await runManagedRuntimeBootstrapWorker(rawArgv[1]!);
-    return;
-  }
-  // Bundles enter here directly; the npm wrapper dispatches before loading CLI.
-  if (rawArgv.length === 1 && rawArgv[0] === '--workspace-recovery-worker') {
-    const { runWorkspaceRecoveryWorker } = await import(
-      './serve/workspace-recovery-worker.js'
-    );
-    await runWorkspaceRecoveryWorker();
-    return;
-  }
-
-  // Before ANY route can start a child: an inherited messaging pair names
-  // an ancestor session's inbox plus a token that authenticates to it, and
-  // no route here consumes it — a session that binds its own inbox
-  // re-exports its own pair from PeerMessaging.start. Leaving it in place
-  // hands the capability to, among others, the npm lifecycle scripts of a
-  // managed update (which spawns with the full environment), letting
-  // third-party code inject into the running session. Same boundary and
-  // same reason as the guard-token scrub below; that one needs a serve
-  // carve-out, this one does not.
+  // Bird: the hardened engine has one route: a session (headless prompt or
+  // stream-json). The daemon/serve, managed runtime, recovery worker, MCP and
+  // memory subcommands and the managed npm self-update were removed.
   clearInheritedPeerMessagingEnv();
-
-  const managedUpdateVersion =
-    process.env['QWEN_CODE_MANAGED_NPM_UPDATE_VERSION'];
-  if (managedUpdateVersion) {
-    delete process.env['QWEN_CODE_MANAGED_NPM_UPDATE_VERSION'];
-    delete process.env['QWEN_CODE_EXTERNAL_TOOL_GUARD_TOKEN'];
-    const { installManagedNpmUpdate } = await import(
-      './utils/managed-npm-update.js'
-    );
-    await installManagedNpmUpdate(managedUpdateVersion);
-    return;
-  }
+  delete process.env['QWEN_CODE_MANAGED_NPM_UPDATE_VERSION'];
+  delete process.env['QWEN_CODE_EXTERNAL_TOOL_GUARD_TOKEN'];
 
   const argv = normalizeServeFastPathArgv(rawArgv);
   const route = resolveBootstrapRoute(argv);
-  if (route !== 'serve') {
-    // This credential belongs only to `qwen serve`. Scrub it before any other
-    // subcommand handler can start a child process during yargs parsing. The
-    // serve route keeps it until either the fast path or full serve handler
-    // has captured it into daemon-local options.
-    delete process.env['QWEN_CODE_EXTERNAL_TOOL_GUARD_TOKEN'];
-  }
 
   if (route === 'version') {
     await printBootstrapVersion();
     return;
   }
-
-  if (route === 'serve' || route === 'default') {
-    // The bin launcher only enables the cache for its in-process fast paths;
-    // direct `node dist/cli.js serve` and default CLI launches pay for
-    // compiling every loaded chunk on each start without it. Publishing the
-    // directory also lets the ACP/tool children they spawn reuse the cache.
-    const { default: nodeModule } = await import('node:module');
-    const { publishEntryCompileCache } = await import(
-      './config/compile-cache.js'
+  if (route !== 'default' && route !== 'help') {
+    writeStderrLine(
+      `This command is not available in Bird's engine: ${argv[0] ?? ''}`,
     );
-    publishEntryCompileCache(
-      nodeModule.enableCompileCache?.(),
-      nodeModule.constants?.compileCacheStatus?.ENABLED,
-    );
+    process.exitCode = 2;
+    return;
   }
-
-  if (route === 'serve') {
-    installBundledChunkResolver(import.meta.url);
-    const { tryRunServeFastPath } = await import('./serve/fast-path.js');
-    if (await tryRunServeFastPath(argv)) {
-      return;
-    }
-  } else if (route === 'memory') {
-    await runMemoryFastPath(argv);
-    return;
-  } else if (route === 'mcp') {
-    await runMcpFastPath(argv);
-    return;
-  } else if (route === 'managed-runtime-worker') {
-    const containerBoot =
-      argv.length === 3 && argv[1] === '--container-boot' ? argv[2] : undefined;
-    if (argv.length !== 1 && !containerBoot) {
-      writeStderrLine('Managed Runtime worker arguments are invalid.');
-      process.exitCode = 1;
-      return;
-    }
-    const { runManagedRuntimeAttestationWorker } = await import(
-      './serve/managed-runtime-attestation-worker.js'
-    );
-    await runManagedRuntimeAttestationWorker(containerBoot);
-    return;
-  } else if (route === 'session-send-mcp') {
-    // Nothing on this path may write to stdout (the MCP stream) or read
-    // settings: Codex starts MCP servers with a minimal environment.
-    const { readSessionSendMcpUrl } = await import(
-      './commands/agents/session-send-mcp.js'
-    );
-    const url = readSessionSendMcpUrl(argv.slice(2));
-    if (!url) {
-      writeStderrLine('Usage: qwen agents session-send-mcp --url <endpoint>');
-      process.exitCode = 1;
-      return;
-    }
-    const { runSessionSendMcp } = await import(
-      './commands/agents/session-send-mcp-server.js'
-    );
-    await runSessionSendMcp(url);
-    return;
-  } else if (route === 'help') {
+  if (route === 'help') {
     await printTopLevelHelp();
     return;
   }
 
-  const isAcpStartup = rawArgv.some(
-    (arg) => arg === '--acp' || arg === '--experimental-acp',
+  const { default: nodeModule } = await import('node:module');
+  const { publishEntryCompileCache } = await import(
+    './config/compile-cache.js'
   );
-  if (isAcpStartup && route !== 'serve') {
-    installBundledChunkResolver(import.meta.url);
+  publishEntryCompileCache(
+    nodeModule.enableCompileCache?.(),
+    nodeModule.constants?.compileCacheStatus?.ENABLED,
+  );
+
+  if (rawArgv.some((arg) => arg === '--acp' || arg === '--experimental-acp')) {
+    writeStderrLine("ACP mode is not available in Bird's engine.");
+    process.exitCode = 2;
+    return;
   }
-  const acpStartupProfiler = isAcpStartup
-    ? await import('./utils/acp-startup-profiler.js')
-    : undefined;
-  acpStartupProfiler?.initializeAcpStartupProfiler();
-  acpStartupProfiler?.markAcpStartup('geminiImportStart');
   const { main } = await import('./llm.js');
-  acpStartupProfiler?.markAcpStartup('geminiImportEnd');
   await main();
 }
 

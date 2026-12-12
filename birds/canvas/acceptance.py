@@ -312,6 +312,15 @@ def _at_load(o: Outcome, sent: dict, text: str) -> Outcome:
 
 
 ROUNDS = 3  # runner calls for one set of checks: the ones a call had no time for are played in the next
+LOAD_WAIT_MS = 500  # a check of the model's that only waits this long in all still reads the page as it opened
+
+
+def _untouched(check: dict) -> bool:
+    """A check (``clean``'s) that leaves the page as it opened: waits only, LOAD_WAIT_MS at most in all, and no
+    « changed » expected (the runner then watches the page for a second before the first step)."""
+    steps = check.get("steps") or []
+    return (all(st.get("do") == "wait" for st in steps) and sum(int(st.get("ms") or 0) for st in steps) <= LOAD_WAIT_MS
+            and not (check.get("expect") or {}).get("changed"))  # fmt: skip
 
 
 def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: str = "", client=None) -> Result:
@@ -334,8 +343,12 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
     # evenly between the checks it is sent, and on a heavy page (three.js in software WebGL) one more check in the
     # same call left none of them time to finish (micro measure 11/12/2026: probe first, 5 checks sent, 0 played;
     # probe last, never played). Alone, it costs nothing to the model's checks: one more runner call, a few seconds.
-    idle = next((i for i, c in enumerate(checks) if all(st["do"] == "wait" for st in c["steps"])
-                 and not c.get("page")), None)  # fmt: skip
+    # Only a short wait counts (review 12/12/2026): after three waits of 1.5 s an idle snake has reached its wall,
+    # and « GAME OVER » read then is not what the page opened on. The text is the entry page's: a check that plays
+    # on another page of a site is not judged by it.
+    entry = str(((doc or {}).get("code") or {}).get("entry") or "")
+    here = [not c.get("page") or c["page"] == entry for c in checks]
+    idle = next((i for i, c in enumerate(checks) if here[i] and _untouched(c)), None)
     calls = 0
     for _ in range(ROUNDS):
         got = _post(cfg, doc, frame, [checks[i] for i in todo], session, client)
@@ -360,7 +373,7 @@ def run(cfg, doc: dict, frame: tuple[str, str], checks: list[dict], *, session: 
         o = mine.outcomes[0] if mine.ran and mine.outcomes else None
         if o is not None and o.ran and not o.timed:
             load_text = str(o.facts.get("text_after") or "")
-    out = Result(status="ran", outcomes=tuple(_at_load(done[i], checks[i], load_text) for i in sorted(done)),
+    out = Result(status="ran", outcomes=tuple(_at_load(done[i], checks[i], load_text if here[i] else "") for i in sorted(done)),
                  seconds=time.monotonic() - t0)  # fmt: skip
     _LOG.info("acceptance: %d/%d passed, %d not played, %.1fs", out.passed, len(out.played), out.skipped, out.seconds)
     return out

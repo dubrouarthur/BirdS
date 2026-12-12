@@ -469,6 +469,26 @@ MADE_UP = (
 )
 
 
+def _workbook_way(ctx) -> str:
+    """One spreadsheet (owner 12/12/2026): the conversation holds a workbook Bird wrote with make_excel; a chart of
+    its figures belongs IN it (live 12/12/2026: « fais-en un graphique » drew invented figures here, refused, and the
+    workbook was not shown again). Its name, for the model's next call; « » when there is none."""
+    if not getattr(ctx, "docs_native", False):
+        return ""
+    try:
+        from birds.harness import doccode, officetools
+
+        for f in reversed(officetools.families(ctx.workspace)):
+            got = officetools.resolve(ctx.workspace, f["latest"])
+            if got is not None and f["latest"].lower().endswith(".xlsx") and doccode.current(ctx, got[0]):
+                return (f". The workbook {f['name']} of this conversation holds the figures: a chart of it is made IN "
+                        f"it, with make_excel path=\"{f['name']}\" (s.chart in its script), or shown again as it is "
+                        "with path alone when it already has that chart")  # fmt: skip
+    except Exception:  # noqa: BLE001 - the refusal stands without the hint
+        return ""
+    return ""
+
+
 def _fmt(v) -> str:
     return f"{v:g}" if isinstance(v, float) else str(v)
 
@@ -498,7 +518,7 @@ def make_chart(args: dict, ctx) -> str:
     spec, notes = normalize_chart(args, ctx.lang, ctx.request)
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec, "source": chart_source(spec, ctx)}
     if spec["source"] == "model":  # CLAUDE.md: a widget comes from the user or a tool, never from the model's text
-        raise ToolError(MADE_UP)
+        raise ToolError(MADE_UP + _workbook_way(ctx))
     if (prev := getattr(ctx, "edit_of", None)) and not ctx.charts:
         _next_version(spec, prev)
         if spec["source"] == "data" and isinstance(prev.get("data_source"), dict):

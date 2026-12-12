@@ -184,6 +184,10 @@ def test_a_whole_line_quoted_once_among_longer_lines_holding_the_same_text_is_th
     # two whole lines: still not settled, and replace_all still changes every occurrence
     with pytest.raises(exactedit.EditError, match=r"matches 3 times"):
         exactedit.apply("x = 1\nmax = 10\nx = 1\n", [{"old": "x = 1", "new": "x = 2"}])
+    # a whole line at the top and the same whole line indented in a function: two places, never a guess (review
+    # 12/12/2026: the flush-left one was changed, and the note called the indented one « a longer line »)
+    with pytest.raises(exactedit.EditError, match=r"matches 2 times \(lines 1, 3\)"):
+        exactedit.apply("x = 1\ndef f():\n    x = 1\n    return x\n", [{"old": "x = 1", "new": "x = 2"}])
     assert exactedit.apply(src, [{"old": "x = 1", "new": "y", "replace_all": True}]).text.count("y") == 4
 
 
@@ -465,6 +469,23 @@ def test_a_check_of_the_model_that_only_waits_shows_the_page_untouched_and_no_pr
     collision, score, speed = got.outcomes
     assert collision.vacuous and score.passed and speed.passed
     assert got.lines().count(f"Page text at load, before any input: « {AT_LOAD} »") == 1
+
+
+def test_a_long_wait_is_not_the_page_at_load_and_another_page_is_not_judged_by_the_entry(runner_cfg):
+    # review 12/12/2026: three waits of 1.5 s with no input are not « at load » (an idle snake has reached its
+    # wall by then): the harness's own probe is played instead
+    idle = {"name": "Le jeu tourne seul", "steps": [{"do": "wait", "ms": 1500}] * 3, "expect": {"moving": True}}
+    fake = LoadRunner(at_load=AT_LOAD, after=AT_LOAD)
+    got = play(runner_cfg, fake, [idle, CHECKS[0]])
+    assert fake.calls == [[idle["name"], CHECKS[0]["name"]], [acceptance.AT_LOAD_CHECK["name"]]]
+    assert got.outcomes[1].vacuous and got.lines().count(f"Page text at load, before any input: « {AT_LOAD} »") == 1
+    assert acceptance._untouched(acceptance.clean([CHECKS[1]])[0]) and not acceptance._untouched(acceptance.clean([idle])[0])
+    # a check on another page of a site: the entry page's text says nothing about it
+    other = {**CHECKS[0], "name": "Commander", "page": "commande.html"}
+    got = play(runner_cfg, LoadRunner(at_load=AT_LOAD, after=AT_LOAD), [CHECKS[1], other])
+    score, order = got.outcomes
+    assert score.facts["text_before"] == AT_LOAD and "text_before" not in order.facts
+    assert order.passed and not order.vacuous
 
 
 def test_no_probe_on_a_page_too_heavy_for_the_checks_and_no_fact_when_the_probe_was_not_played(runner_cfg):

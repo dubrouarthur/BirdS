@@ -538,8 +538,12 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
         rendered = docrender.Rendered()
         st["render_error"] = f"{type(e).__name__}: {str(e)[:160]}"
     try:
-        defects = docrender.check_doc(manifest, rendered, request) if kind == "docx" else \
-            docrender.check_book(manifest, rendered, request)  # fmt: skip
+        if kind == "xlsx":  # the rows' typed values too: the person's figures are looked for in the cells
+            from birds.harness.workbook import made
+
+            defects = docrender.check_book({**manifest, "values": made.typed_values(data)}, rendered, request)
+        else:
+            defects = docrender.check_doc(manifest, rendered, request)
         if metas and kind == "docx" and not manifest.get("images"):
             defects.append("document: no picture used, while Bird found " + "; ".join(
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one (d.image or the cover)")

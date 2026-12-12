@@ -119,6 +119,15 @@ def _line_matches(lines: list[str], want: list[str]) -> tuple[list[int], str]:
     return [], ""
 
 
+def _whole_lines(lines: list[str], want: list[str]) -> list[int]:
+    """Start lines where ``want`` is whole lines of the file, leading and trailing spaces set aside."""
+    n, w = len(want), [x.strip() for x in want]
+    if not n or n > len(lines):
+        return []
+    norm = [x.strip() for x in lines]
+    return [i for i in range(len(lines) - n + 1) if norm[i] == w[0] and norm[i : i + n] == w]
+
+
 _WORD = re.compile(r"\w+")
 NEAR_CANDIDATES = 8  # windows scored closely on a miss, after a cheap first pass over the whole file
 NEAR_CHARS = 400  # of one line compared character by character
@@ -221,9 +230,11 @@ def _find(text: str, lines: list[str], old: str, idx: int, replace_all: bool, li
         if one is not None:
             return [one]
         # `old` is a whole line (or whole lines) of the file in exactly one place, its other occurrences are parts
-        # of longer lines: that place is the one quoted (« x = 1 » against « max = 10 »)
+        # of longer lines: that place is the one quoted (« x = 1 » against « max = 10 »). Counted with the
+        # indentation set aside: « x = 1 » at the top and « ····x = 1 » in a function are two whole lines, and
+        # which one a flush-left quote meant is a guess (review 12/12/2026), so the error lists both
         whole, how = _line_matches(lines, want)
-        if len(whole) == 1 and how in ("rstrip", "strip"):
+        if len(whole) == 1 and how in ("rstrip", "strip") and len(_whole_lines(lines, want)) == 1:
             return [Span(whole[0], whole[0] + len(want), how, note=(
                 f"`old` is also part of {count - 1} longer line{'s' if count > 2 else ''}; the one place where it "
                 f"is the whole line (line {whole[0] + 1}) was changed"))]  # fmt: skip

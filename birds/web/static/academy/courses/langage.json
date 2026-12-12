@@ -270,19 +270,19 @@
      },
      "choices": [
       {
-       "fr": "Parce qu'un réseau de neurones ne manipule que des nombres",
-       "en": "Because a neural network only handles numbers"
-      },
-      {
        "fr": "Pour corriger l'orthographe",
        "en": "To correct spelling"
       },
       {
        "fr": "Pour traduire le texte en anglais",
        "en": "To translate the text into English"
+      },
+      {
+       "fr": "Parce qu'un réseau de neurones ne manipule que des nombres",
+       "en": "Because a neural network only handles numbers"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Chaque jeton reçoit un numéro, puis un vecteur : c'est la seule forme que le réseau sait traiter.",
       "en": "Each token gets a number, then a vector: the only form the network can process."
@@ -295,19 +295,19 @@
      },
      "choices": [
       {
-       "fr": "Il est ignoré",
-       "en": "It is ignored"
-      },
-      {
        "fr": "Il est découpé en plusieurs sous-mots",
        "en": "It is split into several subwords"
+      },
+      {
+       "fr": "Il est ignoré",
+       "en": "It is ignored"
       },
       {
        "fr": "Il fait planter le modèle",
        "en": "It crashes the model"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Les sous-mots permettent d'écrire n'importe quel mot, même jamais vu, avec des morceaux familiers.",
       "en": "Subwords make it possible to write any word, even an unseen one, with familiar pieces."
@@ -680,19 +680,19 @@
      },
      "choices": [
       {
-       "fr": "Une probabilité pour chaque jeton possible",
-       "en": "A probability for each possible token"
-      },
-      {
        "fr": "La réponse complète d'un seul coup",
        "en": "The complete answer in one go"
       },
       {
        "fr": "Le nombre de mots de la réponse",
        "en": "The number of words in the answer"
+      },
+      {
+       "fr": "Une probabilité pour chaque jeton possible",
+       "en": "A probability for each possible token"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Il produit une distribution de probabilités sur tout son vocabulaire, puis un jeton est choisi.",
       "en": "It produces a probability distribution over its whole vocabulary, then a token is chosen."
@@ -705,19 +705,19 @@
      },
      "choices": [
       {
-       "fr": "Le texte devient plus inventif",
-       "en": "The text becomes more inventive"
-      },
-      {
        "fr": "Le jeton le plus probable l'emporte presque toujours",
        "en": "The most likely token almost always wins"
+      },
+      {
+       "fr": "Le texte devient plus inventif",
+       "en": "The text becomes more inventive"
       },
       {
        "fr": "Le modèle écrit plus vite",
        "en": "The model writes faster"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Une température basse accentue les écarts : le choix devient presque déterministe.",
       "en": "A low temperature sharpens the differences: the choice becomes almost deterministic."
@@ -730,19 +730,19 @@
      },
      "choices": [
       {
-       "fr": "Parce que le modèle tire les jetons au sort selon leurs probabilités",
-       "en": "Because the model draws tokens according to their probabilities"
-      },
-      {
        "fr": "Parce que le modèle change d'avis",
        "en": "Because the model changes its mind"
+      },
+      {
+       "fr": "Parce que le modèle tire les jetons au sort selon leurs probabilités",
+       "en": "Because the model draws tokens according to their probabilities"
       },
       {
        "fr": "Parce que la connexion est instable",
        "en": "Because the connection is unstable"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Le tirage au sort introduit de la variété à chaque jeton, donc des réponses différentes.",
       "en": "Sampling introduces variety at every token, hence different answers."
@@ -1100,15 +1100,15 @@
        "en": "It stores it in its weights"
       },
       {
-       "fr": "La conversation lui est relue à chaque tour",
-       "en": "The conversation is re-read to it at every turn"
-      },
-      {
        "fr": "Il ne s'en souvient jamais",
        "en": "It never remembers it"
+      },
+      {
+       "fr": "La conversation lui est relue à chaque tour",
+       "en": "The conversation is re-read to it at every turn"
       }
      ],
-     "answer": 1,
+     "answer": 2,
      "why": {
       "fr": "Les poids sont figés ; c'est le contexte, renvoyé à chaque tour, qui porte la conversation.",
       "en": "The weights are frozen; it is the context, sent back at every turn, that carries the conversation."
@@ -1121,19 +1121,19 @@
      },
      "choices": [
       {
-       "fr": "Le modèle devient plus intelligent",
-       "en": "The model becomes smarter"
-      },
-      {
        "fr": "Une partie du texte doit être retirée ou résumée",
        "en": "Part of the text must be removed or summarised"
+      },
+      {
+       "fr": "Le modèle devient plus intelligent",
+       "en": "The model becomes smarter"
       },
       {
        "fr": "Rien, la fenêtre s'agrandit",
        "en": "Nothing, the window grows"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "La fenêtre a une taille fixe : au-delà, le logiciel retire ou résume les parties anciennes.",
       "en": "The window has a fixed size: beyond it, the software removes or summarises the old parts."
@@ -1171,19 +1171,19 @@
      },
      "choices": [
       {
-       "fr": "Parce que chaque jeton est relu à chaque tour et comparé aux autres",
-       "en": "Because every token is re-read at every turn and compared with the others"
-      },
-      {
        "fr": "Parce que l'écran affiche plus de texte",
        "en": "Because the screen shows more text"
       },
       {
        "fr": "Il ne consomme pas plus",
        "en": "It does not use more"
+      },
+      {
+       "fr": "Parce que chaque jeton est relu à chaque tour et comparé aux autres",
+       "en": "Because every token is re-read at every turn and compared with the others"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "L'attention compare les jetons entre eux : plus le contexte est long, plus le calcul grandit.",
       "en": "Attention compares tokens with each other: the longer the context, the more the computation grows."
@@ -1607,15 +1607,15 @@
        "en": "That the biggest possible model is always needed"
       },
       {
-       "fr": "Qu'il faut faire grandir ensemble la taille et les données",
-       "en": "That size and data should grow together"
-      },
-      {
        "fr": "Que les données ne comptent pas",
        "en": "That data does not matter"
+      },
+      {
+       "fr": "Qu'il faut faire grandir ensemble la taille et les données",
+       "en": "That size and data should grow together"
       }
      ],
-     "answer": 1,
+     "answer": 2,
      "why": {
       "fr": "Un modèle plus petit nourri de plus de données a battu un modèle bien plus gros, au même budget de calcul.",
       "en": "A smaller model fed with more data beat a much bigger one, for the same compute budget."
@@ -2015,19 +2015,19 @@
      },
      "choices": [
       {
-       "fr": "Il y répond toujours parfaitement",
-       "en": "It always answers perfectly"
-      },
-      {
        "fr": "Il peut simplement prolonger le texte, par exemple avec d'autres questions",
        "en": "It may simply continue the text, for example with more questions"
+      },
+      {
+       "fr": "Il y répond toujours parfaitement",
+       "en": "It always answers perfectly"
       },
       {
        "fr": "Il refuse de répondre",
        "en": "It refuses to answer"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Il continue le texte de façon plausible ; c'est l'affinage qui lui apprend à répondre.",
       "en": "It continues the text plausibly; fine-tuning is what teaches it to answer."
@@ -2065,19 +2065,19 @@
      },
      "choices": [
       {
-       "fr": "Qu'un modèle aligné cent fois plus petit pouvait être préféré",
-       "en": "That an aligned model a hundred times smaller could be preferred"
-      },
-      {
        "fr": "Que seule la taille compte",
        "en": "That only size matters"
       },
       {
        "fr": "Que l'alignement rend les modèles plus lents",
        "en": "That alignment makes models slower"
+      },
+      {
+       "fr": "Qu'un modèle aligné cent fois plus petit pouvait être préféré",
+       "en": "That an aligned model a hundred times smaller could be preferred"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "1,3 milliard de paramètres alignés ont été préférés à 175 milliards seulement pré-entraînés.",
       "en": "1.3 billion aligned parameters were preferred to 175 billion merely pre-trained ones."
@@ -2394,19 +2394,19 @@
      },
      "choices": [
       {
-       "fr": "Deux par paramètre actif",
-       "en": "Two per active parameter"
-      },
-      {
        "fr": "Une par mot du vocabulaire",
        "en": "One per word of the vocabulary"
+      },
+      {
+       "fr": "Deux par paramètre actif",
+       "en": "Two per active parameter"
       },
       {
        "fr": "Toujours le même nombre, quelle que soit la taille",
        "en": "Always the same number, whatever the size"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Une multiplication et une addition par paramètre actif : le calcul suit la taille.",
       "en": "One multiplication and one addition per active parameter: computation follows size."
@@ -2419,19 +2419,19 @@
      },
      "choices": [
       {
-       "fr": "Elle transfère le savoir d'un grand modèle vers un petit",
-       "en": "It transfers a large model's knowledge to a small one"
-      },
-      {
        "fr": "Elle supprime les données d'entraînement",
        "en": "It deletes the training data"
       },
       {
        "fr": "Elle agrandit le vocabulaire",
        "en": "It enlarges the vocabulary"
+      },
+      {
+       "fr": "Elle transfère le savoir d'un grand modèle vers un petit",
+       "en": "It transfers a large model's knowledge to a small one"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "L'élève apprend les probabilités nuancées du professeur, riches en information.",
       "en": "The student learns the teacher's nuanced probabilities, rich in information."
@@ -2444,19 +2444,19 @@
      },
      "choices": [
       {
-       "fr": "Le nombre total de paramètres",
-       "en": "The total number of parameters"
-      },
-      {
        "fr": "Le nombre de paramètres actifs",
        "en": "The number of active parameters"
+      },
+      {
+       "fr": "Le nombre total de paramètres",
+       "en": "The total number of parameters"
       },
       {
        "fr": "La longueur du nom du modèle",
        "en": "The length of the model's name"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Seuls quelques experts calculent pour chaque jeton : ce sont les paramètres actifs qui comptent.",
       "en": "Only a few experts compute for each token: active parameters are what count."
@@ -2469,19 +2469,19 @@
      },
      "choices": [
       {
-       "fr": "Parce qu'il tient sur des machines modestes et peut s'installer là où l'on veut",
-       "en": "Because it fits on modest machines and can be installed wherever you want"
-      },
-      {
        "fr": "Parce qu'il n'a pas besoin d'électricité",
        "en": "Because it needs no electricity"
+      },
+      {
+       "fr": "Parce qu'il tient sur des machines modestes et peut s'installer là où l'on veut",
+       "en": "Because it fits on modest machines and can be installed wherever you want"
       },
       {
        "fr": "Parce qu'il ne fait jamais d'erreur",
        "en": "Because it never makes mistakes"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Moins de paramètres, moins de mémoire et de calcul : on peut l'installer près de vous ou près d'une énergie disponible.",
       "en": "Fewer parameters, less memory and computation: it can be installed near you or near available energy."
@@ -2815,19 +2815,19 @@
      },
      "choices": [
       {
-       "fr": "Chaque étape rejoint le contexte et sert d'appui au jeton suivant",
-       "en": "Each step joins the context and supports the next token"
-      },
-      {
        "fr": "Parce que le modèle se repose entre deux étapes",
        "en": "Because the model rests between two steps"
       },
       {
        "fr": "Parce que cela réduit la taille du modèle",
        "en": "Because it reduces the model's size"
+      },
+      {
+       "fr": "Chaque étape rejoint le contexte et sert d'appui au jeton suivant",
+       "en": "Each step joins the context and supports the next token"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Le modèle se donne plus de calcul et un brouillon : chaque résultat partiel est réutilisable.",
       "en": "The model gives itself more computation and a scratchpad: each partial result is reusable."
@@ -2861,19 +2861,19 @@
      },
      "choices": [
       {
-       "fr": "Rien",
-       "en": "Nothing"
-      },
-      {
        "fr": "Des jetons écrits en plus, donc du calcul et de l'énergie",
        "en": "Extra written tokens, so computation and energy"
+      },
+      {
+       "fr": "Rien",
+       "en": "Nothing"
       },
       {
        "fr": "Seulement de la mémoire de stockage",
        "en": "Only storage memory"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Chaque jeton de réflexion est un passage complet dans le réseau.",
       "en": "Every reflection token is a full pass through the network."
@@ -2886,19 +2886,19 @@
      },
      "choices": [
       {
-       "fr": "Aucune réflexion",
-       "en": "No reflection"
-      },
-      {
        "fr": "Une réflexion longue",
        "en": "A long reflection"
+      },
+      {
+       "fr": "Aucune réflexion",
+       "en": "No reflection"
       },
       {
        "fr": "Le maximum possible",
        "en": "The maximum possible"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Une tâche simple n'a pas besoin de brouillon : réfléchir serait dépenser pour rien.",
       "en": "A simple task needs no scratchpad: reflecting would be spending for nothing."
@@ -3278,19 +3278,19 @@
      },
      "choices": [
       {
-       "fr": "Le modèle devine des chiffres ; l'outil calcule juste, pour une énergie infime",
-       "en": "The model guesses digits; the tool computes exactly, for tiny energy"
-      },
-      {
        "fr": "Parce que le modèle refuse de calculer",
        "en": "Because the model refuses to compute"
       },
       {
        "fr": "Parce que l'outil écrit mieux",
        "en": "Because the tool writes better"
+      },
+      {
+       "fr": "Le modèle devine des chiffres ; l'outil calcule juste, pour une énergie infime",
+       "en": "The model guesses digits; the tool computes exactly, for tiny energy"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Un modèle prédit des jetons ; une calculatrice exécute l'opération sans risque d'erreur.",
       "en": "A model predicts tokens; a calculator carries out the operation with no risk of error."
@@ -3303,19 +3303,19 @@
      },
      "choices": [
       {
-       "fr": "Le modèle lui-même",
-       "en": "The model itself"
-      },
-      {
        "fr": "Le programme autour du modèle, le harnais",
        "en": "The program around the model, the harness"
+      },
+      {
+       "fr": "Le modèle lui-même",
+       "en": "The model itself"
       },
       {
        "fr": "L'utilisateur",
        "en": "The user"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Le modèle écrit la requête ; le harnais la vérifie, l'exécute et renvoie le résultat.",
       "en": "The model writes the request; the harness checks it, runs it and returns the result."
@@ -3369,8 +3369,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Combien font 17,5 % de 1 284 euros ? Utilise un outil de calcul, puis explique en une phrase comment tu as obtenu le résultat.",
-    "en": "What is 17.5 % of 1,284 euros? Use a calculation tool, then explain in one sentence how you got the result."
+    "fr": "Combien font [17,5 %] de [1 284 euros] ? Utilise un outil de calcul, puis explique en une phrase comment tu as obtenu le résultat.",
+    "en": "What is [17.5 %] of [1,284 euros]? Use a calculation tool, then explain in one sentence how you got the result."
    },
    "sources": [
     "schick-2023",

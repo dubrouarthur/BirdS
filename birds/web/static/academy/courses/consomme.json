@@ -343,19 +343,19 @@
      },
      "choices": [
       {
-       "fr": "La vitesse des serveurs",
-       "en": "Server speed"
-      },
-      {
        "fr": "Le surcoût énergétique du bâtiment par rapport au calcul",
        "en": "The building's energy overhead compared with computation"
+      },
+      {
+       "fr": "La vitesse des serveurs",
+       "en": "Server speed"
       },
       {
        "fr": "La quantité d'eau consommée",
        "en": "The amount of water used"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "PUE = énergie totale ÷ énergie informatique : plus il est proche de 1, plus le bâtiment est efficace.",
       "en": "PUE = total energy ÷ IT energy: the closer to 1, the more efficient the building."
@@ -368,19 +368,19 @@
      },
      "choices": [
       {
-       "fr": "Elles mènent des milliers de calculs en parallèle",
-       "en": "They carry out thousands of calculations in parallel"
-      },
-      {
        "fr": "Elles ne consomment presque rien",
        "en": "They use almost no power"
+      },
+      {
+       "fr": "Elles mènent des milliers de calculs en parallèle",
+       "en": "They carry out thousands of calculations in parallel"
       },
       {
        "fr": "Elles stockent les conversations",
        "en": "They store conversations"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Un modèle multiplie de grands tableaux de nombres : un travail fait pour le calcul parallèle.",
       "en": "A model multiplies large tables of numbers: work made for parallel computation."
@@ -393,19 +393,19 @@
      },
      "choices": [
       {
-       "fr": "Environ 415 TWh, soit ≈ 1,5 % du total",
-       "en": "About 415 TWh, ≈ 1.5 % of the total"
-      },
-      {
        "fr": "Environ 40 TWh",
        "en": "About 40 TWh"
+      },
+      {
+       "fr": "Environ 415 TWh, soit ≈ 1,5 % du total",
+       "en": "About 415 TWh, ≈ 1.5 % of the total"
       },
       {
        "fr": "La moitié de l'électricité mondiale",
        "en": "Half of the world's electricity"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Chiffre de l'AIE pour 2024, avec un doublement prévu vers 945 TWh en 2030.",
       "en": "IEA figure for 2024, with a doubling expected to around 945 TWh by 2030."
@@ -413,8 +413,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Explique-moi, avec une comparaison de la vie courante, ce que signifie un PUE de 1,5 pour un centre de données.",
-    "en": "Explain to me, with an everyday comparison, what a PUE of 1.5 means for a data centre."
+    "fr": "Explique-moi, avec une comparaison tirée de [la vie à la maison], ce que signifie un PUE de [1,5] pour un centre de données.",
+    "en": "Explain to me, with a comparison drawn from [life at home], what a PUE of [1.5] means for a data centre."
    },
    "sources": [
     "iea-2025",
@@ -722,19 +722,19 @@
      },
      "choices": [
       {
-       "fr": "L'entraînement du modèle",
-       "en": "Training the model"
-      },
-      {
        "fr": "L'usage du modèle pour produire une réponse",
        "en": "Using the model to produce an answer"
+      },
+      {
+       "fr": "L'entraînement du modèle",
+       "en": "Training the model"
       },
       {
        "fr": "La fabrication des puces",
        "en": "Making the chips"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "L'inférence, c'est chaque réponse calculée par un modèle déjà entraîné.",
       "en": "Inference is every answer computed by an already trained model."
@@ -747,19 +747,19 @@
      },
      "choices": [
       {
-       "fr": "Chaque réponse se répète des millions de fois par jour",
-       "en": "Each answer is repeated millions of times a day"
-      },
-      {
        "fr": "Parce qu'une réponse coûte plus qu'un entraînement",
        "en": "Because one answer costs more than a training run"
+      },
+      {
+       "fr": "Chaque réponse se répète des millions de fois par jour",
+       "en": "Each answer is repeated millions of times a day"
       },
       {
        "fr": "Parce que l'entraînement est gratuit",
        "en": "Because training is free"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Un coût minuscule multiplié par un volume immense finit par dominer.",
       "en": "A tiny cost multiplied by an immense volume ends up dominating."
@@ -797,19 +797,19 @@
      },
      "choices": [
       {
-       "fr": "Seulement l'électricité de l'usage",
-       "en": "Only usage electricity"
-      },
-      {
        "fr": "Les impacts de la fabrication à la fin de vie",
        "en": "Impacts from manufacture to end of life"
+      },
+      {
+       "fr": "Seulement l'électricité de l'usage",
+       "en": "Only usage electricity"
       },
       {
        "fr": "La vitesse d'un modèle",
        "en": "A model's speed"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Elle compte aussi la fabrication du matériel et des bâtiments, pas seulement l'électricité.",
       "en": "It also counts making the hardware and buildings, not just electricity."
@@ -1169,19 +1169,19 @@
      },
      "choices": [
       {
-       "fr": "Le périmètre mesuré n'est pas le même",
-       "en": "The measured boundary is not the same"
-      },
-      {
        "fr": "L'une des deux valeurs est fausse",
        "en": "One of the two values is wrong"
       },
       {
        "fr": "Le modèle a changé entre-temps",
        "en": "The model changed in between"
+      },
+      {
+       "fr": "Le périmètre mesuré n'est pas le même",
+       "en": "The measured boundary is not the same"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "0,10 Wh ne compte que les puces actives ; 0,24 Wh ajoute machines en attente, hôte et bâtiment.",
       "en": "0.10 Wh counts only the active chips; 0.24 Wh adds idle machines, host and building."
@@ -1194,19 +1194,19 @@
      },
      "choices": [
       {
-       "fr": "La couleur de l'interface",
-       "en": "The interface colour"
-      },
-      {
        "fr": "Une longue phase de raisonnement sur un grand modèle",
        "en": "A long reasoning phase on a large model"
+      },
+      {
+       "fr": "La couleur de l'interface",
+       "en": "The interface colour"
       },
       {
        "fr": "L'heure de la journée",
        "en": "The time of day"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Plus de jetons écrits par un modèle plus gros : la facture se multiplie.",
       "en": "More tokens written by a bigger model: the bill multiplies."
@@ -1219,19 +1219,19 @@
      },
      "choices": [
       {
-       "fr": "4,8 Wh par jour",
-       "en": "4.8 Wh a day"
-      },
-      {
        "fr": "48 kWh par jour",
        "en": "48 kWh a day"
+      },
+      {
+       "fr": "4,8 Wh par jour",
+       "en": "4.8 Wh a day"
       },
       {
        "fr": "0,48 Wh par an",
        "en": "0.48 Wh a year"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "20 × 0,24 = 4,8 Wh, soit environ un quart de recharge de smartphone.",
       "en": "20 × 0.24 = 4.8 Wh, about a quarter of a smartphone charge."
@@ -1239,8 +1239,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Explique-moi la différence entre une énergie mesurée et une énergie estimée, puis aide-moi à lire le compteur affiché sous ta réponse.",
-    "en": "Explain the difference between measured and estimated energy, then help me read the counter shown under your answer."
+    "fr": "Explique-moi la différence entre une énergie mesurée et une énergie estimée, avec [un exemple de la vie courante], puis aide-moi à lire le compteur affiché sous ta réponse.",
+    "en": "Explain the difference between measured and estimated energy, with [an everyday example], then help me read the counter shown under your answer."
    },
    "sources": [
     "epa-2026",
@@ -1566,19 +1566,19 @@
      },
      "choices": [
       {
-       "fr": "Presque toute l'électricité des puces se transforme en chaleur",
-       "en": "Almost all the chips' electricity turns into heat"
-      },
-      {
        "fr": "Pour garder les données au frais",
        "en": "To keep the data fresh"
       },
       {
        "fr": "Pour économiser de l'eau",
        "en": "To save water"
+      },
+      {
+       "fr": "Presque toute l'électricité des puces se transforme en chaleur",
+       "en": "Almost all the chips' electricity turns into heat"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Le calcul produit de la chaleur ; sans évacuation, les puces ralentissent puis s'arrêtent.",
       "en": "Computation produces heat; without removal, chips slow down then stop."
@@ -1641,19 +1641,19 @@
      },
      "choices": [
       {
-       "fr": "Périmètre, modèle et époque différents",
-       "en": "Different boundary, model and period"
-      },
-      {
        "fr": "L'une des deux a triché",
        "en": "One of them cheated"
       },
       {
        "fr": "Parce que l'eau n'est pas mesurable",
        "en": "Because water cannot be measured"
+      },
+      {
+       "fr": "Périmètre, modèle et époque différents",
+       "en": "Different boundary, model and period"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "L'une compte le refroidissement d'aujourd'hui ; l'autre inclut l'électricité, pour un modèle plus ancien.",
       "en": "One counts today's cooling; the other includes electricity, for an older model."
@@ -1661,8 +1661,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Explique-moi les différentes façons de refroidir un centre de données, avec pour chacune son avantage et sa limite, sous forme de tableau.",
-    "en": "Explain the different ways to cool a data centre, with the advantage and the limit of each, as a table."
+    "fr": "Explique à [une classe de lycée] les différentes façons de refroidir un centre de données, avec pour chacune son avantage et sa limite, sous forme de tableau.",
+    "en": "Explain to [a secondary-school class] the different ways to cool a data centre, with the advantage and the limit of each, as a table."
    },
    "sources": [
     "google-2025",
@@ -2028,19 +2028,19 @@
      },
      "choices": [
       {
-       "fr": "L'intensité carbone varie au fil de la journée",
-       "en": "Carbon intensity varies through the day"
-      },
-      {
        "fr": "Les serveurs calculent plus vite la nuit",
        "en": "Servers compute faster at night"
       },
       {
        "fr": "C'est obligatoire",
        "en": "It is mandatory"
+      },
+      {
+       "fr": "L'intensité carbone varie au fil de la journée",
+       "en": "Carbon intensity varies through the day"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Le même calcul émet moins quand l'électricité est plus propre.",
       "en": "The same computation emits less when electricity is cleaner."
@@ -2073,8 +2073,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Calcule les émissions de 1 000 réponses à 0,24 Wh sur un réseau à 29 g CO₂e/kWh, puis sur un réseau à 473 g CO₂e/kWh, et compare-les dans un graphique.",
-    "en": "Work out the emissions of 1,000 answers at 0.24 Wh on a grid at 29 g CO₂e/kWh, then on a grid at 473 g CO₂e/kWh, and compare them in a chart."
+    "fr": "Calcule les émissions de [1 000] réponses à 0,24 Wh sur un réseau à 29 g CO₂e/kWh, puis sur un réseau à 473 g CO₂e/kWh, et compare-les dans un graphique.",
+    "en": "Work out the emissions of [1,000] answers at 0.24 Wh on a grid at 29 g CO₂e/kWh, then on a grid at 473 g CO₂e/kWh, and compare them in a chart."
    },
    "sources": [
     "rte-2025",
@@ -2447,19 +2447,19 @@
      },
      "choices": [
       {
-       "fr": "Les moyens ne doivent pas dépasser ce que le but exige",
-       "en": "The means should not exceed what the aim requires"
-      },
-      {
        "fr": "Il faut toujours le plus gros modèle",
        "en": "You always need the biggest model"
+      },
+      {
+       "fr": "Les moyens ne doivent pas dépasser ce que le but exige",
+       "en": "The means should not exceed what the aim requires"
       },
       {
        "fr": "L'IA doit être gratuite",
        "en": "AI must be free"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "On adapte la puissance mobilisée à la tâche réelle.",
       "en": "The power used is matched to the real task."
@@ -2476,15 +2476,15 @@
        "en": "A large model"
       },
       {
-       "fr": "Un outil de calcul",
-       "en": "A calculation tool"
-      },
-      {
        "fr": "Une image générée",
        "en": "A generated image"
+      },
+      {
+       "fr": "Un outil de calcul",
+       "en": "A calculation tool"
       }
      ],
-     "answer": 1,
+     "answer": 2,
      "why": {
       "fr": "Une conversion se calcule : un outil est juste et presque gratuit en énergie.",
       "en": "A conversion is computed: a tool is exact and almost free in energy."
@@ -2497,19 +2497,19 @@
      },
      "choices": [
       {
-       "fr": "Régénérer dix fois la réponse",
-       "en": "Regenerating the answer ten times"
-      },
-      {
        "fr": "Ouvrir une nouvelle conversation quand on change de sujet",
        "en": "Starting a new conversation when changing subject"
+      },
+      {
+       "fr": "Régénérer dix fois la réponse",
+       "en": "Regenerating the answer ten times"
       },
       {
        "fr": "Demander la réponse la plus longue possible",
        "en": "Asking for the longest possible answer"
       }
      ],
-     "answer": 1,
+     "answer": 0,
      "why": {
       "fr": "Le modèle n'a pas à relire tout l'historique précédent.",
       "en": "The model does not have to reread the whole previous history."
@@ -2522,19 +2522,19 @@
      },
      "choices": [
       {
-       "fr": "Ils consomment bien plus que des systèmes spécialisés",
-       "en": "They use far more than task-specific systems"
-      },
-      {
        "fr": "Ils ne consomment rien",
        "en": "They use nothing"
+      },
+      {
+       "fr": "Ils consomment bien plus que des systèmes spécialisés",
+       "en": "They use far more than task-specific systems"
       },
       {
        "fr": "Ils consomment moins que tout le reste",
        "en": "They use less than everything else"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Pour une même tâche, un système adapté peut coûter des ordres de grandeur de moins.",
       "en": "For the same task, a suitable system can cost orders of magnitude less."
@@ -2863,19 +2863,19 @@
      },
      "choices": [
       {
-       "fr": "Deux par paramètre",
-       "en": "Two per parameter"
-      },
-      {
        "fr": "Une par phrase",
        "en": "One per sentence"
       },
       {
        "fr": "Toujours un million",
        "en": "Always a million"
+      },
+      {
+       "fr": "Deux par paramètre",
+       "en": "Two per parameter"
       }
      ],
-     "answer": 0,
+     "answer": 2,
      "why": {
       "fr": "Règle des lois d'échelle : environ deux opérations par paramètre et par jeton.",
       "en": "Scaling-law rule: about two operations per parameter per token."
@@ -2913,19 +2913,19 @@
      },
      "choices": [
       {
-       "fr": "Les petits modèles progressent vite et s'appuient sur des outils",
-       "en": "Small models are progressing fast and rely on tools"
-      },
-      {
        "fr": "Parce qu'ils ne se trompent jamais",
        "en": "Because they are never wrong"
+      },
+      {
+       "fr": "Les petits modèles progressent vite et s'appuient sur des outils",
+       "en": "Small models are progressing fast and rely on tools"
       },
       {
        "fr": "Parce qu'ils savent tout",
        "en": "Because they know everything"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Meilleures données, distillation, affinage et outils : un modèle léger fait l'essentiel du travail quotidien.",
       "en": "Better data, distillation, fine-tuning and tools: a light model does most of the everyday work."
@@ -2942,15 +2942,15 @@
        "en": "It keeps computing"
       },
       {
-       "fr": "Il se met en veille",
-       "en": "It goes to sleep"
-      },
-      {
        "fr": "Il s'entraîne",
        "en": "It trains"
+      },
+      {
+       "fr": "Il se met en veille",
+       "en": "It goes to sleep"
       }
      ],
-     "answer": 1,
+     "answer": 2,
      "why": {
       "fr": "Aucun calcul quand il n'y a rien à faire : chaque wattheure est utile.",
       "en": "No computation when there is nothing to do: every watt-hour is useful."
@@ -2958,8 +2958,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Explique-moi pourquoi un modèle de 4 milliards de paramètres fait environ cent fois moins de calcul par mot qu'un modèle de 400 milliards, avec une analogie simple.",
-    "en": "Explain why a 4-billion-parameter model does about a hundred times less computation per word than a 400-billion model, with a simple analogy."
+    "fr": "Explique-moi pourquoi un modèle de 4 milliards de paramètres fait environ cent fois moins de calcul par mot qu'un modèle de 400 milliards, avec une analogie tirée de [la cuisine].",
+    "en": "Explain why a 4-billion-parameter model does about a hundred times less computation per word than a 400-billion model, with an analogy drawn from [cooking]."
    },
    "sources": [
     "kaplan-2020",
@@ -3328,19 +3328,19 @@
      },
      "choices": [
       {
-       "fr": "Un modèle léger peut s'installer dans des lieux plus modestes, près des sources d'énergie",
-       "en": "A light model can be installed in more modest places, near energy sources"
-      },
-      {
        "fr": "Un modèle léger ne consomme rien",
        "en": "A light model uses nothing"
+      },
+      {
+       "fr": "Un modèle léger peut s'installer dans des lieux plus modestes, près des sources d'énergie",
+       "en": "A light model can be installed in more modest places, near energy sources"
       },
       {
        "fr": "Un modèle léger n'a pas besoin d'électricité",
        "en": "A light model needs no electricity"
       }
      ],
-     "answer": 0,
+     "answer": 1,
      "why": {
       "fr": "Un géant exige un centre hors norme ; un modèle léger peut voyager.",
       "en": "A giant demands an outsized centre; a light model can travel."
@@ -3357,15 +3357,15 @@
        "en": "Online mode"
       },
       {
-       "fr": "Le mode sécurisé",
-       "en": "Secure mode"
-      },
-      {
        "fr": "Aucun",
        "en": "None"
+      },
+      {
+       "fr": "Le mode sécurisé",
+       "en": "Secure mode"
       }
      ],
-     "answer": 1,
+     "answer": 2,
      "why": {
       "fr": "Le mode sécurisé, isolé et hors ligne, est un mode à part.",
       "en": "Secure mode, isolated and offline, is a mode of its own."
@@ -3398,8 +3398,8 @@
     }
    ],
    "tryIt": {
-    "fr": "Aide-moi à préparer trois arguments pour présenter à mon équipe l'intérêt d'un modèle d'IA léger, installé là où l'énergie est disponible.",
-    "en": "Help me prepare three arguments to present to my team the value of a light AI model, installed where energy is available."
+    "fr": "Aide-moi à préparer trois arguments pour présenter à [mon équipe] l'intérêt d'un modèle d'IA léger, installé là où l'énergie est disponible.",
+    "en": "Help me prepare three arguments to present to [my team] the value of a light AI model, installed where energy is available."
    },
    "sources": [
     "iea-2025",

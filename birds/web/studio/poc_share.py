@@ -316,7 +316,7 @@ def page_html(view: dict | None, lang: str, code: str = "", link_id: str = "") -
         f'<body class="poc-page">{top}<main class="poc-main" id="poc-main">'
         f'<div class="poc-head" lang="{v_lang}"><h1 class="poc-title">{html.escape(view["name"])}</h1>'
         f'<p class="poc-desc">{html.escape(view.get("description") or "")}</p>{by}{intro}</div>{can_html}'
-        f'<section id="poc-try" class="poc-try" lang="{v_lang}" aria-live="polite"></section>'
+        f'<section id="poc-try" class="poc-try" lang="{v_lang}" aria-labelledby="poc-try-h"></section>'
         f'<noscript><p class="poc-noscript">{html.escape(tx["noscript"])}</p></noscript>'
         f'<footer class="poc-foot"><p class="poc-privacy">{html.escape(tx["privacy"])}</p>'
         f'<p class="poc-expires">{html.escape(tx["expires"].format(date=_date(view.get("expires"), lang)))}</p>'

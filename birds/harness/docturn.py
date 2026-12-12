@@ -148,6 +148,25 @@ MISSING = {
            "(lookup_entity with article: true, get_statistics, read_page). If it really cannot be done, say why in "
            "one sentence, with no figure that no tool gave."),
 }  # fmt: skip
+# known false triggers of the task plan's reading, a guard and never a reading of their own (review 12/12/2026, fixed
+# set tests/test_doc_turn_quality.py MISSING_CASES: 6 of 15 requests that ask for no document were sent back):
+# - the papers a procedure needs (« donne-moi les documents nécessaires pour une carte grise », « the documents
+#   required for a visa »): an answer, never a document to make;
+NOT_ASKED = re.compile(
+    r"\bdocuments?\s+(?:n[ée]cessaires?|[àa]\s+(?:fournir|apporter|joindre)|"
+    r"requis|obligatoires?|exig[ée]s?|demand[ée]s?)\b|\b(?:documents?|papers?|paperwork)\s+(?:needed|required|"
+    r"necessary|to\s+(?:provide|bring|submit))\b",
+    re.I,
+)
+# - the person's own text, in a question (« je dois écrire un document sur …, tu as des conseils ? », « I have to
+#   write a report on …, any tips? »): advice is asked, the person writes the document
+OWN_WRITING = re.compile(
+    r"\b(?:je\s+dois|j['’]ai\s+[àa]|je\s+vais|il\s+faut\s+que\s+j['’]|je\s+suis\s+en\s+train\s+d['’])\s*"
+    r"(?:[ée]cri\w*|r[ée]dig\w*|fai\w*|pr[ée]par\w*)|\bj['’][ée]cris\b|\bje\s+r[ée]dige\b|"
+    r"\bi\s+(?:have|need|must|am\s+going|'m\s+going)\s+(?:to\s+)?(?:write|draft|prepare|make)\b|"
+    r"\bi(?:'m|\s+am)\s+(?:writing|drafting|preparing)\b",
+    re.I,
+)
 
 
 def missing(request: str, steps, attached: bool = False, lang: str = "fr") -> bool:
@@ -170,6 +189,8 @@ def missing(request: str, steps, attached: bool = False, lang: str = "fr") -> bo
     if outages is not None and len(outages(steps)) >= getattr(agentfirst, "OUTAGE_SOURCES", 3):
         return False
     # ---- end agent vs Qwen Code
+    if NOT_ASKED.search(text) or ("?" in text and OWN_WRITING.search(text)):
+        return False  # known false triggers (review 12/12/2026): the papers a procedure needs, the person's own text
     try:
         from birds.harness import plan as taskplan
 

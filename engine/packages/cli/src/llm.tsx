@@ -9,7 +9,6 @@ import {
   hasLoadedEnvironmentValues,
 } from './config/environment.js';
 import { prepareFileWatchersForProcessExit } from '@qwen-code/qwen-code-core/utils/file-watcher-cleanup.js';
-import { MODEL_CATALOG_REFRESH_ENV } from '@qwen-code/qwen-code-core/models/model-catalog-refresh.js';
 import { validateExecutionSandboxSelection } from './config/execution-sandbox-settings.js';
 import { getMemoryBaseDir } from '@qwen-code/qwen-code-core/memory/paths.js';
 import {
@@ -30,7 +29,6 @@ import {
   PRIVATE_ACP_CAPABILITY_ENV,
   PRIVATE_CONVERSATIONS_RUNTIME_ENABLE,
   PRIVATE_CONVERSATIONS_RUNTIME_ENV,
-  resolveUsageStatisticsEnabled,
 } from '@qwen-code/qwen-code-core';
 import {
   EXTERNAL_TOOL_GUARD_PROVIDER_ATTACHED_VALUE,
@@ -44,7 +42,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import v8 from 'node:v8';
-import { validateAuthMethod } from './config/auth.js';
 import * as cliConfig from './config/config.js';
 import {
   processBootLoaderEnv,
@@ -95,7 +92,6 @@ import { readStdin } from './utils/readStdin.js';
 import {
   profileCheckpoint,
   recordStartupEvent,
-  setInteractiveMode,
   finalizeStartupProfile,
   isStartupProfilerEnabled,
 } from './utils/startupProfiler.js';
@@ -104,12 +100,7 @@ import {
   markAcpStartup,
   recordAcpConfigStartupEvent,
 } from './utils/acp-startup-profiler.js';
-import {
-  exitWhenSupervisorExits,
-  relaunchAppInChildProcess,
-  relaunchOnExitCode,
-} from './utils/relaunch.js';
-import { start_sandbox } from './serve/sandbox.js';
+import { exitWhenSupervisorExits } from './utils/relaunch.js';
 import { getStartupWarnings } from './utils/startupWarnings.js';
 import { getUserStartupWarnings } from './utils/userStartupWarnings.js';
 import { getInterruptedWorkflowRunsNotice } from './utils/interrupted-workflow-runs.js';
@@ -125,15 +116,6 @@ import { sanitizeTerminalText } from './ui/utils/textUtils.js';
 import { getHeadlessYoloSafetyWarning } from './utils/headlessSafetyWarnings.js';
 import { clearInheritedPeerMessagingEnv } from './peerMessaging/env.js';
 import { initializeLlmOutputLanguage } from './i18n/languageUtils.js';
-import {
-  CUSTOM_SANDBOX_IMAGE_ENV_VAR,
-  HOST_UPDATE_RELAUNCH_ENV_VAR,
-  UPDATE_COMPLETE_EXIT_CODE,
-  superviseInProcess,
-} from './utils/processUtils.js';
-import { getInstallationInfo } from './utils/installationInfo.js';
-import { isInteractiveInvocation } from './utils/interactive-mode.js';
-import { selectNpmBunHandoff } from './utils/npm-runtime.js';
 import { createLocalWorkflowAncestorTrustProvider } from './config/trustedFolders.js';
 
 const debugLogger = createDebugLogger('STARTUP');
@@ -219,8 +201,6 @@ function getNodeMemoryArgs(isDebugMode: boolean): string[] {
   return [];
 }
 
-import { loadSandboxConfig } from './config/sandboxConfig.js';
-import { modsWanted } from './services/display-translation-mod.js';
 import {
   handleUncaughtException,
   isExpectedPtyRaceError,
@@ -626,17 +606,6 @@ export async function main() {
     );
   }
 
-  if (argv.listExtensions) {
-    await initializeI18n(
-      resolveLanguageSetting(settings.merged.general?.language as string),
-    );
-    const { handleList: handleListExtensions } = await import(
-      './commands/extensions/list.js'
-    );
-    await handleListExtensions();
-    process.exit(0);
-  }
-
   // Check for invalid input combinations early to prevent crashes
   if (argv.promptInteractive && !process.stdin.isTTY) {
     writeStderrLine(
@@ -688,251 +657,8 @@ export async function main() {
     themeManager.setActiveTheme(AUTO_THEME_NAME);
   }
 
-  // hop into sandbox if we are outside and sandboxing is enabled
-  if (!process.env['SANDBOX']) {
-    const memoryArgs = settings.merged.advanced?.autoConfigureMemory
-      ? getNodeMemoryArgs(isDebugMode)
-      : [];
-    const updateProjectRoot = process.cwd();
-    const onUpdateRelaunch = async (relaunchOnFailure: boolean) => {
-      await initializeI18n(
-        resolveLanguageSetting(settings.merged.general?.language as string),
-      );
-      const { updateBeforeRelaunch } = await import('./ui/update-relaunch.js');
-      const shouldRelaunch = await updateBeforeRelaunch(
-        settings,
-        updateProjectRoot,
-        relaunchOnFailure,
-      );
-      return shouldRelaunch ? UPDATE_COMPLETE_EXIT_CODE : 0;
-    };
-    const sandboxConfig = await loadSandboxConfig(settings.merged, argv);
-    const npmBunHandoff = selectNpmBunHandoff({
-      interactive:
-        isInteractiveInvocation(argv) && Boolean(process.stdout.isTTY),
-      protocolMode: Boolean(
-        isAcpMode ||
-          argv.inputFormat === InputFormat.STREAM_JSON ||
-          (argv.inputFile ?? settings.merged.dualOutput?.inputFile) ||
-          argv.jsonFd !== undefined,
-      ),
-      sandbox: Boolean(sandboxConfig),
-    });
-    const customSandboxImage =
-      argv.sandboxImage ??
-      process.env['QWEN_SANDBOX_IMAGE'] ??
-      settings.merged.tools?.sandboxImage;
-    // Only the container backends run an image with its own in-process updater;
-    // `sandbox-exec` confines this process in place, so neither the
-    // image handoff nor the host-update relaunch marker applies to them.
-    // Narrowed to the config (not a boolean) so `.image` stays type-safe below.
-    const containerSandbox =
-      sandboxConfig?.command === 'docker' || sandboxConfig?.command === 'podman'
-        ? sandboxConfig
-        : undefined;
-    if (containerSandbox?.image && customSandboxImage) {
-      // Images built before this handoff protocol must be rebuilt; they cannot
-      // be made to skip their in-process updater from the host.
-      process.env[CUSTOM_SANDBOX_IMAGE_ENV_VAR] = containerSandbox.image;
-    } else if (containerSandbox) {
-      const hostInstallationInfo = getInstallationInfo(updateProjectRoot, true);
-      process.env[HOST_UPDATE_RELAUNCH_ENV_VAR] = String(
-        Boolean(
-          hostInstallationInfo.updateCommand ||
-            (hostInstallationInfo.isStandalone &&
-              hostInstallationInfo.standaloneDir),
-        ),
-      );
-    }
-    // We intentionally omit the list of extensions here because extensions
-    // should not impact auth or setting up the sandbox.
-    // TODO(jacobr): refactor loadCliConfig so there is a minimal version
-    // that only initializes enough config to enable refreshAuth or find
-    // another way to decouple refreshAuth from requiring a config.
-
-    if (sandboxConfig) {
-      const partialConfig = await loadCliConfig(
-        settings.merged,
-        argv,
-        undefined,
-        [],
-        // Pass separated hooks for proper source attribution
-        getSeparatedHookSettings(settings),
-        buildDisabledSkillNamesProvider(settings),
-        undefined,
-        undefined,
-        undefined,
-        {
-          lspDisabled: true,
-          ...(privateAcpParentCapability === undefined
-            ? {
-                workflowAncestorTrustProvider:
-                  createLocalWorkflowAncestorTrustProvider(
-                    getOperatorTrustSettings(settings),
-                  ),
-              }
-            : {}),
-        },
-        buildEnabledSkillNamesProvider(settings),
-      );
-
-      if (!settings.merged.security?.auth?.useExternal) {
-        // Validate authentication here because the sandbox will interfere with the Oauth2 web redirect.
-        try {
-          const authType = partialConfig.getModelsConfig().getCurrentAuthType();
-          // Fresh users may not have selected/persisted an authType yet.
-          // In that case, defer auth prompting/selection to the main interactive flow.
-          if (authType) {
-            const err = validateAuthMethod(authType, partialConfig);
-            if (err) {
-              throw new Error(err);
-            }
-
-            await partialConfig.refreshAuth(authType);
-          }
-        } catch (err) {
-          writeStderrLine(`Error authenticating: ${err}`);
-          process.exit(1);
-        }
-      }
-      // For stream-json and ACP modes, don't read stdin here — stdin carries
-      // protocol data (not a user prompt) and should be forwarded to the sandbox
-      // intact via stdio: 'inherit'.
-      const inputFormat = argv.inputFormat as string | undefined;
-      const isAcpMode = argv.acp || argv.experimentalAcp;
-      let stdinData = '';
-      if (!process.stdin.isTTY && inputFormat !== 'stream-json' && !isAcpMode) {
-        stdinData = await readStdin();
-      }
-
-      // This function is a copy of the one from sandbox.ts
-      // It is moved here to decouple sandbox.ts from the CLI's argument structure.
-      const injectStdinIntoArgs = (
-        args: string[],
-        stdinData?: string,
-      ): string[] => {
-        const finalArgs = [...args];
-        if (stdinData) {
-          const promptIndex = finalArgs.findIndex(
-            (arg) => arg === '--prompt' || arg === '-p',
-          );
-          if (promptIndex > -1 && finalArgs.length > promptIndex + 1) {
-            // If there's a prompt argument, prepend stdin to it
-            finalArgs[promptIndex + 1] =
-              `${stdinData}\n\n${finalArgs[promptIndex + 1]}`;
-          } else {
-            // If there's no prompt argument, add stdin as the prompt
-            finalArgs.push('--prompt', stdinData);
-          }
-        }
-        return finalArgs;
-      };
-
-      const injectSandboxSessionIdIntoArgs = (
-        args: string[],
-        sessionId: string,
-      ): string[] => {
-        const separatorIndex = args.indexOf('--');
-        const cliArgs =
-          separatorIndex < 0 ? args : args.slice(0, separatorIndex);
-        const hasArg = (names: string[]) =>
-          cliArgs.some((arg) =>
-            names.some((name) => arg === name || arg.startsWith(`${name}=`)),
-          );
-        if (
-          hasArg(['--session-id', '--sandbox-session-id']) ||
-          hasArg(['--continue', '-c']) ||
-          hasArg(['--resume', '-r'])
-        ) {
-          return args;
-        }
-
-        const sessionArgs = ['--sandbox-session-id', sessionId];
-        if (separatorIndex < 0) {
-          return [...args, ...sessionArgs];
-        }
-
-        return [...cliArgs, ...sessionArgs, ...args.slice(separatorIndex)];
-      };
-
-      const sessionId = partialConfig.getSessionId();
-      const sandboxArgs = sessionId
-        ? injectSandboxSessionIdIntoArgs(
-            injectStdinIntoArgs(process.argv, stdinData),
-            sessionId,
-          )
-        : injectStdinIntoArgs(process.argv, stdinData);
-
-      // The seatbelt spawn merges `{ ...process.env, ...childEnv }`, so the
-      // marker must not be sitting in process.env at the handoff: auth
-      // validation above re-runs the environment load, and the accepted
-      // provenance travels in `privateAcpChildEnv`, which is spread last.
-      delete process.env[PRIVATE_CONVERSATIONS_RUNTIME_ENV];
-
-      // The container mounts only the user settings dir and builds its env
-      // passthrough from `process.env`, so a System-scope opt-out would never
-      // reach the sandboxed CLI and it would fetch models.dev.
-      if (
-        settings.merged.model?.catalogRefresh === false ||
-        resolveUsageStatisticsEnabled(
-          settings.merged.privacy?.usageStatisticsEnabled,
-        ) === false
-      ) {
-        process.env[MODEL_CATALOG_REFRESH_ENV] = 'off';
-      }
-
-      await relaunchOnExitCode(
-        () =>
-          start_sandbox(
-            sandboxConfig,
-            memoryArgs,
-            partialConfig,
-            sandboxArgs,
-            privateAcpChildEnv,
-          ),
-        {
-          onUpdateRelaunch,
-        },
-      );
-      process.exit(0);
-    } else if (
-      !npmBunHandoff &&
-      memoryArgs.length === 0 &&
-      !hasLoadedEnvironmentValues() &&
-      !isAcpMode &&
-      argv.inputFormat !== InputFormat.STREAM_JSON &&
-      !(argv.inputFile ?? settings.merged.dualOutput?.inputFile) &&
-      argv.jsonFd === undefined &&
-      typeof process.execve === 'function' &&
-      !['win32', 'os400'].includes(process.platform)
-    ) {
-      // Nothing to add to this process's flags, and no env-file values that
-      // already-loaded modules missed, so a relaunch would only load the whole
-      // CLI a second time. Restarts re-exec in place instead.
-      superviseInProcess(onUpdateRelaunch);
-    } else {
-      // Interactive and streaming modes keep a supervisor for in-session
-      // restarts. A one-shot prompt can replace this already-loaded process.
-      await relaunchAppInChildProcess(memoryArgs, [], {
-        interpreter: npmBunHandoff?.interpreter,
-        afterSpawn: clearCorruptionEnvVars,
-        childEnv: {
-          ...privateAcpChildEnv,
-          ...getRelaunchEnvProvenance(),
-          ...npmBunHandoff?.childEnv,
-        },
-        environmentChangedSinceBoot: hasLoadedEnvironmentValues(),
-        onUpdateRelaunch,
-        replaceProcess:
-          !isAcpMode &&
-          argv.inputFormat !== InputFormat.STREAM_JSON &&
-          !argv.promptInteractive &&
-          !(argv.inputFile ?? settings.merged.dualOutput?.inputFile) &&
-          argv.jsonFd === undefined &&
-          Boolean(argv.prompt),
-      });
-    }
-  }
+  // Bird: no container sandbox, no relaunch, no self-update relaunch. The
+  // engine runs in-process inside the machine's jail, which is the boundary.
 
   if (isAcpMode && process.env[QWEN_CODE_SERVE_ENV] === '1') {
     // A daemon-spawned ACP child hosts sessions for arbitrary workspaces.
@@ -1061,15 +787,9 @@ export async function main() {
     let resolvedSessionId: string | undefined;
 
     if (argv.resume === '') {
-      // No argument — show picker
-      const { showResumeSessionPicker } = await import(
-        './ui/components/StandaloneSessionPicker.js'
-      );
-      resolvedSessionId = await showResumeSessionPicker(
-        process.cwd(),
-        undefined,
-        settings.merged.worktree?.root,
-      );
+      // Bird: no interactive picker; --resume needs a session id or title.
+      writeStderrLine('--resume needs a session id or title.');
+      process.exit(2);
     } else if (!cliConfig.isValidSessionId(argv.resume)) {
       // Non-UUID argument — treat as custom title search
       const sessionService = new SessionService(process.cwd(), {
@@ -1079,18 +799,11 @@ export async function main() {
       if (matches.length === 1) {
         resolvedSessionId = matches[0].sessionId;
       } else if (matches.length > 1) {
-        // Multiple matches — show picker to let user choose
+        // Bird: no interactive picker; ambiguous titles are refused.
         writeStderrLine(
-          `Multiple sessions found with title "${argv.resume}". Please select one:`,
+          `Multiple sessions found with title "${argv.resume}"; pass its session id.`,
         );
-        const { showResumeSessionPicker } = await import(
-          './ui/components/StandaloneSessionPicker.js'
-        );
-        resolvedSessionId = await showResumeSessionPicker(
-          process.cwd(),
-          matches,
-          settings.merged.worktree?.root,
-        );
+        process.exit(2);
       }
       // matches.length === 0 → resolvedSessionId stays undefined, handled below
     }
@@ -1316,56 +1029,9 @@ export async function main() {
     startEarlyStartupPrefetches(config);
 
     const wasRaw = process.stdin.isRaw;
-    let kittyProtocolDetectionComplete: Promise<boolean> | undefined;
-    let themeAutoDetectionComplete: Promise<void> | undefined;
     if (config.isInteractive()) {
       registerCleanup(installInteractiveSignalHandlers(wasRaw));
     }
-    if (config.isInteractive() && !wasRaw && process.stdin.isTTY) {
-      const { startEarlyInputCapture, stopAndGetCapturedInput } = await import(
-        './utils/earlyInputCapture.js'
-      );
-      const { detectAndEnableKittyProtocol } = await import(
-        './ui/utils/kittyProtocolDetector.js'
-      );
-      // Set this as early as possible to avoid spurious characters from
-      // input showing up in the output.
-      process.stdin.setRawMode(true);
-
-      // Startup optimization: start early input capture
-      startEarlyInputCapture();
-      // Ensure the stdin listener is removed on any exit path (error, signal, etc.)
-      registerCleanup(() => stopAndGetCapturedInput());
-
-      // Detect and enable Kitty keyboard protocol once at startup.
-      kittyProtocolDetectionComplete = detectAndEnableKittyProtocol();
-
-      // Auto-detect theme (OSC 11 + COLORFGBG + macOS) when the user has
-      // opted into 'auto' or has not configured a theme at all. Kicked off
-      // here without awaiting so the OSC 11 timeout overlaps with the
-      // heavier startup work below (initializeApp, warnings) instead of
-      // blocking the critical path. The synchronous baseline picked above
-      // keeps the active theme valid in the meantime; this probe only
-      // refines it. Running inside the early-capture window is deliberate:
-      // the filter in startEarlyInputCapture absorbs the OSC 11 response
-      // bytes so they cannot leak into the TUI input, even though our
-      // probe attaches its own listener to parse the RGB value.
-      if (!configuredTheme || configuredTheme === AUTO_THEME_NAME) {
-        themeAutoDetectionComplete = themeManager
-          .resolveAutoThemeAsync()
-          .catch((err) => {
-            debugLogger.warn('Async theme auto-detection failed:', err);
-          });
-      }
-    }
-
-    if (config.isInteractive()) {
-      const { setMaxSizedBoxDebugging } = await import(
-        './ui/components/shared/MaxSizedBox.js'
-      );
-      setMaxSizedBoxDebugging(isDebugMode);
-    }
-
     // Check input format early to determine initialization flow
     // In TTY mode, ignore stream-json input format to prevent process from hanging
     const inputFormat = process.stdin.isTTY
@@ -1398,41 +1064,6 @@ export async function main() {
     markAcpStartup('appInitializationEnd');
     profileCheckpoint('after_initialize_app');
 
-    if (config.getExperimentalZedIntegration()) {
-      markAcpStartup('acpImportStart');
-      const { runAcpAgent } = await import('./acp-integration/acpAgent.js');
-      markAcpStartup('acpImportEnd');
-      // A Managed host runs its sessions' tools in Runtime workers.
-      const managedRuntimeEnvironment =
-        argv.acpExecutionEngine === 'managed'
-          ? (await import('./serve/managed-runtime-session-worker.js'))
-              .createManagedRuntimeEnvironment
-          : undefined;
-      try {
-        await runAcpAgent(config, settings, argv, {
-          privateParentCapability: isAcpMode
-            ? privateAcpParentCapability
-            : undefined,
-          conversationsRuntimeProvenance,
-          executionEngine: argv.acpExecutionEngine,
-          managedRuntimeEnvironment,
-          externalToolGuardRequired:
-            isAcpMode &&
-            privateAcpParentCapability !== undefined &&
-            privateExternalToolGuard === EXTERNAL_TOOL_GUARD_REQUIRED_VALUE,
-          externalToolGuardProviderAttached:
-            isAcpMode &&
-            privateAcpParentCapability !== undefined &&
-            privateExternalToolGuardProvider ===
-              EXTERNAL_TOOL_GUARD_PROVIDER_ATTACHED_VALUE,
-        });
-      } finally {
-        // Clean up child processes even when ACP setup or shutdown fails.
-        prepareFileWatchersForProcessExit();
-        await runExitCleanup();
-      }
-      process.exit(0);
-    }
 
     const startupWarnings = [
       ...new Set([
@@ -1474,125 +1105,12 @@ export async function main() {
     profileCheckpoint('before_render');
 
     if (config.isInteractive()) {
-      // Shown in the TUI only: a headless run's stderr is someone's pipeline.
-      if (initializationResult.authNotice) {
-        startupWarnings.push(initializationResult.authNotice);
-      }
-      const interruptedWorkflowsNotice =
-        await getInterruptedWorkflowRunsNotice(config);
-      if (interruptedWorkflowsNotice) {
-        startupWarnings.push(interruptedWorkflowsNotice);
-      }
-      // --json-schema is a headless-only contract: the synthetic
-      // structured_output tool only terminates the run inside
-      // runNonInteractive's main/drain loops. In TUI mode the same call
-      // would just emit "Structured output accepted." and keep the chat
-      // alive, which silently strands the user's run. Parse-time gating
-      // can't catch this case (`qwen --json-schema '...'` on a TTY with
-      // no prompt routes to interactive only after stdin TTY detection),
-      // so reject here before the UI launches.
-      if (config.getJsonSchema?.()) {
-        writeStderrLine(
-          'Error: --json-schema is a headless-only flag. Provide a one-shot prompt via -p / --prompt or pipe one in via stdin.',
-        );
-        // Run cleanup so MCP subprocesses + telemetry exporters that the
-        // earlier initializeApp() / loadCliConfig() registered get shut
-        // down — process.exit() doesn't drain them on its own.
-        await runExitCleanup();
-        process.exit(1);
-      }
-      // For the interactive path, the profile is finalized by AppContainer
-      // after `config.initialize()` and `input_enabled` are recorded — that's
-      // the only way `first_paint`, `config_initialize_*`, `input_enabled`,
-      // and the MCP events are captured. See AppContainer's mount effect.
-      setInteractiveMode(true);
-      // Need kitty detection to be complete before we can start the interactive UI.
-      await kittyProtocolDetectionComplete;
-      // Drain the auto-theme probe before render so the OSC 11 response is
-      // absorbed by the early-capture filter (which is closed inside
-      // startInteractiveUI) and so the first paint uses the refined theme
-      // when the probe finishes in time.
-      await themeAutoDetectionComplete;
-      if (modsWanted(settings)) {
-        const { createInteractiveModSession } = await import(
-          './services/interactive-mod-session.js'
-        );
-        createInteractiveModSession(config, settings);
-      }
-      // Renderer dispatch for the ink→OpenTUI migration: QWEN_TUI_RENDERER
-      // selects the experimental backend only on a runtime that can drive it;
-      // every other case — including a failed load or boot of the entry —
-      // falls through to ink, which stays the default renderer. The try/catch
-      // is load-bearing: importing the entry evaluates opentui modules whose
-      // module scope touches the native FFI, which can still throw on a
-      // runtime that passed the version gate.
-      const { selectTuiRenderer, TUI_RENDERER_STRICT_ENV_VAR } = await import(
-        './ui/opentui/renderer-selection.js'
+      // Bird: the interactive terminal UI is not part of the hardened engine.
+      writeStderrLine(
+        "Bird's engine runs headless only: pass a prompt with -p or use --input-format stream-json.",
       );
-      const selection = selectTuiRenderer(undefined, undefined, process.env);
-      const { setTuiRendererOfRecord } = await import(
-        './ui/tui-renderer-of-record.js'
-      );
-      if (selection.renderer === 'opentui') {
-        try {
-          const { startOpenTuiUI } = await import(
-            './ui/opentui/start-opentui-ui.js'
-          );
-          const started = await startOpenTuiUI(
-            config,
-            settings,
-            startupWarnings,
-            process.cwd(),
-            initializationResult!,
-            {
-              postRenderConnectIde: deferIdeConnection,
-              extensionRefreshState,
-            },
-          );
-          if (started) {
-            setTuiRendererOfRecord('opentui');
-            clearCorruptionEnvVars();
-            return;
-          }
-          // The entry returned false: it already warned on stderr. Strict
-          // mode turns that fallback into a loud failure too, so an E2E
-          // renderer-matrix leg cannot pass green on ink.
-          if (selection.strict) {
-            throw new Error(
-              `OpenTUI failed to start and ${TUI_RENDERER_STRICT_ENV_VAR} forbids the ink fallback`,
-            );
-          }
-        } catch (err) {
-          if (selection.strict) {
-            throw err;
-          }
-          debugLogger.error('OpenTUI boot failed; falling back to ink:', err);
-          writeStderrLine(
-            `Warning: OpenTUI failed to start — ${err instanceof Error ? err.message : String(err)} (falling back to ink)`,
-          );
-        }
-      } else {
-        debugLogger.debug(`TUI renderer: ${selection.reason}`);
-      }
-      // Reached for the default ink renderer and for every non-strict OpenTUI
-      // boot fallback, so the diagnostic records the renderer actually serving.
-      setTuiRendererOfRecord('ink');
-      const { startInteractiveUI } = await import('./ui/startInteractiveUI.js');
-      await startInteractiveUI(
-        config,
-        settings,
-        startupWarnings,
-        process.cwd(),
-        initializationResult!,
-        {
-          postRenderConnectIde: deferIdeConnection,
-          extensionRefreshState,
-        },
-      );
-      // Clean up corruption env vars so subsequent relaunch children
-      // and subprocesses don't inherit stale state.
-      clearCorruptionEnvVars();
-      return;
+      await runExitCleanup();
+      process.exit(2);
     }
 
     // Also clean up env vars for non-interactive paths so that
