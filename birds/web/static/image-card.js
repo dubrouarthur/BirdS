@@ -28,7 +28,7 @@ export const IMAGE_STRINGS = {
     close: "Fermer",
     copy: "Copier la description",
     copied: "Description copiée",
-    details: "Description envoyée au modèle d'image",
+    details: "Description envoyée à Bird Image",
     negative: "À éviter",
     seed: "Graine",
     size: "{w} × {h} px",
@@ -84,7 +84,7 @@ export const IMAGE_STRINGS = {
     close: "Close",
     copy: "Copy the description",
     copied: "Description copied",
-    details: "Description sent to the image model",
+    details: "Description sent to Bird Image",
     negative: "To avoid",
     seed: "Seed",
     size: "{w} × {h} px",
@@ -195,10 +195,12 @@ export function fileName(w) {
 
 export function sourceLine(w) {
   const src = w.source || {};
+  // Saved conversations can still contain an older engine name. Use the same public
+  // name in the caption, clipboard and text exports. Keep the provider and licence.
   return [
     it("caption"),
-    src.model && it("model", { model: src.model }),
-    src.label && it("via", { label: src.label }),
+    it("model", { model: "Bird Image" }),
+    src.label && !/qwen/i.test(src.label) && it("via", { label: src.label }),
     src.license && it("license", { license: src.license }),
   ]
     .filter(Boolean)
