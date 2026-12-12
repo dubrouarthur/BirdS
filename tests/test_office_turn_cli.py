@@ -156,6 +156,9 @@ def test_office_cli_delivers_the_native_file_and_only_the_final_answer(
         return next(m for m in reversed(request["messages"]) if m["role"] == "tool")
 
     assert f".{ext}" in str(last_tool(machine.requests[2]))
+    observation = str(last_tool(machine.requests[2]))
+    assert "Check the full request" in observation
+    assert "already delivered" not in observation and "then offer 2-3" not in observation
     computed = json.dumps(last_tool(machine.requests[3]), ensure_ascii=False)
     assert "432000" in "".join(computed.split())
     suffix = "\n\nAperçu indisponible." if run.report.get("office_preview_missing") else ""

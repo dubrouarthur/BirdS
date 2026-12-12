@@ -153,3 +153,17 @@ def test_relay_usage_reaches_chat_meter():
     atelier_turn.record_usage(run, {"prompt": 200, "completion": 8, "cached": 40})
     assert run.report["cached_tokens"] == 40
     assert run.report["prompt_tokens"] == 200 and run.report["completion_tokens"] == 8
+
+
+def test_review_signals_the_observed_repetition_without_copying_document_text():
+    from birds.harness.office_feedback import review
+
+    note = review({"slides": [
+        {"title": "Commandes en hausse"}, {"title": "  COMMANDES  EN HAUSSE."},
+        {"title": "Décision", "boxes": [{"text": "Valider la décision pour avril."}]},
+    ]})
+    assert "Slides 1 and 2 repeat" in note and "without specifying" in note
+    assert "Commandes" not in note and "avril" not in note
+    assert "without specifying" in review({"blocks": [{"text": "Confirmer la décision."}]})
+    assert "without specifying" not in review({"blocks": [{"text": "Confirmer la décision de recruter."}]})
+    assert "repeat a title" not in review({"slides": [{"title": "Hausse"}, {"title": "Ralentissement"}]})

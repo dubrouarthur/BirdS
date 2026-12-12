@@ -752,6 +752,8 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
     shown = ("opened for the person in Bird's spreadsheet (the Classeur), with its download" if card is not None
              else "shown to the person with its pages as rendered" if rendered.jpegs
              else "handed to the person as a download (its pages could not be rendered for a preview)")  # fmt: skip
+    if getattr(ctx, "office_cli", False):
+        shown = "saved for this turn"
     lines = [f"File created and {shown}: {path.name}"
              + (f" (version {n} of the same {k['what']}; the earlier versions are kept)" if n > 1 else "")
              + (f", and its PDF {pdf_name}" if pdf_name else "") + ". Do not write its path."]
@@ -787,9 +789,14 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
         lines.append("Preview shows cell excerpts only. The original workbook contains the complete layout.")
     elif not rendered.jpegs:
         lines.append(f"The pages could not be rendered for the preview: the .{kind} is the result.")
-    lines.append(f"Describe the {k['what']} from this list only, in two or three sentences, then offer 2-3 concrete "
-                 "next changes the person can ask for (" + ("a section, a table, a chart, the tone" if kind == "docx"
-                                                            else "a sheet, a column, a chart, a scenario") + ").")  # fmt: skip
+    if getattr(ctx, "office_cli", False):
+        from .office_feedback import review
+
+        lines.append(review(manifest))
+    else:
+        lines.append(f"Describe the {k['what']} from this list only, in two or three sentences, then offer 2-3 concrete "
+                     "next changes the person can ask for (" + ("a section, a table, a chart, the tone" if kind == "docx"
+                                                                else "a sheet, a column, a chart, a scenario") + ").")  # fmt: skip
     return "\n".join(lines)
 
 

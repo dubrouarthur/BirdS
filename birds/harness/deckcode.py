@@ -883,8 +883,13 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
         lines.append(f"Compared with the preceding version, changed slide images {changes['changed_slides']}, "
                      f"changed speaker notes {changes['changed_notes']}. "
                      "If a requested visible edit is absent, say so plainly.")
-    lines.append("The file is already delivered. Do not rebuild it for verification. Briefly describe "
-                 "the requested change or the main finding, using only the facts above.")
+    if getattr(ctx, "office_cli", False):
+        from .office_feedback import review
+
+        lines.append(review(manifest))
+    else:
+        lines.append("The file is already delivered. Do not rebuild it for verification. Briefly describe "
+                     "the requested change or the main finding, using only the facts above.")
     return "\n".join(lines)
 
 

@@ -26,3 +26,18 @@ Le code concerne les projets appartenant au compte. Pour Word et PowerPoint, le 
 * Le scénario mixte crée un PowerPoint avec graphique, rejette une révision qui cite une image absente, répare le script, puis crée une note Word avec tableau. Avec LibreOffice, les deux versions de la présentation et la note ont chacune leur aperçu. Un autre scénario demande un calcul après la rédaction et vérifie que le CLI reçoit le résultat avant de conclure.
 * La suite documentaire isolée avec LibreOffice a réussi 1 275 tests. Le lot Atelier avec PostgreSQL local, Chromium et le CLI a réussi 733 tests. 13 cas ont été ignorés faute d’isolation Linux disponible sur l’hôte. Les lots se recoupent avec les contrôles ciblés. Ces chiffres ne mesurent pas la qualité du modèle distant.
 * Les contrôles navigateur portent sur la file, la persistance d’une question et la reprise de projet. Le compte gratuit et les flux de chat sont simulés. Pour la production, vérifier séparément la disponibilité du modèle dans `/api/health`. Le champ `upstream` du relais confirme seulement sa configuration.
+
+## Essais ponctuels sur Bird 35B Fast
+
+L’endpoint Hugging Face a été réactivé le temps des mesures puis remis en pause, état confirmé par l’API avec zéro réplique prête. Il a fallu **269 secondes** entre la reprise et la première disponibilité de l’API du modèle. La première lecture du contexte a ensuite représenté **61,4 secondes** sur les 69,6 secondes de la première demande. Ces chiffres proviennent d’une reprise après une pause explicite et ne constituent pas une estimation du temps moyen du service.
+
+Le banc utilise le CLI 0.29.9, les vraies réponses du modèle, un relais local et un compte gratuit simulé. Le matériel de test remplace la VM distante et limite les actions aux outils nécessaires. Le test documentaire reçoit le flux SSE, limite les scripts à des appels simples avec arguments littéraux et n’autorise ni réseau direct ni images. Le test de fichiers contrôle chaque action avant de la transmettre au CLI. Il ne valide pas une VM Railway en production.
+
+| Essai | Observation |
+|---|---|
+| Créer un fichier puis modifier sa couleur au tour suivant | Écriture, réponse finale, lecture, modification, seconde réponse finale. Cinq générations. Le contenu exact et les deux fins du CLI sont vérifiés. |
+| Préparer un PowerPoint et une note Word pour un comité à partir de trois mois de commandes | Les deux formats arrivent en trois générations. 69,6 s au premier passage, 8,3 s sur la répétition à chaud. La recommandation du deuxième passage restait trop vague. |
+| Même demande après révision des consignes | 12,9 s, trois générations, aucun appel en erreur. Quatre diapositives avec un graphique natif de 250, 380 et 405 commandes. Le tableau Word reprend les trois valeurs. La note identifie les écarts de 130 et 25. Contrôle du rendu avec LibreOffice. |
+| Calcul de 18 % de 2 400 000 sur le chat public temporaire | Résultat exact de 432 000 reçu en 14,9 s. Cet essai public ne passe pas par une session connectée. |
+
+Une itération intermédiaire a aussi abouti après trois erreurs, dont un refus propre au banc. La présentation finale reprenait encore le titre de couverture sur la deuxième diapositive. Après les mesures, le retour des outils a été modifié pour signaler au CLI les titres identiques et certaines conclusions circulaires, en lui laissant la décision de réviser. Cette dernière modification a été testée avec un modèle simulé.

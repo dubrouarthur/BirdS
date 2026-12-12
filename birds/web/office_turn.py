@@ -159,6 +159,19 @@ def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, p
             system += "\n" + skills.body(guide, lang, names)
     if subject == PAIR:
         system += "\nDeliver both a native slide deck and a separate Word file. Check each before concluding."
+    system += (
+        "\nAvant d’écrire, trouve ce que le lecteur ne verrait pas au premier regard. Pour une série "
+        "chronologique, compare les écarts successifs et explique le changement de rythme. Nomme l’activité, "
+        "le public et la période sur la couverture. Chaque titre apporte un constat distinct. Après un "
+        "graphique, montre ce que les écarts impliquent pour le lecteur sans répéter la série en chiffres "
+        "clés. Pour une décision, précise quoi faire, à quelle échéance, sur quel indicateur et comment "
+        "réagir s’il change. Justifie la proposition avec les données fournies. N’invente ni cause ni prévision."
+        if lang == "fr" else
+        "\nIdentify a non-obvious finding before writing. For a time series compare consecutive changes "
+        "and explain changes in pace. Name the activity, audience and period on the cover. Give each heading "
+        "a distinct finding. After a chart explain the implications without repeating its series as KPIs. "
+        "For a decision, specify the action, when to take it, the indicator to watch and how to respond "
+        "if it changes. Ground it in the supplied figures. Do not invent causes or forecasts.")
     if preferences:
         system += "\n" + guard.defang(personal.block(preferences, lang))
     config = voice.settings()

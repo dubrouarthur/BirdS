@@ -217,6 +217,7 @@ class Turn:
             from birds.harness import person
             from birds.harness.tools import scope
 
+            ctx.office_cli = True
             context = session.get("context") or {}
             ctx.search_scope = scope.parse(context.get("search_scope"))
             writer = context.get("office_subject")
