@@ -6,14 +6,14 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // At 1280 px and 360 px, light and dark, French and English:
 //   - « Serveurs MCP » empty: « Parcourir la bibliothèque » first, « Ajouter par adresse » stays;
-//   - the library: search (accents ignored, an empty result and its way out), category chips, cards with badges;
+//   - the library: search (accents ignored, an empty result and its way out), category and access filters, cards with badges;
 //   - the detail sheet: the live tool list with « lecture » / « demande votre accord », permissions, what leaves
 //     Bird, the catalogue's facts; Escape gives the focus back to the card;
 //   - a connector that asks nothing connects in one click and shows « Connecté »; it is an ordinary server in
 //     « Mes serveurs »;
 //   - a connector that asks for a token: no token says so, a wrong one is refused in words, the right one is
 //     sealed (never in the page nor in localStorage), the official link opens apart (noopener);
-//   - an OAuth-only connector is « bientôt » and offers no connection;
+//   - an OAuth-only connector opens its chat card with no automatic connection;
 //   - from an agent: read-only tools pre-checked, the write tool left to the person, the size estimate, « Ajouter à
 //     l'agent (n outils) », the 8-tool cap.
 // No CSP or script error, no third-party request, no horizontal scroll. Screenshots: look at them.
@@ -43,9 +43,9 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const T = {
-  fr: { browse: "Parcourir la bibliothèque", byUrl: "Ajouter par adresse", free: "sans compte", token: "jeton", soon: "bientôt", connected: "Connecté", read: "lecture", write: "demande votre accord",
+  fr: { browse: "Parcourir la bibliothèque", byUrl: "Ajouter par adresse", free: "sans compte", token: "jeton", soon: "hors Studio", connected: "Connecté", read: "lecture", write: "demande votre accord",
     none: /Aucun connecteur/, missing: /Saisissez le jeton/, refused: /refusé ce jeton/, add: /Ajouter à l'agent \(2 outils\)/, add3: /Ajouter à l'agent \(3 outils\)/, cost: /2 outils choisis · environ \d+ jetons/, oauth: /OAuth/, leaves: /part du serveur de Bird, jamais de votre navigateur/ },
-  en: { browse: "Browse the library", byUrl: "Add by address", free: "no account", token: "token", soon: "soon", connected: "Connected", read: "read", write: "asks for your go-ahead",
+  en: { browse: "Browse the library", byUrl: "Add by address", free: "no account", token: "token", soon: "outside Studio", connected: "Connected", read: "read", write: "asks for your go-ahead",
     none: /No connector matches/, missing: /Type the token/, refused: /refused this token/, add: /Add to the agent \(2 tools\)/, add3: /Add to the agent \(3 tools\)/, cost: /2 tools chosen · about \d+ tokens/, oauth: /OAuth/, leaves: /leaves from Bird's server, never from your browser/ },
 };
 
@@ -140,7 +140,7 @@ async function run(browser, cfg) {
   }
   const badges = (id) => page.locator(`[data-connector="${id}"] .sdc-badge`).allInnerTexts();
   check((await badges("carnet")).join() === [tx.free, lang === "fr" ? "lecture seule" : "read-only"].join(), "an open connector says « sans compte » (and what its review observed)");
-  check((await badges("coffre")).join() === tx.token && (await badges("agenda")).join() === tx.soon, "« jeton » and « bientôt » are said on the cards");
+  check((await badges("coffre")).join() === tx.token && (await badges("agenda")).join() === tx.soon, "« jeton » and « hors Studio » are said on the cards");
   check((await page.locator('[data-connector="agenda"] .sdc-go').count()) === 0, "an OAuth-only connector offers no « Connecter »");
 
   // ---- search and categories
@@ -154,17 +154,34 @@ async function run(browser, cfg) {
   await page.click("#sdc-reset");
   await page.waitForFunction(() => document.querySelectorAll(".sdc-card").length === 3);
   check((await activeId(page)) === "sdc-search", "« Tout afficher » puts the focus back in the search");
-  await page.click('.sdc-cat[data-cat="agenda"]');
-  check((await page.locator(".sdc-card").count()) === 1 && (await page.getAttribute('.sdc-cat[data-cat="agenda"]', "aria-pressed")) === "true", "a category chip filters and says it is pressed");
-  await page.click('.sdc-cat[data-cat="all"]');
+  await page.selectOption("#sdc-category", "agenda");
+  check((await page.locator(".sdc-card").count()) === 1 && (await page.getAttribute(".sdc-card", "data-connector")) === "agenda", "filter by usage");
+  await page.selectOption("#sdc-category", "");
+  await page.click('[data-access="studio"]');
+  check((await page.locator(".sdc-card").count()) === 2 && !(await page.locator(".sdc-card.is-soon").count()), "agents filter excludes OAuth");
+  await page.click('[data-access="free"]');
+  check((await page.getAttribute(".sdc-card", "data-connector")) === "carnet" && (await page.getAttribute('[data-access="free"]', "aria-pressed")) === "true", "no account filter excludes tokens and OAuth");
+  await page.click('[data-access=""]');
+
+  // ---- a broken or empty listing must not save a server
+  const listing = "**/api/studio/mcp/connect";
+  await page.route(listing, (route) => route.fulfill({ json: { tools: [] } }), { times: 1 });
+  await page.click("#sdc-go-carnet");
+  await page.waitForSelector(".sdc-card .sdc-msg[role=alert]");
+  check(!(await page.locator(".sdc-card .sdc-state").count()), "a server with no usable tools is not connected");
+  await page.route(listing, (route) => route.fulfill({ status: 502, json: { detail: { code: "unreachable" } } }), { times: 1 });
 
   // ---- the detail sheet of an open connector: live tools, permissions, privacy, keyboard
   await page.focus("#sdc-open-carnet");
   await page.keyboard.press("Enter");
+  await page.waitForSelector("#sdc-list-retry");
+  check(await page.isDisabled("#sdc-connect"), "the sheet blocks a connection when listing fails");
+  await page.click("#sdc-list-retry");
   await page.waitForSelector(".sdc-sheet .sdc-toollist li");
   const rows = await page.locator(".sdc-sheet .sdc-toollist li").count();
   const marks = await page.locator(".sdc-sheet .sdc-toollist .sd-badge").allInnerTexts();
   check(rows === 3 && marks.filter((x) => x === tx.read).length === 2 && marks.filter((x) => x === tx.write).length === 1, "the tool list comes from the server: 2 read-only, 1 that asks first (whatever the catalogue said)");
+  check(!(await page.locator(".sdc-sheet .sdc-badge.is-readonly").count()), "the live list overrides the earlier read-only review");
   check(tx.leaves.test(await page.locator(".sdc-sheet").innerText()), "what leaves Bird is said");
   check(await page.evaluate(() => { const d = document.querySelector(".sdc-sheet"); const b = document.getElementById("sdc-connect").getBoundingClientRect(); const r = d.getBoundingClientRect(); return d.scrollTop === 0 && b.bottom <= r.bottom + 1 && b.top >= r.top; }), "the sheet opens at its top with « Connecter » in view");
   check((await page.getAttribute(".sdc-sheet", "aria-labelledby")) === "sdc-sheet-title" && (await page.locator("#sdc-sheet-title").innerText()) === "Carnet", "the sheet is a dialog named after the connector");
@@ -227,10 +244,19 @@ async function run(browser, cfg) {
   await page.click(".sd-tpl-btn");
   await page.waitForSelector("#sd-pane-edit");
   await page.evaluate(() => document.querySelectorAll("#sd-pane-edit details").forEach((d) => (d.open = true)));
+  await page.fill("#sd-name", "Brouillon de test");
   await page.waitForSelector("#sd-server-lib");
   await page.click("#sd-server-lib");
   await page.waitForSelector(".sdc-dialog .sdc-card");
   await shot(page, cfg, "7-agent-library");
+  await page.click(".sdc-dialog #sdc-open-agenda");
+  await page.click("#sdc-chat");
+  await page.waitForSelector(".cn-catalog .cn-detail .cn-name");
+  check((await page.locator(".cn-catalog .cn-name").innerText()).includes("Agenda"), "chat opens on the same connector without starting a connection");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".cn-catalog", { state: "detached" });
+  check(await page.isVisible(".sdc-sheet"), "closing the chat catalogue returns to the Studio sheet");
+  await page.keyboard.press("Escape");
   await page.click(".sdc-dialog #sdc-go-carnet");
   await page.waitForSelector(".sdc-sheet .sdc-toollist input");
   const picks = await page.evaluate(() => [...document.querySelectorAll(".sdc-sheet .sdc-toollist input")].map((x) => [x.dataset.tool, x.checked]));
@@ -247,7 +273,17 @@ async function run(browser, cfg) {
   const linked = await page.evaluate(() => [...document.querySelectorAll("#sd-pane-edit [data-server] .sd-tools input")].filter((x) => x.checked).map((x) => x.dataset.tool));
   check(JSON.stringify(linked) === JSON.stringify(["search_notes", "planted"]), "the agent has the connector with the tools chosen");
   check(await page.evaluate(() => !!document.activeElement?.closest("#sd-pane-edit [data-server]")), "the focus is on the server just added, never on the page");
+  check((await page.inputValue("#sd-name")) === "Brouillon de test", "the draft survives the nested catalogues");
   await shot(page, cfg, "9-agent-added");
+  await page.click("#sd-server-lib");
+  await page.waitForSelector(".sdc-dialog #sdc-go-carnet");
+  check(await page.isVisible('.sdc-dialog [data-connector="carnet"] .sdc-state'), "the library shows the service is already in this agent");
+  await page.click("#sdc-go-carnet");
+  await page.check('.sdc-sheet input[data-tool="create_note"]');
+  await page.click("#sdc-close");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".sdc-dialog", { state: "detached" });
+  check(!(await page.isChecked('#sd-pane-edit input[data-tool="create_note"]')), "cancel leaves the tool selection unchanged");
 
   check(errors.length === 0, `no CSP or script error${errors.length ? `: ${errors[0]}` : ""}`);
   check(third.length === 0, `the browser contacts no third party${third.length ? `: ${third[0]}` : ""}`);

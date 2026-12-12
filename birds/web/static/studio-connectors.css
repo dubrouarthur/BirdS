@@ -10,19 +10,22 @@
 .sdc-host {
   min-inline-size: 0;
 }
-.sdc-lead {
-  max-inline-size: 44rem;
-  margin: 0;
-  color: var(--ink-2);
-}
 .sdc-filters {
-  display: grid;
-  gap: var(--sp-3);
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--sp-2);
 }
 .sdc-search-wrap {
-  position: relative;
-  display: block;
-  inline-size: min(100%, 22rem);
+  position:relative;
+  min-inline-size:0;
+  flex:2 1 18rem;
+}
+.sdc-filters select {
+  flex:1 1 13rem;
+  min-inline-size:0;
+}
+.sdc-cats #sdc-status {
+  margin-inline-start:auto;
 }
 .sdc-search-wrap .icon {
   position: absolute;
@@ -38,6 +41,7 @@
 }
 .sdc-cats {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
@@ -71,7 +75,7 @@
   outline-offset: 2px;
 }
 
-/* « Mes serveurs | Bibliothèque »: one raised segment on a grey track, as the Studio's other switches */
+/* « Mes connexions | Bibliothèque »: one raised segment on a grey track, as the Studio's other switches */
 .sdc-switch {
   display: inline-flex;
   justify-self: start;
@@ -99,8 +103,7 @@
   min-inline-size: 0;
 }
 .sdc-card.is-soon {
-  background: none;
-  border-style: dashed;
+  background: transparent;
 }
 .sdc-mono {
   display: grid;
@@ -141,8 +144,14 @@ img.sdc-mono {
   gap: var(--sp-3);
 }
 .sdc-desc {
-  margin: 0;
+  display:block;
+  overflow-wrap:anywhere;
 }
+.sdc-card .sd-card-top {align-items:center}
+.sdc-card .sd-card-name {overflow-wrap:anywhere}
+.sdc-detail {color:var(--muted);font-size:var(--fs-s)}
+.sdc-card .sdc-msg {overflow-wrap:anywhere}
+.sdc-go, .sdc-next {margin-inline-start:auto}
 .sdc-badges {
   display: flex;
   flex-wrap: wrap;
@@ -204,8 +213,18 @@ img.sdc-mono {
 /* the detail sheet */
 .sdc-body {
   grid-template-columns: minmax(0, 1fr); /* a long button or tool name never widens the sheet */
-  gap: var(--sp-5);
+  gap: var(--sp-4);
 }
+.sdc-example {
+  display:grid;
+  gap:var(--sp-1);
+  border-radius:var(--radius-s);
+  padding:var(--sp-3);
+  background:var(--surface-2);
+  font-size:var(--fs-s);
+}
+.sdc-more summary {cursor:pointer;font-size:var(--fs-s);font-weight:600}
+.sdc-more[open] summary {margin-block-end:var(--sp-2)}
 .sdc-sheet-head {
   display: flex;
   gap: var(--sp-4);
@@ -305,6 +324,9 @@ img.sdc-mono {
 }
 .sdc-ext {
   margin-inline-start: 2px;
+  inline-size: 1em;
+  block-size: 1em;
+  vertical-align: middle;
 }
 .sdc-about {
   display: grid;
@@ -335,8 +357,9 @@ img.sdc-mono {
   border-block-start: 1px solid var(--line);
   background: var(--surface);
 }
-.sdc-msg:empty + .sdc-actions {
-  margin-block-start: 0;
+.sdc-actions .sdc-msg {
+  flex:1 0 100%;
+  overflow-wrap:anywhere;
 }
 
 /* the library opened from an agent: the same grid in a dialog */
@@ -353,9 +376,9 @@ img.sdc-mono {
     margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
     padding: var(--sp-3) var(--sp-4);
   }
-  .sdc-lead {
-    font-size: var(--fs-s);
-  }
+  .sdc-cats {gap:var(--sp-1)}
+  .sdc-cat {font-size:var(--fs-xs);padding-inline:var(--sp-2)}
+  .sdc-go, .sdc-next {min-block-size:40px}
   .sdc-mono.sdc-large {
     inline-size: 44px;
     block-size: 44px;

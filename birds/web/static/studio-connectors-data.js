@@ -14,18 +14,20 @@ export const text = pick;
 export const categoryLabel = (catalogue, id, lang) => pick((catalogue?.categories || []).find((c) => c.id === id), lang);
 
 /** The entries a search and a category keep, in catalogue order: every word must be found in the name, the
- *  publisher, the description or the category (accents and case ignored). */
-export function filterConnectors(catalogue, { query = "", category = "", lang = "fr" } = {}) {
+ *  publisher, description, example or category (accents and case ignored). */
+export function filterConnectors(catalogue, { query = "", category = "", access = "", lang = "fr" } = {}) {
   const words = fold(query).split(/\s+/).filter(Boolean);
   return (catalogue?.connectors || []).filter((c) => {
     if (category && c.category !== category) return false;
+    if (access && isSoon(c)) return false;
+    if (access === "free" && needsToken(c)) return false;
     if (!words.length) return true;
-    const hay = fold([c.name, c.publisher, pick(c.description, lang), categoryLabel(catalogue, c.category, lang)].join(" "));
+    const hay = fold([c.name, c.publisher, pick(c.description, lang), pick(c.example, lang), categoryLabel(catalogue, c.category, lang)].join(" "));
     return words.every((w) => hay.includes(w));
   });
 }
 
-/** The categories to offer as chips: those of the catalogue that have at least one entry. */
+/** The categories to offer: those of the catalogue that have at least one entry. */
 export const categoriesOf = (catalogue) => (catalogue?.categories || []).filter((c) => (catalogue.connectors || []).some((x) => x.category === c.id));
 
 /** Does connecting need a token typed by the person? (a token may also be optional: ``optionalToken``) */
@@ -35,11 +37,11 @@ export const isSoon = (c) => c?.status !== "available";
 
 /** A card's badges, as codes the page words: « bientôt », « sans compte », « jeton », « lecture seule ».
  *  « lecture seule » only when the verified listing had every tool declared read-only by the server. */
-export function badgesOf(c) {
+export function badgesOf(c, tools) {
   if (isSoon(c)) return ["soon"];
   const out = [needsToken(c) ? "token" : "free"];
   const v = c.verified || {};
-  if (v.tools > 0 && v.read_only === v.tools) out.push("readonly");
+  if (tools ? tools.length && tools.every((x) => x.read_only) : v.tools > 0 && v.read_only === v.tools) out.push("readonly");
   return out;
 }
 

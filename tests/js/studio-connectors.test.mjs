@@ -52,6 +52,23 @@ test("search: every word must match, accents and case ignored, name, publisher, 
   assert.deepEqual(C.filterConnectors(null, { query: "x" }), []);
 });
 
+test("a task can match a service by example, access filters combine with the query", () => {
+  const cat = { connectors: [byId("notion"), byId("github"), byId("context7")] };
+  for (const lang of ["fr", "en"]) {
+    const query = byId("notion").example[lang];
+    assert.deepEqual(C.filterConnectors(cat, { query, lang }), [byId("notion")]);
+    assert.deepEqual(C.filterConnectors(cat, { query, lang, access: "studio" }), []);
+    assert.deepEqual(C.filterConnectors(cat, { access: "studio" }), [byId("github"), byId("context7")]);
+    assert.deepEqual(C.filterConnectors(cat, { access: "free" }), [byId("context7")]);
+  }
+});
+
+test("permissions follow the tools just returned, including a change since review", () => {
+  assert.deepEqual(C.badgesOf(byId("context7"), [tool("create_note", false)]), ["free"]);
+  assert.deepEqual(C.badgesOf(byId("context7"), []), ["free"]);
+  assert.deepEqual(C.badgesOf(byId("github"), [tool("read", true)]), ["token", "readonly"]);
+});
+
 test("categories: only those with an entry are offered, in the catalogue's order, in the person's language", () => {
   const shown = C.categoriesOf({ ...CAT, categories: [...CAT.categories, { id: "unused" }] }).map((c) => c.id);
   assert.ok(!shown.includes("unused"));
