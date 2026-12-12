@@ -1,0 +1,58 @@
+// Run with a local demo server, no user account.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const origin = new URL(process.env.BIRD_URL || "http://127.0.0.1:9420").origin;
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+
+async function exercise(browser, lang, width) {
+  const base = origin + (lang === "fr" ? "/academie" : "/en/academy");
+  const page = await browser.newPage({ locale: lang, viewport: { width, height: 900 } });
+  const errors = [];
+  page.setDefaultTimeout(7500);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const loc = sel => page.locator(sel);
+  const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.goto(base);
+  const groups = loc(".ac-interests button");
+  await groups.first().waitFor();
+  assert.equal(await groups.count(), 4);
+  const found = new Set();
+  for (const i of [0, 3, 2, 1]) {
+    await groups.nth(i).press("Space");
+    assert.equal(await groups.nth(i).getAttribute("aria-pressed"), "true");
+    assert.equal(await loc(".ac-practice-link").count(), 4);
+    for (const item of await loc(".ac-practice-link").all()) found.add(await item.getAttribute("href"));
+    await fits();
+  }
+  assert.equal(found.size, 16);
+  if (process.env.SHOTS) await loc(".ac-practice").screenshot({ path: process.env.SHOTS + "/orientation-" + lang + width + ".png" });
+  await loc(".ac-practice-link").nth(1).click();
+  await loc(".ac-try").waitFor();
+  assert.equal(page.url(), base + "/travail/tableaux");
+  const prompt = await loc(".ac-try-text").textContent();
+  assert.equal(await loc(".ac-try a").getAttribute("href"), "/?academie=travail.tableaux");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  await loc(".ac-try button").click();
+  await page.waitForFunction(() => document.querySelector(".ac-try [role=status]").textContent);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), prompt);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: null }));
+  await loc(".ac-try button").click();
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), prompt);
+  await fits();
+  await page.goBack();
+  await loc(".ac-interests button").nth(1).waitFor();
+  assert.equal(await loc(".ac-interests button").nth(1).getAttribute("aria-pressed"), "true");
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Academy orientation OK", lang, width);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const lang of ["fr", "en"]) for (const width of [320, 1366]) await exercise(browser, lang, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });

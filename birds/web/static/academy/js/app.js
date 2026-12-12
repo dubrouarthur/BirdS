@@ -120,7 +120,7 @@ function header() {
 function footer() {
   const foot = document.getElementById("ac-foot");
   fill(foot, h("div", { class: "ac-foot-in" },
-    h("div", { class: "ac-foot-brand" }, h("p", { class: "ac-foot-line", text: t("app.brand") }),
+    h("div", { class: "ac-foot-brand" }, h("p", { class: "ac-foot-line", text: t("app.tagline") }),
       h("p", { class: "ac-muted" }, art("obj-france", { cls: "ac-foot-flag" }), t("app.made"), " · Bird Academy")),
     h("div", { class: "ac-foot-notes" },
       h("p", { text: credit(lang) || t("foot.credit") }),
@@ -171,22 +171,78 @@ const widgetCtx = () => ({
 
 const copy = (fr, en) => lang === "en" ? en : fr;
 
+// Keep the chosen goal on return from a lesson, without storing a profile.
+let interest = 0;
 function practiceLinks() {
-  const picks = [
-    ["usage", "consigne", copy("Écrire une consigne", "Write a prompt")],
-    ["travail", "documents", copy("Réviser un document", "Revise a document")],
-    ["travail", "atelier", copy("Corriger du code", "Fix a code error")],
-    ["consomme", "une-reponse", copy("Estimer l’énergie", "Estimate energy use")],
+  const groups = [
+    [copy("Au quotidien", "Everyday life"), [
+      ["usage", "consigne", copy("Écrire une consigne", "Write a prompt")],
+      ["usage", "iterer", copy("Améliorer un texte", "Improve a draft")],
+      ["usage", "sources", copy("Retrouver une source", "Trace a source")],
+      ["usage", "donnees-perso", copy("Protéger mes données", "Protect my data")],
+    ]],
+    [copy("Au travail", "At work"), [
+      ["travail", "documents", copy("Réviser un document", "Revise a document")],
+      ["travail", "tableaux", copy("Vérifier un budget", "Check a budget")],
+      ["travail", "atelier", copy("Corriger du code", "Fix a code error")],
+      ["travail", "agents", copy("Déléguer une tâche", "Delegate a task")],
+    ]],
+    [copy("Vérifier une réponse", "Check an answer"), [
+      ["limites", "hallucinations", copy("Repérer une invention", "Spot a fabrication")],
+      ["limites", "biais", copy("Détecter un biais", "Recognise bias")],
+      ["limites", "hypertrucages", copy("Examiner une image", "Examine an image")],
+      ["limites", "consignes-cachees", copy("Repérer un piège", "Find hidden instructions")],
+    ]],
+    [copy("Comprendre l’IA", "Understand AI"), [
+      ["decouvrir", "une-idee", copy("Découvrir les bases", "Start with the basics")],
+      ["langage", "mot-suivant", copy("Prédire le mot suivant", "Predict the next word")],
+      ["consomme", "une-reponse", copy("Estimer l’énergie", "Estimate energy use")],
+      ["ethique", "principes", copy("Discuter d’un dilemme", "Explore a dilemma")],
+    ]],
   ];
-  const links = picks.map(([cid, lid, label]) => {
-    const lesson = catalog.courses.find((c) => c.id === cid && c.published)?.lessons.find((l) => l.id === lid);
-    if (!lesson) return null;
-    return link(lessonUrl(cid, lid), [art(lesson.art, { lang, sizes: "76px" }),
-      h("span", {}, h("strong", { text: label }), h("small", { text: t("course.minutes", lesson.minutes) })), icon("arrow")], "ac-practice-link");
-  }).filter(Boolean);
-  return links.length ? h("section", { class: "ac-practice", "aria-labelledby": "ac-practice-title" },
-    h("h2", { id: "ac-practice-title", text: copy("Par quoi commencer ?", "What would you like to practise?") }),
-    h("div", { class: "ac-practice-grid" }, links)) : null;
+  const grid = h("div", { class: "ac-practice-grid", "aria-live": "polite" });
+  const switchers = groups.map(([name], i) => button(name, () => {
+    interest = i;
+    show();
+  }, { class: "aw-opt" }));
+  function show() {
+    switchers.forEach((b, i) => b.setAttribute("aria-pressed", String(interest === i)));
+    fill(grid, groups[interest][1].map(([cid, lid, label]) => {
+      const lesson = catalog.courses.find((c) => c.id === cid && c.published)?.lessons.find((l) => l.id === lid);
+      if (!lesson) return null;
+      const done = P.completed(progress, P.lessonKey(cid, lid));
+      return link(lessonUrl(cid, lid), [art(lesson.art, { lang, sizes: "76px" }),
+        h("span", {}, h("strong", { text: label }), h("small", { text: done ? copy("Déjà vérifié", "Checked") : t("course.minutes", lesson.minutes) })),
+        icon(done ? "check" : "arrow")], "ac-practice-link");
+    }));
+  }
+  show();
+  return h("section", { class: "ac-practice", "aria-labelledby": "ac-practice-title" },
+    h("h2", { id: "ac-practice-title", text: copy("Que voulez-vous apprendre ?", "What would you like to learn?") }),
+    h("div", { class: "aw-options ac-interests", role: "group", "aria-labelledby": "ac-practice-title" }, switchers), grid);
+}
+
+function tryPrompt(lesson, cid, lid) {
+  const text = tr(lesson.tryIt, lang);
+  const example = h("blockquote", { class: "ac-try-text", text });
+  const status = h("span", { class: "ac-muted", role: "status" });
+  const copyButton = button(t("lesson.copy"), async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      status.textContent = t("lesson.copied");
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(example);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      status.textContent = t("lesson.manual");
+    }
+  }, { class: "ac-btn ac-btn-primary" });
+  return h("section", { class: "ac-box ac-try", "aria-labelledby": "ac-try" },
+    h("h2", { id: "ac-try", text: t("lesson.try") }), h("p", { class: "ac-muted", text: t("lesson.tryLead") }),
+    example, h("div", { class: "ac-actions" }, copyButton,
+      h("a", { class: "ac-btn ac-btn-quiet", href: `/?academie=${cid}.${lid}` }, t("lesson.tryCta"))), status);
 }
 
 function courseCard(c) {
@@ -249,7 +305,7 @@ async function home() {
       h("div", {}, h("h2", { text: t("home.examTitle") }), h("p", { text: t(catalog.exam.open ? "home.examText" : "exam.closed") }), link(`${BASE}/${SEG.exam}`, t("home.examCta"), "ac-btn"))),
     h("section", { class: "ac-story" },
       h("div", { class: "ac-story-photo" }, art("bandeau-geants", { lang, decorative: false, sizes: "(max-width: 700px) 92vw, 1024px" })),
-      h("div", { class: "ac-story-text" }, h("p", { class: "ac-kicker", text: t("app.brand") }), h("h2", { text: t("home.storyTitle") }), h("p", { text: t("home.storyText") }),
+      h("div", { class: "ac-story-text" }, h("p", { class: "ac-kicker", text: copy("Énergie et environnement", "Energy and the environment") }), h("h2", { text: t("home.storyTitle") }), h("p", { text: t("home.storyText") }),
         catalog.courses.find((c) => c.id === "consomme" && c.published) ? link(courseUrl("consomme"), t("home.storyCta"), "ac-btn ac-btn-quiet") : null)),
     h("section", { class: "ac-inspired" }, art("obj-globe", { lang, cls: "ac-inspired-art" }), h("p", { text: t("home.inspired") })),
     progressPanel());
@@ -500,9 +556,7 @@ async function lessonPage(cid, lid, visit) {
     glossaryCards(l.glossary),
     h("section", { class: "ac-box ac-check-box", "aria-labelledby": "ac-ck" }, h("h2", { id: "ac-ck", text: t("lesson.check") }), h("p", { class: "ac-muted", text: t("lesson.checkLead") }),
       lessonCheck(l.check, { lang, t, previous: progress.check[k], onDone: (results) => { P.recordCheck(progress, cid, lid, results); save(); trail.replaceChildren(...lessonTrail(c, i).children); } })),
-    h("section", { class: "ac-box ac-try", "aria-labelledby": "ac-try" }, h("h2", { id: "ac-try", text: t("lesson.try") }), h("p", { class: "ac-muted", text: t("lesson.tryLead") }),
-      h("blockquote", { class: "ac-try-text", text: tr(l.tryIt, lang) }),
-      h("p", {}, h("a", { class: "ac-btn ac-btn-primary", href: `/?academie=${cid}.${lid}` }, icon("spark"), t("lesson.tryCta")))),
+    tryPrompt(l, cid, lid),
     cid === "travail" && lid === "atelier" && offlineExercise())),
     h("section", { class: "ac-sources", "aria-labelledby": "ac-src" }, h("h2", { id: "ac-src", text: t("lesson.sources") }),
       h("ol", {}, l.sources.map(sourceItem)), l.checked ? null : h("p", { class: "ac-muted ac-small", text: t("lesson.toCheck") })),

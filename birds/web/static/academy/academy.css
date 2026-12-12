@@ -449,6 +449,12 @@ button.ac-choice { text-align: start; }
 .ac-hero-art .ac-art, .ac-course-hero-art .ac-art { object-fit: contain; max-height: 320px; box-shadow: none; filter: drop-shadow(0 13px 10px rgb(22 46 86 / 0.11)); }
 .ac-resume { color: var(--muted); font-size: 0.91rem; margin: 10px 0 0; }
 .ac-practice { margin-bottom: 42px; }
+.ac-interests { margin-bottom: 16px; }
+.ac-try-text { user-select: all; }
+@media (max-width: 600px) {
+  .ac-practice .ac-interests { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ac-interests .aw-opt { padding: 6px; font-size: .86rem; }
+}
 .ac-practice h2 { font-size: clamp(1.25rem, 2vw, 1.55rem); margin-bottom: 16px; }
 .ac-practice-grid, .ac-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .ac-practice-link { display: flex; align-items: center; gap: 10px; padding: 14px 12px; text-decoration: none; color: var(--ink); background: var(--wool-cream); border-radius: 18px; }
