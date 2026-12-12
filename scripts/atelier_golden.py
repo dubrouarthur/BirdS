@@ -148,7 +148,9 @@ def upload(drv, sid: str, dest: str, src, chunk: int = 15000) -> None:
 def detached(drv, sid: str, script: str, name: str, limit_s: int = 600, poll_s: float = 5) -> None:
     """A long root command, detached and polled (a command held ~100 s comes back without an answer). ``poll_s``:
     every read is one Railway API call (1 000 an hour): a long step reads less often."""
-    run(drv, sid, f"(setsid sh -c '{script} > /tmp/atelier_{name}.log 2>&1; echo $? > /tmp/atelier_{name}.done' "
+    # the script in its own group: a redirection of its own (« > steps.txt ») wins over the log's (measured 12/12/2026:
+    # without it, « cmd > a > log » sent everything to the log and the step lines were never read)
+    run(drv, sid, f"(setsid sh -c '({script}) > /tmp/atelier_{name}.log 2>&1; echo $? > /tmp/atelier_{name}.done' "
                   ">/dev/null 2>&1 </dev/null &)")  # fmt: skip
     t = time.monotonic()
     while True:

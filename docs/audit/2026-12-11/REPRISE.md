@@ -337,3 +337,12 @@ adapté devient l'agent de chaque mode agentique — (a) mode Agent du chat, (b)
 mode `BIRD_ENGINE_MODES` (vide en production jusqu'à la mesure et la revue du mode), repli sur la boucle actuelle.
 Design → MCP des outils de Bird + identité → branchement chat → branchement Studio → mesure par mode → revue par mode.
 Licence : LICENSE/NOTICE en fichier seulement, rien de visible (décision expliquée au propriétaire).
+
+## 01:20 UTC (12/12) — point d'étape automatique
+
+Aucune revue OK nouvelle depuis la console (prod `8edad2c`, contexte 262144). En cours : moteur adapté (3 audits ;
+décision : fork **vendu dans `engine/`** du dépôt — .vercelignore en liste blanche, jamais en production web),
+moteur partout (design), tableur (diagnostic : même choix `make_sheet` sur 4a6871e et plus ancien, colonne vide
+déjà présente avant ; reste à expliquer le « nouveau tableur » vu par le propriétaire), multi-tours, documents
+natifs, Atelier, boîte à outils, Academy, Studio (cadrage/POC), connecteurs, Saint-Cloud, audit agent, étude Qwen.
+Prochain point programmé dans 60 min.
