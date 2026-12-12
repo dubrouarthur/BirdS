@@ -171,10 +171,27 @@ Pour les parcours avec compte, le navigateur s’est connecté à une instance l
 |---|---|---|
 | Corriger une invitation | 4,4 s puis 2,42 s | Le second tour remplace 14 h par 15 h sans réécrire le reste. |
 | Réviser une diapositive depuis une version antérieure | 12,35 s | Une lecture, une édition. Les trois diapositives affichent 130, 150 et 120 après les deux corrections ciblées. Les notes conservent 120. |
-| Transformer les ventes Excel en présentation | 42,86 s | 11 contrôles sur 11 du [banc Office](../../scripts/bench_office_chat.py), après trois corrections du script. Quatre diapositives, graphique à deux séries, tableau natif, écarts, cumul et mention du T4. Le banc ne note pas la pertinence commerciale du conseil. |
+| Transformer les ventes Excel en présentation | 18,92 s | 12 contrôles sur 12 du [banc Office](../../scripts/bench_office_chat.py) sur un seul fichier, avec une seule exécution de la création PowerPoint. |
 | Illustrer un Word puis réutiliser sa couverture dans un PowerPoint | 25,79 s puis 10,66 s | Un seul appel au fournisseur **simulé**. Le modèle a piloté les outils. Les deux fichiers Office contiennent l’image témoin. Aucune conclusion sur la qualité visuelle du fournisseur externe. |
 
 Avec Qwen Code 0.29.9, le lanceur local et le relais Bird ont effectué cinq générations sur le même endpoint pour deux tours. Le premier a écrit un fichier contenant « Couleur : Bleu ». Le second a repris la session avec `--resume`, lu ce fichier et remplacé « Bleu » par « Vert ». Contenu et absence de fichier supplémentaire contrôlés sur disque. Le banc local limitait les outils à la lecture, l’écriture et la modification, et adaptait la réponse JSON au flux attendu par le client. Le démarrage de l’Atelier depuis le chat administrateur sur Railway reste à vérifier séparément.
+
+### Comment le test Excel vers PowerPoint a évolué
+
+Le classeur fictif comporte trois trimestres sans année. Il donne 380 k€ de ventes pour 370 k€ d’objectif. Le comité demande quatre diapositives avec un graphique natif à deux séries, un tableau des écarts et une recommandation pour le quatrième trimestre.
+
+| Durée du tour | Constat à la réouverture du PowerPoint |
+|---|---|
+| 42,86 s | Les 11 premiers contrôles passent après trois corrections du script. Une recommandation qui tenait visuellement dépassait la limite de mots. |
+| 45,00 s | Deux corrections, dont une erreur de disposition pour un indicateur unique. |
+| 19,63 s | Le chat cite le montant de l’objectif cumulé, mais le fichier l’omet. Le test le rejette. |
+| 22,11 s | Les 11 contrôles passent. La couverture ajoute pourtant « 2024 ». Un douzième contrôle rejette désormais ce fichier à la relecture. |
+| 32,90 s | L’agent soumet deux fois le même script avec et sans nom de fichier. Deux versions identiques. Le banc refuse les doublons. |
+| 16,63 s et 18,92 s | Les deux essais suivants passent les 12 contrôles. Un seul fichier et un seul appel de création par tour. La consigne sur la recommandation a été précisée entre ces essais. |
+
+Ce sont des observations de développement sur différentes révisions. Elles n’établissent ni une moyenne de production ni un gain garanti. Le dernier essai comporte une lecture, un calcul Python et une création PowerPoint, dont 4,86 s pour créer, rendre et vérifier les diapositives. Le contrôle automatique vérifie la mention du T4. Le degré de précision de la recommandation et la qualité éditoriale demandent encore une relecture.
+
+Le banc de connexion local couvre l’authentification, les fichiers et les outils. Les appels REST de comptage et de télémétrie de Supabase sont indisponibles sur cette instance locale de GoTrue. Le contrôle en production a porté sur la présence et les droits des fonctions de comptage sans lire les comptes ni consommer de quota.
 
 ## Expérience suivante sur Hugging Face
 
