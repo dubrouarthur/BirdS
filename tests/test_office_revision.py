@@ -130,3 +130,60 @@ def test_bird_deck_keeps_its_layout_and_renumbers_after_structural_revisions(tmp
     assert f"3 {unit}" in [sh.text for sh in slides[0].shapes if sh.has_text_frame]
     assert [sh.text for sh in slides[1].shapes if sh.has_text_frame].count("2 / 3") == 2  # literal + footer
     assert "3 / 3" in [sh.text for sh in slides[2].shapes if sh.has_text_frame]
+
+
+def test_word_insertions_copy_formatting_without_duplicating_links_or_bookmarks():
+    from birds.harness.office_doc import _bookmark, link
+
+    d = Document()
+    p = d.add_paragraph(style="List Bullet")
+    p.add_run("Télécharger le ").italic = True
+    link(p, "https://example.org", "rapport")
+    _bookmark(p, "Titre", 1)
+    t = d.add_table(rows=1, cols=2)
+    t.cell(0, 0).text = "Lyon"
+    link(t.cell(0, 1).paragraphs[0], "https://example.org", "Ventes")
+    v2, log = officemap.apply(_save(d), "plan.docx", [
+        {"op": "insert_after", "id": "p1", "text": "À relire"},
+        {"op": "set_text", "id": "p1", "text": "Synthèse"},
+        {"op": "add_rows", "id": "t1", "rows": [["Paris", "Objectifs"]]},
+        {"op": "set_text", "id": "t1.r1.c2", "text": "Bilan"},
+    ])
+    assert v2, log
+    doc = Document(io.BytesIO(v2))
+    assert [p.text for p in doc.paragraphs] == ["Synthèse", "À relire"]
+    assert doc.paragraphs[1].style.name == "List Bullet" and doc.paragraphs[1].runs[0].italic
+    assert len(doc.element.xpath("//w:bookmarkStart")) == len(doc.element.xpath("//w:bookmarkEnd")) == 1
+    assert _rows(v2, "plan.docx") == [["Lyon", "Bilan"], ["Paris", "Objectifs"]]
+    assert len(doc.element.xpath("//w:hyperlink")) == 1
+    assert doc.tables[0].cell(0, 1).paragraphs[0].hyperlinks[0].text == "Bilan"
+
+
+def test_word_rows_with_merged_or_excess_cells_do_not_overwrite_values_silently():
+    d = Document()
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).merge(t.cell(0, 1)).text = "Villes"
+    t.cell(1, 0).text = "Lyon"
+    v2, log = officemap.apply(_save(d), "plan.docx", [
+        {"op": "add_rows", "id": "t1.r1", "rows": [["Paris", 100]]},
+        {"op": "add_rows", "id": "t1.r2", "rows": [["Nice", 90, 12]]},
+        {"op": "add_rows", "id": "t1.r2", "rows": [["Nantes", 80]]},
+    ])
+    assert sum(line.startswith("refused") for line in log) == 2, log
+    assert _rows(v2, "plan.docx")[1:] == [["Lyon", ""], ["Nantes", "80"]]
+
+
+def test_word_header_replacement_honours_scope_and_rejects_an_inherited_id():
+    d = Document()
+    d.add_paragraph("Rapport 2025")
+    d.sections[0].header.paragraphs[0].text = "Rapport 2025"
+    d.add_section()
+    v2, log = officemap.apply(_save(d), "plan.docx", [
+        {"op": "replace_text", "id": "hdr1.p1", "find": "2025", "replace": "2026"},
+        {"op": "set_text", "id": "hdr2.p1", "text": "Test"},
+    ])
+    assert log[1].startswith("refused")
+    doc = Document(io.BytesIO(v2))
+    assert doc.paragraphs[0].text == "Rapport 2025"
+    assert doc.sections[0].header.paragraphs[0].text == "Rapport 2026"
+    assert doc.sections[1].header.is_linked_to_previous

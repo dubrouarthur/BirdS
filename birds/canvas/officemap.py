@@ -794,6 +794,51 @@ def _docx_all_runs(p):
     return [Run(r, p) for r in p._p.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r")]
 
 
+def _docx_new_paragraph(model, text):
+    """Copy the formatting only. An inserted paragraph must not repeat links, bookmarks or section breaks."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
+
+    p = Paragraph(OxmlElement("w:p"), model._parent)
+    if model._p.pPr is not None:
+        props = copy.deepcopy(model._p.pPr)
+        for tag in ("w:sectPr", "w:pageBreakBefore", "w:pPrChange"):
+            for child in props.findall(qn(tag)):
+                props.remove(child)
+        p._p.append(props)
+    run = p.add_run(text)
+    source = next((r for r in model.runs if r.text.strip()), None)
+    if source is not None and source._r.rPr is not None and _uniform_runs(model):
+        run._r.insert(0, copy.deepcopy(source._r.rPr))
+    return p
+
+
+def _docx_set_text(paragraphs, text):
+    """A complete rewrite replaces the label of a single link, or the full mixed text including its links."""
+    from docx.oxml.ns import qn
+    from docx.text.run import Run
+
+    for i, p in enumerate(paragraphs):
+        value = text if i == 0 else ""
+        links = p._p.findall(qn("w:hyperlink"))
+        runs = [r for r in p.runs if r.text]
+        if value and not runs and len(links) == 1:
+            runs = [Run(r, p) for r in links[0].findall(qn("w:r"))]
+        else:
+            for link in links:
+                rid = link.get(qn("r:id"))
+                if rid and rid in p.part.rels:
+                    p.part.drop_rel(rid)  # keeps a relationship still in use elsewhere
+                p._p.remove(link)
+        if runs:
+            runs[0].text = value
+            for r in runs[1:]:
+                r.text = ""
+        elif value:
+            p.add_run(value)
+
+
 def _docx_paragraphs(d):
     """Every paragraph of the document a replacement may reach: body, table cells (nested too), headers, footers."""
     from docx.text.paragraph import Paragraph
@@ -831,6 +876,17 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             if target is None:
                 _wrong(op, "docx", log)
                 continue
+        if hf and name in ("set_text", "replace_text"):
+            try:
+                sec = d.sections[int(hf.group(2)) - 1]
+                part = sec.header if hf.group(1) == "hdr" else sec.footer
+                if part.is_linked_to_previous:  # it has no own id and editing it would rewrite another section
+                    _wrong(op, "docx", log)
+                    continue
+                hf_para = part.paragraphs[int(hf.group(3)) - 1]
+            except IndexError:
+                _wrong(op, "docx", log)
+                continue
         if name == "set_theme":
             _docx_theme(d, op, log)
         elif name == "format_text" and m and int(m.group(1)) in paras:
@@ -843,6 +899,8 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         elif name == "replace_text":
             if not oid:
                 scope = _docx_paragraphs(d)
+            elif hf:
+                scope = [hf_para]
             elif m and int(m.group(1)) in paras and paras[int(m.group(1))]._p.getparent() is not None:
                 scope = [paras[int(m.group(1))]]
             elif table is not None:
@@ -865,21 +923,11 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                 if _docx_pictures(p):
                     log.append(f"refused set_text on {oid}: this paragraph holds a picture (use replace_text)")
                     continue
-                _set_runs([p], op["text"])
+                _docx_set_text([p], op["text"])
             elif name == "insert_after":
-                new = copy.deepcopy(p._p)
-                for el in list(new.iter()):  # the copy is a text paragraph: no picture, no page break of the model
-                    if el.tag.endswith(("}drawing", "}pict", "}br", "}lastRenderedPageBreak")):
-                        el.getparent().remove(el)
-                tails.get(oid, p._p).addnext(new)
-                tails[oid] = new
-                q = Paragraph(new, p._parent)
-                _set_runs([q], op["text"])
-                if not _uniform_runs(p):
-                    # a lead-in in bold red (« Important : ») is not the new paragraph's look: the style's own
-                    for r in q.runs[:1]:
-                        if r._r.rPr is not None:
-                            r._r.remove(r._r.rPr)
+                q = _docx_new_paragraph(p, op["text"])
+                tails.get(oid, p._p).addnext(q._p)
+                tails[oid] = q._p
                 if op.get("style"):
                     try:
                         q.style = d.styles[op["style"]]
@@ -894,11 +942,20 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             if name == "add_rows" and ci is None and len(t.rows):
                 at = ri or len(t.rows)
                 model = (target if ri else t.rows[-1])._tr
+                if model.xpath("./w:tc/w:tcPr/w:vMerge|./w:tc/w:tcPr/w:gridSpan"):
+                    log.append(f"refused add_rows on {oid}: choose a row without merged cells as the model")
+                    continue
+                if any(len(row) > len(model.tc_lst) for row in op["rows"]):
+                    log.append(f"refused add_rows on {oid}: more values than columns in this table")
+                    continue
                 for values in op["rows"]:
                     new = edits.insert(model)
                     cells = _Row(new, t).cells
                     for j, cell in enumerate(cells):
-                        _set_runs(cell.paragraphs, "" if j >= len(values) or values[j] is None else str(values[j]))
+                        value = "" if j >= len(values) or values[j] is None else str(values[j])
+                        p = _docx_new_paragraph(cell.paragraphs[0], value)
+                        cell._tc.clear_content()
+                        cell._tc.append(p._p)
                 log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added after row {at}")
             elif name == "delete" and ri and ci is None:
                 target._tr.getparent().remove(target._tr)
@@ -911,18 +968,18 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                     Paragraph(new, d).style = d.styles[op["style"]]
                 log.append(f"insert_after {oid}")
             elif name == "set_text" and ri and ci:
-                _set_runs(target.paragraphs, op["text"])
+                if any(_docx_pictures(p) for p in target.paragraphs):
+                    log.append(f"refused set_text on {oid}: this paragraph holds a picture (use replace_text)")
+                    continue
+                _docx_set_text(target.paragraphs, op["text"])
                 log.append(f"set_text {oid}")
             else:
                 _wrong(op, "docx", log)
         elif hf and name == "set_text":
-            try:
-                sec = d.sections[int(hf.group(2)) - 1]
-                p = (sec.header if hf.group(1) == "hdr" else sec.footer).paragraphs[int(hf.group(3)) - 1]
-            except IndexError:
-                _wrong(op, "docx", log)
+            if _docx_pictures(hf_para):
+                log.append(f"refused set_text on {oid}: this paragraph holds a picture (use replace_text)")
                 continue
-            _set_runs([p], op["text"])
+            _docx_set_text([hf_para], op["text"])
             log.append(f"set_text {oid}")
         else:
             _wrong(op, "docx", log)
