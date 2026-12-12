@@ -1190,7 +1190,12 @@ def test_static_payload_budget():
     # dans l'UI si on clique pas sur le détail du think »): the step's console, the run's pictures card, FR/EN;
     # +5.6 kB: measured 5540855, ceiling 5542000
     # both together (connector library + console in the details): 5562001 + 5555 = 5567556, ceiling 5569000
-    assert total < 5569000, f"static payload is {total} bytes"
+    # the doc-turn fix (owner's report 11/12/2026, docs/measures/doc-turn-quality-2026-12-11.md): honest value axes
+    # (chart.js and previews.js: break mark, years spaced in time; their two CSS rules; « axe à partir de » FR/EN),
+    # the table of contents only for a long document (canvas-doc.js), the document's own next steps first
+    # (followups.js); +6695 bytes, measured alone on the production tree (5540855 -> 5547550, ceiling 5549000 there):
+    # 5567556 + 6695 = 5574251, ceiling 5576000
+    assert total < 5576000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

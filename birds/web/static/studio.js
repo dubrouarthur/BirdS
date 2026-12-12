@@ -116,8 +116,10 @@ export async function renderStudio(open) {
   }
   const route = String(open || "");
   if (route === "new") return edit(null);
+  if (route.startsWith("case/")) return openCase(route.slice(5)); // « Cas d'usage »: a use case's page (#studio/case/<id>)
   const id = route.startsWith("agent/") ? route.slice(6) : route;
   if (id) return edit(id);
+  if (view.mode === "case" && view.caseId) return openCase(view.caseId);
   if (view.mode === "edit" && view.draft) {
     backBtn(false);
     drawEditor();
@@ -146,6 +148,7 @@ function onLibrary() {
 /** The page is left (app.js showView): the draft is written, a test answer stops, Studio messages go. */
 export function leaveStudio() {
   flushDraft();
+  CS?.leave(); // a use case's pending change saved
   dropPristine();
   view.test?.controller?.abort();
   setTitle(baseTitle);
@@ -232,9 +235,10 @@ function infoLine() {
 }
 
 function tabs() {
-  const order = ["agents", "skills", "servers"];
+  const order = casesOn() ? ["agents", "cases", "skills", "servers"] : ["agents", "skills", "servers"];
+  if (!order.includes(view.tab)) view.tab = "agents";
   const list = h("div", { class: "sd-tabs", role: "tablist", "aria-label": t("studio.title") });
-  const counts = { agents: L.shownAgents().length + L.orphanDrafts().length, skills: L.lib.data.skills.length, servers: L.lib.data.servers.length };
+  const counts = { agents: L.shownAgents().length + L.orphanDrafts().length, cases: casesCount(), skills: L.lib.data.skills.length, servers: L.lib.data.servers.length };
   for (const key of order) {
     const on = view.tab === key;
     list.append(h("button", { class: "sd-tab", type: "button", role: "tab", id: `sd-tab-${key}`, "aria-selected": String(on), "aria-controls": "sd-panel", tabindex: on ? "0" : "-1",
@@ -243,14 +247,63 @@ function tabs() {
   }
   list.addEventListener("keydown", (e) => {
     const i = order.indexOf(view.tab);
-    const next = { ArrowRight: i + 1, ArrowLeft: i + 2, Home: 0, End: 2 }[e.key];
+    const next = { ArrowRight: i + 1, ArrowLeft: i + order.length - 1, Home: 0, End: order.length - 1 }[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    view.tab = order[next % 3];
+    view.tab = order[next % order.length];
     drawList();
     $(`sd-tab-${view.tab}`)?.focus();
   });
   return list;
+}
+
+// ------------------------------------------------------------------ « Cas d'usage » (studio-cases/, loaded with the tab)
+
+let CS = null; // studio-cases/cases.js once loaded
+const casesOn = () => (L.lib.info ? L.lib.info.cases !== false : true);
+function casesCount() {
+  if (CS) return CS.count();
+  try {
+    return JSON.parse(localStorage.getItem("bird.studio.cases.v1") || "{}")?.cases?.length || 0; // the browser's copy, read once
+  } catch {
+    return 0;
+  }
+}
+function casesModule() {
+  if (CS) return Promise.resolve(CS);
+  return import("./studio-cases/cases.js").then((m) => {
+    CS = m;
+    m.init({ note, busy, openAgent: (id) => (leaveCase(true), edit(id)), backToList: () => leaveCase(true), openCase: (id, opts) => openCase(id, opts),
+      redrawList: () => view.mode === "list" && view.tab === "cases" && !$("view-studio")?.hidden && drawList({ keepFocus: true }) });
+    return m;
+  });
+}
+function casesPanel() {
+  if (CS) return CS.listPanel();
+  casesModule().then(() => view.mode === "list" && view.tab === "cases" && drawList({ keepFocus: true }));
+  return [skeleton(2)];
+}
+async function openCase(id, opts = {}) {
+  const m = await casesModule();
+  view.mode = "case";
+  view.caseId = id;
+  view.draft = null;
+  view.ui = null;
+  backBtn(false);
+  setTitle(t("studio.tab.cases"));
+  cx.openLayer("studio-case", () => leaveCase(false), `#studio/case/${id}`);
+  await m.openCase(id, opts);
+}
+/** Back to the list of use cases (the button, Back, an agent opened from the case). */
+function leaveCase(byButton) {
+  if (view.mode !== "case") return;
+  CS?.leave();
+  view.mode = "list";
+  view.caseId = null;
+  if (byButton) cx.closedLayer("studio-case");
+  view.tab = "cases";
+  drawList();
+  $("sd-tab-cases")?.focus({ preventScroll: true });
 }
 
 function skeleton(n = 3) {
@@ -276,6 +329,7 @@ function drawList({ keepFocus = false } = {}) {
   const panel = h("div", { id: "sd-panel", class: "sd-panel", role: "tabpanel", "aria-labelledby": `sd-tab-${view.tab}` });
   if (waiting && view.tab === "agents") panel.append(skeleton());
   else if (view.tab === "agents") panel.append(...agentsPanel());
+  else if (view.tab === "cases") panel.append(...casesPanel());
   else if (view.tab === "skills") panel.append(...skillsPanel());
   else panel.append(...serversPanel());
   $("view-studio")?.classList.toggle("sd-has-agents", L.shownAgents().length > 0);

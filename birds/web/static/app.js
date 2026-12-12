@@ -1581,7 +1581,7 @@ function showSettingsAt(hash) {
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
   let hash = location.hash;
-  if (/^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash)) {
+  if (/^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64}|case\/uc-[a-z0-9]{8,24})$/.test(hash)) {
     studioRoute = hash.slice(8);
     hash = "#studio";
   }
@@ -1615,7 +1615,7 @@ cx.onForward((st) => {
       showCompanySection(); // « À propos », on « Bird dans mon entreprise » again
       return true;
     }
-    const route = /^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash) ? hash.slice(8) : "";
+    const route = /^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64}|case\/uc-[a-z0-9]{8,24})$/.test(hash) ? hash.slice(8) : "";
     const view = route ? "studio" : hash === "#reglages-modele" ? "settings" : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
     if (!view) return false;
     studioRoute = route;
@@ -1625,6 +1625,11 @@ cx.onForward((st) => {
   }
   if (st.birdLayer === "studio-editor" && state.view === "studio" && /^#studio\/agent\/[A-Za-z0-9_-]{6,64}$/.test(hash)) {
     cx.adoptLayer("studio-editor");
+    import("./studio.js").then((m) => m.renderStudio(hash.slice(8)));
+    return true;
+  }
+  if (st.birdLayer === "studio-case" && state.view === "studio" && /^#studio\/case\/uc-[a-z0-9]{8,24}$/.test(hash)) {
+    cx.adoptLayer("studio-case"); // Forward onto a use case's page (« Cas d'usage »)
     import("./studio.js").then((m) => m.renderStudio(hash.slice(8)));
     return true;
   }
