@@ -138,6 +138,28 @@ def test_small_talk_calls_no_tool(stubs, tmp_path):
     agent, llm = agent_for(["Bonjour ! Très bien, merci. Que puis-je faire pour vous ?"], tmp_path)
     run = agent.run("Bonjour, ça va ?", lang="fr")
     assert run.stop_reason == "answer" and not run.steps and len(llm.prompts) == 1
+    assert not llm.prompts[0]["tools"]
+
+
+def test_greeting_shortcut_is_limited_to_a_standalone_opening(tmp_path):
+    history = [{"role": "user", "content": "Mon fichier ?"}, {"role": "assistant", "content": "Je le vérifie ?"}]
+    for words, options in [
+        ("Bonjour, cherche les chiffres de cette année", {}),
+        ("Bonjour", {"attached": True}),
+        ("OK", {"history": history}),
+    ]:
+        agent, llm = agent_for(["D’accord."], tmp_path)
+        agent.run(words, lang="fr", **options)
+        assert "web_search" in llm.prompts[0]["tools"]
+
+
+def test_native_excel_has_one_live_schema_including_after_a_tool_call(tmp_path):
+    agent, llm = agent_for([call("list_environment"), "Fini."], tmp_path,
+                           runner_url="https://runner.invalid", runner_token="test")
+    agent.run("Prépare un budget Excel", lang="fr")
+    assert len(llm.prompts) >= 2
+    for p in llm.prompts:
+        assert "make_excel" in p["tools"] and "make_sheet" not in p["tools"]
 
 
 def test_a_give_up_with_no_failed_tool_stands(stubs, tmp_path):

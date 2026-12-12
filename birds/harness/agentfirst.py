@@ -973,6 +973,10 @@ def adapt(tools: list[dict], ctx) -> list[dict]:
     out = []
     for t in tools:
         n = t["function"]["name"]
+        # split() omits the single-table template from both lists when the native workbook is on.
+        # The runtime rebuilds its catalogue from the product tools after each search or resume.
+        if n == "make_sheet" and getattr(ctx, "docs_native", False):
+            continue
         if n in ("run_python", "run_command", "file_job"):
             f = dict(t["function"])
             f["description"] = NATIVE_FIRST + str(f.get("description") or "")

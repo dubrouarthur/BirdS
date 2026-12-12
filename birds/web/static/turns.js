@@ -1125,7 +1125,8 @@ function renderFiles(turn) {
       const review = p.rendered && (p.pages?.length || p.slides?.length);
       const word = ext === "DOCX" && file.data;
       // Download-only workbooks can still be present in previously saved conversations.
-      const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data;
+      const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
+        (activeMode() !== "server" || file.data.length <= 2800000);
       const conv = state.conv;
       const actions = (review || word || sheet) && h("div", { class: "file-actions" },
         sheet ? button("btn-outline btn-small", "make_sheet", t("att.sheet.open"),

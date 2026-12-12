@@ -2654,6 +2654,7 @@ class Agent:
         # « l'agent a la main » (agentfirst.py, Bird 35B): one agent loop, no rule routing before the model
         af = resume is None and agentfirst.enabled(cfg)
         af_hinted: list[str] = []
+        brief_opening = False
         af_rounds, af_empty = 0, False
         self._meta = []
         if resume is not None:
@@ -2808,6 +2809,11 @@ class Agent:
             ctx.office = agentfirst.office_on(ctx, cfg)
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
                                             deck=deck_native, docs=docs_native)
+            # Only an isolated greeting. Preserve the full contract for every follow-up, attached file,
+            # configured capability and approval. A mid-turn steer also restores the catalogue below.
+            brief_opening = (not attached and not history and not ctx.active_draft and not ctx.knowledge
+                             and not ctx.connectors and not ctx.office and not self.extras
+                             and turnchecks.small_talk(req) and turnchecks.small_talk(user))
             hint_line, af_hinted = agentfirst.hint(req, attached, run.lang, self._allowed() - routed,
                                                    office=bool(ctx.office), deck=deck_native, docs=docs_native)
             if hint_line:
@@ -3482,8 +3488,12 @@ class Agent:
                         offered = [t for t in self.tools if t["function"]["name"] not in withdrawn]
                         if af:  # the core tools and those loaded by search_tools, then the agent's own (agentfirst)
                             later = getattr(ctx, "deferred", None) or set()
-                            offered = agentfirst.adapt([t for t in offered if t["function"]["name"] not in later],
-                                                       ctx) + list(self._meta)  # fmt: skip
+                            if brief_opening and not gen and len(messages) == turn_at + 1:
+                                offered = []
+                            else:
+                                offered = agentfirst.adapt(
+                                    [t for t in offered if t["function"]["name"] not in later], ctx
+                                ) + list(self._meta)
                         # Faucon and above: the reasoning opens on a method the model continues (reflexion.SCAFFOLD)
                         # (Config.scaffold, per model: off, the model reasons in its own way)
                         opener = reflex.scaffold(lvl, run.lang, "redo" if redo else "after" if run.steps else "first") \

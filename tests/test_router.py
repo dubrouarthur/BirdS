@@ -725,3 +725,42 @@ def test_hybrid_keeps_the_team_the_parsers_read_when_the_model_leaves_it_open():
     assert R.merge(R.Decision([], "off"), on).agent == "off"
     assert R.merge(R.Decision([], "on"), R.Decision([], "auto")).agent == "on"
     assert R.merge(R.Decision([], "auto"), R.Decision([], "auto")).agent == "auto"
+
+
+def test_fast_checks_its_native_schema_and_falls_back_if_it_changes():
+    from birds.harness.models import BIRD_35B_FAST
+
+    for kind, expected in [("json_schema", 1), ("structured_outputs", 2)]:
+        R._cache.clear()
+        bodies = []
+        llm = _client(kind, bodies)
+        llm.model_spec = BIRD_35B_FAST
+        assert R.structured_kind(llm) == kind
+        assert "json_schema" in bodies[0] and len(bodies) == expected
+
+
+def test_concurrent_cold_turns_share_discovery_and_respect_deadlines():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    entered, finish = threading.Event(), threading.Event()
+
+    class Endpoint:
+        url = "http://mock.invalid/v1"
+        calls = 0
+
+        def generate(self, *_args, **_kwargs):
+            self.calls += 1
+            entered.set()
+            assert finish.wait(3)
+            return {"text": '{"probe":"bird-router-ok"}'}
+
+    client = Endpoint()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(R.structured_kind, client)
+        assert entered.wait(1)
+        assert R.structured_kind(client, deadline=time.monotonic() + 0.1) == ""
+        other = pool.submit(R.structured_kind, client)
+        finish.set()
+        assert first.result() == other.result() == "structured_outputs"
+    assert client.calls == 1 and not R._probes

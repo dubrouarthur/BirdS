@@ -71,3 +71,21 @@ def test_no_data_in_a_chat_skips_fec_and_workbook_planning(tmp_path, monkeypatch
     for marker in hooks.MARKERS:
         assert hooks.strip_note("Bonjour" + marker + "données") == "Bonjour"
     assert hooks.strip_note("Bonjour\n\n[Référence]") == "Bonjour\n\n[Référence]"
+
+
+def test_plain_chat_never_probes_an_unused_data_planner(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from birds.web.backends import HarnessBackend
+    from tests.test_web import harness_app, post_chat
+
+    app, _ = harness_app(["Bonjour !", "Le total est de 45."])
+    planner = Mock(return_value={})
+    monkeypatch.setattr(HarnessBackend, "_data_planner", planner)
+    with TestClient(app) as client:
+        events = post_chat(client, {"messages": [{"role": "user", "content": "Bonjour !"}]})
+        assert any(e["type"] == "answer" for e in events)
+        planner.assert_not_called()
+        text = "Client;Total\nPaul;10\nLéa;20\nAnge;15\n\nQuel est le total ?"
+        post_chat(client, {"messages": [{"role": "user", "content": text}]})
+        planner.assert_called_once()

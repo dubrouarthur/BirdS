@@ -41,6 +41,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -975,6 +976,8 @@ _PROBE_SCHEMA = {
     "additionalProperties": False,
 }
 _cache: dict[tuple, tuple[str, float]] = {}  # (url, model) -> (kind, monotonic time; 0 = for good)
+_probes: dict[tuple, threading.Event] = {}
+_probe_lock = threading.Lock()
 
 
 def structured_extra(kind: str, schema: dict) -> dict:
@@ -1013,10 +1016,35 @@ def structured_kind(
     got = _cache.get(key)
     if got is not None and (got[1] == 0 or time.monotonic() - got[1] < FAIL_TTL_S):
         return got[0]
+    end = deadline or time.monotonic() + PROBE_S
+    with _probe_lock:
+        got = _cache.get(key)
+        if got is not None and (got[1] == 0 or time.monotonic() - got[1] < FAIL_TTL_S):
+            return got[0]
+        pending = _probes.get(key)
+        if pending is None:
+            _probes[key] = threading.Event()
+    if pending is not None:
+        # Concurrent first turns share one discovery. Leave time for the caller's own generation.
+        if pending.wait(max(0, end - time.monotonic() - 1.2)):
+            return _cache.get(key, ("", 0))[0]
+        return ""
+    try:
+        # The hosted Fast profile uses llama.cpp. Check its native shape first, retaining
+        # enforcement verification and every fallback if the deployment changes engines.
+        if kinds is STRUCTURED_KINDS and getattr(getattr(llm, "model_spec", None), "key", "") == "bird-35b-fast":
+            kinds = ("json_schema", *(k for k in kinds if k != "json_schema"))
+        return _probe_forms(llm, key, kinds, end, attempt_s)
+    finally:
+        with _probe_lock:
+            _probes.pop(key).set()
+
+
+def _probe_forms(llm, key: tuple, kinds: tuple[str, ...], end: float, attempt_s: float) -> str:
     from birds.harness.llm import EndpointError
 
-    end = deadline or time.monotonic() + PROBE_S
     reached = False
+    complete = False
     for kind in kinds:
         if time.monotonic() > end - 1.2:
             break
@@ -1041,7 +1069,10 @@ def structured_kind(
                 return kind
         except ValueError:
             pass
-    _cache[key] = ("", 0 if reached else time.monotonic())
+    else:
+        complete = True
+    # A short deadline may have prevented later formats from being tried.
+    _cache[key] = ("", 0 if reached and complete else time.monotonic())
     return ""
 
 

@@ -4423,7 +4423,10 @@ class HarnessBackend:
                 from birds.harness.analysis import hooks as data_hooks
 
                 # (not for a Bird Documents task: its answer is a JSON envelope the API checks, never rewritten)
-                data_prep = None if api.get("task") not in (None, "run") else data_hooks.prepare(
+                # Resolving structured output can make several calls on a cold model. Decide whether
+                # the data hook applies *before* evaluating _data_planner, including a pasted table.
+                analyse = api.get("task") in (None, "run") and (names or data_hooks.looks_like_table(words))
+                data_prep = None if not analyse else data_hooks.prepare(
                     workspace,
                     names,
                     words,
