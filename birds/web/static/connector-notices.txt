@@ -14,14 +14,15 @@ https://registry.npmjs.org/@iconify-json/logos/-/logos-1.2.21.tgz
 https://github.com/gilbarbara/logos/blob/main/LICENSE.txt
 https://github.com/gilbarbara/logos#readme
 Keys in icons.json
-notion-icon, github-icon, atlassian, airtable, linear-icon, microsoft-icon, exa-icon, miro-icon, monday-icon, clickup-icon, railway, supabase-icon, vercel-icon, gitlab-icon, cloudflare-icon, sentry-icon, openai-icon, langchain-icon, firecrawl-icon, perplexity-icon, neon-icon, netlify-icon, mermaid, intercom-icon, posthog-icon, amplitude-icon, postman-icon, paypal
+notion-icon, github-icon, atlassian, airtable, linear-icon, microsoft-icon, exa-icon, miro-icon, monday-icon, clickup-icon, railway, supabase-icon, vercel-icon, gitlab-icon, cloudflare-icon, sentry-icon, openai-icon, langchain-icon, firecrawl-icon, perplexity-icon, neon-icon, netlify-icon, mermaid, intercom-icon, posthog-icon, amplitude-icon, postman-icon, paypal, dropbox, todoist-icon, typeform-icon, wix, resend-icon, cloudinary-icon, productboard-icon, aws
 
 The Atlassian mark identifies its combined Jira and Confluence endpoint.
 Microsoft identifies Microsoft Learn. Mermaid Chart uses the Mermaid mark,
 also distributed by Mermaid Chart in images/mermaid-chart.png at
 https://github.com/mermaid-chart/vscode-mermaid-chart/tree/3ee25ed4902d3baee50256cd1d55696219b6d282
 
-Stripe, Simple Icons 16.40.0, icons/stripe.svg with the listed #635BFF fill
+Simple Icons 16.40.0, icons/{key}.svg using the listed brand colours
+stripe, padlet, calendly, caldotcom, wolfram
 CC0-1.0 for the collection. Source and trademark disclaimer
 https://registry.npmjs.org/simple-icons/-/simple-icons-16.40.0.tgz
 https://github.com/simple-icons/simple-icons/blob/16.40.0/DISCLAIMER.md
@@ -31,88 +32,54 @@ The FR tile for data.gouv.fr is Bird's own typographic identifier.
 No asset from the public directory of datagouv/cdata is redistributed.
 https://github.com/datagouv/cdata/blob/9afc465f8b8d8809bf31606721e5dc36bffe8e39/LICENSE
 
-Canva, Webflow (SVGL), static/library/canva.svg and webflow.svg
+Publisher marks for further services
+-----------------------------------
+Where a wordmark is present, only its icon is displayed. The marks are
+bundled locally and optimized for small sizes. No external logo requests.
+
+Gamma              https://gamma.app/
+Wixel              https://www.wix.com/wixel
+Fathom             https://fathom.ai/
+Typefully          https://typefully.com/
+PandaDoc           https://www.pandadoc.com/
+Jotform            https://cdn.jotfor.ms/assets/img/logo2021/jotform-logo.svg
+Fireflies.ai       https://logos.composio.dev/api/fireflies
+
+Assets under the MIT License reproduced below
+----------------------------------------------
+
+OpenAlex, public/favicon.svg
+https://github.com/ourresearch/openalex-gui/tree/2d95682e780a51887626fc8324ca8daf2c872590
+Copyright (c) 2019 Impactstory
+
+beehiiv, assets/logo.svg
+https://github.com/beehiiv/agents/tree/ce4cdffaaab1081e04ac89da63af4e8d006576a8
+Copyright (c) 2026 beehiiv, Inc.
+
+SVGL, static/library/{key}.svg
+canva, webflow, granola-light, ahrefs
 https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2
 
-MIT License
-
 Copyright (c) 2022 Pablo Hdez
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 Context7, public/context7-icon-green.svg
 https://github.com/upstash/context7/tree/bd79dd99ee929d0dacd0265d69255c8955529b11
 
-The MIT License (MIT)
-
 Copyright (c) 2021 Upstash, Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 DeepWiki, icons/deepwiki-icon.svg
 https://github.com/fxzer/github-repo-ai-wikis/tree/b841359c09762cfca2743a2a9ede8d4700ad4577
 
-MIT License
-
 Copyright (c) 2025 fxzer <https://github.com/fxzer>
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Hugging Face and Tavily, icons/huggingface-color.svg and tavily-color.svg
+Hugging Face, Tavily and Make, icons/{key}-color.svg
+huggingface, tavily, make
 https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz
 https://github.com/lobehub/lobe-icons/blob/master/LICENSE
 
-MIT License
-
 Copyright (c) 2023 LobeHub
+
+MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

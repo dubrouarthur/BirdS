@@ -5,6 +5,8 @@ const { navTo, settingsSection } = require("./nav-ui");
 const { createHash } = require("node:crypto");
 const { mkdirSync } = require("node:fs");
 const assert = require("node:assert/strict");
+const { connectors } = require("../../birds/web/studio/connectors.json");
+const expectedMarks = connectors.map((c) => c.id).filter((id) => id !== "data-gouv").sort();
 
 const url = new URL(process.env.BIRD_URL || "http://127.0.0.1:9411/");
 assert.equal(url.hostname, "127.0.0.1");
@@ -46,11 +48,24 @@ async function run(browser, width, lang, colorScheme) {
     assert.ok(await marks.evaluateAll((imgs) => imgs.every((img) => img.alt === "" && img.naturalWidth && img.clientWidth)));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   }
+  async function checkCatalogue(selector) {
+    await check(selector, expectedMarks.length);
+    const displayed = await page.locator(selector).evaluateAll((imgs) => imgs.map((img) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, 32, 32);
+      const data = ctx.getImageData(0, 0, 32, 32).data;
+      if (!data.some((x, i) => i % 4 === 3 && x > 0)) throw new Error("empty logo " + img.src);
+      return new URL(img.src).hash.slice(1);
+    }));
+    assert.deepEqual(displayed.sort(), expectedMarks);
+  }
   await page.goto(url.href);
   await page.waitForSelector("#composer-input");
   assert.equal(images.length, 0);
   await page.goto(new URL("?connecteurs=1", url).href);
-  await check(".cn-tile img.cn-mono", 35);
+  await checkCatalogue(".cn-tile img.cn-mono");
   assert.equal(new URL(page.url()).search, "");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".cn-tile", { state: "hidden" });
@@ -63,7 +78,7 @@ async function run(browser, width, lang, colorScheme) {
   await page.locator(panel).scrollIntoViewIfNeeded();
   await shot("saved");
   await page.click(panel + ' [data-act="cn-catalog"]');
-  await check(".cn-tile img.cn-mono", 35);
+  await checkCatalogue(".cn-tile img.cn-mono");
   assert.equal(await page.locator(".cn-tile .is-data-gouv").innerText(), "FR");
   await shot("catalogue");
   await page.locator('[data-host="api.githubcopilot.com"].cn-tile').click();
@@ -76,7 +91,7 @@ async function run(browser, width, lang, colorScheme) {
   await navTo(page, "#nav-studio");
   await page.click("#sd-tab-servers");
   await page.click("#sd-server-browse");
-  await check(".sdc-card img.sdc-mono", 35);
+  await checkCatalogue(".sdc-card img.sdc-mono");
   await page.locator(".sdc-card").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
   await shot("studio");
   await page.click("#sdc-open-github");
