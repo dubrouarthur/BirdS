@@ -195,6 +195,29 @@ def test_a_registry_that_does_not_answer_is_said_never_nothing_exists(world):
 # ---------------------------------------------------------------- « Connecter »
 
 
+def test_catalogue_is_local_translated_and_scoped_until_an_explicit_connection(world, monkeypatch):
+    with TestClient(create_app(settings())) as c:
+        with monkeypatch.context() as offline:
+            offline.setattr(mcp, "HTTP_FACTORY", lambda: pytest.fail("listing contacted a publisher"))
+            r = c.get("/api/connectors/catalog?lang=en")
+            assert r.status_code == 200 and "no-store" in r.headers["cache-control"]
+            got = r.json()
+            assert got["categories"][-1] == {"id": "agenda", "label": "Calendar"}
+            by_url = {row["url"]: row for row in got["candidates"]}
+            assert by_url[fx.AGENDA]["auth"] == "oauth" and by_url[fx.COFFRE]["auth"] == "bearer"
+            assert "notebook" in by_url[fx.CARNET]["description"]
+            tok = by_url[fx.CARNET]["token"]
+            assert tokens.verify(tok, SECRET)["u"] == fx.CARNET
+        connected = c.post("/api/connectors/connect", json={"token": tok}).json()
+        assert connected["record"]["url"] == fx.CARNET and connected["storage"] == "browser"
+        monkeypatch.setenv("BIRD_STUDIO_LIBRARY", "agenda")
+        got = c.get("/api/connectors/catalog").json()
+        assert [x["url"] for x in got["candidates"]] == [fx.AGENDA]
+        assert got["categories"] == [{"id": "agenda", "label": "Agenda"}]
+        monkeypatch.setenv("BIRD_STUDIO_LIBRARY", "0")
+        assert c.get("/api/connectors/catalog").json() == {"candidates": [], "categories": []}
+
+
 def test_connect_an_open_server_from_the_card_browser_storage(world):
     with TestClient(create_app(settings())) as c:
         tok = card(c, "ajoute le connecteur Carnet")["candidates"][0]["token"]

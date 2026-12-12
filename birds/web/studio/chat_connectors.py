@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from birds.harness import guard, mcp_github
@@ -443,6 +443,30 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
             raise fail(409 if e.code.startswith("limit_") else 502, e.code if e.code in MESSAGES else "store_unreachable", lang) from None
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
             raise fail(502, "store_unreachable", lang) from None
+
+    @app.get("/api/connectors/catalog")
+    async def connectors_catalog(request: Request, lang: str = "fr") -> JSONResponse:
+        """List reviewed options without contacting a publisher. Only a click starts the live handshake."""
+        from birds.harness.tools.connectors import _from_catalogue
+
+        from . import connectors
+
+        guard_request(request)
+        access(request)
+        lg = _lang(lang)
+        try:
+            catalog = connectors.public()
+        except (OSError, ValueError):
+            raise fail(503, "catalogue_unavailable", lg) from None
+        candidates = []
+        for entry in catalog["connectors"]:
+            candidate = _from_catalogue(entry, lg)
+            example = (entry.get("example") or {}).get(lg)
+            # Studio's editor has no OAuth dialog. The chat has PKCE and asks for approval on the service.
+            candidates.append({**candidate, "token": card_token(candidate, cfg.secret), "category": entry["category"],
+                               "uses": [example] if example else []})
+        return JSONResponse({"categories": [{"id": c["id"], "label": c[lg]} for c in catalog["categories"]],
+                             "candidates": candidates}, headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/connectors")
     async def connectors_list(request: Request) -> dict:

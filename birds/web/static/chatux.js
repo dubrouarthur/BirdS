@@ -2,7 +2,7 @@
 // box while Bird answers (queue-data.js), the search sources and speed in « + Outils » (search-scope-data.js). Strings:
 // chatux-i18n.js; styles: chatux.css. Pure logic is tested in tests/js/queue.test.mjs and search-scope.test.mjs, the
 // whole in tests/e2e/chat_ux.spec.js.
-import { announce, h, icon, store, t } from "./core.js";
+import { announce, button, h, icon, store, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CHATUX_STRINGS } from "./chatux-i18n.js";
 import * as Q from "./queue-data.js";
@@ -253,6 +253,21 @@ export function runAskRow({ onLeave } = {}) {
   );
   row.addEventListener("mousedown", (e) => e.preventDefault());
   return row;
+}
+
+/** Keep the catalogue separate from slash commands so opening it never changes the draft. */
+export function toolsHeader(title, onOpen, onLeave) {
+  const browse = button("btn-outline btn-small", "connect_mcp", t("ss.connectors"), onOpen, {
+    "data-act": "cn-catalog", "aria-haspopup": "dialog",
+    onmousedown: (e) => e.preventDefault(),
+    onkeydown: (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onLeave();
+    },
+  });
+  return h("div", { class: "ss-head" }, h("p", { class: "eyebrow", text: title }), browse);
 }
 
 /** The « Recherche » part at the foot of « + Outils »: two small groups of radios (sources, speed) and one line

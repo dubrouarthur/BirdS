@@ -222,12 +222,16 @@
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);
 }
+.ss-head,
 .ra-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-block-size: 36px;
+}
+.ss-head {
+  margin-block-end: 6px;
 }
 .ra-label {
   font-size: 0.9rem;
@@ -260,9 +264,35 @@
     min-block-size: 36px;
   }
 }
-@media (max-width: 640px) {
-  /* with the Bird Runner row the foot is tall: on a phone it scrolls with the list instead of covering it */
-  .ss-box:has(.ra-box) {
+/* On short screens the search, notepad and runner controls can consume the whole menu.
+   Give quick actions and settings one scroll area. A typed slash keeps its compact list. */
+@media (max-width: 760px), (max-height: 700px) {
+  .slash:not([hidden]):has(> .ss-head) {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block-start: 56px;
+  }
+  .slash > .ss-head {
+    position: sticky;
+    inset-block-start: -6px;
+    background: var(--surface);
+    z-index: 1;
+    margin: -6px -6px 6px;
+    padding: 6px;
+    border-block-end: 1px solid var(--line);
+  }
+  .slash > .ss-head + #slash-list {
+    flex: none;
+    max-block-size: none;
+    overflow: visible;
+  }
+  .slash > .ss-box {
     position: static;
+  }
+}
+@media (max-height: 660px) {
+  /* Leave room for the header, message box and send button with browser controls visible. */
+  .main.is-home .slash:not([hidden]):has(> .ss-head) {
+    max-block-size: min(66dvh, max(120px, 100dvh - 180px));
   }
 }

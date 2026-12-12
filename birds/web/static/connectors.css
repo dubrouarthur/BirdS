@@ -312,3 +312,12 @@
     color-scheme: dark;
   }
 }
+
+.cn-browse {
+  justify-self: start;
+}
+.cn-panel-body {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}

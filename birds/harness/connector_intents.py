@@ -19,7 +19,9 @@ KNOWN = (
     "hubspot", "figma", "canva", "context7", "hugging face", "huggingface", "cloudflare", "deepwiki", "airtable",
     "monday", "todoist", "intercom", "paypal", "square", "dropbox", "box", "zapier", "google drive", "gmail",
     "google agenda", "google calendar", "outlook", "supabase", "vercel", "netlify", "neon", "shopify", "webflow",
-    "clickup", "trello", "miro", "zendesk", "salesforce", "pipedrive", "attio", "plaid", "data.gouv",
+    "clickup", "trello", "miro", "zendesk", "salesforce", "pipedrive", "attio", "plaid", "data.gouv", "microsoft learn", "exa",
+    "openai docs", "langchain", "firecrawl", "perplexity", "postman", "railway", "amplitude", "posthog",
+    "mermaid chart", "tavily",
 )  # fmt: skip
 _KNOWN = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in KNOWN) + r")\b", re.I)
 CUE = re.compile(r"\b(?:connecteurs?|connectors?|serveurs?\s+mcp|mcp\s+servers?|mcp)\b", re.I)

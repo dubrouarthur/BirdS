@@ -736,7 +736,14 @@ def test_static_payload_budget():
     images = academy / "img"
     assert sum(p.stat().st_size for p in images.iterdir()) < 3_600_000
     assert sum(p.stat().st_size for p in academy.rglob("*") if p.is_file() and images not in p.parents) < 1_600_000
-    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type, media, academy} & set(p.parents))
+    # The catalogue is fetched only when opened. Account for the optional connector UI separately.
+    # Keep connectors-data.js, loaded on first interaction, in the chat's own budget.
+    connector_ui = {STATIC_DIR / name for name in (
+        "connectors-catalog.js", "connectors-catalog.css", "connectors-i18n.js", "connectors.js", "connectors.css"
+    )}
+    assert sum(p.stat().st_size for p in connector_ui) < 54_000
+    total = sum(p.stat().st_size for p in files if p not in connector_ui
+                and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
     # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
     # the console, preload="none"), never with the chat: its own budget, outside the page's
@@ -1173,7 +1180,8 @@ def test_static_payload_budget():
     # the console of Bird Runner moved into the turn's details (11/12/2026, owner: « pas besoin d'afficher le runner
     # dans l'UI si on clique pas sur le détail du think »): the step's console, the run's pictures card, FR/EN;
     # +5.6 kB: measured 5540855, ceiling 5542000
-    assert total < 5542000, f"static payload is {total} bytes"
+    # Connector UI budget moved above, including the new catalogue. Chat without it measured 5,506,600.
+    assert total < 5_511_000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

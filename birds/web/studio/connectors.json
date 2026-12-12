@@ -1,150 +1,127 @@
 {
   "version": 1,
-  "reviewed": "2026-12-09",
+  "reviewed": "2026-12-12",
   "categories": [
-    {"id": "public-data", "fr": "Données publiques", "en": "Public data"},
-    {"id": "documentation", "fr": "Documentation", "en": "Documentation"},
-    {"id": "development", "fr": "Développement", "en": "Development"},
-    {"id": "ai", "fr": "IA et modèles", "en": "AI and models"},
-    {"id": "productivity", "fr": "Productivité", "en": "Productivity"},
-    {"id": "payments", "fr": "Paiement", "en": "Payments"}
+    {
+      "id": "productivity",
+      "fr": "Travail en équipe",
+      "en": "Teamwork"
+    },
+    {
+      "id": "design",
+      "fr": "Création",
+      "en": "Design"
+    },
+    {
+      "id": "public-data",
+      "fr": "Recherche et données",
+      "en": "Search and data"
+    },
+    {
+      "id": "documentation",
+      "fr": "Documentation",
+      "en": "Documentation"
+    },
+    {
+      "id": "development",
+      "fr": "Développement",
+      "en": "Development"
+    },
+    {
+      "id": "platforms",
+      "fr": "Hébergement et bases",
+      "en": "Cloud and databases"
+    },
+    {
+      "id": "ai",
+      "fr": "IA et modèles",
+      "en": "AI and models"
+    },
+    {
+      "id": "business",
+      "fr": "Relation client",
+      "en": "Customer support"
+    },
+    {
+      "id": "payments",
+      "fr": "Paiements",
+      "en": "Payments"
+    },
+    {
+      "id": "analysis",
+      "fr": "Analyse et suivi",
+      "en": "Analytics"
+    }
   ],
   "connectors": [
     {
-      "id": "context7",
-      "name": "Context7",
-      "publisher": "Upstash",
-      "monogram": "C7",
-      "category": "documentation",
+      "id": "notion",
+      "name": "Notion",
+      "publisher": "Notion",
+      "monogram": "No",
+      "category": "productivity",
       "description": {
-        "fr": "La documentation à jour des bibliothèques, SDK et API, pour les questions de code.",
-        "en": "Up-to-date documentation of libraries, SDKs and APIs, for coding questions."
+        "fr": "Chercher, lire et mettre à jour votre espace Notion.",
+        "en": "Search, read and update your Notion workspace."
       },
-      "url": "https://mcp.context7.com/mcp",
+      "example": {
+        "fr": "Résume les décisions du dernier compte rendu.",
+        "en": "Summarize decisions from the latest meeting notes."
+      },
+      "url": "https://mcp.notion.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.notion/mcp",
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "data-gouv",
+      "name": "data.gouv.fr",
+      "publisher": "DINUM",
+      "monogram": "FR",
+      "category": "public-data",
+      "description": {
+        "fr": "Rechercher des jeux de données publics français et leurs sources.",
+        "en": "Find French public datasets and their sources."
+      },
+      "example": {
+        "fr": "Trouve les données sur les pistes cyclables de ma ville.",
+        "en": "Find open data on cycling lanes in my city."
+      },
+      "url": "https://mcp.data.gouv.fr/mcp",
       "status": "available",
       "auth": {
-        "kind": "none",
-        "optional_token": true,
-        "token_url": "https://context7.com",
-        "token_note": {
-          "fr": "Facultatif : le registre MCP déclare une clé d'API Context7 acceptée dans l'en-tête Authorization.",
-          "en": "Optional: the MCP registry declares a Context7 API key accepted in the Authorization header."
-        }
+        "kind": "none"
       },
       "sends": {
-        "fr": "le nom de la bibliothèque cherchée et votre question",
-        "en": "the name of the library looked up and your question"
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
       },
-      "registry": "io.github.upstash/context7",
       "verified": {
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "result": "open",
-        "server": "Context7 4.9.8",
-        "tools": 2,
-        "read_only": 2,
+        "server": "data.gouv.fr MCP server 1.30.0",
+        "tools": 10,
+        "read_only": 10,
         "what": {
-          "fr": "initialize et tools/list réussis sans compte ; 2 outils, tous déclarés en lecture seule.",
-          "en": "initialize and tools/list succeeded without an account; 2 tools, all declared read-only."
-        }
-      }
-    },
-    {
-      "id": "cloudflare-docs",
-      "name": "Cloudflare Docs",
-      "publisher": "Cloudflare",
-      "monogram": "CD",
-      "category": "documentation",
-      "description": {
-        "fr": "Chercher dans la documentation de Cloudflare.",
-        "en": "Search the Cloudflare documentation."
-      },
-      "url": "https://docs.mcp.cloudflare.com/mcp",
-      "status": "available",
-      "auth": {"kind": "none"},
-      "sends": {
-        "fr": "les mots de votre recherche",
-        "en": "the words of your search"
-      },
-      "registry": "com.cloudflare.mcp/mcp",
-      "verified": {
-        "date": "2026-12-09",
-        "result": "open",
-        "server": "docs-ai-search 0.5.0",
-        "tools": 2,
-        "read_only": 2,
-        "what": {
-          "fr": "initialize et tools/list réussis sans compte ; 2 outils, tous déclarés en lecture seule.",
-          "en": "initialize and tools/list succeeded without an account; 2 tools, all declared read-only."
-        }
-      }
-    },
-    {
-      "id": "deepwiki",
-      "name": "DeepWiki",
-      "publisher": "DeepWiki (Devin)",
-      "monogram": "DW",
-      "category": "documentation",
-      "description": {
-        "fr": "Lire la documentation d'un dépôt GitHub public et lui poser des questions.",
-        "en": "Read the documentation of a public GitHub repository and ask it questions."
-      },
-      "url": "https://mcp.deepwiki.com/mcp",
-      "status": "available",
-      "auth": {"kind": "none"},
-      "sends": {
-        "fr": "le nom du dépôt (propriétaire/dépôt) et votre question",
-        "en": "the repository name (owner/repo) and your question"
-      },
-      "registry": null,
-      "docs_url": "https://mcp.deepwiki.com/",
-      "verified": {
-        "date": "2026-12-09",
-        "result": "open",
-        "server": "DeepWiki 4.0.2",
-        "tools": 3,
-        "read_only": 0,
-        "what": {
-          "fr": "initialize et tools/list réussis sans compte ; 3 outils, aucun ne se déclare en lecture seule : Bird demande votre accord avant chaque appel.",
-          "en": "initialize and tools/list succeeded without an account; 3 tools, none declares itself read-only: Bird asks before every call."
-        }
-      }
-    },
-    {
-      "id": "huggingface",
-      "name": "Hugging Face",
-      "publisher": "Hugging Face",
-      "monogram": "HF",
-      "category": "ai",
-      "description": {
-        "fr": "Le Hub Hugging Face : modèles, jeux de données, Spaces et articles.",
-        "en": "The Hugging Face Hub: models, datasets, Spaces and papers."
-      },
-      "url": "https://huggingface.co/mcp",
-      "status": "available",
-      "auth": {
-        "kind": "none",
-        "optional_token": true,
-        "token_url": "https://huggingface.co/settings/tokens",
-        "token_note": {
-          "fr": "Facultatif : un jeton d'accès Hugging Face relie le connecteur à votre compte (le registre MCP le déclare dans l'en-tête Authorization). Préférez un jeton en lecture.",
-          "en": "Optional: a Hugging Face access token links the connector to your account (the MCP registry declares it in the Authorization header). Prefer a read token."
-        }
-      },
-      "sends": {
-        "fr": "votre recherche et les noms des dépôts consultés",
-        "en": "your search and the names of the repositories looked up"
-      },
-      "registry": "co.huggingface/hf-mcp-server",
-      "docs_url": "https://huggingface.co/docs/hub/agents-mcp",
-      "verified": {
-        "date": "2026-12-09",
-        "result": "open",
-        "server": "co.huggingface/mcp 0.5.5",
-        "tools": 11,
-        "read_only": 3,
-        "what": {
-          "fr": "initialize et tools/list réussis sans compte ; 11 outils dont 3 déclarés en lecture seule. Connexion avec jeton non essayée (aucun compte de test).",
-          "en": "initialize and tools/list succeeded without an account; 11 tools, 3 declared read-only. Connection with a token not tried (no test account)."
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
         }
       }
     },
@@ -158,6 +135,10 @@
         "fr": "Dépôts, tickets, pull requests et workflows GitHub.",
         "en": "GitHub repositories, issues, pull requests and workflows."
       },
+      "example": {
+        "fr": "Quels tickets restent ouverts dans le dépôt ?",
+        "en": "Which issues are still open in this repository?"
+      },
       "url": "https://api.githubcopilot.com/mcp/",
       "status": "available",
       "auth": {
@@ -168,13 +149,13 @@
           "en": "A GitHub personal access token (the MCP registry declares \"PAT or App token\" in the Authorization header). Give it the narrowest rights you can."
         }
       },
+      "registry": "io.github.github/github-mcp-server",
       "sends": {
         "fr": "les noms des dépôts, vos recherches et, pour les outils qui écrivent, le contenu à créer",
         "en": "repository names, your searches and, for tools that write, the content to create"
       },
-      "registry": "io.github.github/github-mcp-server",
       "verified": {
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "result": "unauthorized",
         "server": "",
         "tools": null,
@@ -186,28 +167,107 @@
       }
     },
     {
-      "id": "notion",
-      "name": "Notion",
-      "publisher": "Notion",
-      "monogram": "No",
-      "category": "productivity",
+      "id": "canva",
+      "name": "Canva",
+      "publisher": "Canva",
+      "monogram": "Ca",
+      "category": "design",
       "description": {
-        "fr": "Chercher, lire et mettre à jour votre espace Notion.",
-        "en": "Search, read and update your Notion workspace."
+        "fr": "Retrouver des présentations et des visuels dans Canva.",
+        "en": "Find presentations and graphics in Canva."
       },
-      "url": "https://mcp.notion.com/mcp",
+      "example": {
+        "fr": "Retrouve les diapositives du bilan trimestriel.",
+        "en": "Find the slides from the quarterly review."
+      },
+      "url": "https://mcp.canva.com/mcp",
       "status": "soon",
-      "auth": {"kind": "oauth"},
-      "registry": "com.notion/mcp",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
       "verified": {
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "result": "unauthorized",
         "server": "",
         "tools": null,
         "read_only": null,
         "what": {
-          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (métadonnées publiées, enregistrement dynamique du client, PKCE S256).",
-          "en": "The server answers 401 and points to an OAuth sign-in (metadata published, dynamic client registration, PKCE S256)."
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "atlassian",
+      "name": "Jira et Confluence",
+      "publisher": "Atlassian",
+      "monogram": "At",
+      "category": "productivity",
+      "description": {
+        "fr": "Suivre les tickets Jira et consulter la documentation Confluence.",
+        "en": "Follow Jira issues and consult Confluence documentation."
+      },
+      "example": {
+        "fr": "Résume les tickets bloqués de cette semaine.",
+        "en": "Summarize blocked issues from this week."
+      },
+      "url": "https://mcp.atlassian.com/v1/mcp/authv2",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "publisher": "Airtable",
+      "monogram": "Ai",
+      "category": "productivity",
+      "description": {
+        "fr": "Explorer des bases partagées et retrouver des enregistrements.",
+        "en": "Browse shared bases and find records."
+      },
+      "example": {
+        "fr": "Quels lancements du trimestre figurent dans ma base ?",
+        "en": "Which launches this quarter are in my base?"
+      },
+      "url": "https://mcp.airtable.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
         }
       }
     },
@@ -221,19 +281,501 @@
         "fr": "Trouver et gérer les tickets, projets et documents de votre espace Linear.",
         "en": "Find and manage issues, projects and documents in your Linear workspace."
       },
+      "example": {
+        "fr": "Classe mes tickets par priorité.",
+        "en": "Group my issues by priority."
+      },
       "url": "https://mcp.linear.app/mcp",
       "status": "soon",
-      "auth": {"kind": "oauth"},
+      "auth": {
+        "kind": "oauth"
+      },
       "registry": "app.linear/linear",
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
       "verified": {
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "result": "unauthorized",
         "server": "",
         "tools": null,
         "read_only": null,
         "what": {
-          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (métadonnées publiées, enregistrement dynamique du client, PKCE S256).",
-          "en": "The server answers 401 and points to an OAuth sign-in (metadata published, dynamic client registration, PKCE S256)."
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "microsoft-learn",
+      "name": "Microsoft Learn",
+      "publisher": "Microsoft",
+      "monogram": "MS",
+      "category": "documentation",
+      "description": {
+        "fr": "Consulter les guides officiels de Microsoft et trouver des exemples de code.",
+        "en": "Read official Microsoft guides and find code examples."
+      },
+      "example": {
+        "fr": "Comment filtrer une table avec Power Query ?",
+        "en": "How can I filter a table with Power Query?"
+      },
+      "url": "https://learn.microsoft.com/api/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "sends": {
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Microsoft Learn MCP Server 1.0.0",
+        "tools": 3,
+        "read_only": 3,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "exa",
+      "name": "Exa",
+      "publisher": "Exa",
+      "monogram": "Ex",
+      "category": "public-data",
+      "description": {
+        "fr": "Rechercher des pages web et des exemples de code.",
+        "en": "Search the web and find code examples."
+      },
+      "example": {
+        "fr": "Trouve des sources récentes sur la mobilité douce.",
+        "en": "Find recent sources on active travel."
+      },
+      "url": "https://mcp.exa.ai/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "sends": {
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "exa-search-server 3.7.0",
+        "tools": 2,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "miro",
+      "name": "Miro",
+      "publisher": "Miro",
+      "monogram": "Mi",
+      "category": "design",
+      "description": {
+        "fr": "Explorer les idées et les notes de tableaux collaboratifs.",
+        "en": "Explore ideas and notes on shared boards."
+      },
+      "example": {
+        "fr": "Regroupe les idées du dernier atelier.",
+        "en": "Group ideas from our last workshop."
+      },
+      "url": "https://mcp.miro.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "monday",
+      "name": "monday.com",
+      "publisher": "monday.com",
+      "monogram": "Mo",
+      "category": "productivity",
+      "description": {
+        "fr": "Consulter les tâches et échéances des tableaux de projet.",
+        "en": "Review tasks and due dates on project boards."
+      },
+      "example": {
+        "fr": "Quels livrables sont prévus cette semaine ?",
+        "en": "Which deliverables are due this week?"
+      },
+      "url": "https://mcp.monday.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "publisher": "ClickUp",
+      "monogram": "Cu",
+      "category": "productivity",
+      "description": {
+        "fr": "Retrouver des tâches et suivre l’avancement des projets.",
+        "en": "Find tasks and monitor project progress."
+      },
+      "example": {
+        "fr": "Liste mes tâches sans date de livraison.",
+        "en": "List my tasks with no due date."
+      },
+      "url": "https://mcp.clickup.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "railway",
+      "name": "Railway",
+      "publisher": "Railway",
+      "monogram": "Rw",
+      "category": "platforms",
+      "description": {
+        "fr": "Consulter les services et les déploiements Railway.",
+        "en": "Inspect Railway services and deployments."
+      },
+      "example": {
+        "fr": "Résume le dernier déploiement de mon application.",
+        "en": "Summarize my latest app deployment."
+      },
+      "url": "https://mcp.railway.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "publisher": "Supabase",
+      "monogram": "Su",
+      "category": "platforms",
+      "description": {
+        "fr": "Explorer les projets et le schéma des bases PostgreSQL.",
+        "en": "Explore projects and PostgreSQL database schemas."
+      },
+      "example": {
+        "fr": "Décris les relations entre mes tables.",
+        "en": "Explain the relationships between my tables."
+      },
+      "url": "https://mcp.supabase.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "publisher": "Vercel",
+      "monogram": "Ve",
+      "category": "platforms",
+      "description": {
+        "fr": "Retrouver un déploiement et comprendre un échec de compilation.",
+        "en": "Find deployments and understand build failures."
+      },
+      "example": {
+        "fr": "Pourquoi ma dernière compilation a-t-elle échoué ?",
+        "en": "Why did my last build fail?"
+      },
+      "url": "https://mcp.vercel.com",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "publisher": "GitLab",
+      "monogram": "GL",
+      "category": "development",
+      "description": {
+        "fr": "Consulter des projets, tickets et demandes de fusion.",
+        "en": "Review projects, issues and merge requests."
+      },
+      "example": {
+        "fr": "Quelles demandes de fusion attendent une revue ?",
+        "en": "Which merge requests are awaiting review?"
+      },
+      "url": "https://gitlab.com/api/v4/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "context7",
+      "name": "Context7",
+      "publisher": "Upstash",
+      "monogram": "C7",
+      "category": "documentation",
+      "description": {
+        "fr": "La documentation à jour des bibliothèques, SDK et API, pour les questions de code.",
+        "en": "Up-to-date documentation of libraries, SDKs and APIs, for coding questions."
+      },
+      "example": {
+        "fr": "Montre un exemple de pagination dans React.",
+        "en": "Find a React pagination example."
+      },
+      "url": "https://mcp.context7.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none",
+        "optional_token": true,
+        "token_url": "https://context7.com",
+        "token_note": {
+          "fr": "Facultatif : le registre MCP déclare une clé d'API Context7 acceptée dans l'en-tête Authorization.",
+          "en": "Optional: the MCP registry declares a Context7 API key accepted in the Authorization header."
+        }
+      },
+      "registry": "io.github.upstash/context7",
+      "sends": {
+        "fr": "le nom de la bibliothèque cherchée et votre question",
+        "en": "the name of the library looked up and your question"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Context7 4.9.9",
+        "tools": 2,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "publisher": "Hugging Face",
+      "monogram": "HF",
+      "category": "ai",
+      "description": {
+        "fr": "Le Hub Hugging Face : modèles, jeux de données, Spaces et articles.",
+        "en": "The Hugging Face Hub: models, datasets, Spaces and papers."
+      },
+      "example": {
+        "fr": "Compare les fiches de deux modèles de traduction.",
+        "en": "Compare the model cards of two translation models."
+      },
+      "url": "https://huggingface.co/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none",
+        "optional_token": true,
+        "token_url": "https://huggingface.co/settings/tokens",
+        "token_note": {
+          "fr": "Facultatif : un jeton d'accès Hugging Face relie le connecteur à votre compte (le registre MCP le déclare dans l'en-tête Authorization). Préférez un jeton en lecture.",
+          "en": "Optional: a Hugging Face access token links the connector to your account (the MCP registry declares it in the Authorization header). Prefer a read token."
+        }
+      },
+      "registry": "co.huggingface/hf-mcp-server",
+      "docs_url": "https://huggingface.co/docs/hub/agents-mcp",
+      "sends": {
+        "fr": "votre recherche et les noms des dépôts consultés",
+        "en": "your search and the names of the repositories looked up"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "co.huggingface/mcp 0.5.7",
+        "tools": 3,
+        "read_only": 3,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "publisher": "DeepWiki (Devin)",
+      "monogram": "DW",
+      "category": "documentation",
+      "description": {
+        "fr": "Lire la documentation d'un dépôt GitHub public et lui poser des questions.",
+        "en": "Read the documentation of a public GitHub repository and ask it questions."
+      },
+      "example": {
+        "fr": "Explique la structure de ce dépôt public.",
+        "en": "Explain the structure of this public repository."
+      },
+      "url": "https://mcp.deepwiki.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "docs_url": "https://mcp.deepwiki.com/",
+      "sends": {
+        "fr": "le nom du dépôt (propriétaire/dépôt) et votre question",
+        "en": "the repository name (owner/repo) and your question"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "DeepWiki 4.0.2",
+        "tools": 3,
+        "read_only": 0,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "cloudflare-docs",
+      "name": "Cloudflare Docs",
+      "publisher": "Cloudflare",
+      "monogram": "CD",
+      "category": "documentation",
+      "description": {
+        "fr": "Chercher dans la documentation de Cloudflare.",
+        "en": "Search the Cloudflare documentation."
+      },
+      "example": {
+        "fr": "Comment configurer un domaine personnalisé ?",
+        "en": "How do I set up a custom domain?"
+      },
+      "url": "https://docs.mcp.cloudflare.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "registry": "com.cloudflare.mcp/mcp",
+      "sends": {
+        "fr": "les mots de votre recherche",
+        "en": "the words of your search"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "docs-ai-search 0.5.0",
+        "tools": 2,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
         }
       }
     },
@@ -247,19 +789,29 @@
         "fr": "Suivi des erreurs, tickets et débogage avec Sentry.",
         "en": "Error monitoring, issue tracking and debugging with Sentry."
       },
+      "example": {
+        "fr": "Résume les erreurs fréquentes de cette version.",
+        "en": "Summarize frequent errors in this release."
+      },
       "url": "https://mcp.sentry.dev/mcp",
       "status": "soon",
-      "auth": {"kind": "oauth"},
+      "auth": {
+        "kind": "oauth"
+      },
       "registry": "io.github.getsentry/sentry-mcp",
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
       "verified": {
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "result": "unauthorized",
         "server": "",
         "tools": null,
         "read_only": null,
         "what": {
-          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (métadonnées publiées, enregistrement dynamique du client, PKCE S256).",
-          "en": "The server answers 401 and points to an OAuth sign-in (metadata published, dynamic client registration, PKCE S256)."
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
         }
       }
     },
@@ -273,19 +825,519 @@
         "fr": "Clients, produits, paiements et plus dans Stripe.",
         "en": "Customers, products, payments and more in Stripe."
       },
+      "example": {
+        "fr": "Retrouve le statut de cette facture.",
+        "en": "Look up the status of this invoice."
+      },
       "url": "https://mcp.stripe.com",
       "status": "soon",
-      "auth": {"kind": "oauth"},
+      "auth": {
+        "kind": "oauth"
+      },
       "registry": "com.stripe/mcp",
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
       "verified": {
-        "date": "2026-12-09",
+        "date": "2026-12-12",
         "result": "unauthorized",
         "server": "",
         "tools": null,
         "read_only": null,
         "what": {
-          "fr": "Le serveur répond 401 et renvoie vers une connexion OAuth (serveur d'autorisation access.stripe.com).",
-          "en": "The server answers 401 and points to an OAuth sign-in (authorization server access.stripe.com)."
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "openai-docs",
+      "name": "Documentation OpenAI",
+      "publisher": "OpenAI",
+      "monogram": "OA",
+      "category": "documentation",
+      "description": {
+        "fr": "Trouver les paramètres et exemples de l’API OpenAI.",
+        "en": "Look up OpenAI API parameters and examples."
+      },
+      "example": {
+        "fr": "Comment structurer une sortie JSON ?",
+        "en": "How do I request structured JSON output?"
+      },
+      "url": "https://developers.openai.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "sends": {
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "openai-docs-mcp 1.0.0",
+        "tools": 5,
+        "read_only": 5,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "langchain-docs",
+      "name": "LangChain Docs",
+      "publisher": "LangChain",
+      "monogram": "LC",
+      "category": "documentation",
+      "description": {
+        "fr": "Chercher des guides dans la documentation de LangChain.",
+        "en": "Search the LangChain documentation for guides."
+      },
+      "example": {
+        "fr": "Trouve le guide de démarrage de LangChain.",
+        "en": "Find the LangChain quickstart guide."
+      },
+      "url": "https://docs.langchain.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "sends": {
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Docs by LangChain 1.0.0",
+        "tools": 3,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "firecrawl-docs",
+      "name": "Firecrawl Docs",
+      "publisher": "Firecrawl",
+      "monogram": "Fi",
+      "category": "documentation",
+      "description": {
+        "fr": "Chercher des guides dans la documentation de Firecrawl.",
+        "en": "Search the Firecrawl documentation for guides."
+      },
+      "example": {
+        "fr": "Trouve le guide de démarrage de Firecrawl.",
+        "en": "Find the Firecrawl quickstart guide."
+      },
+      "url": "https://docs.firecrawl.dev/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "sends": {
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Firecrawl Docs 1.0.0",
+        "tools": 3,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "perplexity-docs",
+      "name": "Perplexity Docs",
+      "publisher": "Perplexity",
+      "monogram": "Pe",
+      "category": "documentation",
+      "description": {
+        "fr": "Chercher des guides dans la documentation de Perplexity.",
+        "en": "Search the Perplexity documentation for guides."
+      },
+      "example": {
+        "fr": "Trouve le guide de démarrage de Perplexity.",
+        "en": "Find the Perplexity quickstart guide."
+      },
+      "url": "https://docs.perplexity.ai/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "sends": {
+        "fr": "les termes de recherche et les références demandées",
+        "en": "your search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Perplexity 1.0.0",
+        "tools": 3,
+        "read_only": 2,
+        "what": {
+          "fr": "Connexion sans compte et liste des outils vérifiées.",
+          "en": "Anonymous connection and tool listing checked."
+        }
+      }
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "publisher": "Neon",
+      "monogram": "Ne",
+      "category": "platforms",
+      "description": {
+        "fr": "Explorer des bases PostgreSQL et leurs branches.",
+        "en": "Inspect PostgreSQL databases and branches."
+      },
+      "example": {
+        "fr": "Quelles branches existent dans ce projet ?",
+        "en": "Which branches exist in this project?"
+      },
+      "url": "https://mcp.neon.tech/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify",
+      "publisher": "Netlify",
+      "monogram": "Nl",
+      "category": "platforms",
+      "description": {
+        "fr": "Suivre les sites hébergés et les déploiements.",
+        "en": "Review hosted sites and deployments."
+      },
+      "example": {
+        "fr": "Résume les derniers déploiements du site.",
+        "en": "Summarize recent site deployments."
+      },
+      "url": "https://mcp.netlify.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "webflow",
+      "name": "Webflow",
+      "publisher": "Webflow",
+      "monogram": "Wf",
+      "category": "design",
+      "description": {
+        "fr": "Retrouver les pages et collections de son site.",
+        "en": "Find website pages and collections."
+      },
+      "example": {
+        "fr": "Quels articles figurent dans la collection du blog ?",
+        "en": "Which articles appear in the blog collection?"
+      },
+      "url": "https://mcp.webflow.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "mermaid-chart",
+      "name": "Mermaid Chart",
+      "publisher": "Mermaid Chart",
+      "monogram": "Mc",
+      "category": "design",
+      "description": {
+        "fr": "Travailler sur des diagrammes et des schémas de processus.",
+        "en": "Work with diagrams and process charts."
+      },
+      "example": {
+        "fr": "Prépare un schéma de ce processus de livraison.",
+        "en": "Draft a diagram of this delivery process."
+      },
+      "url": "https://mcp.mermaidchart.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "intercom",
+      "name": "Intercom",
+      "publisher": "Intercom",
+      "monogram": "Ic",
+      "category": "business",
+      "description": {
+        "fr": "Retrouver et synthétiser les demandes de support.",
+        "en": "Find and summarize support conversations."
+      },
+      "example": {
+        "fr": "Quelles questions reviennent le plus cette semaine ?",
+        "en": "Which questions came up most often this week?"
+      },
+      "url": "https://mcp.intercom.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "posthog",
+      "name": "PostHog",
+      "publisher": "PostHog",
+      "monogram": "Ph",
+      "category": "analysis",
+      "description": {
+        "fr": "Comprendre les usages d’un produit et ses indicateurs.",
+        "en": "Understand product usage and key metrics."
+      },
+      "example": {
+        "fr": "Quels événements mesurent l’inscription ?",
+        "en": "Which events track signup?"
+      },
+      "url": "https://mcp.posthog.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "amplitude",
+      "name": "Amplitude",
+      "publisher": "Amplitude",
+      "monogram": "Am",
+      "category": "analysis",
+      "description": {
+        "fr": "Explorer les indicateurs et tableaux de bord produit.",
+        "en": "Explore product metrics and dashboards."
+      },
+      "example": {
+        "fr": "Résume la rétention du dernier trimestre.",
+        "en": "Summarize last quarter’s retention."
+      },
+      "url": "https://mcp.amplitude.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "publisher": "Postman",
+      "monogram": "Pm",
+      "category": "development",
+      "description": {
+        "fr": "Retrouver les collections et les exemples de requêtes API.",
+        "en": "Find collections and example API requests."
+      },
+      "example": {
+        "fr": "Liste les requêtes de cette collection.",
+        "en": "List requests in this collection."
+      },
+      "url": "https://mcp.postman.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "publisher": "PayPal",
+      "monogram": "PP",
+      "category": "payments",
+      "description": {
+        "fr": "Consulter ses transactions et ses factures PayPal.",
+        "en": "Review PayPal transactions and invoices."
+      },
+      "example": {
+        "fr": "Retrouve la facture de cette commande.",
+        "en": "Find the invoice for this order."
+      },
+      "url": "https://mcp.paypal.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily",
+      "publisher": "Tavily",
+      "monogram": "Ta",
+      "category": "public-data",
+      "description": {
+        "fr": "Chercher et synthétiser des sources sur le web.",
+        "en": "Find and summarize web sources."
+      },
+      "example": {
+        "fr": "Trouve les publications récentes sur les transports publics.",
+        "en": "Find recent reports on public transit."
+      },
+      "url": "https://mcp.tavily.com/mcp/",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "sends": {
+        "fr": "les termes de recherche, les identifiants des éléments et le contenu nécessaire à l’action demandée",
+        "en": "search terms, item identifiers and the content needed for the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery and registration URL checked. Tools are confirmed after you sign in from chat."
         }
       }
     }

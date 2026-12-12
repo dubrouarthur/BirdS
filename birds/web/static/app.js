@@ -2622,8 +2622,11 @@ function updateSlash() {
       h("p", { class: "eyebrow", id, role: "presentation", text: label }),
       h("ul", { role: "none" }, list.map((a, k) => row(a, from + k))),
     );
+  const title = t(withDoc() ? "qa.withdoc" : "qa.title");
+  const header = slashBrowse && CU ? CU.toolsHeader(title, openChatConnectors, closeTools)
+    : mine ? null : h("p", { class: "eyebrow", text: title });
   menu.replaceChildren(
-    ...(mine ? [] : [h("p", { class: "eyebrow", text: t(withDoc() ? "qa.withdoc" : "qa.title") })]),
+    ...(header ? [header] : []),
     h(
       "ul",
       { role: "listbox", id: "slash-list", "aria-label": t("qa.title") },
@@ -2644,6 +2647,15 @@ function updateSlash() {
     `slash-${matches[slashIndex].key}`,
   );
   menu.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+}
+async function openChatConnectors() {
+  closeTools();
+  try {
+    const [, connectors] = await Promise.all([loadConnectorsData(), import("./connectors.js")]);
+    if (state.view === "chat") await connectors.openConnectorCatalog(input());
+  } catch {
+    toast(t("lazy.failed"), "error", { action: { label: t("lazy.reload"), run: () => location.reload() } });
+  }
 }
 /** « + Outils » closed, the message box focused again (Escape from the search choice). */
 function closeTools() {

@@ -126,9 +126,9 @@ function connectedLine(name, tools) {
     names.length > 0 && h("span", { class: "cn-done-tools muted", text: names.join(" · ") + (n > names.length ? " …" : "") }));
 }
 
-function candidateEl(c) {
+function candidateEl(c, { saved, onConnected } = {}) {
   const status = h("div", { class: "cn-status", "aria-live": "polite" });
-  const details = facts(c);
+  const details = facts(c, saved);
   let act = null;
   const showConnected = (got) => {
     const card = act.closest(".widget-connector");
@@ -138,9 +138,11 @@ function candidateEl(c) {
     details.replaceWith(facts(c, got.connected));
     status.replaceChildren(connectedLine(got.connected?.label || c.name, got.tools || got.connected?.tools));
     announce(t("cn.connected.toast", { name: got.connected?.label || c.name }));
+    onConnected?.(got.connected);
   };
   const fail = (err) => {
     status.replaceChildren(h("p", { class: "cn-error", role: "alert" }, icon("alert"), h("span", { text: err.message || t("cn.error") })));
+    if (onConnected) status.focus(); // the catalogue action stays visible even when the error is below the fold
   };
   const start = async () => {
     act.setAttribute("aria-busy", "true");
@@ -153,7 +155,8 @@ function candidateEl(c) {
         keep(got);
         showConnected(got);
         toast(t("cn.connected.toast", { name: got.connected.label }), "ok");
-      } else if (got.needs === "token") openTokenSheet(c, got, act, showConnected);
+      } else if (!act.isConnected) return; // the person already left the catalogue detail
+      else if (got.needs === "token") openTokenSheet(c, got, act, showConnected);
       else if (got.needs === "oauth") openOAuthSheet(c, got, act, showConnected);
       else throw new Error(t("cn.error"));
     } catch (err) {
@@ -178,12 +181,12 @@ function candidateEl(c) {
       h("div", { class: "cn-id" },
         h("p", { class: "cn-name", text: c.name }),
         h("p", { class: "cn-by muted", text: by })),
-      act || (c.state === "linked" && h("span", { class: "tag cn-linked" }, icon("check"), h("span", { text: t("cn.linked") })))),
+      act || (c.state === "linked" && h("span", { class: "tag cn-linked" }, icon("check"), h("span", { text: t(saved ? "cn.catalog.added" : "cn.linked") })))),
     status,
     c.description && h("p", { class: "cn-desc", text: c.description }),
     details,
     h("p", { class: "cn-src muted" },
-      h("span", { text: `${t("cn.source")}${lang() === "en" ? ":" : " :"} ${t(sk, sv)}` }),
+      c.source === "bird" && !c.verified ? null : h("span", { text: `${t("cn.source")}${lang() === "en" ? ":" : " :"} ${t(sk, sv)}` }),
       c.docs && " · ", c.docs && ext(c.docs, t("cn.docs")),
       c.repo && " · ", c.repo && ext(c.repo, t("cn.repo"))));
 }
@@ -219,13 +222,14 @@ export function renderConnector(w) {
     const empty = h("p", { class: "widget-note", text: mode === "remove" ? t("cn.remove.none", { q: String(w.query || "").slice(0, 60) }) : `${t("cn.mine.none")} ${t("cn.mine.try")}` });
     if (!list.length) el.append(empty);
     const rows = list.length ? list : D.mineOf(w);
+    if (!rows.length) el.append(catalogButton());
     if (rows.length) el.append(mineEl(rows, { onGone: () => el.querySelector(".cn-mine li") || el.querySelector(".cn-mine").replaceWith(h("p", { class: "widget-note", text: t("cn.mine.none") })) }));
     return el;
   }
   const cands = D.candidates(w);
   if (!cands.length) {
     const why = w.registry_down ? t("cn.registry.down") : t("cn.none", { q: String(w.query || "").slice(0, 60) });
-    el.append(h("p", { class: "widget-note", role: w.registry_down ? "status" : null, text: why }));
+    el.append(h("p", { class: "widget-note", role: w.registry_down ? "status" : null, text: why }), catalogButton());
     return el;
   }
   el.append(
@@ -350,39 +354,58 @@ function openOAuthSheet(c, got, act, onDone) {
 
 // — « Connecteurs » in Réglages
 
-/** The settings section: the person's connectors (the account's, or this browser's), each with « Retirer ». */
+async function savedList() {
+  const owner = hooks.owner();
+  const st = storage();
+  if (owner) {
+    const got = await api("/api/connectors");
+    if (got.storage === "account") {
+      const list = got.connectors.map(D.cleanRecord).filter(Boolean);
+      D.setAccountCount(st, owner, list.length);
+      return { list, where: "cn.set.account" };
+    }
+  }
+  return { list: D.readLocal(st), where: "cn.set.browser" };
+}
+
+// Shared by Settings and the chat's tools menu. Browsing never contacts a third-party service.
+export async function openConnectorCatalog(trigger = document.activeElement) {
+  sheet();
+  try {
+    const { openCatalog } = await import("./connectors-catalog.js");
+    return openCatalog(trigger, { load: () => api(`/api/connectors/catalog?lang=${lang()}`), savedList, candidateEl, removeAsk });
+  } catch {
+    toast(t("cn.set.down"), "error");
+  }
+}
+
+function catalogButton() {
+  return button("btn-outline cn-browse", "plus", t("cn.catalog.browse"), (e) => openConnectorCatalog(e.currentTarget),
+    { "data-act": "cn-catalog", "aria-haspopup": "dialog" });
+}
+
 export function connectorsPanel() {
   sheet();
   const section = h("section", { class: "panel cn-panel", id: "reglages-connecteurs", "aria-labelledby": "cn-set-title" });
-  const head = [h("h3", { id: "cn-set-title", text: t("cn.set.title") }), h("p", { class: "hint", text: t("cn.set.lead") })];
+  const body = h("div", { class: "cn-panel-body" });
+  section.append(h("h3", { id: "cn-set-title", text: t("cn.set.title") }), h("p", { class: "hint", text: t("cn.set.lead") }),
+    catalogButton(), body);
   const draw = async () => {
-    const owner = hooks.owner();
-    const st = storage();
-    let list = [];
-    let where = "cn.set.browser";
-    if (owner) {
-      section.replaceChildren(...head, h("p", { class: "hint", role: "status", text: t("cn.set.loading") }));
-      try {
-        const got = await api("/api/connectors");
-        if (got.storage === "account") {
-          list = (got.connectors || []).map(D.cleanRecord).filter(Boolean);
-          where = "cn.set.account";
-          if (st) D.setAccountCount(st, owner, list.length);
-        } else list = st ? D.readLocal(st) : [];
-      } catch {
-        const retry = button("btn-outline btn-small", null, t("cn.retry"), draw);
-        section.replaceChildren(...head, h("p", { class: "hint", role: "alert", text: t("cn.set.down") }), retry);
-        return;
-      }
-    } else list = st ? D.readLocal(st) : [];
-    const rows = list.map((r) => ({ id: r.id, label: r.label, host: D.hostOf(r.url), auth: r.auth.kind, tools: r.tools }));
-    section.replaceChildren(...head,
-      rows.length ? mineEl(rows) : h("p", { class: "cn-empty" }, h("span", { text: t("cn.mine.none") }), " ", h("span", { class: "muted", text: t("cn.mine.try") })),
-      // (replaceChildren writes `false` as the text « false »: audit 11/12/2026 defect 5)
-      ...(rows.length > 0 ? [h("p", { class: "hint cn-where" }, icon("shield"), h("span", { text: t(where) }))] : []));
+    body.replaceChildren(h("p", { class: "hint", role: "status", text: t("cn.set.loading") }));
+    try {
+      const { list, where } = await savedList();
+      const rows = list.map((r) => ({ id: r.id, label: r.label, host: D.hostOf(r.url), auth: r.auth.kind, tools: r.tools }));
+      if (rows.length) body.replaceChildren(mineEl(rows),
+        h("p", { class: "hint cn-where" }, icon("shield"), h("span", { text: t(where) })));
+      else body.replaceChildren(h("p", { class: "hint", text: t("cn.mine.none") }));
+    } catch {
+      const retry = button("btn-outline btn-small", null, t("cn.retry"), draw);
+      body.replaceChildren(h("p", { class: "hint", role: "alert", text: t("cn.set.down") }), retry);
+    }
   };
   draw();
-  document.addEventListener("bird:connectors", () => section.isConnected && draw());
+  const refresh = () => section.isConnected ? draw() : document.removeEventListener("bird:connectors", refresh);
+  document.addEventListener("bird:connectors", refresh);
   return section;
 }
 

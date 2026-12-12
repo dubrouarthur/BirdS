@@ -87,7 +87,7 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
     where = f"connectors[{i}]"
     _need(isinstance(raw, dict), where, "an object")
     known = {"id", "name", "publisher", "monogram", "category", "description", "url", "status", "auth", "sends",
-             "registry", "docs_url", "verified"}  # fmt: skip
+             "registry", "docs_url", "verified", "example"}  # fmt: skip
     _need(not set(raw) - known, where, f"unknown field {sorted(set(raw) - known)}")
     cid = raw.get("id")
     _need(isinstance(cid, str) and bool(ID.match(cid)), where, "id in lowercase, digits and dashes")
@@ -145,6 +145,8 @@ def _entry(raw, i: int, categories: set[str]) -> dict:
         "verified": {"date": _day(v["date"], where + ".verified.date"), "result": v["result"], "server": v["server"].strip(),
                      "tools": tools, "read_only": ro, "what": _both(v["what"], where + ".verified.what", 260)},
     }  # fmt: skip
+    if raw.get("example") is not None:
+        out["example"] = _both(raw["example"], where + ".example", 150)
     if raw.get("sends") is not None:
         out["sends"] = _both(raw["sends"], where + ".sends", 160)
     _need(raw["status"] == "soon" or "sends" in out, where, "a connectable entry says what leaves Bird (sends)")

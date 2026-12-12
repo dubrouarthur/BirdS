@@ -58,7 +58,9 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     connectors.catalogue.cache_clear()
     cat = connectors.catalogue()
     entries = cat["connectors"]
-    assert 6 <= len(entries) <= 12  # quality over count
+    assert 30 <= len(entries) <= connectors.MAX_ENTRIES
+    assert all(e.get("example", {}).get("fr") and e["example"]["en"] for e in entries)
+    assert sum(e["verified"]["result"] == "open" for e in entries) >= 10
     assert len({e["id"] for e in entries}) == len(entries)
     raw = connectors.PATH.read_text(encoding="utf-8")
     assert connectors.validate(json.loads(raw)) == cat

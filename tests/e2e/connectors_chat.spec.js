@@ -15,7 +15,7 @@
 //   - Réglages · Connecteurs lists them, « Retirer » removes one; « mes connecteurs » in the chat lists them.
 // No CSP or script error, no third-party request from the page, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
-const { navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
+const { backToChat, navTo, settingsSection } = require("./nav-ui"); // the profile menu's entries (UI/UX batch B)
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -249,6 +249,94 @@ async function run(browser, cfg) {
   await page.waitForFunction(() => document.querySelectorAll("#reglages-connecteurs .cn-row").length === 2);
   check(JSON.parse(await page.evaluate(() => localStorage.getItem("bird.connectors"))).length === 2, "« Retirer » removes it from this browser");
 
+  // The catalogue is fetched only on demand. Retain the three signed fixture cards and append two unavailable
+  // entries to exercise the catalogue beyond the four-result limit of an individual chat answer.
+  check(!await page.evaluate(() => performance.getEntriesByType("resource").some((r) => /connectors-catalog|connectors\/catalog/.test(r.name))), "browsing is lazy");
+  let fetches = 0;
+  await page.route("**/api/connectors/catalog?*", async (route) => {
+    if (++fetches === 1) return route.fulfill({ json: {} }); // an incomplete reply, then retry
+    const res = await route.fetch();
+    const data = await res.json();
+    for (const n of [1, 2]) data.candidates.push({
+      name: `Test ${n}`, url: `https://test${n}.example.com/mcp`, category: "agenda", auth: "oauth",
+      uses: [n === 2 ? "Récapituler les réunions" : "Archives"], disabled: true, reason: "Maintenance",
+    });
+    await route.fulfill({ json: data });
+  });
+  const browse = panel.locator('[data-act="cn-catalog"]');
+  await browse.click();
+  const catalog = page.locator(".cn-catalog[open]");
+  await catalog.locator(".cn-blank [role=alert]").waitFor();
+  await catalog.locator(".cn-blank button").click();
+  await catalog.locator(".cn-tile").first().waitFor();
+  const tileCount = () => catalog.locator(".cn-tile").count();
+  check(await tileCount() === 5 && await catalog.locator('[data-access=saved]').count() === 2, "catalogue includes all five services and both saved connections");
+  await shot(page, cfg, "9-catalogue");
+  const query = catalog.getByRole("searchbox");
+  await query.fill("reunions RECAPITULER");
+  check(await tileCount() === 1, "search matches words in a task in any order, ignoring case and accents");
+  await catalog.locator(".cn-tile").click();
+  check(await catalog.getByText("Maintenance").isVisible() && !await catalog.locator(".cn-connect").count(), "an unavailable connector gives a reason and no connection action");
+  const catalogBack = catalog.locator(".cn-top button").first();
+  await catalogBack.click();
+  check(await catalog.locator(".cn-tile").evaluate((el) => el === document.activeElement), "the result keeps keyboard focus and the query survives navigation");
+  await catalog.getByRole("combobox").selectOption("notes");
+  check(await tileCount() === 0, "category and search combine");
+  await catalog.locator(".cn-blank button").click();
+  await catalog.getByRole("combobox").selectOption("notes");
+  check(await tileCount() === 2, "category filters on its own");
+  await catalog.getByRole("combobox").selectOption("");
+  await catalog.locator(".cn-filters button").nth(1).click();
+  check(await tileCount() === 2, "saved filter shows only the existing records");
+  const carnet = catalog.locator('[data-host="carnet.example.com"].cn-tile');
+  await carnet.click();
+  await catalog.locator('[data-act="cn-remove"]').click();
+  await page.click('[data-act="confirm-ok"]');
+  await catalog.locator(".cn-grid").waitFor();
+  check(await tileCount() === 1, "removal updates the saved filter");
+  await catalog.locator(".cn-filters button").first().click();
+  await carnet.click();
+  check(await catalog.locator(".cn-facts").isVisible() && await panel.locator(".cn-row").count() === 1, "opening a service shows access and data sharing before connecting");
+  await shot(page, cfg, "10-details");
+  await page.route("**/api/connectors/connect", (route) => route.fulfill({ json: {} }), { times: 1 });
+  await catalog.locator('[data-act="cn-connect"]').click();
+  await catalog.locator(".cn-error").waitFor();
+  check(await catalog.locator(".cn-error").evaluate((el) => {
+    const pane = el.closest(".cn-detail").getBoundingClientRect();
+    const bounds = el.getBoundingClientRect();
+    return bounds.top >= pane.top - 1 && bounds.bottom <= pane.bottom + 1;
+  }), "the error scrolls into view above the action on a short screen");
+  await catalog.locator('[data-act="cn-connect"]').click();
+  await catalog.locator(".cn-done").waitFor();
+  check(await panel.locator(".cn-row").count() === 2, "a signed catalogue card connects through the same endpoint and updates settings");
+  await catalogBack.click();
+  check(await carnet.getAttribute("data-access") === "saved" && fetches === 2, "connection updates the list without fetching the catalogue for every filter");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches('#reglages-connecteurs [data-act="cn-catalog"]'));
+  await backToChat(page);
+  const draft = "Draft 123";
+  await page.fill("#composer-input", draft);
+  if (cfg.isMobile) {
+    await page.click("#btn-photo");
+    await page.click("#plus-tools");
+  } else await page.click("#btn-tools");
+  const shortcut = page.locator('#slash-menu [data-act="cn-catalog"]');
+  await shortcut.waitFor();
+  if (cfg.isMobile) await page.setViewportSize({ width: 320, height: 568 });
+  check(await page.locator("#slash-list").evaluate((list) => {
+    const first = list.querySelector('[role="option"]').getBoundingClientRect();
+    const menu = list.parentElement;
+    return first.top >= menu.querySelector(".ss-head").getBoundingClientRect().bottom - 1
+      && first.bottom <= Math.min(list.getBoundingClientRect().bottom, menu.getBoundingClientRect().bottom) + 1;
+  }), "the shortcut leaves the first quick action visible, even on a short screen");
+  await shot(page, cfg, "11-tools");
+  if (cfg.isMobile) await shortcut.tap();
+  else await shortcut.press("Enter");
+  await catalog.locator(".cn-grid").waitFor();
+  check(await page.locator("#slash-menu").isHidden() && await catalog.locator('[data-access=saved]').count() === 2, "tools opens the same catalogue with the current connections");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.id === "composer-input");
+  check(await page.inputValue("#composer-input") === draft, "the draft is unchanged and the message box has focus again");
   check(errors.length === 0, `no CSP or script error${errors.length ? `: ${errors[0]}` : ""}`);
   check(third.length === 0, `the page contacts no third party${third.length ? `: ${third[0]}` : ""}`);
   await context.close();

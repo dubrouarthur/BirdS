@@ -45,15 +45,15 @@ test("search: every word must match, accents and case ignored, name, publisher, 
   assert.ok(ids({ query: "paiement" }).includes("stripe")); // the category's label
   assert.deepEqual(ids({ query: "documentation cloudflare" }), ["cloudflare-docs"]); // both words
   assert.deepEqual(ids({ query: "zzzz" }), []);
-  assert.deepEqual(ids({ category: "documentation" }), ["context7", "cloudflare-docs", "deepwiki"]); // catalogue order
+  assert.deepEqual(ids({ category: "documentation" }), CAT.connectors.filter((c) => c.category === "documentation").map((c) => c.id));
   assert.deepEqual(ids({ category: "documentation", query: "wiki" }), ["deepwiki"]);
   assert.deepEqual(C.filterConnectors(null, { query: "x" }), []);
 });
 
 test("categories: only those with an entry are offered, in the catalogue's order, in the person's language", () => {
-  const shown = C.categoriesOf(CAT).map((c) => c.id);
-  assert.ok(!shown.includes("public-data")); // defined for later, no entry yet: no empty chip
-  assert.deepEqual(shown, ["documentation", "development", "ai", "productivity", "payments"]);
+  const shown = C.categoriesOf({ ...CAT, categories: [...CAT.categories, { id: "unused" }] }).map((c) => c.id);
+  assert.ok(!shown.includes("unused"));
+  assert.deepEqual(shown, ["productivity", "design", "public-data", "documentation", "development", "platforms", "ai", "business", "payments", "analysis"]);
   assert.equal(C.categoryLabel(CAT, "ai", "fr"), "IA et modèles");
   assert.equal(C.categoryLabel(CAT, "ai", "en"), "AI and models");
   assert.equal(C.categoryLabel(CAT, "nope", "fr"), "");
@@ -63,7 +63,8 @@ test("badges: « sans compte », « jeton », « lecture seule » only when ever
   assert.deepEqual(C.badgesOf(byId("context7")), ["free", "readonly"]);
   assert.deepEqual(C.badgesOf(byId("cloudflare-docs")), ["free", "readonly"]);
   assert.deepEqual(C.badgesOf(byId("deepwiki")), ["free"]); // its tools do not declare themselves read-only
-  assert.deepEqual(C.badgesOf(byId("huggingface")), ["free"]); // 3 of 11
+  assert.deepEqual(C.badgesOf(byId("huggingface")), ["free", "readonly"]); // all three tools listed anonymously
+  assert.deepEqual(C.badgesOf(byId("langchain-docs")), ["free"]); // two of three
   assert.deepEqual(C.badgesOf(byId("github")), ["token"]);
   for (const id of ["notion", "linear", "sentry", "stripe"]) assert.deepEqual(C.badgesOf(byId(id)), ["soon"]);
   assert.equal(C.needsToken(byId("github")), true);
@@ -129,8 +130,8 @@ test("prompt size: an estimate of what the model reads (name, 240 characters of 
 });
 
 test("dates and links: a verification date in words, https links only", () => {
-  assert.equal(C.verifiedDate(byId("context7"), "fr"), "9 décembre 2026");
-  assert.equal(C.verifiedDate(byId("context7"), "en"), "9 December 2026");
+  assert.equal(C.verifiedDate(byId("context7"), "fr"), "12 décembre 2026");
+  assert.equal(C.verifiedDate(byId("context7"), "en"), "12 December 2026");
   assert.equal(C.verifiedDate({ verified: { date: "soon" } }, "fr"), "");
   assert.equal(C.safeLink("https://huggingface.co/settings/tokens"), "https://huggingface.co/settings/tokens");
   for (const bad of ["http://example.com/", "javascript:alert(1)", "https://user:pw@example.com/", "data:text/html,x", "", null]) assert.equal(C.safeLink(bad), "", String(bad));

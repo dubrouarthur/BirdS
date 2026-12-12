@@ -1,0 +1,184 @@
+// Loaded on demand from the chat tools menu and Settings. Only the signed card action may start a connection.
+import { button, copyText, h, icon, t } from "./core.js";
+import { dialogShell } from "./conversation.js";
+import { candidates, authKey } from "./connectors-data.js";
+
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+const keyOf = (url) => {
+  try {
+    return new URL(url).href;
+  } catch {
+    return "";
+  }
+};
+
+function services(catalog, saved) {
+  const labels = new Map(catalog.categories.map((cat) => [cat.id, cat.label]));
+  const known = new Set();
+  const items = [];
+  function add(raw, custom = false) {
+    // Sanitize each card as in chat, without the four-card limit of a chat answer.
+    const [c] = candidates({ candidates: [raw] });
+    const key = c && keyOf(c.url);
+    if (!key || known.has(key) || c.state === "refused") return;
+    known.add(key);
+    const category = labels.get(raw.category) || "";
+    const uses = Array.isArray(raw.uses) ? raw.uses.filter((s) => typeof s === "string" && s.trim()) : [];
+    const disabled = !custom && (raw.disabled || !c.token);
+    if (disabled) c.state = "shown";
+    const reason = disabled ? raw.reason || t("cn.catalog.disabled") : "";
+    const search = fold([c.name, c.host, c.publisher, c.description, category, ...uses].join(" "));
+    items.push({ c, key, custom, reason, category, id: raw.category, example: uses[0], search });
+  }
+  for (const raw of catalog.candidates) add(raw);
+  for (const rec of saved.values()) add({ name: rec.label, url: rec.url, auth: rec.auth.kind, source: "address" }, true);
+  return items.sort((a, b) => Number(!!a.reason) - Number(!!b.reason));
+}
+
+export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }) {
+  const active = document.querySelector(".cn-catalog[open]");
+  if (active) return active;
+  const href = new URL("./connectors-catalog.css", import.meta.url).href;
+  if (!document.querySelector(`link[href="${href}"]`))
+    document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
+  const title = t("cn.catalog.title");
+  const dialog = dialogShell("cn-catalog", title);
+  dialog.returnTo = trigger;
+  const close = button("btn-icon btn-quiet", "cross", t("cn.sheet.close"), () => dialog.close());
+  const back = button("btn-quiet", "back", t("cn.catalog.back"), () => browse(), { hidden: true });
+  const heading = h("h2", { text: title, tabindex: "-1" });
+  const header = h("header", { class: "cn-top" }, back, heading, close);
+  const main = h("div", { class: "cn-content" });
+  dialog.append(header, main);
+  document.body.append(dialog);
+  dialog.showModal();
+  heading.focus();
+
+  const search = h("input", { type: "search", placeholder: t("cn.catalog.search"), "aria-label": t("cn.catalog.search"), autocomplete: "off" });
+  const category = h("select", { "aria-label": t("cn.catalog.usage") });
+  const all = button("", null, t("cn.catalog.all"), () => filter(false));
+  const mine = button("", null, t("cn.catalog.mine"), () => filter(true));
+  const count = h("span", { class: "cn-count muted", role: "status" });
+  const controls = h("div", { class: "cn-controls" },
+    h("label", { class: "cn-query" }, icon("search"), search), category,
+    h("div", { class: "cn-filters" }, all, mine, count));
+  const results = h("div", { class: "cn-results" });
+  let items, saved, onlyMine = false, previous, scrollTop = 0;
+
+  function filter(added) {
+    onlyMine = added;
+    render();
+  }
+
+  function render() {
+    const terms = fold(search.value).split(/\s+/);
+    const shown = items.filter((item) =>
+      (!onlyMine || saved.has(item.key)) && (!item.custom || saved.has(item.key)) &&
+      (!category.value || item.id === category.value) && terms.every((term) => item.search.includes(term)));
+    all.setAttribute("aria-pressed", String(!onlyMine));
+    mine.setAttribute("aria-pressed", String(onlyMine));
+    mine.lastChild.textContent = `${t("cn.catalog.mine")} (${saved.size})`;
+    count.textContent = t(shown.length === 1 ? "cn.catalog.one" : "cn.catalog.n", { n: shown.length });
+    results.scrollTop = 0;
+    if (!shown.length) {
+      const empty = onlyMine && !saved.size ? "cn.mine.none" : "cn.catalog.empty";
+      results.replaceChildren(h("div", { class: "cn-blank" },
+        h("p", { text: t(empty) }), h("p", { class: "muted", text: t("cn.catalog.other") }),
+        button("btn-outline", null, t("cn.catalog.reset"), () => {
+          search.value = category.value = "";
+          filter(false);
+          search.focus();
+        })));
+      return;
+    }
+    const grid = h("ul", { class: "cn-grid" });
+    for (const item of shown) {
+      const { c, key, reason } = item;
+      const record = saved.get(key);
+      const access = record ? "cn.catalog.added" : reason ? "cn.catalog.disabled" : authKey(c);
+      const symbol = { oauth: "shield", none: "read_page", bearer: "keyboard", header: "keyboard" }[c.auth];
+      const tile = h("button", {
+        type: "button", class: "cn-tile", "data-host": c.host, "data-access": record ? "saved" : reason ? "disabled" : c.auth,
+        onclick: () => { previous = item; scrollTop = results.scrollTop; detail(item); },
+      },
+      h("span", { class: "cn-mono", "aria-hidden": "true", text: c.monogram }),
+      h("span", { class: "cn-id" }, h("strong", { text: c.name }), h("span", { class: "muted", text: item.category || c.host })),
+      icon("chevron"),
+      c.description && h("span", { class: "cn-summary", text: c.description }),
+      h("span", { class: "cn-access" }, icon(record ? "check" : reason ? "info" : symbol || "connect_mcp"), t(access)));
+      if (item === previous) tile.dataset.previous = "1";
+      grid.append(h("li", null, tile));
+    }
+    results.replaceChildren(grid, h("p", { class: "cn-other muted", text: t("cn.catalog.other") }));
+  }
+
+  function browse() {
+    heading.hidden = false;
+    back.hidden = true;
+    main.replaceChildren(controls, results);
+    render();
+    results.scrollTop = scrollTop;
+    if (previous) (results.querySelector("[data-previous]") || all).focus();
+  }
+
+  function detail(item) {
+    const { c, key, reason, example } = item;
+    heading.hidden = true;
+    back.hidden = false;
+    const record = saved.get(key);
+    const actions = h("div", { class: "cn-actions" });
+    const remove = (rec) => {
+      const rm = button("btn-outline btn-danger", "trash", t("cn.remove"), async () => {
+        if (await removeAsk(rec, rm)) {
+          saved.delete(key);
+          browse();
+        }
+      }, { "data-act": "cn-remove", "aria-label": t("cn.remove.aria", { name: rec.label }) });
+      actions.replaceChildren(rm);
+    };
+    const card = candidateEl(record ? { ...c, state: "linked" } : c, { saved: record, onConnected: (rec) => {
+      saved.set(key, rec);
+      remove(rec);
+      status.focus();
+    } });
+    const status = card.querySelector(".cn-status");
+    status.tabIndex = -1;
+    const connect = card.querySelector(".cn-connect");
+    if (record) remove(record);
+    else if (connect) actions.append(connect);
+    const pane = h("div", { class: "cn-detail" }, h("ul", { class: "cn-list" }, card));
+    if (example) {
+      const copy = button("btn-icon btn-quiet", "copy", t("cn.catalog.copy"), () => copyText(example, null, { button: copy }));
+      pane.append(h("div", { class: "cn-example" },
+        h("div", null, h("strong", { text: t("cn.catalog.example") }), h("p", { text: example })), copy));
+    }
+    if (reason) pane.append(h("p", { class: "cn-unavailable" }, icon("info"), h("span", { text: reason })));
+    if (connect) pane.append(h("p", { class: "cn-policy muted" }, icon("shield"), h("span", { text: t("cn.write.note") })));
+    pane.append(status);
+    main.replaceChildren(pane, actions);
+    const name = card.querySelector(".cn-name");
+    name.tabIndex = -1;
+    name.focus({ preventScroll: true });
+  }
+
+  async function start() {
+    main.replaceChildren(h("p", { class: "cn-blank", role: "status", text: t("cn.set.loading") }));
+    try {
+      const [catalog, mine] = await Promise.all([load(), savedList()]);
+      if (!dialog.open) return;
+      saved = new Map(mine.list.map((rec) => [keyOf(rec.url), rec]));
+      items = services(catalog, saved);
+      category.replaceChildren(h("option", { value: "", text: t("cn.catalog.categories") }),
+        ...catalog.categories.filter((cat) => items.some((it) => it.id === cat.id))
+          .map((cat) => h("option", { value: cat.id, text: cat.label })));
+      browse();
+    } catch {
+      main.replaceChildren(h("div", { class: "cn-blank" }, h("p", { role: "alert", text: t("cn.catalog.down") }),
+        button("btn-outline", "retry", t("cn.retry"), start)));
+    }
+  }
+  search.addEventListener("input", render);
+  category.addEventListener("change", render);
+  start();
+  return dialog;
+}
