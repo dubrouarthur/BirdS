@@ -91,8 +91,12 @@ def _catalogue() -> list[dict]:
 
 
 def _from_catalogue(e: dict, lang: str) -> dict:
+    from birds.harness.mcp_github import GITHUB_MCP
+
     v = e["verified"]
-    auth = e["auth"]["kind"]
+    # The chat and project picker use the dedicated GitHub app, not the Studio's static server setup.
+    github = e["url"] == GITHUB_MCP
+    auth = "oauth" if github else e["auth"]["kind"]
     return {
         "name": e["name"],
         "publisher": e["publisher"],
@@ -102,7 +106,7 @@ def _from_catalogue(e: dict, lang: str) -> dict:
         "auth": auth,
         **({"header": e["auth"]["header"]} if e["auth"].get("header") else {}),
         **({"token_url": e["auth"]["token_url"], "token_note": e["auth"]["token_note"][lang]}
-           if e["auth"].get("token_url") else {}),  # fmt: skip
+           if not github and e["auth"].get("token_url") else {}),  # fmt: skip
         "optional_token": bool(e["auth"].get("optional_token")),
         "description": e["description"][lang],
         "sends": (e.get("sends") or {}).get(lang) or GENERIC_SENDS[lang],

@@ -586,7 +586,10 @@ def test_github_branches_for_the_repository_picker(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(__import__("shutil").which("git") is None, reason="git is not installed")
-def test_attach_a_private_github_repository_with_the_persons_token(tmp_path, monkeypatch):
+@pytest.mark.parametrize("account", [False, True])
+def test_attach_a_private_github_repository_with_the_persons_token(tmp_path, monkeypatch, account):
+    from birds.web import codegit_account
+    from birds.web.studio import chat_connectors, chat_store, identity, mcp
     from tests.test_gitrepo import git, upload_pack_transport
 
     src = tmp_path / "up"
@@ -611,10 +614,17 @@ def test_attach_a_private_github_repository_with_the_persons_token(tmp_path, mon
         return inner.handle_request(request)
 
     c, store = make_app(tmp_path, upload=httpx.MockTransport(private), monkeypatch=monkeypatch)
+    if account:
+        me = identity.Identity("00000000-0000-4000-8000-000000000001")
+        monkeypatch.setattr(identity, "current", lambda _: me)
+        cfg = chat_connectors.ChatConfig(seal.key_from_env(SECRET), mcp.Policy(), chat_store.MemoryStore(), SECRET)
+        c.app.state.connectors = cfg
+        codegit_account.save(me, cfg, sealed_for(me.owner))
+    origin = "account" if account else sealed_for()
     # without the token (a public URL import): refused as private
     pub = c.post("/api/code/project/import", json={"kind": "url", "url": "https://github.com/ada/site"})
     assert pub.status_code == 422
-    r = c.post("/api/code/github/attach", json={"sealed": sealed_for(), "repo": "ada/site", "branch": "dev"})
+    r = c.post("/api/code/github/attach", json={"sealed": origin, "repo": "ada/site", "branch": "dev"})
     assert r.status_code == 200, r.text
     st = r.json()
     assert st["branch"] == "dev" and {f["path"] for f in st["files"]} == {"README.md", "src/app.py", "dev.txt"}
@@ -624,11 +634,11 @@ def test_attach_a_private_github_repository_with_the_persons_token(tmp_path, mon
     expected = "Basic " + base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
     assert auth[-1] == ("github.com", expected)  # the person's token, to github.com only
     # the default branch when none is given
-    st2 = c.post("/api/code/github/attach", json={"sealed": sealed_for(), "repo": "ada/site"}).json()
+    st2 = c.post("/api/code/github/attach", json={"sealed": origin, "repo": "ada/site"}).json()
     assert st2["branch"] in ("main", "dev")
     # a missing branch: refused, and nothing left behind
     before = len(list((tmp_path / "projects").iterdir()))
-    bad = c.post("/api/code/github/attach", json={"sealed": sealed_for(), "repo": "ada/site", "branch": "nope"})
+    bad = c.post("/api/code/github/attach", json={"sealed": origin, "repo": "ada/site", "branch": "nope"})
     assert bad.status_code == 422 and len(list((tmp_path / "projects").iterdir())) == before
 
 

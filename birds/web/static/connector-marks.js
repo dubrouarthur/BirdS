@@ -61,6 +61,20 @@ const services = [
   ["https://mcp.cal.com/mcp", "c-638d620559676119", "calcom"],
   ["https://knowledge-mcp.global.api.aws", "c-2e21cf940789f9ed", "aws-knowledge"],
   ["https://agenttools.wolfram.com/mcp", "c-8a56f66dd1d9ff0c", "wolfram"],
+  ["https://mcp.basecamp.com/mcp", "c-0be89992b10712d5", "basecamp"],
+  ["https://mcp.lucid.app/mcp", "c-9433dbf1fcfaf1c0", "lucid"],
+  ["https://mcp-canvas.mural.co/mcp", "c-a2ee9f72e095b46a", "mural"],
+  ["https://mcp.attio.com/mcp", "c-876ecaa0b1258c76", "attio"],
+  ["https://mcp.buffer.com/mcp", "c-9b9e208b514d7250", "buffer"],
+  ["https://ui.nuxt.com/mcp", "c-1fed26424c90ade4", "nuxt-ui"],
+  ["https://mcp.svelte.dev/mcp", "c-6db34e4e35432b3e", "svelte"],
+  ["https://mcp.docs.astro.build/mcp", "c-76f813401bf2f697", "astro-docs"],
+  ["https://mcp.framer.com/mcp", "c-cd83bb6faaf0f8f1", "framer"],
+  ["https://mcp.lottiefiles.com/mcp", "c-71f9b0bf40e041d8", "lottiefiles"],
+  ["https://mcp.sanity.io", "c-73c2dd71aef9666d", "sanity"],
+  ["https://mcp.contentful.com/mcp", "c-7b88e30e343ca326", "contentful"],
+  ["https://mcp.prisma.io/mcp", "c-68ebc7c075a371aa", "prisma"],
+  ["https://mcp.pscale.dev/mcp/planetscale-insights-only", "c-9a84c75670420d26", "planetscale-insights"],
 ].map(([url, id, key]) => ({ url, id, key, host: new URL(url).hostname }));
 
 export function markKey(c) {

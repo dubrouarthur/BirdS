@@ -161,6 +161,12 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     rememberRange(); refresh();
   }
   document.addEventListener("selectionchange",selectionChanged);
+  function beforeUnload(e) {
+    if (!saving && !edits.size) return;
+    e.preventDefault();
+    e.returnValue = true;
+  }
+  window.addEventListener("beforeunload",beforeUnload);
   // A flattened preview still contains the original object. Never leave it
   // behind a moved copy. Undo can restore the rendered preview immediately.
   function geometry(dragging=false) {
@@ -196,7 +202,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   }
   function refresh(){
     const dirty = edits.size > 0;
-    box.toggleAttribute("data-modified",dirty);
+    box.toggleAttribute("data-modified",dirty || saving);
     save.disabled = !dirty || saving;
     review.disabled = dirty || saving;
     if (download) download.disabled = dirty || saving;
@@ -438,6 +444,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     if (state.busy) return toast(L("Attendez la fin de la réponse.","Wait for the reply to finish."));
     const valid = () => ready() && !state.busy && file.data === data && name === nextOfficeName(conv,file);
     saving = true;
+    box.setAttribute("data-modified","");
     const close = box.querySelector(".ne-close");
     close.disabled = stage.inert = top.inert = true;
     info.textContent = L("Enregistrement…","Saving…");
@@ -460,7 +467,10 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       if (ready()) info.textContent = e.status===422 && op ? L("Cette opération est indisponible sur ce contenu. Vos modifications restent ici.","This action is unavailable on this content. Your edits are still here.") :
         e.status===422 ? L("Modification non prise en charge. Vérifiez le texte ajouté.","Unsupported edit. Check the inserted text.") :
         L("Enregistrement impossible. Vos modifications restent ici.","Could not save. Your edits are still here.");
-    } finally { saving = close.disabled = stage.inert = top.inert = false; }
+    } finally {
+      saving = close.disabled = stage.inert = top.inert = false;
+      box.toggleAttribute("data-modified",edits.size>0);
+    }
   }
   // Click a native slide preview to start editing the object under the pointer.
   // Word pagination depends on the renderer. Do not guess its paragraph from a pixel.
@@ -501,7 +511,10 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     },
     page(pg){ if (pg) page = pg.n; },
     canLeave(){
-      if (saving) return false;
+      if (saving) {
+        toast(L("Enregistrement en cours…","Saving…"));
+        return false;
+      }
       if (edits.size && !window.confirm(L("Fermer sans enregistrer vos modifications ?","Close without saving your changes?"))) return false;
       edits.clear();
       return true;
@@ -512,6 +525,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       outline.dispose?.();
       clearTimeout(outlineTimer);
       document.removeEventListener("selectionchange",selectionChanged);
+      window.removeEventListener("beforeunload",beforeUnload);
       for (const url of pictures.values()) URL.revokeObjectURL(url);
       pictures.clear(); nodes.clear();
     },

@@ -122,6 +122,13 @@ export function allRules() {
 /** A rule's identity across files: its conditions and its text, whitespace folded. */
 export const ruleKey = (r) => `${r.ctx.join(" | ")} ## ${r.text.replace(/\s+/g, " ").trim()}`;
 
+/** Keep one rule per line in the blocking sheet. Only fold indentation after a
+ * newline, never spaces inside strings or a CSS escape that continues a line. */
+function compactRule(text) {
+  // Custom properties expose even their internal whitespace through the CSSOM.
+  return text.includes("\\") || /[{;]\s*--/.test(text) ? text : text.replace(/\n[ \t]*/g, " ");
+}
+
 /** The kept rules as one sheet: consecutive rules under the same conditions share their wrappers. */
 export function writeCss(rules) {
   let css = HEAD;
@@ -132,8 +139,7 @@ export function writeCss(rules) {
     for (let d = open.length; d > same; d--) css += `${"  ".repeat(d - 1)}}\n`;
     for (let d = same; d < r.ctx.length; d++) css += `${"  ".repeat(d)}${r.ctx[d]} {\n`;
     open = r.ctx.slice();
-    const pad = "  ".repeat(open.length);
-    css += `${pad}${r.text.trim().replace(/\n/g, `\n${pad}`)}\n`;
+    css += "  ".repeat(open.length) + compactRule(r.text.trim()) + "\n";
   }
   for (let d = open.length; d > 0; d--) css += `${"  ".repeat(d - 1)}}\n`;
   return css;

@@ -703,6 +703,10 @@ function getDraft(conv) {
   return drafts.get(conv.id) ?? (pz.isTemp(conv) ? "" : store.get(`bird.draft.${conv.id}`) || "");
 }
 
+// Ask the open editor before replacing its conversation. Keep Office code lazy.
+const leaveOffice = () => document.querySelector("dialog.dr[open]")?.dispatchEvent(
+  new Event("bird:leave-office", { cancelable: true })) !== false;
+
 function openConv(id) {
   if (menuFor !== null) {
     menuFor = null;
@@ -729,8 +733,9 @@ function openConv(id) {
     });
     return;
   }
-  // an answer being written keeps going in the background and lands in its own conversation (runTurn keeps a
-  // reference to it); that conversation is opened from memory, never from its saved copy
+  // Only after a successful remote load. A failed fetch must not discard a draft.
+  if (!leaveOffice()) return false;
+  // An answer in progress still belongs to the live conversation in memory.
   const conv =
     (id && running.get(id)?.conv) || (id && loadConv(id)) || newConv();
   if (state.waitTurn) stopWaiting(false);
@@ -1220,10 +1225,11 @@ function exportConv(id) {
 
 /** Delete at once, with « Annuler » in the toast for a few seconds (no blocking confirm()). */
 function deleteConv(id, title) {
+  const wasOpen = state.conv?.id === id;
+  if (wasOpen && !leaveOffice()) return;
   flushBodies();
   running.get(id)?.controller.abort(); // an answer still being written there stops with it
   pz.forgetHabits(id); // its clicks leave « Vos habitudes » too
-  const wasOpen = state.conv?.id === id;
   const raw =
     wasOpen && state.conv.turns.length
       ? JSON.stringify(slim(state.conv))
@@ -1290,7 +1296,7 @@ async function clearAll() {
     ok: t("cx.clear.ok"),
     cancel: t("cx.clear.cancel"),
   });
-  if (!ok) return;
+  if (!ok || !leaveOffice()) return;
   for (const r of running.values()) r.controller.abort();
   for (const c of state.convs) wsp.removed(c.id, c); // synced ones: deleted on the other devices too
   V?.share.forgetConvs(state.convs.map((c) => c.id), { all: true }); // and every public link (share.js)
@@ -2003,12 +2009,28 @@ function followEnd(turnId) {
   stick = nearBottom();
   updateJump();
 }
+// A card action can wrap under the jump button. Probe its centre and touch rim, never walk
+// the thread. Visibility keeps its box measurable while the underlying command owns the click.
+let jumpFrame;
+const jumpPoints = [[0,0],[0,1],[0,-1],[1,0],[-1,0],[.7,.7],[.7,-.7],[-.7,.7],[-.7,-.7]];
+function clearJump() {
+  jumpFrame = 0;
+  const btn = $("btn-jump");
+  if (btn.hidden) return;
+  const r = btn.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  const radius = r.width / 2 + 4; // includes the extended touch target
+  const blocked = jumpPoints.some(([dx,dy]) =>
+    document.elementsFromPoint(x + dx * radius, y + dy * radius).some(el =>
+      el.matches("#conversation :is(button,a,summary,input,select,textarea,[role=button],[role=menuitem],[contenteditable])")));
+  btn.style.visibility = blocked ? "hidden" : "";
+}
 function updateJump() {
   const btn = $("btn-jump");
   // hidden as soon as the end of the last turn is in view (K12): it covered the chips it pointed to
   const away = (pinned ? !nearBottom() : !stick) && !lastTurnInView();
   btn.hidden =
     state.view !== "chat" || !away || !(state.conv?.turns || []).length;
+  if (!btn.hidden) jumpFrame ||= requestAnimationFrame(clearJump);
   // while an answer is still being written, the button says so (scrolled away from it, or held at its question)
   const key = state.busy ? (pinned ? "turn.jump.more" : "turn.jump.busy") : "turn.jump";
   const label = btn.querySelector("span");
@@ -2016,7 +2038,7 @@ function updateJump() {
     label.dataset.i18n = key;
     label.textContent = t(key);
   }
-  btn.title = t(key); // a round arrow, as in other chat apps: its words on hover and for screen readers
+  if (btn.title !== t(key)) btn.title = t(key);
 }
 
 // — composer
@@ -2833,7 +2855,7 @@ function branchAt(turn) {
   if (state.busy) return toast(t("am.branch.busy"), "info");
   const i = from.turns.indexOf(turn);
   const turns = branchTurns(from.turns, i);
-  if (!turns.length) return;
+  if (!turns.length || !leaveOffice()) return;
   flushBodies();
   const conv = newConv();
   conv.title = branchTitle(from.title || autoTitle(from.turns[0]?.content || ""), state.prefs.lang);
@@ -3382,6 +3404,16 @@ async function connectorsPayload() {
     return {};
   }
   const owner = accountEmail();
+  if (owner && store.get("bird.github.sync")) {
+    try {
+      const r = await fetch("/api/connectors", { headers: requestHeaders(), cache: "no-store" });
+      const data = r.ok && await r.json();
+      if (data.storage === "account" && owner === accountEmail()) {
+        CN.setAccountCount(st, owner, data.connectors.length);
+        store.set("bird.github.sync", null);
+      }
+    } catch { /* Retain the previous count until the account store is available. */ }
+  }
   return CN.payload({ owner, local: owner ? [] : CN.readLocal(st), count: CN.accountCount(st, owner) });
 }
 
@@ -5504,11 +5536,9 @@ function bind() {
     autosize();
     updateComposer();
   });
-  $("btn-new").addEventListener("click", () => openConv(null) || el.focus());
-  $("btn-new-top").addEventListener(
-    "click",
-    () => openConv(null) || el.focus(),
-  );
+  const startChat = () => openConv(null) !== false && el.focus();
+  $("btn-new").addEventListener("click", startChat);
+  $("btn-new-top").addEventListener("click", startChat);
   $("btn-menu").addEventListener("click", () =>
     setSidebar(!document.body.classList.contains("side-open")),
   );
@@ -5565,6 +5595,7 @@ function bind() {
   document.addEventListener("bird:open-api", () => showView("api")); // « Ouvrir la console API » of Réglages
   document.addEventListener("bird:open-footprint", () => showView("footprint")); // « Voir l'empreinte » of À propos
   $("btn-jump").addEventListener("click", () => scrollToEnd(true));
+  scroller().addEventListener("toggle", updateJump, true);
   document.addEventListener("visibilitychange", syncTitle);
   // only the person stops the following: a wheel, a touch, a key or the scrollbar just before the scroll. A layout
   // change (chips removed, a card drawn, the browser's own anchoring) moved scrollTop on its own and turned the
@@ -5580,6 +5611,7 @@ function bind() {
     new ResizeObserver(() => {
       const hgt = dock.hidden ? 0 : Math.round(dock.getBoundingClientRect().height);
       $("conversation")?.style.setProperty("--thread-pad", `${hgt + 16}px`);
+      updateJump();
     }).observe(dock);
   for (const type of ["wheel", "touchmove", "pointerdown"])
     scroller().addEventListener(type, byUser, { passive: true });
@@ -5673,9 +5705,7 @@ function bind() {
     const searchKey = mod && !e.altKey && ((!e.shiftKey && e.key.toLowerCase() === "k") || (e.shiftKey && e.key.toLowerCase() === "f"));
     if (mod && e.shiftKey && !e.altKey && (e.code === "KeyO" || e.key.toLowerCase() === "o")) {
       e.preventDefault();
-      if (state.view !== "chat") showView("chat");
-      openConv(null);
-      el.focus();
+      startChat();
     } else if (searchKey) {
       e.preventDefault();
       if (state.view !== "chat") showView("chat");
@@ -5915,11 +5945,15 @@ async function init() {
   });
   initStudioPick();
   cx.bindLayers(); // back closes the open layer (drawer, canvas, sheet, Settings, a dialog)
+  const backFromCanvas = () => {
+    if (leaveOffice()) lazy.mods.canvas?.close();
+    else cx.openLayer("canvas", backFromCanvas);
+  };
   cx.watchLayer(
     "canvas",
     document.documentElement,
     () => document.documentElement.classList.contains("cv-open"),
-    () => lazy.mods.canvas?.close(),
+    backFromCanvas,
   );
   installRouting(); // Bird local: in its mode, the page's /api/ calls go to the user's machine
   setWakingHooks({
@@ -6102,7 +6136,7 @@ async function init() {
     renderSidebar,
     openConv,
     reopen: (id) => {
-      if (state.conv?.id !== id || running.has(id)) return;
+      if (state.conv?.id !== id || running.has(id) || document.querySelector(".dr[data-modified]")) return;
       const conv = loadConv(id);
       if (!conv) return;
       state.conv = conv;
@@ -6137,7 +6171,7 @@ async function init() {
     openConv,
     // « Nouvelle conversation dans ce projet »: a new chat that belongs to it from its first message
     newChat: (projectId) => {
-      openConv(null);
+      if (openConv(null) === false) return;
       state.conv.project = projectId;
       updateTop();
       renderSidebar();
@@ -6257,8 +6291,7 @@ async function init() {
     onQuickAction: (key) => pickSlash(key),
     onTools: openTools,
     onGuardDemo: (text) => {
-      openConv(null); // the protection demo runs in a fresh conversation, never appended to the one being read
-      send(text);
+      if (openConv(null) !== false) send(text);
     },
     testEndpoint,
   }));
@@ -6269,8 +6302,8 @@ async function init() {
     if (!conv || !/^[\w-]{1,80}$/.test(conv)) return;
     if (!state.convs.some((c) => c.id === conv)) return toast(t("pz.rc.missing"), "info");
     pz.noteHabit("recall.used");
-    openConv(conv);
-    if (aid) setTimeout(() => lazy.load().then((m) => m.canvas.open(aid)), 60);
+    if (openConv(conv) === false) return;
+    if (aid) setTimeout(() => lazy.load().then((m) => state.conv?.id === conv && m.canvas.open(aid)), 60);
   });
   document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
   document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));

@@ -148,10 +148,14 @@ async function exercise(browser, phone) {
   const gap = await trigger.evaluate(el => {
     const scroll = el.closest("#scroll");
     const end = Math.min(scroll.getBoundingClientRect().bottom, document.querySelector("#composer").getBoundingClientRect().top);
+    scroll.dispatchEvent(new WheelEvent("wheel"));
     scroll.scrollBy({top: el.getBoundingClientRect().bottom - end + 8, behavior: "instant"});
+    scroll.dispatchEvent(new Event("scroll"));
     return end - el.getBoundingClientRect().bottom;
   });
   assert.ok(gap > 0 && gap < 12, "Download trigger must be at the bottom of the visible chat");
+  const jump = page.locator("#btn-jump");
+  assert.equal(await jump.evaluate(el => el.hidden), false, "we are scrolled away from the latest answer");
   const openUp = async () => {
     if (phone) {
       // Tap the trigger in place, without locator.tap() auto-scrolling it into the centre.
@@ -179,6 +183,26 @@ async function exercise(browser, phone) {
   await activate(phone ? items.last() : items.first());
   assert.ok((await download).suggestedFilename().endsWith(phone ? ".csv" : ".xlsx"));
   assert.equal(await menu.evaluate(el => el.open), false);
+  // Click where the jump arrow used to steal the workbook button (not a locator's auto-scroll).
+  const open = page.locator(".wb-card .wb-open");
+  const point = await open.evaluate((el, phone) => {
+    const r = el.getBoundingClientRect(), dock = document.querySelector("#dock").getBoundingClientRect();
+    const x = phone ? r.x + r.width / 2 : dock.x + dock.width / 2, y = r.y + r.height / 2;
+    return { x, y, hit: el.contains(document.elementFromPoint(x, y)) };
+  }, phone);
+  assert.ok(point.hit, "the jump arrow must yield to the workbook action");
+  if (phone) await page.touchscreen.tap(point.x, point.y);
+  else await page.mouse.click(point.x, point.y);
+  await page.locator(".wb-viewer .wb-close").click();
+  await page.locator(".wb-viewer").waitFor({ state: "detached" });
+  await page.locator("#scroll").evaluate(el => {
+    el.dispatchEvent(new WheelEvent("wheel"));
+    el.scrollTop = 0;
+  });
+  await jump.waitFor({ state: "visible" });
+  if (phone) await jump.tap(); else await jump.click();
+  await jump.waitFor({ state: "hidden" });
+  assert.ok(await page.locator("#scroll").evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1));
   await page.evaluate(async () => {
     const { __test: { Viewer } } = await import("/static/workbook.js");
     const csv = new Viewer({ name: "test.csv", content: "Item,Price\nA,42\n" }, "fr");

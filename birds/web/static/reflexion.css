@@ -590,6 +590,59 @@
   }
 }
 
+/* Keep the short model name legible while the project, agent and reasoning
+   controls share the available space. Icon buttons retain their aria-labels. */
+@media (max-width: 480px) {
+  .composer-row :is(#rp-button, #sd-pick, #rf-button, #md-button) {
+    justify-content: center;
+    min-block-size: 44px;
+  }
+  .composer-row :is(#rp-button, #sd-slot),
+  .composer-row:has(#sd-slot:not(:empty), #cm-slot:not(:empty)) #rf-button,
+  .composer-row #rf-button:not([data-level="auto"]) {
+    flex: 1 1 0;
+    min-inline-size: 30px;
+    max-inline-size: 44px;
+    padding-inline: 0;
+    gap: 0;
+  }
+  .composer-row :is(#rp-button, #rf-button) .rf-pill-caret,
+  .composer-row :is(.sd-pick-name, .cm-pct),
+  .composer-row:has(#sd-slot:not(:empty), #cm-slot:not(:empty)) .rf-pill-name,
+  .composer-row #rf-button:not([data-level="auto"]) .rf-pill-name {
+    display: none;
+  }
+  .composer-row .rp-pill-name {
+    max-inline-size: 0;
+  }
+  .composer-row #sd-pick {
+    inline-size: 100%;
+    padding: 0;
+  }
+  .composer-row #md-button {
+    flex: none;
+    min-inline-size: 44px;
+    max-inline-size: 24vw;
+  }
+}
+@media (max-width: 359px) {
+  .composer-row {
+    padding-inline: 3px;
+    gap: 0;
+  }
+  .composer-row #md-button {
+    padding-inline: 2px;
+    max-inline-size: 20vw;
+  }
+}
+/* In landscape the anchored popovers can leave less than three rows. */
+@media (pointer: coarse) and (min-width: 641px) and (max-height: 480px) {
+  :is(#rp-menu, #model-menu) {
+    inset-block: auto 12px !important;
+    max-block-size: calc(100dvh - 24px) !important;
+  }
+}
+
 /* Split chat can leave only 363 px. Icons retain their aria-labels. */
 @media (min-width: 641px) {
   .composer {

@@ -2232,6 +2232,515 @@
           "en": "Anonymous connection and tool listing checked."
         }
       }
+    },
+    {
+      "id": "basecamp",
+      "name": "Basecamp",
+      "publisher": "Basecamp",
+      "monogram": "Bc",
+      "category": "productivity",
+      "description": {
+        "fr": "Retrouver les tâches, messages et échéances de vos projets.",
+        "en": "Find tasks, messages and due dates across your projects."
+      },
+      "example": {
+        "fr": "Quelles tâches du projet Refonte arrivent à échéance cette semaine ?",
+        "en": "Which tasks in the Redesign project are due this week?"
+      },
+      "url": "https://mcp.basecamp.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "com.basecamp/mcp",
+      "docs_url": "https://basecamp.com/ai",
+      "sends": {
+        "fr": "les recherches, les identifiants de projet et le contenu des tâches ou messages à modifier",
+        "en": "searches, project IDs and the content of tasks or messages to edit"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Connexion requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Sign-in required. OAuth discovery and registration URL checked. Tools to be confirmed after connecting in chat."
+        }
+      }
+    },
+    {
+      "id": "lucid",
+      "name": "Lucid",
+      "publisher": "Lucid",
+      "monogram": "Lu",
+      "category": "collaboration",
+      "description": {
+        "fr": "Rechercher des documents Lucid et résumer un diagramme.",
+        "en": "Find Lucid documents and summarize a diagram."
+      },
+      "example": {
+        "fr": "Résume les étapes du diagramme « Parcours client ».",
+        "en": "Summarize the steps in the Customer journey diagram."
+      },
+      "url": "https://mcp.lucid.app/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "app.lucid.mcp/lucid",
+      "docs_url": "https://lucid.co/marketplace/e16391cc/lucid-mcp-server",
+      "sends": {
+        "fr": "les recherches, les identifiants des documents et les éléments du diagramme à ajouter ou modifier",
+        "en": "search terms, document IDs and diagram elements to add or edit"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Connexion requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Sign-in required. OAuth discovery and registration URL checked. Tools to be confirmed after connecting in chat."
+        }
+      }
+    },
+    {
+      "id": "mural",
+      "name": "Mural",
+      "publisher": "Mural",
+      "monogram": "Mu",
+      "category": "collaboration",
+      "description": {
+        "fr": "Synthétiser les idées d’un tableau partagé et préparer un atelier.",
+        "en": "Summarize ideas on a shared board and prepare a workshop."
+      },
+      "example": {
+        "fr": "Regroupe par thème les idées du tableau de rétrospective, sans le modifier.",
+        "en": "Group the ideas on the retrospective board by theme without changing it."
+      },
+      "url": "https://mcp-canvas.mural.co/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": "co.mural/mural",
+      "docs_url": "https://www.mural.co/ai/mcp",
+      "sends": {
+        "fr": "la recherche, les identifiants de tableaux et le texte des notes à ajouter ou modifier",
+        "en": "the search query, board IDs and text of notes to add or edit"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Connexion requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Sign-in required. OAuth discovery and registration URL checked. Tools to be confirmed after connecting in chat."
+        }
+      }
+    },
+    {
+      "id": "buffer",
+      "name": "Buffer",
+      "publisher": "Buffer",
+      "monogram": "Bu",
+      "category": "communication",
+      "description": {
+        "fr": "Consulter le calendrier de publication de vos réseaux sociaux.",
+        "en": "Review the publishing schedule for your social accounts."
+      },
+      "example": {
+        "fr": "Liste les publications prévues cette semaine, par réseau.",
+        "en": "List posts scheduled for this week by social network."
+      },
+      "url": "https://mcp.buffer.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": null,
+      "docs_url": "https://developers.buffer.com/guides/integrations/mcp.md",
+      "sends": {
+        "fr": "les identifiants de comptes et de publications, les dates et le contenu à programmer",
+        "en": "account and post IDs, dates and content to schedule"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Connexion requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Sign-in required. OAuth discovery and registration URL checked. Tools to be confirmed after connecting in chat."
+        }
+      }
+    },
+    {
+      "id": "framer",
+      "name": "Framer",
+      "publisher": "Framer",
+      "monogram": "Fr",
+      "category": "design",
+      "description": {
+        "fr": "Explorer les pages, les composants et les contenus d’un site Framer.",
+        "en": "Explore the pages, components and content of a Framer site."
+      },
+      "example": {
+        "fr": "Quels composants de la page d’accueil utilisent le même style de bouton ?",
+        "en": "Which homepage components use the same button style?"
+      },
+      "url": "https://mcp.framer.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://www.framer.com/mcp/",
+      "sends": {
+        "fr": "les identifiants de projet et de page, les recherches et les contenus à modifier",
+        "en": "project and page identifiers, searches and content to edit"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth, PKCE S256 et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery, PKCE S256 and registration URL checked. Tools must be confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "lottiefiles",
+      "name": "LottieFiles",
+      "publisher": "LottieFiles",
+      "monogram": "LF",
+      "category": "design",
+      "description": {
+        "fr": "Retrouver les animations et organiser les projets de son espace LottieFiles.",
+        "en": "Find animations and organize projects in your LottieFiles workspace."
+      },
+      "example": {
+        "fr": "Retrouve les animations de chargement dans mes projets LottieFiles.",
+        "en": "Find loading animations in my LottieFiles projects."
+      },
+      "url": "https://mcp.lottiefiles.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://lottiefiles.com/mcp",
+      "sends": {
+        "fr": "les termes de recherche et les références des projets et animations concernés",
+        "en": "search terms and relevant project and animation identifiers"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth, PKCE S256 et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery, PKCE S256 and registration URL checked. Tools must be confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "sanity",
+      "name": "Sanity",
+      "publisher": "Sanity",
+      "monogram": "Sa",
+      "category": "design",
+      "description": {
+        "fr": "Parcourir les contenus, les schémas et les médias d’un projet Sanity.",
+        "en": "Browse content, schemas and media from a Sanity project."
+      },
+      "example": {
+        "fr": "Quels articles de blog n’ont pas d’image de couverture ?",
+        "en": "Which blog posts have no cover image?"
+      },
+      "url": "https://mcp.sanity.io",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://www.sanity.io/docs/ai/mcp-server",
+      "sends": {
+        "fr": "les références des projets et documents, les requêtes et les contenus proposés",
+        "en": "project and document identifiers, queries and proposed content"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth, PKCE S256 et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery, PKCE S256 and registration URL checked. Tools must be confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "contentful",
+      "name": "Contentful",
+      "publisher": "Contentful",
+      "monogram": "Ct",
+      "category": "design",
+      "description": {
+        "fr": "Parcourir les contenus et médias des espaces où l’application Contentful MCP est installée.",
+        "en": "Browse content and assets in spaces with the Contentful MCP app installed."
+      },
+      "example": {
+        "fr": "Quels articles ont un titre en français mais pas en anglais ?",
+        "en": "Which articles have a French title but no English title?"
+      },
+      "url": "https://mcp.contentful.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://www.contentful.com/developers/docs/tools/mcp-server/",
+      "sends": {
+        "fr": "les identifiants d’espace et d’environnement, les recherches et les champs à modifier",
+        "en": "space and environment identifiers, searches and fields to edit"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth, PKCE S256 et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery, PKCE S256 and registration URL checked. Tools must be confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "prisma",
+      "name": "Prisma",
+      "publisher": "Prisma",
+      "monogram": "Pr",
+      "category": "platforms",
+      "description": {
+        "fr": "Consulter les projets et les bases Postgres de son espace Prisma.",
+        "en": "Review projects and Postgres databases in your Prisma workspace."
+      },
+      "example": {
+        "fr": "Liste les bases Postgres de mon espace Prisma, sans afficher de secrets.",
+        "en": "List the Postgres databases in my Prisma workspace without exposing secrets."
+      },
+      "url": "https://mcp.prisma.io/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://www.prisma.io/docs/ai/tools/mcp-server",
+      "sends": {
+        "fr": "les identifiants de projet et de base et les paramètres de l’action demandée",
+        "en": "project and database identifiers and parameters of the requested action"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth, PKCE S256 et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery, PKCE S256 and registration URL checked. Tools must be confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "planetscale-insights",
+      "name": "PlanetScale Insights",
+      "publisher": "PlanetScale",
+      "monogram": "PS",
+      "category": "platforms",
+      "description": {
+        "fr": "Repérer les requêtes lentes et consulter les recommandations de schéma sans exécuter de SQL.",
+        "en": "Review slow queries and schema recommendations without executing SQL."
+      },
+      "example": {
+        "fr": "Quelles requêtes ont été les plus lentes au cours des dernières 24 heures ?",
+        "en": "Which queries were slowest over the last 24 hours?"
+      },
+      "url": "https://mcp.pscale.dev/mcp/planetscale-insights-only",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "docs_url": "https://planetscale.com/docs/mcp-server",
+      "sends": {
+        "fr": "les références d’organisation, de base et de branche, les périodes et filtres demandés",
+        "en": "organization, database and branch references, time ranges and filters"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Autorisation requise. Découverte OAuth, PKCE S256 et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Authorization required. OAuth discovery, PKCE S256 and registration URL checked. Tools must be confirmed after you sign in from chat."
+        }
+      }
+    },
+    {
+      "id": "nuxt-ui",
+      "name": "Nuxt UI",
+      "publisher": "Nuxt",
+      "monogram": "NU",
+      "category": "design",
+      "description": {
+        "fr": "Trouver des composants, des exemples et des modèles d’interface Nuxt UI.",
+        "en": "Find Nuxt UI components, examples and templates."
+      },
+      "example": {
+        "fr": "Cherche un exemple de tableau à colonnes triables avec Nuxt UI.",
+        "en": "Find a Nuxt UI table example with sortable columns."
+      },
+      "url": "https://ui.nuxt.com/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "docs_url": "https://ui.nuxt.com/docs/getting-started/ai/mcp",
+      "sends": {
+        "fr": "les noms de composants, les termes de recherche et les références demandées",
+        "en": "component names, search terms and requested references"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Nuxt UI 1.0.0",
+        "tools": 12,
+        "read_only": 12,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "svelte",
+      "name": "Svelte",
+      "publisher": "Svelte",
+      "monogram": "Sv",
+      "category": "development",
+      "description": {
+        "fr": "Consulter les guides Svelte et SvelteKit ou vérifier un composant.",
+        "en": "Look up Svelte and SvelteKit guides or check a component."
+      },
+      "example": {
+        "fr": "Comment partager un état réactif entre deux composants Svelte 5 ?",
+        "en": "How can two Svelte 5 components share reactive state?"
+      },
+      "url": "https://mcp.svelte.dev/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "docs_url": "https://svelte.dev/docs/ai/remote-setup",
+      "sends": {
+        "fr": "les questions, les pages demandées et le code des composants soumis à vérification",
+        "en": "questions, requested pages and component code submitted for checking"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Svelte MCP 0.0.1",
+        "tools": 4,
+        "read_only": 4,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "astro-docs",
+      "name": "Documentation Astro",
+      "publisher": "Astro",
+      "monogram": "As",
+      "category": "documentation",
+      "description": {
+        "fr": "Trouver les guides Astro pour créer et mettre en ligne un site web.",
+        "en": "Find Astro guides for building and deploying websites."
+      },
+      "example": {
+        "fr": "Comment créer un plan de site avec Astro ?",
+        "en": "How do I generate a sitemap with Astro?"
+      },
+      "url": "https://mcp.docs.astro.build/mcp",
+      "status": "available",
+      "auth": {
+        "kind": "none"
+      },
+      "docs_url": "https://docs.astro.build/en/guides/build-with-ai/",
+      "sends": {
+        "fr": "la question ou les mots-clés saisis pour la recherche",
+        "en": "your question or search terms"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "open",
+        "server": "Astro Docs server 1.0.0",
+        "tools": 1,
+        "read_only": 0,
+        "what": {
+          "fr": "Connexion anonyme et liste des outils vérifiées. Aucun outil exécuté.",
+          "en": "Anonymous connection and tool listing checked. No tools were run."
+        }
+      }
+    },
+    {
+      "id": "attio",
+      "name": "Attio",
+      "publisher": "Attio",
+      "monogram": "At",
+      "category": "business",
+      "description": {
+        "fr": "Rechercher des contacts, des opportunités et des notes de réunion.",
+        "en": "Find contacts, deals and meeting notes."
+      },
+      "example": {
+        "fr": "Résume les derniers échanges avec ce client et relève les prochaines étapes.",
+        "en": "Summarize recent interactions with this customer and list the next steps."
+      },
+      "url": "https://mcp.attio.com/mcp",
+      "status": "soon",
+      "auth": {
+        "kind": "oauth"
+      },
+      "registry": null,
+      "docs_url": "https://docs.attio.com/mcp/overview.md",
+      "sends": {
+        "fr": "les recherches, les identifiants des fiches clients et les informations à inscrire dans le CRM",
+        "en": "search terms, customer record IDs and details to write to the CRM"
+      },
+      "verified": {
+        "date": "2026-12-12",
+        "result": "unauthorized",
+        "server": "",
+        "tools": null,
+        "read_only": null,
+        "what": {
+          "fr": "Connexion requise. Découverte OAuth et adresse d’enregistrement vérifiées. Outils à confirmer après connexion dans le chat.",
+          "en": "Sign-in required. OAuth discovery and registration URL checked. Tools to be confirmed after connecting in chat."
+        }
+      }
     }
   ]
 }

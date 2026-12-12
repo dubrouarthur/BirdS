@@ -6,6 +6,7 @@
 
 import { announce, b64ToBytes, button, download, h, icon, state, t, toast } from "./core.js";
 import { dialogShell } from "./conversation.js";
+import { githubAccess, startGithub } from "./github-access.js";
 import * as gd from "./canvas-git-data.js";
 import { STRINGS } from "./i18n.js";
 
@@ -18,7 +19,6 @@ for (const [lang, strings] of Object.entries(gd.GIT_STRINGS)) Object.assign(STRI
     document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
 })();
 
-const GH_KEY = "bird.github"; // {sealed, login}: the sealed value only (the server's, bound to this owner); never the token
 const MAX_UPLOAD = 3 * 1024 * 1024;
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
 let ui = { aid: null, sub: "files", diff: null, st: null, loading: false, lost: false, error: "" };
@@ -700,23 +700,6 @@ async function opened(ctx, st) {
 
 // ---- « Publier sur GitHub »
 
-const ghGet = () => {
-  try {
-    const v = JSON.parse(localStorage.getItem(GH_KEY) || "null");
-    return v && typeof v.sealed === "string" ? v : null;
-  } catch {
-    return null;
-  }
-};
-const ghSet = (v) => {
-  try {
-    if (v) localStorage.setItem(GH_KEY, JSON.stringify({ sealed: v.sealed, login: v.login }));
-    else localStorage.removeItem(GH_KEY);
-  } catch {
-    /* private window: for this page only */
-  }
-};
-
 export async function openPublish(ctx) {
   const st = ui.st;
   if (!st) return;
@@ -727,63 +710,56 @@ export async function openPublish(ctx) {
     content,
   );
   show(dialog, null);
-  const gh = ghGet();
-  if (gh) {
-    try {
-      const me = await api(ctx, "/api/code/github/connect", { sealed: gh.sealed });
-      ghSet(me);
-      return targetStep(ctx, st, content, me);
-    } catch {
-      ghSet(null);
-    }
+  // Authorization opens in another tab. The signal only triggers a fresh identity check.
+  // Never reuse a previous confirmation or publish on return, even after an expired session.
+  function connected(e) {
+    if (e.key === "bird.github.connected" && e.newValue && dialog.open) check();
   }
-  connectStep(ctx, st, content);
-}
-
-async function connectStep(ctx, st, content) {
-  let oauth = false;
-  try {
-    oauth = !!(await (await fetch("/api/code/github/config", { headers: ctx.headers() })).json()).oauth;
-  } catch {
-    /* no OAuth */
-  }
-  const token = h("input", { class: "cg-input", type: "password", autocomplete: "off", spellcheck: "false", "data-k": "gh-token", "aria-describedby": "cg-gh-help" });
-  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-connect", text: t("git.pub.connect") });
-  const form = h(
-    "form",
-    {
-      class: "cg-form",
-      onsubmit: async (e) => {
-        e.preventDefault();
-        go.disabled = true;
+  const stop = () => window.removeEventListener("storage", connected);
+  dialog.addEventListener("close", stop, { once: true });
+  function prompt(reason) {
+    if (!dialog.open) return;
+    const signIn = reason === "help" || reason === "lost" || reason === "waiting";
+    const go = h("button", {
+      type: "button", class: "btn btn-primary cg-oauth", "data-k": "gh-oauth", text: t("git.pub.connect.oauth"),
+      onclick: () => {
+        window.addEventListener("storage", connected);
         try {
-          const me = await api(ctx, "/api/code/github/connect", { token: token.value.trim() });
-          token.value = "";
-          ghSet(me);
-          targetStep(ctx, st, content, me);
-        } catch (err) {
-          errorLine(form, err.message);
-          go.disabled = false;
+          startGithub("publish");
+          prompt("waiting");
+        } catch {
+          prompt("failed");
         }
       },
-    },
-    oauth &&
-      h("button", {
-        type: "button",
-        class: "btn btn-primary cg-oauth",
-        "data-k": "gh-oauth",
-        text: t("git.pub.connect.oauth"),
-        onclick: () => {
-          sessionStorage.setItem("bird.github.back", location.href);
-          location.assign("/api/code/github/oauth/start");
-        },
-      }),
-    h("label", { class: "cg-label" }, h("span", { text: t("git.pub.token") }), token),
-    h("p", { class: "cg-note", id: "cg-gh-help" }, h("span", { text: `${t("git.pub.token.help")} ` }), h("a", { href: "https://github.com/settings/personal-access-tokens/new", target: "_blank", rel: "noopener noreferrer", text: t("git.pub.token.link") })),
-    h("div", { class: "cx-dialog-acts" }, go),
-  );
-  content.replaceChildren(form);
-  (oauth ? form.querySelector(".cg-oauth") : token).focus();
+    });
+    const retry = h("button", {
+      type: "button", class: signIn ? "btn btn-outline" : "btn btn-primary", "data-k": "gh-retry",
+      text: t("git.pub.retry"), onclick: check,
+    });
+    content.replaceChildren(h("div", { class: "cg-form" },
+      h("p", { class: "cg-note", role: reason === "help" || reason === "waiting" ? "status" : "alert", text: t(`git.pub.connect.${reason}`) }),
+      signIn && go, reason !== "help" && retry,
+    ));
+    (signIn && reason !== "waiting" ? go : retry).focus();
+  }
+  async function check() {
+    stop();
+    content.replaceChildren(h("p", { class: "cg-note", role: "status", text: t("git.pub.connect.checking") }));
+    let oauth = false;
+    try {
+      const access = await githubAccess(ctx.headers());
+      if (!dialog.open) return;
+      oauth = access.oauth;
+      if (!access.connection) return prompt(oauth ? "help" : "off");
+      const { sealed } = access.connection;
+      const { login } = await api(ctx, "/api/code/github/connect", { sealed });
+      if (!login) return prompt("failed");
+      if (dialog.open) targetStep(ctx, st, content, { login, sealed, reconnect: () => prompt(oauth ? "lost" : "off") });
+    } catch (e) {
+      prompt(oauth && e.status === 401 ? "lost" : "failed");
+    }
+  }
+  await check();
 }
 
 function targetStep(ctx, st, content, me, keep = null) {
@@ -798,33 +774,43 @@ function targetStep(ctx, st, content, me, keep = null) {
   const base = h("input", { class: "cg-input cg-input-short", type: "text", maxlength: "100", value: keep?.base ?? "main", "aria-label": t("git.pub.pr"), "data-k": "gh-base" });
   const read = () => ({ mode, repo: mode === "new" ? name.value.trim() : repoSel.value, private: priv.checked, branch: branch.value.trim(), base: base.value.trim() || "main", pr: pr.checked });
   if (mode === "existing")
-    api(ctx, "/api/code/github/repos", { sealed: ghGet()?.sealed || "" })
+    api(ctx, "/api/code/github/repos", { sealed: me.sealed })
       .then((got) => {
+        if (!form.isConnected) return;
         const want = keep?.repo || st.github?.full_name || "";
         repoSel.replaceChildren(...got.repos.map((r) => h("option", { value: r.full_name, selected: r.full_name === want, text: `${r.full_name}${r.private ? " 🔒" : ""}` })));
         const r = got.repos.find((x) => x.full_name === repoSel.value);
+        go.disabled = !r;
         if (r && !keep?.base) base.value = r.default_branch;
       })
-      .catch((e) => repoSel.replaceChildren(h("option", { value: "", text: e.message })));
-  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-check", text: t("git.pub.check") });
+      .catch((e) => {
+        if (!form.isConnected) return;
+        if (e.status === 401) return me.reconnect();
+        repoSel.replaceChildren(h("option", { value: "", text: t("git.pub.connect.failed") }));
+        go.replaceWith(h("button", { type: "button", class: "btn btn-primary", text: t("git.pub.retry"), onclick: () => targetStep(ctx, st, content, me, read()) }));
+      });
+  const go = h("button", { type: "submit", class: "btn btn-primary", "data-k": "gh-check", text: t("git.pub.check"), disabled: mode === "existing" });
   const form = h(
     "form",
     {
       class: "cg-form",
       onsubmit: async (e) => {
         e.preventDefault();
+        if (go.disabled) return;
         go.disabled = true;
         const want = read();
         try {
-          const card = await api(ctx, "/api/code/github/prepare", { project: st.project, sealed: ghGet()?.sealed || "", ...want });
-          cardStep(ctx, st, content, me, want, card);
+          const card = await api(ctx, "/api/code/github/prepare", { project: st.project, sealed: me.sealed, ...want });
+          if (form.isConnected) cardStep(ctx, st, content, me, want, card);
         } catch (err) {
-          errorLine(form, err.message);
+          if (!form.isConnected) return;
+          if (err.status === 401) return me.reconnect();
+          errorLine(form, err.detail?.message || t("git.pub.connect.failed"));
           go.disabled = false;
         }
       },
     },
-    h("p", { class: "cg-gh-who" }, h("span", { text: t("git.pub.as", { login: me.login }) }), h("button", { type: "button", class: "btn btn-quiet btn-small", "data-k": "gh-disconnect", text: t("git.pub.disconnect"), onclick: () => (ghSet(null), connectStep(ctx, st, content)) })),
+    h("p", { class: "cg-gh-who", text: t("git.pub.as", { login: me.login }) }),
     h("fieldset", { class: "cg-modes" }, h("legend", { class: "sr-only", text: t("git.pub.title") }), radio("new", t("git.pub.new")), radio("existing", t("git.pub.existing"))),
     mode === "new"
       ? [h("label", { class: "cg-label" }, h("span", { text: t("git.pub.name") }), name), h("label", { class: "cg-check" }, priv, h("span", { text: t("git.pub.private") }))]
@@ -858,20 +844,25 @@ function cardStep(ctx, st, content, me, want, card) {
   const sum = gd.sums(card.last_changes);
   const publish = h("button", { type: "button", class: "btn btn-primary", "data-k": "gh-publish", text: t("git.pub.go"), disabled: card.ack.length > 0 });
   const status = h("p", { class: "cg-note", role: "status" });
+  const back = h("button", { type: "button", class: "btn btn-outline", "data-k": "gh-back", text: t("git.pub.back"), onclick: () => targetStep(ctx, st, content, me, want) });
   publish.addEventListener("click", async () => {
-    publish.disabled = true;
+    if (publish.disabled || ticks.some((box) => !box.checked)) return;
+    for (const control of [publish, back, ...ticks]) control.disabled = true;
     status.textContent = t("git.pub.working");
     const ack = [];
     if (card.ack.includes("secrets")) ack.push("secrets");
     if (card.ack.includes("executables")) ack.push("executables");
     try {
-      const got = await api(ctx, "/api/code/github/publish", { project: st.project, sealed: ghGet()?.sealed || "", ...want, confirm: card.confirm, ack });
+      const got = await api(ctx, "/api/code/github/publish", { project: st.project, sealed: me.sealed, ...want, confirm: card.confirm, ack });
       doneStep(ctx, content, got);
       load(ctx);
     } catch (err) {
-      status.textContent = err.code === "confirm_stale" || err.code === "confirm_invalid" ? t("git.pub.expired") : err.message;
+      if (err.status === 401) return me.reconnect();
+      const expired = err.code === "confirm_stale" || err.code === "confirm_invalid";
+      status.textContent = expired ? t("git.pub.expired") : err.detail?.message || t("git.pub.connect.failed");
       status.setAttribute("role", "alert");
-      publish.disabled = false;
+      back.disabled = false;
+      if (!expired) for (const control of [publish, ...ticks]) control.disabled = false;
     }
   });
   content.replaceChildren(
@@ -889,7 +880,7 @@ function cardStep(ctx, st, content, me, want, card) {
       h("p", { class: "cg-source" }, icon("shield"), h("span", { text: t("git.pub.source") })),
     ),
     status,
-    h("div", { class: "cx-dialog-acts" }, h("button", { type: "button", class: "btn btn-outline", "data-k": "gh-back", text: t("git.pub.back"), onclick: () => targetStep(ctx, st, content, me, want) }), publish),
+    h("div", { class: "cx-dialog-acts" }, back, publish),
   );
   (ticks[0] || publish).focus();
 }

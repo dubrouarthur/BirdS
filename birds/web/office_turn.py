@@ -294,12 +294,28 @@ def _without_delivery_claims(answer):
     answer = atelier_turn._without_verdict(answer, unsaved=True)
     claim = re.compile(
         r"\b(?:voici|ci-joint\w*|télécharg\w*|here (?:is|are|you)|attached|download\w*)\b|\.(?:pptx|docx)\b|"
-        r"\b(?:fichiers?|documents?|versions?|pr[ée]sentations?|powerpoint|word|rapports?|notes?|files?|"
+        r"\b(?:fichiers?|documents?|versions?|pr[ée]sentations?|powerpoint|word|rapports?|notes?|files?|diapositives?|"
         r"reports?|slides?|decks?|both|les deux|tout|everything|j[’']ai|i(?:[’']ve| have)?)\b.*"
         r"\b(?:prête?s?|ready|disponibles?|available|créée?s?|générée?s?|livrée?s?|préparée?s?|"
         r"created|generated|delivered|completed|prepared)\b", re.I)
-    return " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", answer)
-                    if s.rstrip().endswith("?") or not claim.search(s)).strip()
+    # A question about an input file is legitimate. A follow-up offer cannot
+    # turn a preceding assertion ("The deck is ready, would you ...?") into one.
+    announcement = re.compile(
+        r"\b(?:voici|ci-joint\w*|here (?:is|are|you)|you can download|vous pouvez télécharger|tu peux télécharger|"
+        r"(?:est|sont|a été|ont été|is|are|has been|have been) (?:maintenant |now )?"
+        r"(?:prête?s?|disponibles?|créée?s?|livrée?s?|générée?s?|préparée?s?|ready|available|attached|"
+        r"created|generated|delivered|completed|prepared))\b", re.I)
+
+    def unsupported(sentence):
+        if not sentence.rstrip().endswith("?"):
+            return claim.search(sentence)
+        prefix = re.split(r"[,;:–—]|\s-\s|\s(?:et|and)\s", sentence, flags=re.I)
+        asserted = " ".join(prefix[:-1]).replace("*", "").strip()
+        if re.match(r"(?:si|quand|quell?e?s?|est-ce que|if|when|which|what|once)\b", asserted, re.I):
+            return False
+        return claim.search(asserted) and announcement.search(asserted)
+
+    return " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", answer) if not unsupported(s)).strip()
 
 
 def _no_delivery(run, lang):
@@ -315,6 +331,41 @@ def _no_delivery(run, lang):
     run.answer = (details + "\n\n" + note).strip()
 
 
+def _quality_notice(meta, label, lang):
+    """Only explicit writer results count. Edited files may lack layout metadata."""
+    count = meta.get("defects", 0)
+    if count > 0:
+        if lang == "fr":
+            return f"Le contrôle du fichier {label} signale encore {count} point{'s' if count > 1 else ''} à vérifier."
+        return f"The {label} file still has {count} item{'s' if count > 1 else ''} to review."
+    if meta.get("checked") is False:
+        return (f"La mise en page du fichier {label} n’a pas pu être vérifiée." if lang == "fr" else
+                f"The layout of the {label} file could not be verified.")
+    return ""
+
+
+def _without_clean_verdicts(answer):
+    """Keep downloads and specific caveats, but not an unsupported all-clear."""
+    # Match the entire assertion. "Not all checks passed" and reports about
+    # one slide must survive, even when a positive verdict appears inside.
+    verified = (
+        r"(?:(?:la |le |the )?(?:mise en page|présentation|document|fichier|layout|deck|presentation|file)"
+        r" (?:a été |est |was |is |has been )?)?(?:fully )?(?:vérifiée?(?: avec succès)?|verified(?: successfully)?)"
+    )
+    no_error = (
+        r"(?:aucune?s?|sans|pas de|no|without|zero) (?:layout |formatting )?"
+        r"(?:défaut|erreur|problème|anomalie|defect|issue|error|problem)s?"
+        r"(?: de mise en page| with the layout)?(?: détectée?s?| relevée?s?| trouvée?s?| found| detected)?"
+    )
+    clean = re.compile(
+        rf"(?:{verified}(?:[, ]+{no_error})?|{no_error}"
+        r"|(?:tous les contrôles|toutes les vérifications) (?:ont réussi|sont passés?)"
+        r"|(?:all )?checks (?:have )?passed)", re.I)
+    return "\n".join(" ".join(s for s in re.split(r"(?<=[.!?])\s+", line)
+                              if not clean.fullmatch(s.strip(" \t*.!•-✅")))
+                     for line in answer.splitlines()).strip()
+
+
 def _check_delivery(run, subject, workspace, limit, lang):
     """After the CLI finishes, check the last file of each requested type against the chat's download limit."""
     from .backends import output_file
@@ -324,7 +375,7 @@ def _check_delivery(run, subject, workspace, limit, lang):
         if not run.report.get("engine_failure"):
             _no_delivery(run, lang)
         return
-    notices = []
+    notices, warnings = [], []
     for tool in writers(subject):
         ext, label = (".pptx", "PowerPoint") if tool == "make_deck" else (".docx", "Word")
         rel = next((name for name in reversed(run.files) if name.lower().endswith(ext)), None)
@@ -365,13 +416,23 @@ def _check_delivery(run, subject, workspace, limit, lang):
                         if lang == "fr" else
                         f"The latest change to the {label} file failed. The previous version is still available.")
                     break
-                if any(step.info.get(slot, {}).get("file") == rel.rsplit("/", 1)[-1]
-                       for slot in ("deck", "document", "office")):
+                meta = next((step.info[slot] for slot in ("deck", "document", "office")
+                             if step.info.get(slot, {}).get("file") == rel.rsplit("/", 1)[-1]), None)
+                if meta:
+                    if warning := _quality_notice(meta, label, lang):
+                        warnings.append(warning)
                     break
+    if warnings:
+        # A usable attachment with caveats is not an interrupted CLI turn.
+        run.report["office_quality_warning"] = True
+        if not run.report.get("engine_failure"):
+            run.answer = _without_clean_verdicts(run.answer)
     if notices:
         run.report["atelier_incomplete"] = True
-        details = run.answer if run.report.get("engine_failure") else _without_delivery_claims(run.answer)
-        run.answer = (" ".join(notices) + "\n\n" + details).strip()
+        if not run.report.get("engine_failure"):
+            run.answer = _without_delivery_claims(run.answer)
+    if notices or warnings:
+        run.answer = (" ".join(notices + warnings) + "\n\n" + run.answer).strip()
 
 
 def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject, revision=None):
@@ -470,9 +531,16 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject,
         if tid:
             with contextlib.suppress(Exception):
                 session.revoke(db, tid)
-        outcome = ("fallback" if not started else "failed" if run.report.get("engine_failure") else
-                   "partial" if run.report.get("atelier_incomplete") else "completed")
-        reason = run.report.get("engine_failure", "") if started else "stopped" if ctx.cancel.is_set() else fallback
+        if not started:
+            outcome, reason = ("cancelled", "stopped") if ctx.cancel.is_set() else ("fallback", fallback)
+        elif run.report.get("engine_failure"):
+            outcome, reason = "failed", run.report["engine_failure"]
+        elif run.report.get("atelier_incomplete"):
+            outcome, reason = "partial", "office_incomplete"
+        elif run.report.get("office_quality_warning"):
+            outcome, reason = "partial", "office_quality_warning"
+        else:
+            outcome, reason = "completed", ""
         atelier_turn._trace(stage, outcome, reason,
                             ms=int((time.monotonic() - since) * 1000), steps=len(run.steps))
     return run

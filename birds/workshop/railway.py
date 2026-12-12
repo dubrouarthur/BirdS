@@ -94,7 +94,7 @@ START_TIMEOUT_S = 30
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _DOMAIN = re.compile(r"^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$")
 _REGION = re.compile(r"^[a-z0-9-]{3,40}$")
-_STATUS = {"CREATING": CREATING, "RUNNING": RUNNING, "FAILED": FAILED, "DESTROYING": GONE, "DESTROYED": GONE}
+_STATUS = {"CREATING": CREATING, "RUNNING": RUNNING, "FAILED": FAILED, "DESTROYED": GONE}
 
 
 class RailwayDriver:
@@ -170,16 +170,20 @@ class RailwayDriver:
             out = r.json()
         except ValueError:
             raise DriverError("bad_answer", str(r.status_code)) from None
-        if r.status_code >= 400 or not isinstance(out, dict):
+        if not 200 <= r.status_code < 300 or not isinstance(out, dict):
             raise DriverError("refused", _message(out) or str(r.status_code))
         return out
 
     def _gql(self, query: str, variables: dict, timeout: float | None = None) -> dict:
         out = self._post(GRAPHQL_URL, {"query": query, "variables": variables}, self._auth(), timeout)
-        if out.get("errors"):
+        if "errors" in out and out["errors"] != []:
             msg = _message(out)
             low = msg.lower()
-            if "not found" in low or "is destroyed" in low:  # « Sandbox is destroyed, cannot exec » (seen 11/12/2026)
+            # A missing environment, a permission error or a mixed/partial response is not a missing machine.
+            errors = out["errors"]
+            if (isinstance(errors, list) and len(errors) == 1 and not out.get("data")
+                    and ((query in (STATUS, DESTROY) and low == "sandbox not found")
+                         or (query == EXEC and low == "sandbox is destroyed, cannot exec"))):
                 raise DriverError("gone", msg)
             raise DriverError("quota" if ("limit" in low or "maximum" in low or "quota" in low) else "refused", msg)
         data = out.get("data")
@@ -211,8 +215,9 @@ class RailwayDriver:
 
     def _info(self, got) -> MachineInfo:
         url = None
-        for d in got.get("domains") or []:
-            name = str((d or {}).get("domain") or "").lower()
+        domains = got.get("domains")
+        for d in domains if isinstance(domains, list) else []:
+            name = str(d.get("domain") or "").lower() if isinstance(d, dict) else ""
             if _DOMAIN.match(name):  # a name only: never a scheme, a path or a port from an answer
                 url = "https://" + name
                 break
@@ -230,13 +235,16 @@ class RailwayDriver:
 
     def status(self, machine_id: str) -> MachineInfo:
         try:
-            got = self._gql(STATUS, self._ids(machine_id)).get("sandbox")
+            data = self._gql(STATUS, self._ids(machine_id))
         except DriverError as e:
             if e.code == "gone":
                 return MachineInfo(machine_id, GONE)
             raise
-        if not isinstance(got, dict) or not got.get("id"):
-            return MachineInfo(machine_id, GONE)  # an unknown id answers null
+        # A successful query for an unknown id returns an explicit null. Never infer absence from a
+        # missing field, a different sandbox, an unknown state or an unfinished DESTROYING transition.
+        got = _sandbox_result(data, "sandbox", machine_id)
+        if got is None:
+            return MachineInfo(machine_id, GONE)
         return self._info(got)
 
     def exec(self, machine_id: str, command: str, timeout_s: int = 20) -> dict:
@@ -277,16 +285,32 @@ class RailwayDriver:
 
     def keepalive(self, machine_id: str) -> None:
         # proven: heartbeats every 40 s kept a 2-minute machine alive 5 minutes; HTTPS traffic to its domain did not
-        got = self._gql(HEARTBEAT, self._ids(machine_id)).get("sandboxHeartbeat")
-        if not isinstance(got, dict) or _STATUS.get(str(got.get("status") or "").upper()) != RUNNING:
+        got = _sandbox_result(self._gql(HEARTBEAT, self._ids(machine_id)), "sandboxHeartbeat", machine_id)
+        if got is None or got["status"].upper() == "DESTROYED":
             raise DriverError("gone", "heartbeat")
+        if got["status"].upper() != "RUNNING":
+            raise DriverError("refused", "heartbeat")
 
     def destroy(self, machine_id: str) -> None:
         try:
-            self._gql(DESTROY, self._ids(machine_id))  # null for an unknown id: already gone is a success
+            data = self._gql(DESTROY, self._ids(machine_id))
+            _sandbox_result(data, "sandboxDestroy", machine_id)  # null for an unknown id: already gone
         except DriverError as e:
             if e.code != "gone":
                 raise
+
+
+def _sandbox_result(data: dict, field: str, machine_id: str) -> dict | None:
+    if field not in data:
+        raise DriverError("bad_answer", field)
+    got = data[field]
+    if got is None:
+        return None
+    if (not isinstance(got, dict) or got.get("id") != machine_id or not isinstance(got.get("status"), str)
+            or (got["status"].upper() not in _STATUS
+                and not (field == "sandboxDestroy" and got["status"].upper() == "DESTROYING"))):
+        raise DriverError("bad_answer", field)
+    return got
 
 
 def _last_line(text: str) -> str:

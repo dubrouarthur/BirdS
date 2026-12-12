@@ -371,13 +371,36 @@ def test_office_cli_sees_an_empty_body_before_its_next_call_and_repairs_that_dra
     assert any(p.text == "Bilan du T3 2026" for p in Document(workspace / run.files[0]).paragraphs)
 
 
-def test_office_cli_rejects_an_unsupported_delivery_claim(office_driver):
-    claim = "Voici le fichier."
+@pytest.mark.parametrize("claim", ["Voici le fichier.", "La présentation est prête, veux-tu aussi le PDF ?"])
+def test_office_cli_rejects_an_unsupported_delivery_claim(office_driver, claim):
     run, events, machine, _ = office_driver("Prépare une présentation PowerPoint pour le comité.", [], claim)
     assert claim in machine.result["text"]  # The upstream model really claimed success.
     assert not run.files and run.report.get("atelier_incomplete")
+    assert not run.report.get("awaiting_input")
     assert claim not in run.answer and claim not in str(events)
     assert "Aucun fichier" in run.answer
+
+
+def test_office_cli_keeps_the_file_but_not_a_false_clean_layout_verdict(office_driver, monkeypatch):
+    from birds.harness import deckrender
+
+    traces = []
+    monkeypatch.setattr(atelier_turn, "_trace", lambda *args, **kw: traces.append(args))
+
+    def failed_check(*args, **kwargs):
+        raise ValueError("private diagnostic")
+
+    monkeypatch.setattr(deckrender, "check", failed_check)
+    prompt = "Prépare une présentation PowerPoint sur le T3 2026. CA 2,4 M€, marge 18 %, 3 nouveaux clients."
+    claim = "Présentation vérifiée, aucun défaut."
+    run, events, machine, workspace = office_driver(prompt, [("mcp__bird__make_deck", {"code": SCRIPT})],
+                                                     claim + " La marge est de 18 %.")
+    assert claim in machine.result["text"] and len(machine.requests) == 2
+    assert len(run.files) == 1 and len(Presentation(workspace / run.files[0]).slides) == 7
+    assert run.report["office_quality_warning"] and not run.report.get("atelier_incomplete")
+    assert ("office_collect", "partial", "office_quality_warning") in traces
+    assert "n’a pas pu être vérifiée" in run.answer and "18 %" in run.answer and claim not in run.answer
+    assert "private diagnostic" not in str([events, run.answer, run.report])
 
 
 def test_office_cli_keeps_a_clarifying_question_without_a_file(office_driver):

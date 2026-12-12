@@ -62,7 +62,7 @@ export function useAgent(id) {
 /** « Utiliser dans le chat »: a new conversation with this agent, the composer ready to type (a computer: a phone
  *  keeps its keyboard down until the person taps the box). */
 export function openChatWith(id) {
-  pick.hooks.newChat();
+  if (pick.hooks.newChat() === false) return;
   useAgent(id);
   if (!window.matchMedia("(max-width: 720px)").matches) requestAnimationFrame(() => $("composer-input")?.focus({ preventScroll: true }));
 }

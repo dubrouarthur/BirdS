@@ -32,6 +32,20 @@ test("the splitter keeps each rule whole, with its conditions, and drops comment
   assert.deepEqual(splitCss(writeCss(rules)).map(ruleKey), rules.map(ruleKey));
 });
 
+test("the critical sheet folds indentation but preserves strings, escapes and cascade", () => {
+  const css = '@media (max-width: 480px) {\n  .card {\n    display: flex;\n    gap: 4px;\n  }\n}\n' +
+    '.label::before { content: "a  b"; }\n' +
+    '.label::after { content: "first\\\n  second"; }';
+  const original = splitCss(css);
+  const generated = writeCss(original);
+  assert.ok(generated.includes(".card { display: flex; gap: 4px; }"));
+  assert.ok(generated.includes('"a  b"'));
+  const vars = ":root { --font: system-ui,\n    sans-serif; }";
+  assert.ok(writeCss(splitCss(vars)).includes(vars));
+  assert.ok(generated.includes('"first\\\n  second"'));
+  assert.deepEqual(splitCss(generated).map(ruleKey), original.map(ruleKey));
+});
+
 test("first-screen.css is a copy of the sheets: every rule there, in the same order", () => {
   const all = allRules();
   const order = new Map();

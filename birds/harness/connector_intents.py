@@ -26,6 +26,8 @@ KNOWN = (
     "mermaid chart", "tavily", "granola", "typeform", "gamma", "wix", "wixel", "make", "openalex", "resend",
     "ahrefs", "fireflies.ai", "fireflies", "cloudinary", "beehiiv", "jotform", "padlet", "productboard", "pandadoc",
     "typefully", "fathom", "calendly", "cal.com", "calcom", "aws knowledge", "wolfram",
+    "basecamp", "lucid", "mural", "buffer", "framer", "lottiefiles", "sanity", "contentful", "prisma",
+    "planetscale insights", "planetscale", "nuxt ui", "svelte", "documentation astro", "astro docs",
 )  # fmt: skip
 _KNOWN = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in KNOWN) + r")\b", re.I)
 CUE = re.compile(r"\b(?:connecteurs?|connectors?|serveurs?\s+mcp|mcp\s+servers?|mcp)\b", re.I)
@@ -151,6 +153,12 @@ def veto(text: str) -> str:
         return "connectors false trigger (a part of a document or a deck to edit)"
     if _MATHS.search(t) and not named:
         return "connectors false trigger (maths or a figure of speech)"
+    if not named and re.search(
+        r"\b(?:install(?:e[rz]?)?|add|remove|delete|ajoute[rz]?|retire[rz]?|supprime[rz]?)\s+"
+        r"(?:(?:un|une|le|a|the)\s+(?:buffer|mural)|(?:a\s+)?sanity\s+check|"
+        r"(?:prisma|svelte|nuxt ui|framer)(?:\s+(?:motion|dans|in|to|on|sur)|$))\b", t, re.I,
+    ):
+        return "connectors false trigger (code dependency, buffer, check or wall painting)"
     if not named and (edit := _EDIT.search(t)):
         service = _KNOWN.search(t, edit.end())
         if not service or not _SERVICE_PREFIX.fullmatch(t[edit.end():service.start()]):

@@ -28,8 +28,8 @@ Captures : `docs/screenshots/code-git-2026-12-10/` (clair / sombre, 360 px / bur
 - **Importer un projet** : l'adresse d'un dépôt public (GitHub, GitLab, Codeberg… ; une adresse `/tree/<branche>` est
   comprise) avec une branche facultative, ou un fichier .zip / .bundle (3 Mo au plus). Le projet s'ouvre dans un
   nouveau canevas sur son README, sa page d'entrée et ses premiers fichiers.
-- **Publier sur GitHub** : se connecter (bouton « Se connecter avec GitHub » si l'OAuth est configuré, sinon un jeton
-  d'accès à grain fin), choisir un nouveau dépôt (privé par défaut) ou un dépôt existant + branche + pull request,
+- **Publier sur GitHub**. Réutiliser la connexion du chat ou cliquer sur « Connecter GitHub »,
+  choisir un nouveau dépôt (privé par défaut) ou un dépôt existant + branche + pull request,
   puis **la carte « Ce qui sera publié »** : dépôt, branche, message, nombre et poids des fichiers, changements de la
   dernière version, liste des fichiers, et les **alertes** — fichiers qui semblent secrets (`.env`, clés privées,
   jetons, mots de passe dans le contenu) et exécutables : « Publier » reste grisé tant que la personne n'a pas coché
@@ -348,8 +348,8 @@ next turns. Live, on 3 requests: 11–14 files instead of 1–3, tests passing, 
   accessible : « Connecter un dépôt (facultatif) » / « Dépôt : site, branche main. Changer ».
 - **Le menu** (même allure que le menu des oiseaux ; feuille en bas d'écran sur téléphone) : « Aucun dépôt », les
   **récents** (projets créés ici ou ouverts dans le canevas, gardés dans ce navigateur : `bird.repos`), « **Nouveau
-  projet** » (un dépôt Bird avec un README, aussitôt attaché), puis **GitHub** : « Connecter GitHub » (OAuth si
-  configuré, sinon jeton à grain fin, scellé comme pour la publication), ou la liste des dépôts de la personne avec
+  projet** » (un dépôt Bird avec un README, aussitôt attaché), puis **GitHub**. Le menu retrouve la connexion
+  du chat. Si nécessaire, « Connecter GitHub » lance OAuth. La personne choisit son dépôt via la
   recherche, puis le **choix de la branche** (la branche par défaut présélectionnée) et « Utiliser ce dépôt ».
 - **GitHub** : `POST /api/code/github/attach` copie une version de la branche choisie dans un projet Bird
   (`gitremote.clone`, garde d'egress, mêmes limites que l'import), **dépôts privés compris** : le jeton scellé de la
@@ -473,9 +473,11 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
   privé » expliqué.
 - **Chemins** : `..`, chemins absolus, `.git/`, caractères de contrôle refusés ; liens symboliques gardés comme liens,
   jamais suivis.
-- **Jetons GitHub** : jamais dans le navigateur ni chez le modèle. Le serveur les **scelle** (AES-GCM, lié à la
-  personne et à l'URL du serveur MCP de GitHub) ; le navigateur ne garde que la valeur scellée (`bird.github`).
-  L'OAuth utilise un `state` signé + un cookie HttpOnly ; le retour (`github-done.js`) ne voit que la valeur scellée.
+- **Connexion GitHub**. Le rappel OAuth vérifie un état signé lié à la personne et un cookie HttpOnly.
+  Le jeton reste scellé pour le propriétaire et l’URL exacte du serveur MCP de GitHub. Avec le stockage
+  du compte actif, le navigateur ne reçoit aucun jeton, même scellé. Le serveur relit le connecteur
+  pour chaque opération. En mode local, le navigateur garde le scellé dans `bird.connectors`.
+  La lecture des anciens scellés `bird.github` reste compatible en mode local.
 - **Connecter un dépôt** (revue de sécurité du 10/12/2026) : le jeton ouvert du scellé n'est envoyé qu'en en-tête
   `Authorization` (jamais dans l'URL, jamais journalisé, jamais rendu) et seulement à une adresse
   `https://github.com/<owner>/<nom>` exacte : un nom fait de points (`.`, `..`), une page plus profonde ou un autre
@@ -500,13 +502,12 @@ d'erreur le dit et les projets restent dans le dossier temporaire.
    `BIRD_SUPABASE_URL`, `BIRD_SUPABASE_SECRET_KEY` et `BIRD_DATA_KEY` déjà posés pour la synchronisation. Sans l'un
    ni l'autre, un dossier temporaire (l'onglet le dit). `BIRD_CODE_TTL_DAYS` (30 par défaut) : un projet non touché
    est supprimé ; quotas `BIRD_CODE_MAX_PROJECTS`, `BIRD_CODE_QUOTA_MB`, `BIRD_CODE_PROJECT_MB`.
-2. **OAuth GitHub (facultatif, recommandé)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
+2. **OAuth GitHub (pour connecter GitHub)** : créer une *GitHub OAuth App* (Settings → Developer settings → OAuth
    Apps), URL de rappel `https://<domaine>/api/code/github/oauth/callback`, puis `BIRD_GITHUB_CLIENT_ID`,
    `BIRD_GITHUB_CLIENT_SECRET` (variables d'environnement, ou collés dans `/admin` → « Réglages sécurisés »,
    `docs/ADMIN.md` ; l'environnement a priorité) et `BIRD_PUBLIC_URL=https://<domaine>`. Portée demandée :
-   `repo read:user`. Sans OAuth,
-   la personne colle un jeton à grain fin (droits : Contents en écriture, Pull requests en écriture, Metadata en
-   lecture), scellé aussitôt.
+   `repo read:user`. Si OAuth est désactivé, les nouvelles connexions sont indisponibles.
+   Le chat et les projets ne demandent pas de coller un jeton. L’ancienne API reste compatible.
 3. **Egress** : `api.githubcopilot.com` et `github.com` (échange OAuth) doivent être permis par le garde ; les hôtes
    Git publics à importer aussi (github.com, gitlab.com, codeberg.org…).
 4. **Bird Runner** configuré pour `project_run` (sinon l'outil n'est pas offert).
@@ -558,7 +559,7 @@ history with per-commit diffs, branches, **Restore** (a new commit), and export 
 **imported** from a public Git URL (smart-HTTP shallow clone through the egress guard, size/file limits, no hooks,
 submodules or LFS) or a .zip/.bundle upload. The model gets project tools (list, read, search, exact patch + commit,
 and `project_run` on the isolated Bird Runner). **Publish to GitHub** goes only through the
-person's own GitHub connection (OAuth app or fine-grained token, sealed server-side, never sent to the browser or the
+person's own GitHub connection (shared OAuth connector, sealed server-side, no raw token sent to the browser or the
 model) via GitHub's MCP server: new repo, branch, pull request, after a signed confirmation card that lists files and
 flags secrets and executables (explicit acknowledgement required). GitHub MCP results show as readable cards with
 github.com links and the source; GitHub errors are explained. **Storage**: on disk (`BIRD_CODE_DIR`, Bird local /

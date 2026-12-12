@@ -5,6 +5,7 @@ import { STRINGS } from "./i18n.js";
 import { CONNECTORS_STRINGS } from "./connectors-i18n.js";
 import { confirmDialog, dialogShell } from "./conversation.js";
 import * as D from "./connectors-data.js";
+import { GITHUB, GH_ID, startGithub } from "./github-access.js";
 
 for (const [lang, strings] of Object.entries(CONNECTORS_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -68,6 +69,10 @@ async function forget(c) {
   const st = storage();
   const got = await api(`/api/connectors/${encodeURIComponent(c.id)}`, { method: "DELETE" });
   if (got.storage === "account") D.setAccountCount(st, hooks.owner(), D.accountCount(st, hooks.owner()) - 1);
+  if (c.id === GH_ID) {
+    st?.removeItem("bird.github");
+    st?.removeItem("bird.github.connected");
+  }
   const saved = D.writeLocal(st, D.without(D.readLocal(st), c.id)); // also from this browser, whichever it was
   if (!saved && got.storage === "browser") throw new Error(t("cn.storage.error"));
   document.dispatchEvent(new CustomEvent("bird:connectors"));
@@ -106,7 +111,7 @@ function facts(c, connected = null) {
     : D.toolsKey(c);
   const row = (k, v, cls = "") => h("div", { class: `cn-fact ${cls}` }, h("dt", { class: "muted", text: t(k) }), h("dd", { text: v }));
   return h("dl", { class: "cn-facts" },
-    row("cn.access", t(D.authKey(connected ? { auth: connected.auth.kind } : c))),
+    row("cn.access", t(D.authKey(connected && c.url !== GITHUB ? { auth: connected.auth.kind } : c))),
     row("cn.tools", t(tk, tv)),
     c.sends && row("cn.sends", c.sends, "cn-fact-wide"));
 }
@@ -159,7 +164,11 @@ function candidateEl(c, { saved, onConnected, refresh } = {}) {
         showConnected(got);
         toast(t("cn.connected.toast", { name: got.connected.label }), "ok");
       } else if (!act.isConnected) return; // the person already left the catalogue detail
-      else if (got.needs === "token") openTokenSheet(c, got, act, showConnected, fail, saved);
+      else if (c.url === GITHUB) {
+        if (got.needs !== "github" || got.start !== "/api/code/github/oauth/start")
+          throw new Error(t("cn.github.unavailable"));
+        startGithub("catalog");
+      } else if (got.needs === "token") openTokenSheet(c, got, act, showConnected, fail, saved);
       else if (got.needs === "oauth") openOAuthSheet(c, got, act, showConnected);
       else throw new Error(t("cn.error"));
     } catch (err) {

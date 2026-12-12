@@ -33,7 +33,7 @@ ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 AUTH_KINDS = ("none", "bearer", "header", "oauth")
 STATUSES = ("available", "soon")
 RESULTS = ("open", "unauthorized")  # what the real handshake returned without credentials
-MAX_ENTRIES = 60
+MAX_ENTRIES = 80
 _OFF = ("0", "off", "false", "no", "none")
 _ON = ("", "1", "on", "true", "yes", "all")
 

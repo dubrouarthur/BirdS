@@ -7,6 +7,7 @@ No endorsement or partnership is implied. Project licences apply to the
 collections or source files as stated by their maintainers and do not grant
 trademark rights. Published as a local SVG with individual named views.
 Inline styles were removed or converted to equivalent fill attributes.
+Paths were optimized for display at small sizes using SVGO.
 
 SVG Logos by Gil Barbara, via @iconify-json/logos 1.2.21
 CC0-1.0, https://creativecommons.org/publicdomain/zero/1.0/legalcode
@@ -14,15 +15,17 @@ https://registry.npmjs.org/@iconify-json/logos/-/logos-1.2.21.tgz
 https://github.com/gilbarbara/logos/blob/main/LICENSE.txt
 https://github.com/gilbarbara/logos#readme
 Keys in icons.json
-notion-icon, github-icon, atlassian, airtable, linear-icon, microsoft-icon, exa-icon, miro-icon, monday-icon, clickup-icon, railway, supabase-icon, vercel-icon, gitlab-icon, cloudflare-icon, sentry-icon, openai-icon, langchain-icon, firecrawl-icon, perplexity-icon, neon-icon, netlify-icon, mermaid, intercom-icon, posthog-icon, amplitude-icon, postman-icon, paypal, dropbox, todoist-icon, typeform-icon, wix, resend-icon, cloudinary-icon, productboard-icon, aws
+notion-icon, github-icon, atlassian, airtable, linear-icon, microsoft-icon, exa-icon, miro-icon, monday-icon, clickup-icon, railway, supabase-icon, vercel-icon, gitlab-icon, cloudflare-icon, sentry-icon, openai-icon, langchain-icon, firecrawl-icon, perplexity-icon, neon-icon, netlify-icon, mermaid, intercom-icon, posthog-icon, amplitude-icon, postman-icon, paypal, dropbox, todoist-icon, typeform-icon, wix, resend-icon, cloudinary-icon, productboard-icon, aws, basecamp-icon, nuxt-icon, svelte-icon, astro-icon, contentful, prisma, planetscale
 
 The Atlassian mark identifies its combined Jira and Confluence endpoint.
+Nuxt identifies Nuxt UI, PlanetScale its Insights endpoint, and Astro
+its documentation.
 Microsoft identifies Microsoft Learn. Mermaid Chart uses the Mermaid mark,
 also distributed by Mermaid Chart in images/mermaid-chart.png at
 https://github.com/mermaid-chart/vscode-mermaid-chart/tree/3ee25ed4902d3baee50256cd1d55696219b6d282
 
 Simple Icons 16.40.0, icons/{key}.svg using the listed brand colours
-stripe, padlet, calendly, caldotcom, wolfram
+stripe, padlet, calendly, caldotcom, wolfram, lucid, mural, buffer, framer, lottiefiles
 CC0-1.0 for the collection. Source and trademark disclaimer
 https://registry.npmjs.org/simple-icons/-/simple-icons-16.40.0.tgz
 https://github.com/simple-icons/simple-icons/blob/16.40.0/DISCLAIMER.md
@@ -57,10 +60,14 @@ https://github.com/beehiiv/agents/tree/ce4cdffaaab1081e04ac89da63af4e8d006576a8
 Copyright (c) 2026 beehiiv, Inc.
 
 SVGL, static/library/{key}.svg
-canva, webflow, granola-light, ahrefs
+canva, webflow, granola-light, ahrefs, attio-light, sanity-light
 https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2
 
 Copyright (c) 2022 Pablo Hdez
+
+Sanity, upstream monogram
+https://github.com/sanity-io/logos/tree/e298a1ac2757c83910fe08b496a115bc9aef06bd
+Copyright (c) 2025 Sanity.io
 
 Context7, public/context7-icon-green.svg
 https://github.com/upstash/context7/tree/bd79dd99ee929d0dacd0265d69255c8955529b11

@@ -43,7 +43,7 @@ def test_view_reads_repositories_and_keeps_only_github_links():
 
 
 def test_errors_are_explained_and_the_read_tools_come_first():
-    assert "jeton" in gh.explain("401 Bad credentials", "fr")
+    assert "Reconnectez GitHub" in gh.explain("401 Bad credentials", "fr")
     assert gh.explain("Resource not accessible by personal access token (403)", "en")
     assert gh.explain("tout va bien", "fr") is None
     ranked = gh.rank(["create_repository", "get_file_contents", "search_repositories", "delete_file"])

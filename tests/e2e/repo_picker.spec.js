@@ -12,6 +12,7 @@ const repos = [
 ];
 
 async function check(browser, width, lang, session) {
+  let linked = false;
   const phone = width <= 640;
   const page = await browser.newPage({ viewport: { width, height: phone ? 720 : 810 },
     isMobile: phone, hasTouch: phone, locale: lang, colorScheme: phone ? "dark" : "light" });
@@ -46,9 +47,11 @@ async function check(browser, width, lang, session) {
     }
     if (!u.pathname.startsWith("/api/code/")) return r.continue();
     switch (u.pathname.slice(10)) {
-      case "github/config": return r.fulfill({ json: { oauth: false } });
-      case "github/connect": return r.fulfill({ json: { login: "camille", sealed: "a".repeat(60) } });
-      case "github/repos": return r.fulfill({ json: { login: "camille", repos } });
+      case "github/config": return r.fulfill({ json: { oauth: true, account: linked, signed: true } });
+      case "github/repos": {
+        assert.equal(req.postDataJSON().sealed, "account");
+        return r.fulfill({ json: { login: "camille", repos } });
+      }
       case "github/branches": return r.fulfill({ json: { branches: ["dev", "main", "refonte"] } });
       case "github/attach": {
         const { repo, branch } = req.postDataJSON();
@@ -102,9 +105,11 @@ async function check(browser, width, lang, session) {
     assert.equal(await menu.locator('[data-repo="' + id(0) + '"]').count(), 1);
     assert.equal(await menu.locator('[aria-checked="true"]').getAttribute("data-repo"), id(0));
     await shot("active");
-    await act("gh-connect").click();
-    await page.fill("#rp-token", "synthetic");
-    await page.press("#rp-token", "Enter");
+    // The existing account connector should be found even if it was added in another tab.
+    linked = true;
+    await page.keyboard.press("Escape");
+    await btn.click();
+    assert.equal(await menu.locator('input[type="password"]').count(), 0);
     const search = menu.locator('[data-k="rp-search"]');
     await menu.locator("[data-gh]").first().waitFor();
     assert.equal(await menu.locator("[data-gh]").count(), 3);

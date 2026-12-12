@@ -127,16 +127,16 @@ def view(tool: str, text: str) -> dict | None:
 
 
 EXPLAIN = {
-    "credentials": ("GitHub refuse le jeton : il a expiré ou a été révoqué. Reconnectez GitHub.",
-                    "GitHub refuses the token: it expired or was revoked. Connect GitHub again."),
-    "scope": ("Le jeton GitHub n'a pas le droit demandé (écriture du dépôt, création de dépôt). Reconnectez GitHub "
-              "avec ce droit, ou choisissez un dépôt où vous l'avez.",
-              "The GitHub token lacks the right asked (repository write, repository creation). Connect GitHub again "
-              "with it, or pick a repository where you have it."),
+    "credentials": ("L’autorisation a expiré ou a été révoquée. Reconnectez GitHub.",
+                    "Access expired or was revoked. Reconnect GitHub."),
+    "scope": ("Votre connexion GitHub ne permet pas cette action. Vérifiez les droits du dépôt et les autorisations "
+              "de votre organisation sur GitHub.",
+              "Your GitHub connection does not allow this action. Check repository permissions and your "
+              "organization’s access settings on GitHub."),
     "rate": ("GitHub limite les appels pour le moment : réessayez dans quelques minutes.",
              "GitHub is limiting calls for now: try again in a few minutes."),
-    "not_found": ("Dépôt, branche ou fichier introuvable sur GitHub, ou privé et hors de portée de ce jeton.",
-                  "Repository, branch or file not found on GitHub, or private and out of this token's reach."),
+    "not_found": ("Ce dépôt, cette branche ou ce fichier est introuvable ou inaccessible avec votre compte GitHub.",
+                  "Your GitHub account cannot find or access this repository, branch or file."),
     "exists": ("Ce nom est déjà pris sur votre compte GitHub : choisissez-en un autre ou publiez dans ce dépôt.",
                "This name is already taken on your GitHub account: pick another or publish to that repository."),
     "invalid": ("GitHub a refusé la demande (nom, branche ou contenu invalide).",

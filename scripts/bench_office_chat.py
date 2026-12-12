@@ -5,12 +5,14 @@
     .venv/bin/python scripts/bench_office_chat.py --case conversion
     .venv/bin/python scripts/bench_office_chat.py --case conversion --replay SALES.jsonl
     .venv/bin/python scripts/bench_office_chat.py --case eiffel --replay EIFFEL.jsonl
+    .venv/bin/python scripts/bench_office_chat.py --model bird-35b-fast --case eiffel --replay FAST.jsonl
     .venv/bin/python scripts/bench_office_chat.py --live --out counters.json
 
 The default pair stays word + slides. Offline uses the editor or a deterministic
 BirdDeck script, LibreOffice and Poppler on local files only. It tests the file
 pipeline and verifier. The eiffel brief requires --replay or --live to evaluate model choices.
-Live makes exactly one anonymous, temporary Bird 35B Fast chat per case. The first
+Live makes exactly one anonymous, temporary chat per case (Bird 35B Full by default).
+Live and replay require the chosen model in the usage events. The first
 token time comes from Bird's usage event. Headers, first answer delta, answer and
 done times use the client's monotonic clock and cannot be recovered from JSONL.
 No user content, provider errors, file names or raw events go into reports.
@@ -42,7 +44,8 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.util import Inches
 
 BASE = "https://www.askbird.io"
-MODEL = "bird-35b-fast"
+MODEL = "bird-35b"
+MODELS = (MODEL, "bird-35b-fast")
 CASES = ("word", "slides")
 EXPECTED = {"word": "rapport-v3.docx", "slides": "budget-v2.pptx"}
 LIMIT = 16 * 1024 * 1024
@@ -87,7 +90,7 @@ def _slides():
     return _save(deck)
 
 
-def payload(case):
+def payload(case, *, model=MODEL):
     def source(name, data, turn):
         return {"name": name, "content": base64.b64encode(data).decode("ascii"), "turn": turn}
 
@@ -120,7 +123,7 @@ def payload(case):
     return {
         "messages": [{"role": "user", "content": prompt}],
         "made": made,
-        "model": MODEL,
+        "model": model,
         "lang": "en" if case == "slides" else "fr",
         "temporary": True,
         "reflexion": "auto",
@@ -249,6 +252,41 @@ def _consistent_counts(text):
     return seen[True].isdisjoint(seen[False])
 
 
+def _lengths(text):
+    """Lengths in metres, independent of French grouping, decimal and unit typography."""
+    from collections import Counter
+    from decimal import Decimal
+
+    scale = {"k": 3, "c": -2, "m": -3, "": 0}
+    pattern = (r"(?<!\w)(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)\s*"
+               r"(k(?:ilo)?|c(?:enti)?|m(?:illi)?)?m(?:[eè]tres?|eters?)?\b")
+    return Counter(Decimal("".join(n.split()).replace(",", ".")).scaleb(scale[prefix[:1]])
+                   for n, prefix in re.findall(pattern, text.casefold()))
+
+
+def _slide_sources(slides, texts, notes, sources):
+    """Each numbered web citation resolves here or through its matching bibliography entry."""
+    bibliography = [line for info, text in zip(slides, texts, strict=True)
+                    if info["layout"] == "sources" for line in text.splitlines()]
+    found = False
+    for info, text, note in zip(slides, texts, notes, strict=True):
+        local = text + "\n" + note
+        for citation in info.get("sources", []):
+            number = re.match(r"\[(\d+)\]", citation)
+            if not number:
+                continue  # plain attributions, such as a file name
+            url = sources.get(number[1], {}).get("url", "")
+            if not url.startswith(("https://", "http://")):
+                continue
+            found = True
+            marker = number[0]
+            if url not in local.split() and not (
+                marker in local and any(line.startswith(marker) and url in line.split() for line in bibliography)
+            ):
+                return False
+    return found
+
+
 def _eiffel_checks(deck, raw, preview, result):
     """Inspect the actual PPTX. A stored script is evidence only, never executed, even during replay."""
     _project_path()
@@ -257,16 +295,6 @@ def _eiffel_checks(deck, raw, preview, result):
     texts = ["\n".join(sh.text for sh in s.shapes if sh.has_text_frame and sh.text.strip()) for s in deck.slides]
     result["subject"] = bool(re.search(r"\btour\s+eiffel\b", "\n".join(texts), re.I))
     result["consistent_counts"] = bool(texts) and all(_consistent_counts(text) for text in texts)
-    # A title pasted over a screenshot is insufficient. Require editable body copy or native data as well.
-    result["editable"] = (
-        bool(texts)
-        and all(re.search(r"[^\W\d_]{3}", text) for text in texts)
-        and any(
-            len(re.findall(r"(?m)^[^\n]*[^\W\d_]{3}", text)) >= 3
-            or any(s.has_chart or s.has_table for s in slide.shapes)
-            for slide, text in zip(deck.slides, texts, strict=True)
-        )
-    )
     package = deckcode.embedded(raw)
     if not package or package[1].get("fp") != deckcode.fingerprint(raw):
         return
@@ -275,7 +303,32 @@ def _eiffel_checks(deck, raw, preview, result):
     if not slides or len(slides) != len(texts):
         return
     result["native"] = True
-    result["substantive_content"] = not deckrender.editorial_issues(meta)
+    # Check each slide against its own objects, never against a different slide or the notes.
+    # A visual with no body copy is legitimate. A missing timeline with intact notes is not.
+    furniture = {"title", "source", "credit", "number", "step-number", "index", "kicker", "mark"}
+    bodies = []
+    for slide, info, text in zip(deck.slides, slides, texts, strict=True):
+        boxes = info.get("boxes", [])
+        expected = "\n".join(b.get("text", "") for b in boxes if b["role"] not in {"source", "credit", "table"})
+        if not _lengths(expected) <= _lengths(text):
+            result["consistent_counts"] = False
+        if info["layout"] in ("cover", "section", "sources"):
+            continue
+        headers = {" ".join(b.get("text", "").split()) for b in boxes if b["role"] in furniture}
+        copy = any(sh.has_text_frame and sh.text.strip() and " ".join(sh.text.split()) not in headers
+                   for sh in slide.shapes)
+        if info["layout"] in ("table", "compare"):
+            bodies.append(any(sh.has_table for sh in slide.shapes))
+        elif info["layout"] == "chart":
+            bodies.append(any(sh.has_chart for sh in slide.shapes))
+        elif any(b.get("text") and b["role"] not in furniture for b in boxes):
+            bodies.append(copy)
+        else:
+            bodies.append(copy or any(sh.has_table or sh.has_chart or sh.shape_type in (
+                MSO_SHAPE_TYPE.PICTURE, MSO_SHAPE_TYPE.GROUP, MSO_SHAPE_TYPE.AUTO_SHAPE,
+                MSO_SHAPE_TYPE.FREEFORM) for sh in slide.shapes))
+    result["editable"] = bool(bodies) and all(bodies)
+    result["substantive_content"] = result["editable"] and not deckrender.editorial_issues(meta)
     layouts = [s["layout"] for s in slides if s["layout"] not in ("cover", "section", "sources", "closing")]
     result["variety"] = len(set(layouts)) >= 3 and layouts.count("bullets") * 2 < len(layouts)
     generic = r"introduction|conclusion|présentation|avant\s*/\s*après|diapositive\s*\d+|ce qu.il faut retenir"
@@ -285,12 +338,8 @@ def _eiffel_checks(deck, raw, preview, result):
         for text in texts
         for line in text.splitlines()
     )
-    notes = [s.notes_slide.notes_text_frame.text for s in deck.slides if s.has_notes_slide]
-    content = " ".join("\n".join(texts + notes).split())
-    result["sources"] = any(
-        src.get("url", "").startswith(("http://", "https://")) and src["url"] in content
-        for src in meta.get("sources", {}).values()
-    )
+    notes = [s.notes_slide.notes_text_frame.text if s.has_notes_slide else "" for s in deck.slides]
+    result["sources"] = _slide_sources(slides, texts, notes, meta.get("sources", {}))
     # Decorative shapes, chart PNGs, generated illustrations and detached credits are not a sourced photo.
     photos = {p["sha"]: p for p in meta.get("pictures", []) if p.get("kind") == "web"}
     for slide, text in zip(deck.slides, texts, strict=True):
@@ -390,7 +439,7 @@ def _seconds(value):
     return round(value, 3) if type(value) in (float, int) and 0 <= value <= 86400 and math.isfinite(value) else None
 
 
-def measure(case, lines, result, start=None):
+def measure(case, lines, result, start=None, *, model=MODEL):
     """Consume one SSE stream or its JSONL event records. Repeated usage events are snapshots, not sums."""
 
     def elapsed():
@@ -421,12 +470,13 @@ def measure(case, lines, result, start=None):
         if kind == "delta" and event.get("content") and result["first_delta_s"] is None:
             result["first_delta_s"] = elapsed()
         if kind == "usage":
-            # A requested model can be replaced during maintenance. Never attribute
-            # that run to the Fast endpoint or report an untrusted label verbatim.
+            # Never attribute a mixed stream to either model, or echo unknown labels.
             if event.get("model_id"):
-                if event["model_id"] != MODEL:
+                if event["model_id"] != model:
+                    result.pop("model", None)
+                    result["first_token_s"] = result["server_s"] = None
                     return "model_mismatch"
-                result["model"] = MODEL
+                result["model"] = model
             for key, field in (("first_token_seconds", "first_token_s"), ("seconds", "server_s")):
                 if (value := _seconds(event.get(key))) is not None:
                     result[field] = value
@@ -525,7 +575,7 @@ def offline(case, data):
         return [{"name": delivered.name, "data": base64.b64encode(raw).decode("ascii"), "preview": preview}]
 
 
-def run(case, *, live=False, replay=None, transport=None):
+def run(case, *, live=False, replay=None, transport=None, model=MODEL):
     result = dict(
         headers_s=None,
         first_token_s=None,
@@ -539,12 +589,16 @@ def run(case, *, live=False, replay=None, transport=None):
         checks={},
         error=None,
     )
+    if model not in MODELS:
+        return {**result, "error": "invalid_model"}
+    if live or replay is not None:
+        result["requested_model"] = model
     try:
         if replay is not None:
             with Path(replay).open(encoding="utf-8") as lines:
-                result["error"] = measure(case, lines, result)
+                result["error"] = measure(case, lines, result, model=model)
         elif live:
-            data = payload(case)
+            data = payload(case, model=model)
             # Use the same HTTPS proxy and system trust store as the public chat.
             # Each case starts with a fresh, anonymous client. Never follow redirects.
             with httpx.Client(timeout=260, follow_redirects=False, trust_env=True, transport=transport) as client:
@@ -554,7 +608,8 @@ def run(case, *, live=False, replay=None, transport=None):
                     result["headers_s"] = _seconds(time.monotonic() - start)
                     result["http_status"] = response.status_code
                     result["error"] = (
-                        measure(case, response.iter_lines(), result, start) if response.status_code == 200 else "http"
+                        measure(case, response.iter_lines(), result, start, model=model)
+                        if response.status_code == 200 else "http"
                     )
         elif case == "eiffel":
             result["error"] = "needs_replay_or_live"
@@ -581,6 +636,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     parser.add_argument("--case", choices=(*CASES, "conversion", "eiffel"), help="One case (default: word and slides)")
+    parser.add_argument("--model", choices=MODELS, default=MODEL,
+                        help="Expected model for live or replay (default: bird-35b). Offline uses no model.")
     mode.add_argument("--live", action="store_true", help="Send one synthetic request per selected case to Bird")
     mode.add_argument("--replay", type=Path, nargs="+", metavar="JSONL", help="One local JSONL per selected case")
     parser.add_argument("--out", type=Path, help="Save only anonymous counters and check results")
@@ -593,7 +650,8 @@ def main(argv=None):
     if args.replay and args.out and args.out.resolve() in (p.resolve() for p in args.replay):
         parser.error("--out must be separate from all replay inputs")
     results = {
-        case: run(case, live=args.live, replay=args.replay[i] if args.replay else None) for i, case in enumerate(cases)
+        case: run(case, live=args.live, model=args.model, replay=args.replay[i] if args.replay else None)
+        for i, case in enumerate(cases)
     }
     report = {"mode": "live" if args.live else "replay" if args.replay else "offline", "results": results}
     output = json.dumps(report, indent=2, allow_nan=False)

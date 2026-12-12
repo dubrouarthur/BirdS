@@ -36,9 +36,12 @@ Le dernier cas passe les treize contrôles initiaux. Le quatorzième déclenche 
 
 ## Rejouer
 
+Le banc utilise le Full par défaut et vérifie le modèle déclaré par le service. Pour les anciens relevés Fast, préciser le modèle. Un flux qui change de modèle est rejeté. Le mode local sans option ne sollicite aucun modèle.
+
 ```sh
 .venv/bin/python scripts/bench_office_chat.py --case eiffel --live
 .venv/bin/python scripts/bench_office_chat.py --case eiffel --replay /chemin/prive/eiffel.jsonl
+.venv/bin/python scripts/bench_office_chat.py --model bird-35b-fast --case eiffel --replay /chemin/prive/eiffel-fast.jsonl
 .venv/bin/python -m pytest -q tests/test_native_office_routing.py tests/test_crew_native.py tests/test_deck_freeform.py tests/test_bench_office_chat.py
 ```
 

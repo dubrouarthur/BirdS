@@ -54,14 +54,14 @@ def delivered(case, defect=""):
     return {"name": name, "data": encoded(bench._save(doc)), "preview": preview}
 
 
-def events(case, defect=""):
+def events(case, defect="", model="bird-35b"):
     return [
         {"type": "step", "index": 0, "status": "running", "seconds": 0},
         {"type": "step", "index": 0, "status": "done", "seconds": 0.4},
         {"type": "delta", "content": "synthetic-private-marker"},
         {"type": "answer", "content": "Success", "files": [delivered(case, defect)]},
-        {"type": "usage", "model_id": "bird-35b-fast", "first_token_seconds": 0.23, "seconds": 2.5},
-        {"type": "usage", "model_id": "bird-35b-fast", "first_token_seconds": 0.23, "seconds": 2.5},
+        {"type": "usage", "model_id": model, "first_token_seconds": 0.23, "seconds": 2.5},
+        {"type": "usage", "model_id": model, "first_token_seconds": 0.23, "seconds": 2.5},
         {"type": "done"},
     ]
 
@@ -84,7 +84,8 @@ def test_model_is_checked_from_the_response(model, reason):
     assert result["error"] == reason and "other-private-model" not in json.dumps(result)
 
 
-def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("model,flags", [("bird-35b", []), ("bird-35b-fast", ["--model", "bird-35b-fast"])])
+def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_path, capsys, model, flags):
     requests = []
 
     def send(req):
@@ -92,11 +93,11 @@ def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_pat
         assert req.headers["x-bird-mode"] == "server"
         assert not {"authorization", "cookie", "x-api-key"}.intersection(req.headers)
         data = json.loads(req.content)
-        assert data["temporary"] is True and data["model"] == "bird-35b-fast"
+        assert data["temporary"] is True and data["model"] == model
         case = bench.CASES[len(requests)]
         assert len(data["made"]) == (2 if case == "word" else 1)
         requests.append(data)
-        return response(events(case))
+        return response(events(case, model=model))
 
     real_client = httpx.Client
 
@@ -106,7 +107,7 @@ def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_pat
 
     monkeypatch.setattr(bench.httpx, "Client", client)
     report = tmp_path / "counters.json"
-    assert bench.main(["--live", "--out", str(report)]) == 0
+    assert bench.main(["--live", "--out", str(report), *flags]) == 0
     assert len(requests) == 2
     raw = report.read_text()
     assert capsys.readouterr().out == raw
@@ -115,6 +116,7 @@ def test_two_temporary_anonymous_calls_and_redacted_metrics(monkeypatch, tmp_pat
         for value in ("synthetic-private-marker", "AZUR", "NACRE", "Acme", "Operations", "docx", "pptx")
     )
     for item in json.loads(raw)["results"].values():
+        assert item["model"] == item["requested_model"] == model
         assert item["headers_s"] <= item["first_delta_s"] <= item["answer_s"] <= item["done_s"]
         assert item["steps"] == 1 and item["steps_s"] == 0.4 and item["first_token_s"] == 0.23
         assert item["server_s"] == 2.5 and all(item["checks"].values())
@@ -155,6 +157,23 @@ def test_stream_failure_is_safe_and_not_retried(reason):
 
     result = bench.run("word", live=True, transport=httpx.MockTransport(send))
     assert count == 1 and result["error"] == reason and "private-error" not in str(result)
+
+
+def test_full_and_fast_replays_cannot_be_confused(tmp_path, capsys):
+    source = tmp_path / "fast.jsonl"
+    rows = events("slides", model="bird-35b-fast")
+    source.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    replay = ["--case", "slides", "--replay", str(source)]
+    assert bench.main(replay) == 1
+    assert json.loads(capsys.readouterr().out)["results"]["slides"]["error"] == "model_mismatch"
+    assert bench.main([*replay, "--model", "bird-35b-fast"]) == 0
+    assert json.loads(capsys.readouterr().out)["results"]["slides"]["model"] == "bird-35b-fast"
+    rows[-2]["model_id"] = "bird-35b"
+    source.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    result = bench.run("slides", replay=source, model="bird-35b-fast")
+    assert result["error"] == "model_mismatch" and "model" not in result
+    with pytest.raises(SystemExit):
+        bench.main([*replay, "--model", "unknown"])
 
 
 def test_replay_never_contacts_a_server_or_invents_timestamps(monkeypatch, tmp_path):
@@ -222,7 +241,7 @@ def conversion_file(defect=""):
 
 def test_conversion_payload_uses_the_original_synthetic_workbook():
     data = bench.payload("conversion")
-    assert data["lang"] == "fr" and data["temporary"] and data["model"] == "bird-35b-fast"
+    assert data["lang"] == "fr" and data["temporary"] and data["model"] == "bird-35b"
     assert data["messages"] == [{"role": "user", "content": bench.CONVERSION_PROMPT}]
     (source,) = data["made"]
     assert source["name"] == "ventes.xlsx" and source["turn"] == 1
@@ -383,3 +402,76 @@ def test_eiffel_replay_uses_an_open_brief_and_never_calls_bird(tmp_path, monkeyp
     report = capsys.readouterr().out
     assert "Auteur" not in report and "example.org" not in report and "synthetic.pptx" not in report
     assert all(json.loads(report)["results"]["eiffel"]["checks"].values())
+
+
+def _edit_eiffel(root, mutate):
+    """Recompute the package fingerprint, retaining the original per-slide evidence."""
+    from birds.harness import deckcode
+
+    file = eiffel_file(root)
+    raw = base64.b64decode(file["data"])
+    code, meta = deckcode.embedded(raw)
+    deck = Presentation(io.BytesIO(raw))
+    mutate(deck)
+    changed = bench._save(deck)
+    meta["fp"] = deckcode.fingerprint(changed)
+    file["data"] = encoded(deckcode.embed(changed, code, meta))
+    out = bench.checks("eiffel", [file])
+    assert out["native"] and out["preview"]
+    return out
+
+
+@pytest.mark.parametrize("value,valid", [
+    ("33 000 m", False), ("330 cm", False), ("330\u202fmètres", True), ("0,330 km", True), ("33 000 cm", True),
+])
+def test_eiffel_measures_belong_in_the_visible_slide(tmp_path, value, valid):
+    def update(deck):
+        next(sh for sh in deck.slides[1].shapes if sh.has_text_frame and sh.text == "330 m").text = value
+    result = _edit_eiffel(tmp_path, update)
+    assert result["consistent_counts"] is valid
+    assert all(result.values()) is valid
+
+
+def test_eiffel_source_cannot_move_to_an_unrelated_slide(tmp_path):
+    def detach(deck):
+        notes = deck.slides[1].notes_slide.notes_text_frame
+        url = "https://example.org/tour"
+        notes.text = notes.text.replace(url, "")
+        deck.slides[3].notes_slide.notes_text_frame.text += "\n" + url
+    assert not _edit_eiffel(tmp_path, detach)["sources"]
+
+
+def test_eiffel_titles_cannot_replace_the_body_even_if_notes_survive(tmp_path):
+    def empty(deck):
+        for slide in list(deck.slides)[2:]:
+            for sh in list(slide.shapes):
+                if sh.shape_id != slide.shapes.title.shape_id:
+                    sh._element.getparent().remove(sh._element)
+    assert not _edit_eiffel(tmp_path, empty)["editable"]
+
+
+@pytest.mark.parametrize("bibliography", [True, False])
+def test_eiffel_keeps_diagrams_with_spoken_explanations_and_numbered_sources(tmp_path, monkeypatch, bibliography):
+    from birds.canvas.birddeck import Deck
+
+    save = Deck.save
+
+    def append_diagram(deck, **kwargs):
+        deck.source(2, "Les piliers", "https://example.org/piliers")
+        deck.custom("Une base de quatre piliers", source=2, notes="Montrer les quatre appuis du premier étage.")
+        for x in (10, 70):
+            for y in (10, 70):
+                deck.draw("rect", x, y, 15, 15)
+        deck.chart("La tour et sa base", "bar", ["Hauteur", "Largeur"], {"Mesures": [330, 125]},
+                   source=[1, 2], unit="m", notes="Distinguer hauteur et largeur.")
+        return save(deck, sources_slide=bibliography)
+
+    monkeypatch.setattr(Deck, "save", append_diagram)
+    assert all(bench.checks("eiffel", [eiffel_file(tmp_path)]).values())
+
+    def remove_chart(deck):
+        for slide in deck.slides:
+            for shape in list(slide.shapes):
+                if shape.has_chart:
+                    shape._element.getparent().remove(shape._element)
+    assert not _edit_eiffel(tmp_path, remove_chart)["editable"]

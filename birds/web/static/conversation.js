@@ -302,7 +302,9 @@ export function bindLayers() {
   new MutationObserver((records) => {
     for (const r of records) {
       const d = r.target;
-      if (d.tagName !== "DIALOG") continue;
+      // Office already owns the canvas layer. Toggling full screen reopens
+      // its dialog, but Back must still ask the editor before discarding.
+      if (d.tagName !== "DIALOG" || d.matches?.("#canvas dialog.dr")) continue;
       if (!ids.has(d)) ids.set(d, `dialog-${++seq}`);
       if (d.open) openLayer(ids.get(d), () => d.open && d.close());
       else closedLayer(ids.get(d));

@@ -129,6 +129,7 @@ test("the strings exist in French and English, and every key the tab uses is the
   const used = new Set([...src.matchAll(/t\(\s*"(git\.[a-z0-9.]+)"/g)].map((m) => m[1]));
   assert.ok(used.size > 40);
   for (const k of used) assert.ok(k in gd.GIT_STRINGS.fr, `missing ${k}`);
+  for (const step of ["help", "off", "failed", "lost", "waiting"]) assert.ok(`git.pub.connect.${step}` in gd.GIT_STRINGS.en, step);
   // the sources and the publish warnings built from a variable
   for (const s of ["bird", "you", "import", "restore"]) assert.ok(`git.src.${s}` in gd.GIT_STRINGS.en);
   for (const w of ["name", "private_key", "aws_key", "github_token", "api_key", "password", "mode", "magic", "extension"])
@@ -138,6 +139,9 @@ test("the strings exist in French and English, and every key the tab uses is the
 test("the tab sets every project string as text: no innerHTML in canvas-git.js", () => {
   const src = fs.readFileSync(new URL("canvas-git.js", STATIC), "utf8");
   assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|outerHTML/);
-  // a token never stays in the page: only the sealed value is kept
-  assert.match(src, /JSON\.stringify\(\{ sealed: v\.sealed, login: v\.login \}\)/);
+  // Publication delegates authorization and never stores a credential or an account identity.
+  assert.doesNotMatch(src, /localStorage\.setItem|gh-token|type: "password"/);
+  assert.match(src, /await githubAccess\(ctx\.headers\(\)\)/);
+  assert.match(src, /startGithub\("publish"\)/);
+  assert.match(src, /"bird.github.connected"/);
 });

@@ -46,8 +46,8 @@ from pydantic import BaseModel, Field, field_validator
 from birds.canvas import commitmsg, gitremote, gitrepo
 from birds.canvas.gitrepo import GitError
 
+from . import codegit_account, tokens
 from . import codegit_github as gh
-from . import tokens
 
 _LOG = logging.getLogger("birds.codegit")
 
@@ -750,21 +750,51 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
         return identity.current(request).owner
 
-    def github(sealed: str, request: Request, lang: str) -> gh.Github:
+    async def github_token(sealed: str, request: Request) -> str:
+        me, cfg = await asyncio.to_thread(codegit_account.current, request)
+        if sealed == "account":
+            # The sentinel selects the caller's connector, never a user id or a URL supplied by the page.
+            if cfg is None:
+                raise fail(401, "github_lost", "the GitHub connection must be made again")
+            try:
+                sealed = await asyncio.to_thread(codegit_account.credential, me, cfg) or ""
+            except Exception:  # noqa: BLE001 - a store outage is not a request to forget a connection
+                raise fail(503, "github_store", "the GitHub connection is temporarily unavailable") from None
+            key = cfg.key
+        else:
+            key = studio_key()
         try:
-            token = gh.token_of(sealed, owner_of(request), studio_key())
+            token = gh.token_of(sealed, me.owner, key)
         except gh.GithubError:
             raise fail(401, "github_lost", "the GitHub connection must be made again") from None
+        # A sealed OAuth MCP bundle must never reach git as a bearer token, even in a concurrent replacement.
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,4096}", token):
+            raise fail(401, "github_lost", "the GitHub connection must be made again")
+        return token
+
+    async def github(sealed: str, request: Request, lang: str) -> gh.Github:
+        token = await github_token(sealed, request)
         return gh.Github(token, policy=_policy(), lang=lang, http=http_factory() if http_factory else None)
 
     def gh_fail(e: gh.GithubError) -> HTTPException:
-        return fail(502 if e.code not in ("credentials", "scope", "not_found", "exists", "invalid", "protected")
+        return fail(401 if e.code in ("credentials", "unauthorized") else 429 if e.code == "rate"
+                    else 502 if e.code not in ("scope", "not_found", "exists", "invalid", "protected")
                     else 422, f"github_{e.code}", e.hint or e.code)  # fmt: skip
 
     @app.get("/api/code/github/config")
-    def github_config(request: Request) -> dict:
+    def github_config(request: Request, response: Response) -> dict:
         guard_request(request)
-        return {"oauth": _oauth_cfg() is not None}
+        response.headers["Cache-Control"] = "private, no-store"
+        result = {"oauth": _oauth_cfg() is not None}
+        me, cfg = codegit_account.current(request)
+        if cfg is not None:
+            result["signed"] = True
+            try:
+                if codegit_account.connected(me, cfg):
+                    result["account"] = True
+            except Exception:  # noqa: BLE001 - never disclose a database error or suggest replacing the secret
+                raise fail(503, "github_store", "the GitHub connection is temporarily unavailable") from None
+        return result
 
     @app.post("/api/code/github/connect")
     async def github_connect(body: GhConnectBody, request: Request) -> dict:
@@ -772,17 +802,18 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         or a sealed value kept earlier. Answers the account's login, never the token."""
         gate(request)
         lang = lang_of(body.lang)
-        owner = owner_of(request)
+        if body.token and body.sealed == "account":
+            raise fail(422, "github_token_format", "select one GitHub connection")
         if body.token:
             tok = body.token.strip()
             if not re.fullmatch(r"[A-Za-z0-9_\-]{20,255}", tok):
                 raise fail(422, "github_token_format", "this does not look like a GitHub token")
-            sealed = gh.seal_token(tok, owner, studio_key())
+            sealed = gh.seal_token(tok, await asyncio.to_thread(owner_of, request), studio_key())
         elif body.sealed:
             sealed = body.sealed
         else:
             raise fail(422, "github_token_required", "a token is needed")
-        client = github(sealed, request, lang)
+        client = await github(sealed, request, lang)
         try:
             me = await asyncio.to_thread(client.me)
         except gh.GithubError as e:
@@ -795,7 +826,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
     async def github_repos(body: GhReposBody, request: Request) -> dict:
         gate(request)
         lang = lang_of(body.lang)
-        client = github(body.sealed, request, lang)
+        client = await github(body.sealed, request, lang)
         try:
             me = await asyncio.to_thread(client.me)
             repos = await asyncio.to_thread(client.repos, me["login"], body.query)
@@ -811,7 +842,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         gate(request)
         lang = lang_of(body.lang)
         owner, name = body.repo.split("/", 1)
-        client = github(body.sealed, request, lang)
+        client = await github(body.sealed, request, lang)
         try:
             names = await asyncio.to_thread(client.branches, owner, name)
         except gh.GithubError as e:
@@ -827,10 +858,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         on (read, search, change = commit on that branch); nothing goes back to GitHub without « Publier »."""
         gate(request)
         lang = lang_of(body.lang)
-        try:
-            tok = gh.token_of(body.sealed, owner_of(request), studio_key())
-        except gh.GithubError:
-            raise fail(401, "github_lost", "the GitHub connection must be made again") from None
+        tok = await github_token(body.sealed, request)
         url = f"https://github.com/{body.repo}"
         token = None
         try:
@@ -886,7 +914,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             raise refuse(e, lang) from None
         if len(p["files"]) > gh.MAX_PUSH_FILES or p["report"]["bytes"] > gh.MAX_PUSH_BYTES:
             raise fail(413, "github_too_large", "too many files or bytes for one push")
-        client = github(body.sealed, request, lang)
+        client = await github(body.sealed, request, lang)
         try:
             me = await asyncio.to_thread(client.me)
         except gh.GithubError as e:
@@ -897,6 +925,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         owner = me["login"] if t["mode"] == "new" else t["repo"].split("/", 1)[0]
         full = f"{me['login']}/{t['repo']}" if t["mode"] == "new" else t["repo"]
         confirm = tokens.sign({"k": "gh_publish", "p": project_key(body.project), "head": p["head"], "t": t,
+                               "login": me["login"], "account": body.sealed == "account",
                                "full": full, "d": p["digest"], "ack": p["ack"]}, secret, CONFIRM_TTL)  # fmt: skip
         last = repo.log(limit=1)
         changes = repo.changes(last[0].parents[0] if last and last[0].parents and repo.has(last[0].parents[0])
@@ -922,6 +951,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         except GitError as e:
             raise refuse(e, lang) from None
         if (card.get("k") != "gh_publish" or card.get("p") != project_key(body.project) or card.get("head") != p["head"]
+                or card.get("account") is not (body.sealed == "account")
                 or card.get("t") != p["target"] or card.get("d") != p["digest"]):  # fmt: skip
             raise fail(409, "confirm_stale", "the project or the target changed since the confirmation: prepare again")
         missing = [k for k in card.get("ack") or [] if k not in body.ack]
@@ -931,10 +961,12 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         files = repo.files_at(p["head"], paths=p["files"])
         texts = {k: v for k, v in files.items() if text_or_none(v) is not None}
         message = repo.commit_of(p["head"]).message.strip()
-        client = github(body.sealed, request, lang)
+        client = await github(body.sealed, request, lang)
 
         def run() -> dict:
             me = client.me()
+            if not me["login"] or card.get("login") != me["login"]:
+                raise fail(409, "confirm_stale", "the GitHub account changed: prepare again")
             out: dict = {"login": me["login"]}
             if t["mode"] == "new":
                 made = client.create_repo(t["repo"], bool(t["private"]),
@@ -973,6 +1005,10 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
 
     # ---- GitHub OAuth (optional: BIRD_GITHUB_CLIENT_ID + BIRD_GITHUB_CLIENT_SECRET)
 
+    def oauth_binding(nonce: str, owner: str) -> str:
+        # GitHub receives the signed state, so keep the Bird account id out of it.
+        return hmac.new(secret, f"gh_oauth:{nonce}:{owner}".encode(), hashlib.sha256).hexdigest()
+
     @app.get("/api/code/github/oauth/start")
     def github_oauth_start(request: Request):
         guard_request(request)
@@ -980,7 +1016,7 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
         if cfg is None:
             raise fail(404, "oauth_off", "GitHub sign-in is not set up on this deployment")
         nonce = secrets.token_urlsafe(18)
-        state_tok = tokens.sign({"k": "gh_oauth", "n": hashlib.sha256(nonce.encode()).hexdigest()[:32]}, secret, 600)
+        state_tok = tokens.sign({"k": "gh_oauth", "n": oauth_binding(nonce, owner_of(request))}, secret, 600)
         from urllib.parse import urlencode
 
         url = "https://github.com/login/oauth/authorize?" + urlencode(
@@ -1003,8 +1039,8 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             st = tokens.verify(state, secret)
         except tokens.TokenError:
             return _oauth_page("", "state")
-        if st.get("k") != "gh_oauth" or not nonce or not hmac.compare_digest(
-                st.get("n", ""), hashlib.sha256(nonce.encode()).hexdigest()[:32]):  # fmt: skip
+        me, account = await asyncio.to_thread(codegit_account.current, request)
+        if st.get("k") != "gh_oauth" or not nonce or not hmac.compare_digest(st.get("n", ""), oauth_binding(nonce, me.owner)):
             return _oauth_page("", "state")
         if not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", code):
             return _oauth_page("", "code")
@@ -1012,7 +1048,14 @@ def register(app: FastAPI, settings, *, guard_request, check_access, rate_allow,
             token = await asyncio.to_thread(_exchange, cfg, code, _callback(request), egress_cfg, http_factory)
         except Exception:  # noqa: BLE001 - GitHub refused or was unreachable: the page says so, no detail
             return _oauth_page("", "exchange")
-        return _oauth_page(gh.seal_token(token, owner_of(request), studio_key()), "")
+        sealed = gh.seal_token(token, me.owner, account.key if account is not None else studio_key())
+        if account is None:
+            return _oauth_page(sealed, "")
+        try:
+            count = await asyncio.to_thread(codegit_account.save, me, account, sealed)
+        except Exception:  # noqa: BLE001 - never fall back to exposing the account's sealed value in the browser
+            return _oauth_page("", "store")
+        return _oauth_page("account", "", count=count)
 
     global WHO
     WHO = who
@@ -1249,24 +1292,32 @@ def _exchange(cfg, code: str, redirect: str, egress_cfg, http_factory) -> str:
                                  extensions={"trace": deadline.trace}, timeout=15.0, deadline=deadline,
                                  data={"client_id": cfg[0], "client_secret": cfg[1], "code": code,
                                        "redirect_uri": redirect}) as r:  # fmt: skip
+            if r.status_code != 200:
+                raise ValueError("exchange failed")
             body = r.read()[:20_000]
     finally:
         deadline.cancel()
         http.close()
-    tok = json.loads(body).get("access_token")
+    response = json.loads(body)
+    if not isinstance(response, dict) or response.get("error"):
+        raise ValueError("exchange failed")
+    tok = response.get("access_token")
     if not isinstance(tok, str) or not re.fullmatch(r"[A-Za-z0-9_\-]{20,255}", tok):
         raise ValueError("no token")
     return tok
 
 
-def _oauth_page(sealed: str, error: str) -> HTMLResponse:
-    """The page GitHub sends the person back to: it hands the sealed value (never the token) to the app's page
-    through this browser's storage, then goes back to the chat. No inline script (the app's CSP)."""
+def _oauth_page(sealed: str, error: str, *, count: int | None = None) -> HTMLResponse:
+    """Return only 'account' for server storage, or the browser connector's sealed value for local storage."""
     import html
 
+    size = f' data-count="{count}"' if count is not None else ""
     page = ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>GitHub · Bird</title>'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<meta name="bird-github" content="{html.escape(sealed)}" data-error="{html.escape(error)}">'
+            f'<meta name="bird-github" content="{html.escape(sealed)}" data-error="{html.escape(error)}" '
+            f'data-connector="{codegit_account.GITHUB_ID}"{size}>'
             '<script type="module" src="/static/github-done.js"></script></head><body>'
             '<p role="status">Connexion à GitHub… / Connecting to GitHub…</p></body></html>')  # fmt: skip
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    response = HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response.delete_cookie("bird_gh_oauth", path="/api/code/github/oauth")
+    return response

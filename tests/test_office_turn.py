@@ -149,6 +149,17 @@ def test_office_capacity_fallback_trace(scenario, tmp_path, monkeypatch, detail,
     assert traces == [("office_machine", "fallback", reason)]
 
 
+def test_stopped_before_office_start_is_not_a_fallback(scenario, tmp_path, monkeypatch):  # noqa: F811
+    args, spec, _, _ = scenario
+    args = {k: v for k, v in args.items() if k not in ("projects", "token", "history")}
+    args.update(request=_request(), agent=_agent(tmp_path), prompt=PROMPT, subject="make_deck")
+    args["ctx"].cancel.set()
+    traces = []
+    monkeypatch.setattr(atelier_turn, "_trace", lambda *args, **kw: traces.append(args))
+    assert office_turn.drive(**args) is None and not spec
+    assert traces == [("office_init", "cancelled", "stopped")]
+
+
 @pytest.mark.parametrize("phase", ["unverified", "upload", "launch", "broken_stream"])
 def test_only_prelaunch_failure_can_return_none(scenario, tmp_path, monkeypatch, phase):  # noqa: F811
     args, spec, db, ws = scenario
@@ -177,12 +188,33 @@ def test_only_prelaunch_failure_can_return_none(scenario, tmp_path, monkeypatch,
         assert not run.files and calls == [phase]
 
 
-@pytest.mark.parametrize("question", ["Le budget est disponible ?", "Avez-vous un fichier à télécharger ?"])
-def test_clarifications_stay_intact(question):
+@pytest.mark.parametrize(("lang", "question"), [
+    ("fr", "Le budget est disponible ?"), ("fr", "Avez-vous un fichier à télécharger ?"),
+    ("fr", "Pour le fichier budget.docx, préférez-vous un résumé ?"),
+    ("fr", "Votre présentation est-elle prête, ou dois-je partir des chiffres ?"),
+    ("fr", "Quelle version de la présentation est prête, la première ou la seconde ?"),
+    ("en", "If the file is ready, can you upload it?"),
+    ("en", "Is your deck ready, or should I start from the figures?"),
+    ("en", "Do you have a file to download?"),
+])
+def test_clarifications_stay_intact(lang, question):
     run = Run(answer=question)
-    office_turn._no_delivery(run, "fr")
+    office_turn._no_delivery(run, lang)
     assert run.answer == question and not run.report.get("atelier_incomplete")
     assert run.report["awaiting_input"]
+
+
+@pytest.mark.parametrize(("lang", "claim", "note"), [
+    ("fr", "La présentation est prête, veux-tu aussi le PDF ?", "Aucun fichier"),
+    ("fr", "Voici la présentation prête à télécharger — souhaitez-vous une autre version ?", "Aucun fichier"),
+    ("en", "Your PowerPoint is ready, would you like a PDF too?", "No file"),
+    ("en", "Here is your Word document; should I send a PDF as well?", "No file"),
+])
+def test_follow_up_offer_cannot_turn_a_delivery_claim_into_a_question(tmp_path, lang, claim, note):
+    run = Run(answer="18 % = 432 000 €. " + claim)
+    office_turn._check_delivery(run, office_turn.PAIR, tmp_path, 100, lang)
+    assert run.report["atelier_incomplete"] and not run.report.get("awaiting_input")
+    assert claim not in run.answer and note in run.answer and "18 % = 432 000 €." in run.answer
 
 
 def test_an_offer_after_a_false_success_does_not_count_as_a_clarifying_question():
@@ -221,6 +253,49 @@ def test_engine_answer_is_preserved_when_both_formats_are_present(tmp_path):
         (tmp_path / rel).write_bytes(b"abcde")
     office_turn._check_delivery(run, office_turn.PAIR, tmp_path, 5, "fr")
     assert not run.report and run.answer == "Les deux fichiers sont prêts."
+
+
+@pytest.mark.parametrize(("lang", "claim", "meta", "warning"), [
+    ("fr", "Présentation vérifiée, aucun défaut.", {"defects": 2, "checked": True}, "2 points à vérifier"),
+    ("en", "All checks passed.", {"defects": 1}, "1 item to review"),
+    ("fr", "Toutes les vérifications ont réussi.", {"checked": False}, "n’a pas pu être vérifiée"),
+    ("fr", "La mise en page a été vérifiée.", {"checked": False}, "n’a pas pu être vérifiée"),
+    ("en", "No layout issues.", {"checked": False}, "could not be verified"),
+])
+@pytest.mark.parametrize("repair", [False, True])
+def test_latest_file_controls_quality_notice(tmp_path, lang, claim, meta, warning, repair):
+    root = tmp_path / "bird_out"
+    root.mkdir()
+    answer = claim + " 18 % = 432 000 €."
+    run = Run(answer=answer, stop_reason="answer")
+    versions = [("x.pptx", meta)]
+    if repair:
+        versions.append(("x-v2.pptx", {"checked": True, "defects": 0}))
+    for name, result in versions:
+        (root / name).write_bytes(b"deck")
+        run.files.append("bird_out/" + name)
+        run.steps.append(Step(len(run.steps), "make_deck", {}, info={"deck": {"file": name, **result}}))
+    run.steps.append(Step(len(run.steps), "calculate", {}))
+    files = run.files.copy()
+    office_turn._check_delivery(run, "make_deck", tmp_path, 100, lang)
+    assert run.files == files and run.stop_reason == "answer" and not run.report.get("atelier_incomplete")
+    if repair:
+        assert run.answer == answer and not run.report
+    else:
+        assert run.report["office_quality_warning"] and warning in run.answer
+        assert claim not in run.answer and "18 % = 432 000 €." in run.answer
+
+
+@pytest.mark.parametrize("detail", [
+    "Trois graphiques se chevauchent, mais le reste du document est vérifié.",
+    "Not all checks passed.",
+    "No layout issues on slide 1, but the chart on slide 3 is cut off.",
+    "Si toutes les vérifications ont réussi, téléchargez le fichier.",
+    "Les ventes progressent de 18 %, sans erreur de calcul.",
+    "I cannot confirm that all checks passed.",
+])
+def test_quality_notice_preserves_qualified_or_negative_verdicts(detail):
+    assert office_turn._without_clean_verdicts(f"**All checks passed.**\n{detail}") == detail
 
 
 def test_unusable_latest_document_does_not_confirm_a_previous_version(tmp_path):

@@ -162,10 +162,12 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
       start:note.selectionStart,end:note.selectionEnd});
   }
   function close(){
-    if (editor && !editor.canLeave()) return;
+    if (editor && !editor.canLeave()) return false;
     remember(); // a closed dialog no longer has a scrollable viewport
     slot.close();
+    return true;
   }
+  box.addEventListener("bird:leave-office",e=>{ if (!close()) e.preventDefault(); });
   function go(i){
     remember();
     if (!list.hidden) showList(false,false);

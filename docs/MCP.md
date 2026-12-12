@@ -96,17 +96,23 @@ Captures (360 et 1280 px, clair et sombre, FR et EN) : `docs/screenshots/connect
 
 ### Vérification du 12 décembre 2026
 
-Le [catalogue](../birds/web/studio/connectors.json) regroupe 60 services dans 12 catégories.
-Les 24 nouvelles fiches comportent un exemple de demande, les données transmises et un lien vers la
+Le [catalogue](../birds/web/studio/connectors.json) regroupe 74 services dans 12 catégories.
+Les fiches ajoutées comportent un exemple de demande, les données transmises et un lien vers la
 documentation de l’éditeur ou sa déclaration au registre MCP. Le chat et le Studio partagent la
 [recherche](../birds/web/static/connector-discovery.js). Les six services mis en avant sont choisis
 dans le code, indépendamment de l’historique de la personne.
 
 | Accès | Services | Contrôle effectué avec le client de Bird |
 | --- | ---: | --- |
-| Sans compte | 13 | Les serveurs ont répondu à `initialize` et `tools/list`. Bird a reconnu 47 outils dont 41 déclarés en lecture seule. |
-| Autorisation OAuth | 46 | Chaque service a demandé une autorisation. La découverte a confirmé l’émetteur, la prise en charge de PKCE S256 et la présence d’une adresse d’enregistrement dynamique. |
-| Jeton GitHub | 1 | Le serveur a refusé la connexion anonyme avec le statut HTTP 401. |
+| Sans compte | 16 | Les serveurs ont répondu à `initialize` et `tools/list`. Bird a reconnu 64 outils dont 57 déclarés en lecture seule. |
+| Autorisation OAuth | 57 | Chaque service a demandé une autorisation. La découverte a confirmé l’émetteur, la prise en charge de PKCE S256 et la présence d’une adresse d’enregistrement dynamique. |
+| OAuth GitHub | 1 | Le chat et les projets partagent la connexion GitHub. Refus de l’accès anonyme par le serveur MCP et parcours d’autorisation testé avec un fournisseur simulé. |
+
+Les 14 derniers ajouts comprennent Nuxt UI, Svelte et la documentation Astro en accès public
+(17 outils dont 16 déclarés en lecture seule). Attio, Basecamp, Buffer, Contentful, Framer,
+LottieFiles, Lucid, Mural, PlanetScale Insights, Prisma et Sanity demandent une autorisation.
+La découverte des métadonnées ne vérifie ni les droits privés ni les fonctionnalités après connexion.
+La configuration d’un agent personnalisé du Studio garde son propre accès GitHub.
 
 Deux appels publics en lecture ont également abouti. AWS Knowledge a retourné les régions via
 `aws___list_regions`. Wolfram a renvoyé 12 pour `sqrt(144)` via `WolframAlpha`.

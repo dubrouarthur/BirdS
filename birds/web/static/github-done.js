@@ -1,35 +1,48 @@
-// The page GitHub sends the person back to after « Se connecter avec GitHub » (codegit_web.py, _oauth_page): it keeps
-// the sealed value the server made (never the token: it never reaches this browser) where canvas-git.js reads it,
-// then goes back to the conversation. On a refusal it says so, with a way back.
+// OAuth returns to the same origin. Only the server sees the raw GitHub token.
+import { GITHUB, GH_ID } from "./github-access.js";
+import { MAX, readLocal, upsert, writeLocal } from "./connectors-data.js";
 
 const meta = document.querySelector('meta[name="bird-github"]');
-const sealed = meta?.getAttribute("content") || "";
-const error = meta?.dataset.error || "";
-let back = "/";
+const sealed = meta?.content || "";
+let back = "/", from = "";
 try {
-  const want = sessionStorage.getItem("bird.github.back") || "/";
-  const url = new URL(want, location.origin);
-  if (url.origin === location.origin) back = url.pathname + url.search + url.hash; // never another site
+  const url = new URL(sessionStorage.getItem("bird.github.back") || "/", location.origin);
+  if (url.origin === location.origin && !url.pathname.startsWith("//")) back = url.pathname + url.search + url.hash;
+  from = sessionStorage.getItem("bird.github.from") || "";
+  sessionStorage.removeItem("bird.github.from");
   sessionStorage.removeItem("bird.github.back");
-} catch {
-  /* storage off: the home page */
+  sessionStorage.removeItem("bird.repo.reopen");
+} catch { /* use home */ }
+
+function finish() {
+  if (meta?.dataset.error || meta?.dataset.connector !== GH_ID) return false;
+  const account = sealed === "account";
+  if (!account) {
+    if (!/^[A-Za-z0-9_.~-]{20,10000}$/.test(sealed)) return false;
+    const record = { id: GH_ID, label: "GitHub", url: GITHUB, auth: {kind: "bearer"},
+      about: { publisher: "GitHub", source: "bird" }, sealed };
+    const list = readLocal(localStorage);
+    if (!list.some(r => r.id === GH_ID) && list.length >= MAX) return false;
+    if (!writeLocal(localStorage, upsert(list, record))) return false;
+  }
+  localStorage.removeItem("bird.github");
+  if (account) localStorage.setItem("bird.github.sync", "1");
+  localStorage.setItem("bird.github.connected", String(Date.now()));
+  if (from === "project") sessionStorage.setItem("bird.repo.reopen", "1");
+  if (from === "catalog") back = "/?connecteurs=1";
+  if (!from) window.close();
+  location.replace(back);
+  return true;
 }
 
-if (sealed && /^[A-Za-z0-9_.~-]{20,4000}$/.test(sealed)) {
-  try {
-    localStorage.setItem("bird.github", JSON.stringify({ sealed, login: "" }));
-    sessionStorage.setItem("bird.github.reopen", "1");
-  } catch {
-    /* private window: the person connects with a token instead */
-  }
-  location.replace(back);
-} else {
-  const fr = (document.documentElement.lang || navigator.language || "fr").startsWith("fr");
+let ok = false;
+try { ok = finish(); } catch { /* storage disabled */ }
+if (!ok) {
+  const fr = (navigator.language || "fr").startsWith("fr");
   const p = document.querySelector("p") || document.body.appendChild(document.createElement("p"));
   p.setAttribute("role", "alert");
-  p.textContent = fr
-    ? `La connexion à GitHub n'a pas abouti (${error || "refus"}). Vous pouvez réessayer, ou utiliser un jeton d'accès.`
-    : `Connecting to GitHub did not work (${error || "refused"}). You can try again, or use an access token.`;
+  p.textContent = fr ? "La connexion à GitHub n’a pas abouti. Réessayez depuis Bird."
+    : "GitHub sign-in did not finish. Please try again from Bird.";
   const a = document.createElement("a");
   a.href = back;
   a.textContent = fr ? "Revenir à Bird" : "Back to Bird";

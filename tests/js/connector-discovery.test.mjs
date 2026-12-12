@@ -35,6 +35,15 @@ test("service names come before mentions, abbreviations are handled without cros
   assert.equal(rank({ name: "Test", url: "https://mcp.canva.com/mcp/other" }, "diaporama"), -1);
 });
 
+test("the new catalogue services are discoverable by task", () => {
+  for (const [q, id] of [
+    ["tableau blanc", "mural"], ["organigramme", "lucid"], ["tâches", "basecamp"],
+    ["réseaux sociaux", "buffer"], ["motion design", "lottiefiles"], ["website", "framer"],
+    ["cms", "contentful"], ["database", "prisma"], ["frontend", "svelte"],
+    ["CRM", "attio"],
+  ]) assert.ok(matching(q).includes(id), id);
+});
+
 test("short requests in French and English match the tool's purpose", () => {
   assert.deepEqual(matching("trouver un fichier sur Dropbox"), ["dropbox"]);
   assert.deepEqual(matching("prendre un rendez-vous").sort(), ["calcom", "calendly"]);
@@ -46,6 +55,8 @@ test("short requests in French and English match the tool's purpose", () => {
   assert.ok(matching("retrouver mes notes de réunion").includes("granola"));
   assert.equal(matching("faire un calcul")[0], "wolfram");
   assert.equal(matching("search my files", "en")[0], "dropbox");
+  assert.equal(matching("file", "en")[0], "dropbox");
+  assert.equal(matching("LottieFiles", "en")[0], "lottiefiles");
   assert.equal(matching("e-mail transactionnel")[0], "resend");
   assert.equal(matching("formulaire d’inscription Jotform")[0], "jotform");
 });

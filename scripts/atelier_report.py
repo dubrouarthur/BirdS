@@ -12,6 +12,20 @@ from statistics import median
 OUTCOMES = ("completed", "partial", "failed", "fallback", "cancelled")
 FAMILIES = ("file_read", "file_write", "file_search", "shell", "web", "task", "plan", "unknown")
 CAUSES = ("failed", "nonzero_exit", "timeout", "missing_result", "denied", "cancelled")
+FALLBACKS = ("cap", "fleet", "unavailable", "confirmation", "untrusted", "no_relay", "no_store", "no_manager",
+             "not_ready", "unverified", "isolation", "relay_version", "background", "backoff", "time_left",
+             "timeout", "provider", "store", "sync", "runner", "upload")
+PARTIALS = ("tool_error", "page_issue", "partial_save", "open_plan", "office_incomplete", "office_quality_warning")
+
+
+def _flow(stage):
+    if stage in ("office_init", "office_machine", "office_session", "office_cli", "office_collect"):
+        return "office"
+    if stage in ("policy", "owner", "budget", "relay", "configuration", "machine", "health", "isolation",
+                 "runner", "engine", "session", "prepare", "upload", "launch", "poll", "finish", "recover",
+                 "page", "finished"):
+        return "project"
+    return "unknown"
 
 
 def _label(value, allowed):
@@ -28,7 +42,8 @@ def _times(values):
 
 def summarize(lines):
     durations = {outcome: [] for outcome in OUTCOMES}
-    fallbacks, tools = Counter(), Counter()
+    by_flow = {}
+    fallbacks, partials, tools = Counter(), Counter(), Counter()
     skipped = with_commit = 0
     for line in lines:
         try:
@@ -45,16 +60,23 @@ def summarize(lines):
             skipped += 1
             continue
         durations[outcome].append(ms)
+        by_flow.setdefault(_flow(row.get("stage")), {}).setdefault(outcome, []).append(ms)
         with_commit += commits > 0
+        reason = row.get("reason")
         if outcome == "fallback":
-            fallbacks[_label(row.get("reason"), ("cap", "fleet", "unavailable", "confirmation", "untrusted"))] += 1
+            fallbacks[_label(reason, FALLBACKS)] += 1
+        elif outcome == "partial":
+            partials[_label(reason, PARTIALS)] += 1
         if "tool_cause" in row:
             family = _label(row.get("tool_family"), FAMILIES)
             cause = _label(row["tool_cause"], CAUSES)
             tools[f"{family}.{cause}"] += 1
+        elif reason == "tool_error":
+            tools["unknown.unknown"] += 1  # Older exports have no tool breakdown.
     return {"events": sum(map(len, durations.values())), "ignored_lines": skipped, "turns_with_commit": with_commit,
-            "outcomes_ms": {k: _times(v) for k, v in durations.items()}, "fallback": dict(fallbacks),
-            "tool_incidents": dict(tools)}
+            "outcomes_ms": {k: _times(v) for k, v in durations.items()},
+            "by_flow_ms": {flow: {k: _times(v) for k, v in groups.items()} for flow, groups in by_flow.items()},
+            "fallback": dict(fallbacks), "partial": dict(partials), "tool_incidents": dict(tools)}
 
 
 if __name__ == "__main__":

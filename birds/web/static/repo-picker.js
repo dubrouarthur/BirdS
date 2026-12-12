@@ -12,9 +12,8 @@ for (const [lang, strings] of Object.entries(D.RP_STRINGS)) Object.assign(STRING
     document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
 })();
 
-const GH_KEY = "bird.github"; // shared with the code canvas (canvas-git.js): the sealed value only
 const GH_ICON =
-  '<path d="M10 2.800a7.200 7.200 0 0 0-2.300 14c.400.100.500-.200.500-.400v-1.300c-2 .400-2.400-.900-2.400-.900-.300-.800-.800-1.100-.800-1.100-.700-.400 0-.400 0-.400.700.100 1.100.700 1.100.700.600 1.100 1.700.800 2.100.600.100-.500.300-.800.500-1-1.600-.200-3.300-.800-3.300-3.500 0-.800.300-1.400.700-1.900-.100-.200-.300-.900.100-1.900 0 0 .600-.200 2 .700a6.900 6.900 0 0 1 3.600 0c1.400-.900 2-.700 2-.700.400 1 .200 1.700.100 1.900.500.500.700 1.100.700 1.900 0 2.700-1.700 3.300-3.300 3.500.300.200.500.700.500 1.300v2c0 .200.100.500.500.400A7.200 7.200 0 0 0 10 2.800z"/>';
+  '<path d="M10 2.8a7.2 7.2 0 0 0-2.3 14c.400.1.500-.2.500-.4v-1.3c-2 .400-2.4-.9-2.4-.9-.3-.8-.8-1.1-.8-1.1-.7-.4 0-.4 0-.4.700.1 1.1.700 1.1.700.6 1.1 1.7.800 2.1.600.1-.5.300-.8.500-1-1.6-.2-3.3-.8-3.3-3.5 0-.8.300-1.4.700-1.9-.1-.2-.3-.9.100-1.9 0 0 .600-.2 2 .700a6.9 6.9 0 0 1 3.6 0c1.4-.9 2-.7 2-.7.400 1 .200 1.7.100 1.9.500.5.700 1.1.700 1.9 0 2.7-1.7 3.3-3.3 3.5.300.2.500.7.500 1.3v2c0 .200.1.500.5.400A7.2 7.2 0 0 0 10 2.8z"/>';
 function git() {
   const logo = icon("branch", "rp-gh");
   logo.innerHTML = GH_ICON;
@@ -29,7 +28,7 @@ const registry = () => D.cleanRegistry(store.json(D.REG_KEY, []));
 const where = () => (activeMode() === "local" ? "local" : "web");
 const mine = () => D.visibleRepos(registry(), where());
 const saveRegistry = (list) => store.set(D.REG_KEY, JSON.stringify(list));
-const github = () => D.githubOf(store.get(GH_KEY));
+const github = () => ui.connection;
 
 /** A project the code canvas made or imported joins the recent list (canvas-git.js calls it). */
 export function rememberRepo(st) {
@@ -102,6 +101,9 @@ async function verify(entry) {
 function close(focusButton = true) {
   if (!ui || ui.menu.hidden) return;
   clearTimeout(ui.timer);
+  ui.access = ui.connection = null;
+  ui.config = null;
+  ui.gh = {};
   ui.menu.hidden = true;
   ui.scrim.hidden = true;
   ui.button.setAttribute("aria-expanded", "false");
@@ -128,7 +130,8 @@ function open(byKeyboard = true) {
   ui.expanded = true;
   ui.query = "";
   ui.conv = state.conv;
-  if (ui.gh.key !== github()?.sealed || ui.gh.query) ui.gh = {};
+  ui.gh = {};
+  ui.connection = null;
   render();
   place();
   ui.menu.hidden = false;
@@ -136,6 +139,7 @@ function open(byKeyboard = true) {
   ui.button.setAttribute("aria-expanded", "true");
   document.addEventListener("pointerdown", outside, true);
   focusFirst(byKeyboard);
+  if (state.online && ui.menu.querySelector(".rp-hub")) checkGithub();
 }
 
 function focusFirst(byKeyboard) {
@@ -166,7 +170,7 @@ function render() {
         document.dispatchEvent(new CustomEvent("bird:project-environment"));
       } }, icon("monitor"), t("rp.env")));
   const body = list ? (now && D.locked(conv) && !ui.unlocked ? lockedView(now) : listView(now))
-    : ui.view === "branch" ? branchView() : tokenView();
+    : branchView();
   ui.menu.replaceChildren(head, ...body, ui.live);
   ui.menu.scrollTop = 0;
   ui.lang = lang();
@@ -277,7 +281,7 @@ async function loadRepos(query = "") {
     request.repos = got.repos || [];
     request.loading = false;
     if (got.login && got.login !== gh.login) {
-      store.set(GH_KEY, JSON.stringify({ sealed: gh.sealed, login: got.login }));
+      gh.login = got.login;
       const button = ui.menu.querySelector(".rp-hub");
       if (button) {
         button.setAttribute("aria-label", t("rp.gh.as", got));
@@ -286,8 +290,9 @@ async function loadRepos(query = "") {
     }
   } catch (e) {
     if (ui.gh !== request || gh.sealed !== github()?.sealed) return;
-    if (e.status === 401 && where() === "web") store.set(GH_KEY, null);
-    ui.gh = { repos: null, loading: false, error: e.status === 401 ? t("rp.gh.lost") : t("rp.error", { why: e.message }) };
+    const lost = githubLost(e);
+    if (lost) ui.connection = null;
+    ui.gh = { lost, repos: null, loading: false, error: lost ? t("rp.gh.lost") : t("rp.error", { why: e.message }) };
   }
   if (ui.view === "list" && !ui.menu.hidden) {
     if (!github()) { render(); focusFirst(true); }
@@ -295,74 +300,42 @@ async function loadRepos(query = "") {
   }
 }
 
-async function connectGithub(e) {
-  const button = e.currentTarget;
-  let oauth = false;
+const githubLost = e => e.status === 401 || e.code === "github_credentials";
+
+async function checkGithub(explicit = false) {
+  const button = ui.menu.querySelector(".rp-hub");
+  if (!button) return;
+  if (explicit) button.disabled = true;
+  const access = ui.access = {};
+  const current = () => ui.access === access && !ui.menu.hidden && button.isConnected;
   try {
-    oauth = !!(await (await fetch("/api/code/github/config", { headers: ui.hooks.headers?.() || {} })).json()).oauth;
+    const { githubAccess, startGithub } = await import("./github-access.js");
+    if (!current()) return;
+    const pending = ui.config ||= githubAccess(ui.hooks.headers?.());
+    const { connection, oauth } = await pending.finally(() => {
+      if (ui.config === pending) ui.config = null;
+    });
+    if (!current()) return;
+    if (connection && !(explicit && ui.gh.lost)) {
+      ui.connection = connection;
+      ui.expanded = true;
+      ui.gh = {};
+    } else if (!explicit) return;
+    else if (oauth) return startGithub("project");
+    else ui.gh.error = t("rp.gh.unavailable");
   } catch {
-    /* no OAuth app here: the token */
+    if (!explicit || !current()) return;
+    ui.gh.error = t("rp.gh.retry");
   }
-  if (!button.isConnected || ui.menu.hidden) return;
-  if (oauth) {
-    try {
-      sessionStorage.setItem("bird.github.back", location.href);
-      sessionStorage.setItem("bird.repo.reopen", "1"); // the menu opens again on the way back
-    } catch {
-      /* storage off: back to the home page */
-    }
-    location.assign("/api/code/github/oauth/start");
-    return;
-  }
-  ui.view = "token";
+  const focused = document.activeElement;
+  const index = [...ui.menu.querySelectorAll("button")].indexOf(focused);
   render();
-  focusFirst(true);
+  if (explicit) focusFirst(true);
+  else if (index >= 0) ui.menu.querySelectorAll("button")[index]?.focus({ preventScroll: true });
 }
 
-function tokenView() {
-  const input = h("input", {
-    class: "rp-input",
-    type: "password",
-    autocomplete: "off",
-    spellcheck: "false",
-    id: "rp-token",
-    "aria-describedby": "rp-token-help",
-    "data-k": "rp-token",
-  });
-  const go = async (e) => {
-    e.preventDefault();
-    if (ui.busy) return;
-    if (!input.value.trim()) return input.focus();
-    ui.busy = true;
-    try {
-      const me = await api("/api/code/github/connect", { token: input.value.trim() });
-      store.set(GH_KEY, JSON.stringify({ sealed: me.sealed, login: me.login }));
-      ui.view = "list";
-      ui.gh = {};
-      ui.busy = false;
-      render();
-      focusFirst(true);
-    } catch (err) {
-      toast(t("rp.error", { why: err.message }), "error");
-      input.setAttribute("aria-invalid", "true");
-    } finally {
-      ui.busy = false;
-      input.value = "";
-    }
-  };
-  return [
-    h(
-      "form",
-      { class: "rp-form", onsubmit: go },
-      h("label", { class: "rp-label", for: "rp-token", text: t("rp.gh.token") }),
-      input,
-      h("p", { class: "rpk-note", id: "rp-token-help" }, `${t("rp.gh.token.help")} `,
-        h("a", { href: "https://github.com/settings/personal-access-tokens/new", target: "_blank", rel: "noopener noreferrer", text: t("rp.gh.token.link") })),
-      h("div", { class: "rpk-actions" },
-        h("button", { class: "btn btn-quiet", type: "button", text: t("rp.back"), onclick: () => ((ui.view = "list"), render(), focusFirst(true)) }),
-        h("button", { class: "btn btn-primary", type: "submit", text: t("rp.gh.token.go") })),
-    ),
-  ];
+function connectGithub() {
+  checkGithub(true);
 }
 
 async function pickBranch(repo) {
@@ -452,7 +425,11 @@ async function selectProject(path, data) {
     }
   } catch (e) {
     ui.busy = false;
-    if (e.status === 401 && data.sealed && data.sealed === github()?.sealed && mode === "web") store.set(GH_KEY, null);
+    if (githubLost(e) && data.sealed && data.sealed === github()?.sealed) {
+      ui.connection = null;
+      ui.gh = { lost: true, error: t("rp.gh.lost") };
+      ui.view = "list";
+    }
     if (!ui.menu.hidden) render();
     toast(t("rp.error", { why: e.message }), "error");
   }
@@ -500,9 +477,13 @@ export function mountRepoPicker(slot, hooks = {}) {
   button.after(scrim, menu);
   ui = { button, menu, scrim, live: null, hooks, view: "list", gh: { repos: null, loading: false, error: "" }, pick: null, busy: false, unlocked: false, query: "" };
   updateRepoPicker();
-  // back from GitHub's sign-in, started from this menu: it opens again, the repositories listed
+  const reset = () => { if (!menu.hidden && !ui.busy && (ui.connection || ui.access)) close(); };
+  document.addEventListener("bird:connectors", reset);
+  window.addEventListener("storage", e => {
+    if (["bird.connectors", "bird.github.connected"].includes(e.key)) reset();
+  });
   try {
-    if (sessionStorage.getItem("bird.repo.reopen") === "1" && github()) {
+    if (sessionStorage.getItem("bird.repo.reopen") === "1") {
       sessionStorage.removeItem("bird.repo.reopen");
       setTimeout(() => !button.hidden && open(false), 300);
     }

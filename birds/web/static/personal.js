@@ -267,10 +267,10 @@ export function menuItems(c, close) {
 }
 
 function archive(id, title) {
+  if (state.conv?.id === id && hooks.openConv?.(null) === false) return;
   state.convs = D.setFlag(state.convs, id, "arch", true);
   hooks.saveIndex?.();
   hooks.flagged?.(id);
-  if (state.conv?.id === id) hooks.openConv?.(null); // the open one goes: a new chat, as ChatGPT
   syncArchivedLink();
   const search = $("conv-search");
   (search && !search.closest("[hidden]") ? search : $("btn-new-top"))?.focus({ preventScroll: true });
@@ -361,7 +361,7 @@ function toggleTemp() {
   if (!conv) return;
   if ((conv.turns || []).length) {
     // leaving a temporary chat that has messages: it is gone, a new (normal) chat starts, as ChatGPT does
-    if (isTemp(conv)) hooks.openConv?.(null);
+    if (isTemp(conv) && hooks.openConv?.(null) === false) return;
     announce(t("pz.temp.ended"));
   } else {
     conv.temp = !conv.temp;

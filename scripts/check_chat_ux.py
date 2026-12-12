@@ -20,6 +20,7 @@ SUITES = (
     "native_structure", "workbook_delivered_edit", "workbook_retry", "workbook_address", "image_progress", "chat_image_edit",
     "office_install", "workbook_chart_move", "native_reading", "workbook_add_sheet", "native_target",
     "native_guides", "workbook_selection", "ms365", "native_filmstrip", "native_alignment", "composer_split",
+    "github_connector",
 )
 
 

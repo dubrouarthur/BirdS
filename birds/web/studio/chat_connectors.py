@@ -530,6 +530,13 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, studio_c
         secret = (body.secret or "").strip() or None
         if secret is not None and (len(secret) < 4 or any(c in secret for c in "\r\n\x00")):
             raise fail(422, "bad_header", lang)
+        if secret is None and url == mcp_github.GITHUB_MCP:
+            # Only the signed catalogue address goes through the dedicated GitHub app. Never upgrade /readonly.
+            from birds.web.codegit_web import _oauth_cfg
+
+            if await asyncio.to_thread(_oauth_cfg) is not None:
+                return {"needs": "github", "start": "/api/code/github/oauth/start"}
+            return {"needs": "unavailable"}
         if secret is None and kind in ("oauth", "unknown", "none", "bearer"):
             # try as it is: open → connected; 401 → OAuth if the server describes it, else a token
             try:

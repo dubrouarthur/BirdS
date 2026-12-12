@@ -137,6 +137,29 @@ def test_native_workbook_rebuilds_an_excerpt_without_claiming_a_render(turn):
     assert not run.steps[0].info["workbook"]["rendered"]
 
 
+@pytest.mark.parametrize("repair", [True, False])
+def test_last_writer_result_per_format_drives_all_notices(turn, repair):
+    from birds.web import office_turn
+
+    def warning(rec):
+        rec["step"]["info"]["document"]["defects"] = 1
+
+    _make(turn, "make_word", render=False, change=warning)
+    if repair:
+        _make(turn, "make_word")
+    _make(turn, "make_deck")
+    assert collect(*turn) == 2 + repair
+    chat, run = turn[-2:]
+    office_turn._check_delivery(run, office_turn.PAIR, chat, None, "fr")
+    assert not run.report.get("atelier_incomplete")
+    assert run.answer.endswith("CLI verdict")
+    if repair:
+        assert run.answer == "CLI verdict" and run.report == {"cli": True}
+    else:
+        assert "Word" in run.answer and "1 point à vérifier" in run.answer and "PowerPoint" not in run.answer
+        assert run.report["office_quality_warning"] and run.report["office_preview_missing"]
+
+
 @pytest.mark.parametrize(("writer", "content", "issue"), [
     ("make_word", "empty", "empty"), ("make_deck", "empty", "empty"),
     ("make_deck", "incomplete", "incomplete"), ("make_deck", "title_missing", "incomplete"),

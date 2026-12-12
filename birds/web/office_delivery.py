@@ -306,15 +306,14 @@ def collect(db, tid, owner_key, workspace, run) -> int:
     run.sources.extend(url for url in sources if url not in run.sources)
     for entry in titles:
         run.source_titles.setdefault(entry["url"], guard.redact(entry["title"])[:160])
-    issues = {}
+    issues, missing_preview = {}, {}
     for _, tool, info in steps:
         # A subsequent successful correction supersedes a rejected draft of the same format.
         if "issue" in info:
             issues[tool] = info["issue"]
             continue
         issues.pop(tool, None)
-        if not info.get("preview"):
-            run.report["office_preview_missing"] = True
+        missing_preview[tool] = not info.get("preview")
         match = next((s for s in run.steps if not s.error and s.tool.removeprefix("mcp__bird__") == tool
                       and not any(k in s.info for k in ("deck", "document", "workbook", "office"))), None)
         if match is None:
@@ -325,4 +324,6 @@ def collect(db, tid, owner_key, workspace, run) -> int:
             match.info = {**match.info, **info}
     if issues:
         run.report["office_delivery_issues"] = issues
+    if any(missing_preview.values()):
+        run.report["office_preview_missing"] = True
     return len(outputs)

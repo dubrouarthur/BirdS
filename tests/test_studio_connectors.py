@@ -58,7 +58,7 @@ def test_the_real_catalogue_is_valid_and_says_what_was_verified():
     connectors.catalogue.cache_clear()
     cat = connectors.catalogue()
     entries = cat["connectors"]
-    assert 60 <= len(entries) <= connectors.MAX_ENTRIES
+    assert 74 <= len(entries) <= connectors.MAX_ENTRIES
     assert all(e.get("example", {}).get("fr") and e["example"]["en"] for e in entries)
     assert sum(e["verified"]["result"] == "open" for e in entries) >= 13
     assert len({e["id"] for e in entries}) == len(entries)
@@ -126,7 +126,7 @@ def _broken(change) -> dict:
         (lambda c: c["connectors"][1].update(url="https://CARNET.example.com/mcp/"), "same address"),
         (lambda c: c.update(version=2), "version 1"),
         (lambda c: c["categories"].append({"id": "notes", "fr": "Notes", "en": "Notes"}), "duplicate id"),
-        (lambda c: c.update(connectors=[c["connectors"][0]] * 61), "at most"),
+        (lambda c: c.update(connectors=[c["connectors"][0]] * (connectors.MAX_ENTRIES + 1)), "at most"),
     ],
 )
 def test_the_validator_refuses_a_broken_entry(change, why):

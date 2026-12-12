@@ -19,16 +19,22 @@ const tasks = [
   ["granola fathom fireflies", "reunion compte rendu transcription meeting transcript notes"],
   ["canva gamma wixel", "presentation diaporama diapo diapositive slides slide deck"],
   ["canva wixel", "graphisme affiche logo visuel poster design"],
-  ["wix webflow", "site web website"],
+  ["wix webflow framer", "site web website"],
   ["dropbox", "fichier dossier partage stockage file folder storage shared"],
   ["cloudinary", "photo image video media"],
-  ["todoist clickup linear monday", "tache todo task checklist"],
+  ["todoist clickup linear monday basecamp", "tache todo task checklist"],
   ["notion", "notes wiki"],
-  ["miro padlet", "tableau blanc whiteboard brainstorming"],
+  ["miro padlet mural", "tableau blanc whiteboard brainstorming"],
+  ["lucid", "diagramme organigramme schema diagram flowchart"],
+  ["lottiefiles", "animation motion design"],
+  ["prisma planetscale-insights", "bdd base sql database"],
+  ["sanity contentful", "cms contenu editorial content"],
+  ["attio", "crm contact prospect client opportunity customer sales"],
+  ["nuxt-ui svelte astro-docs", "documentation frontend composant component"],
   ["jotform typeform", "formulaire sondage questionnaire enquete form survey poll"],
   ["resend", "mail email courriel transactionnel transactional"],
   ["beehiiv", "newsletter infolettre"],
-  ["typefully", "reseaux sociaux social publication post linkedin"],
+  ["typefully buffer", "reseaux sociaux social publication post linkedin"],
   ["pandadoc", "devis contrat signature signer quote contract sign"],
   ["stripe paypal", "paiement transaction payment"],
   ["ahrefs", "referencement seo"],
@@ -64,8 +70,8 @@ export function rank({ name, url, search }, query) {
     const stem = word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word;
     if (title === word) score += 60;
     else if (title.startsWith(word)) score += 35;
-    else if (title.includes(word)) score += 20;
     else if (tags?.has(word) || tags?.has(stem)) score += 10;
+    else if (title.includes(word)) score += 8;
     else if (words.has(word)) score += 6;
     else if (word.length >= 2 && body.includes(stem)) score += 2;
     else return -1;

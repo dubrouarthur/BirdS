@@ -138,8 +138,17 @@ def test_every_reviewed_service_is_found_by_name_without_contacting_the_registry
             assert intent and intent.args["name"] == entry["name"], entry["id"]
             tool.connect_mcp(intent.args, ctx)
             first = ctx.step_info["widget"]["candidates"][0]
-            assert first["url"] == entry["url"] and first["auth"] == entry["auth"]["kind"]
+            method = "oauth" if entry["id"] == "github" else entry["auth"]["kind"]
+            assert first["url"] == entry["url"] and first["auth"] == method
             assert first["description"] == entry["description"][lang] and first["sends"] == entry["sends"][lang]
+
+
+@pytest.mark.parametrize("text", [
+    "Add a buffer of 32 bytes", "Ajoute un buffer audio", "Add a mural to my photo", "Add a sanity check",
+    "Installe Prisma dans le projet", "Install Svelte", "Add Framer Motion to the app",
+])
+def test_catalogue_expansion_does_not_turn_other_edits_into_connections(text):
+    assert CI.connectors(text) is None
 
 
 def test_two_connectors_from_one_host_link_and_remove_independently(monkeypatch):

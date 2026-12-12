@@ -28,9 +28,10 @@ async function idle(page) {
 async function say(page, text) {
   if (await page.evaluate(() => !!document.querySelector(".main")?.inert))
     await page.locator('#canvas [data-k="close"]').click();
+  const previous = await page.locator(".turn-bird").count();
   await page.fill("#composer-input", text);
   await page.keyboard.press("Control+Enter");
-  await page.waitForTimeout(150);
+  await page.locator(".turn-bird").nth(previous).waitFor({ state: "attached" });
   await idle(page);
   if (await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) await openReady(page);
 }
@@ -38,21 +39,29 @@ async function say(page, text) {
 const commits = (page) => page.locator("#canvas .cg-commit").count();
 
 // GitHub, as Bird's server would answer once connected (the token stays on the server: only a sealed value here)
-async function fakeGithub(page) {
+async function fakeGithub(page, signed) {
   const json = (route, body, status = 200) =>
     route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   const asked = [];
-  await page.route("**/api/code/github/config", (r) => json(r, { oauth: false }));
+  const access = { sealed: signed ? "account" : "bsk1.FAKEsealedvalueforthetest", oauth: false, linked: false, outage: false, expired: false, asked };
+  // The actual OAuth callback notifies the original window from another same-origin tab.
+  await page.context().route("**/api/code/github/oauth/start*", (r) => r.fulfill({ contentType: "text/html", body: "<title>GitHub mock</title>" }));
+  await page.route("**/api/code/github/config", (r) => access.outage
+    ? json(r, {}, 503)
+    : json(r, { oauth: access.oauth, account: signed && access.linked, signed }));
   await page.route("**/api/code/github/connect", (r) => {
-    asked.push(["connect", JSON.parse(r.request().postData() || "{}")]);
-    json(r, { sealed: "bsk1.FAKEsealedvalueforthetest", login: "octo-test" });
+    const body = r.request().postDataJSON();
+    asked.push(["connect", body]);
+    return json(r, { sealed: body.sealed, login: "octo-test" });
   });
-  await page.route("**/api/code/github/repos", (r) =>
-    json(r, { repos: [{ full_name: "octo-test/boulangerie", private: true, default_branch: "main" }] }),
-  );
+  await page.route("**/api/code/github/repos", (r) => {
+    asked.push(["repos", r.request().postDataJSON()]);
+    return json(r, { repos: [{ full_name: "octo-test/boulangerie", private: true, default_branch: "main" }] });
+  });
   await page.route("**/api/code/github/prepare", async (r) => {
     const body = JSON.parse(r.request().postData() || "{}");
     asked.push(["prepare", body]);
+    if (access.expired) return json(r, { detail: { code: "github_lost" } }, 401);
     json(r, {
       confirm: "signed.card",
       full_name: `octo-test/${body.repo}`,
@@ -70,20 +79,25 @@ async function fakeGithub(page) {
     asked.push(["publish", JSON.parse(r.request().postData() || "{}")]);
     json(r, { full_name: "octo-test/boulangerie", branch: "main", url: "https://github.com/octo-test/boulangerie", pr: null, skipped_binary: [] });
   });
-  return asked;
+  return access;
 }
 
 async function run(name, options, { scheme = "light" } = {}) {
   console.log(`${name} ${scheme}`);
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ ...options, locale: "fr-FR", colorScheme: scheme, acceptDownloads: true });
+  const en = scheme === "dark";
+  const ctx = await browser.newContext({ ...options, locale: en ? "en-US" : "fr-FR", colorScheme: scheme, acceptDownloads: true });
   const page = await ctx.newPage();
+  await page.addInitScript((lang) => {
+    if (window.top === window) localStorage.setItem("bird.prefs", JSON.stringify({ lang, welcomed: true }));
+  }, en ? "en" : "fr");
   const errors = [];
   const external = [];
   page.on("pageerror", (e) => /\b(?:script\.js|index\.html@\d+):\d+/.test(e.stack || "") || errors.push(String(e)));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const s = m.text();
+    if (/\/api\/code\/github\/(config|prepare)$/.test(m.location().url) && /Failed to load resource.*(401|503)/.test(s)) return;
     if (/Content Security Policy|Refused to|Blocked|sandboxed|frame refused|ERR_BLOCKED|Not allowed/i.test(s)) return;
     errors.push(s);
   });
@@ -96,10 +110,11 @@ async function run(name, options, { scheme = "light" } = {}) {
     await page.waitForTimeout(260); // a dialog's opening animation done
     await page.screenshot({ path: path.join(SHOTS, `${what}-${tag}.png`) });
   };
-  const asked = await fakeGithub(page);
+  const access = await fakeGithub(page, scheme === "light");
+  const { asked } = access;
 
   await page.goto(URL);
-  await page.locator("#welcome-start").click({ timeout: 8000 }).catch(() => {});
+
   await say(page, "Crée une landing page pour une boulangerie");
   await page.waitForSelector("#canvas:not([hidden]) [data-k='tab-project']", { timeout: 20000 });
 
@@ -108,7 +123,7 @@ async function run(name, options, { scheme = "light" } = {}) {
   const chip = await page.locator('#canvas [data-k="git-chip"]').textContent();
   check(/^[0-9a-f]{7}$/.test(chip.trim()), `the project was made by itself: « ${chip.trim()} »`);
   const label = await page.locator('#canvas [data-k="git-chip"]').getAttribute("aria-label");
-  check(/branche main/.test(label), `its label says the branch and the last commit: « ${label} »`);
+  check(label.includes(en ? "branch main" : "branche main"), `its label says the branch and the last commit: « ${label} »`);
   await shot("project-auto-chip");
 
   // 2. the repository: the page's three files, its first version (the chip opens the « Projet » tab)
@@ -139,7 +154,7 @@ async function run(name, options, { scheme = "light" } = {}) {
   await page.locator("#canvas .cg-commit-btn").nth(1).click();
   await page.locator('#canvas [data-k="git-restore"]').click();
   await page.waitForFunction(() => document.querySelectorAll("#canvas .cg-commit").length === 3, null, { timeout: 10000 });
-  check(/Restaure/.test(await page.locator("#canvas .cg-commit-subject").first().textContent()), "« Restaurer » is a new version");
+  check((en ? /Restore/ : /Restaure/).test(await page.locator("#canvas .cg-commit-subject").first().textContent()), "« Restaurer » is a new version");
 
   // 5. export as .zip, imported back as a new project
   await page.locator('#canvas [data-k="git-more"]').click();
@@ -162,24 +177,60 @@ async function run(name, options, { scheme = "light" } = {}) {
 
   // 6. « Publier sur GitHub »: connect, the target, the card (a secret file to acknowledge), the links
   await page.locator('#canvas [data-k="git-publish"]').click();
-  await page.waitForSelector('.cg-dialog [data-k="gh-token"]');
+  const gh = (id) => page.locator(`.cg-dialog [data-k="gh-${id}"]`);
+  const message = page.locator(".cg-dialog .cg-note");
+  await gh("retry").waitFor();
+  check((await message.innerText()).includes(en ? "unavailable" : "indisponible") && !(await gh("oauth").count()), "OAuth unavailable: retry without asking for a token");
+  access.outage = true;
+  await gh("retry").click();
+  await message.filter({ hasText: en ? "reach GitHub" : "Impossible de joindre" }).waitFor();
+  check(!(await page.locator('.cg-dialog input[type="password"]').count()), "a server failure never asks for credentials");
+  access.outage = false;
+  access.oauth = true;
+  await gh("retry").click();
+  await gh("oauth").waitFor();
+  check((await gh("oauth").innerText()) === (en ? "Sign in with GitHub" : "Se connecter avec GitHub"), "direct GitHub sign-in");
   await shot("publish-connect");
-  await page.fill('.cg-dialog [data-k="gh-token"]', "github_pat_FAKE_for_the_test_only");
-  await page.locator('.cg-dialog [data-k="gh-connect"]').click();
-  await page.waitForSelector('.cg-dialog [data-k="gh-name"]');
-  check(
-    !(await page.evaluate(() => JSON.stringify(localStorage))).includes("github_pat_"),
-    "the token is never kept in the page: only the sealed value",
-  );
-  await page.locator('.cg-dialog [data-k="gh-check"]').click();
+  const authorize = async () => {
+    const [tab] = await Promise.all([ctx.waitForEvent("page"), gh("oauth").click()]);
+    await tab.waitForURL("**/api/code/github/oauth/start*");
+    check(await tab.evaluate(() => !window.opener), "authorization opens without access to the project window");
+    access.linked = true;
+    access.expired = false;
+    // Load the real callback module with the same response metadata as the local server.
+    await tab.evaluate((sealed) => {
+      const meta = document.createElement("meta");
+      meta.name = "bird-github";
+      meta.content = sealed;
+      meta.dataset.connector = "c-ca602dd499edea08";
+      document.head.append(meta, Object.assign(document.createElement("script"), { type: "module", src: "/static/github-done.js" }));
+    }, access.sealed);
+    await gh("name").waitFor();
+    check(!asked.some(([operation]) => operation === "publish"), "authorization never publishes");
+  };
+  await authorize();
+  await gh("mode-existing").check();
+  await gh("repo").locator('option[value="octo-test/boulangerie"]').waitFor({ state: "attached" });
+  access.expired = true;
+  await gh("check").click();
+  await gh("oauth").waitFor();
+  check((await message.innerText()).includes(en ? "expired" : "expiré"), "a lost connection can be authorized again without unlinking");
+  await shot("publish-expired");
+  await authorize();
+  check(asked.filter(([operation]) => operation === "prepare").length === 1, "reconnection waits for a new review");
+  await gh("check").click();
   await page.waitForSelector(".cg-dialog .cg-card");
   check(await page.locator('.cg-dialog [data-k="gh-publish"]').isDisabled(), "a secret file: « Publier » waits for the tick");
   await shot("publish-card");
   await page.locator('.cg-dialog [data-k="gh-ack-secrets"]').check();
+  check(!asked.some(([operation]) => operation === "publish"), "the acknowledgement alone does not publish");
   await page.locator('.cg-dialog [data-k="gh-publish"]').click();
   await page.waitForSelector('.cg-dialog [data-k="gh-open"]');
   const pub = asked.find((x) => x[0] === "publish")?.[1] || {};
   check(pub.confirm === "signed.card" && pub.ack?.includes("secrets"), "the publish carries the signed card and the acknowledgement");
+  check(asked.filter(([operation]) => operation === "publish").length === 1, "only the explicit publish click sends the request");
+  check(asked.every(([, body]) => body.sealed === access.sealed && !("token" in body)), "the same account or guest reference is used for all GitHub requests");
+  check(await page.evaluate(() => !localStorage.getItem("bird.github") && !JSON.stringify(localStorage).includes("octo-test")), "no account identity saved by the dialog");
   await shot("publish-done");
   await page.keyboard.press("Escape");
 

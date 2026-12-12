@@ -1056,7 +1056,7 @@ def test_railway_driver_errors_are_codes_and_never_carry_a_token():
     gone, _ = railway_rig(gql({"errors": [{"message": "Sandbox not found"}]}))
     assert gone.status("sbx_9").status == "gone"
     gone.destroy("sbx_9")  # already gone: a success
-    odd, _ = railway_rig(gql({"data": {"sandbox": {"status": "RUNNING", "domains": [{"domain": "evil.example.com/x?y"}]}}}))
+    odd, _ = railway_rig(gql({"data": {"sandbox": {"id": "sbx_1", "status": "RUNNING", "domains": [{"domain": "evil.example.com/x?y"}]}}}))
     assert odd.status("sbx_1").url is None  # an answer never supplies a path
     bad_session, _ = railway_rig({railway.SESSIONS_URL: lambda body: httpx.Response(200, json={"token": "t", "baseUrl": "http://x"})})
     bad_session.exec_via = "http"
