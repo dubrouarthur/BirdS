@@ -4188,6 +4188,7 @@ class HarnessBackend:
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
                 started[0] = max(started[0], index + 1)
+                ctx.next_step = started[0] + offset  # direct Atelier events must follow the chat's tools
                 ev = step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments))
                 ctx.emit(runner_mark(ev, cfg))
 
@@ -4379,6 +4380,7 @@ class HarnessBackend:
                     agent.tok = agent.tok.with_images(seen)  # « left » over the limits: their text only
 
                 offset = len(image_usage)  # only real reading steps precede the agent's tools
+                ctx.next_step = offset
                 # a long conversation: the facts of the turns the window drops, kept by the model once per block
                 # and checked against those turns (birds/harness/compaction.py); the extractive note otherwise
                 facts_for = None
