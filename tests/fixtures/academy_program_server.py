@@ -47,9 +47,16 @@ class ProgrammeDB(AcademyDB):
             offset = data["offset"]
             ids = list(reversed(self.programs))[offset : offset + 20]
             return reply(programs=[item(i) for i in ids], total=len(self.programs))
-        if op == "create":
+        if op in ("create", "publish"):
             pid = str(uuid4())
-            self.programs[pid] = {**data, "id": pid, "active": True, "created_at": "2026-01-03T10:00:00Z"}
+            self.programs[pid] = {**data, "id": pid, "active": True, "self_service": op == "publish",
+                                  "created_at": "2026-01-03T10:00:00Z"}
+        elif op in ("preview", "public_issue"):
+            found = next((k for k, p in self.programs.items()
+                          if p["self_service"] and p["active"] and p["hash"] == data["hash"]), None)
+            if not found or (op == "public_issue" and pid != found):
+                return reply(error="invalid_code")
+            return reply(program=item(found))
         elif op == "mine":
             pid = self.members.get(uid)
             if not pid:
@@ -82,7 +89,7 @@ class ProgrammeDB(AcademyDB):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=19590)
-    parser.add_argument("--postgres", action="store_true", help="use a disposable BIRD_TEST_PG with migration 0028")
+    parser.add_argument("--postgres", action="store_true", help="use a disposable BIRD_TEST_PG with migrations 0027–0029")
     args = parser.parse_args()
     settings = Settings(
         demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-academy-local-key-" * 3,

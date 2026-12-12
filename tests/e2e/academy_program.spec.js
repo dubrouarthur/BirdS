@@ -83,7 +83,105 @@ async function answer(page, lang) {
   await page.locator(".ac-score.is-pass").waitFor();
 }
 
-async function learner(browser, lang) {
+async function sharedProgramme(browser, lang) {
+  const fr = lang === "fr", width = fr ? 360 : 1280;
+  const base = origin + (fr ? "/academie" : "/en/academy");
+  const page = await browser.newPage({ viewport: { width, height: 840 }, colorScheme: fr ? "dark" : "light", locale: lang });
+  const contact = lang + Date.now() + "@example.org";
+  const published = await page.request.post(origin + "/api/academy/program/create", {
+    headers: { Origin: origin },
+    data: { lang, title: "Capsule", partner, courses: ids, contact_first: "Camille", contact_last: "Serra", contact_email: contact },
+  });
+  assert.equal(published.status(), 200);
+  const { url, program } = await published.json(), code = url.split("#programme=")[1];
+  assert(code && program.self_service && origin + url === base + "#programme=" + code);
+  const errors = [], sent = [];
+  page.setDefaultTimeout(7500);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", route => {
+    const r = route.request(), req = new URL(r.url()), post = r.postData() || "";
+    if (req.origin !== origin || r.url().includes(code) || JSON.stringify(r.headers()).includes(code) ||
+        post.includes(contact) || (post.includes(code) && !["/api/academy/program/preview", "/api/academy/program/certificate"].includes(req.pathname)))
+      errors.push("invitation exposed");
+    if (req.origin !== origin) return route.abort();
+    if (req.pathname.startsWith("/api/auth/") || req.pathname.endsWith("/join") || r.method() === "DELETE")
+      errors.push("unexpected account operation");
+    if (req.pathname.endsWith("/program/certificate")) sent.push(r.postDataJSON());
+    return route.continue();
+  });
+  const l = selector => page.locator(selector);
+  const secretKept = async () => {
+    assert(!page.url().includes(code));
+    assert(await page.evaluate(secret => !JSON.stringify(localStorage).includes(secret) &&
+      !document.body.innerHTML.includes(secret) && !document.title.includes(secret), code));
+  };
+  await page.goto(base + "#programme=broken");
+  await l(".ac-banner[role=alert]").waitFor();
+  assert.equal(await l("dialog[open]").count(), 0);
+  if (fr) {
+    // A redirect must never forward the POST body, even to another local page.
+    await page.route("**/api/academy/program/preview", route => route.fulfill({
+      status: 307, headers: { Location: origin + "/unexpected" },
+    }), { times: 1 });
+    await page.goto(origin + url);
+    await l(".ac-banner[role=alert] button").first().click();
+  } else {
+    await page.goto(origin + url); // replacing a fragment can happen without reloading the document
+  }
+  await l("#ac-company-name").waitFor();
+  assert.equal(await l("#ac-company-name").innerText(), "Capsule");
+  assert.equal(await l(".ac-invite, dialog[open]").count(), 0);
+  await secretKept();
+  await shot(page, lang + "-guest");
+  for (const [i, id] of ids.entries()) {
+    await l(".ac-company-step").nth(i).click();
+    await l("#quiz").waitFor();
+    assert.equal(page.url(), base + "/" + id);
+    if (!i) await page.reload();
+    await answer(page, lang);
+    await l("#quiz .ac-company-entry").click();
+    await l(".ac-company-step.is-done").nth(i).waitFor();
+    assert.equal(await l(".ac-company-cover button.ac-btn-primary").count(), i + 1 === ids.length ? 1 : 0);
+    await secretKept();
+  }
+  await l(".ac-company-cover button.ac-btn-primary").click();
+  await l("#ac-award-name").fill("Lou Marin");
+  await l(".ac-enrol button[type=submit]").click();
+  await l(".ac-award").waitFor();
+  assert.equal(sent.length, 1);
+  assert(sent[0].code === code && sent[0].program_id === program.id && !("account" in sent[0]));
+  assert.deepEqual(sent[0].receipts.map(receipt => {
+    const proof = JSON.parse(Buffer.from(receipt.split(".")[0], "base64url").toString());
+    assert(!("u" in proof) && proof.k === "course");
+    return proof.c;
+  }), ids);
+  await secretKept();
+  assert.equal(await l(".ac-cert-name").innerText(), "Lou Marin");
+  assert.equal(await l(".ac-cert-courses li").count(), ids.length);
+  await shot(page, lang + "-guest-award");
+  const verify = page.url();
+  await page.goto(base);
+  await l(".ac-company-cover a[href*='/attestation/']").waitFor();
+  await l(".ac-company footer button").click();
+  await l(".ac-hero").waitFor();
+  assert(!await page.evaluate(secret => JSON.stringify(sessionStorage).includes(secret), code));
+  await page.reload();
+  await l(".ac-hero button.ac-company-entry").click();
+  await l("#ac-company-code").fill(code);
+  await l(".ac-enrol button[type=submit]").click();
+  await l("#ac-company-name").waitFor();
+  assert.equal(await l(".ac-company-step.is-done").count(), ids.length);
+  const verifier = await browser.newPage();
+  await verifier.goto(verify);
+  await verifier.locator(".ac-banner.is-good").waitFor();
+  await verifier.close();
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(lang, width, "link, guest quizzes, reload, award, privacy, close, manual code OK");
+  return origin + url;
+}
+
+async function learner(browser, lang, shared) {
   const fr = lang === "fr", width = fr ? 1280 : 360;
   const prefix = fr ? "/academie" : "/en/academy", base = origin + prefix;
   const { code, action } = await setup(browser);
@@ -192,6 +290,13 @@ async function learner(browser, lang) {
   const token = url.split("/").pop();
   await guest.goto(base + "/attestation/" + (token[0] === "A" ? "B" : "A") + token.slice(1));
   await guest.locator(".ac-banner.is-bad").waitFor();
+  await page.goto(shared);
+  await l(".ac-company-step.is-done").nth(1).waitFor();
+  assert.equal(await l("#ac-company-name").innerText(), "Capsule");
+  await l(".ac-company footer button").click();
+  await l(".ac-company-cover a[href*='/attestation/']").waitFor();
+  assert.equal(await l("#ac-company-name").innerText(), title);
+  assert.equal(joins, 1, "the link must not enrol or replace the existing programme");
   await action("pause");
   await page.goto(base);
   await l(".ac-company").waitFor();
@@ -213,6 +318,6 @@ async function learner(browser, lang) {
   if (out) fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
   try {
-    for (const lang of ["fr", "en"]) await learner(browser, lang);
+    for (const lang of ["fr", "en"]) await learner(browser, lang, await sharedProgramme(browser, lang));
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

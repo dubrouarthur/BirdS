@@ -1,13 +1,36 @@
-// One optional employer programme per Bird account. Never put an invitation in a URL, a log or durable storage.
+// One optional account enrolment. An invitation link opens a separate programme for this tab only.
 import { art } from "./art.js";
 import { button, h, icon, tr } from "./dom.js";
 import { courseStatus, peek, resumeLesson } from "./progress.js";
 import { request } from "./sync.js";
 
 const API = "/api/academy/program";
+const INVITE = "bird.academy.invitation";
+const AWARD = INVITE + ".award";
+const TOKEN = /^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$/;
 export function invitationCode(raw) {
-  const clean = String(raw || "").replace(/[\s-]/g, "").toUpperCase();
+  if (typeof raw !== "string" || raw.length > 48 || !/^[a-zA-Z0-9\s-]+$/.test(raw)) return "";
+  const clean = raw.replace(/[\s-]/g, "").toUpperCase();
   return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(clean) ? clean.match(/.{4}/g).join("-") : "";
+}
+
+function read(key) {
+  try { return sessionStorage.getItem(key) || ""; } catch { return ""; }
+}
+
+function store(key, value) {
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch { /* private browsing: the current page can still complete the programme */ }
+}
+
+// Consume the fragment before rendering links or handling an optional sign-in. Never forward it to a new URL.
+function takeInvitation(base) {
+  if (!location.hash.startsWith("#programme=") || location.pathname.replace(/\/+$/, "") !== base) return null;
+  const raw = location.hash.slice("#programme=".length);
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return invitationCode(raw);
 }
 
 export const logoURL = (src) => typeof src === "string" && src.length <= 87406 &&
@@ -26,15 +49,15 @@ export function partnerLogo(source) {
   } catch { return null; }
 }
 
-/** A guest receipt still counts towards the public certificate. Partner awards require the learner's own passes.
- *  This is a display hint only. The issuer verifies every signature, subject, course and score server-side. */
-export function programmeSteps(program, catalog, progress, account) {
+/** Only shared programmes accept guest passes. Signatures, subject, course and score are verified by the issuer. */
+export function programmeSteps(program, catalog, progress, account, byLink = false) {
   return program.courses.map((id) => {
     const course = catalog.courses.find(c => c.id === id);
     if (!course?.published) return null;
     const status = courseStatus(progress, id, course.lessons.map(l => l.id));
     const pass = peek(progress.receipts[id]);
-    const passed = !!account && pass?.u === account && pass?.c === id;
+    const guest = byLink && program.self_service === true && pass?.k === "course" && pass.u === undefined;
+    const passed = pass?.c === id && (guest || (!!account && pass.u === account));
     const retake = !!pass && !passed;
     const next = resumeLesson(progress, { courses: [course] });
     const suffix = passed ? "" : retake || !next ? "#quiz" : status.seen ? `/${next.lesson}` : "";
@@ -47,6 +70,9 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
   const title = copy("Mon programme", "My programme");
   const joinLabel = copy("J’ai un code entreprise", "I have a company code");
   const unavailable = copy("Programme indisponible pour le moment. Réessayez dans un instant.", "Programme unavailable. Try again shortly.");
+  const invalid = copy("Ce lien est invalide ou a expiré. Demandez un nouveau lien à votre entreprise.",
+    "This link is invalid or has expired. Ask your company for a new link.");
+  const closeShared = copy("Fermer ce programme", "Close this programme");
   const inactive = copy("Ce programme est fermé. Les cours restent accessibles et les attestations déjà obtenues restent valables.",
     "This programme is closed. You can still take the courses. Existing awards remain valid.");
   const mismatch = copy("Le compte Bird a changé. Vérifiez votre connexion avant de réessayer.", "Your Bird account changed. Check your sign-in before trying again.");
@@ -55,26 +81,71 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
   const allCourses = copy("Tous les parcours", "All courses");
   const anchor = (href, label, cls) => h("a", { href, data: { nav: "" }, class: cls }, label);
   const primary = { class: "ac-btn ac-btn-primary" };
-  let current = null, failed = false, generation = 0, dialog, pending = "";
+  let current = null, failed = "", generation = 0, dialog, pending = "";
+  let shared = invitationCode(read(INVITE)), sharedAward = "", checked = 0;
+  const initial = takeInvitation(base);
+  if (initial !== null) setShared(initial);
+
+  function setShared(code) {
+    if (shared !== code) {
+      sharedAward = "";
+      store(AWARD, "");
+    }
+    shared = code;
+    checked = 0;
+    pending = "";
+    store(INVITE, code);
+    failed = code ? "" : invalid;
+  }
 
   function reset() {
     generation++;
     current = null;
-    failed = false;
+    failed = "";
+    sharedAward = "";
+    checked = 0;
     dialog?.close();
   }
 
   async function refresh() {
+    if (failed === invalid) return;
+    if (shared) {
+      if (current && !failed && Date.now() - checked < 30000) return;
+      const turn = ++generation;
+      const { status, body } = await request(API + "/preview", "POST", { code: shared });
+      if (turn !== generation) return;
+      const next = status === 200 && body?.program?.self_service === true && body.program.active ? body.program : null;
+      const error = next ? "" : [400, 404, 409].includes(status) ? invalid : status === 429 ? t("err.rate") : unavailable;
+      const changed = failed !== error || current?.id !== next?.id;
+      current = next;
+      failed = error;
+      checked = Date.now();
+      if (next) {
+        try {
+          const saved = JSON.parse(read(AWARD) || "null");
+          if (saved?.scope === sync.scope && TOKEN.test(saved.token)) sharedAward = saved.token;
+        } catch { /* ignore an invalid local cache */ }
+      }
+      if (changed) update();
+      return;
+    }
     if (!sync.session) return;
     const account = sync.session.account, turn = ++generation;
     const { status, body } = await request(API);
     if (turn !== generation || sync.session?.account !== account) return;
-    const error = status !== 200 || body?.account !== account;
+    const error = status !== 200 || body?.account !== account ? unavailable : "";
     const next = !error ? body.program : null;
     const changed = failed !== error || current?.id !== next?.id || current?.active !== next?.active;
     failed = error;
     current = next;
     if (changed) update();
+  }
+
+  function dismiss() {
+    setShared("");
+    reset();
+    go(base);
+    refresh();
   }
 
   function modal(label, description, ...contents) {
@@ -95,26 +166,22 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
   // A fresh click is required after authentication. A pending code is never itself an enrolment request.
   function join(value = "") {
     if (current) { go(base + "#programme"); return; }
-    if (!sync.session && !sync.options.enabled) {
-      modal(title, copy("La connexion à un compte Bird est nécessaire. Elle n’est pas disponible pour le moment.",
-        "A Bird account is required. Sign-in is currently unavailable."));
-      return;
-    }
     const owner = sync.session?.account;
     const input = h("input", { id: "ac-company-code", class: "aw-input", type: "text", required: true,
       autocomplete: "off", autocapitalize: "characters", spellcheck: false, value, maxlength: "40",
       placeholder: "XXXX-XXXX-XXXX-XXXX", "aria-describedby": "ac-company-error" });
     const error = h("p", { class: "ac-form-msg", id: "ac-company-error", role: "alert" });
-    const submit = h("button", { type: "submit", ...primary, text: owner ? enter : t("account.join") });
+    const submit = h("button", { type: "submit", ...primary, text: owner ? enter : copy("Continuer", "Continue") });
     const form = h("form", { class: "ac-form" },
       h("label", { for: input.id, text: copy("Code de l’entreprise", "Company code") }), input, submit, error);
     const root = modal(enter, owner
-      ? copy("Ce code ajoute les parcours de votre entreprise à votre accueil. Vous gardez accès à toute l’Academy.",
-        "This code adds your company’s courses to your home page. You still have access to the full Academy.")
-      : copy("Saisissez le code reçu de votre entreprise. Connectez-vous avec votre compte Bird, puis confirmez votre inscription.",
-        "Enter the code from your company. Sign in with your Bird account, then confirm your enrolment."), form);
+      ? copy("Un code partagé ouvre le programme dans cet onglet. Un code d’inscription ajoute le programme à votre compte.",
+        "A shared code opens the programme in this tab. An enrolment code adds it to your account.")
+      : copy("Avec un code partagé, vous pouvez commencer sans compte. Seuls les programmes avec inscription demandent une connexion.",
+        "Start without an account using a shared code. Only programmes with enrolment require sign-in."), form);
     form.onsubmit = async ev => {
       ev.preventDefault();
+      if (submit.disabled) return;
       const code = invitationCode(input.value);
       if (!code) {
         error.textContent = copy("Vérifiez les 16 lettres et chiffres du code.", "Check the 16 letters and digits of your code.");
@@ -122,21 +189,42 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
         return;
       }
       input.value = code;
+      error.textContent = "";
+      submit.disabled = true;
+      input.disabled = true;
+      // Check a manually entered code before invoking the older account-based invitation flow.
+      if (!value || value !== code) {
+        const { status, body } = await request(API + "/preview", "POST", { code });
+        if (!root.open || sync.session?.account !== owner) return;
+        if (status === 200 && body?.program?.self_service === true && body.program.active) {
+          generation++;
+          setShared(code);
+          current = body.program;
+          checked = Date.now();
+          root.close();
+          go(base + "#programme");
+          return;
+        }
+        if (![400, 404].includes(status) || (!owner && !sync.options.enabled)) {
+          submit.disabled = input.disabled = false;
+          error.textContent = status === 429 ? t("err.rate") : [400, 404].includes(status) ? invalid : unavailable;
+          return;
+        }
+      }
       if (!owner) {
         pending = code;
         root.close();
         login();
         return;
       }
-      error.textContent = "";
-      submit.disabled = true;
       const { status, body } = await request(API + "/join", "POST", { account: owner, code });
       if (!root.open || sync.session?.account !== owner) return;
-      submit.disabled = false;
+      submit.disabled = input.disabled = false;
       if (status === 200 && body?.account === owner && body.program) {
         generation++;
+        setShared("");
         current = body.program;
-        failed = false;
+        failed = "";
         root.close();
         go(base + "#programme");
         return;
@@ -160,7 +248,6 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
   }
 
   function entry(close) {
-    if (!sync.session && !sync.options.enabled) return null;
     return button([icon(current ? "book" : "link"), current ? title : joinLabel], () => {
       close?.();
       join();
@@ -189,7 +276,7 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
   }
 
   function award() {
-    const owner = sync.session.account, course = current;
+    const owner = sync.session?.account, course = current, code = shared;
     const input = h("input", { id: "ac-award-name", class: "aw-input", autocomplete: "name", maxlength: "60", required: true });
     const error = h("p", { class: "ac-form-msg", role: "alert" });
     const submit = h("button", { type: "submit", ...primary, text: issue });
@@ -198,50 +285,68 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
       "Anyone with the link or QR code can see your name, the company and the courses you passed."), form);
     form.onsubmit = async ev => {
       ev.preventDefault();
+      if (submit.disabled) return;
       const name = input.value.trim().normalize("NFC").replace(/\s+/g, " ");
       if ([...name].length < 2 || !/\p{L}/u.test(name)) { error.textContent = t("cert.invalidName"); input.focus(); return; }
       error.textContent = "";
       submit.disabled = true;
       const { status, body } = await request(API + "/certificate", "POST", {
-        name, lang, account: owner, program_id: course.id, receipts: course.courses.map(id => sync.progress.receipts[id]),
+        name, lang, ...(code ? { code } : { account: owner }), program_id: course.id,
+        receipts: course.courses.map(id => sync.progress.receipts[id]),
       });
-      if (!root.open || sync.session?.account !== owner) return;
+      if (!root.open || sync.session?.account !== owner || shared !== code) return;
       submit.disabled = false;
-      if (status === 200 && /^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$/.test(body?.token || "")) {
-        sync.progress.award = body.token;
-        sync.cache(); // like the full public certificate, the named link never enters the synced payload
+      if (status === 200 && TOKEN.test(body?.token || "")) {
+        if (code) {
+          sharedAward = body.token;
+          store(AWARD, JSON.stringify({ scope: sync.scope, token: sharedAward }));
+        } else {
+          sync.progress.award = body.token;
+          sync.cache(); // the named link never enters the synced payload
+        }
         root.close();
         go(base + "/attestation/" + body.token);
         return;
       }
       error.textContent = status === 429 ? t("err.rate") : status === 409 ? inactive
+        : code && body?.detail?.code === "invalid_code" ? invalid
+        : code && status === 400 ? copy("Vérifiez votre nom et les quiz réussis dans ce navigateur.", "Check your name and that you passed the quizzes in this browser.")
         : status === 400 ? copy("Vérifiez votre nom et les quiz réussis avec ce compte.", "Check your name and that you passed the quizzes with this account.")
         : [401, 403].includes(status) ? mismatch : unavailable;
     };
   }
 
   function board(catalog, bar) {
-    if (!current || !sync.session) return null;
-    const steps = programmeSteps(current, catalog, sync.progress, sync.session.account);
+    if (!current || (!sync.session && !shared)) return null;
+    const steps = programmeSteps(current, catalog, sync.progress, sync.session?.account, !!shared);
     if (steps.some(s => !s) || !steps.length) return h("p", { role: "alert", text: unavailable });
     const passed = steps.filter(x => x.passed).length;
     const next = steps.find(s => !s.passed);
-    const count = copy(`${passed} quiz réussi${passed > 1 ? "s" : ""} sur ${steps.length}`, `${passed} of ${steps.length} quizzes passed`);
+    const count = copy(`${passed} quiz réussi${passed > 1 ? "s" : ""} sur ${steps.length}`,
+      `${passed} of ${steps.length} ${steps.length === 1 ? "quiz" : "quizzes"} passed`);
     const url = step => `${base}/${step.course.id}${step.suffix}`;
     const action = step => step.suffix === "#quiz" ? t("lesson.toQuiz") : step.status.seen || step.passed ? copy("Reprendre", "Resume") : copy("Commencer", "Get started");
-    const saved = peek(sync.progress.award)?.p === current.id;
+    const token = shared ? sharedAward : sync.progress.award;
+    const saved = peek(token)?.p === current.id && (!shared || !next);
     return h("section", { id: "programme", class: "ac-company", "aria-labelledby": "ac-company-name" },
       h("div", { class: "ac-company-cover" },
         h("div", {}, h("div", { class: "ac-company-id" }, partnerLogo(current.logo),
-          h("div", {}, h("p", { class: "ac-kicker", text: title }), h("strong", { text: current.partner }))),
+          h("div", {}, h("p", { class: "ac-kicker", text: shared ? copy("Programme partagé", "Shared programme") : title }),
+            h("strong", { text: current.partner }))),
         h("h1", { id: "ac-company-name", tabindex: "-1", text: current.title }),
+        shared ? h("p", { class: "ac-muted", text: sync.session
+          ? copy("Vos progrès sont liés à votre compte Bird. Ce programme reste ouvert dans cet onglet.",
+            "Your progress is linked to your Bird account. This programme stays open in this tab.")
+          : copy("Aucun compte requis. Pour reprendre, rouvrez ce lien dans le même navigateur.",
+            "No account needed. Reopen the link in this browser to continue where you left off.") }) : null,
         h("p", { text: !current.active ? inactive : next
           ? copy("Réussissez le quiz de chaque parcours pour obtenir votre attestation.", "Pass each course quiz to earn your award.")
           : copy("Bravo, tous vos quiz sont validés ! Votre attestation est prête.", "You passed every quiz! Your award is ready.") }),
         h("div", { class: "ac-actions" },
           next ? anchor(url(next), [action(next), icon("arrow")], "ac-btn ac-btn-primary") :
-            current.active ? button(issue, award, primary) : null,
-          saved ? anchor(base + "/attestation/" + sync.progress.award, copy("Voir mon attestation", "View my award"), "ac-btn") : null,
+            current.active && !saved ? button(issue, award, primary) : null,
+          saved ? anchor(base + "/attestation/" + token, copy("Voir mon attestation", "View my award"), next ? "ac-btn" : primary.class) : null,
+          saved && !next && current.active ? button(t("cert.change"), award, { class: "ac-btn" }) : null,
           anchor(base + "#parcours", allCourses, "ac-btn ac-btn-quiet"))),
         h("div", { class: "ac-company-result" }, art(next ? "oiseau-chevalet" : "oiseau-diplome", { lang, sizes: "210px", eager: true }),
           h("strong", { text: count }), bar(passed, steps.length, count))),
@@ -252,12 +357,14 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
           art(course.hero, { lang, sizes: "68px" }),
           h("div", {}, h("h2", { text: tr(course.title, lang) }),
             h("small", { text: step.passed ? copy("Quiz réussi", "Quiz passed") :
+              step.retake && shared ? copy("Refaites le quiz pour valider ce parcours.", "Retake the quiz for credit.") :
               step.retake ? copy("Refaites le quiz avec ce compte pour valider ce parcours.", "Retake the quiz with this account for credit.") :
-              `${t("course.done", status.done, status.total)} · ${t("course.minutes", course.minutes)}` })),
+              `${status.done}/${status.total} ${copy("leçons vérifiées", "lessons checked")} · ${t("course.minutes", course.minutes)}` })),
           h("span", { class: "ac-company-act" }, step.passed ? copy("Revoir", "Review") : action(step), icon("arrow")),
         ], `ac-company-step${step.passed ? " is-done" : step === next ? " is-next" : ""}`));
       })),
-      h("footer", {}, button(copy("Quitter le programme", "Leave programme"), leave, { class: "ac-alt" })));
+      h("footer", {}, shared ? button(closeShared, dismiss, { class: "ac-alt" })
+        : button(copy("Quitter le programme", "Leave programme"), leave, { class: "ac-alt" })));
   }
 
   function back(id) {
@@ -266,8 +373,19 @@ export function learnerProgram({ sync, t, lang, base, login, go, update }) {
 
   return { refresh, reset, resume, entry, board, back,
     get pending() { return pending; }, cancel: () => { pending = ""; },
-    notice: () => failed ? h("p", { class: "ac-banner", role: "alert" }, unavailable, button(t("account.retry"), refresh)) : null,
+    get shared() { return !!shared; },
+    notice: () => failed ? h("p", { class: "ac-banner", role: "alert" }, failed,
+      failed !== invalid ? button(t("account.retry"), refresh) : null,
+      shared || failed === invalid ? button(t("account.close"), dismiss) : null) : null,
     onHash() {
+      const code = takeInvitation(base);
+      if (code !== null) {
+        reset();
+        setShared(code);
+        update();
+        if (code) refresh();
+        return;
+      }
       if (location.hash !== "#programme" || current) return;
       history.replaceState(null, "", location.pathname + location.search);
       join();

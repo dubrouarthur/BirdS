@@ -6,7 +6,7 @@ export async function request(url, method = "GET", data) {
   const timer = setTimeout(() => controller.abort(), method === "GET" ? 4500 : 15000);
   try {
     const response = await fetch(url, {
-      method, credentials: "same-origin", cache: "no-store", signal: controller.signal,
+      method, credentials: "same-origin", redirect: "error", cache: "no-store", signal: controller.signal,
       headers: data ? { "Content-Type": "application/json" } : {},
       body: data ? JSON.stringify(data) : undefined,
     });

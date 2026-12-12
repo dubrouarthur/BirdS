@@ -69,3 +69,18 @@ test("a later anonymous pass cannot evict an account-bound receipt and no named 
     assert(!/examen|exam|certificat/i.test(forAward("cert.heading")));
   }
 });
+
+test("shared courses accept anonymous passes and the current member's passes, never someone else's", () => {
+  const company = { self_service: true, courses: ["usage", "decouvrir", "consomme"] };
+  const catalog = { courses: company.courses.map(id => ({ id, published: true, lessons: [{ id: "intro" }] })) };
+  const progress = P.empty();
+  for (const [i, id] of company.courses.entries())
+    progress.receipts[id] = token({ k: "course", c: id, s: 8, n: 10, u: [undefined, "alice", "bob"][i] });
+  const passes = (programme, account, byLink = true) => programmeSteps(programme, catalog, progress, account, byLink).map(s => s.passed);
+  assert.deepEqual(passes(company), [true, false, false]);
+  assert.deepEqual(passes(company, "alice"), [true, true, false]);
+  assert.deepEqual(passes(company, "alice", false), [false, true, false]);
+  assert.deepEqual(passes({ ...company, self_service: false }, "alice"), [false, true, false]);
+  progress.receipts.usage = token({ k: "course", c: "wrong", s: 10, n: 10 });
+  assert.deepEqual(passes(company), [false, false, false]);
+});
