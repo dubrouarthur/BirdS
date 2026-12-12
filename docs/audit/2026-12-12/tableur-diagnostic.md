@@ -150,7 +150,8 @@ Sorties : `/tmp/claude-0/s/774047353808/scratchpad/tableur/out/{prod-8edad2c,bis
 - Production et rejeux `8edad2c` / `4a6871e` / `a526757` : 0 fichier sur 10 (.xlsx de `make_sheet` et exports du
   canevas) et 0 document de canevas ne contiennent « exemple » ; `subtitle` vide. Le schéma de `make_sheet`
   (`title`, `columns`, `rows`) n'a pas de place pour une note, et `convert.from_tool` lit un `subtitle` que le
-  modèle ne peut pas passer ; la vue `sheetView` du canevas n'affiche pas de sous-titre.
+  modèle ne peut pas passer ; pour un tableau, ni l'en-tête du canevas (« Tableau · taille ») ni `sheetView`
+  n'affichent `doc.subtitle`.
 - La décision « ces chiffres sont inventés » existe déjà pour les graphiques, côté harnais
   (`birds/harness/tools/chart.py` `chart_source` : request / file / web / model) ; elle n'est pas appliquée aux
   tableaux.
