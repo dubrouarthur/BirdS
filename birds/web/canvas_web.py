@@ -2963,7 +2963,7 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
             from birds.canvas import fromtools
 
             try:
-                got = fromtools.complete(doc, run, lang, repairs, words or "")
+                got = fromtools.complete(doc, run, lang, repairs, words or "", open_canvas)
             except Exception:  # noqa: BLE001 - the document as the model wrote it, never a lost answer
                 got = {}
         # ---- end fromtools
