@@ -116,7 +116,7 @@ def test_an_online_workbook_over_the_viewer_limit_stays_a_download(tmp_path, mon
     monkeypatch.setattr(workbook_api, "MAX_B64", 256)
     raw = _book()
     files, run = _publish(tmp_path, {"data.xlsx": raw})
-    assert not run.widgets and base64.b64decode(files[0]["data"]) == raw
+    assert not run.widgets and files[0]["workbook_too_large"] and base64.b64decode(files[0]["data"]) == raw
 
 
 def test_console_warns_model_then_keeps_only_the_final_corrected_workbook(monkeypatch, tmp_path):

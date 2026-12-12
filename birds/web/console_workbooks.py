@@ -91,6 +91,7 @@ def publish(run, files: list[dict], candidates: list[tuple[Path, dict]], request
         taken.add(name.casefold())
         seen.add(entry["data"])
         if len(entry["data"]) > MAX_B64:  # Downloadable, but too large for /api/workbook/open.
+            entry["workbook_too_large"] = True
             continue
         try:
             card = made.book_card(book, lang=lang, tool=tool, version=version, title=Path(name).stem)
