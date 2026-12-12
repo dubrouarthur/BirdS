@@ -1440,7 +1440,7 @@ class _DemoRun:
                 "charts": charts or [],
                 "web_images": web_images or [],
                 "code_checks": code_checks(content),
-                "widgets": widgets or [],
+                "widgets": [*(widgets or []), *([mc] if (mc := getattr(self, "made_card", None)) else [])],
                 **({"memo": m} if (m := self._memo(charts)) else {}),
                 **({"plan": plan} if plan else {}),
                 **({"picture_subject": picture_subject} if picture_subject else {}),
@@ -1495,6 +1495,10 @@ class _DemoRun:
             TOOLS[tool](arguments, hctx)
             preview = written_preview(tool, arguments, hctx.step_info)
             entry = inline_file(tmp / hctx.files[0], preview, self.ctx.max_inline_file_bytes)
+            # a table is a workbook shown by the Classeur card, as live (one spreadsheet system): the demo's own
+            # next steps stay the chips (they are the scripted ones)
+            self.made_card = next(({**w, "chips": []} for w in hctx.widgets if isinstance(w, dict) and w.get("made")
+                                   and w["made"].get("file") == entry["name"]), None)  # fmt: skip
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         # the file is offered in the canvas too (a new version of the open one when it remakes it)

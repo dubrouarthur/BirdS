@@ -289,16 +289,17 @@ class Workspace:
             self.on_commit(acc.sha)
         return acc
 
-    def harvest(self) -> sync.Accepted | None:
+    def harvest(self, label: str = "") -> sync.Accepted | None:
         """Take what the session's commands left (a background task, a command that timed out) without running
-        anything else. None when nothing changed, or when the machine has no copy yet."""
+        anything else. None when nothing changed, or when the machine has no copy yet. ``label``: what the commit
+        says it came from (the engine's turn, birds/workshop/engine.py), « récolte » by default."""
         if not self.st["sync"].get("mark") or self._target is None and not self.st["tasks"]:
             return None
         t = self.target()
         got = self._exec(t, sync.harvest_only(), 60.0, None, "")
         if sync.failed(got) or not sync.harvested(got):
             return None
-        return self._take(t, "récolte" if self.lang != "en" else "harvest")
+        return self._take(t, label or ("récolte" if self.lang != "en" else "harvest"))
 
     # ------------------------------------------------------------------ background tasks
 
