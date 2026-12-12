@@ -1,7 +1,7 @@
-"""Private partner programs, gated by Bird's existing admin and chat sessions.
+"""Partner tracks and invitation-only, self-service company tracks.
 
-The only public lookup requires a valid attestation signature. Neither the name
-on the attestation nor any learner's receipts or answers are stored by this API.
+Only the latter can be read with a code alone. Contacts are private to the admin
+list. Neither the learner's name, quiz receipts nor answers go to the database.
 """
 
 from __future__ import annotations
@@ -35,8 +35,9 @@ MAX_CREATE = 4 * ((MAX_UPLOAD + 2) // 3) + 8192
 MAX_PNG = 64 * 1024
 PNG_PREFIX = "data:image/png;base64,"
 FORMATS = {"png": "PNG", "jpeg": "JPEG", "webp": "WEBP"}
-PROGRAM_FIELDS = ("id", "partner", "title", "logo", "courses", "active")
+PROGRAM_FIELDS = ("id", "partner", "title", "logo", "courses", "active", "self_service")
 ADMIN_FIELDS = (*PROGRAM_FIELDS, "has_code", "enrolled", "created_at")
+CONTACT_FIELDS = ("contact_first", "contact_last", "contact_email")
 ACTIONS = {"pause", "resume", "rotate", "revoke"}
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 ERRORS = {
@@ -45,14 +46,15 @@ ERRORS = {
     "program_not_found": 404,
     "program_inactive": 409,
     "not_enrolled": 403,
+    "rate_limited": 429,
 }
 
 
-def _label(text: object, limit: int) -> str:
+def _label(text: object, limit: int, minimum: int = 2) -> str:
     if not isinstance(text, str) or any(unicodedata.category(c).startswith("C") or c in "<>" for c in text):
         raise ValueError
     label = " ".join(unicodedata.normalize("NFC", text).split())
-    if not 2 <= len(label) <= limit or not any(c.isalnum() for c in label):
+    if not minimum <= len(label) <= limit or not any(c.isalnum() for c in label):
         raise ValueError
     return label
 
@@ -122,8 +124,11 @@ def _choices(c: Content) -> list:
 
 
 def _view(program: dict, *, admin: bool = False) -> dict:
-    # Never forward a raw storage response, especially not to the admin console.
-    return {key: program[key] for key in (ADMIN_FIELDS if admin else PROGRAM_FIELDS)}
+    # 0028 has no self-service programs. Never forward a raw storage response.
+    row = {"self_service": False, **program}
+    if type(row["self_service"]) is not bool:
+        raise ValueError
+    return {key: row[key] for key in (ADMIN_FIELDS if admin else PROGRAM_FIELDS)}
 
 
 def register(
@@ -138,10 +143,14 @@ def register(
     qr: Callable,
 ) -> None:
     key = hmac.digest(s.signing_secret, b"bird-academy-partner-v1", "sha256")
+    # A self-declared company cannot issue a signature accepted by a partner-only verifier.
+    company_key = hmac.digest(s.signing_secret, b"bird-academy-self-service-v1", "sha256")
     joins, issue, reads, verify = (accounts.Window(n, 60) for n in (10, 12, 120, 60))
+    attempts, creates = accounts.Window(15, 60), accounts.Window(5, 600)
+    previews, guest_issue = accounts.Window(45, 60), accounts.Window(12, 60)
 
     def rpc(op: str, uid: str | None = None, **args) -> dict:
-        db = app.state.accounts.auth
+        db = getattr(getattr(app.state, "accounts", None), "auth", None)
         try:
             if db is None or s.signing == "ephemeral":
                 raise ValueError
@@ -151,10 +160,19 @@ def register(
             if (error := row.get("error")) in ERRORS:
                 raise api_error(ERRORS[error], error, "program request refused")
             if op == "list":
-                return {"programs": [_view(p, admin=True) for p in row["programs"]], "total": int(row["total"])}
+                entries = [
+                    {**_view(p, admin=True), **{field: p.get(field) for field in CONTACT_FIELDS}}
+                    for p in row["programs"]
+                ]
+                return {"programs": entries, "total": int(row["total"])}
             if row["program"] is None and op in {"mine", "leave"}:
                 return {"program": None}
-            return {"program": _view(row["program"], admin=op == "create" or op in ACTIONS)}
+            program = _view(row["program"], admin=op == "create" or op in ACTIONS)
+            if op in {"publish", "preview", "public_issue"} and not (
+                program["self_service"] and program["active"] and program["id"] == args.get("id", program["id"])
+            ):
+                raise api_error(400, "invalid_code", "invalid invitation code")
+            return {"program": program}
         except (accounts.AuthError, ValueError, TypeError, KeyError) as exc:
             raise api_error(503, "programs_unavailable", "programs are unavailable") from exc
 
@@ -181,7 +199,7 @@ def register(
             "courses": _choices(store()),
         }
 
-    def create_args(data: dict) -> dict:
+    def create_args(data: dict, *, optional_logo: bool = False) -> dict:
         check_fields(data, "partner", "title", "courses", "logo")
         args = {}
         for field, limit in (("partner", 80), ("title", 120)):
@@ -198,6 +216,8 @@ def register(
             and len(set(courses)) == len(courses)
         ):
             raise api_error(400, "bad_courses", "choose distinct published courses")
+        if optional_logo and data["logo"] in ("", None):
+            return {**args, "courses": courses, "logo": ""}
         try:
             return {**args, "courses": courses, "logo": _logo(data["logo"])}
         except OverflowError as exc:
@@ -238,7 +258,65 @@ def register(
 
     def limit(window, bucket: str):
         if not window.allow(bucket):
-            raise api_error(429, "rate_limited", "too many requests, wait a minute")
+            raise api_error(429, "rate_limited", "too many requests, try again later")
+
+    def invitation(code: object) -> str:
+        try:
+            return _digest(s.signing_secret, code)
+        except ValueError as exc:
+            raise api_error(400, "invalid_code", "invalid invitation code") from exc
+
+    def public_args(data: dict) -> dict:
+        if data.pop("website", "") != "":
+            raise api_error(400, "bad_program", "invalid request")
+        contact = {}
+        for field in ("contact_first", "contact_last"):
+            try:
+                value = _label(data.pop(field, None), 80, minimum=1)
+                if not any(c.isalpha() for c in value) or "@" in value:
+                    raise ValueError
+                contact[field] = value
+            except ValueError as exc:
+                raise api_error(400, "bad_" + field, "invalid contact name") from exc
+        raw = data.pop("contact_email", None)
+        email = accounts.clean_email(raw) if isinstance(raw, str) and raw.isprintable() else None
+        local = email.partition("@")[0] if email else ""
+        if (
+            not email
+            or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+", local)
+            or (local.startswith(".") or local.endswith(".") or ".." in local)
+        ):
+            raise api_error(400, "bad_contact_email", "invalid work email")
+        data.setdefault("logo", "")
+        return {**create_args(data, optional_logo=True), **contact, "contact_email": email}
+
+    @app.post(PUBLIC + "/create", include_in_schema=False)
+    async def publish(request: Request):
+        same_origin(request)
+        ip = client_ip(request)
+        limit(attempts, ip)
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+            raise api_error(400, "bad_program", "expected a JSON request")
+        data = await body_of(request, MAX_CREATE)
+        lang = data.pop("lang", "fr")
+        if lang not in ("fr", "en"):
+            raise api_error(400, "bad_program", "invalid language")
+        args = await run_in_threadpool(public_args, data)
+        limit(creates, ip)
+        # The database also caps publications per contact across workers. Only
+        # the URL fragment contains the code, never a request path or query.
+        code = _code()
+        result = await run_in_threadpool(rpc, "publish", hash=invitation(code), **args)
+        path = "/en/academy" if lang == "en" else "/academie"
+        return JSONResponse({**result, "url": path + "#programme=" + code}, headers={"Cache-Control": "no-store"})
+
+    @app.post(PUBLIC + "/preview", include_in_schema=False)
+    async def preview(request: Request):
+        same_origin(request)
+        limit(previews, client_ip(request))
+        data = await body_of(request)
+        check_fields(data, "code")
+        return await run_in_threadpool(rpc, "preview", hash=invitation(data["code"]))
 
     def member(request: Request, budget) -> tuple[str, str]:
         same_origin(request)
@@ -246,9 +324,10 @@ def register(
         limit(budget, user.id)
         return user.id, account_tag(s.signing_secret, user.id)
 
-    async def mutation(request: Request, budget) -> tuple[str, str, dict]:
+    async def mutation(request: Request, budget, data: dict | None = None) -> tuple[str, str, dict]:
         uid, tag = await run_in_threadpool(member, request, budget)
-        data = await body_of(request)
+        if data is None:
+            data = await body_of(request)
         if data.pop("account", None) != tag:
             raise api_error(403, "account_changed", "the signed-in account changed")
         return uid, tag, data
@@ -262,11 +341,7 @@ def register(
     async def join(request: Request):
         uid, tag, data = await mutation(request, joins)
         check_fields(data, "code")
-        try:
-            digest = _digest(s.signing_secret, data["code"])
-        except ValueError as exc:
-            raise api_error(400, "invalid_code", "invalid invitation code") from exc
-        return {"account": tag, **await run_in_threadpool(rpc, "join", uid, hash=digest)}
+        return {"account": tag, **await run_in_threadpool(rpc, "join", uid, hash=invitation(data["code"]))}
 
     @app.delete(PUBLIC, include_in_schema=False)
     async def leave(request: Request):
@@ -276,7 +351,16 @@ def register(
 
     @app.post(PUBLIC + "/certificate", include_in_schema=False)
     async def certificate(request: Request):
-        uid, tag, data = await mutation(request, issue)
+        same_origin(request)
+        data = await body_of(request)
+        digest = None
+        if "code" in data:
+            limit(guest_issue, client_ip(request))
+            digest = invitation(data.pop("code"))
+            user = await run_in_threadpool(accounts.current_user, request)
+            tag = account_tag(s.signing_secret, user.id) if user else None
+        else:
+            uid, tag, data = await mutation(request, issue, data)
         check_fields(data, "program_id", "name", "lang", "receipts")
         pid = valid_id(data["program_id"])
         try:
@@ -287,21 +371,29 @@ def register(
         receipts = data["receipts"]
         if not isinstance(receipts, list) or len(receipts) > 16:
             raise api_error(400, "bad_receipts", "one receipt per course")
-        # No client-supplied course list, partner identity or required grade.
+        if digest:
+            program = (await run_in_threadpool(rpc, "public_issue", id=pid, hash=digest))["program"]
+        else:
+            program = (await run_in_threadpool(rpc, "issue", uid, id=pid))["program"]
+        # A self-service track accepts guest receipts, including when a member
+        # explicitly joined it. Historical partnerships always require the same account.
         receipt_key = cert.derive_key(s.signing_secret)
+        accepted = {tag, None} if program["self_service"] else {tag}
         courses = {
             p["c"]
             for token in receipts
-            if (p := pass_receipt(token, receipt_key)) and p.get("u") == tag and p.get("n") == QUIZ_SIZE
+            if (p := pass_receipt(token, receipt_key)) and p.get("u") in accepted and p.get("n") == QUIZ_SIZE
         }
-        program = (await run_in_threadpool(rpc, "issue", uid, id=pid))["program"]
         missing = [c for c in program["courses"] if c not in courses]
         if missing:
-            raise api_error(400, "courses_missing", "pass every selected course while signed in", missing=missing)
-        token = cert.sign(
-            {"k": "partner", "p": pid, "d": _fingerprint(program), "n": name, "l": lang, "iat": int(time.time())}, key
-        )
-        return {"token": token, "id": cert.short_id(token, key), "url": _path(lang, token)}
+            raise api_error(400, "courses_missing", "pass every selected course", missing=missing)
+        claims = {"k": "partner", "p": pid, "d": _fingerprint(program), "n": name, "l": lang, "iat": int(time.time())}
+        signing_key = key
+        if program["self_service"]:
+            claims["self_service"] = True
+            signing_key = company_key
+        token = cert.sign(claims, signing_key)
+        return {"token": token, "id": cert.short_id(token, signing_key), "url": _path(lang, token)}
 
     @app.get(PUBLIC + "/verify/{token}", include_in_schema=False)
     def verification(request: Request, token: str):
@@ -309,15 +401,24 @@ def register(
         limit(verify, client_ip(request))
         if s.signing == "ephemeral":
             return JSONResponse({"valid": False, "reason": "unavailable"}, status_code=503)
+        self_service = False
         try:
             p = cert.verify(token, key, kind="partner")
         except cert.BadToken as exc:
-            return {"valid": False, "reason": exc.reason}
-        sid = cert.short_id(token, key)
+            if exc.reason != "signature":
+                return {"valid": False, "reason": exc.reason}
+            try:
+                p = cert.verify(token, company_key, kind="partner")
+                self_service = True
+            except cert.BadToken as bad:
+                return {"valid": False, "reason": bad.reason}
+        if p.get("self_service", False) is not self_service:
+            return {"valid": False, "reason": "signature"}
+        sid = cert.short_id(token, company_key if self_service else key)
         if sid in cert.revoked_ids(os.environ.get("BIRD_ACADEMY_REVOKED")):
             return {"valid": False, "reason": "revoked", "id": sid}
         program = rpc("verify", id=valid_id(p["p"]))["program"]
-        if p.get("d") != _fingerprint(program):
+        if p.get("d") != _fingerprint(program) or self_service != program["self_service"]:
             return {"valid": False, "reason": "program_changed"}
         lang = p["l"]
         url = cert.public_url(request.base_url, _path(lang, token))
@@ -332,6 +433,7 @@ def register(
             "date": time.strftime("%Y-%m-%d", time.gmtime(p["iat"])),
             "courses": [{"id": c, "title": titles.get(c, {"fr": c, "en": c})} for c in program["courses"]],
             "program_id": program["id"],
+            "self_service": self_service,
             "partner": program["partner"],
             "title": program["title"],
             "logo": program["logo"],

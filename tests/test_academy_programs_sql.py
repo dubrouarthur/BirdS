@@ -1,4 +1,4 @@
-"""0028 on a disposable BIRD_TEST_PG with auth.users and Supabase roles (see test_workshop.py)."""
+"""0028 + 0029 on a disposable BIRD_TEST_PG with auth.users and Supabase roles (see test_workshop.py)."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def test_program_create_rotate_enroll_counts_issue_pause_revoke_leave_and_accoun
         assert rpc("mine", one) == {"program": None}
         assert rpc("issue", one, id=pid) == {"error": "not_enrolled"}
         public = rpc("join", one, hash=old)
-        assert public == {"program": {**fixture, "id": pid, "active": True}}
+        assert public == {"program": {**fixture, "id": pid, "active": True, "self_service": False}}
         assert rpc("join", one, hash=old) == public == rpc("mine", one) == rpc("issue", one, id=pid)
         other = rpc("create", hash=second, **fixture)["program"]["id"]
         pids.append(other)
