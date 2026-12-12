@@ -54,6 +54,7 @@ import time
 from birds.canvas import code as codefiles
 from birds.canvas import turn
 from birds.canvas import work as workmod
+from birds.canvas.gitrepo import GitError
 
 SHOW_CHARS = 12_000  # of the project's files shown whole in the first message (the rest: read with project_read)
 SHOW_FILE = 6_000
@@ -64,6 +65,11 @@ def private(path: str) -> bool:
     """A file that holds secrets by its name (.env, a key): named in the overview, never shown whole."""
     p = "/" + path.lower()
     return any(p.endswith(x) or (x == "/.env" and "/.env." in p) for x in _PRIVATE)
+
+
+def _show_file(path: str) -> bool:
+    """Files automatically added to a public canvas must also survive the next turn's validation."""
+    return codefiles.project_path(path) and not private(path) and not any(p.startswith(".") for p in path.split("/"))
 
 
 def creatable(agent) -> bool:
@@ -331,7 +337,8 @@ def page_doc(files: dict[str, str], title: str = "", lang: str = "fr") -> dict |
     picked, total = [], 0
     for path in order + rest:
         text = files[path]
-        if len(picked) >= PAGE_FILES or len(text) > codefiles.MAX_FILE or total + len(text) > codefiles.MAX_TOTAL:
+        if (not _show_file(path) or len(picked) >= PAGE_FILES or len(text) > codefiles.MAX_FILE
+                or total + len(text) > codefiles.MAX_TOTAL):
             continue
         picked.append({"name": path, "lang": codefiles.name_lang(path), "text": text})
         total += len(text)
@@ -348,8 +355,8 @@ def files_doc(files: dict[str, str], lang: str = "fr") -> dict | None:
     # source before prose: a script's canvas opens on its code, not on its README
     for path in sorted(files, key=lambda p: (p.startswith(_SKIP_DIRS), p.count("/"), p.lower().endswith((".md", ".txt")), p)):
         text = files[path]
-        if private(path) or len(picked) >= PAGE_FILES or len(text) > codefiles.MAX_FILE \
-                or total + len(text) > codefiles.MAX_TOTAL or path.rsplit("/", 1)[-1].startswith("."):  # fmt: skip
+        if (not _show_file(path) or len(picked) >= PAGE_FILES or len(text) > codefiles.MAX_FILE
+                or total + len(text) > codefiles.MAX_TOTAL):
             continue
         picked.append({"name": path, "lang": codefiles.name_lang(path), "text": text})
         total += len(text)
@@ -376,12 +383,18 @@ def _draft(repo, extra: dict, lang: str) -> tuple[turn.Plan, dict | None]:
         return turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or "")), _with_media(doc, extra)
     p = turn.Plan(mode="patch", kind="code", aid=str(extra.get("aid") or ""), version=int(extra.get("version") or 1))
     _, after = page_files(repo, extra.get("base"), repo.ref(), list(extra.get("names") or []))
-    if not after:
-        return p, None
+    return p, _patch_doc(extra, after) if after else None
+
+
+def _patch_doc(extra: dict, after: list[dict]) -> dict:
+    """Keep the original title, unless it was the default name of a file that has since moved."""
     code = codefiles.make_code(after)
     if extra.get("kit"):
         code["kit"] = extra["kit"]
-    return p, {**(extra.get("meta") or {}), "kind": "code", "code": code}
+    doc = {**(extra.get("meta") or {}), "kind": "code", "code": code}
+    if doc.get("title") in (extra.get("names") or []) and not any(f["name"] == doc["title"] for f in after):
+        doc["title"] = code["entry"]
+    return doc
 
 
 def stream_page(ctx, extra: dict, lang: str) -> None:
@@ -746,8 +759,7 @@ def run_work(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, s
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
                             sys_text=_system(system, lg, PAGE_RULE[lg] if page else ""),
                             tainted=bool(guard.scan_injection(overview)), shown=overview)  # fmt: skip
-    run = loop.run(messages)
-    return finish(run, loop, ctx, lg)
+    return _run_loop(loop, ctx, lg, messages)
 
 
 NEW_GATES = 4  # end gates of a project Bird builds: the tests, the page check, its fix, the to-do list
@@ -824,8 +836,7 @@ def run_new(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, sy
     loop, messages = _start(agent, p, request, ctx, token=token, extra=extra, body=body, history=history, lg=lg,
                             sys_text=_system(system, lg, BUILD[lg], PAGE_RULE[lg] if page else ""),
                             tainted=tainted, shown=overview)  # fmt: skip
-    run = loop.run(messages)
-    out = finish(run, loop, ctx, lg)
+    out = _run_loop(loop, ctx, lg, messages)
     # A model can finish twice without a project_write. Recover via the independent
     # canvas writer only for a pristine, newly allocated project. Never replay a
     # command, connector action, user repository, cancellation, or pending turn.
@@ -967,8 +978,7 @@ def resume_work(agent, state: dict, decision: bool | None, ctx, steers=None):
     loop = workmod.Loop(a, {t.name: t for t in tools}, policy, lg, bool(state.get("thinking")), project_state, extra,
                         live, head=lambda: codegit_web.STORE.open(token).ref(), deadline=_deadline(ctx),
                         steer=str(extra.get("steer") or ""))  # fmt: skip
-    run = loop.run(resume=state, decision=decision)
-    return finish(run, loop, ctx, lg)
+    return _run_loop(loop, ctx, lg, resume=state, decision=decision)
 
 
 def _files_at(repo, rev: str | None, names: list[str]) -> list[dict]:
@@ -977,25 +987,33 @@ def _files_at(repo, rev: str | None, names: list[str]) -> list[dict]:
     if not rev:
         return []
     data = repo.files_at(rev, paths=list(names))
-    out = []
+    out, seen, left = [], set(), codefiles.MAX_TOTAL
     for name in names:
+        if len(out) >= codefiles.MAX_FILES:
+            break
         b = data.get(name)
-        if b is not None and not gitrepo.is_binary(b):
-            out.append({"name": name, "lang": codefiles.name_lang(name), "text": b.decode("utf-8", "replace")})
+        if b is None or name.lower() in seen or gitrepo.is_binary(b) or not _show_file(name):
+            continue
+        text = b.decode("utf-8", "replace")
+        if len(text) > min(codefiles.MAX_FILE, left):
+            continue
+        out.append({"name": name, "lang": codefiles.name_lang(name), "text": text})
+        seen.add(name.lower())
+        left -= len(text)
     return out
 
 
 def page_files(repo, base: str | None, head: str | None, names: list[str]) -> tuple[list[dict], list[dict]]:
-    """(the page's files at the turn's start, at its end): the files the canvas showed, plus the web files the
-    model added this turn (within the canvas's limits). Read from the repository."""
+    """Keep web pages focused on their web assets. In a source project include new and renamed scripts too.
+    Apply the canvas limits after skipping removed, private, oversized and binary files."""
     added = []
+    web = any(codefiles.name_lang(path) == "html" for path in names)
     if base and head and base != head:
         for c in repo.changes(base, head):
-            ext = c["path"].rsplit(".", 1)[-1].lower() if "." in c["path"] else ""
-            if c["status"] == "added" and c["path"] not in names and codefiles.EXT_LANG.get(ext) in codefiles.WEB:
-                added.append(c["path"])
-    want = (names + added)[: codefiles.MAX_FILES]
-    return _files_at(repo, base, names), _files_at(repo, head, want)
+            path = c["path"]
+            if c["status"] == "added" and path not in names and (not web or codefiles.name_lang(path) in codefiles.WEB):
+                added.append(path)
+    return _files_at(repo, base, names), _files_at(repo, head, names + added)
 
 
 _TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|spec)/|(?:^|/)test_[^/]+\.py$|[._-](?:test|spec)\.[cm]?[jt]sx?$", re.I)
@@ -1262,9 +1280,12 @@ def finish_new(run, loop, repo, ctx, lang: str):
         doc = _guarded(run, loop, repo, ctx, doc, lang)
         title = str(doc.get("title") or "")[:80]
         if title and not extra.get("attached"):
-            meta = codegit_web.STORE.meta(token)
-            meta["name"] = codegit_web.clean_name(title)
-            codegit_web.STORE.write_meta(token, meta)
+            # The commit is durable already. A quota or conflict on this optional rename must not hide it.
+            try:
+                meta = codegit_web.STORE.meta(token)
+                codegit_web.STORE.write_meta(token, {**meta, "name": codegit_web.clean_name(title)})
+            except (GitError, OSError):
+                pass
     p = turn.Plan(mode="create", kind="code", aid=str(extra.get("aid") or turn.new_aid()), version=1)
     ref = project_ref(extra, repo) if bound() else None
     canvas_web.emit_doc(ctx, p, doc, "final", lang, label=("Création" if lang != "en" else "Created"), project=ref)
@@ -1302,7 +1323,46 @@ def _reask(run, loop, kind: str, lang: str):
     return loop.run(resume=state)
 
 
+def _storage_problem(loop, ctx, lang, error, run=None):
+    """Keep the saved commit reachable even when the final read failed. Never replay a turn or expose diagnostics."""
+    from birds.harness.agent import Run
+
+    from . import codegit_web
+
+    run = run or Run(lang=lang)
+    made = loop.project.get("made") or []
+    reason = loop.project.get("save_error") or error.code
+    run.report["project_error"] = reason
+    run.stop_reason, run.harness_answer = "answer", True
+    run.chips = []
+    if made:
+        run.answer = ("A version was saved, but I could not reload it. Check the project history before trying again."
+                      if lang == "en" else "Une version a été enregistrée, mais je n’ai pas pu la rouvrir. "
+                      "Consultez l’historique du projet avant de réessayer.")
+        if ctx is not None and bound():
+            ctx.emit({"type": "project", "id": loop.extra["token"], "head": made[-1]})
+    else:
+        run.answer = (("I could not confirm that the changes were saved. " if lang == "en" else
+                       "Je n’ai pas pu confirmer l’enregistrement des modifications. ") + codegit_web.msg(reason, lang))
+    return run
+
+
+def _run_loop(loop, ctx, lang, *args, **kwargs):
+    try:
+        run = loop.run(*args, **kwargs)
+    except GitError as error:
+        return _storage_problem(loop, ctx, lang, error)
+    return finish(run, loop, ctx, lang)
+
+
 def finish(run, loop, ctx, lang: str):
+    try:
+        return _finish(run, loop, ctx, lang)
+    except GitError as error:
+        return _storage_problem(loop, ctx, lang, error, run)
+
+
+def _finish(run, loop, ctx, lang: str):
     """A finished loop: the canvas's new version and the answer, from the repository. A pause (confirmation,
     continuation) is returned as it is: the backend signs its state."""
     from . import canvas_web, codegit_web
@@ -1314,14 +1374,27 @@ def finish(run, loop, ctx, lang: str):
         if run.stop_reason == "continue":
             _rest_plan(ctx, project, lang)
         return run
-    repo = codegit_web.STORE.open(extra["token"])
+    save_error = project.get("save_error")
+    if save_error and not project.get("made"):
+        return _storage_problem(loop, ctx, lang, GitError(save_error), run)
+    try:
+        repo = codegit_web.STORE.open(extra["token"])
+    except GitError as error:
+        if error.code != "store_error":
+            raise
+        # A single read retry is safe even if this turn already ran commands and committed its files.
+        repo = codegit_web.STORE.open(extra["token"])
     base, head = project.get("base"), repo.ref()
-    if run.stop_reason == "answer" and (not head or base == head) and not extra.get("reasked"):
+    if not save_error and run.stop_reason == "answer" and (not head or base == head) and not extra.get("reasked"):
         # a code turn that ends with no file is a failure handled here, never a description shown as the result:
         # one more round with the file contract (live 11/12/2026, s5: a paragraph about a pomodoro, no code)
         return finish(_reask(run, loop, "new" if extra.get("new") else "edit", lang), loop, ctx, lang)
     page = bool(extra.get("page")) or bool(entry_of(_tree_text(repo)))
     text = _no_memo((run.answer or "").strip())
+    if save_error:
+        run.report["project_error"] = save_error
+        text = (("Only part of the changes could be saved. " if lang == "en" else
+                 "Seule une partie des modifications a pu être enregistrée. ") + codegit_web.msg(save_error, lang))
     if extra.get("new") and not head and extra.get("reasked"):
         text = NO_FILE[lang]  # still nothing after the second try: said plainly
         run.chips = [canvas_web.retry_chip(str(extra.get("words") or ""), lang)]
@@ -1357,10 +1430,7 @@ def finish(run, loop, ctx, lang: str):
         return run
     p = turn.Plan(mode="patch", kind="code", aid=str(extra.get("aid") or turn.new_aid()),
                   version=int(extra.get("version") or 1))  # fmt: skip
-    code = codefiles.make_code(after)
-    if extra.get("kit"):
-        code["kit"] = extra["kit"]
-    doc = {**(extra.get("meta") or {}), "kind": "code", "code": code}
+    doc = _patch_doc(extra, after)
     # a page with no project yet (seeded this turn) is bound to it where projects are kept: later turns work in it
     ref = project_ref(extra, repo) if extra.get("seeded") and bound() else None
     canvas_web.emit_doc(ctx, p, doc, "final", lang, label=str(extra.get("words") or "")[:80], changes=changes,

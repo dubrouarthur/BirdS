@@ -1313,14 +1313,23 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         last.clear()
         return out
 
-    def wrap(fn):
+    def wrap(fn, risk):
         def run(args: dict) -> str:
             from birds.harness import guard
 
             last.clear()
+            made = len(st["made"])
             try:
-                return fn(args)
+                result = fn(args)
+                if risk == "write" and len(st["made"]) > made:
+                    st.pop("save_error", None)
+                return result
             except gitrepo.GitError as e:
+                # The model may claim success after a storage rejection. Preserve the reason through the
+                # end gate, which may no longer be able to open a rejected first version.
+                if (risk == "write" and len(st["made"]) == made
+                        and e.code in {"quota", "too_large", "store_error", "conflict"}):
+                    st["save_error"] = e.code
                 raise guard.ToolError(f"{e.code}: {e.detail}" if e.detail else e.code) from None
             except (TypeError, ValueError, KeyError) as e:
                 raise guard.ToolError(f"invalid arguments ({type(e).__name__})") from None
@@ -1335,7 +1344,7 @@ def work_tools(store, token: str, *, lang: str = "fr", cfg=None, on_commit=None,
         shown = info(name, titles[0] if fr else titles[1])
         if risk == "exec":  # a run on Bird Runner: the page opens its console from the step's start (runner_mark)
             shown["runner"] = {"remote": True}
-        return ExtraTool(name, _schema(name, desc or WORK_DESC.get(name) or DESC[name], props, required), wrap(fn),
+        return ExtraTool(name, _schema(name, desc or WORK_DESC.get(name) or DESC[name], props, required), wrap(fn, risk),
                          read_only=risk == "read", label=labels[0] if fr else labels[1], origin="project", risk=risk,
                          after=after if card else None, info=shown)  # fmt: skip
 
