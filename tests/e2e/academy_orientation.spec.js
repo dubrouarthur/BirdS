@@ -43,6 +43,17 @@ async function exercise(browser, lang, width) {
   await page.goBack();
   await loc(".ac-interests button").nth(1).waitFor();
   assert.equal(await loc(".ac-interests button").nth(1).getAttribute("aria-pressed"), "true");
+  await page.goto(base + "/usage/trois-modes#ac-activity");
+  const cards = loc(".aw-mode-picker .aw-card");
+  await cards.first().waitFor();
+  const labels = await cards.first().locator("button").allTextContents();
+  assert.deepEqual(labels, lang === "fr" ? ["En ligne", "Sur l’appareil", "Décision humaine"]
+    : ["Online", "On the device", "Human decision"]);
+  for (const [i, choice] of [0, 1, 2, 2].entries()) {
+    await cards.nth(i).locator("button").nth(choice).press("Space");
+    await fits();
+  }
+  assert.equal(await loc(".aw-mode-picker .aw-card.is-right").count(), 4);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Academy orientation OK", lang, width);

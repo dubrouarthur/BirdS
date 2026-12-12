@@ -43,8 +43,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Imaginez que Bird vous réponde « huit » et que votre feuille porte le même nombre. Le résultat est juste. Vous pourriez avoir compté les carreaux un à un, reconnu une situation de proportionnalité ou simplement deviné. Pour savoir ce que vous maîtrisez, il reste une question utile. Comment expliqueriez-vous à quelqu’un d’autre que huit carreaux blancs suffisent exactement ?",
-        "en": "Imagine Bird replies “eight” and you have the same number on your sheet. The answer is correct. You might have counted the tiles one by one, recognised a proportional relationship or simply guessed. One useful question remains if you want to understand what you have mastered. How would you explain to someone else why exactly eight white tiles are needed?"
+        "fr": "Imaginez qu’un assistant vous réponde « huit » et que votre feuille porte le même nombre. Le résultat est juste. Vous pourriez avoir compté les carreaux un à un, reconnu une situation de proportionnalité ou simplement deviné. Pour savoir ce que vous maîtrisez, il reste une question utile. Comment expliqueriez-vous à quelqu’un d’autre que huit carreaux blancs suffisent exactement ?",
+        "en": "Imagine an assistant replies “eight” and you have the same number on your sheet. The answer is correct. You might have counted the tiles one by one, recognised a proportional relationship or simply guessed. One useful question remains if you want to understand what you have mastered. How would you explain to someone else why exactly eight white tiles are needed?"
        }
       }
      ]
@@ -1444,7 +1444,7 @@
     "iea-2025-demand",
     "li-2025",
     "ademe-arcep-2025",
-    "bird-sobriete"
+    "luccioni-2024"
    ]
   },
   {

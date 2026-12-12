@@ -8,8 +8,8 @@
   "en": "Why AI uses energy"
  },
  "lead": {
-  "fr": "Électricité, eau, carbone : ce que coûte une réponse, et comment un modèle léger rapproche les besoins de l'énergie disponible.",
-  "en": "Electricity, water, carbon: what an answer costs, and how a light model brings needs closer to available energy."
+  "fr": "Comparez des estimations d’électricité, d’eau et d’émissions en tenant compte de la tâche et du lieu de calcul.",
+  "en": "Compare estimates of electricity, water and emissions while accounting for the task and where it runs."
  },
  "lessons": [
   {

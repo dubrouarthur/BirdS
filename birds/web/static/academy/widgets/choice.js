@@ -6,15 +6,15 @@ import { add, button, fill, h, icon, live, prompt, strings, tr } from "./kit.js"
 
 export const STR = {
   fr: {
-    true: "Vrai", false: "Faux", model: "Le modèle", tool: "Un outil", online: "En ligne", local: "Bird local",
-    secure: "Mode sécurisé", small: "Petit modèle", big: "Grand modèle", banned: "Inacceptable", high: "Haut risque",
+    true: "Vrai", false: "Faux", model: "Le modèle", tool: "Un outil", online: "En ligne", local: "Sur l’appareil",
+    secure: "Décision humaine", small: "Petit modèle", big: "Grand modèle", banned: "Inacceptable", high: "Haut risque",
     transparency: "Transparence", minimal: "Risque minimal", right: "Correct", review: "À revoir",
     place: (item, col) => `${item} : ${col}`, score: (a, b) => `${a} bonne(s) réponse(s) sur ${b}.`,
     again: "Recommencer", left: (n) => `${n} carte(s) restante(s)`, tier: (n) => `${n} exemple(s)`,
   },
   en: {
-    true: "True", false: "False", model: "The model", tool: "A tool", online: "Online", local: "Bird local",
-    secure: "Secure mode", small: "Small model", big: "Large model", banned: "Unacceptable", high: "High risk",
+    true: "True", false: "False", model: "The model", tool: "A tool", online: "Online", local: "On the device",
+    secure: "Human decision", small: "Small model", big: "Large model", banned: "Unacceptable", high: "High risk",
     transparency: "Transparency", minimal: "Minimal risk", right: "Correct", review: "To review",
     place: (item, col) => `${item}: ${col}`, score: (a, b) => `${a} right answer(s) out of ${b}.`,
     again: "Start again", left: (n) => `${n} card(s) left`, tier: (n) => `${n} example(s)`,

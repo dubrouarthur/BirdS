@@ -215,18 +215,6 @@
   "status": "verified",
   "checked": "2026-12"
  },
- "bird-energie": {
-  "title": "Énergie et Empreinte",
-  "publisher": "Bird",
-  "year": 2026,
-  "url": "/a-propos/energie",
-  "licence": {
-   "fr": "Page de Bird",
-   "en": "Bird's own page"
-  },
-  "status": "verified",
-  "checked": "2026-12"
- },
  "turing-1950": {
   "title": "Computing Machinery and Intelligence",
   "publisher": "A. M. Turing, Mind 59 (236)",
@@ -403,30 +391,6 @@
   "licence": {
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
-  },
-  "status": "verified",
-  "checked": "2026-12"
- },
- "bird-securite": {
-  "title": "Sécurité",
-  "publisher": "Bird",
-  "year": 2026,
-  "url": "/a-propos/securite",
-  "licence": {
-   "fr": "Page de Bird",
-   "en": "Bird's own page"
-  },
-  "status": "verified",
-  "checked": "2026-12"
- },
- "bird-confidentialite": {
-  "title": "Politique de confidentialité",
-  "publisher": "Bird",
-  "year": 2026,
-  "url": "/a-propos/confidentialite",
-  "licence": {
-   "fr": "Page de Bird",
-   "en": "Bird's own page"
   },
   "status": "verified",
   "checked": "2026-12"
@@ -943,30 +907,6 @@
   "licence": {
    "fr": "Citation courte avec renvoi",
    "en": "Short quotation with reference"
-  },
-  "status": "verified",
-  "checked": "2026-12"
- },
- "bird-sobriete": {
-  "title": "Sobriété",
-  "publisher": "Bird",
-  "year": 2026,
-  "url": "/a-propos/empreinte",
-  "licence": {
-   "fr": "Page de Bird",
-   "en": "Bird's own page"
-  },
-  "status": "verified",
-  "checked": "2026-12"
- },
- "bird-entrainer": {
-  "title": "Entraîner Bird sur vos tâches",
-  "publisher": "Bird",
-  "year": 2026,
-  "url": "/a-propos/entrainer",
-  "licence": {
-   "fr": "Page de Bird",
-   "en": "Bird's own page"
   },
   "status": "verified",
   "checked": "2026-12"

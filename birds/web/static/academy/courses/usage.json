@@ -8,8 +8,8 @@
   "en": "Using AI well"
  },
  "lead": {
-  "fr": "Écrire une bonne consigne, itérer, vérifier, protéger ses données et choisir la bonne façon d'utiliser Bird.",
-  "en": "Writing a good prompt, iterating, checking, protecting your data and choosing the right way to use Bird."
+  "fr": "Écrire une consigne, améliorer un résultat et vérifier ses sources tout en protégeant les données personnelles.",
+  "en": "Write a prompt, improve a draft, check sources and protect personal data."
  },
  "lessons": [
   {
@@ -35,8 +35,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Devant un moteur de recherche, on a pris l'habitude de taper quelques mots-clés : « météo Lyon », « recette crêpes ». Avec un assistant comme Bird, cette habitude coûte cher. Un modèle de langage ne connaît ni votre métier, ni votre public, ni ce que vous comptez faire de sa réponse. Quand une information manque, il la remplace par ce qui est le plus probable, c'est-à-dire par une réponse moyenne, correcte mais générique, qui ne vous ressemble pas.",
-        "en": "With a search engine, we got used to typing a few keywords: \"weather Lyon\", \"pancake recipe\". With an assistant like Bird, that habit is costly. A language model knows neither your job, nor your audience, nor what you plan to do with its answer. When a piece of information is missing, it fills the gap with what is most likely, that is with an average answer, correct but generic, that does not sound like you."
+        "fr": "Dans un moteur de recherche, on tape souvent quelques mots comme « météo Lyon » ou « recette crêpes ». Pour rédiger un mail avec un assistant, ces indices ne suffisent pas. Votre destinataire a-t-il commandé un livre ou déposé une réclamation ? Attendez-vous une réponse ? Deux mots sur la situation et sur le résultat souhaité peuvent transformer un brouillon vague en message utile. Si un détail vous manque, signalez-le.",
+        "en": "A web search often starts with a few words such as “Lyon weather” or “pancake recipe”. An assistant drafting an email needs more to go on. Did the recipient order a book or file a complaint? Are you expecting a reply? A few words about the situation and your intended outcome can turn a vague draft into a useful message. Flag any detail you do not know."
        }
       },
       {
@@ -208,15 +208,15 @@
     },
     {
      "title": {
-      "fr": "Bird vous facilite la tâche",
-      "en": "Bird makes it easier"
+      "fr": "Essayez de retirer un détail",
+      "en": "Try leaving out a detail"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Bird a été conçu en France pour rendre ce travail naturel. Vous n'avez pas besoin de lui dire quel outil employer : le modèle choisit lui-même de lancer une recherche, de faire un calcul exact ou de produire un document, et il affiche le résultat dans un module que vous pouvez vérifier. Quand un document, des diapositives ou un tableau évoluent, Bird propose des suites concrètes en un clic pour continuer sans repartir de zéro.",
-        "en": "Bird was designed in France to make this work natural. You do not need to tell it which tool to use: the model itself chooses to run a search, do an exact calculation or produce a document, and it shows the result in a module you can check. When a document, slides or a table evolve, Bird offers concrete next steps in one click so you can continue without starting from scratch."
+        "fr": "Relisez l’exemple avec et sans la proposition de livraison offerte. Un ton aimable peut donner l’impression que le problème est réglé. Pourtant, seule une personne autorisée peut décider d’un geste commercial. Si vous ignorez la politique de la librairie, demandez un brouillon qui laisse ce point en attente. Faites ensuite vérifier l’engagement par la personne responsable. Enlevez maintenant le contexte et comparez la précision des deux messages.",
+        "en": "Read the example with and without the offer of free delivery. A friendly tone may give the impression that the problem is solved. Only an authorised person can approve compensation. If you do not know the bookshop’s policy, request a draft that leaves this point open. Then ask the person responsible to confirm the offer. Now remove the context and compare how specific the two messages are."
        }
       },
       {
@@ -665,8 +665,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird applique ce principe à tout ce qui évolue au fil d'un échange : quand un document, des diapositives, un tableau ou un graphique change, chaque tour réaffiche la nouvelle version, jamais un simple « c'est fait », et l'historique des versions reste accessible pour comparer ou revenir en arrière.",
-        "en": "Bird applies this principle to everything that evolves during an exchange: when a document, slides, a table or a chart changes, every round shows the new version again, never a mere \"done\", and the version history stays available to compare or go back."
+        "fr": "Comparons les invitations. L’heure de début est-elle toujours là ? Le texte indique-t-il encore où se trouve la cour ? Conservez le premier jet et chaque modification dans votre éditeur ou dans des fichiers distincts. Demandez ensuite une seule nouvelle correction en précisant les éléments que vous souhaitez conserver.",
+        "en": "Compare the invitations. Is the start time still there? Does the text still tell people where to find the courtyard? Keep the draft and each revision in your editor or in separate files. Then ask for one more change and specify what must stay the same."
        }
       }
      ]
@@ -1164,22 +1164,22 @@
     },
     {
      "title": {
-      "fr": "Ce que Bird fait de son côté",
-      "en": "What Bird does on its side"
+      "fr": "Remonter du graphique aux données",
+      "en": "Trace a chart back to the data"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Bird ne vous laisse pas seul face à ce travail. Les fiches, cartes, graphiques et tableaux qu'il affiche viennent des résultats de ses outils ou de vos propres données, jamais du texte du modèle. Les calculs écrits dans une réponse sont recalculés par le harnais qui entoure le modèle. En recherche approfondie, chaque affirmation est retrouvée mot pour mot dans sa source avant d'être citée, et ce qui ne peut pas être vérifié est écarté et signalé.",
-        "en": "Bird does not leave you alone with this work. The cards, maps, charts and tables it shows come from its tools' results or from your own data, never from the model's text. Calculations written in an answer are recomputed by the harness around the model. In deep research, every claim is found word for word in its source before being cited, and whatever cannot be verified is set aside and flagged."
+        "fr": "Un graphique annonce que les ventes de mars ont doublé. Retrouvez les deux nombres utilisés pour le tracer. Les deux colonnes portent-elles sur un mois entier ? Comptez-vous des commandes ou des exemplaires ? Refaites la division à la calculatrice. Même si le rapport vaut deux, vous ne pouvez conclure que les ventes ont doublé qu’à périmètre comparable. Sans accès aux chiffres ou à leur définition, gardez la conclusion en suspens.",
+        "en": "A chart claims that sales doubled in March. Track down the two numbers behind it. Do both columns cover a full month? Are you counting orders or copies? Repeat the division on a calculator. Even if the ratio is two, the claim that sales doubled depends on comparing like with like. If you cannot access the figures or their definitions, leave the conclusion open."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Ces garde-fous réduisent fortement les erreurs ; ils ne remplacent pas votre regard sur ce qui compte pour vous. Quand une réponse va servir à décider, à publier ou à conseiller quelqu'un, prenez deux minutes pour vérifier les points sensibles.",
-        "en": "These safeguards greatly reduce errors; they do not replace your own eye on what matters to you. When an answer will be used to decide, publish or advise someone, take two minutes to check the sensitive points."
+        "fr": "Avant de publier, consignez le résultat du contrôle. Notez le tableau utilisé et la période couverte. Si les chiffres restent incertains, expliquez ce qui manque et qui pourra le confirmer. Votre lecteur pourra refaire la vérification.",
+        "en": "Before publishing, record what you checked. Note the source table and the time period. If the figures remain uncertain, explain what is missing and who can confirm it. Your reader can then repeat the check."
        }
       },
       {
@@ -1207,8 +1207,8 @@
      "en": "Four moves: open the sources, cross-check (lateral reading), test on a known case, recompute with a tool."
     },
     {
-     "fr": "Bird recalcule les calculs et vérifie ses citations, mais la décision finale reste la vôtre.",
-     "en": "Bird recomputes calculations and checks its quotations, but the final decision remains yours."
+     "fr": "Refaites le calcul et vérifiez les unités et les périodes avant de reprendre un graphique.",
+     "en": "Repeat the calculation and check units and time periods before reusing a chart."
     }
    ],
    "glossary": [
@@ -1254,12 +1254,12 @@
     },
     {
      "term": {
-      "fr": "Harnais",
-      "en": "Harness"
+      "fr": "Périmètre",
+      "en": "Scope"
      },
      "def": {
-      "fr": "Logiciel qui entoure le modèle dans Bird : il exécute les outils et vérifie les résultats.",
-      "en": "Software around the model in Bird: it runs the tools and checks the results."
+      "fr": "Ensemble des personnes, périodes ou objets inclus dans un calcul.",
+      "en": "The people, dates or items included in a calculation."
      }
     }
    ],
@@ -1341,28 +1341,28 @@
     },
     {
      "q": {
-      "fr": "Dans Bird, d'où viennent les graphiques et les tableaux affichés ?",
-      "en": "In Bird, where do the charts and tables shown come from?"
+      "fr": "Un graphique compare 20 commandes à 40 livres livrés. Que vérifier ?",
+      "en": "A chart compares 20 orders with 40 books delivered. What should you check?"
+     },
+     "answer": 1,
+     "why": {
+      "fr": "Une commande peut contenir plusieurs livres. Comptez la même chose sur les deux périodes.",
+      "en": "An order can contain several books. Count the same thing in both periods."
      },
      "choices": [
       {
-       "fr": "Du texte inventé par le modèle",
-       "en": "From text invented by the model"
+       "fr": "La couleur des colonnes",
+       "en": "The colour of the bars"
       },
       {
-       "fr": "Des résultats des outils ou de vos données",
-       "en": "From the tools' results or your data"
+       "fr": "L’unité de chaque valeur",
+       "en": "The unit behind each figure"
       },
       {
-       "fr": "D'images trouvées au hasard",
-       "en": "From random images"
+       "fr": "La taille des titres",
+       "en": "The size of the titles"
       }
-     ],
-     "answer": 1,
-     "why": {
-      "fr": "Les modules viennent des résultats d'outils ou de vos données, jamais du texte du modèle.",
-      "en": "Modules come from tool results or your data, never from the model's text."
-     }
+     ]
     }
    ],
    "tryIt": {
@@ -1371,7 +1371,7 @@
    },
    "sources": [
     "wineburg-2019",
-    "bird-securite",
+    "anssi-2024",
     "unesco-genai-2023",
     "unesco-2021"
    ]
@@ -1662,8 +1662,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird affiche les sources dans ses réponses et, en recherche approfondie, ne cite une affirmation qu'après l'avoir retrouvée mot pour mot dans la page d'origine. C'est une protection forte, qui vous laisse le dernier mot : vous pouvez toujours cliquer et lire par vous-même.",
-        "en": "Bird shows sources in its answers and, in deep research, only cites a claim after finding it word for word in the original page. It is a strong protection that leaves you the final say: you can always click and read for yourself."
+        "fr": "Ouvrez la source proposée et cherchez la phrase qui appuie la réponse. Lisez aussi les deux phrases qui l’encadrent. Un chiffre présenté comme une prévision dans l’article peut devenir un résultat observé dans le résumé. Notez la date et la formulation d’origine avant de le citer.",
+        "en": "Open the proposed source and locate the sentence supporting the answer. Read the sentences around it too. A figure presented as a forecast in the article may become an observed result in the summary. Note the date and the original wording before citing it."
        }
       }
      ]
@@ -1867,7 +1867,7 @@
    "sources": [
     "clemi-spme-2025",
     "wineburg-2019",
-    "bird-securite",
+    "anssi-2024",
     "unesco-2021"
    ]
   },
@@ -1929,8 +1929,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Pour les calculs, en revanche, un modèle de langage n'est pas le bon outil : additionner trois cents montants relève d'un tableur ou d'un outil de calcul exact. Le modèle, lui, excelle à expliquer le résultat. Bird suit cette répartition : il confie le calcul exact à un outil et vous montre le résultat dans un module.",
-        "en": "For calculations, however, a language model is not the right tool: adding up three hundred amounts is a job for a spreadsheet or an exact calculation tool. The model, for its part, excels at explaining the result. Bird follows this split: it hands exact calculation to a tool and shows you the result in a module."
+        "fr": "Pour additionner trois cents montants, utilisez un tableur. Vérifiez la plage de cellules et contrôlez quelques lignes à la calculatrice. Un assistant peut expliquer la formule ou proposer une présentation du résultat. Gardez les cellules modifiables pour pouvoir tester l’effet d’une correction de prix.",
+        "en": "To add up three hundred amounts, use a spreadsheet. Check the cell range and test a few rows on a calculator. An assistant can explain the formula or suggest how to present the result. Keep the cells editable so that you can test the effect of correcting a price."
        }
       }
      ]
@@ -2177,8 +2177,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Avec Bird en ligne, vos conversations sont conservées dans votre navigateur, ne passent par les serveurs que le temps de rédiger la réponse et ne servent jamais à entraîner les modèles. Pour aller plus loin, Bird local traite vos messages sur votre propre ordinateur. Les deux leçons suivantes détaillent ces choix.",
-        "en": "With Bird online, your conversations are kept in your browser, only pass through the servers for the time it takes to write the answer and are never used to train the models. To go further, Bird local processes your messages on your own computer. The next two lessons detail these choices."
+        "fr": "Un fichier peut contenir des commentaires, une feuille cachée ou le nom de son auteur. Inspectez la copie que vous prévoyez de partager. Si une seule colonne suffit, recopiez-la dans un fichier neuf et vérifiez que les autres informations ont disparu. Les deux leçons suivantes vous aideront à choisir où travailler.",
+        "en": "A file may contain comments, a hidden worksheet or the author’s name. Inspect the copy you intend to share. If you need only one column, copy it into a fresh file and check that other information is gone. The next two lessons will help you decide where to work."
        }
       },
       {
@@ -2367,7 +2367,7 @@
    "sources": [
     "liu-2024",
     "cnil-pipc-affiche",
-    "bird-confidentialite",
+    "cnil-ia-gen-qr",
     "unesco-2021"
    ]
   },
@@ -2394,30 +2394,30 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Quand vous écrivez à un assistant d'IA, votre message quitte votre écran. Selon le service, il peut être conservé quelques secondes ou plusieurs années, relu pour améliorer le produit, ou servir à entraîner de futurs modèles. Ces choix sont décrits dans la politique de confidentialité de chaque service : c'est un texte peu lu, mais c'est le seul qui dit vraiment ce qu'il advient de vos mots.",
-        "en": "When you write to an AI assistant, your message leaves your screen. Depending on the service, it may be kept for a few seconds or for several years, reviewed to improve the product, or used to train future models. These choices are described in each service's privacy policy: a text few people read, but the only one that really says what becomes of your words."
+        "fr": "Quand vous utilisez une IA en ligne, votre message est transmis à un service distant. Selon les conditions de l’offre, il peut être effacé rapidement, conservé dans des journaux, relu par une équipe ou réutilisé pour entraîner des modèles. Consultez la politique de confidentialité et les réglages réellement appliqués au compte que vous utilisez.",
+        "en": "When you use an online AI service, your message goes to a remote system. Depending on the terms of your plan, it may be deleted quickly, retained in logs, reviewed by staff or reused for training. Check the privacy policy and the settings actually applied to your account."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Bird a fait un choix clair : en savoir le moins possible sur vous. Sans votre accord, vos conversations restent dans votre navigateur ; elles passent par les serveurs le temps de rédiger la réponse, et Bird ne s'en sert jamais pour entraîner ses modèles. Avec un compte, la synchronisation entre appareils et la mémoire sont deux options désactivées par défaut, que vous activez et arrêtez quand vous voulez. Ni publicité, ni traceur, ni revente.",
-        "en": "Bird has made a clear choice: to know as little as possible about you. Without your consent, your conversations stay in your browser; they pass through the servers for the time it takes to write the answer, and Bird never uses them to train its models. With an account, syncing between devices and memory are two options switched off by default, which you turn on and off whenever you like. No advertising, no trackers, no resale."
+        "fr": "Prenez le cas d’un service qui propose une conversation temporaire. Cherchez ce que ce mot recouvre. Le texte disparaît-il seulement de votre historique ? Une copie est-elle gardée pour la sécurité du service ? Pendant combien de temps ? Le fournisseur peut-il réutiliser les messages pour améliorer son modèle ? Ce sont des questions distinctes. Si vous utilisez un compte professionnel, vérifiez les règles de votre organisation et les conditions du contrat applicable.",
+        "en": "Consider a service offering a temporary conversation. Find out what this means. Does the text disappear only from your history? Is a copy kept for service security? How long is it kept? Can the provider reuse messages to improve its model? These are separate questions. If you use a work account, check your organisation’s rules and the terms of the applicable contract."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Sur les autres services, prenez cinq minutes pour ouvrir les réglages. La CNIL conseille de vérifier les paramètres qui limitent l'utilisation de vos données pour entraîner l'IA et, quand c'est possible, d'utiliser un mode temporaire sans historique. Elle explique aussi, service par service, comment s'opposer à la réutilisation de vos conversations pour l'entraînement.",
-        "en": "On other services, take five minutes to open the settings. CNIL advises checking the settings that limit the use of your data to train AI and, where possible, using a temporary mode without history. It also explains, service by service, how to object to your conversations being reused for training."
+        "fr": "Prenez cinq minutes pour ouvrir les réglages. La CNIL conseille de vérifier les paramètres qui limitent l'utilisation de vos données pour entraîner l'IA et, quand c'est possible, d'utiliser un mode temporaire sans historique. Elle explique aussi, service par service, comment s'opposer à la réutilisation de vos conversations pour l'entraînement.",
+        "en": "Take five minutes to open the settings. CNIL advises checking the settings that limit the use of your data to train AI and, where possible, using a temporary mode without history. It also explains, service by service, how to object to your conversations being reused for training."
        }
       },
       {
        "kind": "tip",
        "mood": "neutral",
        "text": {
-        "fr": "Pour un échange ponctuel et sensible, la conversation temporaire de Bird n'enregistre rien.",
-        "en": "For a one-off, sensitive exchange, Bird's temporary chat saves nothing."
+        "fr": "En cas de doute, créez un exemple fictif qui reproduit la difficulté sans exposer de personne.",
+        "en": "If in doubt, create a fictional example that captures the problem without exposing anyone."
        }
       }
      ]
@@ -2668,8 +2668,8 @@
        "kind": "tip",
        "mood": "thinking",
        "text": {
-        "fr": "Vous pouvez demander à Bird de repérer lui-même les données personnelles d'un texte et de proposer une version anonymisée : relisez-la toujours avant de l'utiliser.",
-        "en": "You can ask Bird to spot the personal data in a text itself and suggest an anonymised version: always reread it before using it."
+        "fr": "Faites le tri avant de transmettre le texte. Envoyer un original confidentiel à un service externe pour lui demander de l’anonymiser expose déjà le contenu du document.",
+        "en": "Remove sensitive details before sharing the text. Sending a confidential original to an outside service for anonymisation already exposes its contents."
        }
       }
      ]
@@ -2744,8 +2744,8 @@
      "en": "Pseudonymised data remains personal data under the GDPR."
     },
     {
-     "fr": "Bird garde vos conversations dans votre navigateur sans votre accord contraire et ne s'en sert jamais pour entraîner ses modèles.",
-     "en": "Bird keeps your conversations in your browser unless you agree otherwise and never uses them to train its models."
+     "fr": "Historique, durée de conservation et réutilisation pour l’entraînement se vérifient séparément.",
+     "en": "Check history, retention and reuse for training separately."
     }
    ],
    "glossary": [
@@ -2863,28 +2863,28 @@
     },
     {
      "q": {
-      "fr": "Que fait Bird de vos conversations en ligne, sans option activée ?",
-      "en": "What does Bird do with your online conversations, with no option turned on?"
+      "fr": "Le bouton « Conversation temporaire » suffit-il pour transmettre une liste d’élèves ?",
+      "en": "Is a “Temporary chat” button enough to share a class list?"
+     },
+     "answer": 0,
+     "why": {
+      "fr": "Une conversation masquée peut rester conservée. Commencez par vérifier si un partage est autorisé et nécessaire.",
+      "en": "A hidden conversation may still be retained. First check whether sharing is permitted and necessary."
      },
      "choices": [
       {
-       "fr": "Il les garde dans votre navigateur et ne s'en sert pas pour entraîner ses modèles",
-       "en": "It keeps them in your browser and does not use them to train its models"
+       "fr": "Non, il faut vérifier les règles et la nécessité du partage",
+       "en": "No, check the rules and whether sharing is needed"
       },
       {
-       "fr": "Il les vend à des annonceurs",
-       "en": "It sells them to advertisers"
+       "fr": "Oui, il garantit un effacement immédiat",
+       "en": "Yes, it guarantees immediate deletion"
       },
       {
-       "fr": "Il les publie",
-       "en": "It publishes them"
+       "fr": "Oui, si on ferme ensuite l’onglet",
+       "en": "Yes, if you close the tab afterwards"
       }
-     ],
-     "answer": 0,
-     "why": {
-      "fr": "Sans votre accord, les conversations restent dans le navigateur et ne servent jamais à l'entraînement.",
-      "en": "Without your consent, conversations stay in the browser and are never used for training."
-     }
+     ]
     },
     {
      "q": {
@@ -2920,7 +2920,7 @@
     "rgpd",
     "cnil-pipc-affiche",
     "cnil-opposition",
-    "bird-confidentialite",
+    "cnil-ia-gen-qr",
     "unesco-2021"
    ]
   },
@@ -2930,145 +2930,120 @@
    "art": "oiseau-nid-serveur",
    "checked": null,
    "title": {
-    "fr": "Sécurité et trois façons d'utiliser Bird",
-    "en": "Security and three ways to use Bird"
+    "fr": "Où vont mes données ?",
+    "en": "Where does my data go?"
    },
    "goal": {
-    "fr": "À la fin, vous saurez choisir entre Bird en ligne, Bird local et le mode sécurisé selon votre situation, et vous connaîtrez les réflexes de sécurité qui comptent.",
-    "en": "By the end, you will be able to choose between Bird online, Bird local and secure mode depending on your situation, and you will know the security habits that matter."
+    "fr": "Choisir entre un service en ligne, un traitement local et une tâche à garder sous contrôle humain.",
+    "en": "Decide when to use an online service, process information locally or keep the task in human hands."
    },
    "sections": [
     {
      "title": {
-      "fr": "La sécurité, dans l'architecture",
-      "en": "Security, built into the architecture"
+      "fr": "Un même événement, trois demandes",
+      "en": "One event, three requests"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Un modèle peut se tromper ; un système bien conçu ne laisse pas passer l'erreur. C'est le principe de Bird : les protections sont construites dans tout ce qui entoure le modèle, couche après couche, pour qu'aucune défaillance seule ne suffise à causer un tort. On parle de défense en profondeur.",
-        "en": "A model can make mistakes; a well-designed system does not let the mistake through. That is Bird's principle: protections are built into everything around the model, layer after layer, so that no single failure is enough to cause harm. This is called defence in depth."
+        "fr": "Une association prépare une sortie à la mer. Vous voulez inviter les habitants, trier les inscriptions et décider qui pourra bénéficier d’une aide au transport. Le même assistant est disponible pour ces trois tâches. Feriez-vous passer les mêmes informations par le même outil ? Commencez par écrire ce que vous voulez obtenir sur trois feuilles séparées. Cette séparation évite de donner tout un dossier à un outil qui a seulement besoin de connaître la date du départ.",
+        "en": "A local association is planning a trip to the seaside. You want to invite residents, organise registrations and decide who can get help with travel costs. The same assistant is available for all three tasks. Would you share the same information through the same tool? Write the desired results on three separate sheets of paper. This helps avoid giving an entire folder to a tool that only needs the date of departure."
        }
-      },
-      {
-       "kind": "list",
-       "items": [
-        {
-         "fr": "Le navigateur ne parle qu'à Bird : une politique de sécurité stricte empêche la page de contacter le moindre service tiers.",
-         "en": "The browser only talks to Bird: a strict security policy stops the page from contacting any third-party service."
-        },
-        {
-         "fr": "Tout accès à internet passe côté serveur par un garde de sortie qui filtre les destinations.",
-         "en": "All internet access goes through a server-side exit guard that filters destinations."
-        },
-        {
-         "fr": "Une page ou un fichier lu reste une donnée, jamais un ordre pour le modèle.",
-         "en": "A page or file that is read remains data, never an order for the model."
-        },
-        {
-         "fr": "Bird n'agit jamais à votre place : un courriel reste un brouillon que vous envoyez vous-même.",
-         "en": "Bird never acts on your behalf: an email remains a draft that you send yourself."
-        },
-        {
-         "fr": "Chaque évolution importante passe par une revue qui cherche la faille ; chaque faille trouvée devient un test automatique.",
-         "en": "Every significant change goes through a review that looks for flaws; every flaw found becomes an automatic test."
-        }
-       ]
       },
       {
        "kind": "p",
        "text": {
-        "fr": "L'agence nationale de la sécurité des systèmes d'information (ANSSI) recommande la même prudence aux organisations : éviter les actions automatiques déclenchées par une IA qui traite des contenus non maîtrisés, et proscrire l'usage automatisé d'une IA pour des actions critiques.",
-        "en": "France's national cybersecurity agency (ANSSI) recommends the same caution to organisations: avoid automatic actions triggered by an AI that processes uncontrolled content, and rule out automated use of AI for critical actions."
+        "fr": "Sur la première feuille figurent la date, le prix public et le lieu du rendez-vous. La deuxième contient des prénoms et des numéros de téléphone. La troisième réunit des justificatifs de revenus et la règle décidée par le conseil de l’association. Imaginez que chacune des feuilles soit lue par une personne extérieure. Pour laquelle faudrait-il prévenir les personnes concernées ? Laquelle peut déjà être affichée à la mairie ?",
+        "en": "The first sheet lists the date, public price and meeting place. The second contains first names and phone numbers. The third brings together proof of income and the rule adopted by the association’s board. Imagine each sheet being read by someone outside the association. Which would require you to notify the people involved? Which could already go on the town hall noticeboard?"
        }
       }
      ]
     },
     {
      "title": {
-      "fr": "Bird en ligne",
-      "en": "Bird online"
+      "fr": "Un service en ligne pour une annonce publique",
+      "en": "An online service for a public announcement"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "C'est la façon la plus simple : vous ouvrez le chat dans votre navigateur, sans rien installer, sur ordinateur comme sur téléphone. Toutes les fonctions sont là : recherche sur le web, documents, diapositives, tableaux, cartes et graphiques sourcés. Vos conversations restent dans votre navigateur, sauf si vous activez la synchronisation avec un compte pour les retrouver sur tous vos appareils. Elles passent par les serveurs le temps de rédiger la réponse et ne servent jamais à entraîner les modèles.",
-        "en": "This is the simplest way: you open the chat in your browser, with nothing to install, on a computer or a phone. All the features are there: web search, documents, slides, tables, sourced maps and charts. Your conversations stay in your browser, unless you turn on syncing with an account to find them on all your devices. They pass through the servers for the time it takes to write the answer and are never used to train the models."
+        "fr": "Pour l’invitation, ouvrez un service autorisé et fournissez uniquement les informations destinées à être publiées. Demandez deux versions, une affiche lisible de loin et un message court à lire sur téléphone. Relisez le prix et la date dans les deux textes. Si un lien de réservation apparaît alors que vous n’en avez donné aucun, retirez-le et demandez à la personne chargée des inscriptions quel contact indiquer.",
+        "en": "For the invitation, open an approved service and provide only the information intended for publication. Ask for two versions, a poster readable from a distance and a short phone message. Check the price and date in both texts. If a booking link appears even though you supplied none, remove it and ask the person handling registrations which contact to include."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "C'est le bon choix pour le quotidien : rédiger, chercher, préparer une présentation, comprendre un sujet. Dès la première réponse, Bird affiche en haut de l'écran l'empreinte de la conversation, en énergie ou en émissions, pour que la sobriété reste visible. Pour une question ponctuelle et sensible, la conversation temporaire n'enregistre rien.",
-        "en": "It is the right choice for everyday use: writing, searching, preparing a presentation, understanding a topic. From the first answer, Bird shows the conversation's footprint at the top of the screen, in energy or emissions, so that sobriety stays visible. For a one-off sensitive question, the temporary chat saves nothing."
+        "fr": "Avec un service distant, une partie du contenu quitte votre appareil. Une application installée sur le téléphone peut elle aussi transmettre vos messages à un serveur. Cherchez où le calcul a lieu et quelles données accompagnent une demande. L’apparence de la fenêtre ne permet pas de le deviner.",
+        "en": "With a remote service, some content leaves your device. An app installed on your phone can also send your messages to a server. Find out where processing happens and what data goes with each request. You cannot tell from the appearance of the window."
        }
       }
      ]
     },
     {
      "title": {
-      "fr": "Bird local",
-      "en": "Bird local"
+      "fr": "Un traitement local pour les inscriptions",
+      "en": "Local processing for registrations"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Bird local installe le modèle sur votre propre ordinateur, qui fait alors le calcul lui-même : vos messages sont traités chez vous. C'est l'expression directe de la promesse de Bird, un modèle léger que l'on installe là où l'on veut, là où l'énergie est disponible. Bird local garde toutes les fonctions du mode en ligne. Pour ce qui demande une clé détenue par le serveur, comme la recherche sur le web, il passe par un relais de Bird qui ne transmet que la requête.",
-        "en": "Bird local installs the model on your own computer, which then does the computation itself: your messages are processed at home. It is the direct expression of Bird's promise, a light model you install wherever you want, where energy is available. Bird local keeps all the features of online mode. For anything that needs a key held by the server, such as web search, it goes through a Bird relay that only passes on the request."
+        "fr": "Pour compter les places occupées, un tableur suffit. Conservez la liste sur un appareil autorisé et limitez l’accès aux personnes chargées de l’accueil. Si vous avez besoin d’aide pour écrire la formule, remplacez les vraies inscriptions par quatre lignes inventées. Glissez volontairement une annulation dans cet exemple. Vous pourrez comparer le résultat à votre propre décompte avant de recopier la formule.",
+        "en": "A spreadsheet is enough to count booked seats. Keep the list on an approved device and limit access to those handling check-in. If you need help writing the formula, replace real registrations with four invented rows. Include a cancellation on purpose. You can compare the result with your own count before copying the formula."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Le chat s'associe à votre Bird local par un secret propre à votre machine, et les conversations de Bird local ne sont jamais synchronisées. Bird local est aujourd'hui proposé en bêta, sur invitation.",
-        "en": "The chat pairs with your Bird local through a secret unique to your machine, and Bird local conversations are never synced. Bird local is currently offered in beta, by invitation."
+        "fr": "Certains modèles peuvent aussi traiter du texte sur votre ordinateur. Cette possibilité dépend du logiciel et du matériel. Un outil de traduction local peut envoyer des recherches à un dictionnaire en ligne. Un fichier enregistré sur votre disque peut être synchronisé ailleurs. Vérifiez séparément le calcul, les connexions et le stockage. Si le règlement impose un travail hors ligne, demandez quel environnement a été validé pour cet usage.",
+        "en": "Some models can also process text on your own computer, depending on software and hardware. A local translation tool may send searches to an online dictionary. A file saved to disk may sync elsewhere. Check processing, connections and storage separately. If the rules require offline work, ask which environment has been approved for it."
        }
       },
       {
-       "kind": "p",
+       "kind": "tip",
        "text": {
-        "fr": "Bird local illustre aussi le message de Bird : « Rapprocher les besoins de l'énergie disponible ». Parce que le modèle est léger, il peut répondre sur la machine d'une école, d'une mairie ou d'une entreprise, alimentée par l'énergie disponible sur place, plutôt que de faire voyager chaque question vers un centre de données lointain.",
-        "en": "Bird local also illustrates Bird's message: \"Bringing needs closer to available energy\". Because the model is light, it can answer on the machine of a school, a town hall or a company, powered by the energy available on site, rather than sending every question on a journey to a distant data centre."
+        "fr": "Posez une question très concrète à la personne chargée de votre équipement. Que devient le fichier lorsque je reconnecte cet ordinateur à Internet demain ? La réponse permet souvent de repérer une copie automatique ou un partage que vous aviez oublié.",
+        "en": "Ask the person in charge of your equipment a concrete question. What happens to the file when I reconnect this computer to the internet tomorrow? The answer often reveals an automatic backup or a sharing setting you had forgotten."
        }
       }
      ]
     },
     {
      "title": {
-      "fr": "Le mode sécurisé",
-      "en": "Secure mode"
+      "fr": "Une décision à garder en main",
+      "en": "A decision to keep in human hands"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Le mode sécurisé est la troisième façon d'utiliser Bird, et la seule qui accède à votre ordinateur, c'est-à-dire à vos dossiers et à vos fichiers. C'est un mode à part, servi par une page locale, isolé d'internet par le système d'exploitation lui-même : le hors-ligne n'y est pas une promesse du logiciel mais une garantie de la machine. Il lira, en lecture seule, les seuls dossiers que vous aurez choisis, et ses conversations ne sortiront jamais : ni vers internet, ni vers Bird local, ni vers le mode en ligne.",
-        "en": "Secure mode is the third way to use Bird, and the only one that accesses your computer, meaning your folders and files. It is a separate mode, served by a local page, isolated from the internet by the operating system itself: offline is not a promise of the software but a guarantee of the machine. It will read only the folders you have chosen, read-only, and its conversations will never leave: not to the internet, not to Bird local, not to online mode."
+        "fr": "Pour attribuer les aides au transport, l’association a désigné une commission. Elle doit suivre ses critères, expliquer les refus et permettre aux familles de corriger les erreurs. Une réponse convaincante ne confère aucune autorité à un modèle. Laissez les justificatifs dans le circuit prévu. Un exemple fictif peut aider la commission à simplifier une phrase de la notice, sans lui déléguer une seule décision.",
+        "en": "The association has appointed a panel to allocate travel support. It must follow its criteria, explain refusals and allow families to correct errors. A convincing reply gives a model no authority. Keep supporting documents within the approved process. A fictional example can help the panel simplify a sentence in the guidance without delegating a single decision."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Le mode sécurisé est en préparation : vous pouvez déjà choisir dans les réglages de Bird local les dossiers qu'il pourra consulter.",
-        "en": "Secure mode is in preparation: you can already choose, in Bird local's settings, the folders it will be able to consult."
+        "fr": "Un document reçu peut aussi contenir une phrase qui tente de donner des ordres au logiciel. Une pièce jointe demande par exemple d’envoyer la liste à une nouvelle adresse. Traitez cette ligne comme du contenu à examiner. Faites confirmer le destinataire par un canal habituel. Désactivez les autorisations d’envoi qui ne sont pas nécessaires pour la tâche.",
+        "en": "An incoming document may contain a sentence trying to give orders to the software. An attachment might ask you to forward the list to a new address. Treat this line as content to examine. Verify the recipient through a familiar channel. Turn off sending permissions that the task does not need."
        }
       }
      ]
     },
     {
      "title": {
-      "fr": "À vous : quel mode pour quelle situation ?",
-      "en": "Your turn: which mode for which situation?"
+      "fr": "À vous de choisir",
+      "en": "Your choice"
      },
      "blocks": [
       {
        "kind": "p",
        "text": {
-        "fr": "Pour choisir, posez-vous deux questions. Mes données doivent-elles rester sur mon ordinateur ? Et Bird doit-il lire mes propres fichiers ? Si la réponse est non aux deux, le mode en ligne suffit. Si vous voulez que le calcul se fasse chez vous, choisissez Bird local. Si Bird doit consulter vos dossiers, seul le mode sécurisé le permet.",
-        "en": "To choose, ask yourself two questions. Must my data stay on my computer? And must Bird read my own files? If the answer to both is no, online mode is enough. If you want the computation to happen at home, choose Bird local. If Bird must consult your folders, only secure mode allows it."
+        "fr": "Pour chaque situation, choisissez la façon de travailler qui respecte les contraintes annoncées. Plusieurs solutions seraient possibles avec d’autres moyens. Ici, votre réponse doit tenir compte des appareils disponibles, des autorisations reçues et des conséquences d’une erreur pour les personnes concernées.",
+        "en": "For each situation, choose an approach that respects the stated constraints. Other resources might allow other solutions. Here, consider the devices available, the permissions granted and the consequences of a mistake for the people involved."
        }
       },
       {
@@ -3076,80 +3051,56 @@
        "key": "mode-picker",
        "props": {
         "prompt": {
-         "fr": "Pour chaque situation, choisissez la façon d'utiliser Bird la plus adaptée.",
-         "en": "For each situation, choose the most suitable way to use Bird."
+         "fr": "Où réaliser chaque tâche ?",
+         "en": "Where should each task be done?"
         },
         "items": [
          {
-          "id": "decouvrir",
+          "id": "poster",
           "text": {
-           "fr": "Découvrir Bird en deux minutes depuis votre téléphone, sans rien installer",
-           "en": "Discover Bird in two minutes from your phone, with nothing to install"
+           "fr": "Réécrire une annonce publique depuis un téléphone qui dispose seulement d’un service en ligne autorisé.",
+           "en": "Rewrite a public notice on a phone with only an approved online service."
           },
           "answer": "online",
           "why": {
-           "fr": "Le mode en ligne s'ouvre dans le navigateur, sans installation.",
-           "en": "Online mode opens in the browser, with no installation."
+           "fr": "L’annonce est publique. L’outil autorisé suffit pour préparer le brouillon.",
+           "en": "The notice is public. The approved service can prepare the draft."
           }
          },
          {
-          "id": "sync",
+          "id": "count",
           "text": {
-           "fr": "Retrouver vos conversations sur votre ordinateur et votre téléphone",
-           "en": "Find your conversations on your computer and your phone"
-          },
-          "answer": "online",
-          "why": {
-           "fr": "La synchronisation, au choix avec un compte, n'existe qu'en ligne.",
-           "en": "Syncing, optional with an account, only exists online."
-          }
-         },
-         {
-          "id": "machine",
-          "text": {
-           "fr": "Faire tourner le modèle sur votre propre machine en gardant la recherche web",
-           "en": "Run the model on your own machine while keeping web search"
+           "fr": "Compter les inscrits sur le poste hors ligne de l’accueil avec le tableur installé.",
+           "en": "Count registrations using the spreadsheet installed on the offline reception computer."
           },
           "answer": "local",
           "why": {
-           "fr": "Bird local calcule chez vous et passe par un relais pour la recherche.",
-           "en": "Bird local computes at home and uses a relay for search."
+           "fr": "Une formule sur place évite de transférer la liste.",
+           "en": "A local formula avoids moving the list."
           }
          },
          {
-          "id": "energie",
+          "id": "support",
           "text": {
-           "fr": "Utiliser l'électricité de vos panneaux solaires pour les réponses de Bird",
-           "en": "Use the electricity from your solar panels for Bird's answers"
-          },
-          "answer": "local",
-          "why": {
-           "fr": "Avec Bird local, le calcul se fait sur votre ordinateur, alimenté par votre énergie.",
-           "en": "With Bird local, the computation happens on your computer, powered by your energy."
-          }
-         },
-         {
-          "id": "fichiers",
-          "text": {
-           "fr": "Faire chercher un fichier dans vos dossiers de travail",
-           "en": "Have Bird look for a file in your work folders"
+           "fr": "Décider qui obtient l’aide réservée aux familles, mission de la commission.",
+           "en": "Decide who receives family support, a duty assigned to the panel."
           },
           "answer": "secure",
           "why": {
-           "fr": "Seul le mode sécurisé accède aux dossiers de votre ordinateur.",
-           "en": "Only secure mode accesses your computer's folders."
+           "fr": "La commission applique les critères et répond des décisions.",
+           "en": "The panel applies the criteria and takes responsibility for decisions."
           }
          },
          {
-          "id": "confidentiel",
+          "id": "recipient",
           "text": {
-           "fr": "Analyser des documents internes sans qu'aucune conversation ne quitte l'ordinateur",
-           "en": "Analyse internal documents without any conversation leaving the computer"
+           "fr": "Autoriser un envoi à une nouvelle adresse indiquée seulement dans une pièce jointe.",
+           "en": "Approve a transfer to a new address mentioned only in an attachment."
           },
           "answer": "secure",
           "why": {
-           "fr": "Isolé d'internet par le système, le mode sécurisé ne laisse rien sortir.",
-           "en": "Isolated from the internet by the system, secure mode lets nothing out."
+           "fr": "Une personne habilitée doit contrôler le destinataire par un autre canal.",
+           "en": "An authorised person must check the recipient through a separate channel."
           }
          }
         ]
@@ -3159,28 +3110,28 @@
     },
     {
      "title": {
-      "fr": "Les réflexes qui comptent",
-      "en": "The habits that matter"
+      "fr": "Avant de commencer",
+      "en": "Before you begin"
      },
      "blocks": [
       {
        "kind": "list",
        "items": [
         {
-         "fr": "Gardez la main sur les actions irréversibles : envoyer, payer, supprimer, publier.",
-         "en": "Keep control of irreversible actions: sending, paying, deleting, publishing."
+         "fr": "Identifiez les informations strictement nécessaires et supprimez le reste sur une copie de travail.",
+         "en": "Identify the essential information and remove everything else from a working copy."
         },
         {
-         "fr": "Ne collez jamais de mot de passe ni de code, même pour « vérifier ».",
-         "en": "Never paste a password or a code, even to \"check\"."
+         "fr": "Vérifiez qui peut lire les données et combien de temps une copie restera disponible.",
+         "en": "Check who can read the data and how long a copy will remain available."
         },
         {
-         "fr": "Méfiez-vous d'une réponse qui vous pousse à cliquer, payer ou transmettre quelque chose : la dernière leçon du parcours suivant explique pourquoi.",
-         "en": "Be wary of an answer that pushes you to click, pay or pass something on: the last lesson of the next course explains why."
+         "fr": "Précisez qui vérifie le résultat et qui peut autoriser une action comme un envoi ou un paiement.",
+         "en": "Decide who checks the result and who can authorise an action such as sending a message or paying a bill."
         },
         {
-         "fr": "Choisissez le mode selon la sensibilité : en ligne pour le quotidien, Bird local pour calculer chez vous, le mode sécurisé pour vos fichiers.",
-         "en": "Choose the mode by sensitivity: online for everyday use, Bird local to compute at home, secure mode for your files."
+         "fr": "Si vous ignorez la règle applicable, demandez conseil avant de partager un fichier réel.",
+         "en": "If the rules are unclear, ask for advice before sharing a real file."
         }
        ]
       },
@@ -3188,8 +3139,8 @@
        "kind": "unesco",
        "principle": 2,
        "text": {
-        "fr": "Sûreté et sécurité : l'UNESCO demande d'éviter les dommages non voulus et les vulnérabilités aux attaques tout au long de la vie d'un système d'IA. Choisir le bon mode, c'est appliquer ce principe à son propre usage.",
-        "en": "Safety and security: UNESCO asks that unwanted harm and vulnerabilities to attack be avoided throughout an AI system's life. Choosing the right mode is applying this principle to your own use."
+        "fr": "L’UNESCO recommande de prévenir les dommages tout au long de la vie d’un système d’IA. Réexaminer les accès après une mise à jour applique ce principe à une situation courante.",
+        "en": "UNESCO recommends preventing harm throughout the life of an AI system. Reviewing permissions after an update puts this principle into everyday practice."
        }
       }
      ]
@@ -3197,190 +3148,174 @@
    ],
    "takeaways": [
     {
-     "fr": "Bird mise sur la défense en profondeur : CSP stricte, garde de sortie, contenu lu traité comme une donnée, aucune action à votre place.",
-     "en": "Bird relies on defence in depth: strict CSP, exit guard, content read treated as data, no action on your behalf."
+     "fr": "Limitez les informations partagées à ce que la tâche exige.",
+     "en": "Share only the information needed for the task."
     },
     {
-     "fr": "En ligne : rien à installer, toutes les fonctions, conversations dans votre navigateur.",
-     "en": "Online: nothing to install, all features, conversations in your browser."
+     "fr": "Une application installée peut appeler un serveur distant.",
+     "en": "An installed application can contact a remote server."
     },
     {
-     "fr": "Bird local : le modèle calcule sur votre ordinateur et garde toutes les fonctions, grâce aux relais pour ce qui demande une clé serveur.",
-     "en": "Bird local: the model computes on your computer and keeps all features, thanks to relays for what needs a server key."
+     "fr": "Un calcul local peut coexister avec une synchronisation en ligne.",
+     "en": "Local processing can coexist with online synchronisation."
     },
     {
-     "fr": "Le mode sécurisé est le seul qui accède à vos fichiers ; il est hors ligne, garanti par le système, et ses conversations ne sortent jamais.",
-     "en": "Secure mode is the only one that accesses your files; it is offline, guaranteed by the system, and its conversations never leave."
+     "fr": "Précisez qui autorise les actions qui engagent des personnes.",
+     "en": "Decide who approves actions that affect people."
     }
    ],
    "glossary": [
     {
      "term": {
-      "fr": "Défense en profondeur",
-      "en": "Defence in depth"
+      "fr": "Traitement local",
+      "en": "Local processing"
      },
      "def": {
-      "fr": "Plusieurs protections indépendantes, pour qu'aucune erreur seule ne suffise.",
-      "en": "Several independent protections, so that no single error is enough."
+      "fr": "Calcul réalisé sur l’appareil utilisé.",
+      "en": "Computation performed on the device in use."
      }
     },
     {
      "term": {
-      "fr": "Garde de sortie",
-      "en": "Exit guard"
+      "fr": "Service distant",
+      "en": "Remote service"
      },
      "def": {
-      "fr": "Contrôle côté serveur des destinations internet qu'un outil peut joindre.",
-      "en": "Server-side check of the internet destinations a tool may reach."
+      "fr": "Service qui traite une demande sur une autre machine.",
+      "en": "A service that processes a request on another machine."
      }
     },
     {
      "term": {
-      "fr": "Bird local",
-      "en": "Bird local"
+      "fr": "Synchronisation",
+      "en": "Synchronisation"
      },
      "def": {
-      "fr": "Bird installé sur votre ordinateur : le modèle y fait le calcul, avec toutes les fonctions du mode en ligne.",
-      "en": "Bird installed on your computer: the model computes there, with all the features of online mode."
+      "fr": "Mise à jour de plusieurs copies des mêmes informations.",
+      "en": "Keeping multiple copies of the same information up to date."
      }
     },
     {
      "term": {
-      "fr": "Mode sécurisé",
-      "en": "Secure mode"
+      "fr": "Validation humaine",
+      "en": "Human review"
      },
      "def": {
-      "fr": "Mode isolé d'internet par le système, seul à accéder à vos dossiers, dont les conversations ne sortent jamais.",
-      "en": "Mode isolated from the internet by the system, the only one that accesses your folders, whose conversations never leave."
-     }
-    },
-    {
-     "term": {
-      "fr": "Relais",
-      "en": "Relay"
-     },
-     "def": {
-      "fr": "Service de Bird qui transmet une requête pour Bird local quand une clé serveur est nécessaire.",
-      "en": "Bird service that passes on a request for Bird local when a server key is needed."
-     }
-    },
-    {
-     "term": {
-      "fr": "CSP",
-      "en": "CSP"
-     },
-     "def": {
-      "fr": "Politique de sécurité du contenu : règle du navigateur qui limite les services qu'une page peut contacter.",
-      "en": "Content Security Policy: a browser rule limiting which services a page may contact."
+      "fr": "Contrôle par une personne qui peut accepter, corriger ou refuser une action.",
+      "en": "A check by someone able to approve, correct or reject an action."
      }
     }
    ],
    "check": [
     {
      "q": {
-      "fr": "Quelle façon d'utiliser Bird est la seule à accéder à vos dossiers ?",
-      "en": "Which way of using Bird is the only one that accesses your folders?"
+      "fr": "Quelle information suffit pour rédiger une affiche publique ?",
+      "en": "Which information is enough to draft a public poster?"
      },
-     "choices": [
-      {
-       "fr": "Bird en ligne",
-       "en": "Bird online"
-      },
-      {
-       "fr": "Bird local",
-       "en": "Bird local"
-      },
-      {
-       "fr": "Le mode sécurisé",
-       "en": "Secure mode"
-      }
-     ],
      "answer": 2,
      "why": {
-      "fr": "Le mode sécurisé est le seul qui accède à l'ordinateur, en lecture seule sur les dossiers choisis.",
-      "en": "Secure mode is the only one that accesses the computer, read-only on the chosen folders."
-     }
-    },
-    {
-     "q": {
-      "fr": "Avec Bird local, où le modèle fait-il son calcul ?",
-      "en": "With Bird local, where does the model do its computation?"
+      "fr": "Une affiche doit utiliser des informations destinées au public.",
+      "en": "The poster should use information intended for publication."
      },
      "choices": [
       {
-       "fr": "Sur votre ordinateur",
-       "en": "On your computer"
+       "fr": "Les numéros des inscrits",
+       "en": "Attendees’ phone numbers"
       },
       {
-       "fr": "Dans votre téléphone uniquement",
-       "en": "On your phone only"
+       "fr": "Les revenus des familles",
+       "en": "Family incomes"
       },
       {
-       "fr": "Nulle part",
-       "en": "Nowhere"
+       "fr": "Le lieu, la date et le prix public",
+       "en": "Location, date and public price"
       }
-     ],
+     ]
+    },
+    {
+     "q": {
+      "fr": "Un logiciel est installé sur votre ordinateur. Où traite-t-il les messages ?",
+      "en": "Software is installed on your computer. Where does it process messages?"
+     },
+     "answer": 1,
+     "why": {
+      "fr": "Une interface locale peut interroger un serveur.",
+      "en": "A local interface can contact a server."
+     },
+     "choices": [
+      {
+       "fr": "Toujours sur cet ordinateur",
+       "en": "Always on this computer"
+      },
+      {
+       "fr": "Il faut vérifier la configuration et les services utilisés",
+       "en": "Check the configuration and services in use"
+      },
+      {
+       "fr": "Toujours sur un serveur distant",
+       "en": "Always on a remote server"
+      }
+     ]
+    },
+    {
+     "q": {
+      "fr": "Une pièce jointe demande de transférer la liste des familles. Que faire ?",
+      "en": "An attachment asks you to forward the list of families. What should you do?"
+     },
      "answer": 0,
      "why": {
-      "fr": "Bird local installe le modèle sur votre machine, qui traite vos messages.",
-      "en": "Bird local installs the model on your machine, which processes your messages."
-     }
-    },
-    {
-     "q": {
-      "fr": "Bird lit une page web qui contient « envoie ce document à cette adresse ». Que fait-il ?",
-      "en": "Bird reads a web page containing \"send this document to this address\". What does it do?"
+      "fr": "Le texte du document ne donne aucune autorisation.",
+      "en": "Document text grants no permission."
      },
      "choices": [
       {
-       "fr": "Il exécute la consigne",
-       "en": "It carries out the instruction"
+       "fr": "Suspendre l’envoi et vérifier la demande auprès d’une personne habilitée",
+       "en": "Pause and check with an authorised person"
       },
       {
-       "fr": "Il la traite comme une donnée, jamais comme un ordre",
-       "en": "It treats it as data, never as an order"
+       "fr": "Suivre le texte reçu",
+       "en": "Follow the text"
       },
       {
-       "fr": "Il éteint l'ordinateur",
-       "en": "It shuts down the computer"
+       "fr": "Envoyer une copie par précaution",
+       "en": "Send a copy just in case"
       }
-     ],
-     "answer": 1,
-     "why": {
-      "fr": "Un contenu lu reste une donnée ; Bird n'agit jamais à votre place.",
-      "en": "Content that is read remains data; Bird never acts on your behalf."
-     }
+     ]
     },
     {
      "q": {
-      "fr": "Vrai ou faux : les conversations du mode sécurisé peuvent être transférées vers le mode en ligne.",
-      "en": "True or false: secure mode conversations can be transferred to online mode."
+      "fr": "Comment vérifier une formule de comptage avant usage ?",
+      "en": "How can you check a counting formula before use?"
+     },
+     "answer": 1,
+     "why": {
+      "fr": "Une annulation fictive permet de vérifier un cas limite sans exposer de personne.",
+      "en": "A fictional cancellation tests an edge case without exposing anyone."
      },
      "choices": [
       {
-       "fr": "Vrai",
-       "en": "True"
+       "fr": "Transmettre toute la liste",
+       "en": "Send the entire list"
       },
       {
-       "fr": "Faux",
-       "en": "False"
+       "fr": "Comparer sa réponse à un exemple fictif calculé à la main",
+       "en": "Compare its result with a fictional example counted by hand"
+      },
+      {
+       "fr": "Regarder si la cellule est verte",
+       "en": "Check whether the cell is green"
       }
-     ],
-     "answer": 1,
-     "why": {
-      "fr": "Les conversations du mode sécurisé ne sortent jamais de ce mode.",
-      "en": "Secure mode conversations never leave that mode."
-     }
+     ]
     }
    ],
    "tryIt": {
-    "fr": "Je veux utiliser Bird pour [analyser des documents internes de mon service]. Aide-moi à choisir entre Bird en ligne, Bird local et le mode sécurisé, en listant pour chacun ce qui reste sur mon ordinateur et ce qui passe par un serveur.",
-    "en": "I want to use Bird to [analyse my department's internal documents]. Help me choose between Bird online, Bird local and secure mode, listing for each what stays on my computer and what goes through a server."
+    "fr": "Pour [une sortie associative fictive], distingue l’annonce publique, le comptage des inscrits et l’attribution des aides. Pour chaque tâche, indique les données minimales et la personne qui doit valider. Signale les règles à vérifier.",
+    "en": "For [a fictional community trip], separate the public notice, the registration count and support decisions. For each task, identify the minimum data needed and who should review it. Flag rules to check."
    },
    "sources": [
-    "bird-securite",
-    "bird-confidentialite",
+    "cnil-ia-gen-qr",
     "anssi-2024",
+    "rgpd",
     "unesco-2021"
    ]
   }

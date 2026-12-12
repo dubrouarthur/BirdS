@@ -45,6 +45,30 @@ def test_catalog_and_prompts_are_up_to_date():
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+def test_learning_and_assessment_do_not_require_the_chat_product(c):
+    """Keep practice prompts portable and assess skills rather than a provider's features."""
+    for entry in c.plan["courses"]:
+        course = c.courses[entry["id"]]
+        assert entry["lead"] == course["lead"]
+        assert entry["title"] == course["title"]
+        for lesson in course["lessons"]:
+            assert any(c.sources[key]["publisher"] != "Bird" for key in lesson["sources"])
+            for content in [lesson["check"], lesson["tryIt"]]:
+                assert not re.search(r"\bBird\b", json.dumps(content, ensure_ascii=False)), lesson["id"]
+        for question in c.banks[entry["id"]]:
+            assert not re.search(r"\bBird\b", json.dumps(question, ensure_ascii=False)), question["id"]
+
+
+def test_privacy_lesson_asks_where_information_goes(c):
+    lesson = c.lesson("usage", "trois-modes")
+    activity = next(b for s in lesson["sections"] for b in s["blocks"] if b.get("key") == "mode-picker")
+    items = activity["props"]["items"]
+    assert {item["answer"] for item in items} == {"online", "local", "secure"}
+    for item in items:
+        assert all(item["why"][lang].strip() for lang in ("fr", "en"))
+    assert {"anssi-2024", "cnil-ia-gen-qr"}.issubset(lesson["sources"])
+
+
 def test_answers_stay_on_the_server(c):
     """The browser never receives the banks: no bank file under static/, no bank question text in a static file."""
     assert BANK_DIR.parent.name == "web" and ACADEMY_DIR not in BANK_DIR.parents

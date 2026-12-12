@@ -13,7 +13,7 @@ export const STR = {
     input: (x) => `Entrée : ${x}`, weight: (a, b) => `Poids ${a} → ${b}`, learned: "Poids appris", zero: "Tout à zéro",
     out: (p, x) => `${p} % : ${x}`, hidden: (i) => `Neurone caché ${i}`,
     text: "Votre texte", tokens: (n) => `${n} jeton(s)`, chars: (n) => `${n} caractère(s)`, ratio: (r) => `≈ ${r} caractères par jeton`,
-    approx: "Approximation pédagogique : le découpage réel de Bird diffère.",
+    approx: "Exemple simplifié. Le découpage dépend du modèle.",
     temp: "Température", draw: "Tirer le mot suivant", drawn: (w) => `Mot tiré : ${w}`, history: "Tirages :", clear: "Effacer",
     prob: (w, p) => `${w} : ${p} %`,
     capacity: (u, c) => `${u} / ${c} jetons dans la fenêtre`, addMsg: "Ajouter un message", summarize: "Résumer les anciens",
@@ -38,7 +38,7 @@ export const STR = {
     input: (x) => `Input: ${x}`, weight: (a, b) => `Weight ${a} → ${b}`, learned: "Learned weights", zero: "All to zero",
     out: (p, x) => `${p} %: ${x}`, hidden: (i) => `Hidden neuron ${i}`,
     text: "Your text", tokens: (n) => `${n} token(s)`, chars: (n) => `${n} character(s)`, ratio: (r) => `≈ ${r} characters per token`,
-    approx: "Teaching approximation: Bird's real tokenisation differs.",
+    approx: "Simplified example. Tokenisation varies by model.",
     temp: "Temperature", draw: "Draw the next word", drawn: (w) => `Word drawn: ${w}`, history: "Draws:", clear: "Clear",
     prob: (w, p) => `${w}: ${p} %`,
     capacity: (u, c) => `${u} / ${c} tokens in the window`, addMsg: "Add a message", summarize: "Summarise the oldest",
@@ -239,7 +239,7 @@ const SUFFIX = { fr: ["ablement", "ement", "ements", "ment", "ments", "ation", "
   en: ["ability", "ation", "ations", "ition", "itions", "ization", "ically", "ness", "ment", "ments", "ship", "able", "ible", "less", "ful", "ing", "ings", "ers", "est", "ity", "ism", "ist", "ists", "ous", "ive", "ize", "ise", "ed", "er", "ly", "es", "s"] };
 
 /** Pure, deterministic: an approximation of sub-word tokenisation (words, punctuation, common FR/EN affixes, long
- * words in chunks, each emoji its own pieces). Never Bird's real tokeniser: labelled as such on screen. */
+ * words in chunks, each emoji its own pieces). This is a teaching approximation. */
 export function tokenize(text, lang = "fr") {
   const src = String(text || "").slice(0, 10000);
   const out = [];
@@ -291,7 +291,7 @@ export function tokenize(text, lang = "fr") {
 
 function tokenizer(el, props, ctx, t) {
   const lang = ctx.lang;
-  const sample = tr(props.sample || { fr: "Bird découpe les phrases en jetons : les mots courants restent entiers, les mots rares comme « anticonstitutionnellement » se découpent.", en: "Bird splits sentences into tokens: common words stay whole, rare words such as \"counterproductiveness\" are split." }, lang);
+  const sample = tr(props.sample || { fr: "Les mots courants restent parfois entiers. Comment se découpe « anticonstitutionnellement » ?", en: "Common words sometimes stay whole. How is “counterproductiveness” split?" }, lang);
   const id = `aw-tok-${Math.random().toString(36).slice(2, 8)}`;
   const area = h("textarea", { id, class: "aw-input", rows: "3", maxlength: "2000", value: sample });
   area.value = sample;

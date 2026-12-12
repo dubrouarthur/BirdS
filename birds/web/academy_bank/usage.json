@@ -463,27 +463,27 @@
   },
   {
    "q": {
-    "fr": "Une collectivité veut que les réponses de Bird soient calculées sur sa propre machine, alimentée par l'énergie disponible sur place, tout en gardant la recherche web. Quel mode ?",
-    "en": "A local authority wants Bird's answers computed on its own machine, powered by the energy available on site, while keeping web search. Which mode?"
+    "fr": "Une mairie veut tester un calcul sur une liste confidentielle sans la transmettre. Quel essai proposer ?",
+    "en": "A council wants to test a calculation on a confidential list without sharing it. What should it try?"
    },
    "choices": [
     {
-     "fr": "Bird en ligne",
-     "en": "Bird online"
+     "fr": "Coller la liste dans une conversation temporaire",
+     "en": "Paste the list into a temporary chat"
     },
     {
-     "fr": "Bird local",
-     "en": "Bird local"
+     "fr": "Écrire quelques lignes fictives et vérifier le calcul avant de l’appliquer sur le poste autorisé",
+     "en": "Make up a few rows and check the calculation before using it on the approved computer"
     },
     {
-     "fr": "Le mode sécurisé",
-     "en": "Secure mode"
+     "fr": "Retirer le titre du fichier puis l’envoyer",
+     "en": "Remove the file title and send it"
     }
    ],
    "answer": 1,
    "why": {
-    "fr": "Bird local calcule sur la machine et passe par un relais de Bird pour ce qui demande une clé serveur.",
-    "en": "Bird local computes on the machine and uses a Bird relay for anything that needs a server key."
+    "fr": "Un exemple construit avec des données inventées évite le transfert de la liste.",
+    "en": "An example made from invented data avoids transferring the list."
    },
    "id": "usage-q17",
    "lesson": "trois-modes",
@@ -491,27 +491,27 @@
   },
   {
    "q": {
-    "fr": "Pourquoi le hors-ligne du mode sécurisé est-il plus solide qu'une simple promesse ?",
-    "en": "Why is secure mode's offline status stronger than a mere promise?"
+    "fr": "Une application calcule sur votre appareil. Que vérifier avant d’ouvrir un dossier interne ?",
+    "en": "An app processes data on your device. What should you check before opening an internal file?"
    },
    "choices": [
     {
-     "fr": "Parce qu'il est garanti par le système d'exploitation",
-     "en": "Because it is guaranteed by the operating system"
+     "fr": "Les autorisations, les services externes et la synchronisation",
+     "en": "Permissions, external services and sync settings"
     },
     {
-     "fr": "Parce que l'écran est plus sombre",
-     "en": "Because the screen is darker"
+     "fr": "La couleur du bouton principal",
+     "en": "The colour of the main button"
     },
     {
-     "fr": "Parce qu'il faut un mot de passe plus long",
-     "en": "Because a longer password is required"
+     "fr": "Seulement la place disponible sur le disque",
+     "en": "Only the free space on the drive"
     }
    ],
    "answer": 0,
    "why": {
-    "fr": "Le mode sécurisé est isolé d'internet par le système lui-même : ses conversations ne sortent jamais.",
-    "en": "Secure mode is isolated from the internet by the system itself: its conversations never leave."
+    "fr": "Une recherche en ligne ou une copie synchronisée peut transmettre des données ailleurs.",
+    "en": "Online searches or synced copies can transmit data elsewhere."
    },
    "id": "usage-q18",
    "lesson": "trois-modes",

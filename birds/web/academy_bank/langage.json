@@ -371,27 +371,27 @@
   },
   {
    "q": {
-    "fr": "Combien de paramètres compte Bird S 4B ?",
-    "en": "How many parameters does Bird S 4B have?"
+    "fr": "Dans la description d’un modèle, que signifie généralement « 4B paramètres » ?",
+    "en": "In a model description, what does “4B parameters” usually mean?"
    },
    "choices": [
     {
-     "fr": "4 milliards",
-     "en": "4 billion"
+     "fr": "Quatre milliards",
+     "en": "Four billion"
     },
     {
-     "fr": "4 millions",
-     "en": "4 million"
+     "fr": "Quatre millions",
+     "en": "Four million"
     },
     {
-     "fr": "400 milliards",
-     "en": "400 billion"
+     "fr": "Quatre cents milliards",
+     "en": "Four hundred billion"
     }
    ],
    "answer": 0,
    "why": {
-    "fr": "Le « 4B » du nom signifie quatre milliards de paramètres.",
-    "en": "The \"4B\" in the name means four billion parameters."
+    "fr": "B abrège le mot anglais billion, soit un milliard.",
+    "en": "B stands for billion, a thousand million."
    },
    "id": "langage-q14",
    "lesson": "taille",
@@ -455,27 +455,27 @@
   },
   {
    "q": {
-    "fr": "Chez Bird, d'où viennent les cartes, graphiques et tableaux affichés ?",
-    "en": "At Bird, where do the maps, charts and tables shown come from?"
+    "fr": "Un assistant crée un graphique. Quelle vérification permet de contrôler ses valeurs ?",
+    "en": "An assistant produces a chart. How can you check its values?"
    },
    "choices": [
     {
-     "fr": "Des résultats des outils ou de vos propres données",
-     "en": "From tool results or your own data"
+     "fr": "Comparer quelques points avec les chiffres de la source",
+     "en": "Compare some points with the source numbers"
     },
     {
-     "fr": "Du texte rédigé par le modèle",
-     "en": "From text written by the model"
+     "fr": "Vérifier la résolution de l’image",
+     "en": "Check image resolution"
     },
     {
-     "fr": "D'illustrations inventées",
-     "en": "From invented illustrations"
+     "fr": "Demander au même assistant si le graphique est joli",
+     "en": "Ask the same assistant whether the chart is attractive"
     }
    ],
    "answer": 0,
    "why": {
-    "fr": "Le harnais exécute et vérifie : les modules viennent des outils ou de vos données, jamais du texte du modèle.",
-    "en": "The harness runs and checks: modules come from tools or your data, never from the model's text."
+    "fr": "Une comparaison avec les cellules sources permet de repérer une colonne inversée ou manquante.",
+    "en": "Comparing the source cells can reveal a missing or swapped column."
    },
    "id": "langage-q17",
    "lesson": "outils-agents",

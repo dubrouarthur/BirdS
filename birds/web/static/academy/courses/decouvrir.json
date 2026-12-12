@@ -240,8 +240,8 @@
           },
           "answer": "non",
           "why": {
-           "fr": "Il exécute une formule exacte. Bird, d'ailleurs, confie ce genre de calcul à un outil plutôt qu'au modèle.",
-           "en": "It runs an exact formula. Bird, by the way, hands this kind of calculation to a tool rather than to the model."
+           "fr": "Une calculatrice applique une formule. Elle donne le même résultat à chaque fois avec les mêmes entrées et les mêmes réglages.",
+           "en": "A calculator applies a formula. It gives the same result each time with the same inputs and settings."
           }
          }
         ]
@@ -265,8 +265,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "C'est aussi pourquoi une IA peut être excellente dans une tâche et désarmante dans une autre. Un modèle qui écrit un résumé brillant peut se tromper sur une addition simple ou inventer une référence qui n'existe pas. Bird le sait : pour un calcul exact, une recherche ou des données publiques, il appelle un outil spécialisé et affiche le résultat dans un module que vous pouvez vérifier.",
-        "en": "This is also why an AI can excel at one task and be baffling at another. A model that writes a brilliant summary can get a simple addition wrong or invent a reference that does not exist. Bird knows this: for an exact calculation, a search or public data, it calls a specialised tool and shows the result in a module you can check."
+        "fr": "Un système peut être excellent dans une tâche et décevant dans une autre. Un modèle qui écrit un résumé limpide peut se tromper sur une addition ou inventer une référence. Pour contrôler un budget, refaites le calcul avec une calculatrice et vérifiez que les montants choisis correspondent aux bonnes lignes du devis.",
+        "en": "A system can excel at one task and struggle with another. A model that writes a clear summary can get an addition wrong or invent a reference. To check a budget, repeat the calculation on a calculator and verify that the amounts come from the right lines of the quote."
        }
       },
       {
@@ -295,8 +295,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird a été conçu en France avec une conviction : une IA utile n'a pas besoin d'être gigantesque. Un modèle léger, bien outillé, répond vite, consomme peu et peut s'installer là où l'énergie est disponible. Comprendre comment fonctionne l'IA, c'est aussi comprendre pourquoi ce choix compte.",
-        "en": "Bird was designed in France with one conviction: useful AI does not need to be gigantic. A light, well-equipped model answers fast, uses little energy and can be installed where energy is available. Understanding how AI works is also understanding why that choice matters."
+        "fr": "Au fil du parcours, posez-vous une question simple. Comment vérifier le résultat par vous-même ? Pour un itinéraire, vous pouvez ouvrir une carte. Pour une facture, vous pouvez reprendre les montants. Pour une recommandation personnelle, demandez quels critères ont été utilisés et lesquels manquent.",
+        "en": "As you work through the course, ask a simple question. How could you check the result yourself? For directions, open a map. For a bill, add up the amounts. For a personal recommendation, ask which criteria were used and which ones are missing."
        }
       }
      ]
@@ -446,28 +446,28 @@
     },
     {
      "q": {
-      "fr": "Pourquoi Bird confie-t-il un calcul exact à un outil ?",
-      "en": "Why does Bird hand an exact calculation to a tool?"
+      "fr": "Pourquoi contrôler une addition avec une calculatrice ?",
+      "en": "Why check an addition with a calculator?"
+     },
+     "answer": 0,
+     "why": {
+      "fr": "Un texte fluide peut contenir un calcul faux. Vérifiez aussi les nombres saisis.",
+      "en": "Fluent text can contain incorrect arithmetic. Check the numbers entered too."
      },
      "choices": [
       {
-       "fr": "Parce qu'un modèle de langage peut se tromper sur un calcul",
-       "en": "Because a language model can get a calculation wrong"
+       "fr": "Un modèle de langage peut se tromper sur une somme",
+       "en": "A language model may get a sum wrong"
       },
       {
-       "fr": "Parce que c'est plus joli",
-       "en": "Because it looks nicer"
+       "fr": "La calculatrice vérifie automatiquement la facture originale",
+       "en": "The calculator automatically checks the original bill"
       },
       {
-       "fr": "Parce que le modèle refuse de calculer",
-       "en": "Because the model refuses to calculate"
+       "fr": "Le total le plus élevé est toujours juste",
+       "en": "The highest total is always correct"
       }
-     ],
-     "answer": 0,
-     "why": {
-      "fr": "Un modèle excellent en rédaction peut se tromper sur une addition ; l'outil calcule exactement et le module affiche un résultat vérifiable.",
-      "en": "A model great at writing can get an addition wrong; the tool computes exactly and the module shows a checkable result."
-     }
+     ]
     }
    ],
    "tryIt": {
@@ -540,8 +540,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "En France aussi, la recherche s'organise très tôt : laboratoires universitaires, travaux sur la logique, la reconnaissance des formes et le traitement de la langue. Aujourd'hui, la France compte parmi les pays qui forment le plus de chercheuses et de chercheurs en IA, une tradition que Bird prolonge à sa façon, en misant sur des modèles légers conçus ici.",
-        "en": "France, too, organised research very early: university laboratories, work on logic, pattern recognition and language processing. Today, France is among the countries that train the most AI researchers, a tradition Bird extends in its own way, by betting on light models designed here."
+        "fr": "Les premiers travaux ne poursuivent pas tous le même objectif. Certains chercheurs décrivent des règles de logique. D’autres étudient la reconnaissance de formes, comme les lettres manuscrites. Pouvez-vous imaginer une règle qui reconnaisse le chiffre deux, quelle que soit la personne qui l’écrit ? La réponse aide à comprendre pourquoi plusieurs approches se développent en parallèle.",
+        "en": "Early researchers pursued different goals. Some described rules of logic. Others studied pattern recognition, such as identifying handwritten letters. Can you imagine a rule that recognises the digit two regardless of the writer’s handwriting? The answer helps explain why several approaches developed in parallel."
        }
       }
      ]
@@ -592,8 +592,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "En 2016, AlphaGo bat l'un des meilleurs joueurs mondiaux au go, un jeu dont le nombre de parties possibles dépasse l'imagination. En 2017, un article au titre devenu célèbre, « Attention Is All You Need », présente l'architecture Transformer. Elle permet à un modèle de relier chaque mot à tous les autres mots d'un texte, et elle est à la base de presque tous les modèles de langage d'aujourd'hui, Bird compris.",
-        "en": "In 2016, AlphaGo beat one of the world's best Go players, a game whose number of possible games defies imagination. In 2017, a paper with a now famous title, \"Attention Is All You Need\", introduced the Transformer architecture. It lets a model relate every word to every other word of a text, and it underpins almost every language model today, Bird included."
+        "fr": "En 2016, AlphaGo bat l'un des meilleurs joueurs mondiaux au go, un jeu dont le nombre de parties possibles dépasse l'imagination. En 2017, un article au titre devenu célèbre, « Attention Is All You Need », présente l'architecture Transformer. Elle permet à un modèle de relier chaque mot à tous les autres mots d'un texte, et elle est à la base de presque tous les modèles de langage d'aujourd'hui.",
+        "en": "In 2016, AlphaGo beat one of the world's best Go players, a game whose number of possible games defies imagination. In 2017, a paper with a now famous title, \"Attention Is All You Need\", introduced the Transformer architecture. It lets a model relate every word to every other word of a text, and it underpins almost every language model today."
        }
       }
      ]
@@ -744,8 +744,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "La tendance dominante a longtemps été de construire des modèles toujours plus gros. Une autre voie s'affirme : des modèles plus légers, mieux entraînés et bien outillés, qui font l'essentiel pour une fraction de l'énergie. C'est la voie de Bird, conçu en France pour rapprocher les besoins de l'énergie disponible. Vous la découvrirez en détail dans le parcours « Pourquoi l'IA consomme ».",
-        "en": "The dominant trend has long been to build ever larger models. Another path is gaining ground: lighter, better trained and well-equipped models that do the essentials for a fraction of the energy. That is Bird's path, designed in France to bring needs closer to available energy. You will explore it in detail in the course \"Why AI uses energy\"."
+        "fr": "On peut aujourd’hui comparer des modèles de tailles différentes sur une même tâche. Pour trier des demandes simples, regardez le nombre d’erreurs, le délai de réponse et les ressources nécessaires. Pour rédiger une synthèse complexe, vérifiez aussi les omissions. Le parcours sur l’énergie vous aidera à comparer les mesures et à comprendre ce qui reste incertain.",
+        "en": "Today, models of different sizes can be compared on the same task. When sorting simple requests, consider errors, response time and resources. For a complex summary, look for omissions too. The energy course will help you compare measurements and identify what remains uncertain."
        }
       }
      ]
@@ -1198,8 +1198,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Opposer règles et apprentissage serait une erreur : les bons systèmes combinent les deux. Bird en est un exemple. Le modèle, entraîné sur des exemples, comprend votre demande et décide quels outils utiliser. Les outils, eux, appliquent des règles exactes : une calculatrice calcule, une recherche cherche, une base de données publique renvoie ses chiffres. Quelques règles écrites jouent enfin le rôle de garde-fou, pour bloquer les erreurs connues et protéger vos données.",
-        "en": "Pitting rules against learning would be a mistake: good systems combine both. Bird is an example. The model, trained on examples, understands your request and decides which tools to use. The tools apply exact rules: a calculator calculates, a search searches, a public database returns its figures. A few written rules finally act as guard rails, to block known errors and protect your data."
+        "fr": "Règles et apprentissage peuvent se compléter. Pour traiter une facture, un modèle entraîné sur des exemples repère les lignes qui semblent correspondre aux achats. Un programme multiplie les quantités par les prix, additionne les montants et compare le résultat au total annoncé. Une personne examine les écarts. Si la facture comporte une remise générale, il faudra peut-être adapter la règle de calcul pour en tenir compte.",
+        "en": "Rules and learning can work together. When processing an invoice, a model trained on examples identifies likely purchase lines. A program multiplies quantities by prices, adds the amounts and compares the result with the printed total. A person reviews discrepancies. If the invoice includes an overall discount, the calculation rule may need to account for it."
        }
       },
       {
@@ -1374,28 +1374,28 @@
     },
     {
      "q": {
-      "fr": "Pourquoi Bird combine-t-il un modèle et des outils ?",
-      "en": "Why does Bird combine a model and tools?"
+      "fr": "Une application extrait les lignes d’une facture. Quelle étape se prête à une règle fixe ?",
+      "en": "An app extracts invoice lines. Which step suits a fixed rule?"
+     },
+     "answer": 0,
+     "why": {
+      "fr": "Une formule précise les opérations une fois les valeurs contrôlées.",
+      "en": "A formula specifies the operations once the values have been checked."
      },
      "choices": [
       {
-       "fr": "Le modèle comprend, les outils calculent exactement",
-       "en": "The model understands, the tools calculate exactly"
+       "fr": "Multiplier chaque quantité validée par son prix unitaire",
+       "en": "Multiply each checked quantity by its unit price"
       },
       {
-       "fr": "Pour ralentir les réponses",
-       "en": "To slow answers down"
+       "fr": "Deviner une ligne effacée",
+       "en": "Guess an erased line"
       },
       {
-       "fr": "Parce que les outils remplacent le modèle",
-       "en": "Because tools replace the model"
+       "fr": "Déterminer les intentions du vendeur",
+       "en": "Infer the seller’s intentions"
       }
-     ],
-     "answer": 0,
-     "why": {
-      "fr": "Chacun fait ce qu'il fait le mieux : le résultat est plus juste et plus sobre.",
-      "en": "Each does what it does best: the result is more accurate and more frugal."
-     }
+     ]
     }
    ],
    "tryIt": {
@@ -1652,8 +1652,8 @@
       {
        "kind": "p",
        "text": {
-        "fr": "Bird applique le même principe à ses propres décisions : chaque changement de consignes, de routage ou de modèle est mesuré avant et après sur un banc d'essai fixe, et un résultat qui régresse ne part pas en production. C'est moins spectaculaire qu'une démonstration, mais c'est ce qui rend un système digne de confiance.",
-        "en": "Bird applies the same principle to its own decisions: every change of instructions, routing or model is measured before and after on a fixed benchmark, and a result that regresses does not go to production. It is less spectacular than a demo, but it is what makes a system trustworthy."
+        "fr": "Conservez une série de cas de test. Chaque fois que vous changez une consigne ou un modèle, refaites les mêmes essais et notez les erreurs qui apparaissent ou disparaissent. Si vous adaptez sans cesse votre méthode à ces exemples, prévoyez aussi de nouveaux cas gardés de côté pour la vérification finale.",
+        "en": "Keep a set of test cases. Whenever you change a prompt or model, repeat the same trials and record errors that appear or disappear. If you keep adapting your method to these examples, set aside fresh cases for the final check."
        }
       },
       {
@@ -2357,8 +2357,8 @@
     },
     {
      "title": {
-      "fr": "Les géants et l'oiseau",
-      "en": "The giants and the bird"
+      "fr": "Que dit la taille d’un modèle ?",
+      "en": "What does model size tell us?"
      },
      "blocks": [
       {
@@ -2372,15 +2372,15 @@
        "kind": "art",
        "key": "robot-geant",
        "caption": {
-        "fr": "Les géants de laine incarnent les très grands modèles : impressionnants, mais lourds à chaque mot.",
-        "en": "The wool giants embody very large models: impressive, but heavy with every word."
+        "fr": "Les silhouettes illustrent des tailles différentes. Aucune note de qualité ne leur est associée.",
+        "en": "The figures represent different sizes. They carry no quality rating."
        }
       },
       {
        "kind": "p",
        "text": {
-        "fr": "Bird prend le parti inverse : un modèle léger, conçu en France, entouré d'outils fiables, qui fait l'essentiel avec beaucoup moins de calcul et peut s'installer là où l'énergie est disponible. L'intelligence d'un système tient autant à la justesse de ses choix qu'à sa taille.",
-        "en": "Bird takes the opposite stance: a light model, designed in France, surrounded by reliable tools, that does the essentials with far less computation and can be installed where energy is available. A system's intelligence lies as much in the soundness of its choices as in its size."
+        "fr": "Pour choisir une aide à la lecture, comparez deux résumés du même texte. Lequel conserve la date, les conditions et les exceptions ? Les phrases sont-elles compréhensibles pour le public visé ? Un tel essai renseigne sur une capacité précise. Il ne permet pas de conclure que le système comprend tout ni qu’il éprouve une émotion.",
+        "en": "To choose a reading aid, compare two summaries of the same text. Which one preserves the date, conditions and exceptions? Can the intended audience understand the sentences? This test tells you about a specific ability. It cannot establish that the system understands everything or feels emotion."
        }
       },
       {
@@ -2502,8 +2502,8 @@
      "en": "The real risks are concrete (errors, biases, misuse, energy) and are matters of human choice."
     },
     {
-     "fr": "Plus gros ne veut pas dire plus intelligent : un modèle léger et bien outillé fait l'essentiel avec moins.",
-     "en": "Bigger does not mean smarter: a light, well-equipped model does the essentials with less."
+     "fr": "Évaluez les capacités d’un système sur des tâches précises et vérifiables.",
+     "en": "Evaluate a system’s abilities on specific tasks you can check."
     }
    ],
    "glossary": [
