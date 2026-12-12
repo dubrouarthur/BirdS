@@ -33,7 +33,6 @@ import { fmtDay } from "./footprint-data.js"; // « 10/12/2026 » / « 10 Dec 20
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
-import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { startersFor } from "./quick-actions.js"; // the one catalogue of quick actions
 import { requestsPanel } from "./answer-menu.js"; // « Mes demandes »: the kept requests, editable
@@ -1517,7 +1516,7 @@ export function renderSettings() {
         connectorsSlot(), // « Connecteurs »: the MCP services Bird may use in the chat (connectors.js, on first need)
         toolsPanel(),
         // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
-        foldersPanel({ onChange: () => hooks.onFolders?.() }),
+        hooks.folderPanel?.(),
       ],
       data: [
         dataSection,
@@ -1821,8 +1820,8 @@ export function renderAbout() {
     ),
     h("a", {class:"about-learn", href: state.prefs.lang === "en" ? "/en/academy" : "/academie"},
       h("div", {}, h("strong",{text:"Bird Academy"}),
-        h("p",{text:state.prefs.lang === "en" ? "Learn to verify answers, protect your data and understand AI’s energy use." :
-          "Apprenez à vérifier les réponses, protéger vos données et comprendre la consommation de l’IA."})),
+        h("p",{text:state.prefs.lang === "en" ? "Practise checking AI answers. Earn a course certificate for each quiz you pass and a final certificate after all eight." :
+          "Apprenez à vérifier les réponses de l’IA. Obtenez un certificat par quiz réussi et le certificat final après les huit quiz."})),
       h("span",{"aria-hidden":"true",text:"→"})),
     block(t("about.what"), h("p", { text: t("about.what.p") })),
     block(t("about.deal"), h("p", { text: t("about.deal.p") })),

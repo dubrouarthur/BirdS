@@ -21,6 +21,7 @@ import {
   downKey,
   modelLabel,
   modelState,
+  onLocalOrigin,
   savePrefs,
   smooth,
   state,
@@ -96,7 +97,6 @@ import {
   renderLocalStrip,
   useLocal,
 } from "./local.js"; // Bird local (docs/LOCAL.md)
-import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
 import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
@@ -5467,6 +5467,8 @@ function bind() {
     }, needEngine);
   });
   $("deliverables").addEventListener("close", () => {
+    if ($("deliverables").open) return;
+    $("deliverables-body").replaceChildren(); // release file data held by the rows
     const back = $("deliverables").returnTo;
     $("deliverables").returnTo = null;
     if (back?.isConnected) back.focus({ preventScroll: true });
@@ -5662,19 +5664,33 @@ const localStrip = () => {
   syncFolders();
 };
 
-// « Mon ordinateur · bêta »: the chip « 2 dossiers » above the message box, only when linked to Bird local (or on
-// the page it serves); a new link (connect, disconnect) asks Bird local again, the hosted chat alone asks nothing
-let foldersFor = null;
+// Bird local only. Do not fetch the folder browser or its API for the hosted chat.
+let foldersFor = null, folders = null;
+const folderKey = () => activeMode() === "local" || onLocalOrigin() ? `${activeMode()}|${state.prefs.localBase || ""}` : null;
+const foldersChip = () => folders?.renderFoldersChip({ onOpen: showComputerSettings });
 function syncFolders() {
-  const key = foldersShown() ? `${activeMode()}|${state.prefs.localBase || ""}` : null;
-  if (key !== foldersFor) {
-    foldersFor = key;
-    state.localFolders = undefined;
-    if (key) loadFolders().then(foldersChip);
-  }
-  foldersChip();
+  const key = folderKey();
+  if (key === foldersFor) return foldersChip();
+  foldersFor = key;
+  state.localFolders = undefined;
+  if (!key) return foldersChip();
+  import("./folders.js").then(m => {
+    if (key !== folderKey()) return;
+    folders = m;
+    m.loadFolders().then(foldersChip);
+  }, () => { foldersFor = null; });
 }
-const foldersChip = () => renderFoldersChip({ onOpen: showComputerSettings });
+function folderPanel() {
+  if (!folderKey()) return null;
+  if (folders) return folders.foldersPanel();
+  const slot = h("div", { hidden: true });
+  import("./folders.js").then(m => {
+    if (slot.isConnected && folderKey()) slot.replaceWith(m.foldersPanel());
+  }, () => {
+    if (slot.isConnected) slot.replaceWith(h("p", { text: t("lazy.failed") }));
+  });
+  return slot;
+}
 function showComputerSettings() {
   showView("settings");
   const go = () => {
@@ -6045,7 +6061,7 @@ async function init() {
     busy: (conv) => !!conv && running.has(conv.id),
   }));
   onEngine(({ views }) => views.setViewHooks({
-    onFolders: () => foldersChip(),
+    folderPanel,
     onClearAll: () => clearAll(),
     // Réglages › « Niveau de réflexion par défaut »: the composer's own choice (one state, remembered)
     onReflexion: (level) => {

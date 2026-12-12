@@ -161,6 +161,9 @@ def test_the_conversation_modules_load_after_the_first_screen():
     # turns, pages, Markdown, footprint, agents, research and next steps now come with import() (app.js engine())
     app = (STATIC_DIR / "app.js").read_text()
     eager = assets.static_graph("app.js")
+    # Bird local's folder browser is not needed by either the hosted chat or its settings.
+    for entry in ("app.js", "views.js"):
+        assert {"folders.js", "folders-data.js"}.isdisjoint(assets.static_graph(entry))
     for name in assets.ENGINE:
         assert f'import("./{name}")' in app, name
         assert name not in eager, name

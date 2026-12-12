@@ -419,7 +419,11 @@ part("scope", async (page, name, fail, shot) => {
   if (!visible) fail("scope: clipped quick actions");
   await shot("5-tools");
   const phone = await page.locator("#btn-tools").isHidden();
-  for (const [arrow, key] of [["Right", "site"], ["Left", "deck"], ["Down", phone ? "brief" : "recipe"], ["Up", "deck"]]) {
+  const firstGroup = page.locator("#slash-list .slash-group").first();
+  const creation = await firstGroup.locator("[role=option]").evaluateAll(nodes => nodes.map(n => n.id));
+  if (creation.join(",") !== "slash-deck,slash-doc,slash-sheet,slash-site,slash-code,slash-chart")
+    fail("scope: documents and code are not together");
+  for (const [arrow, key] of [["Right", "doc"], ["Left", "deck"], ["Down", phone ? "sheet" : "site"], ["Up", "deck"]]) {
     await page.keyboard.press("Arrow" + arrow);
     if ((await page.getAttribute("#composer-input", "aria-activedescendant")) !== "slash-" + key)
       fail("scope: Arrow" + arrow + " did not move to " + key);

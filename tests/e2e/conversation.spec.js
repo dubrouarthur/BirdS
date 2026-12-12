@@ -322,7 +322,8 @@ part("deliverables", async (page, name, fail, shot) => {
   await newChat(page);
   await send(page, "Fais une présentation de 3 diapositives sur le vélo en ville");
   await page.evaluate(() => document.querySelector('.cv-panel [data-act="close"], .cv-close')?.click());
-  await send(page, "Écris un mail à mon propriétaire pour signaler une fuite");
+  // Use one of the recorded demo drafts. Other recipients get an explanation, no draft.
+  await send(page, "Réponds au mail de Camille à propos de son offre, demande le délai de livraison");
   const btn = page.locator("#btn-deliverables");
   if (!(await btn.isVisible())) {
     fail("R16: no « Livrables » button for a deck and a mail");
@@ -336,8 +337,8 @@ part("deliverables", async (page, name, fail, shot) => {
   if (!/Brouillon de mail/.test(text)) fail("R16: the mail draft is not listed");
   await shot("r16-deliverables");
   await page.locator('#deliverables [data-deliv="open"]').first().click();
-  await page.waitForTimeout(400);
-  if (!(await page.evaluate(() => !!document.querySelector(".cv-panel:not([hidden]), #canvas:not([hidden])")))) fail("R16: « Ouvrir » did not open the canvas");
+  await page.waitForSelector(".cv-panel:visible, #canvas:visible", { timeout: 5000 })
+    .catch(() => fail("R16: « Ouvrir » did not open the canvas"));
 });
 
 // ---------------------------------------------------------------- R4: back closes the open layer, never the app
