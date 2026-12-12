@@ -196,8 +196,7 @@ function header(card, lang, att) {
       can ? downloadMenu(att, lang, card.sheets?.[0]?.name) : null)); // prettier-ignore
 }
 
-/** The record of a workbook Bird made this turn (its card's `made`): the answer's own file, read only in the grid
- * (a change is asked to Bird and comes back as the next version of the same file). Null when the file's data is gone. */
+// A generated file opens read-only.
 function madeRecord(card, turn) {
   const f = (Array.isArray(turn?.files) ? turn.files : []).find((x) => x?.name === card.made.file && typeof x.data === "string" && x.data);
   if (!f) return records().get(card.made.file) || null;
@@ -488,10 +487,7 @@ if (typeof document !== "undefined")
 let seq = 0;
 let openSeq = 0; // two quick clicks on two cards: only the last one opens
 
-/** A new version of `name` came from the chat (Bird's turn, a card's « Annuler » / « Rétablir »): the grid beside the
- * chat shows it at once, never a stale version whose « Annuler » would undo a change the person has not seen. A turn
- * asked from the open Bird panel is the panel's to show (sheet-assist.js adopt: one reload, its cells selected, its
- * chart in view), never reloaded twice. */
+// The assistant adopts its own changes. Reload only changes made outside it.
 function refreshViewer(name, changed = null, turn = null, act = null) {
   const v = viewer;
   if (!v?.root?.isConnected || v.att.name !== name || !v.sheet) return;
@@ -500,9 +496,7 @@ function refreshViewer(name, changed = null, turn = null, act = null) {
   v.reload({ changed, focus: false, say: !act?.steps?.length, act }).catch(() => {});
 }
 
-/** The replay of a card's applied change on the grid (« voir Bird agir »): its steps (the harness's facts,
- * birds/harness/workbook/steps.py) and « Annuler ce tour » (the change taken out of the file's log, while it is the
- * last one). Null when the change has no steps. */
+// Replay the applied patch and offer undo until the next edit.
 function actOf(card, att) {
   const p = card?.patch;
   const steps = Array.isArray(p?.steps) ? p.steps : [];
@@ -671,7 +665,8 @@ class Viewer {
     const w = this.w;
     this.mount(mode, [h("p", { class: "wb-loading", text: w.loading })]);
     try {
-      const data = await (await call("open", this.att, this.lang, { r0: 1, r1: 160 })).json();
+      this.openRead = new AbortController();
+      const data = await (await call("open", this.att, this.lang, { quick: true, r0: 1, r1: 160 }, this.openRead.signal)).json();
       if (!this.root) return; // closed while it loaded
       if (data.replay_error) return this.recover(data);
       this.load(data);
@@ -681,10 +676,35 @@ class Viewer {
       const ref = this.at?.ref && K.parseRef(this.at.ref);
       this.select(ref || this.firstData(), false);
       this.grid.focus({ preventScroll: true });
+      if (data.quick) this.analyse();
     } catch (err) {
       this.root?.replaceChildren(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: String(err.message || err) })),
         h("button", { type: "button", class: "btn btn-quiet", text: w.close, onclick: () => this.close() })); // prettier-ignore
     }
+  }
+
+  // Complete the fast grid in place. Keep its rows, scroll, selection and formula draft.
+  async analyse() {
+    const { att, rows, sheet } = this;
+    const { content, name } = att;
+    const patches = att.wb?.patches;
+    const { signal } = this.openRead = new AbortController();
+    try {
+      const d = await (await call("open", att, this.lang, { r0: 1, r1: 160 }, signal)).json();
+      const s = d.sheets?.[0];
+      if (!d.ok || d.quick || d.replay_error || d.version !== this.version || d.name !== this.data.name ||
+          s?.name !== sheet.name || s.rows !== sheet.rows || s.cols !== sheet.cols) return;
+      const apply = () => {
+        if (signal.aborted || !this.root?.isConnected || rows !== this.rows || this.previewing ||
+            att !== this.att || content !== att.content || name !== att.name || patches !== att.wb?.patches) return;
+        this.describe(d);
+        this.drawCharts();
+        this.paint();
+        this.tellPanel();
+      };
+      if (document.activeElement === this.fbar) this.fbar.addEventListener("blur", apply, { once: true, signal });
+      else apply();
+    } catch { /* The quick grid remains usable. */ }
   }
 
   // A clean copy of the last complete version. Keep the original file and its history untouched.
@@ -724,8 +744,7 @@ class Viewer {
       });
     } else root = h("div", { class: "wb-viewer is-docked", lang: this.lang });
     root.addEventListener("keydown", (e) => this.rootKey(e));
-    // the Bird panel moves with the grid (its draft, its exchanges): the new root lays it out, a press or a key on the
-    // grid lowers its phone sheet (sheet-assist.js onGrid)
+    // Keep the panel and its draft when moving the grid.
     root.classList.toggle("has-assist", !!this.assistOpen);
     root.addEventListener("pointerdown", (e) => this.assistOpen && this.assist?.onGrid(e), true);
     root.addEventListener("keydown", (e) => this.assistOpen && this.assist?.onGrid(e), true);
@@ -795,6 +814,7 @@ class Viewer {
   }
 
   gone() {
+    this.openRead?.abort();
     this.rowRequest?.abort();
     clearTimeout(this.rowTimer);
     this.actor?.dispose();
@@ -883,20 +903,24 @@ class Viewer {
     this.changed = new Set(list.filter((x) => x[0] === this.sheet?.name).map((x) => `${x[1]}:${x[2]}`));
   }
 
-  load(data) {
+  describe(data) {
     this.data = data;
     this.sheets = data.sheets;
     this.version = data.version;
     this.versions = data.versions || [];
     this.audit = data.audit || this.audit || null;
     this.sheet = this.sheets.find((s) => s.name === (data.window?.sheet || data.active)) || this.sheets[0];
+  }
+
+  load(data) {
+    this.describe(data);
     this.resetRows();
     this.take(data.window);
   }
 
-  // A slow /rows response for a previous version must never overwrite a freshly edited cell, even when the
-  // worksheet has the same name. The row map belongs to this version, including during a patch preview.
+  // The row map identifies a single workbook version or preview.
   resetRows() {
+    this.openRead?.abort();
     this.rowRequest?.abort();
     this.retryRows?.remove();
     clearTimeout(this.rowTimer);
@@ -1030,8 +1054,7 @@ class Viewer {
     this.status = h("p", { class: "wb-status", "aria-live": "polite" });
     this.live = h("p", { class: "wb-live", "aria-live": "polite" });
     const foot = h("footer", { class: "wb-vfoot" }, this.tabs, this.tabSel, this.status);
-    // the charts of the sheet, drawn over the grid where Excel anchors them (their data read by the engine), and the
-    // banner of a change previewed before it is applied
+    // Overlays stay outside the scrolling canvas.
     this.chartLayer = h("div", { class: "wb-charts", role: "region", "aria-label": w.chartsOn });
     this.banner = h("div", { class: "wb-preview", hidden: true, role: "status" });
     const wrap = h("div", { class: "wb-gridwrap" }, this.grid, this.chartLayer, this.banner, this.actBar);
@@ -1039,8 +1062,7 @@ class Viewer {
     const panel = this.assistOpen ? this.assist?.root : null;
     for (const el of [...this.root.children]) if (el !== panel) el.remove();
     this.root.prepend(this.top, fbar, wrap, foot, this.live);
-    // the pane resized (the divider, the window, full screen ⇄ beside the chat, the Bird panel): the virtual window
-    // follows
+    // Resize the virtual window with the pane.
     this.ro?.disconnect();
     if (typeof ResizeObserver === "function") {
       this.ro = new ResizeObserver(() => {
@@ -1244,8 +1266,7 @@ class Viewer {
     return this.togglePanel(true, { sel: true });
   }
 
-  /** What the panel needs of the selection: the sheet, the range, the main region's headers, the loaded cells and
-   * the audit's points (hints only: the server reads the range again). */
+  // Hints only. The server reads the range again.
   selectionContext() {
     if (!this.sheet) return null;
     return { sheet: this.sheet.name, sel: { ...this.sel }, extra: this.extra.length, headers: this.sheet.headers || {},
@@ -1256,9 +1277,9 @@ class Viewer {
     save();
   }
 
-  /** A patch shown on the grid without being applied (the server is stateless: nothing is kept until the browser
-   * adds the patch to its log). The response is the one « Appliquer » then commits. */
+  // Preview without appending to the patch log.
   async previewPatch(ops, { show = true } = {}) {
+    if (show) this.openRead?.abort();
     const base = this.att.wb?.patches;
     const sheet = K.opSheet(ops, this.sheet.name);
     const res = await applyEdit(this.att, this.lang, { patch: ops, confirmed: true, dry_run: true,
@@ -1344,8 +1365,7 @@ class Viewer {
     return this.left[c + 1] <= room * 0.6 ? c : 0;
   }
 
-  /** What a paint draws (rows, columns, frozen columns): a resize that keeps it (the divider dragged a few px over a
-   * wide sheet) redraws nothing. */
+  // Skip resizes that preserve the visible rows and columns.
   windowKey() {
     const s = this.sheet;
     const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - this.rowH, this.rowH, s.rows, 10);
@@ -1764,8 +1784,7 @@ class Viewer {
     return this.extra.length ? `${one} +${this.extra.length}` : one;
   }
 
-  /** After the selection changed: the name box, the formula bar, the grid, the status line, the format buttons and
-   * the Bird panel's chip. */
+  // Sync the controls to the active selection.
   selected(scroll = true) {
     const { r, c } = this.cur;
     const cell = this.cell(r, c);
@@ -2134,9 +2153,7 @@ class Viewer {
   }
 
   // -- changes: every one is a patch (the formula gate refuses an error), then a new version
-  /** `op`: one op, or the ops of one change (a formatting on several ranges): one patch, one version, one « Annuler ».
-   * `plain`: a change of look only — the cells are not tinted as « modified » (the tint would hide the new look). */
-  /** A version Bird delivered is shown, not edited here (its changes would be kept nowhere): said, never silent. */
+  // Changes to a delivered file cannot be saved here.
   readOnly() {
     if (!this.att?.delivered) return false;
     toast(this.w.deliveredOnly, "info");
@@ -2148,6 +2165,7 @@ class Viewer {
     if (this.readOnly()) return;
     if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
     if (this.previewing) return;
+    this.openRead?.abort();
     try {
       const res = await applyEdit(this.att, this.lang, { patch: { ops: Array.isArray(op) ? op : [op], origin: "user", ...(title ? { title } : {}) },
         sheet: this.sheet.name, r0: 1, r1: 160, confirmed }); // prettier-ignore
