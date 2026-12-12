@@ -2,6 +2,8 @@
 // (/academie/… in French, /en/academy/… in English); this module draws the page the address names, from the course
 // data files (static/academy/courses/<id>.json). Internal links move with history.pushState; Back works.
 
+import { accountControls } from "./account.js";
+import { ProgressSync } from "./sync.js";
 import { art, credit, loadArt } from "./art.js";
 import { certificatePNG, certificateView } from "./cert.js";
 import { button, fill, h, icon, tr } from "./dom.js";
@@ -22,8 +24,25 @@ const kv = {
   get: (k) => window.localStorage.getItem(k),
   set: (k, v) => (v === null ? window.localStorage.removeItem(k) : window.localStorage.setItem(k, v)),
 };
-let progress = P.read(kv);
-const save = () => P.save(kv, progress);
+const sync = new ProgressSync(kv, (changed) => {
+  progress = sync.progress;
+  const switched = scope !== sync.scope;
+  const was = scope;
+  scope = sync.scope;
+  if (!catalog) return;
+  if (switched) {
+    if (was && was.split(":")[0] === scope.split(":")[0]) clearAttempts(was);
+    account.close();
+  }
+  // Keep the current activity intact when another device merely advances a different lesson.
+  if (switched || (changed && main.querySelector(".ac-progress-panel"))) route(false, false);
+  else if (changed) header();
+  account.update();
+});
+const account = accountControls(sync, lang, t);
+let progress = sync.progress;
+let scope = sync.scope;
+const save = () => sync.save();
 const cache = new Map();
 let catalog = null;
 let sources = {};
@@ -93,7 +112,7 @@ function header() {
       h("a", { href: `${BASE}#parcours`, data: { nav: "" }, text: t("nav.courses") }),
       h("a", { href: `${BASE}/${SEG.glossary}`, data: { nav: "" }, text: t("nav.glossary") }),
       h("a", { href: `${BASE}/${SEG.exam}`, data: { nav: "" }, text: t("nav.exam") })),
-    h("div", { class: "ac-bar-end" }, langLink, themeBtn, h("a", { class: "ac-btn ac-btn-small", href: "/", text: t("nav.chat") }))));
+    h("div", { class: "ac-bar-end" }, langLink, themeBtn, account.header(), h("a", { class: "ac-btn ac-btn-small", href: "/", text: t("nav.chat") }))));
   const skip = document.getElementById("ac-skip");
   skip.textContent = t("nav.skip");
 }
@@ -194,7 +213,7 @@ async function home() {
   const started = seenCount() > 0;
   const first = catalog.courses.find((c) => c.published);
   const resume = catalog.courses.find((c) => c.id === next?.course)?.lessons.find((l) => l.id === next.lesson);
-  const completed = catalog.courses.reduce((count, c) => count + (c.lessons || []).filter((l) => progress.check[P.lessonKey(c.id, l.id)]?.length).length, 0);
+  const completed = catalog.courses.reduce((count, c) => count + (c.lessons || []).filter((l) => P.completed(progress, P.lessonKey(c.id, l.id))).length, 0);
   const review = catalog.courses.find((c) => c.quiz && !progress.receipts[c.id]);
   const cta = next ? lessonUrl(next.course, next.lesson) : review ? `${courseUrl(review.id)}#quiz`
     : catalog.exam.open ? `${BASE}/${SEG.exam}` : first ? courseUrl(first.id) : `${BASE}#parcours`;
@@ -203,7 +222,7 @@ async function home() {
   fill(main,
     h("section", { class: "ac-hero" },
       h("div", { class: "ac-hero-text" },
-        h("p", { class: "ac-kicker", text: copy("Gratuit · Sans compte", "Free · No account needed") }),
+        h("p", { class: "ac-kicker", text: copy("Gratuit · Compte facultatif", "Free · Optional account") }),
         h("h1", { tabindex: "-1" }, copy("L’IA, ça ", "Learn AI "), h("span", { text: copy("s’apprend.", "by doing.") })),
         h("p", { class: "ac-lead", text: copy(
           "Découvrez comment l’IA écrit, vérifiez ses réponses et estimez sa consommation d’énergie. Chaque leçon vous propose une expérience à faire vous-même.",
@@ -222,7 +241,8 @@ async function home() {
           h("strong", { text: started ? t("course.done", completed, totalLessons()) :
             copy(`${catalog.courses.filter(c => c.published).length} parcours · ${totalLessons()} leçons`, `${catalog.courses.filter(c => c.published).length} courses · ${totalLessons()} lessons`) }),
           started ? progressBar(completed, totalLessons(), t("course.done", completed, totalLessons())) : null,
-          link(`${BASE}#ac-prog-h`, copy("Progression sur cet appareil", "Progress on this device"), "ac-muted"))),
+          link(`${BASE}#ac-prog-h`, t("progress.title"), "ac-muted"))),
+      account.invitation(),
       h("ol", { class: "ac-grid" }, catalog.courses.map(courseCard))),
     h("section", { class: "ac-split ac-exam-card" },
       h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang }), art("obj-parchemin", { lang, cls: "ac-seal-mini" })),
@@ -236,9 +256,11 @@ async function home() {
 }
 
 function progressPanel() {
-  const status = h("p", { class: "ac-muted", role: "status", tabindex: "-1" });
+  const status = h("p", { class: "ac-muted", id: "ac-reset-result", role: "status", tabindex: "-1" });
   return h("section", { class: "ac-progress-panel", "aria-labelledby": "ac-prog-h" },
-    h("h2", { id: "ac-prog-h", text: t("progress.title") }), h("p", { class: "ac-muted", text: t("progress.local") }),
+    h("h2", { id: "ac-prog-h", text: t("progress.title") }), account.note(),
+    h("p", { class: "ac-muted", text: sync.session ? t("account.private") : t("progress.local") }),
+    sync.session ? button(t(sync.hasGuest ? "account.import" : "account.account"), () => account.open()) : null,
     h("p", { class: "ac-actions" },
       button(t("progress.export"), () => {
         const url = URL.createObjectURL(new Blob([P.exportJSON(progress)], { type: "application/json" }));
@@ -248,15 +270,19 @@ function progressPanel() {
         a.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }, { class: "ac-btn ac-btn-quiet" }),
-      button(t("progress.clear"), () => {
-        if (!window.confirm(t("progress.confirm"))) return;
-        clearAttempts();
-        P.clear(kv);
-        progress = P.read(kv);
-        home();
-        const message = main.querySelector(".ac-progress-panel [role=status]");
-        message.textContent = t("progress.cleared");
-        message.focus();
+      button(t("progress.clear"), async (event) => {
+        if (!window.confirm(t(sync.session ? "account.confirm" : "progress.confirm"))) return;
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        const previous = sync.scope;
+        const ok = await sync.reset();
+        btn.disabled = false;
+        if (ok) clearAttempts(previous);
+        const message = document.getElementById("ac-reset-result");
+        if (message) {
+          message.textContent = t(ok ? "progress.cleared" : "account.resetFailed");
+          message.focus();
+        }
       }, { class: "ac-btn ac-btn-quiet" })), status);
 }
 
@@ -295,7 +321,7 @@ async function coursePage(id) {
         h("h3", {}, link(lessonUrl(id, l.id), tr(l.title, lang), "ac-card-link")),
         h("p", { class: "ac-muted", text: tr(l.goal, lang) })),
       h("p", { class: "ac-lesson-row-end" }, h("span", { class: "ac-muted" }, icon("clock"), t("course.minutes", l.minutes)),
-        !done ? null : results.includes(0)
+        !done ? (P.completed(progress, k) ? h("span", { class: "ac-pill" }, icon("check"), t("account.done")) : null) : results.includes(0)
           ? link(`${lessonUrl(id, l.id)}#ac-ck`, t("quiz.review"), "ac-pill is-review")
           : h("span", { class: "ac-pill is-pass" }, icon("check"), t("quiz.right"))));
   }));
@@ -305,6 +331,7 @@ async function coursePage(id) {
 }
 
 function quizSection(entry) {
+  const owner = sync.scope;
   const st = progress.receipts[entry.id] ? P.peek(progress.receipts[entry.id]) : null;
   return h("section", { class: "ac-quiz-card", id: "quiz", "aria-labelledby": "ac-quiz-h" },
     h("div", { class: "ac-quiz-art" }, art("obj-badge", { lang })),
@@ -312,8 +339,8 @@ function quizSection(entry) {
       h("h2", { id: "ac-quiz-h", text: t("course.quiz") }),
       st ? h("p", { class: "ac-pill is-pass" }, icon("check"), t("course.passed", st.s, st.n)) : null,
       entry.quiz ? h("p", { text: t("course.quizText") }) : h("p", { class: "ac-muted", text: t("course.quizSoon") }),
-      entry.quiz ? remoteQuiz({ url: `/api/academy/quiz/${entry.id}`, lang, t, kind: "course", onResult: (res) => {
-        if (res.passed && res.receipt) {
+      entry.quiz ? remoteQuiz({ url: `/api/academy/quiz/${entry.id}`, lang, t, kind: "course", scope: owner, onResult: (res) => {
+        if (owner === sync.scope && res.passed && res.receipt) {
           P.setReceipt(progress, entry.id, res.receipt);
           save();
         }
@@ -354,10 +381,11 @@ function block(b) {
 
 function lessonTrail(c, current) {
   return h("nav", { class: "ac-trail", "aria-label": tr(c.title, lang) }, c.lessons.map((lesson, j) => {
-    const results = progress.check[P.lessonKey(c.id, lesson.id)];
-    const ok = results?.length && !results.includes(0);
+    const key = P.lessonKey(c.id, lesson.id);
+    const results = progress.check[key];
+    const ok = results?.length ? !results.includes(0) : P.completed(progress, key);
     const title = `${j + 1}. ${tr(lesson.title, lang)}`;
-    return h("a", { href: lessonUrl(c.id, lesson.id), data: { nav: "" }, title, "aria-label": ok ? `${title} · ${t("quiz.right")}` : title,
+    return h("a", { href: lessonUrl(c.id, lesson.id), data: { nav: "" }, title, "aria-label": ok ? `${title} · ${t(results?.length ? "quiz.right" : "account.done")}` : title,
       "aria-current": j === current ? "step" : null, class: ok ? "is-done" : "" }, ok ? icon("check") : j + 1);
   }));
 }
@@ -438,7 +466,7 @@ function offlineExercise() {
       icon("download"), copy("Télécharger · ZIP 1,3 Mo", "Download · ZIP 1.3 MB")));
 }
 
-async function lessonPage(cid, lid) {
+async function lessonPage(cid, lid, visit) {
   const entry = catalog.courses.find((c) => c.id === cid);
   if (!entry || !entry.published) return notFound();
   const c = await course(cid);
@@ -446,8 +474,7 @@ async function lessonPage(cid, lid) {
   if (i < 0) return notFound();
   const l = c.lessons[i];
   document.title = `${tr(l.title, lang)} · ${t("app.name")}`;
-  P.markSeen(progress, cid, lid);
-  save();
+  if (visit) { P.markSeen(progress, cid, lid); save(); }
   const k = P.lessonKey(cid, lid);
   const prev = c.lessons[i - 1];
   const next = c.lessons[i + 1];
@@ -487,6 +514,7 @@ async function lessonPage(cid, lid) {
 }
 
 async function examPage() {
+  const owner = sync.scope;
   document.title = `${t("exam.title")} · ${t("app.name")}`;
   const open = catalog.exam.open;
   const status = h("ul", { class: "ac-status" }, catalog.courses.map((c) => {
@@ -500,8 +528,8 @@ async function examPage() {
       h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang, eager: true }), art("obj-mortier", { lang, cls: "ac-seal-mini" })),
       h("div", {}, h("h1", { tabindex: "-1", text: t("exam.title") }), h("p", { class: "ac-lead", text: t("exam.lead") }), h("p", { class: "ac-muted", text: t("exam.rules") }))),
     h("section", { class: "ac-box" }, h("h2", { text: t("exam.status") }), status),
-    open ? h("section", { class: "ac-box" }, remoteQuiz({ url: "/api/academy/exam", lang, t, kind: "exam", onResult: (res) => {
-      if (res.passed && res.receipt) {
+    open ? h("section", { class: "ac-box" }, remoteQuiz({ url: "/api/academy/exam", lang, t, kind: "exam", scope: owner, onResult: (res) => {
+      if (owner === sync.scope && res.passed && res.receipt) {
         progress.exam = res.receipt;
         save();
         main.querySelector(".ac-remote")?.append(h("p", {}, link(`${BASE}/${SEG.cert}`, t("exam.toCert"), "ac-btn ac-btn-primary")));
@@ -511,6 +539,7 @@ async function examPage() {
 }
 
 async function certPage() {
+  const owner = sync.scope;
   document.title = `${t("cert.title")} · ${t("app.name")}`;
   const head = h("section", { class: "ac-split" },
     h("div", { class: "ac-split-art" }, art("oiseau-diplome", { lang, eager: true }), art("obj-parchemin", { lang, cls: "ac-seal-mini" })),
@@ -577,6 +606,7 @@ async function certPage() {
         msg.append(" ", link(BASE + "/" + SEG.exam, t("exam.status")));
       return;
     }
+    if (owner !== sync.scope || !form.isConnected) return;
     progress.cert = body.token;
     save();
     go(body.url);
@@ -645,7 +675,7 @@ function notFound() {
 
 // ------------------------------------------------------------------ router
 
-async function route(focus = false) {
+async function route(focus = false, visit = true) {
   const parts = location.pathname.replace(/\/+$/, "").split("/").filter(Boolean).slice(lang === "en" ? 2 : 1).map(decodeURIComponent);
   try {
     if (!parts.length) await home();
@@ -654,13 +684,15 @@ async function route(focus = false) {
     else if (parts[0] === SEG.cert && parts.length === 2) await verifyPage(parts[1]);
     else if (parts[0] === SEG.glossary && parts.length === 1) await glossaryPage();
     else if (parts.length === 1) await coursePage(parts[0]);
-    else if (parts.length === 2) await lessonPage(parts[0], parts[1]);
+    else if (parts.length === 2) await lessonPage(parts[0], parts[1], visit);
     else notFound();
   } catch (err) {
     console.error("academy", err);
     fill(main, guide("surprised", t("err.load"), { lang }));
   }
   header();
+  account.update();
+  if (!visit) return;
   const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
   if (target && main.contains(target)) {
     target.setAttribute("tabindex", "-1");
@@ -698,21 +730,32 @@ document.addEventListener("click", (ev) => {
 });
 window.addEventListener("popstate", () => route(true));
 window.addEventListener("storage", (ev) => {
-  if (ev.key === P.KEY) progress = P.read(kv);
+  if (ev.key === P.KEY && !sync.session) {
+    sync.progress = P.read(kv);
+    sync.notify(true);
+  }
   if (ev.key === "bird.prefs") applyTheme();
 });
+
+function refreshAccount() {
+  if (catalog && !document.hidden) sync.refresh();
+}
+window.addEventListener("online", refreshAccount);
+window.addEventListener("pageshow", (e) => { if (e.persisted) refreshAccount(); });
+document.addEventListener("visibilitychange", refreshAccount);
 
 async function boot() {
   applyTheme();
   header();
   try {
-    [catalog, sources] = await Promise.all([json("catalog.json"), json("sources.json"), loadArt()]);
+    [catalog, sources] = await Promise.all([json("catalog.json"), json("sources.json"), loadArt(), sync.refresh()]);
   } catch {
     fill(main, h("p", { text: t("err.load") }));
     return;
   }
   footer();
   await route(false);
+  account.afterReturn();
   document.documentElement.classList.add("ac-ready");
 }
 

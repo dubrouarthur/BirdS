@@ -1,0 +1,51 @@
+/* A shared Bird account is optional. Keep the lesson and the syllabus in the foreground. */
+.ac-account { position: relative; font-size: .91rem; padding: 8px 14px; white-space: nowrap; }
+.ac-account.is-member { color: var(--eco); border-color: transparent; background: var(--eco-soft); }
+.ac-account.is-warning { color: var(--warn-ink); background: var(--warn-bg); }
+.ac-account.is-warning::after { content: "!"; font-weight: 800; }
+.ac-invite {
+  display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 18px;
+  margin: 22px 0 24px; padding: 12px 22px 12px 16px; border-radius: var(--radius); background: var(--wool-blue);
+}
+.ac-invite h3 { margin: 0 0 4px; font-size: 1.08rem; }
+.ac-invite p, .ac-account-dialog p { margin: 0; line-height: 1.45; }
+.ac-invite p { color: var(--muted); font-size: .92rem; }
+.ac-invite .ac-btn { border-color: transparent; font-size: .92rem; }
+.ac-invite .ac-btn:hover { border-color: var(--accent); }
+.ac-account-dialog {
+  width: min(440px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 36px);
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: var(--radius);
+  padding: clamp(18px, 5vw, 30px); overscroll-behavior: contain; text-align: center; font-size: 1rem;
+}
+.ac-account-dialog::backdrop { background: rgb(10 19 43 / 42%); }
+.ac-account-dialog[open] { display: grid; gap: 14px; }
+.ac-account-dialog .ac-icon-btn { position: absolute; right: 8px; top: 8px; }
+.ac-account-dialog .ac-art { width: 82px; margin: auto; }
+.ac-account-dialog h2 { font-size: 1.55rem; margin: 0; }
+.ac-account-dialog .ac-form { min-width: 0; text-align: start; overflow-wrap: anywhere; }
+.ac-account-dialog .aw-input, .ac-account-dialog .ac-form .ac-btn { width: 100%; margin-top: 0; min-width: 0; }
+.ac-account-dialog .ac-form-msg:empty, .ac-sync-status:empty { display: none; }
+.ac-account-dialog .ac-sso { min-height: 46px; }
+.ac-sso .acct-sso-logo { width: 20px; height: 20px; }
+.ac-alt { color: var(--link); background: none; border: 0; min-height: 44px; cursor: pointer; font-weight: 600; }
+.ac-alt:hover { text-decoration: underline; }
+.ac-sync-status { color: var(--muted); }
+.ac-transfer { background: var(--wool-blue); border-radius: 16px; padding: 14px; display: grid; gap: 12px; }
+@media (max-width: 985px) {
+  .ac-account span { display: none; }
+  .ac-account { padding: 0; width: 44px; gap: 0; }
+}
+@media (max-width: 850px) {
+  .ac-bar-end .ac-btn-small { display: none; }
+  .ac-invite { grid-template-columns: 60px 1fr; gap: 14px; padding: 16px; }
+  .ac-invite .ac-btn { grid-column: 1 / -1; }
+}
+@media (max-width: 410px) {
+  .ac-topbar:has(.ac-account) .ac-bar-end { gap: 0; }
+  .ac-topbar:has(.ac-account) .ac-brand { gap: 4px; }
+  .ac-topbar:has(.ac-account) .ac-logo { height: 20px; }
+  .ac-topbar:has(.ac-account) .ac-brand-word { padding-inline: 5px; font-size: .82rem; }
+}
+@media print {
+  .ac-account, .ac-account-dialog, .ac-invite { display: none; }
+}

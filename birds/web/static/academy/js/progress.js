@@ -1,6 +1,4 @@
-// Bird Academy progress (docs/ACADEMY.md § 7): pure, no DOM. Kept in localStorage under « bird.academy.v1 » on this
-// device only; a corrupted value reads as an empty state; bounded to 64 KiB; exported as JSON or erased in one tap.
-
+// Anonymous progress lives at KEY. The authenticated store uses its own key per account (sync.js).
 export const KEY = "bird.academy.v1";
 export const MAX_BYTES = 64 * 1024;
 const LESSON = /^[a-z0-9-]{2,24}\.[a-z0-9-]{2,24}$/;
@@ -8,7 +6,7 @@ const COURSE = /^[a-z0-9-]{2,24}$/;
 const TOKEN = /^[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{8,64}$/;
 const PLEDGE = /^[a-z-]{2,24}$/;
 
-export const empty = () => ({ v: 1, seen: {}, check: {}, receipts: {}, exam: "", cert: "", pledges: [] });
+export const empty = () => ({ v: 1, seen: {}, done: [], check: {}, receipts: {}, exam: "", cert: "", pledges: [] });
 
 /** A stored value (string or object) as a clean state: anything unexpected is dropped, never trusted. */
 export function parse(raw) {
@@ -24,6 +22,7 @@ export function parse(raw) {
   if (!data || typeof data !== "object" || data.v !== 1) return out;
   for (const [k, t] of Object.entries(data.seen || {}))
     if (LESSON.test(k) && Number.isFinite(t) && t > 0) out.seen[k] = Math.round(t);
+  if (Array.isArray(data.done)) out.done = [...new Set(data.done.filter((k) => typeof k === "string" && LESSON.test(k)))];
   for (const [k, r] of Object.entries(data.check || {}))
     if (LESSON.test(k) && Array.isArray(r) && r.length <= 8) out.check[k] = r.map((x) => (x ? 1 : 0));
   for (const [k, t] of Object.entries(data.receipts || {}))
@@ -62,6 +61,30 @@ export function save(kv, state) {
   } catch {
     return false; // private browsing, full storage: progress stays for this visit only
   }
+}
+
+// A check completed elsewhere doesn't reveal the answers, or even imply a perfect score.
+export const completed = (state, key) => !!state.check[key]?.length || state.done.includes(key);
+
+/** The only information allowed to leave the device for progress sync. */
+export function shared(state) {
+  const { seen, done, check, receipts, exam } = parse(state);
+  return { v: 1, seen, done: [...new Set([...done, ...Object.keys(check).filter((key) => check[key].length)])].sort(), receipts, exam };
+}
+
+/** Keep private data local. Only replay unsent work on top of a fresh server snapshot of the SAME epoch. */
+export function reconcile(local, remote, pending) {
+  const server = shared(remote);
+  if (pending) {
+    for (const [key, time] of Object.entries(local.seen)) server.seen[key] = Math.max(server.seen[key] || 0, time);
+    server.done = [...new Set([...server.done, ...shared(local).done])];
+    // Prefer a newer pass receipt over a stale one when two devices took the same quiz.
+    // Signatures and eligibility are only ever checked by the server.
+    const newer = (a, b) => !b || peek(a)?.iat > peek(b)?.iat ? a : b;
+    for (const [id, token] of Object.entries(local.receipts)) server.receipts[id] = newer(token, server.receipts[id]);
+    server.exam = newer(local.exam, server.exam);
+  }
+  return parse({ ...local, ...server });
 }
 
 export const lessonKey = (course, lesson) => `${course}.${lesson}`;
@@ -104,7 +127,7 @@ export function peek(token) {
 /** Where a course stands: lessons opened, lessons whose check was answered, quiz passed. */
 export function courseStatus(state, course, lessonIds) {
   const seen = lessonIds.filter((l) => state.seen[lessonKey(course, l)]).length;
-  const done = lessonIds.filter((l) => (state.check[lessonKey(course, l)] || []).length > 0).length;
+  const done = lessonIds.filter((l) => completed(state, lessonKey(course, l))).length;
   const receipt = state.receipts[course];
   const p = receipt ? peek(receipt) : null;
   return { seen, done, total: lessonIds.length, passed: !!p, score: p ? [p.s, p.n] : null };
@@ -132,7 +155,7 @@ export function resumeLesson(state, catalog) {
   }
   if (current) {
     const { course, lesson, key } = current;
-    if (!state.check[key]?.length) return { course: course.id, lesson: lesson.id };
+    if (!completed(state, key)) return { course: course.id, lesson: lesson.id };
     const next = nextLesson(state, { courses: [course] });
     if (next) return next;
   }
@@ -149,7 +172,8 @@ export const exportJSON = (state) => JSON.stringify(parse(state), null, 2);
 export const clear = (kv) => {
   try {
     kv.set(KEY, null);
+    return true;
   } catch {
-    /* nothing stored */
+    return false;
   }
 };
