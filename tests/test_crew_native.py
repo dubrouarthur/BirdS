@@ -256,6 +256,20 @@ def test_blocked_pages_use_sourced_entity_and_reserve_real_retry(tmp_path, monke
     assert crew.calls == crew.max_calls == 6 and run.sources == [url]
 
 
+def test_long_entity_keeps_later_sections_on_the_way_to_the_writer(tmp_path):
+    from birds.harness import guard
+
+    text = "Un monument. " + "\n## Situation\n" + "Le centre historique. " * 220
+    text += "\n## Histoire\nDes expériences en 1903.\n## Usage\nOuverture des archives au public."
+    excerpt = guard.wrap_untrusted(crew_native._article_sample(text), "fr")
+    assert len(excerpt) <= 6000
+    assert "Des expériences en 1903" in excerpt and "Ouverture des archives" in excerpt
+    crew, _ = setup(tmp_path, lambda *a: "")
+    crew.trace["entity"] = True
+    b = Brief("make_slides", crew.instr, sources=SOURCES, extracts=[{"n": 1, "text": excerpt}])
+    assert excerpt in crew._shared(b)
+
+
 def test_entity_research_respects_scope_and_exclusions(tmp_path):
     ask = "Fais une présentation sur la tour Eiffel"
     crew, _ = setup(tmp_path, lambda *a: "", ask=ask)

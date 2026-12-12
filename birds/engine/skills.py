@@ -167,7 +167,9 @@ table.
 1. Identifie le public et la décision à prendre. Vérifie les faits avec tes outils. N’invente aucun chiffre.
 2. Écris un script birddeck avec {{{FACTS['deck']}}}. Chaque diapo porte une idée et son titre en donne le sens. \
 Montre les chiffres demandés. Choisis un graphique modifiable pour une tendance, un grand nombre pour un seul \
-indicateur, une frise pour des dates. Garde les explications pour les notes.
+indicateur, une frise pour des dates. Si le sujet s’explique par un schéma, compose-le sur mesure avec \
+d.custom, d.draw et d.label. Les formes et les légendes doivent rester modifiables dans PowerPoint. \
+Vérifie que chaque titre décrit bien ce que montre la diapo. Garde les explications pour les notes.
 3. Pour un exposé détaillé, vise {D[0]} à {D[1]} diapos. Un sujet simple peut tenir en quatre diapos et une couverture. \
 Utilise la photo vérifiée du sujet si elle est disponible. Relie les faits à leurs sources avec source=. \
 Respecte le total demandé, couverture comprise. \
@@ -180,7 +182,9 @@ et replace. Préserve l’ordre, la charte et les autres diapositives.
 1. Identify the audience and the decision. Verify facts with your tools. Never invent figures.
 2. Write a birddeck script with {{{FACTS['deck']}}}. Use one idea per slide and make its title state the point. \
 Show the requested figures. Use an editable chart for a trend, a big number for a single metric and a timeline \
-for dates. Put explanations in the speaker notes.
+for dates. When a diagram explains the subject, compose it with d.custom, d.draw and d.label. Keep shapes \
+and captions editable in PowerPoint. Check each headline against the evidence shown. Put explanations in the \
+speaker notes.
 3. Aim for {D[0]} to {D[1]} slides for a detailed talk. A short introduction may need four slides and a cover. \
 Use the verified photo of the subject when available. Credit facts with source=. Respect the requested total including the cover. \
 Use d.save(sources_slide=False) to keep references in the notes without adding a slide.

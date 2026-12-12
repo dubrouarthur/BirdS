@@ -252,7 +252,7 @@ def _consistent_counts(text):
 def _eiffel_checks(deck, raw, preview, result):
     """Inspect the actual PPTX. A stored script is evidence only, never executed, even during replay."""
     _project_path()
-    from birds.harness import deckcode
+    from birds.harness import deckcode, deckrender
 
     texts = ["\n".join(sh.text for sh in s.shapes if sh.has_text_frame and sh.text.strip()) for s in deck.slides]
     result["subject"] = bool(re.search(r"\btour\s+eiffel\b", "\n".join(texts), re.I))
@@ -275,6 +275,7 @@ def _eiffel_checks(deck, raw, preview, result):
     if not slides or len(slides) != len(texts):
         return
     result["native"] = True
+    result["substantive_content"] = not deckrender.editorial_issues(meta)
     layouts = [s["layout"] for s in slides if s["layout"] not in ("cover", "section", "sources", "closing")]
     result["variety"] = len(set(layouts)) >= 3 and layouts.count("bullets") * 2 < len(layouts)
     generic = r"introduction|conclusion|présentation|avant\s*/\s*après|diapositive\s*\d+|ce qu.il faut retenir"
@@ -323,6 +324,7 @@ def checks(case, files):
     if case == "eiffel":
         result.update(
             native=False,
+            substantive_content=False,
             subject=False,
             consistent_counts=False,
             editable=False,

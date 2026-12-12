@@ -289,6 +289,11 @@ def eiffel_file(root, defect=""):
     deck.big_number("330 m", "Hauteur avec antenne", title="Le sommet a changé", source=1)
     deck.timeline("Du chantier à l’ouverture", [("1887", "Fondations"), ("1889", "Inauguration")])
     deck.steps("Le montage des pièces", [("Préparer", "Percer les trous"), ("Assembler", "Poser les rivets")])
+    if defect == "echo":
+        deck.two_columns("Une tour contestée puis plébiscitée", ("Une tour", ["contestée"]), ("puis", ["plébiscitée"]))
+    if defect == "address":
+        deck.closing("Le rôle de la tour dans la culture", ["Adresse officielle : 5, avenue Anatole-France",
+                                                            "Site officiel : https://example.org"])
     raw = (root / deck.save(sources_slide=False)).read_bytes()
     if defect in ("placeholder", "contradiction"):
         pptx = Presentation(io.BytesIO(raw))
@@ -335,6 +340,8 @@ def eiffel_file(root, defect=""):
         ("variety", "variety"),
         ("placeholder", "no_placeholders"),
         ("contradiction", "consistent_counts"),
+        ("echo", "substantive_content"),
+        ("address", "substantive_content"),
     ],
 )
 def test_eiffel_does_not_trust_a_file_extension_or_detached_evidence(tmp_path, defect, key):

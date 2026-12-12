@@ -118,6 +118,31 @@ def _overlap(a: dict, b: dict) -> float:
     return x * y
 
 
+def editorial_issues(manifest: dict, request: str = "") -> list[str]:
+    """Find empty comparisons and contact-only conclusions. Leave requested contact slides alone."""
+    out = []
+    contact = r"\b(?:contacts?|coordonn[ée]es|adresses?|addresses|sites?|liens?|links?|visit\w*|pratiqu\w*|infos?|ressources?|practical|useful|booking|r[ée]serv\w*|acc[èe]s)\b"
+    for i, slide in enumerate(manifest.get("slides", []), 1):
+        layout = slide.get("layout")
+        title = str(slide.get("title") or "").casefold()
+        boxes = slide.get("boxes") or []
+        if layout == "two_columns":
+            # A common failure is splitting the title into four pieces, two per column.
+            words = re.findall(r"\w+", title)
+            pieces = [str(b.get("text") or "").casefold() for b in boxes
+                      if b.get("role") in ("column-title", "item")]
+            if len(pieces) >= 4 and len(words) >= 4 and re.findall(r"\w+", " ".join(pieces)) == words:
+                out.append(f"slide {i}: both columns merely repeat the title. Give a distinct supported "
+                           "example on each side or replace the comparison with a more informative visual.")
+        if layout == "closing" and not re.search(contact, title + " " + request, re.I):
+            items = [str(b.get("text") or "") for b in boxes if b.get("role") == "takeaway"]
+            if items and all(re.search(r"https?://|www\.|^\s*(?:adresse|address|site web|website|contact|"
+                                       r"t[ée]l[ée]phone|email|courriel)\b", s, re.I) for s in items):
+                out.append(f"slide {i}: the conclusion only lists contact details. Conclude with a supported "
+                           "finding related to the title. Keep links in source= or notes=.")
+    return out
+
+
 def conflicts(manifest: dict) -> list[str]:
     """Catch incompatible counts of the same event on a slide. Keep qualifiers, dates and subjects distinct."""
     out = []
@@ -155,7 +180,12 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
         for j, a in enumerate(texts):
             for b in texts[j + 1:]:
                 if _overlap(a, b) > 0.05 and a.get("role") != "step-number" and b.get("role") != "step-number":
-                    out.append(f"{tag}: the {a.get('role')} and {b.get('role')} texts overlap — move one of them")
+                    if s.get("layout") == "custom" and a.get("role") == b.get("role") == "text":
+                        out.append(f"{tag}: label texts overlap. Change d.label geometry for "
+                                   f"« {str(a.get('text') or '')[:40]} » and « {str(b.get('text') or '')[:40]} ». Narrow the boxes around "
+                                   "the captions. Their rectangles must not intersect, even on a large shape.")
+                    else:
+                        out.append(f"{tag}: the {a.get('role')} and {b.get('role')} texts overlap — move one of them")
                     break
         small = [b for b in texts if float(b.get("pt") or 99) < FLOOR_PT]
         if small:
@@ -171,6 +201,8 @@ def check(data: bytes, manifest: dict, jpegs: list[bytes], request: str = "", *,
         if not any(b.get("role") not in ("background", "number", "source") for b in s.get("boxes") or []) \
                 and not s.get("charts") and not s.get("tables"):  # fmt: skip
             out.append(f"{tag}: the slide is empty — give it content or remove it")
+    if previous is None:
+        out.extend(editorial_issues(manifest, request))
     lays = [s.get("layout") for s in slides]
     # A revision keeps its own length and layout choices. Never ask the model to pad a short deck,
     # redesign existing slides, or restore a figure the person just asked to replace.

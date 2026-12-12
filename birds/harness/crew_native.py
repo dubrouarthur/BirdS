@@ -57,6 +57,29 @@ def research_allowed(crew) -> bool:
             and agentfirst.public_research_allowed(crew.own) and not person.private_ask(crew.own))
 
 
+def _article_sample(text):
+    """Keep distinct subjects from one long article, instead of just its address and first section."""
+    from birds.harness.tools.opendata.article import cut
+
+    if len(text) <= 2800:
+        return text
+    head, *sections = re.split(r"(?m)^## ", text)
+    if not sections:
+        return cut(text, 2800)
+    # The single source replaces up to two ordinary extracts. Give the first requested
+    # subtopic extra space, then sample the rest in order. Never detach a heading.
+    parts = [cut(head, 820)]
+    for i, section in enumerate(sections):
+        label, _, body = section.partition("\n")
+        n = len(sections)
+        if n > 10 and i not in {round(j * (n - 1) / 9) for j in range(10)}:
+            continue
+        excerpt = cut(body, 820 if i == 0 else min(1150, 3300 // max(1, min(n, 10) - 1)))
+        if excerpt:
+            parts.append(f"## {label[:85]}\n{excerpt}")
+    return "\n".join(parts)[:5600] if len(parts) > 1 else cut(text, 2800)
+
+
 def entity_evidence(crew, queries, *, photo_only=False) -> list:
     """Consult one named public entry. With existing evidence, only collect a credited photo."""
     from birds.harness import office_media
@@ -108,7 +131,8 @@ def entity_evidence(crew, queries, *, photo_only=False) -> list:
         return []
     crew.trace["entity"] = True
     crew._step("chercheur", "done", "brief", detail=title)
-    return [{"url": url, "title": title, "text": guard.wrap_untrusted(body[:2800], crew.lang), "flagged": False}]
+    return [{"url": url, "title": title, "text": guard.wrap_untrusted(_article_sample(body), crew.lang),
+             "flagged": False}]
 
 
 def _schema(deck: bool) -> dict:
@@ -192,7 +216,9 @@ class Writer:
             f"{NATIVE[brief.tool]} with the complete script in code. Use the user's language. "
             + (f"Exactly {self.total} slides: d.cover() followed by ONLY {self.total - 1} more slide calls. "
                "Use a supplied relevant photo on the cover. Build a story by merging related facts. "
-               "Show every required value with its meaning and unit. Use timelines for dated milestones, "
+               "Show every required value with its meaning and unit. Titles must describe exactly what is shown. "
+               "Each column needs distinct evidence beyond its heading. Only compare genuinely comparable "
+               "things. Prefer a simple explanation to a forced comparison. Use timelines for dated milestones, "
                "tables or charts for data, comparisons for contrasts. Do not copy sentences onto the slide. "
                "Aim for 8 words per item. Move detail to notes=. Use d.bullets at most once unless requested. "
                "Finish with d.save(sources_slide=False)." if self.deck else

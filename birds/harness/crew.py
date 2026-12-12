@@ -1547,7 +1547,8 @@ class Crew:
             out += [f"- ({f['year']}) {f['fact']} [{f['value']}] [{f['n']}]" for f in b.facts]
         if b.extracts:
             out.append("Extraits de sources :" if fr else "Source extracts:")
-            out += [f"[{e['n']}] {e['text'][:3000]}" for e in b.extracts]
+            limit = 6000 if self.trace.get("entity") and len(b.extracts) == 1 else 3000
+            out += [f"[{e['n']}] {e['text'][:limit]}" for e in b.extracts]
         if b.sources:
             out.append("Sources : " + " ; ".join(f"[{s['n']}] {s['title']}" for s in b.sources))
         if b.table:
@@ -1599,11 +1600,13 @@ class Crew:
 
         if b.tool == "make_slides" and crew_native.available(self, b.tool):
             return (f"Prépare {b.n_slides} idées distinctes, chacune avec un titre qui explique son intérêt. "
-                    "Donne deux faits courts par idée, dix mots maximum par fait, avec leurs sources [n]. "
+                    "Donne deux faits précis par idée, environ dix mots par fait, avec leurs sources [n]. "
+                    "Chaque fait doit apporter une information nouvelle. Évite les coordonnées et liens sauf demande. "
                     "Reformule les extraits. Garde les unités et les nuances. Aucun doublon. Regroupe les dates, "
                     "les comparaisons et les mesures de façon à pouvoir les illustrer" if self.lang == "fr" else
                     f"Prepare {b.n_slides} distinct ideas, with a title explaining each one's significance. "
-                    "Give two short facts per idea, at most ten words each with sources [n]. Paraphrase excerpts. "
+                    "Give two concrete facts per idea, about ten words each with sources [n]. Each must add new "
+                    "information. Avoid contact details and links unless requested. Paraphrase excerpts. "
                     "Preserve units and qualifications. No duplicates. Group related dates, comparisons and "
                     "measurements for visual explanation")
         return SHAPE[self.lang][self._angle_key(b.tool)].format(n=b.n_slides)

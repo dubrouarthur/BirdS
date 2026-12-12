@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 import pytest
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from birds.harness import agentfirst, deckcode, deckrender, guard
 from birds.harness.config import Config, Context
@@ -88,6 +89,33 @@ def test_the_check_refuses_files_processes_dunders_and_other_modules():
     assert any("save()" in p for p in deckcode.check("from birddeck import Deck\nd = Deck('x')\n"))
     # a source's web address is text, not an access
     assert deckcode.check(SCRIPT.replace("d.cover(", "d.source(1, 'Insee', 'https://www.insee.fr')\nd.cover(")) == []
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice is not here")
+def test_drawn_diagram_reopens_with_editable_labels_and_only_the_corrected_slide_changes(cfg, tmp_path):
+    script = """from birddeck import Deck
+d = Deck("La collecte des fruits", theme="forest")
+d.cover()
+d.custom("Le camion conduit les pommes du verger au marché", source="Circuit communiqué")
+d.draw("arrow", 35, 38, 30, 24)
+d.label("Verger", 0, 30, 32, 40, size=28, bold=True)
+d.label("Marché", 68, 30, 32, 40, size=28, bold=True)
+d.save(sources_slide=False)
+"""
+    ctx = _ctx(cfg, tmp_path, "Fais 2 diapositives avec un schéma du trajet des pommes.")
+    assert "d.draw(" in deckcode.schema()["function"]["description"]
+    deckcode.run(None, {"code": script}, _Run(), ctx)
+    original = tmp_path / ctx.files[0]
+    edited = _ctx(cfg, tmp_path, "Remplace Marché par Halle sur le schéma.")
+    deckcode.run(None, {"path": original.name, "replace": [{"old": "Marché", "new": "Halle"}]}, _Run(), edited)
+    assert edited.step_info["deck"]["changed_slides"] == [2]
+    for path, target in [(original, "Marché"), (tmp_path / edited.files[0], "Halle")]:
+        data = path.read_bytes()
+        slide = Presentation(io.BytesIO(data)).slides[1]
+        assert target in {shape.text for shape in slide.shapes if shape.has_text_frame}
+        assert target in slide.notes_slide.notes_text_frame.text
+        assert not any(shape.shape_type == MSO_SHAPE_TYPE.PICTURE for shape in slide.shapes)
+        assert deckcode.embedded(data)[1]["slides"][1]["layout"] == "custom"
 
 
 def test_error_of_keeps_birddecks_message():

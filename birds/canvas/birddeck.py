@@ -1632,7 +1632,7 @@ class Deck:
     def custom(self, title: str, kicker: str = "", source=None, notes: str | None = None):
         """The escape hatch: a slide with Bird's title, background, footer and notes, returned as a python-pptx
         slide to draw on freely (``d.area`` is the content box: x, y, w, h in inches; ``d.c`` the colours;
-        use ``pptx.util.Inches``). Keep inside the area and use Arial at 14 pt or more."""
+        use ``pptx.util.Inches``). Alternatively use draw and label with percentages of this area."""
         e = self._new("custom", title, notes, source, kicker)
         self._kicker(e, kicker)
         self._title(e, title)
@@ -1640,6 +1640,66 @@ class Deck:
         e["_custom"] = True
         self._footer(e)
         return e["_slide"]
+
+    def _custom_box(self, x, y, w, h, color):
+        """Resolve the current drawing surface, its percentage grid and an opaque solid colour."""
+        if not self.slides or self.slides[-1]["layout"] != "custom":
+            self.problems.append("Deck: call d.custom(title) immediately before drawing with d.draw or d.label")
+            return None
+        e = self.slides[-1]
+        if (not all(type(v) in (int, float) and 0 <= v <= 100 for v in (x, y, w, h))
+                or not w or not h or x + w > 100 + 1e-9 or y + h > 100 + 1e-9):
+            self.problems.append(f"{e['_where']}: keep x, y, x + w and y + h in 0–100 %, with positive w and h")
+            return None
+        rgb = self.c.get(color, color) if isinstance(color, str) else ""
+        if not re.fullmatch(r"#?[0-9a-fA-F]{6}", rgb):
+            self.problems.append(f"{e['_where']}: use a palette colour like 'accent' or an opaque RRGGBB colour")
+            return None
+        left, top, width, height = self.area
+        return e, left + width * x / 100, top + height * y / 100, width * w / 100, height * h / 100, rgb.lstrip("#")
+
+    def draw(self, shape, x, y, w, h, color="accent"):
+        """Place an editable PowerPoint shape on the current custom slide. A circle fits centred in its box."""
+        box = self._custom_box(x, y, w, h, color)
+        if box is None:
+            return None
+        e, x, y, w, h, rgb = box
+        kinds = {"rect": MSO_SHAPE.RECTANGLE, "circle": MSO_SHAPE.OVAL, "oval": MSO_SHAPE.OVAL,
+                 "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE, "arrow": MSO_SHAPE.RIGHT_ARROW,
+                 "up_arrow": MSO_SHAPE.UP_ARROW, "trapezoid": MSO_SHAPE.TRAPEZOID}
+        if not isinstance(shape, str) or shape not in kinds:
+            self.problems.append(f"{e['_where']}: d.draw shape must be one of {', '.join(kinds)}")
+            return None
+        if shape == "circle":
+            side = min(w, h)
+            x, y, w, h = x + (w - side) / 2, y + (h - side) / 2, side, side
+        return self._fill(e["_slide"], x, y, w, h, rgb, e, shape=kinds[shape], role="drawing")
+
+    def label(self, text, x, y, w, h, size=20, color="ink", bold=False, align="center"):
+        """Add editable, measured text. Labels enter the same fit, notes and overlap checks as other slide text."""
+        box = self._custom_box(x, y, w, h, color)
+        if box is None:
+            return None
+        e, x, y, w, h, rgb = box
+        if align not in ("left", "center", "right"):
+            self.problems.append(f"{e['_where']}: d.label align must be left, center or right")
+            return None
+        if type(size) not in (int, float) or not FLOOR <= size <= 120:
+            self.problems.append(f"{e['_where']}: d.label size must be between {FLOOR} and 120 pt")
+            return None
+        text = str(text if text is not None else "").strip()
+        if not text or len(text) > 200:
+            self.problems.append(f"{e['_where']}: give d.label a short text of 1–200 characters")
+            return None
+        self._check_text(e["_where"], "label", text, MAX_WORDS["message"])
+        # A tall, narrow box must not disguise an over-wide word by stacking individual letters.
+        bold = bool(bold)
+        sizes = [size, *range(math.ceil(size) - 1, FLOOR - 1, -1)]
+        for i, s in enumerate(sizes):
+            if all(text_width(word, s, bold) <= w for word in text.split()):
+                return self._text(e, x, y, w, h, text.splitlines(), sizes[i:], rgb, bold, align[0], "m", role="text")
+        self.problems.append(f"{e['_where']}: a label word does not fit even at {FLOOR} pt: widen its box")
+        return None
 
     # ------------------------------------------------------------ the end
 

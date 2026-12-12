@@ -78,8 +78,9 @@ exact titles. A cover needs a specific title and, only if useful, a distinct pro
 (« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
 place. Use the supplied material and tools, never an invented figure about the person's own business. No fabricated quotes or sources. \
 For a public subject, research before writing. Select one question to answer and build an explanation, not a list \
-of attributes. Lead with the most revealing detail. Use concrete conclusions as titles, not labels like "Key dates". \
-Reconcile units, compare like with like and give the context behind each figure. Tie factual slides to source= and \
+of attributes. Lead with the most revealing detail. Titles must be supported by what is shown. Check each date \
+against its event and the order of causes and consequences. Avoid vague conclusions. Reconcile units, compare \
+like with like and give the context behind each figure. Tie factual slides to source= and \
 use notes= for the supporting detail. No invented next step or generic closing for a historical subject.
 Choose a visual for each idea. Use a line for a trend, a bar for ranks or small shares, a comparison for choices, \
 a timeline for dates and steps for a process. One standout figure uses big_number, several comparable metrics use \
@@ -87,8 +88,9 @@ kpis. Alternate dense and quiet slides. Avoid three identical layouts in success
 lists (at most a third of slides). A message adds an implication, never a repetition. Put the explanation, \
 example or caveat the speaker needs in notes=. Use a relevant provided photo on the cover or beside the point it \
 illustrates. A picture ID from a verified entry is available to the script. Prefer the actual subject to an abstract \
-motif. Without photos use a purposeful visual (e.g. d.custom with native shapes for a labelled diagram). Match \
-theme and accent to the subject. Preserve branding on edits.
+motif. When the subject has a structure or a mechanism, explain it with an original labelled diagram using \
+d.custom, even when you have a cover photo. Use measured proportions only for verified data. Choose a palette \
+from the subject or photo. Preserve branding on edits.
 Follow the requested order and total INCLUDING cover and closing. For exact counts use d.save(sources_slide=False) \
 to keep credits and links in notes without an extra slide. For a detailed talk aim for 7 to 12 slides. For a simple \
 introduction, four substantive slides plus a cover can suffice. Follow the person's requested length. \
@@ -111,6 +113,15 @@ d.image_text(title, "img2", text="…", side="left")  # 1-3 short sentences OR i
 documented detail and why it matters. Vary left/right across photos. Credits are automatic.
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")])  # 2-5 steps
+# Free drawing in PowerPoint. Compose one slide at a time with the following calls. Left, top, width, height \
+are percentages of the content area. Coordinates start at top left. Keep each box within 0..100. Draw first, \
+label last. Use tight, non-overlapping label boxes. Use ink on soft, white (FFFFFF) on dark or a contrasting \
+RRGGBB. For successive states, lay out the fixed parts once. Move all connected parts together and verify \
+that the diagram actually shows the change in its title. Use notes= on d.custom for the explanation.
+d.custom(title)
+d.draw("arrow", 36, 40, 28, 16, color="accent")  # rect, circle, oval, triangle, trapezoid, arrow or up_arrow
+d.label("Cause", 0, 34, 34, 28, size=22, bold=True)
+d.label("Effet", 66, 34, 34, 28)  # size=20, color="ink", align="center" or left/right
 d.chart(title, "column", ["T1", "T2", "T3"], {"CA": [2.0, 2.1, 2.4], "Budget": [2.1, 2.2, 2.3]}, message="", unit="M€")  \
 # kind: column | bar | line | pie | doughnut | stacked; numbers only. Single-series bar or column: optional \
 focus=["T2", "T3"] highlights the exact categories behind the title. Keep units consistent. Use circular charts \
@@ -128,7 +139,7 @@ images.json the pictures Bird's tools found (ids img1, img2…). For a requested
 first, then d.cover(image="generated") or d.image_text(title, "generated", text="…") to embed it. To reuse an \
 earlier image, pass its exact conversation filename there. Use literal strings, never paths or URLs. A generated \
 illustration is not documentary evidence. The image and credit are embedded automatically. \
-By default Bird adds a sources slide when needed. Escape hatch: s = \
+By default Bird adds a sources slide when needed. For advanced drawings, s = \
 d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
 birddeck, pptx and plain standard modules; no file, no network. An error comes back with the slide and the fix: \
 correct the script and call again. To CHANGE a deck made this way, give its file name in `path` and either the whole \
