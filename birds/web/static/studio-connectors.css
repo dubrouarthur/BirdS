@@ -354,8 +354,8 @@
   margin: 0;
 }
 
-/* the detail sheet */
-.sdc-body {
+/* the detail sheet (its modal body; a card's body is .sdc-body alone) */
+.modal-body.sdc-body {
   grid-template-columns: minmax(0, 1fr); /* a long button or tool name never widens the sheet */
   gap: var(--sp-5);
 }
@@ -498,7 +498,7 @@
 }
 
 @media (max-width: 560px) {
-  .sdc-body {
+  .modal-body.sdc-body {
     gap: var(--sp-4);
     padding: var(--sp-4);
   }

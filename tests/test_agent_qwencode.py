@@ -185,6 +185,31 @@ def test_a_sheet_of_values_says_nothing_is_computed(tmp_path):
     assert "no formula" not in make_sheet(dict(plain, title="Budget 3"), ctx4)
 
 
+def test_a_total_that_counts_itself_is_refused_with_the_rows(tmp_path):
+    """J5, after 2: the rows the model sent, totals in B9/B10 and « =B10+B11 » in B11 (circular), then « totaux et
+    solde calculés par des formules ». The error names the cells and gives each row's number."""
+    from birds.harness.config import Context
+    from birds.harness.tools.files import circular_formulas, make_sheet
+
+    rows = [["Salaire", "2 500"], ["Freelance", "800"], ["Logement", "-900"], ["Alimentation", "-450"],
+            ["Transport", "-120"], ["Loisirs", "-200"], ["Épargne", "-300"],
+            ["Total des revenus", '=SUMIF(B2:B9,">0")'], ["Total des dépenses", '=SUMIF(B2:B9,"<0")'],
+            ["Solde", "=B10+B11"]]  # fmt: skip
+    args = {"title": "Budget mensuel", "columns": ["Catégorie", "Montant (€)"], "rows": rows}
+    ctx = Context(config=Config(workspace=tmp_path), http=None)
+    with pytest.raises(guard.ToolError) as e:
+        make_sheet(dict(args), ctx)
+    msg = str(e.value)
+    assert msg.startswith("No file made: B9 =SUMIF(B2:B9") and "B11 =B10+B11 contains its own cell B11" in msg
+    assert "« Salaire » row 2" in msg and "« Total des revenus » row 9" in msg and "« Solde » row 11" in msg
+    assert "B10 " not in msg.split("(a circular")[0]  # B10 sums B2:B9 under « <0 »: no cycle
+    fixed = [*rows[:7], ["Total des revenus", '=SUMIF(B2:B8,">0")'], ["Total des dépenses", '=SUMIF(B2:B8,"<0")'],
+             ["Solde", "=B9+B10"]]  # fmt: skip
+    assert circular_formulas({**args, "rows": fixed}) == ""
+    assert "3 formula(s)" in make_sheet({**args, "rows": fixed}, ctx)
+    assert circular_formulas({"rows": [["x", "=LOG10(A2)"], ["Feuil", "=SHEET1!B3"]]}) == ""
+
+
 def test_edit_file_matches_like_qwen_code_and_shows_the_change(tmp_path):
     """The deterministic cascade of the work loop (exactedit): an `old` quoted with a typographic apostrophe and
     without its indentation still lands, the file keeps its indentation, the result shows the lines changed; a miss

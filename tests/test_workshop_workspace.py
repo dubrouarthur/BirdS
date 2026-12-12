@@ -282,15 +282,34 @@ def test_a_dev_server_in_the_background_its_page_and_its_stop(ws, project):
     got = ws.run("python3 -c \"import urllib.request as u; o=u.build_opener(u.ProxyHandler({})); "
                  "print(o.open('http://127.0.0.1:8765/').status)\" && echo made > made.txt")  # fmt: skip
     assert got["join"] == tid and got["got"]["stdout"].strip() == "200" and "made.txt" in got["saved"].changed
-    if ws.have["shot"]:
-        shot = ws.screenshot("http://127.0.0.1:8765/", width=360, height=640)
-        assert png_size(shot["png"]) == (360, 640) and shot["info"]["title"] == "Projet Bird"
-        assert shot["info"]["console_errors"] == [] and shot["info"]["overflow_px"] == 0
     out = ws.read(tid, wait_s=1)
     assert out["status"] == "running" and "GET / HTTP" in out["text"]
     stopped = ws.stop(tid)
     assert stopped["task"]["status"] in ("stopped", "done") and ws.running_task() == ""
     assert ws.end() is None or True  # nothing left running: the turn's end is quiet
+
+
+def test_a_page_pictured_by_the_machines_browser(ws, project):
+    if not ws.have["shot"]:
+        pytest.skip("no Chromium with Playwright here")
+    _, _, repo = project
+    files = dict(repo.files_at(None))
+    files["www/index.html"] = b"<!doctype html><title>Projet Bird</title><h1>Bonjour</h1><script>console.error('x')</script>"
+    repo.commit(files, "Page")
+    tid = ws.start("exec python3 -m http.server 8766 --bind 127.0.0.1 -d www", timeout_s=120)["id"]
+    for _ in range(30):
+        try:
+            ws.fetch(8766, "/")
+            break
+        except WorkspaceError:
+            time.sleep(0.2)
+    shot = ws.screenshot("http://127.0.0.1:8766/", width=360, height=640)
+    assert png_size(shot["png"]) == (360, 640) and shot["info"]["title"] == "Projet Bird" and shot["info"]["status"] == 200
+    assert shot["info"]["console_errors"] and shot["info"]["overflow_px"] == 0
+    # a file of the project, straight from the working copy (no server)
+    ws.stop(tid)
+    shot = ws.screenshot("www/index.html", width=1280, height=800, dark=True)
+    assert png_size(shot["png"]) == (1280, 800) and shot["url"] == "www/index.html"
 
 
 def test_a_file_converted_on_the_machine_is_committed_and_checked(ws, project):

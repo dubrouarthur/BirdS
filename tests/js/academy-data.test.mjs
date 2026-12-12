@@ -1,0 +1,94 @@
+// Bird Academy (docs/ACADEMY.md): interface strings FR/EN with the same keys and the same arguments, every key the
+// pages use exists, each widget module's own strings in both languages, the widget registry and the certificate's
+// pure helpers. Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { pct, qrOk, shortUrl } from "../../birds/web/static/academy/js/cert.js";
+import { BRAND, STRINGS, translator } from "../../birds/web/static/academy/js/i18n.js";
+import { REGISTRY } from "../../birds/web/static/academy/widgets/index.js";
+
+const ROOT = new URL("../../birds/web/static/academy/", import.meta.url);
+const read = (p) => readFileSync(new URL(p, ROOT), "utf8");
+
+test("interface strings: same keys, same arguments, nothing empty, French first", () => {
+  const fr = STRINGS.fr;
+  const en = STRINGS.en;
+  assert.deepEqual(Object.keys(fr).sort(), Object.keys(en).sort());
+  for (const k of Object.keys(fr)) {
+    assert.equal(typeof fr[k], typeof en[k], k);
+    if (typeof fr[k] === "function") {
+      assert.equal(fr[k].length, en[k].length, k);
+      const args = Array.from({ length: fr[k].length }, (_, i) => i + 7);
+      assert.ok(fr[k](...args).length > 0 && en[k](...args).length > 0, k);
+    } else assert.ok(fr[k].trim() && en[k].trim(), k);
+  }
+  assert.equal(fr["app.brand"], BRAND.fr);
+  assert.equal(BRAND.fr, "Rapprocher les besoins de l'énergie disponible");
+  assert.equal(BRAND.en, "Bringing needs closer to available energy");
+  assert.equal(translator("en")("nav.exam"), "Exam");
+  assert.equal(translator("en")("course.n", 3), "Course 3");
+  assert.equal(translator("de")("nav.exam"), "Examen"); // an unknown language falls back to French
+});
+
+test("every key the pages ask for exists", () => {
+  const used = new Set();
+  for (const f of ["js/app.js", "js/quiz.js", "js/cert.js", "js/guide.js"])
+    for (const m of read(f).matchAll(/\bt\("([a-zA-Z0-9.]+)"/g)) used.add(m[1]);
+  // keys built at run time
+  for (const r of ["signature", "revoked", "format", "unavailable", "other"]) used.add(`cert.reason.${r}`);
+  for (const l of [1, 2, 3]) used.add(`course.level${l}`);
+  for (const k of used) assert.ok(k in STRINGS.fr, `missing string ${k}`);
+  assert.ok(used.size > 100);
+});
+
+test("each widget module carries its own strings in both languages", async () => {
+  const modules = new Set(Object.values(REGISTRY).map((load) => load.toString()));
+  assert.ok(modules.size === 8);
+  for (const load of Object.values(REGISTRY)) {
+    const mod = await load();
+    assert.equal(typeof mod.mount, "function");
+    assert.ok(mod.STR && mod.STR.fr && mod.STR.en);
+    assert.deepEqual(Object.keys(mod.STR.fr).sort(), Object.keys(mod.STR.en).sort());
+    for (const [k, v] of Object.entries(mod.STR.fr)) {
+      assert.equal(typeof v, typeof mod.STR.en[k], k);
+      if (typeof v === "function") assert.equal(v.length, mod.STR.en[k].length, k);
+    }
+  }
+});
+
+test("the registry file lists the keys the content validator reads", () => {
+  const text = read("widgets/index.js");
+  const keys = [...text.matchAll(/^\s*"([a-z-]+)": \(\) =>/gm)].map((m) => m[1]);
+  assert.deepEqual(keys.sort(), Object.keys(REGISTRY).sort());
+  assert.equal(keys.length, 41);
+});
+
+test("course files only name widgets of the registry", () => {
+  const plan = JSON.parse(read("plan.json"));
+  for (const { id } of plan.courses) {
+    let course;
+    try {
+      course = JSON.parse(read(`courses/${id}.json`));
+    } catch {
+      continue; // not written yet
+    }
+    for (const les of course.lessons)
+      for (const sec of les.sections)
+        for (const b of sec.blocks) if (b.kind === "widget") assert.ok(b.key in REGISTRY, `${id}.${les.id}: ${b.key}`);
+  }
+});
+
+test("certificate helpers: percentage rounded down, short address, QR path checked", () => {
+  assert.equal(pct(24, 30), 80);
+  assert.equal(pct(239, 300), 79); // never 80 % shown for 79.7 %
+  assert.equal(pct(1, 0), 0);
+  const long = `https://askbird.example/academie/certificat/${"a".repeat(200)}.bbbbbbbb`;
+  const s = shortUrl(long);
+  assert.ok(s.length <= 64 && s.startsWith("askbird.example/academie") && s.endsWith("bbbbbbbb"));
+  assert.equal(shortUrl("http://x.fr/a"), "x.fr/a");
+  assert.ok(qrOk({ path: "M4 4h1v1h-1z", size: 25 }));
+  for (const bad of [null, {}, { path: "M4 4h1v1h-1z", size: 3 }, { path: "M0 0L9 9z", size: 25 }, { path: "M4 4h1v1h-1z<script>", size: 25 }])
+    assert.equal(qrOk(bad), false);
+});
