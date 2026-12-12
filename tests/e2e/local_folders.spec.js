@@ -134,6 +134,9 @@ async function roomForALoad() {
   for (;;) {
     const now = Date.now();
     for (const k of Object.keys(hits)) hits[k] = hits[k].filter((t) => now - t < 61000);
+    // A cold load plus the margin can exceed one window. Once it is empty, waiting
+    // cannot free any more room and Math.min(...[]) would schedule an infinite retry.
+    if (!hits.page.length && !hits.api.length) return;
     if (hits.page.length + need < 240 && hits.api.length + 60 < 240) return;
     const oldest = Math.min(...[...hits.page, ...hits.api]);
     await new Promise((r) => setTimeout(r, Math.max(500, oldest + 61000 - now)));

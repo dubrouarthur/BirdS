@@ -234,7 +234,7 @@ const badge = (p, cls = "") =>
 
 const countText = (n) => (n === 0 ? t("prj.count.zero") : n === 1 ? t("prj.count.one") : t("prj.count", { n }));
 
-/** The « Projets » section above the conversations: collapsed while there is none, a single « + ». */
+/** A single « Nouveau projet » row, then the list with its own add button. */
 export function sideSection() {
   const items = liveProjects();
   if (!items.length && !state.convs.length) return null; // a first visit: fewer controls (HOME-06), back with a chat
@@ -264,8 +264,10 @@ export function sideSection() {
           h("span", { class: "eyebrow prj-eyebrow", text: t("prj.side") }),
           icon("chevron", "prj-chev"),
         )
-      : h("h3", { class: "eyebrow prj-side-label", id: "prj-side-title", text: t("prj.side") }),
-    button("btn-quiet btn-icon btn-small prj-side-add", "plus", t("prj.new"), () => openForm(), { "data-act": "prj-new" }),
+      : null,
+    button(items.length ? "btn-quiet btn-icon btn-small prj-side-add" : "btn-nav prj-side-label",
+      items.length ? "plus" : "folder", t("prj.new"), () => openForm(),
+      { "data-act": "prj-new", id: items.length ? null : "prj-side-title" }),
   );
   const row = (p) => {
     const n = counts.get(p.id) || 0;

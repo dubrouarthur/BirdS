@@ -3,7 +3,7 @@
 //   BIRD_URL=http://127.0.0.1:9477/ SHOTS=/tmp/shots node tests/e2e/projects.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks:
-//   - the sidebar's « Projets » section: absent on a first visit, then one label and a single « + » while there is
+//   - the sidebar's « Projets » section: absent on a first visit, then one labelled « Nouveau projet » action while there is
 //     no project; the creation dialog (a name is required, icon and colour optional, Échap closes it);
 //   - the project page: instructions (counter, cap, saved: said once, beside the button), a text file added (kept in
 //     IndexedDB, never localStorage), « Pour bien démarrer » (two steps), no toast over a new page, the title focused
@@ -97,7 +97,9 @@ const stored = (page) =>
       const firstId = (await stored(page)).convs[0]?.id;
       await openSide(page, narrow);
       if ((await page.locator(".prj-side").count()) !== 1) problems.push(`${name}: no « Projets » section`);
-      if ((await page.locator('.prj-side [data-act="prj-new"]').count()) !== 1) problems.push(`${name}: not a single « + »`);
+      const create = page.locator('.prj-side [data-act="prj-new"]');
+      if (await create.count() !== 1 || (await create.innerText()).trim() !== "Nouveau projet")
+        problems.push(`${name}: no visible « Nouveau projet » action`);
       if (await page.locator(".prj-side-list").count()) problems.push(`${name}: an empty list is shown`);
       await shot("side-empty", page.locator("#sidebar"));
 
