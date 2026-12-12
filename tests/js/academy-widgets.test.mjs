@@ -2,6 +2,7 @@
 // steps, spotting claims, the timeline keys, pledges, the toy machine learning, energy and work calculators. Every
 // figure comes from footprint-data.js (sourced), never invented here.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { EQUIVALENTS, FLOPS, GRIDS } from "../../birds/web/static/footprint-data.js";
@@ -124,6 +125,57 @@ test("energy: sourced figures only, readable units", () => {
   assert.equal(plain(energy.fmtEnergy(0.24, "fr")), "0,24 Wh");
   assert.ok(Object.values(GRIDS).every((g) => g.source && /^https:/.test(g.url)));
   assert.ok(EQUIVALENTS.length >= 3);
+});
+
+test("work: each prompt variant keeps a request and the example follows the selected details", () => {
+  for (const lang of ["fr", "en"]) {
+    const t = strings(work.STR, lang);
+    const unique = new Set();
+    for (let mask = 0; mask < 32; mask++) {
+      const active = Object.fromEntries(work.PARTS.map((part, i) => [part, Boolean(mask & (1 << i))]));
+      const request = work.build(active, t);
+      const { subject, body } = work.mail(active, t);
+      unique.add(body + subject);
+      assert.ok(request.includes(t(active.task ? "p_task" : "vague")));
+      for (const part of work.PARTS) assert.equal(request.includes(t("p_" + part)), active[part]);
+      assert.equal(body.includes(t("named")), active.context);
+      assert.equal(body.includes(t("sorry")), active.task);
+      assert.equal(body.includes(t("offer")), active.example);
+      assert.equal(body.includes(t("warm")), active.constraint);
+      assert.equal(Boolean(subject), active.format);
+      assert.equal(body.split("\n\n").length, active.format ? 3 : 1);
+    }
+    assert.equal(unique.size, 32);
+  }
+});
+
+test("work: all eight invitation paths preserve previous drafts and contain only chosen details", () => {
+  const usage = JSON.parse(readFileSync(new URL("../../birds/web/static/academy/courses/usage.json", import.meta.url)));
+  const { doc } = usage.lessons.find((l) => l.id === "iterer").sections
+    .flatMap((s) => s.blocks).find((b) => b.key === "versions").props;
+  for (const a of [0, 1]) for (const b of [0, 1]) for (const c of [0, 1]) {
+    const initial = { versions: [doc.start], shown: 0 };
+    const v2 = work.step(initial, a, doc);
+    const v3 = work.step(v2, b, doc);
+    const v4 = work.step(v3, c, doc);
+    assert.equal(v4.shown, 3);
+    assert.deepEqual(v4.versions.slice(0, 3), v3.versions);
+    assert.deepEqual(v3.versions.slice(0, 2), v2.versions);
+    assert.deepEqual(v2.versions.slice(0, 1), initial.versions);
+    assert.equal(work.step(v4, 0, doc), v4);
+    for (const lang of ["fr", "en"]) {
+      const full = v3.versions[2][lang];
+      assert.ok(full.startsWith(v2.versions[1][lang]));
+      assert.ok(full.endsWith(doc.steps[1][b].append[lang]));
+      assert.ok(!full.includes("…"));
+      const compact = v4.versions[3][lang];
+      assert.equal(compact.includes("•"), c === 1);
+      for (const [turn, selected] of [a, b].entries()) {
+        assert.ok(compact.includes(doc.steps[turn][selected].brief[lang]));
+        assert.ok(!compact.includes(doc.steps[turn][1 - selected].brief[lang]));
+      }
+    }
+  }
 });
 
 test("work: prompt builder, versions, framing and time saved", () => {

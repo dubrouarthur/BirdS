@@ -771,8 +771,31 @@ circle.aw-spot.is-on { fill: var(--s5); }
 
 /* work (work.js) */
 .aw-work { display: grid; gap: 12px; }
-.aw-built { padding: 14px 16px; border-radius: var(--radius-sm); background: var(--bg); border: 1px dashed var(--control-line); font-size: 0.95rem; white-space: pre-wrap; }
-.aw-versions { display: grid; gap: 10px; }
+.aw-prompt-builder, .aw-versions { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.aw-prompt-builder p, .aw-versions p { margin: 0; }
+.aw-progress, .aw-history, .aw-paper-title { display: flex; align-items: center; gap: 10px; font-size: .88rem; color: var(--accent-strong); }
+.aw-progress progress { flex: 1; min-width: 0; height: 12px; accent-color: var(--eco); }
+.aw-prompt-builder .aw-opt { display: inline-flex; gap: 6px; align-items: center; font-size: .88rem; padding: 8px 10px; }
+.aw-prompt-builder .aw-opt .ac-icon { border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+.aw-prompt-builder [aria-pressed=false] .ac-icon { background: transparent; color: transparent; border: 1px solid var(--control-line); }
+.aw-work .ac-guide { margin: 0; grid-template-columns: 52px minmax(0, 1fr); font-size: .92rem; gap: 10px; padding: 10px 12px; line-height: 1.45; }
+.aw-exchange { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 258px), 1fr)); gap: 12px; }
+.aw-draft, .aw-invite { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px;
+  background: var(--wool-blue); font-size: .94rem; line-height: 1.5; }
+.aw-draft > strong { color: var(--accent-strong); }
+.aw-draft .ac-btn { align-self: start; margin-top: auto; font-size: .88rem; background: var(--surface); }
+.aw-draft.is-reply { background: var(--wool-eco); }
+.aw-draft.is-reply > strong { color: var(--eco); }
+.aw-mail, .aw-invite p { white-space: pre-line; }
+.aw-mail strong { display: block; margin-bottom: 8px; }
+.aw-history { flex-wrap: wrap; gap: 6px; }
+.aw-history button { min-width: 44px; padding: 6px 10px; }
+.aw-history .aw-opt[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+.aw-invite { border: 1px solid var(--line); box-shadow: var(--shadow); background: var(--surface); min-height: 144px; font-size: 1rem; }
+.aw-paper-title { border-bottom: 1px solid var(--line); padding-bottom: 10px; font-weight: 700; }
+.aw-paper-title span { margin-left: auto; color: var(--muted); font-weight: 500; }
+.aw-choices { display: grid; gap: 10px; justify-items: start; }
+.aw-round { display: block; font-size: .85rem; color: var(--accent); margin-bottom: 4px; }
 .aw-frame-row { display: grid; grid-template-columns: minmax(100px, 160px) minmax(0, 1fr); gap: 10px; align-items: center; }
 .aw-radar { width: 100%; max-width: 320px; height: auto; display: block; margin: 0 auto; }
 .aw-radar-grid { fill: none; stroke: var(--line-strong); stroke-width: 1; }

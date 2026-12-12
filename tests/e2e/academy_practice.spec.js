@@ -1,0 +1,97 @@
+// .venv/bin/python scripts/serve.py --demo --port 9420
+// BIRD_URL=http://127.0.0.1:9420 node tests/e2e/academy_practice.spec.js
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+const origin = new URL(process.env.BIRD_URL || "http://127.0.0.1:9420").origin;
+assert.equal(new URL(origin).hostname, "127.0.0.1");
+
+async function practice(browser, lang, width) {
+  const fr = lang === "fr";
+  const page = await browser.newPage({
+    locale: lang, colorScheme: fr ? "light" : "dark", viewport: { width, height: 800 },
+  });
+  const errors = [];
+  page.setDefaultTimeout(7500);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  const loc = sel => page.locator(sel);
+  const open = async lesson => {
+    await page.goto(origin + (fr ? "/academie" : "/en/academy") + "/usage/" + lesson + "#ac-activity");
+    await loc("#ac-activity .aw-work").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+  };
+  const fits = async () => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    assert.ok(await loc("#ac-activity").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  };
+
+  await open("consigne");
+  const prompt = loc(".aw-built");
+  const base = await prompt.textContent();
+  const toggles = loc(".aw-prompt-builder .aw-opt");
+  assert.equal(await toggles.count(), 5);
+  for (let i = 0; i < 5; i++) {
+    await toggles.nth(i).press("Space");
+    assert.equal(await loc(".aw-progress progress").evaluate(el => el.value), i + 1);
+    if (!i) assert.ok((await prompt.textContent()).includes(base));
+    await fits();
+  }
+  assert.match(await loc(".aw-mail").textContent(), /4521/);
+  await loc(".aw-coach .is-happy").waitFor();
+  await toggles.nth(0).click();
+  assert.doesNotMatch(await loc(".aw-mail").textContent(), /4521/);
+  await loc(".aw-coach .is-thinking").waitFor();
+
+  await open("iterer");
+  const history = loc(".aw-history button");
+  const draft = loc(".aw-invite p");
+  const first = await draft.textContent();
+  const choose = async index => {
+    await loc(".aw-choices .aw-chip").nth(index).press("Enter");
+    await fits();
+  };
+  await choose(1);
+  const second = await draft.textContent();
+  await history.first().click();
+  assert.equal(await draft.textContent(), first);
+  await choose(0); // Return to the newest version before editing
+  assert.equal(await draft.textContent(), second);
+  await choose(0);
+  assert.ok((await draft.textContent()).startsWith(second));
+  await choose(1);
+  const compact = await draft.textContent();
+  assert.match(compact, /•/);
+  const venue = fr ? "maison de quartier" : "community centre";
+  assert.ok(!compact.includes(venue));
+  await choose(0); // Incorrect answer
+  await loc(".aw-choices .is-thinking").waitFor();
+  await choose(1);
+  await loc(".aw-choices .is-happy").waitFor();
+  await choose(0); // Add the confirmed time and place
+  assert.equal(await history.count(), 5);
+  assert.ok((await draft.textContent()).includes(venue));
+  await history.nth(3).click();
+  assert.equal(await draft.textContent(), compact);
+  await history.last().click();
+  await loc(".aw-choices .ac-btn").click();
+  assert.equal(await history.count(), 1);
+  assert.equal(await draft.textContent(), first);
+
+  for (const i of [0, 1, 0, 0]) await choose(i);
+  await loc(".aw-choices .is-happy").waitFor();
+  assert.equal(await history.count(), 4);
+  assert.ok((await draft.textContent()).includes(venue));
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("Academy practice OK", lang, width);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const lang of ["fr", "en"]) for (const width of [320, 1366]) await practice(browser, lang, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });

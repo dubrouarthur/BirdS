@@ -118,8 +118,8 @@
        "key": "prompt-builder",
        "props": {
         "prompt": {
-         "fr": "Activez les ingrédients un à un et regardez la consigne passer de vague à précise.",
-         "en": "Turn the ingredients on one by one and watch the prompt go from vague to precise."
+         "fr": "Un colis a du retard. Précisez votre consigne et observez ce qui change dans le mail.",
+         "en": "A parcel is late. Add details to your prompt and see how the email changes."
         }
        }
       },
@@ -568,8 +568,8 @@
        "key": "versions",
        "props": {
         "prompt": {
-         "fr": "Faites évoluer l'invitation en trois tours, puis cliquez sur une version précédente pour la relire.",
-         "en": "Develop the invitation over three rounds, then click an earlier version to read it again."
+         "fr": "Préparez une invitation en trois tours. Relisez chaque version avant de la diffuser.",
+         "en": "Prepare an invitation in three rounds. Review each version before sharing it."
         },
         "doc": {
          "start": {
@@ -580,13 +580,18 @@
           [
            {
             "label": {
-             "fr": "Ajoute l'heure et le lieu",
+             "fr": "Ajoute le créneau et le lieu",
              "en": "Add the time and place"
             },
             "text": {
              "fr": "Atelier de réparation de vélos samedi de 14 h à 17 h, cour de la maison de quartier. Venez nombreux.",
              "en": "Bike repair workshop on Saturday from 2 to 5 pm, in the community centre courtyard. Come along."
-            }
+            },
+            "brief": {
+             "fr": "Atelier vélo samedi de 14 h à 17 h, dans la cour de la maison de quartier.",
+             "en": "Bike workshop on Saturday from 2 to 5 pm in the community centre courtyard."
+            },
+            "timeAndPlace": true
            },
            {
             "label": {
@@ -594,8 +599,12 @@
              "en": "Make it warmer"
             },
             "text": {
-             "fr": "Votre vélo grince ou crève sans cesse ? Retrouvons-nous samedi pour le remettre en forme, ensemble et dans la bonne humeur !",
-             "en": "Does your bike squeak or keep getting flat tyres? Let's meet on Saturday to get it back in shape, together and in good spirits!"
+             "fr": "Une roue à plat ? Venez réparer votre vélo avec nous samedi. On vous montre comment faire !",
+             "en": "Flat tyre? Come and fix your bike with us this Saturday. We’ll show you how!"
+            },
+            "brief": {
+             "fr": "Venez réparer votre vélo avec nous samedi !",
+             "en": "Come and fix your bike with us this Saturday!"
             }
            }
           ],
@@ -605,9 +614,13 @@
              "fr": "Précise quoi apporter",
              "en": "Say what to bring"
             },
-            "text": {
-             "fr": "… Apportez votre vélo et, si possible, une chambre à air de rechange. Les outils sont fournis.",
-             "en": "… Bring your bike and, if you can, a spare inner tube. Tools are provided."
+            "append": {
+             "fr": "Apportez votre vélo et, si possible, une chambre à air de rechange. Les outils sont fournis.",
+             "en": "Bring your bike and, if you can, a spare inner tube. Tools are provided."
+            },
+            "brief": {
+             "fr": "Apportez votre vélo et, si possible, une chambre à air. Outils fournis.",
+             "en": "Bring your bike and a spare inner tube if possible. Tools provided."
             }
            },
            {
@@ -615,9 +628,13 @@
              "fr": "Ajoute que c'est gratuit",
              "en": "Add that it is free"
             },
-            "text": {
-             "fr": "… L'atelier est gratuit et ouvert à toutes et à tous, débutants bienvenus.",
-             "en": "… The workshop is free and open to everyone, beginners welcome."
+            "append": {
+             "fr": "L'atelier est gratuit et ouvert à toutes et à tous, débutants bienvenus.",
+             "en": "The workshop is free and open to everyone, beginners welcome."
+            },
+            "brief": {
+             "fr": "Gratuit pour tous, débutants bienvenus.",
+             "en": "Free for everyone, beginners welcome."
             }
            }
           ],
@@ -627,23 +644,21 @@
              "fr": "Version courte pour un message",
              "en": "Short version for a message"
             },
-            "text": {
-             "fr": "Samedi 14 h-17 h, maison de quartier : atelier vélo gratuit, outils fournis. Venez avec votre vélo !",
-             "en": "Saturday 2-5 pm, community centre: free bike workshop, tools provided. Bring your bike!"
-            }
+            "format": "message"
            },
            {
             "label": {
              "fr": "Mets-le en liste",
              "en": "Turn it into a list"
             },
-            "text": {
-             "fr": "Atelier vélo · samedi 14 h-17 h\n• Maison de quartier, dans la cour\n• Outils fournis, gratuit\n• Apportez votre vélo",
-             "en": "Bike workshop · Saturday 2-5 pm\n• Community centre, in the courtyard\n• Tools provided, free\n• Bring your bike"
-            }
+            "format": "list"
            }
           ]
-         ]
+         ],
+         "details": {
+          "fr": "Rendez-vous de 14 h à 17 h dans la cour de la maison de quartier.",
+          "en": "Meet us from 2 to 5 pm in the community centre courtyard."
+         }
         }
        }
       },

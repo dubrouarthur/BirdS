@@ -3,19 +3,40 @@
 // roi-calc (the learner's own figures before / after: nothing invented).
 
 import { REFERENCES } from "../../footprint-data.js";
-import { add, button, fill, h, live, num, prompt, s, strings, tr, urlLine } from "./kit.js";
+import { guide } from "../js/guide.js";
+import { add, button, fill, h, icon, live, num, prompt, s, strings, tr, urlLine } from "./kit.js";
 
 export const STR = {
   fr: {
-    vague: "Écris un mail à un client.", parts: "Ajoutez des précisions", precision: (n) => `Précision : ${n} sur 5`,
-    copy: "Copier la consigne", copied: "Consigne copiée.", result: "Votre consigne",
-    context: "Contexte", task: "Tâche précise", format: "Format", example: "Exemple", constraint: "Ton et contrainte",
-    p_context: "Je suis responsable du service client d'une librairie en ligne ; la commande 4521 de Mme Martin a cinq jours de retard.",
-    p_task: "Écris-lui un mail d'excuses qui explique le retard et propose une solution.",
-    p_format: "Trois paragraphes courts, un objet de moins de 60 caractères.",
-    p_example: "Exemple de solution : livraison offerte sur sa prochaine commande.",
-    p_constraint: "Ton chaleureux et professionnel, pas de jargon, signé « L'équipe Lectures ».",
-    version: (n) => `Version ${n}`, choose: "Choisissez la suite :", now: "Version affichée", restart: "Recommencer",
+    vague: "Écris un mail à un client.", parts: "Précisions", precision: (n) => `${n} sur 5`,
+    copy: "Copier la consigne", copied: "Consigne copiée", manual: "Sélectionnez la consigne pour la copier.", result: "Votre consigne",
+    context: "Contexte", task: "Tâche", format: "Format", example: "Exemple", constraint: "Ton et signature",
+    p_context: "Je travaille en librairie. La commande 4521 de Mme Martin a cinq jours de retard.",
+    p_task: "Écris un mail d’excuses pour le retard de livraison et propose une solution sans inventer la cause.",
+    p_format: "Un objet court et trois paragraphes.",
+    p_example: "La librairie m’autorise par exemple à offrir la livraison sur la prochaine commande.",
+    p_constraint: "Adopte un ton chaleureux et signe « L’équipe Lectures ».",
+    hint_context: "Pour qui écrivez-vous ? Ajoutez le contexte pour personnaliser le mail.",
+    hint_task: "Quel est votre objectif ? Précisez la tâche pour demander des excuses.",
+    hint_format: "Ajoutez le format pour distinguer l’objet du corps du message.",
+    hint_example: "Quelle solution pouvez-vous offrir ? Donnez un exemple autorisé.",
+    hint_constraint: "Choisissez un ton et une signature pour que la cliente sache qui lui écrit.",
+    ready: "Avant l’envoi, vérifiez le retard et le geste commercial. Retirez une précision pour voir son effet.",
+    preview: "Exemple de mail", subject: "Suivi de la commande 4521", genericSubject: "Suivi de votre commande",
+    named: "Bonjour Madame Martin,", greeting: "Bonjour,",
+    order: "Votre commande 4521 a cinq jours de retard.", generic: "Je reste à votre disposition pour toute question.",
+    sorry: "Nous vous prions de nous excuser pour ce retard.", solution: "Vous pouvez nous contacter pour trouver une solution.",
+    offer: "Nous vous offrons la livraison sur votre prochaine commande.",
+    warm: "Merci de votre confiance !\nL’équipe Lectures", close: "Bien cordialement.",
+    version: (n) => `Version ${n}`, restart: "Recommencer", review: "Relire une version",
+    invitation: "Invitation", turn: (n, max) => `Tour ${n} sur ${max}`,
+    previous: "Vous relisez une version précédente.", latest: "Revenir à la dernière version",
+    first: "Comment améliorer ce premier jet ?", next: "Quelle information ajouter ?", last: "Comment partager l’invitation ?",
+    check: "Peut-on savoir où aller et à quelle heure ?", yes: "Oui", no: "Non",
+    retry: "Relisez l’invitation. Repérez un horaire et une adresse ou un lieu précis.",
+    details: "Bien vu, le jour seul ne suffit pas. L’organisateur confirme le créneau et le lieu.",
+    repair: "Ajouter ces précisions", repaired: "L’invitation est complète. Comparez-la à la version précédente pour vérifier que rien n’a disparu.",
+    verified: "Exact ! Le créneau et le lieu sont toujours là. Comparez le résultat au brouillon en sélectionnant la première version.",
     sliders: "Notez votre projet de 1 à 5", advice: "Recommandations (règles affichées)",
     value: "Valeur attendue", data: "Données disponibles", risk: "Risques (erreurs, personnes concernées)", energy: "Énergie et coût", measure: "Mesure du résultat",
     r_value: "Valeur ≤ 2 : cherchez d'abord un cas d'usage plus utile.",
@@ -31,15 +52,35 @@ export const STR = {
     worse: (m) => `Temps supplémentaire par semaine · ${m} min.`, same: "Le temps de travail reste identique.",
   },
   en: {
-    vague: "Write an email to a customer.", parts: "Add details", precision: (n) => `Precision: ${n} out of 5`,
-    copy: "Copy the prompt", copied: "Prompt copied.", result: "Your prompt",
-    context: "Context", task: "Precise task", format: "Format", example: "Example", constraint: "Tone and constraint",
-    p_context: "I run customer service for an online bookshop; Ms Martin's order 4521 is five days late.",
-    p_task: "Write her an apology email that explains the delay and offers a solution.",
-    p_format: "Three short paragraphs, a subject line under 60 characters.",
-    p_example: "Example of a solution: free delivery on her next order.",
-    p_constraint: "Warm and professional tone, no jargon, signed \"The Lectures team\".",
-    version: (n) => `Version ${n}`, choose: "Choose what comes next:", now: "Version shown", restart: "Start again",
+    vague: "Write an email to a customer.", parts: "Details", precision: (n) => `${n} of 5`,
+    copy: "Copy the prompt", copied: "Prompt copied", manual: "Select the prompt to copy it.", result: "Your prompt",
+    context: "Context", task: "Task", format: "Format", example: "Example", constraint: "Tone and signature",
+    p_context: "I work at a bookshop. Ms Martin’s order 4521 is five days late.",
+    p_task: "Write an email apologising for the delivery delay and offer a solution without guessing the cause.",
+    p_format: "A short subject line and three paragraphs.",
+    p_example: "For example, the bookshop allows me to offer free delivery on the next order.",
+    p_constraint: "Use a warm tone and sign it “The Lectures team”.",
+    hint_context: "Who are you writing to? Add context to personalise the email.",
+    hint_task: "What do you want to achieve? Specify the task to ask for an apology.",
+    hint_format: "Add a format to separate the subject line from the message.",
+    hint_example: "What can you offer? Give an example you’re authorised to use.",
+    hint_constraint: "Choose a tone and signature so the customer knows who is writing.",
+    ready: "Check the delay and the offer before sending. Remove a detail to see its effect.",
+    preview: "Example email", subject: "Update on order 4521", genericSubject: "About your order",
+    named: "Hello Ms Martin,", greeting: "Hello,",
+    order: "Your order 4521 is five days late.", generic: "Please let me know if you have any questions.",
+    sorry: "We apologise for the delay.", solution: "Please contact us so we can find a solution.",
+    offer: "Your next order will ship free of charge.",
+    warm: "Thank you for shopping with us!\nThe Lectures team", close: "Kind regards",
+    version: (n) => `Version ${n}`, restart: "Start again", review: "Review a version",
+    invitation: "Invitation", turn: (n, max) => `Round ${n} of ${max}`,
+    previous: "You’re reading an earlier version.", latest: "Return to the latest version",
+    first: "How would you improve this draft?", next: "Which detail would you add?", last: "How will you share the invitation?",
+    check: "Can you tell where and when to turn up?", yes: "Yes", no: "No",
+    retry: "Read the invitation again. Look for a time and a specific location.",
+    details: "Good catch, the day alone isn’t enough. The organiser confirms the time and place.",
+    repair: "Add these details", repaired: "The invitation is complete. Compare it to the previous version to check that nothing was lost.",
+    verified: "That’s right! The time and place are still there. Select the first version to compare the result with your draft.",
     sliders: "Rate your project from 1 to 5", advice: "Recommendations (rules shown)",
     value: "Expected value", data: "Available data", risk: "Risks (errors, people affected)", energy: "Energy and cost", measure: "Measuring the result",
     r_value: "Value ≤ 2: first look for a more useful use case.",
@@ -58,80 +99,167 @@ export const STR = {
 
 export const PARTS = ["context", "task", "format", "example", "constraint"];
 
-/** Pure: the prompt built from the switches that are on (the vague prompt when none is). */
+// Keep a real request even if the learner only supplies context, format or tone.
 export function build(on, t) {
-  const kept = PARTS.filter((p) => on[p]);
-  return kept.length ? kept.map((p) => t(`p_${p}`)).join(" ") : t("vague");
+  return PARTS.map((part) => on[part] ? t(`p_${part}`) : part === "task" ? t("vague") : "").filter(Boolean).join(" ");
+}
+
+// Deliberately a local, labelled worked example, not a call to the model.
+export function mail(on, t) {
+  return {
+    subject: on.format ? t(on.context ? "subject" : "genericSubject") : "",
+    body: [
+      t(on.context ? "named" : "greeting"),
+      [on.context ? t("order") : !on.task && t("generic"), on.task && t("sorry"),
+        on.example ? t("offer") : on.task && t("solution")].filter(Boolean).join(" "),
+      t(on.constraint ? "warm" : "close"),
+    ].join(on.format ? "\n\n" : " "),
+  };
 }
 
 /** Pure: a short key naming the combination (« c1t1f0e0k1 »), stable for tests and analytics-free variants. */
 const LETTER = { context: "c", task: "t", format: "f", example: "e", constraint: "k" };
 export const variantKey = (on) => PARTS.map((p) => `${LETTER[p]}${on[p] ? 1 : 0}`).join("");
 
-function promptBuilder(el, props, ctx, t) {
-  const lang = ctx.lang;
-  const on = Object.fromEntries(PARTS.map((p) => [p, false]));
+function promptBuilder(el, props, { lang }, t) {
+  const on = {};
   const say = live(el);
-  const out = h("blockquote", { class: "aw-built" });
-  const gauge = h("div", { class: "aw-bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "5" }, h("span"));
-  const label = h("p", { class: "aw-muted" });
-  const draw = () => {
+  const out = h("p", { class: "aw-built" });
+  const preview = h("div", { class: "aw-mail" });
+  const gauge = h("progress", { max: PARTS.length, value: 0, "aria-label": t("parts") });
+  const label = h("strong");
+  const hint = h("div", { class: "aw-coach" });
+  const copy = button(t("copy"), async () => {
+    const text = out.textContent;
+    let message;
+    try {
+      await navigator.clipboard.writeText(text);
+      message = t("copied");
+    } catch {
+      message = t("manual");
+    }
+    if (text !== out.textContent) return;
+    copy.textContent = message;
+    say(message);
+  }, { class: "ac-btn ac-btn-quiet" });
+
+  const draw = (announce = true) => {
     const n = PARTS.filter((p) => on[p]).length;
+    const next = PARTS.find((part) => !on[part]);
+    const tip = t(next ? `hint_${next}` : "ready");
+    const example = mail(on, t);
     out.textContent = build(on, t);
-    gauge.firstChild.style.setProperty("width", `${(n / 5) * 100}%`);
-    gauge.setAttribute("aria-valuenow", String(n));
-    gauge.setAttribute("aria-label", t("precision", n));
+    copy.textContent = t("copy");
+    gauge.value = n;
     label.textContent = t("precision", n);
+    fill(preview, example.subject && h("strong", { text: example.subject }), h("p", { text: example.body }));
+    fill(hint, guide(next ? "thinking" : "happy", tip, { lang }));
+    if (announce) say(`${label.textContent}. ${tip}`);
   };
-  add(el, prompt(tr(props.prompt, lang)), h("p", { class: "aw-muted", text: t("parts") }),
-    h("div", { class: "aw-options", role: "group", "aria-label": t("parts") }, PARTS.map((p) => h("button", {
-      type: "button", class: "aw-opt", "aria-pressed": "false",
-      on: { click: (ev) => { on[p] = !on[p]; ev.currentTarget.setAttribute("aria-pressed", String(on[p])); draw(); say(`${t(p)} : ${on[p] ? "✓" : "–"}. ${label.textContent}`); } } }, t(p)))),
-    label, gauge, h("p", { class: "aw-label", text: t("result") }), out,
-    h("p", { class: "aw-actions" }, button(t("copy"), async () => {
-      try { await navigator.clipboard.writeText(out.textContent); say(t("copied")); } catch { /* clipboard refused */ }
-    }, { class: "ac-btn ac-btn-quiet" })));
-  draw();
+
+  const switches = PARTS.map((part) => button([icon("check"), t(part)], (ev) => {
+    on[part] = !on[part];
+    ev.currentTarget.setAttribute("aria-pressed", String(on[part]));
+    draw();
+  }, { class: "aw-opt", "aria-pressed": "false" }));
+  add(el, prompt(tr(props.prompt, lang)),
+    h("div", { class: "aw-progress" }, gauge, label),
+    h("div", { class: "aw-options", role: "group", "aria-label": t("parts") }, switches),
+    hint,
+    h("div", { class: "aw-exchange" },
+      h("div", { class: "aw-draft" }, h("strong", { text: t("result") }), out, copy),
+      h("div", { class: "aw-draft is-reply" }, h("strong", { text: t("preview") }), preview)));
+  draw(false);
 }
 
-const DOC = {
-  start: { fr: "Réunion d'équipe jeudi. Ordre du jour : budget, planning, divers.", en: "Team meeting Thursday. Agenda: budget, schedule, other business." },
-  steps: [
-    [{ label: { fr: "Ajoute l'heure et le lieu", en: "Add the time and place" }, text: { fr: "Réunion d'équipe jeudi à 10 h, salle Garance. Ordre du jour : budget, planning, divers.", en: "Team meeting Thursday at 10 am, Garance room. Agenda: budget, schedule, other business." } },
-      { label: { fr: "Rends-le plus chaleureux", en: "Make it warmer" }, text: { fr: "Bonjour à toutes et à tous ! Retrouvons-nous jeudi pour faire le point : budget, planning et vos sujets.", en: "Hello everyone! Let's meet on Thursday to take stock: budget, schedule and your topics." } }],
-    [{ label: { fr: "Ajoute une durée par point", en: "Add a time per item" }, text: { fr: "… Budget (15 min), planning (20 min), divers (10 min).", en: "… Budget (15 min), schedule (20 min), other business (10 min)." } },
-      { label: { fr: "Demande les sujets à l'avance", en: "Ask for topics in advance" }, text: { fr: "… Envoyez vos sujets « divers » avant mercredi midi.", en: "… Send your \"other business\" topics before Wednesday noon." } }],
-    [{ label: { fr: "Version courte pour la messagerie", en: "Short version for chat" }, text: { fr: "Jeudi 10 h, salle Garance : budget, planning, divers. Vos sujets avant mercredi midi !", en: "Thursday 10 am, Garance room: budget, schedule, other business. Your topics before Wednesday noon!" } },
-      { label: { fr: "Mets-le en liste", en: "Turn it into a list" }, text: { fr: "Jeudi 10 h · salle Garance\n• Budget (15 min)\n• Planning (20 min)\n• Divers (10 min)", en: "Thursday 10 am · Garance room\n• Budget (15 min)\n• Schedule (20 min)\n• Other business (10 min)" } }],
-  ],
-};
+const bilingual = (text) => ({ fr: text("fr"), en: text("en") });
+const append = (prev, addition, sep = " ") => bilingual((lang) => tr(prev, lang) + sep + tr(addition, lang));
 
-/** Pure: the next state of the document after choosing option `choice` at the current step. */
-export function step(state, choice, doc = DOC) {
-  const opts = doc.steps[state.versions.length - 1];
-  if (!opts || !opts[choice]) return state;
-  return { versions: [...state.versions, opts[choice].text], shown: state.versions.length };
+// Preserve a complete snapshot for each turn. The final message contains only the
+// short forms of details selected by the learner, never facts from another path.
+export function step(state, choice, doc) {
+  const { versions } = state;
+  const option = doc?.steps[versions.length - 1]?.[choice];
+  if (!option) return state;
+  let text = option.text;
+  if (option.append) text = append(versions.at(-1), option.append);
+  if (option.format) text = bilingual((lang) => {
+    const items = state.choices.map((i, turn) => tr(doc.steps[turn][i].brief, lang));
+    return option.format === "list" ? items.map((item) => `• ${item}`).join("\n") : items.join(" ");
+  });
+  const next = { versions: [...versions, text], shown: versions.length };
+  if (option.brief || option.format) next.choices = [...(state.choices || []), choice];
+  return next;
 }
 
-function versions(el, props, ctx, t) {
-  const lang = ctx.lang;
-  const doc = props.doc || DOC;
-  let st = { versions: [doc.start], shown: 0 };
+function versions(el, { prompt: instruction, doc }, { lang }, t) {
+  const initial = () => ({ versions: [doc.start], shown: 0 });
+  let st = initial();
+  let feedback = "";
   const say = live(el);
-  const box = h("div", { class: "aw-versions" });
-  const draw = () => {
-    const opts = doc.steps[st.versions.length - 1];
-    fill(box,
-      h("ol", { class: "aw-vtl" }, st.versions.map((_, i) => h("li", {}, h("button", {
-        type: "button", class: "aw-opt", "aria-pressed": String(i === st.shown), on: { click: () => { st = { ...st, shown: i }; draw(); } } }, t("version", i + 1))))),
-      h("p", { class: "aw-muted", text: `${t("now")} : ${t("version", st.shown + 1)}` }),
-      h("pre", { class: "aw-doc", text: tr(st.versions[st.shown], lang) }),
-      opts ? h("div", {}, h("p", { class: "aw-prompt", text: t("choose") }), h("div", { class: "aw-options aw-chips" }, opts.map((o, i) => h("button", {
-        type: "button", class: "aw-chip", on: { click: () => { st = step(st, i, doc); draw(); say(`${t("version", st.versions.length)} : ${tr(st.versions[st.shown], lang)}`); } } }, tr(o.label, lang)))))
-        : button(t("restart"), () => { st = { versions: [doc.start], shown: 0 }; draw(); }, { class: "ac-btn ac-btn-quiet" }));
+  const history = h("div", { class: "aw-history", role: "group", "aria-label": t("review") });
+  const preview = h("div", { class: "aw-invite" });
+  const controls = h("div", { class: "aw-choices" });
+  const action = (label, fn) => button(label, fn, { class: "aw-chip" });
+  const restart = button(t("restart"), () => {
+    st = initial();
+    feedback = "";
+    draw();
+  }, { class: "ac-btn ac-btn-quiet" });
+
+  const check = () => {
+    const complete = Boolean(doc.steps[0][st.choices[0]].timeAndPlace);
+    const answer = (yes) => {
+      feedback = yes !== complete ? "retry" : complete ? "verified" : "details";
+      draw();
+    };
+    const repair = () => {
+      const prefix = doc.steps[2][st.choices[2]].format === "list" ? "\n• " : " ";
+      const fixed = append(st.versions.at(-1), doc.details, prefix);
+      st = { ...st, versions: [...st.versions, fixed], shown: st.versions.length };
+      feedback = "repaired";
+      draw();
+    };
+    const solved = feedback && feedback !== "retry";
+    fill(controls, !solved && h("strong", { text: t("check") }),
+      feedback && guide(solved ? "happy" : "thinking", t(feedback) + (feedback === "details" ? " " + tr(doc.details, lang) : ""), { lang }),
+      h("div", { class: "aw-options" }, solved ?
+        [feedback === "details" && action(t("repair"), repair), restart] :
+        [action(t("yes"), () => answer(true)), action(t("no"), () => answer(false))]));
   };
-  add(el, prompt(tr(props.prompt, lang)), box);
-  draw();
+
+  const draw = (focus = true) => {
+    const last = st.versions.length - 1;
+    const display = tr(st.versions[st.shown], lang);
+    const choices = doc.steps[last];
+    const version = t("version", st.shown + 1);
+    fill(history, st.versions.map((_, i) => button(`V${i + 1}`, () => {
+      st.shown = i;
+      draw();
+    }, { class: "aw-opt", "aria-label": t("version", i + 1), "aria-pressed": String(st.shown === i) })));
+    fill(preview, h("div", { class: "aw-paper-title" }, icon("book"), t("invitation"), h("span", { text: version })),
+      h("p", { text: display }));
+    if (st.shown !== last) {
+      fill(controls, h("span", { class: "aw-muted", text: t("previous") }),
+        action(t("latest"), () => { st.shown = last; draw(); }));
+    } else if (choices) {
+      fill(controls, h("strong", {}, h("span", { class: "aw-round", text: t("turn", last + 1, doc.steps.length) }),
+        t(["first", "next", "last"][last])),
+        h("div", { class: "aw-options" }, choices.map((choice, i) => action(tr(choice.label, lang), () => {
+          st = step(st, i, doc);
+          draw();
+        }))));
+    } else if (doc.details && st.choices) check();
+    else fill(controls, restart);
+    if (focus) {
+      history.children[st.shown].focus();
+      const message = controls.querySelector(".ac-guide") || controls.firstChild;
+      say(`${version}. ${display} ${message.textContent}`);
+    }
+  };
+
+  add(el, prompt(tr(instruction, lang)), history, preview, controls);
+  draw(false);
 }
 
 export const CRITERIA = ["value", "data", "risk", "energy", "measure"];
