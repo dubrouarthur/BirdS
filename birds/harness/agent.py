@@ -1570,6 +1570,7 @@ READ_TOOLS = ("web_search", "read_page", "read_file")
 SHRUNK_RESULT = 1500  # characters kept of an old tool result when the context overflows
 SHRUNK_TURN = 400  # and of an earlier turn of the conversation
 _SHRUNK_MARK = "\n[truncated: context full]"
+MAX_CONTEXT_RETRIES = 3  # consecutive refusals of one step, never a budget across successful steps
 
 
 # The reasoning of a turn's tool steps is replayed after the request (chat_template.jinja: every step's
@@ -1610,12 +1611,60 @@ def trim_reasoning(messages: list[dict], turn_at: int = 0, *, keep: int = THINK_
     return True
 
 
-def shrink_messages(messages: list[dict], turn_at: int = 0) -> bool:
-    """Make a conversation that overflowed the model's context smaller, in place; False when nothing is left to
-    give up. In order: the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
+def context_gap(error: EndpointError, prompt: str, output: int) -> int:
+    """Characters to recover from this rejected prompt. Zero means no reliable measurement."""
+    used, window = error.input_tokens, error.context
+    if not all(type(n) is int and 0 < n <= 10**9 for n in (used, window)) or not prompt:
+        return 0
+    # Leave the same output reserve as _fit_window and the endpoint client's 32-token allowance.
+    # The removed block can be less dense than the full prompt, so allow a small bounded margin.
+    gap = used + min(output, int(RESERVE_AT * window)) + 32 - window
+    if gap <= 0:
+        return 0
+    return int((gap + min(256, 32 + gap // 20)) * min(6.0, max(1.0, len(prompt) / used)))
+
+
+def _shrink_gap(messages: list[dict], turn_at: int, gap: int, thinking: bool) -> bool:
+    """Recover the measured deficit in one pass. Keep indexes, call/result pairing, the latest
+    parallel batch, user instructions (including steers) and the conversation before this turn."""
+    steps = [(i, m) for i, m in enumerate(messages) if i > turn_at and m.get("role") == "assistant"]
+    left = gap
+    if thinking:  # no reasoning is replayed in a non-thinking prompt
+        # A steer may have moved the start of the replay past some older calls.
+        last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=turn_at)
+        for i, step in steps[:-THINK_KEEP]:
+            text = step.get("reasoning_content")
+            if i > last_user and isinstance(text, str) and text:
+                step["reasoning_content"] = ""
+                left -= len(text)
+                if left <= 0:
+                    return True
+    # The work loop records file reads by message index. Elide payloads, never the messages
+    # themselves. Both ends matter: the untrusted-data notice and the failure at the bottom.
+    groups = [(i, m["tool_calls"]) for i, m in steps if m.get("tool_calls")]
+    for i, calls in groups[:-1]:
+        results = messages[i + 1 : i + 1 + len(calls)]
+        if len(results) != len(calls) or any(m.get("role") != "tool" for m in results):
+            continue
+        for result in results:
+            text = result.get("content")
+            if isinstance(text, str) and len(text) > SHRUNK_TURN:
+                result["content"] = guard.truncate_both(text, max(SHRUNK_TURN, len(text) - left))
+                left -= len(text) - len(result["content"])
+                if left <= 0:
+                    return True
+    return left < gap
+
+
+def shrink_messages(messages: list[dict], turn_at: int = 0, *, gap_chars: int = 0, thinking: bool = True) -> bool:
+    """Make a conversation that overflowed the model's context smaller, in place. If measured, recover
+    the gap from older steps. Otherwise use the existing tiers, returning False when exhausted:
+    the reasoning of the turn's older tool steps (all but the last THINK_KEEP) is cut to its end,
     then dropped (``trim_reasoning``); every tool result but the last is cut to SHRUNK_RESULT characters; then the
     last one to twice that; then the earlier turns (before ``turn_at``, the current request) keep their first lines
     only. The system message, the request and the order of the messages never change (indexes stay valid)."""
+    if gap_chars > 0:
+        return _shrink_gap(messages, turn_at, gap_chars, thinking)
     if trim_reasoning(messages, turn_at, whole=True):
         return True
     tools = [m for m in messages if m.get("role") == "tool" and isinstance(m.get("content"), str)]
@@ -3482,6 +3531,7 @@ class Agent:
         self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))
 
         steer_box = getattr(self, "_steer_box", None) if af else None  # « Envoyer maintenant à l'agent »
+        context_retries = 0
         while True:
             if not queue:  # ---- ask the model
                 if steer_box is not None:
@@ -3590,14 +3640,14 @@ class Agent:
                         if rinfo is not None:
                             rinfo.setdefault("issues", []).append({"kind": "selfcheck", "detail": f"endpoint:{e.kind}"})
                         break
-                    if e.kind in ("context_full", "context_too_long") and shrink_messages(messages, turn_at):
-                        # the conversation, the attachments and the pages read no longer fit in the model's context:
-                        # the oldest tool results are cut short, then the oldest turns leave, and the step is asked
-                        # again. The person gets an answer, not « ouvrez une nouvelle conversation »
-                        run.shrunk += 1
-                        if self._live is not None and self._live.streamed and hooks.on_reset:
-                            self._reset("retry")
-                        continue
+                    if e.kind in ("context_full", "context_too_long") and context_retries < MAX_CONTEXT_RETRIES:
+                        gap = context_gap(e, prompt, cfg.max_tokens + (self._extra_tokens if step_thinking else 0))
+                        if shrink_messages(messages, turn_at, gap_chars=gap, thinking=step_thinking):
+                            context_retries += 1
+                            run.shrunk += 1
+                            if self._live is not None and self._live.streamed and hooks.on_reset:
+                                self._reset("retry")
+                            continue
                     live = self._live
                     cut_mid = e.kind in ("unreachable", "server") and e.status != 429
                     reading = live is not None and live.state == "text" and bool(live.shown.strip())
@@ -3619,6 +3669,7 @@ class Agent:
                     else:
                         content = ""
                     break
+                context_retries = 0
                 run.usage.append(
                     {
                         k: out.get(k)

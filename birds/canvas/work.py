@@ -953,7 +953,7 @@ class Loop:
 
     def run(self, messages: list[dict] | None = None, *, resume: dict | None = None, decision: bool | None = None):
         from birds.harness import extras, guard, meter, repair
-        from birds.harness.agent import Run, Step, shrink_messages
+        from birds.harness.agent import MAX_CONTEXT_RETRIES, Run, Step, context_gap, shrink_messages
         from birds.harness.config import Context
         from birds.harness.llm import EndpointError
         from birds.parse import dangling_call, parse_output
@@ -1282,6 +1282,7 @@ class Loop:
             return {id(c): r for (c, _, _), r in zip(batch, got, strict=True)}
 
         pre: dict = {}
+        context_retries = gap_chars = 0
         while True:
             if hooks.cancel is not None and hooks.cancel.is_set():
                 return finish("stopped", content)
@@ -1317,8 +1318,15 @@ class Loop:
                 est = max(20.0, 1.3 * (sum(mem["speed"][-3:]) / len(mem["speed"][-3:]))) if mem["speed"] else 20.0
                 if self.clock() + est > segment_end:
                     return pause(None, "continue")  # never a generation cut by the request's end: the page continues
-                think = self.thinking and not mem.pop("plain", False)
-                prompt, room = fit(think)
+                if not context_retries:  # a continuation requested without reasoning stays that way on retry
+                    think = self.thinking and not mem.pop("plain", False)
+                if gap_chars:
+                    # The last refusal already triggered a measured reduction. Running the proactive
+                    # compactor again here could discard more recent reads, or ask for a summary.
+                    prompt = render_prompt(agent.tok, messages, offered, think)
+                    room = room_for(prompt)
+                else:
+                    prompt, room = fit(think)
                 if window and room < OUT_MIN:
                     # nothing left to give up and no room to write: said plainly, never an overflow sent to the engine
                     return finish("budget", wrap_up("budget", why=CONTEXT_FULL[lang]))
@@ -1326,15 +1334,24 @@ class Loop:
                 try:
                     out, stream = generate(prompt, think, hard_end, room)
                 except EndpointError as e:
-                    if e.kind in ("context_full", "context_too_long"):
-                        short = window and cpt() > 1.5
-                        if short:  # the estimate counted too few tokens: the next fit compacts further
-                            mem["cpt"] = round(max(1.5, cpt() * 0.8), 3)
-                        if shrink_messages(messages, turn_at) or short:
+                    if e.kind in ("context_full", "context_too_long") and context_retries < MAX_CONTEXT_RETRIES:
+                        gap_chars = context_gap(e, prompt, room + MARGIN)
+                        if gap_chars:
+                            window = min(window or e.context, e.context)
+                            mem["cpt"] = round(min(4.5, max(1.5, len(prompt) / e.input_tokens)), 3)
+                            short = room_for(prompt) < room
+                        else:
+                            short = window and cpt() > 1.5
+                            if short:  # no counts from the endpoint: retain the conservative estimate
+                                mem["cpt"] = round(max(1.5, cpt() * 0.8), 3)
+                        if shrink_messages(messages, turn_at, gap_chars=gap_chars, thinking=think) or short:
+                            context_retries += 1
+                            run.shrunk += 1
                             continue
                     if e.kind == "timeout":
                         return pause(None, "continue")
                     raise
+                context_retries = gap_chars = 0
                 fresh = False
                 mem["speed"] = [*mem["speed"][-4:], round(self.clock() - t_gen, 1)]
                 text = out.get("text") or ""

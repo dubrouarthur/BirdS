@@ -648,6 +648,31 @@ def test_without_a_known_window_the_loop_behaves_as_before(project, tmp_path):
     assert all(g["max_tokens"] == 1024 for g in llm.seen)
 
 
+def test_measured_overflow_keeps_the_latest_parallel_reads_and_the_project_request(project, tmp_path):
+    store, token, repo = project
+    names = [f"js/table{i}.js" for i in range(3)]
+    repo.commit({**repo.files_at(), **{p: BIG.encode() for p in names}}, "Ajoute trois tableaux")
+    ask = "Lis les trois tableaux, sans modifier les fichiers."
+    reads = [call("project_read", path=p, from_line=1, to_line=130) for p in names]
+    limits = []
+
+    def reject(prompt):
+        used = len(prompt) // 3
+        limits.append(used - 350)
+        raise EndpointError("context_full", "too long", context=limits[-1], input_tokens=used)
+
+    loop, msgs, llm = loop_for(store, token, [reads[0], "\n".join(reads[1:]), reject, "Fait."], tmp_path, ask=ask,
+                               policy=workmod.WorkPolicy(no_progress=99, end_gates=0))
+    run = loop.run(msgs)
+    assert run.stop_reason == "answer" and run.shrunk == 1 and len(llm.seen) == 4
+    assert llm.seen[-1]["tokens"] + llm.seen[-1]["max_tokens"] <= limits[0]
+    assert run.messages[1]["content"] == ask and one_result_per_call(run.messages)
+    assert len(run.steps) == 3 and run.report["work"]["parallel_reads"] == 2
+    earlier, *latest = results(run)
+    assert "characters cut" in earlier
+    assert all("value_0" in s and "value_129" in s and "characters cut" not in s for s in latest)
+
+
 # ------------------------------------------------------------------ 10. the to-do list, and 9. the prompts
 
 
