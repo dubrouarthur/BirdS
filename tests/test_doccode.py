@@ -274,7 +274,8 @@ def test_with_make_word_the_templates_are_only_loadable_and_a_search_points_to_i
              for n, d in (("make_document", "Make a Word document report."), ("make_sheet", "Make a spreadsheet."),
                           ("web_search", "Search the web."))]  # fmt: skip
     shown, later = agentfirst.split(tools, docs=True)
-    assert "make_document" not in shown and {t["function"]["name"] for t in later} == {"make_document", "make_sheet"}
+    assert "make_document" not in shown and {t["function"]["name"] for t in later} == {"make_document"}
+    assert "make_sheet" not in shown  # one spreadsheet system (owner, 12/12/2026): a table is make_excel, never the old sheet
     shown4b, later4b = agentfirst.split(tools)
     assert "make_document" in shown4b and not later4b
     agent = SimpleNamespace(tools=tools)
@@ -345,7 +346,9 @@ def test_with_make_word_the_canvas_no_longer_offers_documents_or_sheets():
         return tool["function"]["parameters"]["properties"]["kind"]["enum"]
 
     assert kinds(True) == ["deck", "code"]
-    assert {"doc", "sheet"} <= set(kinds(False))
+    # one spreadsheet system (owner, 12/12/2026): never a canvas sheet, even without Bird's computer (make_sheet
+    # then writes the .xlsx and it opens in the Classeur)
+    assert "doc" in kinds(False) and "sheet" not in kinds(False)
 
 
 def test_the_render_profile_sets_the_persons_locale_where_libreoffice_reads_it():

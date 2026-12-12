@@ -1,0 +1,3406 @@
+{
+ "id": "consomme",
+ "order": 3,
+ "level": 1,
+ "hero": "ile-energie",
+ "title": {
+  "fr": "Pourquoi l'IA consomme",
+  "en": "Why AI uses energy"
+ },
+ "lead": {
+  "fr": "Électricité, eau, carbone : ce que coûte une réponse, et comment un modèle léger rapproche les besoins de l'énergie disponible.",
+  "en": "Electricity, water, carbon: what an answer costs, and how a light model brings needs closer to available energy."
+ },
+ "lessons": [
+  {
+   "id": "electricite",
+   "minutes": 10,
+   "art": "datacenter-prise",
+   "checked": null,
+   "title": {
+    "fr": "Où va l'électricité",
+    "en": "Where the electricity goes"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez ce qu'il y a dans un centre de données, à quoi sert chaque kilowattheure, et quelle place l'IA y prend dans la consommation électrique mondiale.",
+    "en": "By the end, you will know what is inside a data centre, what each kilowatt-hour is used for, and how much room AI takes in global electricity use."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Derrière chaque réponse, un bâtiment",
+      "en": "Behind every answer, a building"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Quand vous posez une question à un assistant en ligne, votre message part vers un centre de données : un bâtiment rempli de serveurs, alignés dans des armoires, reliés par des kilomètres de câbles. C'est là que le modèle calcule sa réponse, mot après mot. Le nuage dont on parle si souvent est en réalité très concret : du métal, du silicium, de l'électricité et de la chaleur.",
+        "en": "When you ask an online assistant a question, your message travels to a data centre: a building filled with servers, lined up in cabinets, linked by kilometres of cable. That is where the model computes its answer, word after word. The cloud we talk about so often is in fact very concrete: metal, silicon, electricity and heat."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Selon l'Agence internationale de l'énergie, l'électricité d'un centre de données moderne se répartit à peu près ainsi :",
+        "en": "According to the International Energy Agency, the electricity of a modern data centre is split roughly as follows:"
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "Les serveurs, qui calculent : environ 60 % de la consommation.",
+         "en": "The servers, which compute: about 60 % of consumption."
+        },
+        {
+         "fr": "Le stockage des données : environ 5 %.",
+         "en": "Data storage: about 5 %."
+        },
+        {
+         "fr": "Le réseau, qui fait circuler les données : jusqu'à 5 %.",
+         "en": "The network, which moves the data around: up to 5 %."
+        },
+        {
+         "fr": "Le refroidissement et le contrôle de l'air : de 7 % dans les plus grands centres, très optimisés, à plus de 30 % dans les moins efficaces.",
+         "en": "Cooling and air control: from 7 % in the largest, highly optimised centres to over 30 % in the least efficient ones."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Pourquoi des cartes graphiques",
+      "en": "Why graphics cards"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un modèle de langage passe son temps à multiplier de grands tableaux de nombres. Ce travail se découpe en milliers de petites opérations identiques, que l'on peut mener en même temps. Les cartes graphiques, ou GPU, ont été conçues pour cela : à l'origine pour calculer les pixels des jeux vidéo, elles possèdent des milliers de petites unités de calcul qui travaillent en parallèle. D'autres puces, spécialisées dans l'IA, suivent la même logique.",
+        "en": "A language model spends its time multiplying large tables of numbers. This work breaks down into thousands of small identical operations that can be carried out at the same time. Graphics cards, or GPUs, were designed for this: originally built to compute the pixels of video games, they have thousands of small computing units working in parallel. Other chips, specialised in AI, follow the same logic."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ces serveurs dits accélérés sont très performants, mais ils consomment beaucoup et chauffent fort. Leur consommation progresse bien plus vite que celle des serveurs classiques, à mesure que l'IA se diffuse.",
+        "en": "These so-called accelerated servers are highly efficient, but they draw a lot of power and run hot. Their consumption is growing much faster than that of conventional servers, as AI spreads."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 30 % par an",
+        "en": "≈ 30 % a year"
+       },
+       "caption": {
+        "fr": "de croissance prévue pour la consommation des serveurs accélérés, contre environ 9 % pour les serveurs classiques.",
+        "en": "projected growth in the consumption of accelerated servers, against about 9 % for conventional servers."
+       },
+       "source": "iea-2025-demand"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Le rendement d'un bâtiment",
+      "en": "How efficient a building is"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Toute l'électricité qui entre dans un centre de données ne sert pas au calcul : il faut aussi refroidir, éclairer, convertir le courant. Pour mesurer ce surcoût, on utilise un indicateur simple, le PUE : l'énergie totale du bâtiment divisée par l'énergie des équipements informatiques. Un PUE de 1 serait parfait ; un PUE de 1,5 signifie que pour 1 kilowattheure de calcul, il en faut 0,5 de plus pour tout le reste.",
+        "en": "Not all the electricity entering a data centre goes to computation: cooling, lighting and power conversion are needed too. To measure this overhead, a simple indicator is used, the PUE: the building's total energy divided by the energy of the IT equipment. A PUE of 1 would be perfect; a PUE of 1.5 means that for 1 kilowatt-hour of computation, another 0.5 is needed for everything else."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "1,56",
+        "en": "1.56"
+       },
+       "caption": {
+        "fr": "PUE moyen déclaré en 2024 par les exploitants interrogés dans le monde, pour leur plus grand centre de données. Les meilleurs font beaucoup mieux : Google annonce 1,09 en moyenne sur sa flotte.",
+        "en": "average PUE reported in 2024 by operators surveyed worldwide, for their largest data centre. The best do much better: Google reports 1.09 on average across its fleet."
+       },
+       "source": "uptime-2024"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Bird en tient compte. Dans le panneau Empreinte, l'énergie mesurée pendant le calcul est multipliée par un facteur qui couvre la machine hôte et le centre de données. Le chiffre affiché sous chaque réponse ne s'arrête donc pas à la puce : il inclut le bâtiment.",
+        "en": "Bird takes this into account. In the Footprint panel, the energy measured during computation is multiplied by a factor covering the host machine and the data centre. The figure shown under each answer therefore does not stop at the chip: it includes the building."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "À l'échelle du monde",
+      "en": "On a world scale"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Additionnez tous les centres de données de la planète, pour l'IA, la vidéo, le stockage, les sites web et le reste : ils ont consommé environ 415 térawattheures en 2024, soit à peu près 1,5 % de l'électricité mondiale. L'AIE prévoit plus qu'un doublement d'ici 2030, autour de 945 térawattheures, un peu plus que toute la consommation électrique actuelle du Japon. L'IA est le premier moteur de cette hausse.",
+        "en": "Add up all the data centres on the planet, for AI, video, storage, websites and the rest: they used about 415 terawatt-hours in 2024, roughly 1.5 % of the world's electricity. The IEA expects more than a doubling by 2030, to around 945 terawatt-hours, slightly more than Japan's entire electricity consumption today. AI is the main driver of this rise."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "dc-bars",
+       "props": {
+        "prompt": {
+         "fr": "Comparez la consommation des centres de données en 2024 et celle projetée pour 2030.",
+         "en": "Compare data centre consumption in 2024 with the projection for 2030."
+        }
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 1,5 %",
+        "en": "≈ 1.5 %"
+       },
+       "caption": {
+        "fr": "de l'électricité mondiale consommée par les centres de données en 2024 ; un peu moins de 3 % projetés en 2030.",
+        "en": "of the world's electricity used by data centres in 2024; just under 3 % projected for 2030."
+       },
+       "source": "iea-2025"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Un enjeu très local",
+      "en": "A very local issue"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La moyenne mondiale cache de grands écarts. Les centres de données se concentrent dans quelques pays et quelques régions, là où le réseau, les terrains et les câbles le permettent. Les États-Unis et la Chine représentent à eux deux environ 80 % de la croissance prévue d'ici 2030. Aux États-Unis, les centres de données ont déjà absorbé 4,4 % de l'électricité du pays en 2023.",
+        "en": "The world average hides wide gaps. Data centres cluster in a few countries and a few regions, wherever the grid, the land and the cables allow it. The United States and China together account for about 80 % of the growth expected by 2030. In the United States, data centres already took 4.4 % of the country's electricity in 2023."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "4,4 %",
+        "en": "4.4 %"
+       },
+       "caption": {
+        "fr": "de l'électricité des États-Unis consommée par les centres de données en 2023 ; entre 6,7 % et 12 % possibles en 2028.",
+        "en": "of US electricity used by data centres in 2023; between 6.7 % and 12 % possible by 2028."
+       },
+       "source": "lbnl-2024"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Autour d'un grand campus, la demande peut peser lourd sur le réseau local, au point de retarder d'autres raccordements. C'est pourquoi la question n'est pas seulement combien l'IA consomme, mais aussi où et quand elle consomme.",
+        "en": "Around a large campus, demand can weigh heavily on the local grid, to the point of delaying other connections. That is why the question is not only how much AI uses, but also where and when it uses it."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Des progrès bien réels",
+      "en": "Very real progress"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le tableau n'est pas figé, loin de là. Les puces gagnent en efficacité à chaque génération, les logiciels aussi, et les modèles apprennent à faire plus avec moins. Google indique avoir divisé par 33 l'énergie de sa requête médiane en douze mois, en combinant meilleur matériel, meilleurs logiciels et modèles plus efficaces. Côté production, l'AIE prévoit que les énergies renouvelables fournissent la plus grande part de l'électricité supplémentaire des centres de données d'ici 2035.",
+        "en": "The picture is not set in stone, far from it. Chips gain efficiency with each generation, so does software, and models learn to do more with less. Google says it cut the energy of its median prompt by 33 times in twelve months, by combining better hardware, better software and more efficient models. On the supply side, the IEA expects renewables to provide the largest share of data centres' additional electricity by 2035."
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "happy",
+       "text": {
+        "fr": "Le levier le plus puissant reste le plus simple : calculer moins. C'est exactement le pari de Bird, avec un modèle léger qui se met en veille quand personne ne l'utilise.",
+        "en": "The most powerful lever remains the simplest: compute less. That is exactly Bird's bet, with a light model that goes to sleep when nobody is using it."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 4,
+       "text": {
+        "fr": "Le principe de durabilité de l'UNESCO invite à évaluer l'impact environnemental des systèmes d'IA tout au long de leur cycle de vie.",
+        "en": "UNESCO's principle of sustainability calls for assessing the environmental impact of AI systems throughout their life cycle."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Un centre de données consomme pour calculer, stocker, faire circuler les données et refroidir.",
+     "en": "A data centre uses power to compute, store, move data and cool."
+    },
+    {
+     "fr": "Les cartes graphiques calculent en parallèle : idéales pour l'IA, mais gourmandes.",
+     "en": "Graphics cards compute in parallel: ideal for AI, but power-hungry."
+    },
+    {
+     "fr": "Les centres de données ont consommé environ 1,5 % de l'électricité mondiale en 2024, avec un doublement prévu d'ici 2030.",
+     "en": "Data centres used about 1.5 % of the world's electricity in 2024, with a doubling expected by 2030."
+    },
+    {
+     "fr": "L'enjeu est aussi local : où et quand on consomme compte autant que combien.",
+     "en": "The issue is local too: where and when you consume matters as much as how much."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Centre de données",
+      "en": "Data centre"
+     },
+     "def": {
+      "fr": "Bâtiment qui héberge des serveurs, leur stockage, leur réseau et leur refroidissement.",
+      "en": "Building that houses servers, their storage, their network and their cooling."
+     }
+    },
+    {
+     "term": {
+      "fr": "Carte graphique (GPU)",
+      "en": "Graphics card (GPU)"
+     },
+     "def": {
+      "fr": "Puce qui mène des milliers de calculs en parallèle, très utilisée pour l'IA.",
+      "en": "Chip that carries out thousands of calculations in parallel, widely used for AI."
+     }
+    },
+    {
+     "term": {
+      "fr": "PUE",
+      "en": "PUE"
+     },
+     "def": {
+      "fr": "Énergie totale d'un centre de données divisée par celle de ses équipements informatiques.",
+      "en": "Total energy of a data centre divided by that of its IT equipment."
+     }
+    },
+    {
+     "term": {
+      "fr": "Térawattheure (TWh)",
+      "en": "Terawatt-hour (TWh)"
+     },
+     "def": {
+      "fr": "Un milliard de kilowattheures : l'unité des consommations de pays entiers.",
+      "en": "One billion kilowatt-hours: the unit for whole countries' consumption."
+     }
+    },
+    {
+     "term": {
+      "fr": "Serveur accéléré",
+      "en": "Accelerated server"
+     },
+     "def": {
+      "fr": "Serveur équipé de cartes graphiques ou de puces spécialisées pour l'IA.",
+      "en": "Server fitted with graphics cards or AI-specialised chips."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quelle part de l'électricité d'un centre de données moderne va aux serveurs ?",
+      "en": "What share of a modern data centre's electricity goes to the servers?"
+     },
+     "choices": [
+      {
+       "fr": "Environ 5 %",
+       "en": "About 5 %"
+      },
+      {
+       "fr": "Environ 60 %",
+       "en": "About 60 %"
+      },
+      {
+       "fr": "Presque 100 %",
+       "en": "Almost 100 %"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Les serveurs pèsent environ 60 % ; le reste va au refroidissement, au stockage et au réseau.",
+      "en": "Servers account for about 60 %; the rest goes to cooling, storage and the network."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que mesure le PUE ?",
+      "en": "What does PUE measure?"
+     },
+     "choices": [
+      {
+       "fr": "La vitesse des serveurs",
+       "en": "Server speed"
+      },
+      {
+       "fr": "Le surcoût énergétique du bâtiment par rapport au calcul",
+       "en": "The building's energy overhead compared with computation"
+      },
+      {
+       "fr": "La quantité d'eau consommée",
+       "en": "The amount of water used"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "PUE = énergie totale ÷ énergie informatique : plus il est proche de 1, plus le bâtiment est efficace.",
+      "en": "PUE = total energy ÷ IT energy: the closer to 1, the more efficient the building."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi utilise-t-on des cartes graphiques pour l'IA ?",
+      "en": "Why are graphics cards used for AI?"
+     },
+     "choices": [
+      {
+       "fr": "Elles mènent des milliers de calculs en parallèle",
+       "en": "They carry out thousands of calculations in parallel"
+      },
+      {
+       "fr": "Elles ne consomment presque rien",
+       "en": "They use almost no power"
+      },
+      {
+       "fr": "Elles stockent les conversations",
+       "en": "They store conversations"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Un modèle multiplie de grands tableaux de nombres : un travail fait pour le calcul parallèle.",
+      "en": "A model multiplies large tables of numbers: work made for parallel computation."
+     }
+    },
+    {
+     "q": {
+      "fr": "Combien d'électricité les centres de données du monde ont-ils consommé en 2024 ?",
+      "en": "How much electricity did the world's data centres use in 2024?"
+     },
+     "choices": [
+      {
+       "fr": "Environ 415 TWh, soit ≈ 1,5 % du total",
+       "en": "About 415 TWh, ≈ 1.5 % of the total"
+      },
+      {
+       "fr": "Environ 40 TWh",
+       "en": "About 40 TWh"
+      },
+      {
+       "fr": "La moitié de l'électricité mondiale",
+       "en": "Half of the world's electricity"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Chiffre de l'AIE pour 2024, avec un doublement prévu vers 945 TWh en 2030.",
+      "en": "IEA figure for 2024, with a doubling expected to around 945 TWh by 2030."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Explique-moi, avec une comparaison de la vie courante, ce que signifie un PUE de 1,5 pour un centre de données.",
+    "en": "Explain to me, with an everyday comparison, what a PUE of 1.5 means for a data centre."
+   },
+   "sources": [
+    "iea-2025",
+    "iea-2025-demand",
+    "uptime-2024",
+    "google-pue",
+    "lbnl-2024",
+    "google-2025",
+    "bird-energie",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "entrainer-utiliser",
+   "minutes": 10,
+   "art": "oiseau-sablier",
+   "checked": null,
+   "title": {
+    "fr": "Entraîner une fois, utiliser chaque jour",
+    "en": "Train once, use every day"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez distinguer l'énergie de l'entraînement de celle de l'usage, et pourquoi, pour un service utilisé par des millions de personnes, chaque réponse compte.",
+    "en": "By the end, you will be able to tell training energy from usage energy, and why, for a service used by millions of people, every answer counts."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Deux moments dans la vie d'un modèle",
+      "en": "Two moments in a model's life"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un modèle de langage consomme de l'énergie à deux moments très différents. D'abord l'entraînement : pendant des semaines ou des mois, des milliers de puces ajustent les paramètres du modèle sur d'immenses corpus de textes. C'est un effort considérable, mais ponctuel, comme la construction d'un pont.",
+        "en": "A language model uses energy at two very different moments. First, training: for weeks or months, thousands of chips adjust the model's parameters on huge text corpora. It is a considerable effort, but a one-off, like building a bridge."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ensuite l'usage, que les spécialistes appellent l'inférence : chaque fois que quelqu'un pose une question, le modèle calcule une réponse. Une réponse coûte très peu, mais elle se répète des millions, voire des milliards de fois, chaque jour, pendant toute la vie du modèle. Comme les voitures qui traversent le pont, c'est le trafic qui finit par compter.",
+        "en": "Then usage, which specialists call inference: every time someone asks a question, the model computes an answer. One answer costs very little, but it is repeated millions, even billions of times, every day, for the model's whole life. Like the cars crossing the bridge, it is the traffic that ends up counting."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Le coût d'un entraînement",
+      "en": "The cost of a training run"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En 2019, une étude a tiré la sonnette d'alarme sur le coût énergétique et carbone de l'entraînement des grands modèles de langage, et invité les chercheurs à le publier systématiquement. Deux ans plus tard, une équipe de Google et de l'université de Berkeley a estimé l'énergie de l'entraînement de GPT-3, un modèle de 175 milliards de paramètres sorti en 2020.",
+        "en": "In 2019, a study sounded the alarm about the energy and carbon cost of training large language models, and urged researchers to publish it systematically. Two years later, a team from Google and the University of California, Berkeley estimated the training energy of GPT-3, a 175-billion-parameter model released in 2020."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 1 287 MWh",
+        "en": "≈ 1,287 MWh"
+       },
+       "caption": {
+        "fr": "pour entraîner GPT-3, avec des émissions estimées à environ 552 tonnes de CO₂e.",
+        "en": "to train GPT-3, with emissions estimated at about 552 tonnes of CO₂e."
+       },
+       "source": "patterson-2021"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "C'est beaucoup. Mais mettons ce chiffre en regard de l'usage. À 0,24 wattheure par réponse, la valeur médiane publiée par Google en 2025, 1 287 mégawattheures correspondent à environ 5,4 milliards de réponses. Pour un service très populaire, ce volume peut être atteint en quelques jours.",
+        "en": "That is a lot. But let us set this figure against usage. At 0.24 watt-hours per answer, the median value published by Google in 2025, 1,287 megawatt-hours correspond to about 5.4 billion answers. For a very popular service, that volume can be reached in a few days."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Le poids de l'usage",
+      "en": "The weight of usage"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les rares chiffres publiés vont dans le même sens. Sur trois années, Google a indiqué que l'apprentissage automatique représentait de 10 à 15 % de sa consommation totale d'énergie, et que cette part se répartissait à peu près en trois cinquièmes pour l'usage et deux cinquièmes pour l'entraînement.",
+        "en": "The few published figures point the same way. Over three years, Google stated that machine learning accounted for 10 to 15 % of its total energy use, and that this share split roughly into three fifths for usage and two fifths for training."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "3/5",
+        "en": "3/5"
+       },
+       "caption": {
+        "fr": "de l'énergie consacrée à l'apprentissage automatique chez Google allait à l'usage, 2/5 à l'entraînement.",
+        "en": "of the energy Google devoted to machine learning went to usage, 2/5 to training."
+       },
+       "source": "patterson-2022"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Depuis, les assistants conversationnels sont entrés dans le quotidien de centaines de millions de personnes. Plus un modèle est utilisé, plus la part de l'usage grandit. C'est une bonne nouvelle, car l'usage est le terrain où chacun, concepteurs comme utilisateurs, peut agir tous les jours.",
+        "en": "Since then, conversational assistants have entered the daily lives of hundreds of millions of people. The more a model is used, the more the share of usage grows. That is good news, because usage is the ground where everyone, designers and users alike, can act every day."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Et l'énergie de l'usage n'a rien d'une fatalité. Elle dépend de choix très concrets, que les leçons suivantes détaillent : la taille du modèle qui répond, la longueur des réponses, le temps de réflexion, l'efficacité du centre de données et l'électricité qui l'alimente. Chacun de ces leviers se règle, et chacun se répercute sur des millions de réponses.",
+        "en": "And usage energy is no fate. It depends on very concrete choices, which the next lessons cover in detail: the size of the model answering, the length of the answers, the reflection time, the data centre's efficiency and the electricity that powers it. Each of these levers can be adjusted, and each one carries over to millions of answers."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Faites le calcul",
+      "en": "Do the maths"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une réponse, c'est presque rien. Mais multipliez-la par le nombre de réponses par jour, le nombre de personnes et le nombre de jours. Réglez les curseurs : une équipe de mille personnes qui pose dix questions par jour pendant un an.",
+        "en": "One answer is next to nothing. But multiply it by the number of answers per day, the number of people and the number of days. Set the sliders: a team of a thousand people asking ten questions a day for a year."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "multiplier",
+       "props": {
+        "prompt": {
+         "fr": "Une réponse × les réponses par jour × les personnes × les jours : combien d'énergie ?",
+         "en": "One answer × answers per day × people × days: how much energy?"
+        },
+        "perDay": 10,
+        "people": 1000,
+        "days": 365
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avec 0,24 wattheure par réponse, cette équipe consomme environ 876 kilowattheures par an. Passez maintenant à cent millions de personnes qui posent dix questions par jour : 240 mégawattheures chaque jour. Au bout d'environ cinq jours et demi, l'usage a dépassé toute l'énergie de l'entraînement de GPT-3.",
+        "en": "At 0.24 watt-hours per answer, this team uses about 876 kilowatt-hours a year. Now move to a hundred million people asking ten questions a day: 240 megawatt-hours every day. After about five and a half days, usage has overtaken all the energy of GPT-3's training."
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "surprised",
+       "text": {
+        "fr": "À grande échelle, un gain de 10 % sur chaque réponse pèse plus lourd, au fil des mois, qu'un gain de 10 % sur l'entraînement.",
+        "en": "At scale, a 10 % gain on each answer weighs more, over the months, than a 10 % gain on training."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Toute la vie d'un modèle",
+      "en": "A model's whole life"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour être complet, il faut aussi compter ce qui précède : la fabrication des puces, des serveurs et des bâtiments, qui a son propre coût en énergie, en eau et en métaux. On parle d'analyse du cycle de vie. Les fournisseurs les plus transparents publient désormais ces différents postes, et le règlement européen sur l'IA demande aux fournisseurs de modèles à usage général de documenter la consommation d'énergie connue ou estimée de leur modèle.",
+        "en": "To be complete, we must also count what comes before: making the chips, servers and buildings, which has its own cost in energy, water and metals. This is called life-cycle assessment. The most transparent providers now publish these different items, and the European AI Act requires providers of general-purpose models to document the known or estimated energy consumption of their model."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 8,
+       "text": {
+        "fr": "Le principe de responsabilité de l'UNESCO vaut aussi pour l'environnement : les acteurs de l'IA rendent compte de leurs impacts, et l'on ne réduit bien que ce que l'on mesure.",
+        "en": "UNESCO's principle of responsibility and accountability applies to the environment too: AI actors answer for their impacts, and you can only reduce well what you measure."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Bird : l'usage d'abord",
+      "en": "Bird: usage first"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Puisque l'usage domine, c'est là que Bird concentre ses efforts. Un modèle léger fait moins de calcul à chaque mot, et ce gain se répète à chaque réponse, pour chaque personne, chaque jour. Bird se met en veille quand personne ne l'utilise : aucun calcul quand il n'y a rien à faire. Et il s'appuie sur des outils pour les calculs et les faits du jour, plutôt que de tout produire mot à mot.",
+        "en": "Since usage dominates, that is where Bird focuses its efforts. A light model does less computation for every word, and this gain is repeated with every answer, for every person, every day. Bird goes to sleep when nobody is using it: no computation when there is nothing to do. And it relies on tools for calculations and the day's facts, rather than producing everything word by word."
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "Sous chaque réponse, un compteur indique les jetons lus et écrits, le temps de calcul et l'énergie estimée.",
+         "en": "Under each answer, a counter shows the tokens read and written, the compute time and the estimated energy."
+        },
+        {
+         "fr": "Le panneau Empreinte additionne ces chiffres sur toute votre conversation.",
+         "en": "The Footprint panel adds these figures up over your whole conversation."
+        },
+        {
+         "fr": "Ces totaux restent dans votre navigateur : rien n'est stocké côté serveur.",
+         "en": "These totals stay in your browser: nothing is stored server-side."
+        }
+       ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vous voyez ainsi l'effet réel de votre usage, réponse après réponse.",
+        "en": "You thus see the real effect of your usage, answer after answer."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "L'entraînement est un effort ponctuel ; l'usage se répète des milliards de fois.",
+     "en": "Training is a one-off effort; usage is repeated billions of times."
+    },
+    {
+     "fr": "Pour un service populaire, l'énergie de l'usage dépasse vite celle de l'entraînement.",
+     "en": "For a popular service, usage energy quickly overtakes training energy."
+    },
+    {
+     "fr": "Un gain sur chaque réponse se multiplie par les personnes et par les jours.",
+     "en": "A gain on each answer is multiplied by people and by days."
+    },
+    {
+     "fr": "Le cycle de vie complet compte aussi la fabrication du matériel et des bâtiments.",
+     "en": "The full life cycle also counts making the hardware and buildings."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Entraînement",
+      "en": "Training"
+     },
+     "def": {
+      "fr": "Phase où l'on ajuste les paramètres d'un modèle sur de grands corpus.",
+      "en": "Phase where a model's parameters are adjusted on large corpora."
+     }
+    },
+    {
+     "term": {
+      "fr": "Inférence",
+      "en": "Inference"
+     },
+     "def": {
+      "fr": "Utilisation d'un modèle entraîné pour produire une réponse.",
+      "en": "Use of a trained model to produce an answer."
+     }
+    },
+    {
+     "term": {
+      "fr": "Mégawattheure (MWh)",
+      "en": "Megawatt-hour (MWh)"
+     },
+     "def": {
+      "fr": "Mille kilowattheures, ou un million de wattheures.",
+      "en": "A thousand kilowatt-hours, or a million watt-hours."
+     }
+    },
+    {
+     "term": {
+      "fr": "CO₂e",
+      "en": "CO₂e"
+     },
+     "def": {
+      "fr": "Équivalent CO₂ : tous les gaz à effet de serre ramenés à l'effet du dioxyde de carbone.",
+      "en": "CO₂ equivalent: all greenhouse gases expressed as the effect of carbon dioxide."
+     }
+    },
+    {
+     "term": {
+      "fr": "Analyse du cycle de vie",
+      "en": "Life-cycle assessment"
+     },
+     "def": {
+      "fr": "Bilan des impacts d'un produit, de sa fabrication à sa fin de vie.",
+      "en": "Assessment of a product's impacts, from manufacture to end of life."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Qu'appelle-t-on l'inférence ?",
+      "en": "What is inference?"
+     },
+     "choices": [
+      {
+       "fr": "L'entraînement du modèle",
+       "en": "Training the model"
+      },
+      {
+       "fr": "L'usage du modèle pour produire une réponse",
+       "en": "Using the model to produce an answer"
+      },
+      {
+       "fr": "La fabrication des puces",
+       "en": "Making the chips"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "L'inférence, c'est chaque réponse calculée par un modèle déjà entraîné.",
+      "en": "Inference is every answer computed by an already trained model."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi l'usage finit-il par peser plus que l'entraînement ?",
+      "en": "Why does usage end up weighing more than training?"
+     },
+     "choices": [
+      {
+       "fr": "Chaque réponse se répète des millions de fois par jour",
+       "en": "Each answer is repeated millions of times a day"
+      },
+      {
+       "fr": "Parce qu'une réponse coûte plus qu'un entraînement",
+       "en": "Because one answer costs more than a training run"
+      },
+      {
+       "fr": "Parce que l'entraînement est gratuit",
+       "en": "Because training is free"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Un coût minuscule multiplié par un volume immense finit par dominer.",
+      "en": "A tiny cost multiplied by an immense volume ends up dominating."
+     }
+    },
+    {
+     "q": {
+      "fr": "Mille personnes, dix réponses par jour, un an, à 0,24 Wh : combien environ ?",
+      "en": "A thousand people, ten answers a day, one year, at 0.24 Wh: roughly how much?"
+     },
+     "choices": [
+      {
+       "fr": "876 Wh",
+       "en": "876 Wh"
+      },
+      {
+       "fr": "876 kWh",
+       "en": "876 kWh"
+      },
+      {
+       "fr": "876 GWh",
+       "en": "876 GWh"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "0,24 × 10 × 1 000 × 365 = 876 000 Wh, soit 876 kWh.",
+      "en": "0.24 × 10 × 1,000 × 365 = 876,000 Wh, i.e. 876 kWh."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que mesure une analyse du cycle de vie ?",
+      "en": "What does a life-cycle assessment measure?"
+     },
+     "choices": [
+      {
+       "fr": "Seulement l'électricité de l'usage",
+       "en": "Only usage electricity"
+      },
+      {
+       "fr": "Les impacts de la fabrication à la fin de vie",
+       "en": "Impacts from manufacture to end of life"
+      },
+      {
+       "fr": "La vitesse d'un modèle",
+       "en": "A model's speed"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Elle compte aussi la fabrication du matériel et des bâtiments, pas seulement l'électricité.",
+      "en": "It also counts making the hardware and buildings, not just electricity."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Aide-moi à estimer l'énergie annuelle de mon équipe si nous posons chacun 15 questions par jour à un assistant, à 0,24 Wh par réponse. Nous sommes [nombre] personnes.",
+    "en": "Help me estimate my team's yearly energy if we each ask an assistant 15 questions a day, at 0.24 Wh per answer. There are [number] of us."
+   },
+   "sources": [
+    "strubell-2019",
+    "patterson-2021",
+    "patterson-2022",
+    "google-2025",
+    "ai-act",
+    "bird-sobriete",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "une-reponse",
+   "minutes": 11,
+   "art": "obj-eclair",
+   "checked": null,
+   "title": {
+    "fr": "Combien pour une réponse ?",
+    "en": "How much for one answer?"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez lire l'énergie d'une réponse en wattheures, comparer les chiffres publiés en connaissant leurs limites, et repérer ce qui fait monter ou baisser la facture.",
+    "en": "By the end, you will know how to read the energy of an answer in watt-hours, compare published figures knowing their limits, and spot what makes the bill go up or down."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Le wattheure, une unité à taille humaine",
+      "en": "The watt-hour, a human-sized unit"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour parler de l'énergie d'une réponse, l'unité la plus pratique est le wattheure, noté Wh. C'est l'énergie consommée par un appareil de 1 watt pendant une heure. Une ampoule LED de 10 watts allumée une heure consomme 10 wattheures ; un four de 2 000 watts, 2 000 wattheures, soit 2 kilowattheures, en une heure.",
+        "en": "To talk about the energy of an answer, the handiest unit is the watt-hour, written Wh. It is the energy used by a 1-watt device for one hour. A 10-watt LED bulb left on for an hour uses 10 watt-hours; a 2,000-watt oven, 2,000 watt-hours, or 2 kilowatt-hours, in one hour."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 19 Wh",
+        "en": "≈ 19 Wh"
+       },
+       "caption": {
+        "fr": "pour recharger complètement un smartphone : un bon repère pour situer l'énergie d'une réponse.",
+        "en": "to fully charge a smartphone: a good benchmark for placing the energy of an answer."
+       },
+       "source": "epa-2026"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Les chiffres publiés",
+      "en": "The published figures"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pendant longtemps, aucun grand fournisseur ne publiait l'énergie d'une réponse. Cela change. En 2025, Google a publié une méthode détaillée et un chiffre : la requête textuelle médiane de son assistant consomme 0,24 wattheure, émet 0,03 gramme de CO₂e et utilise 0,26 millilitre d'eau, soit environ cinq gouttes. C'est à peu près l'énergie d'une télévision allumée moins de neuf secondes.",
+        "en": "For a long time, no major provider published the energy of an answer. That is changing. In 2025, Google published a detailed method and a figure: the median text prompt to its assistant uses 0.24 watt-hours, emits 0.03 grams of CO₂e and uses 0.26 millilitres of water, about five drops. That is roughly the energy of a television switched on for less than nine seconds."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "0,24 Wh",
+        "en": "0.24 Wh"
+       },
+       "caption": {
+        "fr": "pour la requête textuelle médiane, chiffre publié avec sa méthode de mesure.",
+        "en": "for the median text prompt, a figure published with its measurement method."
+       },
+       "source": "google-2025"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "D'autres repères existent. Le dirigeant d'OpenAI a déclaré en 2025 qu'une requête moyenne consommait environ 0,34 wattheure, sans publier de méthode. L'institut indépendant Epoch AI a estimé, à partir d'hypothèses publiques, qu'une requête typique tournait autour de 0,3 wattheure. Ces ordres de grandeur concordent pour une question courte et une réponse courte.",
+        "en": "Other benchmarks exist. OpenAI's chief executive stated in 2025 that an average query used about 0.34 watt-hours, without publishing a method. The independent institute Epoch AI estimated, from public assumptions, that a typical query was around 0.3 watt-hours. These orders of magnitude agree for a short question and a short answer."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ce que l'on compte, ou pas",
+      "en": "What is counted, or not"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un chiffre ne veut rien dire sans son périmètre. Google l'a montré lui-même : en ne comptant que le calcul des puces actives, sa requête médiane serait de 0,10 wattheure. En ajoutant les machines en attente, le processeur et la mémoire de l'hôte, puis le refroidissement et le bâtiment, on arrive à 0,24. Même requête, deux chiffres, tous deux exacts.",
+        "en": "A figure means nothing without its boundary. Google showed this itself: counting only the computation of active chips, its median prompt would be 0.10 watt-hours. Adding idle machines, the host's processor and memory, then cooling and the building, you reach 0.24. Same prompt, two figures, both accurate."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avant de comparer deux valeurs, posez donc trois questions : qu'est-ce qui est compté, comment est-ce mesuré, et pour quelle réponse type ? Un chiffre publié avec sa méthode vaut toujours mieux qu'une déclaration, même quand il est un peu plus élevé.",
+        "en": "Before comparing two values, ask three questions: what is counted, how is it measured, and for which typical answer? A figure published with its method is always worth more than a statement, even when it is a little higher."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Bird suit le même raisonnement par couches. Pendant votre requête, il mesure le temps de calcul de la carte graphique, sans compter la latence du réseau ni l'attente, puis applique un facteur qui couvre la machine hôte et le centre de données. Le périmètre est écrit à côté du chiffre, pour que vous sachiez toujours ce qui est compté.",
+        "en": "Bird follows the same layered reasoning. During your request, it measures the graphics card's compute time, leaving out network latency and waiting, then applies a factor covering the host machine and the data centre. The boundary is written next to the figure, so you always know what is counted."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ce qui fait varier la facture",
+      "en": "What makes the bill vary"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une réponse médiane n'est pas toutes les réponses. L'énergie varie fortement selon plusieurs facteurs :",
+        "en": "A median answer is not every answer. Energy varies greatly depending on several factors:"
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "La longueur de la réponse : chaque jeton écrit est un passage complet dans le modèle.",
+         "en": "The length of the answer: every token written is a full pass through the model."
+        },
+        {
+         "fr": "La longueur du contexte : un long document à lire coûte, même pour une réponse courte.",
+         "en": "The length of the context: a long document to read costs, even for a short answer."
+        },
+        {
+         "fr": "La taille du modèle : le calcul par mot suit à peu près le nombre de paramètres.",
+         "en": "The size of the model: computation per word roughly follows the number of parameters."
+        },
+        {
+         "fr": "La réflexion : une phase de raisonnement peut multiplier les jetons écrits.",
+         "en": "Reflection: a reasoning phase can multiply the tokens written."
+        },
+        {
+         "fr": "Le service : plus un serveur traite de demandes ensemble, plus chacune lui coûte peu.",
+         "en": "The service: the more requests a server handles together, the less each one costs it."
+        }
+       ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les écarts peuvent être spectaculaires. Une étude de 2025 a comparé de nombreux modèles : pour une longue demande, certains modèles de raisonnement dépassent 29 wattheures, plus de 65 fois les modèles les plus efficaces. La leçon est simple : la médiane décrit une question courte ; une longue analyse ou une réflexion poussée peut coûter plusieurs fois plus.",
+        "en": "The gaps can be spectacular. A 2025 study compared many models: for a long request, some reasoning models exceed 29 watt-hours, more than 65 times the most efficient models. The lesson is simple: the median describes a short question; a long analysis or a deep reflection can cost several times more."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "> 29 Wh",
+        "en": "> 29 Wh"
+       },
+       "caption": {
+        "fr": "pour une longue demande à certains grands modèles de raisonnement, contre moins d'un demi-wattheure pour les plus efficaces.",
+        "en": "for a long request to some large reasoning models, against less than half a watt-hour for the most efficient."
+       },
+       "source": "jegham-2025"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Calculez votre usage",
+      "en": "Work out your usage"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Combien de questions posez-vous par jour ? Réglez le nombre de réponses et le réseau électrique, et voyez l'énergie, les émissions et l'eau sur une année, avec des équivalences de la vie courante.",
+        "en": "How many questions do you ask a day? Set the number of answers and the electricity grid, and see the energy, emissions and water over a year, with everyday equivalents."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "energy-calc",
+       "props": {
+        "prompt": {
+         "fr": "Vos réponses par jour, sur un an : énergie, émissions et eau.",
+         "en": "Your answers per day, over a year: energy, emissions and water."
+        },
+        "perDay": 20,
+        "grid": "fr"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avec vingt réponses par jour à 0,24 wattheure, vous consommez 4,8 wattheures par jour, soit environ un quart de recharge de smartphone, et un peu moins de 1,8 kilowattheure sur une année entière. Pour une personne, c'est modeste ; c'est la multiplication par des centaines de millions d'utilisateurs qui fait l'enjeu.",
+        "en": "With twenty answers a day at 0.24 watt-hours, you use 4.8 watt-hours a day, about a quarter of a smartphone charge, and a little under 1.8 kilowatt-hours over a whole year. For one person, that is modest; it is the multiplication by hundreds of millions of users that makes the stakes."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ce que Bird affiche",
+      "en": "What Bird shows"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Bird ne vous demande pas de le croire sur parole. Sous chaque réponse, un compteur indique les jetons lus et écrits, le temps de calcul et l'énergie estimée. Dans le panneau Empreinte du chat, Bird explique qu'il tourne sur une carte graphique (GPU), et détaille l'énergie et les émissions de votre conversation, avec leurs sources et leur méthode.",
+        "en": "Bird does not ask you to take its word for it. Under each answer, a counter shows the tokens read and written, the compute time and the estimated energy. In the chat's Footprint panel, Bird explains that it runs on a graphics card (GPU), and details the energy and emissions of your conversation, with their sources and method."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Chaque chiffre porte une étiquette : compté, mesuré, estimé ou indisponible. Quand le serveur ne sait pas, Bird l'écrit ; il n'affiche jamais zéro à la place.",
+        "en": "Each figure carries a label: counted, measured, estimated or unavailable. When the server does not know, Bird says so; it never shows zero instead."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 7,
+       "text": {
+        "fr": "Le principe de transparence de l'UNESCO prend ici un sens très concret : montrer ce que coûte chaque réponse, avec sa méthode.",
+        "en": "UNESCO's principle of transparency takes on a very concrete meaning here: showing what each answer costs, with its method."
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "thinking",
+       "text": {
+        "fr": "Ouvrez le panneau Empreinte après quelques échanges : vous verrez la différence entre une question courte et une longue analyse.",
+        "en": "Open the Footprint panel after a few exchanges: you will see the difference between a short question and a long analysis."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Le wattheure est l'unité pratique : une recharge de smartphone en vaut environ 19.",
+     "en": "The watt-hour is the handy unit: a smartphone charge is worth about 19."
+    },
+    {
+     "fr": "La requête textuelle médiane publiée avec méthode consomme 0,24 Wh.",
+     "en": "The median text prompt published with a method uses 0.24 Wh."
+    },
+    {
+     "fr": "Un chiffre ne se compare qu'avec son périmètre et sa méthode.",
+     "en": "A figure can only be compared with its boundary and method."
+    },
+    {
+     "fr": "Longueur, contexte, taille du modèle et réflexion font varier l'énergie de plusieurs ordres de grandeur.",
+     "en": "Length, context, model size and reflection make energy vary by several orders of magnitude."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Wattheure (Wh)",
+      "en": "Watt-hour (Wh)"
+     },
+     "def": {
+      "fr": "Énergie d'un appareil de 1 watt pendant une heure.",
+      "en": "Energy of a 1-watt device over one hour."
+     }
+    },
+    {
+     "term": {
+      "fr": "Médiane",
+      "en": "Median"
+     },
+     "def": {
+      "fr": "Valeur qui partage un ensemble en deux moitiés égales : la moitié des requêtes consomme moins.",
+      "en": "Value that splits a set into two equal halves: half the prompts use less."
+     }
+    },
+    {
+     "term": {
+      "fr": "Périmètre",
+      "en": "Boundary"
+     },
+     "def": {
+      "fr": "Ce qu'une mesure inclut : puces seules, machine entière ou centre de données complet.",
+      "en": "What a measurement includes: chips alone, whole machine or complete data centre."
+     }
+    },
+    {
+     "term": {
+      "fr": "Ordre de grandeur",
+      "en": "Order of magnitude"
+     },
+     "def": {
+      "fr": "Valeur approchée à un facteur dix près, utile pour comparer.",
+      "en": "Value approximated to within a factor of ten, useful for comparing."
+     }
+    },
+    {
+     "term": {
+      "fr": "Compteur",
+      "en": "Counter"
+     },
+     "def": {
+      "fr": "Affichage sous chaque réponse de Bird : jetons, temps de calcul, énergie estimée.",
+      "en": "Display under each Bird answer: tokens, compute time, estimated energy."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quelle est la valeur publiée par Google en 2025 pour une requête textuelle médiane ?",
+      "en": "What value did Google publish in 2025 for a median text prompt?"
+     },
+     "choices": [
+      {
+       "fr": "0,24 Wh",
+       "en": "0.24 Wh"
+      },
+      {
+       "fr": "24 Wh",
+       "en": "24 Wh"
+      },
+      {
+       "fr": "2,4 kWh",
+       "en": "2.4 kWh"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "0,24 Wh, avec une méthode publiée qui inclut le bâtiment.",
+      "en": "0.24 Wh, with a published method that includes the building."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi la même requête peut-elle valoir 0,10 ou 0,24 Wh ?",
+      "en": "Why can the same prompt be worth 0.10 or 0.24 Wh?"
+     },
+     "choices": [
+      {
+       "fr": "Le périmètre mesuré n'est pas le même",
+       "en": "The measured boundary is not the same"
+      },
+      {
+       "fr": "L'une des deux valeurs est fausse",
+       "en": "One of the two values is wrong"
+      },
+      {
+       "fr": "Le modèle a changé entre-temps",
+       "en": "The model changed in between"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "0,10 Wh ne compte que les puces actives ; 0,24 Wh ajoute machines en attente, hôte et bâtiment.",
+      "en": "0.10 Wh counts only the active chips; 0.24 Wh adds idle machines, host and building."
+     }
+    },
+    {
+     "q": {
+      "fr": "Lequel de ces facteurs fait le plus grimper l'énergie d'une réponse ?",
+      "en": "Which of these factors pushes up an answer's energy the most?"
+     },
+     "choices": [
+      {
+       "fr": "La couleur de l'interface",
+       "en": "The interface colour"
+      },
+      {
+       "fr": "Une longue phase de raisonnement sur un grand modèle",
+       "en": "A long reasoning phase on a large model"
+      },
+      {
+       "fr": "L'heure de la journée",
+       "en": "The time of day"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Plus de jetons écrits par un modèle plus gros : la facture se multiplie.",
+      "en": "More tokens written by a bigger model: the bill multiplies."
+     }
+    },
+    {
+     "q": {
+      "fr": "Vingt réponses par jour à 0,24 Wh, c'est environ…",
+      "en": "Twenty answers a day at 0.24 Wh is about…"
+     },
+     "choices": [
+      {
+       "fr": "4,8 Wh par jour",
+       "en": "4.8 Wh a day"
+      },
+      {
+       "fr": "48 kWh par jour",
+       "en": "48 kWh a day"
+      },
+      {
+       "fr": "0,48 Wh par an",
+       "en": "0.48 Wh a year"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "20 × 0,24 = 4,8 Wh, soit environ un quart de recharge de smartphone.",
+      "en": "20 × 0.24 = 4.8 Wh, about a quarter of a smartphone charge."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Explique-moi la différence entre une énergie mesurée et une énergie estimée, puis aide-moi à lire le compteur affiché sous ta réponse.",
+    "en": "Explain the difference between measured and estimated energy, then help me read the counter shown under your answer."
+   },
+   "sources": [
+    "epa-2026",
+    "google-2025",
+    "altman-2025",
+    "epoch-2025",
+    "jegham-2025",
+    "bird-energie",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "eau-chaleur",
+   "minutes": 10,
+   "art": "obj-goutte",
+   "checked": null,
+   "title": {
+    "fr": "L'eau et la chaleur",
+    "en": "Water and heat"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez pourquoi un centre de données a besoin d'eau, distinguer l'eau utilisée sur place de celle de la production d'électricité, et lire les chiffres publiés avec discernement.",
+    "en": "By the end, you will know why a data centre needs water, tell the water used on site from the water used to generate electricity, and read published figures with discernment."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Toute l'électricité finit en chaleur",
+      "en": "All the electricity ends up as heat"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une puce qui calcule ne fabrique rien de matériel : presque toute l'électricité qu'elle reçoit se transforme en chaleur. Un serveur d'IA chauffe comme un radiateur, et une salle entière de serveurs comme une chaufferie. Si l'on n'évacue pas cette chaleur, les puces ralentissent, puis s'arrêtent pour se protéger.",
+        "en": "A computing chip makes nothing physical: almost all the electricity it receives turns into heat. An AI server heats up like a radiator, and a whole room of servers like a boiler room. If this heat is not removed, the chips slow down, then shut down to protect themselves."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Il existe plusieurs façons de refroidir, chacune avec ses compromis :",
+        "en": "There are several ways to cool, each with its trade-offs:"
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "L'air : des ventilateurs soufflent de l'air frais entre les armoires. Simple, mais gourmand en électricité quand il fait chaud.",
+         "en": "Air: fans blow cool air between the cabinets. Simple, but power-hungry when it is hot."
+        },
+        {
+         "fr": "L'air extérieur : dans les climats frais, on profite de l'air du dehors une grande partie de l'année.",
+         "en": "Outside air: in cool climates, outdoor air can be used for much of the year."
+        },
+        {
+         "fr": "Le liquide au plus près des puces : un circuit fermé emporte la chaleur, avec peu de pertes d'eau.",
+         "en": "Liquid close to the chips: a closed loop carries the heat away, with little water loss."
+        },
+        {
+         "fr": "Les tours de refroidissement : elles évaporent de l'eau pour rafraîchir le circuit. Très efficaces en énergie, mais l'eau évaporée est perdue pour le bassin local.",
+         "en": "Cooling towers: they evaporate water to cool the loop. Very energy-efficient, but the evaporated water is lost to the local basin."
+        }
+       ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les serveurs d'IA concentrent beaucoup de puissance dans peu de place, si bien que l'air seul ne suffit plus toujours. Le refroidissement liquide se répand donc dans les centres les plus récents. Chaque choix déplace l'équilibre entre électricité et eau : économiser l'une coûte parfois un peu de l'autre.",
+        "en": "AI servers pack a lot of power into little space, so air alone is not always enough any more. Liquid cooling is therefore spreading in the newest centres. Each choice shifts the balance between electricity and water: saving one sometimes costs a little of the other."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Deux eaux, deux endroits",
+      "en": "Two waters, two places"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Quand on parle de l'eau de l'IA, il faut distinguer deux postes. Il y a l'eau utilisée sur place, par le refroidissement du centre de données. Et il y a l'eau utilisée ailleurs, par les centrales qui produisent l'électricité : refroidissement des centrales thermiques et nucléaires, évaporation des retenues hydrauliques. Selon le réseau, ce second poste peut peser autant, voire plus, que le premier.",
+        "en": "When talking about AI's water, two items must be told apart. There is the water used on site, by the data centre's cooling. And there is the water used elsewhere, by the power plants that generate the electricity: cooling of thermal and nuclear plants, evaporation from hydro reservoirs. Depending on the grid, this second item can weigh as much as the first, or more."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Il faut aussi distinguer prélever et consommer. L'eau prélevée est pompée puis, en grande partie, rendue à la rivière, un peu plus chaude. L'eau consommée, elle, s'évapore et ne revient pas au milieu local. Les deux comptent, mais pas de la même façon.",
+        "en": "We must also tell withdrawing from consuming. Withdrawn water is pumped and then, for the most part, returned to the river, a little warmer. Consumed water evaporates and does not return to the local environment. Both count, but not in the same way."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ce que disent les chiffres",
+      "en": "What the figures say"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Google a publié en 2025 la consommation d'eau de sa requête textuelle médiane : 0,26 millilitre, soit environ cinq gouttes, pour l'eau de refroidissement de ses centres de données.",
+        "en": "In 2025 Google published the water consumption of its median text prompt: 0.26 millilitres, about five drops, for the cooling water of its data centres."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "0,26 mL",
+        "en": "0.26 mL"
+       },
+       "caption": {
+        "fr": "d'eau par requête textuelle médiane, soit environ cinq gouttes.",
+        "en": "of water per median text prompt, about five drops."
+       },
+       "source": "google-2025"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une étude universitaire plus ancienne, publiée dans les Communications of the ACM, arrivait à des valeurs bien plus élevées pour un modèle de la génération précédente, en comptant aussi l'eau de la production d'électricité : une bouteille de 500 millilitres pour 10 à 50 réponses de longueur moyenne, selon le lieu et le moment.",
+        "en": "An older academic study, published in the Communications of the ACM, reached much higher values for a previous-generation model, counting the water of electricity generation too: a 500-millilitre bottle for 10 to 50 medium-length answers, depending on the place and the time."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "10 à 50",
+        "en": "10 to 50"
+       },
+       "caption": {
+        "fr": "réponses pour une bouteille de 50 cl, selon cette estimation qui inclut l'eau de la production d'électricité.",
+        "en": "answers for a 50 cl bottle, according to this estimate, which includes the water of electricity generation."
+       },
+       "source": "li-2025"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les deux chiffres ne se contredisent pas : ils n'ont ni le même périmètre, ni le même modèle, ni la même époque. Comme pour l'énergie, on compare ce qui est comparable.",
+        "en": "The two figures do not contradict each other: they have neither the same boundary, nor the same model, nor the same period. As with energy, compare like with like."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Explorez les gouttes",
+      "en": "Explore the drops"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Faites varier le nombre de réponses et suivez l'eau, du serveur jusqu'à la centrale électrique. Touchez chaque zone pour voir où l'eau intervient.",
+        "en": "Vary the number of answers and follow the water, from the server to the power plant. Tap each zone to see where water comes in."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "water-explorer",
+       "props": {
+        "prompt": {
+         "fr": "Combien d'eau pour vos réponses, et où est-elle utilisée ?",
+         "en": "How much water for your answers, and where is it used?"
+        },
+        "answers": 100
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "surprised",
+       "text": {
+        "fr": "Cent réponses médianes, c'est environ 26 millilitres : une gorgée. Mais à l'échelle de milliards de réponses par jour, les gouttes deviennent des piscines.",
+        "en": "A hundred median answers is about 26 millilitres: a sip. But at the scale of billions of answers a day, the drops become swimming pools."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Où et quand, encore",
+      "en": "Where and when, again"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un même litre d'eau n'a pas la même valeur partout. Prélevé dans une région humide, il pèse peu ; prélevé dans une région en sécheresse, il entre en concurrence avec l'agriculture et l'eau potable. L'efficacité varie aussi dans le temps : par un après-midi d'été chaud et sec, une tour de refroidissement évapore bien plus que par une nuit fraîche.",
+        "en": "The same litre of water does not have the same value everywhere. Taken from a wet region, it weighs little; taken from a region in drought, it competes with farming and drinking water. Efficiency also varies over time: on a hot, dry summer afternoon, a cooling tower evaporates far more than on a cool night."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "D'où l'importance de choisir l'emplacement, le mode de refroidissement et les heures de calcul. Certains centres de données récupèrent même leur chaleur pour chauffer des bâtiments voisins : la chaleur devient une ressource plutôt qu'un déchet.",
+        "en": "Hence the importance of choosing the location, the cooling method and the hours of computation. Some data centres even recover their heat to warm nearby buildings: heat becomes a resource rather than waste."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour suivre leurs progrès, les opérateurs publient de plus en plus un indicateur dédié, le WUE : le nombre de litres d'eau consommés par kilowattheure d'informatique. Comme le PUE pour l'énergie, il permet de comparer les sites entre eux et d'année en année.",
+        "en": "To track their progress, operators increasingly publish a dedicated indicator, the WUE: the number of litres of water used per kilowatt-hour of IT. Like PUE for energy, it makes it possible to compare sites with one another and year on year."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Moins de calcul, moins de chaleur",
+      "en": "Less computation, less heat"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La règle la plus sûre reste la plus simple : moins de calcul, c'est moins de chaleur à évacuer, donc moins d'électricité pour refroidir et moins d'eau. Un modèle léger chauffe moins à chaque mot. Un modèle qui se met en veille quand personne ne l'utilise ne chauffe pas pour rien. C'est la voie que suit Bird. Et chaque calcul confié à un outil plutôt qu'écrit mot à mot ne fait presque rien chauffer.",
+        "en": "The safest rule remains the simplest: less computation means less heat to remove, so less electricity for cooling and less water. A light model heats less with every word. A model that goes to sleep when nobody is using it does not heat for nothing. That is the path Bird follows. And every calculation handed to a tool rather than written word by word barely warms anything at all."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 4,
+       "text": {
+        "fr": "Le principe de durabilité de l'UNESCO inclut l'eau : les systèmes d'IA doivent être évalués au regard de toutes leurs ressources, pas seulement de l'électricité.",
+        "en": "UNESCO's principle of sustainability includes water: AI systems should be assessed against all their resources, not just electricity."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Presque toute l'électricité d'un serveur finit en chaleur, qu'il faut évacuer.",
+     "en": "Almost all a server's electricity ends up as heat, which must be removed."
+    },
+    {
+     "fr": "L'eau de l'IA se compte sur place, au refroidissement, et ailleurs, à la production d'électricité.",
+     "en": "AI's water is counted on site, for cooling, and elsewhere, for electricity generation."
+    },
+    {
+     "fr": "Prélever n'est pas consommer : l'eau évaporée ne revient pas au milieu local.",
+     "en": "Withdrawing is not consuming: evaporated water does not return to the local environment."
+    },
+    {
+     "fr": "Le lieu et le moment changent la valeur de chaque litre.",
+     "en": "Place and time change the value of each litre."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Refroidissement",
+      "en": "Cooling"
+     },
+     "def": {
+      "fr": "Ensemble des moyens qui évacuent la chaleur des serveurs.",
+      "en": "All the means that remove heat from servers."
+     }
+    },
+    {
+     "term": {
+      "fr": "Tour de refroidissement",
+      "en": "Cooling tower"
+     },
+     "def": {
+      "fr": "Équipement qui rafraîchit un circuit en évaporant de l'eau.",
+      "en": "Equipment that cools a loop by evaporating water."
+     }
+    },
+    {
+     "term": {
+      "fr": "Eau prélevée",
+      "en": "Water withdrawal"
+     },
+     "def": {
+      "fr": "Eau pompée dans le milieu, rendue en grande partie après usage.",
+      "en": "Water pumped from the environment, largely returned after use."
+     }
+    },
+    {
+     "term": {
+      "fr": "Eau consommée",
+      "en": "Water consumption"
+     },
+     "def": {
+      "fr": "Eau qui s'évapore ou disparaît et ne revient pas au milieu local.",
+      "en": "Water that evaporates or is lost and does not return to the local environment."
+     }
+    },
+    {
+     "term": {
+      "fr": "WUE",
+      "en": "WUE"
+     },
+     "def": {
+      "fr": "Litres d'eau consommés par kilowattheure d'équipement informatique.",
+      "en": "Litres of water used per kilowatt-hour of IT equipment."
+     }
+    },
+    {
+     "term": {
+      "fr": "Stress hydrique",
+      "en": "Water stress"
+     },
+     "def": {
+      "fr": "Situation où la demande en eau dépasse ce que la ressource locale peut fournir.",
+      "en": "Situation where demand for water exceeds what the local resource can supply."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Pourquoi un centre de données a-t-il besoin de refroidissement ?",
+      "en": "Why does a data centre need cooling?"
+     },
+     "choices": [
+      {
+       "fr": "Presque toute l'électricité des puces se transforme en chaleur",
+       "en": "Almost all the chips' electricity turns into heat"
+      },
+      {
+       "fr": "Pour garder les données au frais",
+       "en": "To keep the data fresh"
+      },
+      {
+       "fr": "Pour économiser de l'eau",
+       "en": "To save water"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le calcul produit de la chaleur ; sans évacuation, les puces ralentissent puis s'arrêtent.",
+      "en": "Computation produces heat; without removal, chips slow down then stop."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quels sont les deux grands postes d'eau de l'IA ?",
+      "en": "What are the two main water items of AI?"
+     },
+     "choices": [
+      {
+       "fr": "Le refroidissement sur place et la production d'électricité",
+       "en": "On-site cooling and electricity generation"
+      },
+      {
+       "fr": "Le nettoyage des écrans et les cafés",
+       "en": "Screen cleaning and coffee"
+      },
+      {
+       "fr": "Seulement l'eau potable des employés",
+       "en": "Only staff drinking water"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "L'eau compte sur place et chez les centrales qui produisent l'électricité.",
+      "en": "Water counts on site and at the plants that generate the electricity."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quelle différence entre prélever et consommer de l'eau ?",
+      "en": "What is the difference between withdrawing and consuming water?"
+     },
+     "choices": [
+      {
+       "fr": "Aucune",
+       "en": "None"
+      },
+      {
+       "fr": "L'eau consommée ne revient pas au milieu local",
+       "en": "Consumed water does not return to the local environment"
+      },
+      {
+       "fr": "L'eau prélevée est toujours salée",
+       "en": "Withdrawn water is always salty"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "L'eau prélevée revient en grande partie ; l'eau consommée s'évapore.",
+      "en": "Withdrawn water largely returns; consumed water evaporates."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi deux études donnent-elles 0,26 mL et une bouteille pour 10 à 50 réponses ?",
+      "en": "Why do two studies give 0.26 mL and one bottle for 10 to 50 answers?"
+     },
+     "choices": [
+      {
+       "fr": "Périmètre, modèle et époque différents",
+       "en": "Different boundary, model and period"
+      },
+      {
+       "fr": "L'une des deux a triché",
+       "en": "One of them cheated"
+      },
+      {
+       "fr": "Parce que l'eau n'est pas mesurable",
+       "en": "Because water cannot be measured"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "L'une compte le refroidissement d'aujourd'hui ; l'autre inclut l'électricité, pour un modèle plus ancien.",
+      "en": "One counts today's cooling; the other includes electricity, for an older model."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Explique-moi les différentes façons de refroidir un centre de données, avec pour chacune son avantage et sa limite, sous forme de tableau.",
+    "en": "Explain the different ways to cool a data centre, with the advantage and the limit of each, as a table."
+   },
+   "sources": [
+    "google-2025",
+    "li-2025",
+    "iea-2025-demand",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "carbone",
+   "minutes": 10,
+   "art": "obj-nuage",
+   "checked": null,
+   "title": {
+    "fr": "Carbone et mix électrique",
+    "en": "Carbon and the electricity mix"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez passer des wattheures aux grammes de CO₂e, comprendre pourquoi la même réponse pèse seize fois plus sur certains réseaux, et lire une empreinte carbone avec ses hypothèses.",
+    "en": "By the end, you will know how to go from watt-hours to grams of CO₂e, understand why the same answer weighs sixteen times more on some grids, and read a carbon footprint with its assumptions."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Du wattheure au gramme",
+      "en": "From watt-hours to grams"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L'énergie ne dit pas tout. Un même kilowattheure peut venir d'un barrage, d'un réacteur nucléaire, d'une éolienne ou d'une centrale au charbon, et ses émissions de gaz à effet de serre n'ont alors rien à voir. Pour passer de l'énergie au climat, on utilise l'intensité carbone de l'électricité, exprimée en grammes de CO₂e par kilowattheure.",
+        "en": "Energy does not tell the whole story. The same kilowatt-hour can come from a dam, a nuclear reactor, a wind turbine or a coal plant, and its greenhouse gas emissions are then completely different. To go from energy to climate, we use the carbon intensity of electricity, expressed in grams of CO₂e per kilowatt-hour."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le calcul est simple : émissions en grammes = énergie en wattheures ÷ 1 000 × intensité carbone. C'est exactement la méthode qu'affiche Bird dans son panneau Empreinte, avec l'intensité retenue, déclarée par l'opérateur du serveur.",
+        "en": "The calculation is simple: emissions in grams = energy in watt-hours ÷ 1,000 × carbon intensity. That is exactly the method Bird displays in its Footprint panel, with the intensity used, as declared by the server's operator."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le petit « e » de CO₂e signifie « équivalent ». Le dioxyde de carbone n'est pas le seul gaz à effet de serre : le méthane ou le protoxyde d'azote réchauffent aussi le climat. On convertit chacun en la quantité de CO₂ qui aurait le même effet, et l'on additionne le tout.",
+        "en": "The small \"e\" in CO₂e stands for \"equivalent\". Carbon dioxide is not the only greenhouse gas: methane or nitrous oxide also warm the climate. Each one is converted into the amount of CO₂ that would have the same effect, and everything is added up."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Trois réseaux, trois mondes",
+      "en": "Three grids, three worlds"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les réseaux électriques sont très différents. En France, l'électricité vient surtout du nucléaire, de l'hydraulique et des renouvelables : en 2025, plus de 95 % de la production était bas carbone. Son intensité, en tenant compte du cycle de vie des installations, tourne autour de 29 grammes par kilowattheure.",
+        "en": "Electricity grids are very different. In France, electricity comes mostly from nuclear, hydro and renewables: in 2025, over 95 % of generation was low-carbon. Its intensity, taking into account the life cycle of the installations, is around 29 grams per kilowatt-hour."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pourquoi préciser « cycle de vie » ? Parce qu'une centrale émet aussi lors de sa construction, de la fabrication de ses équipements et de la préparation de son combustible. En ne comptant que les émissions directes des centrales, l'électricité française descend même autour de 20 grammes par kilowattheure. Les chiffres de cette leçon retiennent la valeur la plus complète.",
+        "en": "Why specify \"life cycle\"? Because a power plant also emits during its construction, the manufacture of its equipment and the preparation of its fuel. Counting only the plants' direct emissions, French electricity even drops to around 20 grams per kilowatt-hour. The figures in this lesson use the most complete value."
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "France : environ 29 g CO₂e/kWh, cycle de vie compris.",
+         "en": "France: about 29 g CO₂e/kWh, life cycle included."
+        },
+        {
+         "fr": "Union européenne : environ 213 g CO₂e/kWh.",
+         "en": "European Union: about 213 g CO₂e/kWh."
+        },
+        {
+         "fr": "Moyenne mondiale : environ 473 g CO₂e/kWh, avec encore beaucoup de charbon et de gaz.",
+         "en": "World average: about 473 g CO₂e/kWh, with still a lot of coal and gas."
+        }
+       ]
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 16 fois",
+        "en": "≈ 16 times"
+       },
+       "caption": {
+        "fr": "plus d'émissions pour la même réponse sur le réseau mondial moyen que sur le réseau français.",
+        "en": "more emissions for the same answer on the average world grid than on the French grid."
+       },
+       "source": "ember-world-2025"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "La même réponse, trois empreintes",
+      "en": "The same answer, three footprints"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Prenons une réponse médiane de 0,24 wattheure. En France, elle émet environ 0,007 gramme de CO₂e. Sur le réseau européen moyen, environ 0,05 gramme. Sur le réseau mondial moyen, environ 0,11 gramme. Le modèle, la question et la réponse sont identiques ; seule l'électricité change.",
+        "en": "Take a median answer of 0.24 watt-hours. In France, it emits about 0.007 grams of CO₂e. On the average European grid, about 0.05 grams. On the average world grid, about 0.11 grams. The model, the question and the answer are identical; only the electricity changes."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "grid-switch",
+       "props": {
+        "prompt": {
+         "fr": "Une même réponse de 0,24 Wh : comparez ses émissions sur trois réseaux.",
+         "en": "One same 0.24 Wh answer: compare its emissions on three grids."
+        },
+        "wh": 0.24
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "surprised",
+       "text": {
+        "fr": "Le choix du réseau électrique peut peser davantage que bien des optimisations du modèle.",
+        "en": "The choice of electricity grid can weigh more than many optimisations of the model."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "L'heure compte aussi",
+      "en": "The hour matters too"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L'intensité carbone ne varie pas seulement d'un pays à l'autre : elle varie aussi d'une heure à l'autre. À midi, par beau temps, le solaire abonde ; un soir d'hiver sans vent, on fait davantage appel aux centrales à gaz ou au charbon dans de nombreux pays. Le même calcul peut donc émettre plus ou moins selon le moment où il est fait.",
+        "en": "Carbon intensity varies not only from country to country: it also varies from hour to hour. At noon on a sunny day, solar is plentiful; on a windless winter evening, many countries call more on gas or coal plants. The same computation can therefore emit more or less depending on when it is done."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les tâches qui peuvent attendre, comme un entraînement ou un traitement de documents en lot, gagnent à être lancées aux heures où l'électricité est la plus propre. Une réponse à votre question, elle, ne peut pas attendre : c'est alors l'endroit où tourne le modèle qui fait la différence.",
+        "en": "Tasks that can wait, such as a training run or batch document processing, benefit from being launched at the hours when electricity is cleanest. An answer to your question, however, cannot wait: it is then the place where the model runs that makes the difference."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En France, le gestionnaire du réseau publie en temps réel l'intensité carbone de la production électrique. Il suffit d'y jeter un œil un midi ensoleillé puis un soir de grand froid pour voir l'écart.",
+        "en": "In France, the grid operator publishes the carbon intensity of electricity generation in real time. A glance at it on a sunny noon and then on a freezing evening is enough to see the gap."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Deux façons de compter",
+      "en": "Two ways of counting"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Les entreprises publient leurs émissions selon deux méthodes. La première, dite fondée sur la localisation, applique l'intensité moyenne du réseau où se trouve le centre de données. La seconde, fondée sur le marché, tient compte des contrats d'électricité renouvelable achetés par l'entreprise. Les deux sont reconnues, mais elles peuvent donner des résultats très différents. Une entreprise qui achète beaucoup d'électricité renouvelable peut afficher des émissions bien plus faibles selon la méthode du marché, même si le réseau local reste carboné.",
+        "en": "Companies publish their emissions using two methods. The first, called location-based, applies the average intensity of the grid where the data centre is. The second, market-based, takes into account the renewable electricity contracts bought by the company. Both are recognised, but they can give very different results. A company buying a lot of renewable electricity can report far lower market-based emissions, even if the local grid remains carbon-intensive."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Devant un chiffre d'émissions, demandez donc quelle méthode a été employée, quelle intensité a été retenue, et si la fabrication du matériel est incluse.",
+        "en": "Faced with an emissions figure, ask which method was used, which intensity was applied, and whether manufacturing the hardware is included."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Le numérique en France",
+      "en": "Digital technology in France"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En France, l'ADEME et l'Arcep ont évalué l'empreinte du numérique dans son ensemble : terminaux, réseaux et centres de données. En 2022, il représentait 4,4 % de l'empreinte carbone du pays. La fabrication des équipements y pèse lourd, ce qui invite à les faire durer, mais l'essor de l'IA fait grimper la part des centres de données.",
+        "en": "In France, ADEME and Arcep assessed the footprint of digital technology as a whole: devices, networks and data centres. In 2022, it accounted for 4.4 % of the country's carbon footprint. Manufacturing equipment weighs heavily, which is a reason to keep it longer, but the rise of AI is pushing up the share of data centres."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "4,4 %",
+        "en": "4.4 %"
+       },
+       "caption": {
+        "fr": "de l'empreinte carbone de la France due au numérique en 2022.",
+        "en": "of France's carbon footprint due to digital technology in 2022."
+       },
+       "source": "ademe-arcep-2025"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un réseau bas carbone est un atout précieux pour l'IA : un modèle léger, installé là où l'électricité est propre, cumule les deux avantages.",
+        "en": "A low-carbon grid is a precious asset for AI: a light model, installed where electricity is clean, combines both advantages."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 0,
+       "text": {
+        "fr": "Parmi les valeurs de l'UNESCO figure l'épanouissement de l'environnement et des écosystèmes : l'IA doit contribuer à les protéger, pas à les dégrader.",
+        "en": "Among UNESCO's values is the flourishing of the environment and ecosystems: AI should help protect them, not degrade them."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Émissions = énergie × intensité carbone de l'électricité.",
+     "en": "Emissions = energy × carbon intensity of electricity."
+    },
+    {
+     "fr": "La même réponse émet environ seize fois plus sur le réseau mondial moyen qu'en France.",
+     "en": "The same answer emits about sixteen times more on the average world grid than in France."
+    },
+    {
+     "fr": "L'intensité varie aussi selon l'heure : les tâches qui peuvent attendre gagnent à suivre l'électricité propre.",
+     "en": "Intensity also varies by the hour: tasks that can wait benefit from following clean electricity."
+    },
+    {
+     "fr": "Un chiffre d'émissions se lit avec sa méthode : localisation ou marché.",
+     "en": "An emissions figure is read with its method: location-based or market-based."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Intensité carbone",
+      "en": "Carbon intensity"
+     },
+     "def": {
+      "fr": "Émissions de gaz à effet de serre par kilowattheure d'électricité produite.",
+      "en": "Greenhouse gas emissions per kilowatt-hour of electricity generated."
+     }
+    },
+    {
+     "term": {
+      "fr": "Mix électrique",
+      "en": "Electricity mix"
+     },
+     "def": {
+      "fr": "Répartition des sources qui produisent l'électricité d'un réseau.",
+      "en": "Breakdown of the sources that generate a grid's electricity."
+     }
+    },
+    {
+     "term": {
+      "fr": "Bas carbone",
+      "en": "Low-carbon"
+     },
+     "def": {
+      "fr": "Se dit d'une électricité qui émet peu : nucléaire, hydraulique, éolien, solaire.",
+      "en": "Said of electricity that emits little: nuclear, hydro, wind, solar."
+     }
+    },
+    {
+     "term": {
+      "fr": "Méthode fondée sur la localisation",
+      "en": "Location-based method"
+     },
+     "def": {
+      "fr": "Calcul des émissions avec l'intensité moyenne du réseau local.",
+      "en": "Emissions calculation using the local grid's average intensity."
+     }
+    },
+    {
+     "term": {
+      "fr": "Méthode fondée sur le marché",
+      "en": "Market-based method"
+     },
+     "def": {
+      "fr": "Calcul qui tient compte des contrats d'électricité achetés.",
+      "en": "Calculation that takes into account the electricity contracts bought."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Comment passe-t-on de l'énergie aux émissions ?",
+      "en": "How do you go from energy to emissions?"
+     },
+     "choices": [
+      {
+       "fr": "En multipliant par l'intensité carbone de l'électricité",
+       "en": "By multiplying by the carbon intensity of electricity"
+      },
+      {
+       "fr": "En divisant par le nombre de jetons",
+       "en": "By dividing by the number of tokens"
+      },
+      {
+       "fr": "C'est la même chose",
+       "en": "They are the same thing"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Émissions (g) = énergie (Wh) ÷ 1 000 × intensité (g CO₂e/kWh).",
+      "en": "Emissions (g) = energy (Wh) ÷ 1,000 × intensity (g CO₂e/kWh)."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quelle est l'intensité carbone approximative de l'électricité française ?",
+      "en": "What is the approximate carbon intensity of French electricity?"
+     },
+     "choices": [
+      {
+       "fr": "Environ 29 g CO₂e/kWh",
+       "en": "About 29 g CO₂e/kWh"
+      },
+      {
+       "fr": "Environ 473 g CO₂e/kWh",
+       "en": "About 473 g CO₂e/kWh"
+      },
+      {
+       "fr": "Environ 2 000 g CO₂e/kWh",
+       "en": "About 2,000 g CO₂e/kWh"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Grâce au nucléaire, à l'hydraulique et aux renouvelables, plus de 95 % de la production est bas carbone.",
+      "en": "Thanks to nuclear, hydro and renewables, over 95 % of generation is low-carbon."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi lancer un traitement en lot aux heures creuses en carbone ?",
+      "en": "Why launch batch processing at low-carbon hours?"
+     },
+     "choices": [
+      {
+       "fr": "L'intensité carbone varie au fil de la journée",
+       "en": "Carbon intensity varies through the day"
+      },
+      {
+       "fr": "Les serveurs calculent plus vite la nuit",
+       "en": "Servers compute faster at night"
+      },
+      {
+       "fr": "C'est obligatoire",
+       "en": "It is mandatory"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le même calcul émet moins quand l'électricité est plus propre.",
+      "en": "The same computation emits less when electricity is cleaner."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que prend en compte la méthode fondée sur le marché ?",
+      "en": "What does the market-based method take into account?"
+     },
+     "choices": [
+      {
+       "fr": "Les contrats d'électricité renouvelable achetés",
+       "en": "The renewable electricity contracts bought"
+      },
+      {
+       "fr": "Le prix des actions",
+       "en": "Share prices"
+      },
+      {
+       "fr": "Le nombre d'utilisateurs",
+       "en": "The number of users"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Elle reflète les achats d'électricité de l'entreprise, là où l'autre méthode suit le réseau local.",
+      "en": "It reflects the company's electricity purchases, where the other method follows the local grid."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Calcule les émissions de 1 000 réponses à 0,24 Wh sur un réseau à 29 g CO₂e/kWh, puis sur un réseau à 473 g CO₂e/kWh, et compare-les dans un graphique.",
+    "en": "Work out the emissions of 1,000 answers at 0.24 Wh on a grid at 29 g CO₂e/kWh, then on a grid at 473 g CO₂e/kWh, and compare them in a chart."
+   },
+   "sources": [
+    "rte-2025",
+    "ember-eu-2025",
+    "ember-world-2025",
+    "google-2025",
+    "ademe-arcep-2025",
+    "bird-energie",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "sobriete",
+   "minutes": 11,
+   "art": "oiseau-valises",
+   "checked": null,
+   "title": {
+    "fr": "Sobriété : la juste taille",
+    "en": "Frugality: the right size"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez choisir entre un petit modèle, un grand modèle et un outil selon la tâche, et adopter les gestes simples qui réduisent l'énergie de vos échanges sans rien perdre en qualité.",
+    "en": "By the end, you will know how to choose between a small model, a large model and a tool depending on the task, and adopt the simple habits that reduce the energy of your exchanges without losing any quality."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "On ne prend pas un camion pour acheter du pain",
+      "en": "You don't take a lorry to buy bread"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour aller chercher une baguette, personne ne loue un semi-remorque. Pour déménager un piano, personne ne prend un vélo. Avec l'IA, c'est pareil : chaque tâche a sa juste taille. Corriger une faute d'orthographe ne demande pas la même puissance qu'analyser un contrat de quarante pages.",
+        "en": "To fetch a baguette, nobody hires a lorry. To move a piano, nobody takes a bike. With AI, it is the same: each task has its right size. Fixing a spelling mistake does not need the same power as analysing a forty-page contract."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Or la plupart des usages quotidiens sont modestes : reformuler, résumer, traduire, répondre à un courriel, extraire une information d'un document. Ces tâches représentent l'essentiel de nos journées. Les confier systématiquement au plus gros modèle disponible, c'est payer à chaque fois une puissance dont on n'a pas besoin.",
+        "en": "Yet most everyday uses are modest: rewording, summarising, translating, answering an email, pulling information from a document. These tasks make up most of our days. Systematically handing them to the biggest model available means paying every time for power you do not need."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 1,
+       "text": {
+        "fr": "Le principe de proportionnalité de l'UNESCO demande que les moyens d'un système d'IA ne dépassent pas ce qui est nécessaire pour atteindre un but légitime.",
+        "en": "UNESCO's principle of proportionality asks that the means of an AI system should not exceed what is necessary to achieve a legitimate aim."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Les généralistes coûtent plus cher",
+      "en": "Generalists cost more"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "En 2024, des chercheuses et chercheurs ont mesuré l'énergie de nombreux modèles sur des tâches courantes : classer un texte, répondre à une question, résumer, générer une image. Leur conclusion est nette : les grands modèles génératifs polyvalents consomment beaucoup plus que des systèmes conçus pour une tâche précise, souvent de plusieurs ordres de grandeur, pour un résultat comparable. Générer une image figure parmi les tâches les plus gourmandes.",
+        "en": "In 2024, researchers measured the energy of many models on common tasks: classifying a text, answering a question, summarising, generating an image. Their conclusion is clear: large multi-purpose generative models use far more than systems designed for a specific task, often by several orders of magnitude, for a comparable result. Generating an image is among the most energy-hungry tasks."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La raison est mécanique. Un modèle polyvalent embarque d'immenses connaissances pour pouvoir tout faire, et une grande partie de ses paramètres travaille à chaque mot, même pour une tâche toute simple. Un système adapté ne transporte que ce dont la tâche a besoin. C'est comme partir en week-end avec toutes ses valises : on peut, mais on porte beaucoup pour rien.",
+        "en": "The reason is mechanical. A multi-purpose model carries immense knowledge so it can do everything, and a large share of its parameters works on every word, even for a very simple task. A suitable system carries only what the task needs. It is like going away for the weekend with all your suitcases: you can, but you carry a lot for nothing."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Bonne nouvelle : les gains se cumulent. Des ingénieurs de Google ont montré qu'en combinant un modèle efficace, du matériel adapté, un centre de données optimisé et une électricité bas carbone, on peut réduire l'énergie d'un facteur allant jusqu'à 100, et les émissions bien davantage.",
+        "en": "Good news: gains add up. Google engineers showed that by combining an efficient model, suitable hardware, an optimised data centre and low-carbon electricity, energy can be reduced by a factor of up to 100, and emissions by much more."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "jusqu'à 100 fois",
+        "en": "up to 100 times"
+       },
+       "caption": {
+        "fr": "moins d'énergie en combinant modèle efficace, matériel adapté, centre de données optimisé et bon emplacement.",
+        "en": "less energy by combining an efficient model, suitable hardware, an optimised data centre and a good location."
+       },
+       "source": "patterson-2022"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "À chaque tâche sa taille",
+      "en": "To each task its size"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque demande, choisissez le bon équipier : un petit modèle, rapide et sobre ; un grand modèle, pour les analyses vraiment complexes ; ou un outil, quand il faut calculer ou consulter une donnée à jour. Puis vérifiez.",
+        "en": "For each request, pick the right team member: a small model, fast and frugal; a large model, for truly complex analyses; or a tool, when you need to compute or look up up-to-date data. Then check."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "right-size",
+       "props": {
+        "prompt": {
+         "fr": "Petit modèle, grand modèle ou outil : qui pour chaque demande ?",
+         "en": "Small model, large model or tool: who for each request?"
+        },
+        "items": [
+         {
+          "id": "orthographe",
+          "text": {
+           "fr": "Corriger l'orthographe d'un paragraphe",
+           "en": "Fix the spelling of a paragraph"
+          },
+          "answer": "small",
+          "why": {
+           "fr": "Une tâche courte et bien définie : un petit modèle la fait vite et bien.",
+           "en": "A short, well-defined task: a small model does it quickly and well."
+          }
+         },
+         {
+          "id": "traduction",
+          "text": {
+           "fr": "Traduire un courriel de dix lignes",
+           "en": "Translate a ten-line email"
+          },
+          "answer": "small",
+          "why": {
+           "fr": "La traduction courante est à la portée d'un modèle léger.",
+           "en": "Everyday translation is within reach of a light model."
+          }
+         },
+         {
+          "id": "tva",
+          "text": {
+           "fr": "Calculer la TVA d'une facture",
+           "en": "Work out the VAT on an invoice"
+          },
+          "answer": "tool",
+          "why": {
+           "fr": "Un calcul exact : un outil donne le bon résultat, pour presque rien.",
+           "en": "An exact calculation: a tool gives the right result, for almost nothing."
+          }
+         },
+         {
+          "id": "conversion",
+          "text": {
+           "fr": "Convertir 30 miles en kilomètres",
+           "en": "Convert 30 miles into kilometres"
+          },
+          "answer": "tool",
+          "why": {
+           "fr": "Une conversion d'unités se calcule, elle ne se devine pas.",
+           "en": "A unit conversion is computed, not guessed."
+          }
+         },
+         {
+          "id": "contrat",
+          "text": {
+           "fr": "Analyser un contrat de quarante pages et en repérer les risques",
+           "en": "Analyse a forty-page contract and spot the risks"
+          },
+          "answer": "big",
+          "why": {
+           "fr": "Un long document et un raisonnement fin : un grand modèle se justifie.",
+           "en": "A long document and fine reasoning: a large model is justified."
+          }
+         },
+         {
+          "id": "resume",
+          "text": {
+           "fr": "Résumer un compte rendu de réunion",
+           "en": "Summarise meeting minutes"
+          },
+          "answer": "small",
+          "why": {
+           "fr": "Condenser un texte fourni : un petit modèle bien entraîné y excelle.",
+           "en": "Condensing a provided text: a well-trained small model excels at it."
+          }
+         }
+        ]
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "happy",
+       "text": {
+        "fr": "Dans la plupart des journées, le petit modèle et les outils font l'essentiel du travail. Le grand modèle reste le renfort des cas difficiles.",
+        "en": "On most days, the small model and the tools do most of the work. The large model remains the backup for hard cases."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Comment reconnaître une tâche qui mérite un grand modèle ? Trois indices aident : un document très long à comprendre dans son ensemble, un raisonnement en de nombreuses étapes, et un enjeu élevé en cas d'erreur. Si aucun de ces indices n'est présent, le petit modèle est presque toujours le bon choix.",
+        "en": "How do you recognise a task that deserves a large model? Three clues help: a very long document to understand as a whole, reasoning in many steps, and high stakes in case of error. If none of these clues is present, the small model is almost always the right choice."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Des consignes qui économisent",
+      "en": "Instructions that save"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vous avez vous aussi la main sur l'énergie de vos échanges. Quelques gestes simples suffisent, et ils améliorent souvent la qualité des réponses :",
+        "en": "You too have a hand on the energy of your exchanges. A few simple habits are enough, and they often improve the quality of the answers:"
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "Soyez précis dès le départ : une bonne consigne évite trois allers-retours.",
+         "en": "Be precise from the start: a good instruction saves three back-and-forths."
+        },
+        {
+         "fr": "Indiquez la longueur et le format voulus : un résumé en cinq puces plutôt qu'un long texte.",
+         "en": "State the length and format you want: a five-bullet summary rather than a long text."
+        },
+        {
+         "fr": "Ouvrez une nouvelle conversation quand vous changez de sujet : le modèle n'aura pas à relire tout l'historique.",
+         "en": "Start a new conversation when you change subject: the model will not have to reread the whole history."
+        },
+        {
+         "fr": "Évitez de régénérer dix fois la même réponse : précisez plutôt ce qui ne va pas.",
+         "en": "Avoid regenerating the same answer ten times: say instead what is wrong."
+        },
+        {
+         "fr": "Réservez images et vidéos aux besoins réels : elles coûtent bien plus que du texte.",
+         "en": "Keep images and videos for real needs: they cost far more than text."
+        }
+       ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un exemple vaut mieux qu'un long discours. Plutôt que « Parle-moi de la transition énergétique », écrivez « En cinq puces, les trois leviers d'économie d'énergie les plus simples pour une petite entreprise de services ». La réponse sera plus courte, plus utile, et obtenue du premier coup.",
+        "en": "An example is worth more than a long speech. Rather than \"Tell me about the energy transition\", write \"In five bullets, the three simplest energy-saving levers for a small service company\". The answer will be shorter, more useful, and right the first time."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Aucun de ces gestes ne demande de renoncer à quoi que ce soit. Il s'agit simplement de demander ce dont on a besoin, ni plus ni moins.",
+        "en": "None of these habits means giving anything up. It is simply about asking for what you need, no more, no less."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "La sobriété selon Bird",
+      "en": "Frugality, the Bird way"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La sobriété est au cœur de la conception de Bird. Le modèle est léger, pour que chaque mot demande peu de calcul. Le mode Auto laisse Bird choisir l'oiseau selon la demande, et réserve le grand frère aux tâches qui le justifient. Les calculs et les faits du jour passent par des outils. Et Bird se met en veille quand personne ne l'utilise.",
+        "en": "Frugality is at the heart of Bird's design. The model is light, so that each word needs little computation. Auto mode lets Bird choose the bird according to the request, and keeps the big brother for tasks that justify it. Calculations and the day's facts go through tools. And Bird goes to sleep when nobody is using it."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le résultat se voit sous chaque réponse, dans le compteur de jetons, de temps de calcul et d'énergie. Plus d'outils, moins de calcul : c'est la sobriété sans renoncer à l'efficacité.",
+        "en": "The result can be seen under each answer, in the counter of tokens, compute time and energy. More tools, less computation: that is frugality without giving up effectiveness."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La légèreté ouvre aussi une liberté rare : avec Bird local, le modèle s'installe sur votre propre ordinateur et garde toutes les fonctions du mode en ligne. Un modèle sobre n'est pas un modèle au rabais ; c'est un modèle qui va là où on a besoin de lui.",
+        "en": "Lightness also opens up a rare freedom: with Bird local, the model installs on your own computer and keeps all the features of the online mode. A frugal model is not a cut-price model; it is a model that goes wherever it is needed."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Chaque tâche a sa juste taille : la plupart des usages quotidiens sont modestes.",
+     "en": "Each task has its right size: most everyday uses are modest."
+    },
+    {
+     "fr": "Les grands modèles polyvalents consomment bien plus que des systèmes adaptés à la tâche.",
+     "en": "Large multi-purpose models use far more than systems suited to the task."
+    },
+    {
+     "fr": "Calculs et données à jour vont aux outils ; le grand modèle reste le renfort des cas difficiles.",
+     "en": "Calculations and up-to-date data go to tools; the large model remains the backup for hard cases."
+    },
+    {
+     "fr": "Des consignes précises et des conversations courtes économisent de l'énergie et améliorent les réponses.",
+     "en": "Precise instructions and short conversations save energy and improve answers."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Sobriété",
+      "en": "Frugality"
+     },
+     "def": {
+      "fr": "Démarche qui consiste à utiliser juste ce qu'il faut de ressources pour un besoin donné.",
+      "en": "Approach of using just the resources needed for a given need."
+     }
+    },
+    {
+     "term": {
+      "fr": "Proportionnalité",
+      "en": "Proportionality"
+     },
+     "def": {
+      "fr": "Principe qui ajuste les moyens engagés au but poursuivi.",
+      "en": "Principle that matches the means used to the aim pursued."
+     }
+    },
+    {
+     "term": {
+      "fr": "Modèle polyvalent",
+      "en": "Multi-purpose model"
+     },
+     "def": {
+      "fr": "Modèle conçu pour accomplir un très grand nombre de tâches différentes.",
+      "en": "Model designed to carry out a very large number of different tasks."
+     }
+    },
+    {
+     "term": {
+      "fr": "Modèle spécialisé",
+      "en": "Task-specific model"
+     },
+     "def": {
+      "fr": "Modèle conçu ou affiné pour une tâche précise.",
+      "en": "Model designed or fine-tuned for a specific task."
+     }
+    },
+    {
+     "term": {
+      "fr": "Régénérer",
+      "en": "Regenerate"
+     },
+     "def": {
+      "fr": "Demander au modèle une nouvelle version de la même réponse.",
+      "en": "Asking the model for a new version of the same answer."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Que dit le principe de proportionnalité appliqué à l'IA ?",
+      "en": "What does the principle of proportionality say when applied to AI?"
+     },
+     "choices": [
+      {
+       "fr": "Les moyens ne doivent pas dépasser ce que le but exige",
+       "en": "The means should not exceed what the aim requires"
+      },
+      {
+       "fr": "Il faut toujours le plus gros modèle",
+       "en": "You always need the biggest model"
+      },
+      {
+       "fr": "L'IA doit être gratuite",
+       "en": "AI must be free"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "On adapte la puissance mobilisée à la tâche réelle.",
+      "en": "The power used is matched to the real task."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pour convertir des miles en kilomètres, que choisir ?",
+      "en": "To convert miles into kilometres, what should you choose?"
+     },
+     "choices": [
+      {
+       "fr": "Un grand modèle",
+       "en": "A large model"
+      },
+      {
+       "fr": "Un outil de calcul",
+       "en": "A calculation tool"
+      },
+      {
+       "fr": "Une image générée",
+       "en": "A generated image"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Une conversion se calcule : un outil est juste et presque gratuit en énergie.",
+      "en": "A conversion is computed: a tool is exact and almost free in energy."
+     }
+    },
+    {
+     "q": {
+      "fr": "Lequel de ces gestes réduit l'énergie d'un échange ?",
+      "en": "Which of these habits reduces the energy of an exchange?"
+     },
+     "choices": [
+      {
+       "fr": "Régénérer dix fois la réponse",
+       "en": "Regenerating the answer ten times"
+      },
+      {
+       "fr": "Ouvrir une nouvelle conversation quand on change de sujet",
+       "en": "Starting a new conversation when changing subject"
+      },
+      {
+       "fr": "Demander la réponse la plus longue possible",
+       "en": "Asking for the longest possible answer"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le modèle n'a pas à relire tout l'historique précédent.",
+      "en": "The model does not have to reread the whole previous history."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que montrent les mesures de 2024 sur les modèles polyvalents ?",
+      "en": "What do the 2024 measurements show about multi-purpose models?"
+     },
+     "choices": [
+      {
+       "fr": "Ils consomment bien plus que des systèmes spécialisés",
+       "en": "They use far more than task-specific systems"
+      },
+      {
+       "fr": "Ils ne consomment rien",
+       "en": "They use nothing"
+      },
+      {
+       "fr": "Ils consomment moins que tout le reste",
+       "en": "They use less than everything else"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Pour une même tâche, un système adapté peut coûter des ordres de grandeur de moins.",
+      "en": "For the same task, a suitable system can cost orders of magnitude less."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Voici ma demande : [votre demande]. Réécris-la pour qu'elle soit plus précise, avec la longueur et le format attendus, sans rien perdre de ce que je veux.",
+    "en": "Here is my request: [your request]. Rewrite it to be more precise, with the expected length and format, without losing anything I want."
+   },
+   "sources": [
+    "luccioni-2024",
+    "patterson-2022",
+    "bird-sobriete",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "geants-oiseau",
+   "minutes": 10,
+   "art": "robot-enveloppe",
+   "checked": null,
+   "title": {
+    "fr": "Gros modèles, oiseau léger",
+    "en": "Big models, light bird"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez pourquoi le calcul par mot suit la taille d'un modèle, ce qu'un modèle léger change à chaque réponse, et pourquoi petit ne veut pas dire faible.",
+    "en": "By the end, you will know why computation per word follows a model's size, what a light model changes with every answer, and why small does not mean weak."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Le calcul suit la taille",
+      "en": "Computation follows size"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Souvenez-vous : un modèle de langage est un immense réseau de paramètres, et chaque mot écrit le traverse de part en part. Les lois d'échelle établies en 2020 donnent une règle simple : produire un jeton demande environ deux opérations par paramètre. Un modèle dense de 400 milliards de paramètres effectue donc près de 800 milliards d'opérations pour chaque mot, à chaque réponse, pour chaque personne.",
+        "en": "Remember: a language model is a huge network of parameters, and every word written passes right through it. The scaling laws established in 2020 give a simple rule: producing one token takes about two operations per parameter. A dense 400-billion-parameter model therefore carries out nearly 800 billion operations for every word, in every answer, for every person."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ces géants ont leurs raisons d'être : ils savent beaucoup de choses et brillent sur les tâches les plus difficiles. Mais ils paient ce savoir à chaque mot, y compris quand on leur demande simplement de reformuler une phrase. Plus de paramètres, c'est plus de calcul, donc plus d'électricité, plus de chaleur et plus d'eau.",
+        "en": "These giants have their reasons to exist: they know a great deal and shine on the hardest tasks. But they pay for this knowledge with every word, including when they are simply asked to reword a sentence. More parameters mean more computation, so more electricity, more heat and more water."
+       }
+      },
+      {
+       "kind": "art",
+       "key": "bandeau-geants",
+       "caption": {
+        "fr": "Les géants calculent beaucoup à chaque mot.",
+        "en": "Giants compute a lot with every word."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "La balance du calcul",
+      "en": "The computation scales"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Mettez un géant et un modèle léger sur les plateaux d'une balance. Réglez la taille de chacun, en milliards de paramètres, et regardez de quel côté elle penche, et de combien.",
+        "en": "Put a giant and a light model on the pans of a pair of scales. Set the size of each, in billions of parameters, and see which way it tips, and by how much."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "giant-vs-bird",
+       "props": {
+        "prompt": {
+         "fr": "Comparez le calcul par mot d'un géant et d'un modèle léger.",
+         "en": "Compare the computation per word of a giant and a light model."
+        },
+        "big": 400,
+        "small": 4
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avec 400 milliards de paramètres d'un côté et 4 milliards de l'autre, le rapport est de cent. Bird S, avec ses 4 milliards de paramètres, est environ cent fois plus petit qu'un modèle dense de 400 milliards : jusqu'à cent fois moins de calcul par mot, en théorie.",
+        "en": "With 400 billion parameters on one side and 4 billion on the other, the ratio is a hundred. Bird S, with its 4 billion parameters, is about a hundred times smaller than a dense 400-billion model: up to a hundred times less computation per word, in theory."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 100 fois",
+        "en": "≈ 100 times"
+       },
+       "caption": {
+        "fr": "plus petit qu'un modèle dense de 400 milliards de paramètres : c'est Bird S.",
+        "en": "smaller than a dense 400-billion-parameter model: that is Bird S."
+       },
+       "source": "bird-sobriete"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pourquoi « en théorie » ? Parce que l'énergie réelle dépend aussi du matériel, de la façon dont le service regroupe les demandes et de la longueur des réponses. C'est pour cela que Bird ne se contente pas de la théorie : il mesure, et affiche sous chaque réponse ce qu'elle a réellement demandé.",
+        "en": "Why \"in theory\"? Because real energy also depends on the hardware, the way the service groups requests together and the length of the answers. That is why Bird does not settle for theory: it measures, and shows under each answer what it really took."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Petit ne veut pas dire faible",
+      "en": "Small does not mean weak"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pendant des années, la course à la taille a semblé la seule voie. Elle ne l'est plus. Les petits modèles progressent à une vitesse remarquable, grâce à de meilleures données, à la distillation et à des entraînements plus longs. En 2022, le plus petit modèle à dépasser 60 % à un test de connaissances générales de référence comptait 540 milliards de paramètres. Deux ans plus tard, un modèle de 3,8 milliards atteignait le même seuil.",
+        "en": "For years, the race for size seemed the only way. It no longer is. Small models are progressing at a remarkable pace, thanks to better data, distillation and longer training. In 2022, the smallest model to score above 60 % on a reference general-knowledge test had 540 billion parameters. Two years later, a 3.8-billion model reached the same threshold."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "142 fois",
+        "en": "142 times"
+       },
+       "caption": {
+        "fr": "moins de paramètres en deux ans pour atteindre le même score à un test de référence.",
+        "en": "fewer parameters in two years to reach the same score on a reference test."
+       },
+       "source": "ai-index-2025"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ajoutez à cela les outils, qui apportent le calcul exact et les faits du jour, l'affinage sur les tâches réelles, et une réflexion dosée selon la difficulté : un modèle léger fait l'essentiel du travail quotidien avec une fraction du calcul des géants. Certains grands modèles utilisent d'ailleurs des mélanges d'experts, qui n'activent qu'une partie de leurs paramètres à chaque mot : une autre façon de ne pas payer tout leur savoir à chaque fois.",
+        "en": "Add to this tools, which bring exact calculation and the day's facts, fine-tuning on real tasks, and reflection dosed according to difficulty: a light model does most of the everyday work with a fraction of the giants' computation. Some large models also use a mixture of experts, activating only part of their parameters for each word: another way of not paying for all their knowledge every time."
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "happy",
+       "text": {
+        "fr": "La vraie question n'est pas « quel est le plus gros modèle ? », mais « quel est le plus petit modèle qui fait très bien ce dont j'ai besoin ? ».",
+        "en": "The real question is not \"what is the biggest model?\", but \"what is the smallest model that does what I need very well?\"."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ne pas calculer pour rien",
+      "en": "Not computing for nothing"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Il y a une autre forme de sobriété, plus discrète : ne pas consommer quand on ne sert à rien. Une machine allumée qui attend des requêtes consomme encore de l'électricité. C'est d'ailleurs pourquoi les mesures les plus complètes comptent aussi les machines en attente.",
+        "en": "There is another, quieter form of frugality: not consuming when not in use. A machine that is switched on and waiting for requests still uses electricity. That is in fact why the most complete measurements also count idle machines."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Bird calcule quand vous lui écrivez, et se met en veille quand personne ne l'utilise : aucun calcul quand il n'y a rien à faire. Associée à la légèreté du modèle, cette veille fait de chaque wattheure un wattheure utile.",
+        "en": "Bird computes when you write to it, and goes to sleep when nobody is using it: no computation when there is nothing to do. Combined with the model's lightness, this sleep mode makes every watt-hour a useful one."
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "Un modèle léger : moins de calcul à chaque mot.",
+         "en": "A light model: less computation with every word."
+        },
+        {
+         "fr": "Des outils : moins de mots à produire, et des résultats exacts.",
+         "en": "Tools: fewer words to produce, and exact results."
+        },
+        {
+         "fr": "La veille : aucun calcul quand personne n'en a besoin.",
+         "en": "Sleep mode: no computation when nobody needs it."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Le grand frère, quand il le faut",
+      "en": "The big brother, when needed"
+     },
+     "blocks": [
+      {
+       "kind": "art",
+       "key": "grand-frere",
+       "caption": {
+        "fr": "Le grand frère de Bird prend le relais pour les tâches difficiles.",
+        "en": "Bird's big brother takes over for hard tasks."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Être sobre ne veut pas dire s'interdire la puissance. Bird a un grand frère, plus grand, pour les analyses vraiment complexes. En mode Auto, Bird choisit l'oiseau selon la demande : le plus léger pour l'essentiel, le grand frère quand la tâche le justifie. Vous gardez la main et pouvez imposer votre choix.",
+        "en": "Being frugal does not mean forbidding yourself power. Bird has a big brother, larger, for truly complex analyses. In Auto mode, Bird chooses the bird according to the request: the lightest for most things, the big brother when the task justifies it. You stay in control and can impose your choice."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 1,
+       "text": {
+        "fr": "La proportionnalité de l'UNESCO ne condamne pas la puissance : elle demande qu'on la réserve aux cas qui la justifient.",
+        "en": "UNESCO's proportionality does not condemn power: it asks that power be kept for the cases that justify it."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Une légèreté qui voyage",
+      "en": "A lightness that travels"
+     },
+     "blocks": [
+      {
+       "kind": "art",
+       "key": "serveurs-eolienne",
+       "caption": {
+        "fr": "Un modèle léger peut s'installer près d'une source d'énergie.",
+        "en": "A light model can be installed near an energy source."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La légèreté a un dernier avantage, décisif : elle rend le modèle mobile. Un géant exige d'immenses centres de données. Un modèle léger peut s'installer dans un centre plus modeste, près d'une source d'énergie renouvelable, ou même sur votre propre ordinateur avec Bird local. C'est ce qui permet de rapprocher les besoins de l'énergie disponible, le sujet de la dernière leçon.",
+        "en": "Lightness has one last, decisive advantage: it makes the model mobile. A giant demands huge data centres. A light model can be installed in a more modest centre, near a renewable energy source, or even on your own computer with Bird local. That is what makes it possible to bring needs closer to available energy, the subject of the last lesson."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Produire un mot coûte environ deux opérations par paramètre : le calcul suit la taille.",
+     "en": "Producing a word costs about two operations per parameter: computation follows size."
+    },
+    {
+     "fr": "Bird S est environ cent fois plus petit qu'un modèle dense de 400 milliards de paramètres.",
+     "en": "Bird S is about a hundred times smaller than a dense 400-billion-parameter model."
+    },
+    {
+     "fr": "Les petits modèles progressent vite : petit ne veut pas dire faible.",
+     "en": "Small models are progressing fast: small does not mean weak."
+    },
+    {
+     "fr": "La veille évite de calculer pour rien ; le grand frère reste là pour les cas difficiles.",
+     "en": "Sleep mode avoids computing for nothing; the big brother remains there for hard cases."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Modèle dense",
+      "en": "Dense model"
+     },
+     "def": {
+      "fr": "Modèle dont tous les paramètres travaillent pour chaque mot produit.",
+      "en": "Model in which every parameter works for each word produced."
+     }
+    },
+    {
+     "term": {
+      "fr": "Opération",
+      "en": "Operation"
+     },
+     "def": {
+      "fr": "Calcul élémentaire, comme une multiplication ou une addition, mené par la puce.",
+      "en": "Elementary calculation, such as a multiplication or an addition, carried out by the chip."
+     }
+    },
+    {
+     "term": {
+      "fr": "Lois d'échelle",
+      "en": "Scaling laws"
+     },
+     "def": {
+      "fr": "Relations mesurées entre taille d'un modèle, données, calcul et performance.",
+      "en": "Measured relationships between a model's size, data, compute and performance."
+     }
+    },
+    {
+     "term": {
+      "fr": "Veille",
+      "en": "Sleep mode"
+     },
+     "def": {
+      "fr": "État où le modèle ne calcule plus tant que personne ne lui écrit.",
+      "en": "State in which the model stops computing as long as nobody writes to it."
+     }
+    },
+    {
+     "term": {
+      "fr": "Grand frère",
+      "en": "Big brother"
+     },
+     "def": {
+      "fr": "Modèle plus grand de Bird, réservé aux tâches qui le justifient.",
+      "en": "Bird's larger model, kept for the tasks that justify it."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Combien d'opérations environ pour produire un mot avec un modèle dense ?",
+      "en": "Roughly how many operations to produce a word with a dense model?"
+     },
+     "choices": [
+      {
+       "fr": "Deux par paramètre",
+       "en": "Two per parameter"
+      },
+      {
+       "fr": "Une par phrase",
+       "en": "One per sentence"
+      },
+      {
+       "fr": "Toujours un million",
+       "en": "Always a million"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Règle des lois d'échelle : environ deux opérations par paramètre et par jeton.",
+      "en": "Scaling-law rule: about two operations per parameter per token."
+     }
+    },
+    {
+     "q": {
+      "fr": "Un modèle de 400 milliards contre un modèle de 4 milliards : quel rapport de calcul par mot ?",
+      "en": "A 400-billion model against a 4-billion model: what ratio of computation per word?"
+     },
+     "choices": [
+      {
+       "fr": "Environ 4",
+       "en": "About 4"
+      },
+      {
+       "fr": "Environ 100",
+       "en": "About 100"
+      },
+      {
+       "fr": "Environ 10 000",
+       "en": "About 10,000"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "400 ÷ 4 = 100 : le géant fait environ cent fois plus de calcul à chaque mot.",
+      "en": "400 ÷ 4 = 100: the giant does about a hundred times more computation per word."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi dit-on que petit ne veut pas dire faible ?",
+      "en": "Why do we say small does not mean weak?"
+     },
+     "choices": [
+      {
+       "fr": "Les petits modèles progressent vite et s'appuient sur des outils",
+       "en": "Small models are progressing fast and rely on tools"
+      },
+      {
+       "fr": "Parce qu'ils ne se trompent jamais",
+       "en": "Because they are never wrong"
+      },
+      {
+       "fr": "Parce qu'ils savent tout",
+       "en": "Because they know everything"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Meilleures données, distillation, affinage et outils : un modèle léger fait l'essentiel du travail quotidien.",
+      "en": "Better data, distillation, fine-tuning and tools: a light model does most of the everyday work."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que fait Bird quand personne ne l'utilise ?",
+      "en": "What does Bird do when nobody is using it?"
+     },
+     "choices": [
+      {
+       "fr": "Il continue à calculer",
+       "en": "It keeps computing"
+      },
+      {
+       "fr": "Il se met en veille",
+       "en": "It goes to sleep"
+      },
+      {
+       "fr": "Il s'entraîne",
+       "en": "It trains"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Aucun calcul quand il n'y a rien à faire : chaque wattheure est utile.",
+      "en": "No computation when there is nothing to do: every watt-hour is useful."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Explique-moi pourquoi un modèle de 4 milliards de paramètres fait environ cent fois moins de calcul par mot qu'un modèle de 400 milliards, avec une analogie simple.",
+    "en": "Explain why a 4-billion-parameter model does about a hundred times less computation per word than a 400-billion model, with a simple analogy."
+   },
+   "sources": [
+    "kaplan-2020",
+    "ai-index-2025",
+    "fedus-2022",
+    "google-2025",
+    "bird-sobriete",
+    "unesco-2021"
+   ]
+  },
+  {
+   "id": "energie-disponible",
+   "minutes": 12,
+   "art": "ile-energie",
+   "checked": null,
+   "title": {
+    "fr": "Rapprocher les besoins de l'énergie disponible",
+    "en": "Bringing needs closer to available energy"
+   },
+   "goal": {
+    "fr": "À la fin, vous saurez ce que signifie rapprocher les besoins de l'énergie disponible, pourquoi la légèreté d'un modèle en est la clé, et comment utiliser Bird de la façon qui vous convient.",
+    "en": "By the end, you will know what bringing needs closer to available energy means, why a model's lightness is the key to it, and how to use Bird in the way that suits you."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Deux courbes qui doivent se rencontrer",
+      "en": "Two curves that must meet"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Tout au long de ce parcours, deux réalités se sont dessinées. D'un côté, la demande : selon l'AIE, la consommation des centres de données devrait plus que doubler d'ici 2030, portée d'abord par l'IA, et se concentrer dans quelques régions où les réseaux saturent. De l'autre, l'énergie disponible : un soleil qui brille à midi, un vent qui souffle la nuit, des barrages, des réseaux bas carbone, souvent loin des grands campus de calcul.",
+        "en": "Throughout this course, two realities have taken shape. On one side, demand: according to the IEA, data centre consumption should more than double by 2030, driven first by AI, and concentrate in a few regions where grids are saturating. On the other, available energy: a sun that shines at noon, a wind that blows at night, dams, low-carbon grids, often far from the large computing campuses."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Faire grandir l'IA sans tenir compte de l'énergie, c'est s'éloigner des objectifs climatiques. Renoncer à l'IA, c'est se priver d'un outil précieux. Il existe une troisième voie : adapter la technologie aux ressources, plutôt que l'inverse.",
+        "en": "Growing AI without regard for energy means drifting away from climate goals. Giving up AI means doing without a precious tool. There is a third way: adapting the technology to the resources, rather than the other way round."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Car l'énergie renouvelable a ses lieux et ses heures. Le solaire produit en journée, l'éolien quand le vent se lève, l'hydraulique là où coulent les rivières. Un calcul installé au bon endroit profite de cette énergie au lieu d'exiger de nouvelles centrales ailleurs.",
+        "en": "For renewable energy has its places and its hours. Solar produces during the day, wind when it picks up, hydro where rivers flow. A computation installed in the right place makes use of this energy instead of demanding new power plants elsewhere."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "≈ 945 TWh",
+        "en": "≈ 945 TWh"
+       },
+       "caption": {
+        "fr": "de consommation projetée pour les centres de données du monde en 2030, un peu moins de 3 % de l'électricité mondiale.",
+        "en": "of projected consumption for the world's data centres in 2030, just under 3 % of the world's electricity."
+       },
+       "source": "iea-2025"
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "C'est ça Bird",
+      "en": "That is Bird"
+     },
+     "blocks": [
+      {
+       "kind": "quote",
+       "text": {
+        "fr": "Rapprocher les besoins de l'énergie disponible.",
+        "en": "Bringing needs closer to available energy."
+       },
+       "source": "bird-energie"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Voilà le message de Bird. Plutôt que de construire toujours plus de centres géants et de tirer toujours plus sur des réseaux déjà sollicités, Bird conçoit des modèles légers, qui s'installent là où l'énergie est disponible, sur des sources d'énergie variées. Le besoin va vers l'énergie, et non l'inverse.",
+        "en": "That is Bird's message. Rather than building ever more giant centres and drawing ever more on already stretched grids, Bird designs light models, which are installed wherever energy is available, on a variety of energy sources. The need goes to the energy, not the other way round."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Cette liberté repose sur la légèreté. Un géant exige un centre de données hors norme ; un modèle léger tient dans un centre plus modeste, au plus près d'un parc solaire, d'un parc éolien ou d'une centrale hydraulique, ou même sur votre propre ordinateur. La légèreté n'est pas une contrainte : c'est ce qui rend le choix possible.",
+        "en": "This freedom rests on lightness. A giant demands an outsized data centre; a light model fits in a more modest centre, as close as possible to a solar farm, a wind farm or a hydro plant, or even on your own computer. Lightness is not a constraint: it is what makes the choice possible."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Déplacez l'oiseau",
+      "en": "Move the bird"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "À vous de jouer. Déplacez l'oiseau d'un réseau à l'autre et vers des sources d'énergie renouvelable, et regardez ce que devient l'empreinte d'une même réponse.",
+        "en": "Your turn. Move the bird from one grid to another and towards renewable energy sources, and watch what becomes of the footprint of one same answer."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "energy-map",
+       "props": {
+        "prompt": {
+         "fr": "Déplacez l'oiseau vers une source d'énergie et comparez l'empreinte d'une même réponse.",
+         "en": "Move the bird towards an energy source and compare the footprint of one same answer."
+        },
+        "wh": 0.24
+       }
+      },
+      {
+       "kind": "tip",
+       "mood": "happy",
+       "text": {
+        "fr": "Un modèle léger, c'est un modèle qui peut voyager. Et un modèle qui voyage peut aller chercher l'énergie là où elle est propre.",
+        "en": "A light model is a model that can travel. And a model that travels can go and find energy where it is clean."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Sur les réseaux, l'empreinte d'une même réponse varie déjà d'un facteur seize entre la moyenne mondiale et la France. Près d'une source renouvelable, un modèle léger peut calculer quand l'énergie est là. Le modèle ne change pas ; seul l'endroit change, et l'empreinte avec lui.",
+        "en": "On the grids, the footprint of one same answer already varies by a factor of sixteen between the world average and France. Near a renewable source, a light model can compute when the energy is there. The model does not change; only the place changes, and the footprint with it."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Trois façons d'utiliser Bird",
+      "en": "Three ways to use Bird"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La légèreté donne aussi le choix de la façon d'utiliser Bird. Il en existe trois :",
+        "en": "Lightness also gives a choice in how to use Bird. There are three:"
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "En ligne : rien à installer, Bird est prêt à l'emploi dans votre navigateur.",
+         "en": "Online: nothing to install, Bird is ready to use in your browser."
+        },
+        {
+         "fr": "Bird local : le modèle s'installe sur votre ordinateur et garde toutes les fonctions du mode en ligne ; pour ce qui demande une clé côté serveur, Bird passe par son relais.",
+         "en": "Bird local: the model installs on your computer and keeps all the features of the online mode; for what needs a server-side key, Bird goes through its relay."
+        },
+        {
+         "fr": "Le mode sécurisé : une page isolée sur votre machine, la seule à pouvoir accéder à votre ordinateur, hors ligne garanti par le système, dont les conversations ne sortent jamais.",
+         "en": "Secure mode: an isolated page on your machine, the only one able to access your computer, offline guaranteed by the system, whose conversations never leave."
+        }
+       ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans les trois cas, vous gardez la main sur vos données. Et dans les trois cas, c'est la même philosophie : un modèle juste assez grand, là où il est le plus utile.",
+        "en": "In all three cases, you stay in control of your data. And in all three cases, it is the same philosophy: a model just big enough, wherever it is most useful."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Conçu en France",
+      "en": "Designed in France"
+     },
+     "blocks": [
+      {
+       "kind": "art",
+       "key": "obj-france",
+       "caption": {
+        "fr": "Bird, un modèle conçu en France.",
+        "en": "Bird, a model designed in France."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Bird est conçu en France, par une équipe française. Le pays dispose d'un atout rare : en 2025, plus de 95 % de son électricité était bas carbone, grâce au nucléaire, à l'hydraulique et aux renouvelables. Conçu en France, léger par nature, Bird va là où l'énergie est propre.",
+        "en": "Bird is designed in France, by a French team. The country has a rare asset: in 2025, over 95 % of its electricity was low-carbon, thanks to nuclear, hydro and renewables. Designed in France, light by nature, Bird goes where energy is clean."
+       }
+      },
+      {
+       "kind": "figure",
+       "value": {
+        "fr": "> 95 %",
+        "en": "> 95 %"
+       },
+       "caption": {
+        "fr": "de la production d'électricité française était bas carbone en 2025.",
+        "en": "of French electricity generation was low-carbon in 2025."
+       },
+       "source": "rte-2025"
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Et l'ambition va plus loin que le bas carbone : Bird se fixe l'objectif d'une électricité 100 % renouvelable pour chaque réponse d'ici 2030, et porte l'ambition d'investir dans une énergie renouvelable destinée aux centres de données. Petit par nature, renouvelable demain.",
+        "en": "And the ambition goes further than low-carbon: Bird has set itself the goal of 100 % renewable electricity for every answer by 2030, and aims to invest in renewable energy for data centres. Small by nature, renewable tomorrow."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "À vous de jouer",
+      "en": "Over to you"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vous savez maintenant où va l'électricité, ce que coûte une réponse en énergie, en eau et en carbone, et pourquoi la juste taille change tout. Il reste à le voir de vos propres yeux. Dans le panneau Empreinte du chat, Bird explique qu'il tourne sur une carte graphique (GPU), et détaille l'énergie et les émissions de votre conversation, avec leurs sources.",
+        "en": "You now know where the electricity goes, what an answer costs in energy, water and carbon, and why the right size changes everything. All that remains is to see it with your own eyes. In the chat's Footprint panel, Bird explains that it runs on a graphics card (GPU), and details the energy and emissions of your conversation, with their sources."
+       }
+      },
+      {
+       "kind": "list",
+       "items": [
+        {
+         "fr": "Posez une question courte, puis demandez une longue analyse, et comparez les compteurs.",
+         "en": "Ask a short question, then ask for a long analysis, and compare the counters."
+        },
+        {
+         "fr": "Laissez le mode Auto choisir l'oiseau, et observez quand le grand frère intervient.",
+         "en": "Let Auto mode choose the bird, and notice when the big brother steps in."
+        },
+        {
+         "fr": "Confiez un calcul à un outil plutôt qu'au texte, et regardez les jetons écrits.",
+         "en": "Hand a calculation to a tool rather than to text, and look at the tokens written."
+        }
+       ]
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Chaque geste compte, multiplié par des millions de réponses. C'est ainsi qu'une IA utile à tous peut grandir sans faire grandir la demande d'énergie au même rythme.",
+        "en": "Every habit counts, multiplied by millions of answers. That is how an AI useful to everyone can grow without making energy demand grow at the same pace."
+       }
+      },
+      {
+       "kind": "unesco",
+       "principle": 9,
+       "text": {
+        "fr": "Le principe de sensibilisation et d'éducation de l'UNESCO rappelle que comprendre l'IA, y compris son empreinte, est la première condition pour bien la choisir et bien l'utiliser.",
+        "en": "UNESCO's principle of awareness and literacy recalls that understanding AI, including its footprint, is the first condition for choosing it and using it well."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Rapprocher les besoins de l'énergie disponible : le besoin va vers l'énergie, et non l'inverse.",
+     "en": "Bringing needs closer to available energy: the need goes to the energy, not the other way round."
+    },
+    {
+     "fr": "La légèreté du modèle rend ce choix possible, jusque sur votre propre ordinateur.",
+     "en": "The model's lightness makes this choice possible, right down to your own computer."
+    },
+    {
+     "fr": "Bird s'utilise en ligne, en local ou en mode sécurisé, avec la même philosophie.",
+     "en": "Bird can be used online, locally or in secure mode, with the same philosophy."
+    },
+    {
+     "fr": "Conçu en France, Bird vise une électricité 100 % renouvelable pour chaque réponse d'ici 2030.",
+     "en": "Designed in France, Bird aims for 100 % renewable electricity for every answer by 2030."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Énergie disponible",
+      "en": "Available energy"
+     },
+     "def": {
+      "fr": "Électricité produite là et au moment où l'on peut l'utiliser, notamment renouvelable.",
+      "en": "Electricity generated where and when it can be used, renewable in particular."
+     }
+    },
+    {
+     "term": {
+      "fr": "Renouvelable",
+      "en": "Renewable"
+     },
+     "def": {
+      "fr": "Énergie issue de sources qui se renouvellent : soleil, vent, eau.",
+      "en": "Energy from sources that renew themselves: sun, wind, water."
+     }
+    },
+    {
+     "term": {
+      "fr": "Bird local",
+      "en": "Bird local"
+     },
+     "def": {
+      "fr": "Façon d'utiliser Bird avec le modèle installé sur votre ordinateur.",
+      "en": "Way of using Bird with the model installed on your computer."
+     }
+    },
+    {
+     "term": {
+      "fr": "Mode sécurisé",
+      "en": "Secure mode"
+     },
+     "def": {
+      "fr": "Mode isolé et hors ligne, le seul à pouvoir accéder à votre ordinateur.",
+      "en": "Isolated, offline mode, the only one able to access your computer."
+     }
+    },
+    {
+     "term": {
+      "fr": "Panneau Empreinte",
+      "en": "Footprint panel"
+     },
+     "def": {
+      "fr": "Panneau du chat qui détaille l'énergie et les émissions de votre conversation.",
+      "en": "Chat panel detailing the energy and emissions of your conversation."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Que signifie rapprocher les besoins de l'énergie disponible ?",
+      "en": "What does bringing needs closer to available energy mean?"
+     },
+     "choices": [
+      {
+       "fr": "Installer le calcul là où l'énergie est disponible et propre",
+       "en": "Installing computation where energy is available and clean"
+      },
+      {
+       "fr": "Construire toujours plus de centres géants",
+       "en": "Building ever more giant centres"
+      },
+      {
+       "fr": "Consommer seulement la nuit",
+       "en": "Only consuming at night"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le besoin va vers l'énergie : c'est la légèreté du modèle qui le permet.",
+      "en": "The need goes to the energy: it is the model's lightness that makes this possible."
+     }
+    },
+    {
+     "q": {
+      "fr": "Pourquoi la légèreté est-elle la clé ?",
+      "en": "Why is lightness the key?"
+     },
+     "choices": [
+      {
+       "fr": "Un modèle léger peut s'installer dans des lieux plus modestes, près des sources d'énergie",
+       "en": "A light model can be installed in more modest places, near energy sources"
+      },
+      {
+       "fr": "Un modèle léger ne consomme rien",
+       "en": "A light model uses nothing"
+      },
+      {
+       "fr": "Un modèle léger n'a pas besoin d'électricité",
+       "en": "A light model needs no electricity"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Un géant exige un centre hors norme ; un modèle léger peut voyager.",
+      "en": "A giant demands an outsized centre; a light model can travel."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel mode est le seul à pouvoir accéder à votre ordinateur ?",
+      "en": "Which mode is the only one able to access your computer?"
+     },
+     "choices": [
+      {
+       "fr": "Le mode en ligne",
+       "en": "Online mode"
+      },
+      {
+       "fr": "Le mode sécurisé",
+       "en": "Secure mode"
+      },
+      {
+       "fr": "Aucun",
+       "en": "None"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le mode sécurisé, isolé et hors ligne, est un mode à part.",
+      "en": "Secure mode, isolated and offline, is a mode of its own."
+     }
+    },
+    {
+     "q": {
+      "fr": "Où voir l'énergie et les émissions de votre conversation avec Bird ?",
+      "en": "Where can you see the energy and emissions of your conversation with Bird?"
+     },
+     "choices": [
+      {
+       "fr": "Dans le panneau Empreinte du chat",
+       "en": "In the chat's Footprint panel"
+      },
+      {
+       "fr": "Nulle part",
+       "en": "Nowhere"
+      },
+      {
+       "fr": "Seulement sur demande écrite",
+       "en": "Only on written request"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le panneau Empreinte détaille énergie et émissions, avec leurs sources.",
+      "en": "The Footprint panel details energy and emissions, with their sources."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Aide-moi à préparer trois arguments pour présenter à mon équipe l'intérêt d'un modèle d'IA léger, installé là où l'énergie est disponible.",
+    "en": "Help me prepare three arguments to present to my team the value of a light AI model, installed where energy is available."
+   },
+   "sources": [
+    "iea-2025",
+    "bird-energie",
+    "bird-sobriete",
+    "rte-2025",
+    "unesco-2021"
+   ]
+  }
+ ]
+}

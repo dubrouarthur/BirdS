@@ -1,0 +1,18 @@
+{
+  "about": "One spreadsheet system (owner, 12/12/2026): every table Bird makes is a real Excel workbook written in native code (make_excel, birdsheet on Bird's computer) and opened in the Classeur, checked column by column (birds/harness/workbook/made.py). Run live by scripts/tableur_live.py; numbers in docs/measures/tableur-2026-12-12.md. `owner`: the owner's own words (« j'ai l'ancienne version du tableur »). `follow`: the next turns of the same conversation (continuity: v2, v3 of the same workbook). `want`: the tools a good turn calls; `never`: tools or canvas kinds it must not reach.",
+  "cases": [
+    {"id": "ventes-boutique", "owner": true, "lang": "fr", "runs": 3,
+     "ask": "crée un tableau des ventes d'une boutique par mois",
+     "follow": ["ajoute une ligne Total", "fais-en un graphique"],
+     "want": ["make_excel"], "never": ["make_sheet", "canvas:sheet"]},
+    {"id": "budget-asso", "lang": "fr", "runs": 1,
+     "ask": "Fais-moi un tableau de suivi du budget mensuel d'une association : prévu, réalisé et l'écart",
+     "want": ["make_excel"], "never": ["make_sheet", "canvas:sheet"]},
+    {"id": "stock-velos", "lang": "fr", "runs": 1,
+     "ask": "Un tableau de stock pour un magasin de vélos avec article, quantité, prix unitaire et valeur du stock",
+     "want": ["make_excel"], "never": ["make_sheet", "canvas:sheet"]},
+    {"id": "coffee-expenses", "lang": "en", "runs": 1,
+     "ask": "Create a spreadsheet of a coffee shop's monthly expenses by category",
+     "want": ["make_excel"], "never": ["make_sheet", "canvas:sheet"]}
+  ]
+}

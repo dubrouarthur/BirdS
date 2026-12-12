@@ -32,7 +32,7 @@ MAX_CASES = 30  # per person (also enforced by the SQL function)
 MAX_RUNS = 50  # kept per use case: the oldest goes
 MAX_BODY = 400_000  # characters of one sealed body (base64)
 STATUS = ("pass", "fail", "unverified")
-BY = ("code", "bird", "human", "none")
+BY = ("code", "model", "human", "none")  # evals.grade_case: the code, the grader, a thumb, nobody
 THUMB = ("up", "down")
 
 

@@ -718,5 +718,377 @@
   },
   "status": "verified",
   "checked": "2026-12"
+ },
+ "sennrich-2016": {
+  "title": "Neural Machine Translation of Rare Words with Subword Units",
+  "publisher": "Sennrich, Haddow et Birch, ACL",
+  "year": 2016,
+  "url": "https://aclanthology.org/P16-1162/",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "petrov-2023": {
+  "title": "Language Model Tokenizers Introduce Unfairness Between Languages",
+  "publisher": "Petrov et al., NeurIPS",
+  "year": 2023,
+  "url": "https://arxiv.org/abs/2305.15425",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "openai-tokens": {
+  "title": "What are tokens and how to count them?",
+  "publisher": "OpenAI Help Center",
+  "year": 2024,
+  "url": "https://help.openai.com/en/articles/4936856-what-are-tokens-and-how-to-count-them",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "to-check",
+  "checked": null
+ },
+ "shannon-1948": {
+  "title": "A Mathematical Theory of Communication",
+  "publisher": "C. E. Shannon, Bell System Technical Journal",
+  "year": 1948,
+  "url": "https://doi.org/10.1002/j.1538-7305.1948.tb01338.x",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "bengio-2003": {
+  "title": "A Neural Probabilistic Language Model",
+  "publisher": "Bengio et al., Journal of Machine Learning Research",
+  "year": 2003,
+  "url": "https://www.jmlr.org/papers/v3/bengio03a.html",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "holtzman-2020": {
+  "title": "The Curious Case of Neural Text Degeneration",
+  "publisher": "Holtzman et al., ICLR",
+  "year": 2020,
+  "url": "https://arxiv.org/abs/1904.09751",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "hoffmann-2022": {
+  "title": "Training Compute-Optimal Large Language Models",
+  "publisher": "Hoffmann et al., NeurIPS",
+  "year": 2022,
+  "url": "https://arxiv.org/abs/2203.15556",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "ouyang-2022": {
+  "title": "Training language models to follow instructions with human feedback",
+  "publisher": "Ouyang et al., NeurIPS",
+  "year": 2022,
+  "url": "https://arxiv.org/abs/2203.02155",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "hu-2021": {
+  "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+  "publisher": "Hu et al., arXiv (ICLR 2022)",
+  "year": 2021,
+  "url": "https://arxiv.org/abs/2106.09685",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "hinton-2015": {
+  "title": "Distilling the Knowledge in a Neural Network",
+  "publisher": "Hinton, Vinyals et Dean, arXiv",
+  "year": 2015,
+  "url": "https://arxiv.org/abs/1503.02531",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "shazeer-2017": {
+  "title": "Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer",
+  "publisher": "Shazeer et al., ICLR",
+  "year": 2017,
+  "url": "https://arxiv.org/abs/1701.06538",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "fedus-2022": {
+  "title": "Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity",
+  "publisher": "Fedus, Zoph et Shazeer, Journal of Machine Learning Research",
+  "year": 2022,
+  "url": "https://jmlr.org/papers/v23/21-0998.html",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "wei-2022": {
+  "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+  "publisher": "Wei et al., NeurIPS",
+  "year": 2022,
+  "url": "https://arxiv.org/abs/2201.11903",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "kojima-2022": {
+  "title": "Large Language Models are Zero-Shot Reasoners",
+  "publisher": "Kojima et al., NeurIPS",
+  "year": 2022,
+  "url": "https://arxiv.org/abs/2205.11916",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "snell-2024": {
+  "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+  "publisher": "Snell et al., arXiv (ICLR 2025)",
+  "year": 2024,
+  "url": "https://arxiv.org/abs/2408.03314",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "schick-2023": {
+  "title": "Toolformer: Language Models Can Teach Themselves to Use Tools",
+  "publisher": "Schick et al., NeurIPS",
+  "year": 2023,
+  "url": "https://arxiv.org/abs/2302.04761",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "lewis-2020": {
+  "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+  "publisher": "Lewis et al., NeurIPS",
+  "year": 2020,
+  "url": "https://arxiv.org/abs/2005.11401",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "yao-2023": {
+  "title": "ReAct: Synergizing Reasoning and Acting in Language Models",
+  "publisher": "Yao et al., ICLR",
+  "year": 2023,
+  "url": "https://arxiv.org/abs/2210.03629",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "bird-sobriete": {
+  "title": "Sobriété",
+  "publisher": "Bird",
+  "year": 2026,
+  "url": "/a-propos/empreinte",
+  "licence": {
+   "fr": "Page de Bird",
+   "en": "Bird's own page"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "bird-entrainer": {
+  "title": "Entraîner Bird sur vos tâches",
+  "publisher": "Bird",
+  "year": 2026,
+  "url": "/a-propos/entrainer",
+  "licence": {
+   "fr": "Page de Bird",
+   "en": "Bird's own page"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "iea-2025-demand": {
+  "title": "Energy and AI : Energy demand from AI",
+  "publisher": "Agence internationale de l'énergie (AIE)",
+  "year": 2025,
+  "url": "https://www.iea.org/reports/energy-and-ai/energy-demand-from-ai",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "uptime-2024": {
+  "title": "Uptime Institute Global Data Center Survey 2024",
+  "publisher": "Uptime Institute",
+  "year": 2024,
+  "url": "https://intelligence.uptimeinstitute.com/resource/uptime-institute-global-data-center-survey-2024",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "google-pue": {
+  "title": "Power Usage Effectiveness",
+  "publisher": "Google Data Centers",
+  "year": 2025,
+  "url": "https://www.datacenters.google/efficiency",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "patterson-2021": {
+  "title": "Carbon Emissions and Large Neural Network Training",
+  "publisher": "Patterson et al., arXiv",
+  "year": 2021,
+  "url": "https://arxiv.org/abs/2104.10350",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "patterson-2022": {
+  "title": "Good News About the Carbon Footprint of Machine Learning Training",
+  "publisher": "Google Research",
+  "year": 2022,
+  "url": "https://research.google/blog/good-news-about-the-carbon-footprint-of-machine-learning-training/",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "strubell-2019": {
+  "title": "Energy and Policy Considerations for Deep Learning in NLP",
+  "publisher": "Strubell, Ganesh et McCallum, ACL",
+  "year": 2019,
+  "url": "https://aclanthology.org/P19-1355/",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "luccioni-2024": {
+  "title": "Power Hungry Processing: Watts Driving the Cost of AI Deployment?",
+  "publisher": "Luccioni, Jernite et Strubell, ACM FAccT",
+  "year": 2024,
+  "url": "https://arxiv.org/abs/2311.16863",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "li-2025": {
+  "title": "Making AI Less \"Thirsty\": Uncovering and Addressing the Secret Water Footprint of AI Models",
+  "publisher": "Li, Yang, Islam et Ren, Communications of the ACM",
+  "year": 2025,
+  "url": "https://arxiv.org/abs/2304.03271",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "epoch-2025": {
+  "title": "How much energy does ChatGPT use?",
+  "publisher": "Epoch AI",
+  "year": 2025,
+  "url": "https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "jegham-2025": {
+  "title": "How Hungry is AI? Benchmarking Energy, Water, and Carbon Footprint of LLM Inference",
+  "publisher": "Jegham et al., arXiv",
+  "year": 2025,
+  "url": "https://arxiv.org/abs/2505.09598",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
+ },
+ "ademe-arcep-2025": {
+  "title": "Évaluation de l'impact environnemental du numérique en France",
+  "publisher": "ADEME et Arcep",
+  "year": 2025,
+  "url": "https://www.arcep.fr/la-regulation/grands-dossiers-thematiques-transverses/lempreinte-environnementale-du-numerique/etude-ademe-arcep-empreinte-environnemental-numerique-2020-2030-2050.html",
+  "licence": {
+   "fr": "Citation courte avec renvoi",
+   "en": "Short quotation with reference"
+  },
+  "status": "verified",
+  "checked": "2026-12"
  }
 }

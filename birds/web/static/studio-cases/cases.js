@@ -554,7 +554,7 @@ function risquesEditor(c) {
       selectField(t("case.f.niveau"), "risques.ai_act.niveau", act.niveau, enumOpts(C.NIVEAUX), { read: orNull }),
       textField(t("case.f.motif"), "risques.ai_act.motif", act.motif, { max: 400 })),
     h("div", { class: "uc-check uc-confirm" }, confirm, h("label", { for: confirmId, text: t("case.f.confirme") })),
-    h("p", { class: "uc-src" }, h("span", { text: "AI Act : règlement (UE) 2024/1689 · UNESCO : Recommandation sur l'éthique de l'IA (2021)" })),
+    h("p", { class: "uc-src", text: t("case.src.risks") }),
     ethTitle, eth,
     h("div", { class: "uc-grid2" },
       selectField(t("case.f.rgpd.perso"), "risques.rgpd.donnees_personnelles", g.donnees_personnelles === null ? null : g.donnees_personnelles ? "1" : "0", yesNo, { read: triState }),
