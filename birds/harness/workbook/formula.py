@@ -443,6 +443,9 @@ class Engine:
         self.book = book
         self.cache: dict[tuple[str, int, int], object] = {}
         self.unchecked: dict[tuple[str, int, int], str] = {}  # cell → the function Bird does not evaluate
+        # A cached Excel result can help us read a file. It cannot certify a new result after an edit.
+        # Include dependencies actually evaluated (including named ranges and lazy IF branches).
+        self.unverified: set[tuple[str, int, int]] = set()
         self.evaluating: set[tuple[str, int, int]] = set()
         self.max_cells = max_cells
         self.deadline = time.monotonic() + max_seconds
@@ -454,6 +457,8 @@ class Engine:
     def value(self, sheet: str, r: int, c: int):
         key = (sheet, r, c)
         if key in self.cache:
+            if self.evaluating and key in self.unverified:
+                self.unverified.update(self.evaluating)
             return self.cache[key]
         raw = self.book.raw(sheet, r, c)
         if not (isinstance(raw, str) and raw.startswith("=") and len(raw) > 1):
@@ -483,6 +488,8 @@ class Engine:
 
     def _fallback(self, key, why: str):
         self.unchecked[key] = why
+        self.unverified.add(key)
+        self.unverified.update(self.evaluating)
         cached = self.book.cached(*key)
         self.cache[key] = cached
         return cached

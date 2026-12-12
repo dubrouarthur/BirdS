@@ -56,8 +56,22 @@ def write_cached(path: Path, book, *, calculated: dict | None = None) -> int:
     """Each formula cell of every sheet gets its computed value as cached <v> (functions Bird does not evaluate keep
     none: Excel computes them on opening). A freshly generated workbook may also have Calc results for this version.
     Never reuse these values for a user's patch: the inputs could have changed."""
+    out = path.with_suffix(".tmp")
+    count = _write_cached(path, out, book, calculated)
+    out.replace(path)
+    return count
+
+
+def cache_bytes(data: bytes, book) -> bytes:
+    """The same checked caches for an edit_office_file revision, without writing the attachment to disk."""
+    out = io.BytesIO()
+    count = _write_cached(io.BytesIO(data), out, book, None)
+    return out.getvalue() if count else data
+
+
+def _write_cached(source, out, book, calculated) -> int:
     book.compute_all()
-    with zipfile.ZipFile(path) as z:
+    with zipfile.ZipFile(source) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
         names = {i.filename for i, _ in items}
         wb_xml = z.read("xl/workbook.xml").decode("utf-8")
@@ -90,7 +104,7 @@ def write_cached(path: Path, book, *, calculated: dict | None = None) -> int:
             key = (book.sheet_name(sheet), r, c)
             if calculated and key in calculated:
                 value = calculated[key]
-            elif key in book.engine.unchecked:
+            elif key in book.engine.unverified:
                 return m.group(0)
             else:
                 value = book.value(sheet, r, c)
@@ -106,13 +120,11 @@ def write_cached(path: Path, book, *, calculated: dict | None = None) -> int:
         return re.sub(r'(<c r="([A-Z]{1,3}\d{1,7})"[^>]*>)(<f>[^<]*</f>|<f [^>]*>[^<]*</f>)(?:<v></v>|<v ?/>|<v>[^<]*</v>)?</c>',
                       fill, text)  # fmt: skip
 
-    out = path.with_suffix(".tmp")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for info, data in items:
             if info.filename in sheet_files:
                 data = fill_sheet(sheet_files[info.filename], data.decode("utf-8")).encode("utf-8")
             z.writestr(info, data)
-    out.replace(path)
     return count
 
 
@@ -124,6 +136,9 @@ def save(state, fmt: str = "xlsx", sheet: str | None = None, lang: str = "fr") -
     """(bytes, mime, file name, report). ``fmt`` xlsx (or xlsm when the file has macros) or csv (one sheet)."""
     if fmt == "csv":
         return _csv(state, sheet, lang)
+    from . import chartcache
+
+    chartcache.refresh(state.book)
     ext = "xlsm" if state.kind == "xlsm" else "xlsx"
     for ws in state.wb.worksheets:  # pivot tables: kept, refreshed by Excel on opening
         for pv in getattr(ws, "_pivots", []):
@@ -170,4 +185,4 @@ def _csv(state, sheet: str | None, lang: str) -> tuple[bytes, str, str, dict]:
     return data, MIME["csv"], file_name(state.name, state.version, "csv", s.name if len(book.sheets) > 1 else None), {}
 
 
-__all__ = ["MIME", "file_name", "save", "write_cached"]
+__all__ = ["MIME", "cache_bytes", "file_name", "save", "write_cached"]

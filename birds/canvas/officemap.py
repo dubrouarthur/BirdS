@@ -51,8 +51,9 @@ MAX_ROWS = 200  # rows one add_rows may add
 MAX_FILL = 5000  # cells one range set_value may fill
 ZIP_MAX_BYTES = 50_000_000
 ZIP_MAX_RATIO = 100
-CELL_RE = re.compile(r"^(?P<sheet>[^!]{1,31})!(?P<cell>[A-Z]{1,3}[1-9][0-9]{0,6})$")
-RANGE_RE = re.compile(r"^(?P<sheet>[^!]{1,31})!(?P<a>[A-Z]{1,3}[1-9][0-9]{0,6}):(?P<b>[A-Z]{1,3}[1-9][0-9]{0,6})$")
+_SHEET = r"(?P<sheet>'(?:[^']|''){1,31}'|[^!]{1,31})!"  # quote marks and doubled apostrophes do not count
+CELL_RE = re.compile(r"^" + _SHEET + r"(?P<cell>[A-Z]{1,3}[1-9][0-9]{0,6})$")
+RANGE_RE = re.compile(r"^" + _SHEET + r"(?P<a>[A-Z]{1,3}[1-9][0-9]{0,6}):(?P<b>[A-Z]{1,3}[1-9][0-9]{0,6})$")
 HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
                "hlink", "folHlink")  # fmt: skip
@@ -96,7 +97,7 @@ OP_SCHEMA = {
                   "theme": {"enum": list(LOOKS)}}},
 }  # fmt: skip
 # what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
-_NEEDS = {"set_text": ("id", "text"), "set_value": ("id",), "insert_after": ("id", "text"), "delete": ("id",),
+_NEEDS = {"set_text": ("id", "text"), "set_value": ("id", "value"), "insert_after": ("id", "text"), "delete": ("id",),
           "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
           "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
           "set_format": ("id", "format"), "move_slide": ("id", "position"), "format_text": ("id",)}  # fmt: skip
@@ -379,8 +380,10 @@ def _engine(wb):
     the report and the model saw « =SUM(Ventes!B3:B14) » and never the number it gives."""
     try:
         from birds.harness.workbook import formula as F
-        from birds.harness.workbook.model import book_from_openpyxl
+        from birds.harness.workbook.model import MAX_SHEETS, book_from_openpyxl
 
+        if wb.epoch.year == 1904 or len(wb.worksheets) > MAX_SHEETS:
+            return False  # an unsupported date system or missing sheets can change the answers
         return F.Engine(book_from_openpyxl(wb, "book.xlsx"), max_seconds=1.5)
     except Exception:  # noqa: BLE001 - the values are a comfort: the formulas alone still read
         return False
@@ -403,10 +406,10 @@ def _value_text(v) -> str | None:
 
 def _formulas_of(wb) -> dict:
     return {(ws.title, c.row, c.column): c.value for ws in wb.worksheets for c in ws._cells.values()
-            if isinstance(c.value, str) and c.value.startswith("=")}  # fmt: skip
+            if c.data_type == "f" and isinstance(c.value, str)}  # fmt: skip
 
 
-def _formula_notes(wb, before: dict, max_runs: int = 8) -> list[str]:
+def _formula_notes(wb, before: dict, max_runs: int = 8, *, engine=None) -> list[str]:
     """What the formulas written by this edit give, computed by Bird's engine, for the operations' log: one
     « values » line per run of cells (the model reads the numbers its formulas produce), and a « warning » for a
     formula that gives an error or reads past the last value of a column (the signature of a range that shifted
@@ -422,7 +425,7 @@ def _formula_notes(wb, before: dict, max_runs: int = 8) -> list[str]:
                      key=lambda x: (x[0][0], x[0][2], x[0][1]))  # a column's cells together, top to bottom
     if not written:
         return []
-    eng = _engine(wb)
+    eng = engine or _engine(wb)
     if not eng:
         return []
     runs: list[list] = []  # [sheet, col, first row, last row, [values]]
@@ -441,8 +444,12 @@ def _formula_notes(wb, before: dict, max_runs: int = 8) -> list[str]:
             v = eng.value(sheet, r, c)
         except Exception:  # noqa: BLE001 - a value Bird cannot compute is not reported
             continue
-        text = _value_text(v)
         ref = f"{sheet}!{get_column_letter(c)}{r}"
+        if (sheet, r, c) in eng.unverified:
+            if len(warnings) < 6:
+                warnings.append(f"warning {ref}: formula saved, recalculate in Excel to check its value")
+            continue
+        text = _value_text(v)
         if runs and runs[-1][0] == sheet and runs[-1][1] == c and runs[-1][3] == r - 1:
             runs[-1][3] = r
             runs[-1][4].append(text)
@@ -498,7 +505,7 @@ def _xlsx_items(data: bytes) -> list[dict]:
                     if v is not None:
                         values[(r, c)] = v
         formulas = 0
-        if computed is None and any(isinstance(c.value, str) and c.value.startswith("=") and (c.row, c.column) not in
+        if computed is None and any(c.data_type == "f" and isinstance(c.value, str) and (c.row, c.column) not in
                                     values for row in ws.iter_rows() for c in row):  # fmt: skip
             computed = _engine(wb)
         for row in ws.iter_rows():
@@ -510,11 +517,14 @@ def _xlsx_items(data: bytes) -> list[dict]:
                 first = first or c.coordinate
                 last = c.coordinate
                 text = str(c.value)
-                if text.startswith("="):
+                if c.data_type == "f" and text.startswith("="):
                     formulas += 1
                     v = values.get((c.row, c.column))
                     if v is None and computed:  # written by openpyxl (no cached value): Bird's engine computes it
-                        v = _value_text(computed.value(ws.title, c.row, c.column))
+                        key = (ws.title, c.row, c.column)
+                        v = _value_text(computed.value(*key))
+                        if key in computed.unverified:
+                            v = None
                     text = f"{text} (= {v})" if v is not None else text
                 if c.number_format and c.number_format != "General":
                     formats.setdefault(c.number_format, []).append(c.column_letter)
@@ -1543,6 +1553,8 @@ def formula_problem(value: str) -> tuple[str, str]:
 def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     from openpyxl import load_workbook
 
+    from birds.harness.workbook import chartcache, export, model
+
     wb = load_workbook(io.BytesIO(data))
     formulas = _formulas_of(wb)
     for op in ops:
@@ -1553,12 +1565,23 @@ def _apply_xlsx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         except Exception as exc:  # noqa: BLE001
             log.append(f"refused {op['op']} on {op.get('id') or 'the file'}: {type(exc).__name__}: "
                        f"{_short(str(exc), 120)}")  # fmt: skip
+    book = None
     try:
-        log.extend(_formula_notes(wb, formulas))
+        if (wb.epoch.year != 1904 and len(wb.worksheets) <= model.MAX_SHEETS
+                and (formulas or _formulas_of(wb) or any(ws._charts for ws in wb.worksheets))):
+            # Start from the edited cells, with no stale values from an earlier version of this attachment.
+            book = model.book_from_openpyxl(wb, "edited.xlsx")
+            chartcache.refresh(book)
+            log.extend(_formula_notes(wb, formulas, engine=book.engine))
     except Exception:  # noqa: BLE001 - the computed values are a comfort, never a reason to lose the edit
-        pass
+        log.append("warning: incomplete calculation, check the workbook in Excel")
     out = io.BytesIO()
     wb.save(out)
+    if book and book.formula_count():
+        try:
+            return export.cache_bytes(out.getvalue(), book)
+        except Exception:  # noqa: BLE001 - Excel can still recalculate the preserved formulas
+            log.append("warning: cached values unavailable, recalculate in Excel")
     return out.getvalue()
 
 
@@ -1566,10 +1589,20 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
     from openpyxl.formula.translate import Translator
     from openpyxl.utils import range_boundaries
 
+    from birds.harness.workbook import refs
+
     name, oid = op["op"], str(op.get("id") or "").strip()
     m, rg = CELL_RE.match(oid), RANGE_RE.match(oid)
-    sheet = (m or rg).group("sheet") if (m or rg) else oid[:-1] if oid.endswith("!") else ""
-    sheet = sheet.strip().strip("'")  # (« Synthèse !A1 », live 11/12/2026: the stray space refused the rows twice)
+    sheet = refs.split_sheet(oid)[0] if m or rg or oid.endswith("!") else ""
+    if sheet and sheet not in wb.sheetnames:
+        sheet = sheet.strip()  # a stray space in « Synthèse !A1 »
+    bounds = None
+    if m or rg:
+        bounds = range_boundaries(m.group("cell") if m else f"{rg.group('a')}:{rg.group('b')}")
+        c1, r1, c2, r2 = bounds
+        if not (1 <= c1 <= c2 <= refs.MAX_COL and 1 <= r1 <= r2 <= refs.MAX_ROW):
+            _wrong(op, "xlsx", log)
+            return
     if name == "set_theme":
         if op.get("background"):
             log.append("refused set_theme background: a workbook has no theme background")
@@ -1589,16 +1622,27 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
             log.append(f"add_sheet « {title} »")
         return
     if name == "replace_text":
-        if sheet and sheet not in wb.sheetnames:
+        if (sheet and sheet not in wb.sheetnames) or (not sheet and oid not in ("", "workbook")):
             _wrong(op, "xlsx", log)
             return
         n = 0
+        targets = []
+        find, replacement = op["find"], op["replace"]
         for ws in ([wb[sheet]] if sheet else wb.worksheets):
-            for row in ws.iter_rows():
-                for c in row:  # a text cell only: a formula is changed by set_value, never by a text search
-                    if isinstance(c.value, str) and not c.value.startswith("=") and op["find"] in c.value:
-                        n += c.value.count(op["find"])
-                        c.value = c.value.replace(op["find"], op["replace"])
+            for (r, col), cell in ws._cells.items():
+                if bounds and not (r1 <= r <= r2 and c1 <= col <= c2):
+                    continue
+                if cell.data_type == "s" and isinstance(cell.value, str) and find in cell.value:
+                    hits = cell.value.count(find)
+                    if len(cell.value) + hits * (len(replacement) - len(find)) > 32767:
+                        # openpyxl would silently truncate it, potentially after rewriting other cells
+                        log.append(f"refused replace_text on {ws.title}!{cell.coordinate}: text exceeds 32767 characters")
+                        return
+                    n += hits
+                    targets.append(cell)
+        for cell in targets:
+            cell.value = cell.value.replace(find, replacement)
+            cell.data_type = "s"  # replacement text beginning with '=' or '#N/A' is still text
         log.append(f"replace_text « {_short(op['find'], 40)} »: {n} replacement(s)" if n else
                    f"refused replace_text « {_short(op['find'], 40)} »: this text is in no text cell")  # fmt: skip
         return
@@ -1636,9 +1680,13 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
             cell.number_format = fmt
         log.append(f"{name} {oid}" + (f" (format {fmt})" if fmt else ""))
     elif name == "set_value" and rg:
-        c1, r1, c2, r2 = range_boundaries(f"{rg.group('a')}:{rg.group('b')}")
         if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_FILL:
             log.append(f"refused set_value on {oid}: more than {MAX_FILL} cells")
+            return
+        # A merged cell can reject a write halfway through the range. Refuse the entire operation first.
+        if any(mg.min_row <= r2 and mg.max_row >= r1 and mg.min_col <= c2 and mg.max_col >= c1
+               for mg in ws.merged_cells.ranges):
+            log.append(f"refused set_value on {oid}: merged cells in range, address the top-left cell instead")
             return
         origin = ws.cell(row=r1, column=c1).coordinate
         if formula and r2 > r1:
@@ -1666,7 +1714,6 @@ def _xlsx_op(wb, op: dict, log: list[str]) -> None:
         log.append(f"set_value {oid}: {len(filled)} cell(s)" + (" (formula filled from the first cell)" if formula
                                                                  else "") + (f" (format {fmt})" if fmt else ""))  # fmt: skip
     elif name == "set_format" and (m or rg):
-        c1, r1, c2, r2 = range_boundaries(m.group("cell") if m else f"{rg.group('a')}:{rg.group('b')}")
         if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_FILL:
             log.append(f"refused set_format on {oid}: more than {MAX_FILL} cells")
             return
@@ -1723,14 +1770,21 @@ def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
     from openpyxl.chart.series import SeriesLabel
     from openpyxl.utils import get_column_letter, quote_sheetname, range_boundaries
 
+    from birds.harness.workbook import refs
+
     def bounds(spec: str):
         r = RANGE_RE.match(str(spec or "").strip())
         c = None if r else CELL_RE.match(str(spec or "").strip())
         got = r or c
-        if not got or got.group("sheet").strip("'") not in wb.sheetnames:
+        sheet, _ = refs.split_sheet(str(spec or ""))
+        if sheet and sheet not in wb.sheetnames:
+            sheet = sheet.strip()
+        if not got or sheet not in wb.sheetnames:
             return None
         c1, r1, c2, r2 = range_boundaries(f"{r.group('a')}:{r.group('b')}" if r else c.group("cell"))
-        return wb[got.group("sheet").strip("'")], c1, r1, c2, r2
+        if not (1 <= c1 <= c2 <= refs.MAX_COL and 1 <= r1 <= r2 <= refs.MAX_ROW):
+            return None
+        return wb[sheet], c1, r1, c2, r2
 
     def a1(sh, c1, r1, c2, r2) -> str:
         return f"{sh.title}!{get_column_letter(c1)}{r1}:{get_column_letter(c2)}{r2}"
