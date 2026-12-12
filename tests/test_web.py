@@ -759,7 +759,11 @@ def test_static_payload_budget():
         "studio-connectors.js", "studio-connectors.css", "studio-connectors-i18n.js", "studio-connectors-data.js",
     )}
     assert sum(p.stat().st_size for p in studio_ui) < 303_000
-    total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui
+    # These are deferred until the first message / a review. Bound them individually,
+    # and keep the remaining app below its earlier budget minus their previous weight.
+    revisions = {STATIC_DIR / name for name in ("made-data.js", "doc-review.js")}
+    assert sum(p.stat().st_size for p in revisions) < 20_500
+    total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
     # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
@@ -1200,7 +1204,7 @@ def test_static_payload_budget():
     # Connector UI budget moved above, including the new catalogue. Chat without it measured 5,506,600.
     # 282,634 bytes of Studio assets moved above. Allow 5 kB for checkout media and sidebar navigation.
     # Session controls and bilingual project network policy (+11 kB, including validation and errors).
-    assert total < 5_247_000, f"static payload is {total} bytes"
+    assert total < 5_237_000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
