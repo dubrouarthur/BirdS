@@ -130,6 +130,27 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       await settle();
     };
 
+    // The selection action belongs beside the address on phones. A4 used to cover B5.
+    if (phone) {
+      await cell(4, 1).tap();
+      const ask = v.locator(".wb-fline .wb-askfloat");
+      if ((await ask.getAttribute("aria-label")) !== "Demander à Bird sur A4") bad("wrong cell for mobile assistance");
+      const fbar = v.locator(".wb-fbar");
+      const before = await fbar.boundingBox();
+      await fbar.focus();
+      const typing = await fbar.boundingBox();
+      if (await ask.isVisible() || typing.x !== before.x || typing.width !== before.width) bad("formula shifted while editing");
+      await page.keyboard.press("Escape");
+      const b = await box(5, 2);
+      await page.touchscreen.tap(b.x + 16, b.y + b.height / 2);
+      if ((await nameBox()) !== "B5" || await v.locator(".wb-assist").isVisible()) bad("the selection action intercepted B5");
+      await page.setViewportSize({ width: 760, height: 480 });
+      await v.locator(".wb-selfloat .wb-askfloat").waitFor({ timeout: 3000 });
+      await page.setViewportSize(opts.viewport);
+      await ask.waitFor({ timeout: 3000 });
+      if ((await nameBox()) !== "B5") bad("the selection changed on rotation");
+    }
+
     // ---- 4. several items selected, as in Excel
     await drag({ r: 4, c: 2 }, { r: 8, c: 3 });
     if ((await nameBox()) !== "B4:C8") bad(`a drag selects « ${await nameBox()} », not B4:C8`);
@@ -213,6 +234,11 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
       });
     });
     if (over) bad("the corner button covers selected cells");
+    if (phone) {
+      const button = await float.boundingBox();
+      const grid = await v.locator(".wb-grid").boundingBox();
+      if (button.y + button.height > grid.y) bad("the selection action covers the grid");
+    }
     if (!phone) {
       // it follows the scroll; it steps aside while a cell is typed in; an empty cell alone has none
       const y0 = (await float.boundingBox()).y;
@@ -341,13 +367,19 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
     await page.waitForTimeout(300);
     // ---- 3. the corner button: the panel with the selection's chip
     await drag({ r: 4, c: 2 }, { r: 8, c: 3 });
-    await float.click();
+    if (phone) await float.tap();
+    else await float.click();
     await panel.waitFor({ timeout: 8000 });
     await page.waitForTimeout(350);
     const chip = (await panel.locator(".wb-as-chip:not(.is-all) .wb-as-chiptext").innerText().catch(() => "")).trim();
     if (chip !== "B4:C8 · Ventes") bad(`the corner button opens with the chip « ${chip} »`);
     if (!/wb-as-input/.test(await page.evaluate(() => document.activeElement?.className || ""))) bad("the focus is not in the panel's input");
     await page.screenshot({ path: path.join(OUT, `sheet-ask-sel-${name}.png`) });
+    if (phone) {
+      await panel.locator(".wb-as-chipx").tap();
+      await panel.locator(".wb-as-chipback").tap();
+      if ((await panel.locator(".wb-as-chiptext").innerText()).trim() !== chip) bad("the mobile panel lost the selection");
+    }
     if (!phone) {
       // the bar's button on an open panel closes it; Ctrl+I opens on the workbook, Alt+I on the selection
       await panel.locator(".wb-as-close").click();

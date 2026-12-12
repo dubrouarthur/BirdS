@@ -1,6 +1,4 @@
-/* The workbook module (« Classeur »): the card in the chat and the full-screen grid. Loaded with workbook.js on
-   first need. Tokens of app.css only (light and dark follow them); a change is never shown by colour alone (a
-   corner mark on changed cells, an icon on error cells, struck-through old values). */
+/* Lazy workbook UI. Pair theme colours with visible change marks and error icons. */
 
 .wb-card {gap:0;padding:0}
 .wb-card > * {padding-inline:14px}
@@ -102,11 +100,11 @@
 .wb-qtable td.is-wbnum {text-align:end}
 .wb-chart {min-inline-size:0}
 
-/* ------------------------------------------------------------------ the viewer */
+/* Viewer */
 .wb-viewer {inline-size:min(1280px, 100vw - 32px);block-size:min(860px, 100dvh - 32px);max-inline-size:none;max-block-size:none;padding:0;border:1px solid var(--line);border-radius:var(--radius-l);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-lg);overflow:hidden;container:wbpane / inline-size}
 .wb-viewer[open],
 .wb-viewer.is-docked {display:grid;grid-template-columns:minmax(0, 1fr);/* never wider than its place: the grid scrolls inside */ grid-template-rows:auto auto minmax(0, 1fr) auto}
-/* beside the chat: the grid fills the canvas panel (canvas.js host), the divider sets its width */
+/* The chat divider sizes the docked viewer. */
 .wb-viewer.is-docked {position:relative;flex:1;inline-size:auto;block-size:auto;min-block-size:0;border:0;border-radius:0;box-shadow:none}
 .wb-viewer::backdrop {background:var(--backdrop)}
 .wb-loading {margin:auto;padding:40px;color:var(--muted)}
@@ -121,7 +119,7 @@
 .wb-vtop > .wb-ver {flex:none;/* the file's name gives way first (ellipsis) */}
 .wb-more {display:none}
 .wb-mode[hidden] {display:none}
-/* the bars over the grid: « Mise en forme » (a toolbar; a popover in a narrow pane), then the formula line */
+/* Format and formula bars */
 .wb-formula {position:relative;z-index:8;/* its colour lists and its popover open over the grid */ display:grid;grid-template-columns:minmax(0, 1fr);border-block-end:1px solid var(--line);background:var(--surface-2)}
 .wb-fline {display:flex;align-items:center;gap:8px;padding:8px 12px}
 .wb-fmt {display:flex;align-items:center;gap:2px;padding:5px 8px;border-block-end:1px solid var(--line);background:var(--surface)}
@@ -159,7 +157,7 @@
 .wb-fnum {flex:none;min-block-size:28px;inline-size:108px;margin-inline-end:2px;padding:0 6px;border:1px solid var(--control-line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;font-size:0.82rem}
 .wb-fmt-toggle {display:none;inline-size:34px;min-block-size:34px}
 .wb-formula.is-fmtopen .wb-fmt-toggle {background:var(--accent-soft);color:var(--accent-strong)}
-/* a narrow pane (a phone, a slim pane beside the chat): the bar folds behind « Mise en forme », a popover in rows */
+/* Compact formatting popover */
 @container wbpane (max-width: 540px) {
   .wb-fmt {display:none}
   .wb-fmt-toggle {display:inline-flex}
@@ -176,6 +174,10 @@
 .wb-fbar.is-f {font-family:var(--mono);font-size:0.85rem}
 .wb-en-short {display:none;font-weight:600;letter-spacing:0.02em}
 .wb-en {display:inline-flex;align-items:center;gap:6px;color:var(--ink-2);font-size:0.8rem;white-space:nowrap}
+@container wbpane (max-width:359px) {
+  .wb-fline {gap:4px;padding-inline:8px}
+  .wb-namebox {min-inline-size:4em}
+}
 
 .wb-grid {position:relative;overflow:auto;overscroll-behavior:contain;background:var(--surface);font-size:0.85rem;font-variant-numeric:tabular-nums;outline:none;contain:strict}
 .wb-grid:focus-visible {box-shadow:inset 0 0 0 2px var(--accent)}
@@ -213,15 +215,13 @@
 .wb-c.is-bold {font-weight:600}
 .wb-c.is-wberr {color:var(--danger-ink)}
 .wb-erricon {flex:none;inline-size:13px;block-size:13px}
-/* the look the file holds (« Mise en forme »): its colours through variables, readable on both themes
-   (workbook-core.js cellColors) */
+/* Workbook colours use cellColors() in workbook-core.js. */
 .wb-c.is-ital {font-style:italic}
 .wb-c.is-under .wb-t {text-decoration:underline;text-underline-offset:2px}
 .wb-c.al-l .wb-t {text-align:start}
 .wb-c.al-c .wb-t {text-align:center}
 .wb-c.al-r .wb-t {text-align:end}
-/* « Renvoyer à la ligne »: a text longer than its column on two compact lines in the row's height (Excel grows the
-   row; the grid keeps its fixed rows). workbook.js sets the class only when the text does not fit on one line. */
+/* Wrap overflow to two lines within the virtual grid's fixed row height. */
 .wb-c.is-wrap {white-space:normal}
 .wb-c.is-wrap .wb-t {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;font-size:0.74rem;line-height:1.12;overflow-wrap:anywhere}
 .wb-c.has-bg {background:var(--wbbg)}
@@ -230,8 +230,7 @@
 @media (prefers-color-scheme:dark) {
   :root:not([data-theme="light"]) .wb-c.has-fg {color:var(--wbfgd, var(--wbfg))}
 }
-/* the selection: a tint over the cells (their own fill shows through), an outline around each range, the active cell
-   left clear, the heads of its columns and rows marked */
+/* Tint each selected range over its existing fill, keeping the active cell clear. */
 .wb-c.is-wbsel::before {content:"";position:absolute;inset:0;background:color-mix(in srgb, var(--accent) 16%, transparent);pointer-events:none}
 .wb-c.is-wbsel.is-wbcur::before {background:none}
 .wb-c.is-wbsel {--st:0px;--sb:0px;--sl:0px;--sr:0px;box-shadow:inset 0 var(--st) 0 0 var(--accent), inset 0 calc(-1 * var(--sb)) 0 0 var(--accent), inset var(--sl) 0 0 0 var(--accent), inset calc(-1 * var(--sr)) 0 0 0 var(--accent)}
@@ -248,7 +247,7 @@
 .wb-grid {user-select:none;/* a drag draws a range, never a text selection */}
 .wb-viewer.is-wbdragging,
 .wb-viewer.is-wbdragging * {user-select:none;/* the fill handle or a column edge dragged over a chart: nothing selected on the way */}
-/* at the selection's corner: « Demander à Bird sur … », and the grip a finger drags to extend the range */
+/* Only the handles stay in the grid on narrow screens. */
 .wb-selfloat {position:absolute;inset-block-start:0;inset-inline-start:0;z-index:5;inline-size:0;block-size:0}
 .wb-selfloat[hidden] {display:none}
 .wb-askfloat,
@@ -256,6 +255,8 @@
 .wb-askfloat {display:grid;place-items:center;inline-size:24px;block-size:24px;border:1px solid color-mix(in srgb, var(--accent) 55%, var(--line));border-radius:7px;background:var(--surface);color:var(--accent-strong);box-shadow:var(--shadow-lg)}
 .wb-askfloat:hover {background:var(--accent-soft)}
 .wb-askfloat .icon {inline-size:15px;block-size:15px}
+.wb-fline .wb-askfloat {position:static;flex:none;inline-size:36px;block-size:36px;box-shadow:none}
+.wb-fline .wb-askfloat + .wb-fx {display:none}
 .wb-fillh {position:absolute;inset-block-start:0;inset-inline-start:0;inline-size:8px;block-size:8px;border:1px solid var(--surface);border-radius:2px;background:var(--accent);cursor:crosshair;touch-action:none}
 .wb-fillh[hidden] {display:none}
 .wb-selgrip {inline-size:22px;block-size:22px;border:0;border-radius:50%;background:none;touch-action:none}
@@ -338,7 +339,7 @@
   .wb-grid {scroll-behavior:auto}
 }
 
-/* ------------------------------------------------------------------ the grid's frame: charts, preview banner */
+/* Charts and preview */
 .wb-gridwrap {position:relative;display:grid;min-block-size:0;min-inline-size:0;overflow:hidden}
 .wb-gridwrap > .wb-grid {min-block-size:0}
 .wb-charts {position:absolute;inset-block-end:0;inset-inline-end:0;z-index:5;overflow:hidden;pointer-events:none}
@@ -357,10 +358,7 @@
 .wb-ask {flex:none}
 .wb-ask.is-on {background:var(--accent-soft);color:var(--accent-strong)}
 
-/* ------------------------------------------------------------------ the Bird panel (sheet-assist.js) */
-/* Full screen or beside the chat (the canvas pane): a column beside the grid when the viewer is wide enough, a bottom
-   sheet under it otherwise (« is-wbsheet », workbook.js fitAssist: a narrow pane, a phone). The viewer's width
-   decides, never the window's. */
+/* fitAssist() uses the viewer width to choose a side panel or a bottom sheet. */
 .wb-viewer.is-full.has-assist {inline-size:min(1600px, 100vw - 32px)}
 .wb-viewer.has-assist:not(.is-wbsheet) {grid-template-columns:minmax(0, 1fr) auto}
 .wb-viewer.has-assist > :not(.wb-assist) {grid-column:1}

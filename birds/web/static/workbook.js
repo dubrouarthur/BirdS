@@ -876,7 +876,6 @@ class Viewer {
     const typing = /Mac|iPhone|iPad/.test(navigator.platform || "") &&
       (/^(?:INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || !!e.target?.isContentEditable);
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyI" && !typing) {
-      // Alt+I: the selection's own « Demander à Bird » (the small button at its corner)
       e.preventDefault();
       this.askSelection();
       return;
@@ -916,8 +915,7 @@ class Viewer {
     }
   }
 
-  /** The « ⋯ » of a narrow pane: the versions, undo and the download, in a popover (« Demander à Bird » stays in
-   * the bar, an icon, beside it). */
+  // Narrow panes keep the assistant outside the overflow menu.
   setMore(on, refocus = false) {
     if (this.away) document.removeEventListener("pointerdown", this.away, true);
     this.away = null;
@@ -1022,8 +1020,6 @@ class Viewer {
       h("h2", { class: "wb-vtitle", text: this.att.name }),
       chip(fill(w.version, { n: this.att.delivered?.version || this.version }), "wb-ver"),
       this.tools,
-      // « Demander à Bird »: the Bird panel opens beside the grid (or under it), the workbook stays open
-      // (sheet-assist.js); in the bar itself, never folded into « ⋯ »: an icon when the pane is narrow
       (this.askBtn = h("button", { type: "button", class: `btn btn-quiet wb-btn wb-ask${this.assistOpen ? " is-on" : ""}`,
         "aria-expanded": String(!!this.assistOpen), "aria-controls": "wb-assist", "aria-keyshortcuts": "Control+I Meta+I",
         title: `${w.askAll} (Ctrl+I)`, onclick: () => this.togglePanel() }, icon("spark"), h("span", { text: w.askBird }))),
@@ -1057,7 +1053,7 @@ class Viewer {
       onkeydown: (e) => this.key(e), onscroll: () => this.paint(true) }); // prettier-ignore
     this.canvas = h("div", { class: "wb-canvas", role: "presentation" });
     this.colHead = h("div", { class: "wb-colhead", role: "row", "aria-rowindex": "1" });
-    // at the selection's corner: « Demander à Bird sur B2:D14 », and a grip to extend the range with a finger
+    // The selection action docks by the address on narrow grids.
     this.askSel = h("button", { type: "button", class: "wb-askfloat", "aria-keyshortcuts": "Alt+I",
       onpointerdown: (e) => e.stopPropagation(), onclick: () => this.askSelection() }, icon("spark")); // prettier-ignore
     this.grip = h("button", { type: "button", class: "wb-selgrip", tabindex: "-1", "aria-label": w.selGrip, title: w.selGrip,
@@ -1114,7 +1110,7 @@ class Viewer {
     if (!this.grid?.isConnected || !this.sheet) return;
     this.fitAssist();
     const rowH = this.rowHeight();
-    if (rowH === this.rowH) return this.windowKey() !== this.painted && this.paint();
+    if (rowH === this.rowH) return this.windowKey() !== this.painted ? this.paint() : this.placeFloat();
     this.rowH = rowH;
     this.layout(true);
   }
@@ -1262,8 +1258,7 @@ class Viewer {
   }
 
   // -- the Bird panel (sheet-assist.js, loaded on first open)
-  /** `sel`: what the request is about when the panel opens — false, the whole workbook (the bar's « Demander à
-   * Bird », Ctrl+I: no selection chip); true, the selection (the button at its corner, Alt+I: its chip). */
+  // Ctrl+I asks about the workbook. Alt+I targets the selection.
   async togglePanel(on = !this.assistOpen, { sel = false } = {}) {
     if (on === !!this.assistOpen) {
       if (on) {
@@ -1297,7 +1292,6 @@ class Viewer {
     requestAnimationFrame(() => this.resized()); // the grid is narrower or wider now
   }
 
-  /** « Demander à Bird sur B2:D14 »: the panel opens (or stays open) with the selection's chip. */
   askSelection() {
     return this.togglePanel(true, { sel: true });
   }
@@ -1661,10 +1655,7 @@ class Viewer {
     this.placeFloat();
   }
 
-  /** The selection's corner button (« Demander à Bird sur B2:D14 ») and its grip: at the bottom right of the active
-   * range, outside it when there is room (never over the selected cells' text), kept in view when the range is larger
-   * than the pane, hidden while a cell is typed in, during a preview, and for one empty cell. Placed in the grid's
-   * scrolled content: it follows the scroll with the cells. */
+  // Only the handles always follow the selection corner.
   placeFloat(view, freezeC) {
     const f = this.float;
     const s = this.sheet;
@@ -1690,23 +1681,32 @@ class Viewer {
     const inView = xr >= (x.c1 <= frC ? g.scrollLeft : X0) && xl <= X1 && yb >= (x.r1 <= frR ? g.scrollTop : Y0) && yt <= Y1;
     const show = inView && !typing && !this.previewing && (!single || this.filled(x.r0, x.c0));
     f.hidden = !show;
+    const dock = this.rowH === ROW_H_PHONE || g.clientWidth <= 560;
+    const ask = this.askSel;
+    if (dock && ask.parentNode === f) {
+      ask.style.transform = "";
+      this.nameBox.after(ask);
+    } else if (!dock && ask.parentNode !== f) f.append(ask);
+    // Keep the formula field still as the button hides during typing.
+    ask.style.visibility = dock && !show ? "hidden" : "";
     if (!show) return;
     const label = fill(this.w.askSel, { range: K.selLabel(x, s.rows, s.cols) });
-    if (this.askSel.title !== label) {
-      this.askSel.title = label;
-      this.askSel.setAttribute("aria-label", label);
+    if (ask.title !== label) {
+      ask.title = label;
+      ask.setAttribute("aria-label", label);
     }
     const touch = !!this.touch;
-    const size = touch ? 34 : 24;
-    const gap = touch ? 16 : 2;
     const cornerIn = xr <= X1 && yb <= Y1 && xr >= X0 - 1 && yb >= Y0 - 1;
     this.grip.hidden = !(touch && cornerIn);
     if (!this.grip.hidden) this.grip.style.transform = `translate(${xr - 11}px, ${yb - 11}px)`;
     this.fillH.hidden = touch || !cornerIn || this.extra.length > 0;
     if (!this.fillH.hidden) this.fillH.style.transform = `translate(${xr - 6}px, ${yb - 6}px)`;
+    if (dock) return;
+    const size = touch ? 34 : 24;
+    const gap = touch ? 16 : 2;
     const bx = Math.max(X0 + 2, Math.min(xr + gap, X1 - size - 6));
     const by = Math.max(Y0 + 2, Math.min(yb + gap, Y1 - size - 6));
-    this.askSel.style.transform = `translate(${bx}px, ${by}px)`;
+    ask.style.transform = `translate(${bx}px, ${by}px)`;
   }
 
   async readRows(r0, r1, lang, signal) {
@@ -1757,8 +1757,7 @@ class Viewer {
   }
 
   // -- selection and the formula bar
-  /** `extend`: Shift (the active range grows from its anchor); `add`: Ctrl / ⌘ (the ranges so far are kept, a new
-   * one starts here). */
+  // Shift extends the active range. Ctrl or ⌘ adds a range.
   select(at, extend = false, scroll = true, { add = false } = {}) {
     this.chartLayer?.querySelector(".is-new")?.classList.remove("is-new");
     const s = this.sheet;
@@ -1775,7 +1774,6 @@ class Viewer {
     return true;
   }
 
-  /** Ctrl / ⌘: the active range joins the kept ones (ten ranges at most); otherwise they are dropped. */
   keepRanges(add) {
     if (!add) return (this.extra = []), true;
     if (this.extra.length >= K.MAX_RANGES - 1) {
@@ -1799,8 +1797,7 @@ class Viewer {
     return true;
   }
 
-  /** Whole columns c0..c1 (a click on a column's letter, Ctrl+Espace), whole rows (a row's number, Maj+Espace), the
-   * sheet (the corner, Ctrl+A). The anchor is the first one named: Maj + click extends from it. */
+  // Shift extends a row or column selection from the first header clicked.
   selectCols(c0, c1, opts) {
     const top = this.firstData().r;
     return this.setRange({ r0: 1, c0, r1: this.sheet.rows, c1 }, { r: Math.min(top, this.sheet.rows), c: c0 }, opts);
@@ -1991,10 +1988,7 @@ class Viewer {
     navigator.clipboard?.writeText(K.toTsv(rows)).catch(() => {});
   }
 
-  /** A press on the grid: a cell (a drag draws a range), a column's letter or a row's number (the whole column or
-   * row; a drag takes several), the corner (the sheet). Maj extends the active range from its anchor, Ctrl / ⌘ adds
-   * a range to the ones selected. A finger selects a cell and scrolls as before: the grip at the selection's corner
-   * extends it. */
+  // Touch scrolls the grid. Drag the grip to extend a touch selection.
   pointer(e, edit = false) {
     const t = e.target;
     if (t.closest?.(".wb-selfloat, .wb-cmenu, .wb-rsz")) return;
@@ -2055,8 +2049,7 @@ class Viewer {
     return { r: Math.min(Math.max(1, r), s.rows), c: Math.min(Math.max(1, c), s.cols) };
   }
 
-  /** A drag from a cell, a column's letter or a row's number: the active range follows the pointer (the anchor stays
-   * the active cell), the pane scrolls when the pointer leaves it. Only classes change while it moves. */
+  // Keep the anchor fixed and scroll as the pointer leaves the grid.
   dragFrom(e, kind) {
     this.endDrag?.();
     if (e.button !== 0) return;
@@ -2109,8 +2102,7 @@ class Viewer {
     window.addEventListener("pointercancel", up, true);
   }
 
-  /** The fill handle dragged down or right: the range grows with the pointer, its last row (or column) is
-   * recopied over the new cells on release: one patch, one version. */
+  // Copy the last row or column in one patch on release.
   fillFrom(e) {
     if (e.button > 0) return;
     e.preventDefault();
