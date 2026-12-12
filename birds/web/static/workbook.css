@@ -351,6 +351,7 @@
 .wb-preview[hidden] {display:none}
 .wb-preview > .icon {flex:none;inline-size:16px;block-size:16px}
 .wb-preview .btn {margin-inline-start:auto}
+.wb-viewer:not(.is-wbsheet) .wb-preview + [role=alert] {inset-block:12px auto}
 .wb-ask {flex:none}
 .wb-ask.is-on {background:var(--accent-soft);color:var(--accent-strong)}
 
@@ -481,6 +482,7 @@
 /* the preview's banner at the top of the grid: the rows it previews stay visible above the bottom sheet */
 .wb-viewer.is-wbsheet .wb-preview {display:grid;grid-template-columns:auto minmax(0, 1fr) auto;gap:0 8px;inset-block:6px auto;inset-inline:6px;padding:4px 4px 4px 10px;font-size:0.8rem}
 .wb-viewer.is-wbsheet .wb-preview[hidden] {display:none}
+.wb-viewer.is-wbsheet .wb-preview + [role=alert] {inset-block:auto 6px}
 .wb-viewer.is-wbsheet .wb-preview > .icon {grid-row:1 / 3}
 .wb-viewer.is-wbsheet .wb-preview > strong,
 .wb-viewer.is-wbsheet .wb-preview > span {grid-column:2}

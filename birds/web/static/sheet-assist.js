@@ -1,16 +1,6 @@
-// « Demander à Bird » inside the workbook (« Classeur », workbook.js): a compact chat docked beside the grid (a bottom
-// sheet under it when the viewer is narrow: a phone, a narrow pane beside the chat), where Bird acts, in both of the
-// viewer's places (beside the chat, full screen): the panel moves with the grid. Loaded by the viewer on first open,
-// never on the first screen.
-//
-// The panel is a second view of the SAME conversation, not a second chat: what it sends is an ordinary turn of
-// state.conv (app.js `bird:send-scoped`, streamed by runTurn, saved in the history and shown in the main chat too),
-// marked with its scope {kind: "workbook", name, sheet, range}. The server reads the selection as the default range
-// (planner.scope_of); the model still decides what the turn does. The panel only DRAWS the harness's results: the
-// workbook card of each answer (birds/harness/workbook/hooks.py): the version, how many cells changed, « Annuler »;
-// a change that needs consent is previewed on the grid first (/api/workbook/apply is stateless: every answer is a
-// free preview until the browser adds the patch to its log); a formula explained inline; a query's grid capped.
-// Nothing is computed or invented here: numbers come from the engine.
+// « Demander à Bird » opens with the grid and shares state.conv with the main chat.
+// Each bird:send-scoped turn carries the selected file, sheet and range. The panel renders
+// the harness's workbook card. Previewing a change leaves the attachment's patch log intact.
 import { announce, fmtEnergy, h, hasEnergy, icon, state, toast } from "./core.js";
 import { renderMarkdown, stabilize } from "./markdown.js";
 import * as K from "./workbook-core.js";
@@ -63,7 +53,7 @@ export class SheetAssist {
     this.build();
   }
 
-  // ---------------------------------------------------------------- layout
+  // -- layout
   build() {
     const a = this.a;
     // a log, never a live region: the answer grows frame by frame and a redraw rebuilds the history; what a screen
@@ -178,7 +168,7 @@ export class SheetAssist {
     this.input.style.height = `${Math.min(this.input.scrollHeight, 140)}px`;
   }
 
-  // ---------------------------------------------------------------- the selection: chip and suggestions
+  // -- the selection: chip and suggestions
   selectionChanged() {
     const ctx = this.v.selectionContext();
     this.ctx = ctx;
@@ -226,7 +216,7 @@ export class SheetAssist {
     this.send(text);
   }
 
-  // ---------------------------------------------------------------- sending (app.js `bird:send-scoped`)
+  // -- sending (app.js `bird:send-scoped`)
   submit() {
     const text = this.input.value.trim();
     if (!text) return;
@@ -268,7 +258,7 @@ export class SheetAssist {
     this.sendBtn.hidden = busy;
   }
 
-  // ---------------------------------------------------------------- drawing the panel's exchanges
+  // -- drawing the panel's exchanges
   redraw() {
     const pairs = K.panelTurns(state.conv?.turns, this.name);
     if (!pairs.length) {
@@ -366,7 +356,7 @@ export class SheetAssist {
       "aria-busy": running ? "true" : "false" }, kids); // prettier-ignore
   }
 
-  // ---------------------------------------------------------------- the harness's card, compact
+  // -- the harness's card, compact
   cardNode(card, scope, tid = "", said = "") {
     const parts = [];
     if (card.error)
@@ -448,7 +438,8 @@ export class SheetAssist {
       lock(true);
       try {
         // the dry run of « Aperçu » when it still follows the file's log (no edit, undo or change since), else again
-        const fresh = this.previewRes?._for === p.id && this.previewRes.version === K.logOf(this.v.att).length + 2;
+        const fresh = this.previewRes?._for === p.id && this.previewRes._base === this.v.att.wb?.patches
+          && this.previewRes.version === K.logOf(this.v.att).length + 2;
         const res = fresh ? this.previewRes : await this.v.previewPatch(p.ops, { show: false });
         this.previewRes = null;
         if (!K.appendPatch(this.v.att, res.patch, res.version)) throw new Error(this.w.fileGone);
@@ -542,7 +533,7 @@ export class SheetAssist {
         h("span", { text: f.text }))))); // prettier-ignore
   }
 
-  // ---------------------------------------------------------------- acting on the grid
+  // -- acting on the grid
   /** A change the harness applied in a turn asked from this panel: into the file's log (once), then onto the grid,
    * Bird's steps replayed there (« voir Bird agir »). `given`: the card of the stream's ``act`` event (workbook.js),
    * which comes before the answer is written; the turn's own card later finds it adopted. */

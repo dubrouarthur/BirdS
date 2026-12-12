@@ -61,7 +61,7 @@ export function openSelection(v, { any = false } = {}) {
     ...(ranges.length > 1 ? { ranges } : {}) }; // prettier-ignore
 }
 
-// ------------------------------------------------------------------ the selection: several ranges, as in Excel
+// -- the selection: several ranges, as in Excel
 
 /** A range with its corners in order: {r0, c0, r1, c1}, r0 ≤ r1 and c0 ≤ c1. */
 export function normRange(sel) {
@@ -138,7 +138,7 @@ export function colAt(left, x) {
   return lo;
 }
 
-// ------------------------------------------------------------------ « Mise en forme »: the look of the cells
+// -- « Mise en forme »: the look of the cells
 
 /** The number formats the grid offers (Excel's own codes, the ones of birds/harness/workbook/numfmt.py PRESETS):
  * [key, code, the preset's name for the patch op `number_format` (null: sent as a custom code)]. */
@@ -284,7 +284,7 @@ export const TEXT_COLORS = [["#C00000", "red"], ["#C55A11", "orange"], ["#7F6000
 export const FILL_COLORS = [["#FFF2CC", "yellow"], ["#FCE4D6", "orange"], ["#FFC7CE", "red"], ["#C6EFCE", "green"],
   ["#DCE6F2", "blue"], ["#E4DFEC", "purple"], ["#EDEDED", "grey"], ["#1F4E79", "navy"]]; // prettier-ignore
 
-// ------------------------------------------------------------------ the grid's geometry
+// -- the grid's geometry
 
 /** Excel column width (characters) → pixels. */
 export const widthPx = (w) => (w > 0 ? Math.round(Math.min(80, w) * 7.6 + 18) : 96);
@@ -388,7 +388,7 @@ export function dataEdge(filled, at, dr, dc, rows, cols) {
   return { r, c };
 }
 
-// ------------------------------------------------------------------ the patch log (kept with the file)
+// -- the patch log (kept with the file)
 
 /** The log of an attachment: [{id, title, ops, origin}], never shared across files. */
 export const logOf = (att) => (Array.isArray(att?.wb?.patches) ? att.wb.patches : []);
@@ -443,7 +443,7 @@ export function patchState(att, id, version) {
   return undoneOf(att).includes(id) && version === log.length + 2 ? "undone" : "out";
 }
 
-// ------------------------------------------------------------------ diff, copy, status
+// -- diff, copy, status
 
 /** The diff rows a card shows: the first `max`, and how many more. */
 export function diffView(diff, max = 12) {
@@ -508,7 +508,7 @@ export function editOp(sheet, r, c, typed) {
   return { op: "set_values", range, values: [[text]] };
 }
 
-// ------------------------------------------------------------------ paste, fill, rows and columns (10/12/2026)
+// -- paste, fill, rows and columns (10/12/2026)
 export const PASTE_ROWS = 200;
 export const PASTE_COLS = 50;
 
@@ -610,7 +610,7 @@ export function lineOp(sheetName, sel, what, how) {
   return { op, sheet: sheetName, at: rows ? at : colLetter(at), count };
 }
 
-// ------------------------------------------------------------------ the Bird panel (sheet-assist.js)
+// -- the Bird panel (sheet-assist.js)
 
 /** The selection's context chip: « B2:D14 · Ventes » and the A1 range sent with the turn (never the cells). */
 export function selectionChip(sheet, sel) {
@@ -729,7 +729,7 @@ export function madeFiles(turn) {
   return all.filter((w) => w && w.type === "workbook" && typeof w.made?.file === "string").map((w) => w.made.file);
 }
 
-// ------------------------------------------------------------------ the versions Bird delivered (edit_office_file)
+// -- the versions Bird delivered (edit_office_file)
 
 /** « ventes-v3.xlsx » → {stem: "ventes", ext: ".xlsx", n: 3}; a name without « -vN » is version 1 (the person's own
  * file). The same rule as the server's (birds/harness/officetools.py family). */
@@ -758,7 +758,7 @@ export function newestDelivered(turns, name) {
   return best;
 }
 
-// ------------------------------------------------------------------ words (FR first, EN parity)
+// -- words (FR first, EN parity)
 
 export const WORDS = {
   fr: {

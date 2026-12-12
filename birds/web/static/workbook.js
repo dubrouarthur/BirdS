@@ -1,13 +1,5 @@
-// The workbook module's views (« Classeur », birds/harness/workbook), loaded on first need (widgets.js, datakit.js
-// import it when a workbook card or « Ouvrir comme classeur » appears; never a static import of the first screen).
-//
-// The card (in the chat): built from the harness's results only — the version and its change summary, the diff of
-// the cells (formulas highlighted, old values struck through), « Annuler », the audit's points with « Tout
-// corriger », a query's grid with its provenance, a formula explained, the preservation notice, 2-3 next steps.
-// The viewer (beside the chat, or full screen): the user's own workbook as a virtualised grid (role="grid", 50 000 rows in under 2 000
-// nodes), sheet tabs, a formula bar in French or English names, the selection's sum / mean / count, cell editing
-// as patches (the formula gate refuses an error), undo, versions, download. Every change is a patch: the browser
-// keeps the file and its patch log (with the attachment, this device only); the server replays it and keeps nothing.
+// Lazy workbook card and virtual grid. The browser keeps the file and its patch log with the attachment.
+// Each request replays that log on a stateless server.
 import { activeMode, announce, h, icon, state, toast } from "./core.js";
 import { renderChart2 } from "./charts2.js";
 import * as lazy from "./lazy.js"; // the canvas, which hosts the grid beside the chat
@@ -102,15 +94,16 @@ function headers() {
   return out;
 }
 
+// Reuse the encoded file across scroll requests. Sheet, row bounds and edits always travel afresh.
+const files = new WeakMap();
 function body(att, lang, extra = {}) {
-  return {
-    name: att.name,
-    content: att.content,
-    encoding: att.encoding || "text",
-    lang,
-    patches: K.logOf(att),
-    ...extra,
-  };
+  const { name, content, encoding = "text" } = att;
+  const params = { name, encoding, lang, patches: K.logOf(att), ...extra };
+  if (content.length < 250000) return JSON.stringify({ ...params, content });
+  if (files.get(att)?.content !== content) {
+    files.set(att, { content, blob: new Blob([JSON.stringify(content)]) });
+  }
+  return new Blob(['{"content":', files.get(att).blob, ",", JSON.stringify(params).slice(1)]);
 }
 
 async function call(path, att, lang, extra, signal) {
@@ -118,7 +111,7 @@ async function call(path, att, lang, extra, signal) {
     method: "POST",
     headers: headers(),
     signal,
-    body: JSON.stringify(body(att, lang, extra)),
+    body: body(att, lang, extra),
   });
   if (!res.ok) {
     let msg = String(res.status);
@@ -893,6 +886,7 @@ class Viewer {
   // worksheet has the same name. The row map belongs to this version, including during a patch preview.
   resetRows() {
     this.rowRequest?.abort();
+    this.retryRows?.remove();
     clearTimeout(this.rowTimer);
     this.fetching = null;
     this.rows = new Map();
@@ -1253,12 +1247,15 @@ class Viewer {
   /** A patch shown on the grid without being applied (the server is stateless: nothing is kept until the browser
    * adds the patch to its log). The response is the one « Appliquer » then commits. */
   async previewPatch(ops, { show = true } = {}) {
+    const base = this.att.wb?.patches;
     const sheet = K.opSheet(ops, this.sheet.name);
     const res = await (await call("apply", this.att, this.lang, { patch: ops, confirmed: true, dry_run: true,
       sheet: this.sheets.some((s) => s.name === sheet) ? sheet : this.sheet.name, r0: 1, r1: 160 })).json(); // prettier-ignore
     if (!res.ok) throw new Error(res.error || res.confirm || "");
+    if (base !== this.att.wb?.patches) throw new Error(this.w.fileGone);
+    res._base = base;
     if (show) {
-      this.previewing = true;
+      this.previewing = { version: res.version, patches: [...K.logOf(this.att), res.patch] };
       this.render(res, { scrollTo: true });
       this.banner.hidden = false;
       this.banner.replaceChildren(icon("eye"), h("strong", { text: this.w.assist.previewing }),
@@ -1271,9 +1268,11 @@ class Viewer {
 
   async endPreview() {
     if (!this.previewing) return;
-    this.previewing = false;
-    this.banner.hidden = true;
-    await this.reload();
+    try {
+      await this.reload(); // keep the banner and its log until the saved version is back
+    } catch {
+      this.rowError(() => this.endPreview());
+    }
   }
 
   /** Scroll to and highlight what a version changed (« Voir »). */
@@ -1430,14 +1429,17 @@ class Viewer {
     for (let c = Math.max(vc.first, freezeC + 1); c <= vc.last; c++) cols.push(c);
     const rs = this.ranges();
     const columns = `${vc.first}:${vc.last}:${freezeC}`;
-    if (!scrolling || this.headerKey !== columns) {
+    const reuse = scrolling && this.headerKey === columns;
+    if (!reuse) {
       this.headerKey = columns;
       this.paintHeader(cols, freezeC, rs);
     }
-    this.paintRows(cols, freezeR, freezeC, rs, vr);
+    this.paintRows(cols, freezeR, freezeC, rs, vr, reuse);
     this.placeCharts(freezeC);
     this.placeFloat(view);
-    if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
+    const active = this.cur && `wbc-${this.cur.r}-${this.cur.c}`;
+    if (active && this.canvas.querySelector(`#${active}`)) this.grid.setAttribute("aria-activedescendant", active);
+    else this.grid.removeAttribute("aria-activedescendant");
     const need = K.missingWindow((r) => this.rows.has(r), vr.first, vr.last, s.rows, 200);
     // Each request carries the whole file. During a long drag only ask for the window where it ends.
     clearTimeout(this.rowTimer);
@@ -1473,21 +1475,39 @@ class Viewer {
     this.colHead.replaceChildren(...heads);
   }
 
-  paintRows(cols, freezeR, freezeC, rs, vr) {
+  paintRows(cols, freezeR, freezeC, rs, vr, reuse) {
     const s = this.sheet;
     const rowOn = (r) => rs.some((x) => r >= x.r0 && r <= x.r1);
     // rows: the frozen ones first (sticky), then the window
     const rowsToDraw = [];
     for (let r = 1; r <= Math.min(freezeR, s.rows); r++) rowsToDraw.push([r, true]);
     for (let r = Math.max(vr.first, freezeR + 1); r <= vr.last; r++) rowsToDraw.push([r, false]);
+    // Vertical scroll only. take() gives each loaded row a distinct Map.
+    const old = reuse ? [...this.canvas.children] : [];
+    const loaded = new Map(old.map((line) => [line._row, line]));
     const frag = [];
     for (const [r, frozen] of rowsToDraw) {
+      const row = this.rows.get(r);
+      if (row && loaded.has(row)) {
+        frag.push(loaded.get(row));
+        continue;
+      }
+      // Recycle bare row numbers in place, never cells or frozen rows.
+      const slot = old[frag.length];
+      const placeholder = !row && !frozen && r !== this.cur.r;
+      const head = placeholder && slot?._head;
+      if (head) {
+        head.dataset.r = head.firstChild.data = String(r);
+        head.classList.toggle("is-on", rowOn(r));
+        slot.setAttribute("aria-rowindex", String(r + 1));
+        slot.style.transform = `translateY(${(r - 1) * this.rowH}px)`;
+        frag.push(slot);
+        continue;
+      }
       const fix = h("div", { class: "wb-fix" }, h("div", { class: `wb-rh${rowOn(r) ? " is-on" : ""}`, role: "rowheader", "aria-colindex": "1",
         "data-r": String(r), text: String(r) })); // prettier-ignore
       const cells = [fix];
-      const row = this.rows.get(r);
-      // When scrolling far ahead of the server only paint row numbers. Empty cells would look editable
-      // and cost hundreds of DOM allocations per frame. Keep the active cell for aria-activedescendant.
+      // Keep the active cell even while loading.
       for (const c of row || r === this.cur.r ? cols : []) {
         const cell = row?.get(c);
         const flags = cell ? cell[2] : "";
@@ -1498,7 +1518,7 @@ class Viewer {
           role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(edges !== null),
           "data-r": String(r), "data-c": String(c) },
           flags.includes("e") ? icon("alert", "wb-erricon") : null,
-          h("span", { class: "wb-t", text: cell ? cell[1] : "" })); // prettier-ignore
+          cell ? h("span", { class: "wb-t", text: cell[1] }) : null); // prettier-ignore
         if (look && (look.bg || look.fg) && !flags.includes("e")) paintLook(el, look);
         this.place(el, c, r);
         // « Renvoyer à la ligne » shows when the text is longer than its cell (about 7 px a character)
@@ -1507,11 +1527,20 @@ class Viewer {
         else cells.push(el);
       }
       const line = h("div", { class: `wb-r${frozen ? " is-frozen" : ""}${row ? "" : " is-wbloading"}`, role: "row", "aria-rowindex": String(r + 1) }, cells);
+      if (row) line._row = row;
+      if (placeholder) line._head = fix.firstElementChild;
       if (frozen) line.style.top = `${r * this.rowH}px`;
       else line.style.transform = `translateY(${(r - 1) * this.rowH}px)`;
       frag.push(line);
     }
-    this.canvas.replaceChildren(...frag);
+    if (!reuse) return this.canvas.replaceChildren(...frag);
+    const keep = new Set(frag);
+    for (const line of old) if (!keep.has(line)) line.remove();
+    let next = this.canvas.firstElementChild;
+    for (const line of frag) {
+      if (line === next) next = next.nextElementSibling;
+      else this.canvas.insertBefore(line, next);
+    }
   }
 
   place(el, c, r = 0) {
@@ -1600,24 +1629,44 @@ class Viewer {
     this.askSel.style.transform = `translate(${bx}px, ${by}px)`;
   }
 
-  async fetch(r0, r1) {
-    if (this.fetching) return;
+  async readRows(r0, r1, lang, signal) {
     const sheet = this.sheet.name;
+    const version = this.previewing?.version ?? this.version;
+    const patches = this.previewing?.patches ?? K.logOf(this.att);
+    const res = await call("rows", this.att, lang, { sheet, r0, r1, patches }, signal);
+    const d = await res.json(), w = d.window;
+    if (!d.ok || d.version !== version || w?.sheet !== sheet || w.r0 !== r0 || w.r1 !== r1 || !Array.isArray(w.rows))
+      throw new Error("Invalid workbook window");
+    return w;
+  }
+
+  rowError(retry) {
+    if (!this.root?.isConnected) return;
+    this.retryRows?.remove();
+    const box = this.retryRows = h("div", { class: "wb-preview", role: "alert" }, icon("alert"),
+      h("span", { text: this.lang === "en" ? "Could not load these rows." : "Impossible de charger ces lignes." }),
+      h("button", { type: "button", class: "btn btn-quiet wb-btn", text: this.w.assist.retry,
+        onclick: () => { box.remove(); this.failures = 0; this.grid.focus(); retry(); } }));
+    this.banner.after(box);
+  }
+
+  async fetch(r0, r1) {
+    if (this.fetching || this.failures >= 3) return;
     const rows = this.rows;
     this.rowRequest = new AbortController();
     for (let r = r0; r <= r1; r++) if (!this.rows.has(r)) this.rows.set(r, null); // placeholder: asked once
-    this.fetching = call("rows", this.att, this.lang, { sheet, r0, r1 }, this.rowRequest.signal)
-      .then((res) => res.json())
-      .then((d) => {
+    this.fetching = this.readRows(r0, r1, this.lang, this.rowRequest.signal)
+      .then((win) => {
         if (rows !== this.rows) return;
         for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
-        this.take(d.window);
+        this.take(win);
         this.failures = 0;
       })
       .catch(() => {
         if (rows !== this.rows) return;
         for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
         this.failures = (this.failures || 0) + 1;
+        if (this.failures === 3) this.rowError(() => this.paint());
       })
       .finally(() => {
         if (rows !== this.rows) return;
@@ -2045,12 +2094,11 @@ class Viewer {
     this.english = on;
     if (on && !this.enCache) {
       const rows = this.rows;
-      call("rows", this.att, "en", { sheet: this.sheet.name, r0: 1, r1: Math.min(this.sheet.rows, 500) })
-        .then((r) => r.json())
-        .then((d) => {
+      this.readRows(1, Math.min(this.sheet.rows, 500), "en")
+        .then((win) => {
           if (rows !== this.rows) return;
           this.enCache = true;
-          for (const row of d.window.rows)
+          for (const row of win.rows)
             for (const cell of row.cells) {
               const mine = this.cell(row.r, cell[0]);
               if (mine && cell[2].includes("f")) mine[4] = cell[3];
@@ -2075,6 +2123,7 @@ class Viewer {
     const w = this.w;
     if (this.readOnly()) return;
     if (this.previewing) await this.endPreview(); // an edit lands on the real cells, never on a preview's
+    if (this.previewing) return;
     try {
       const res = await (await call("apply", this.att, this.lang, { patch: { ops: Array.isArray(op) ? op : [op], origin: "user", ...(title ? { title } : {}) },
         sheet: this.sheet.name, r0: 1, r1: 160, confirmed })).json(); // prettier-ignore
