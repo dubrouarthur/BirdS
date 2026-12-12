@@ -440,29 +440,53 @@ class Upstream:
     close: Callable[[], None] = lambda: None
 
 
-def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None):
-    """The default upstream: POST {base}/chat/completions with the endpoint's key (httpx)."""
-    import httpx
+class _HTTPUpstream:
+    """One lazy, thread-safe connection pool for this relay's fixed endpoint only."""
 
-    url = str(endpoint.base_url).rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-    if getattr(endpoint, "api_key", None):
-        headers["Authorization"] = "Bearer " + endpoint.api_key
+    def __init__(self, endpoint, read_timeout_s: float, client):
+        self._url = str(endpoint.base_url).rstrip("/") + "/chat/completions"
+        self._headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if getattr(endpoint, "api_key", None):
+            self._headers["Authorization"] = "Bearer " + endpoint.api_key
+        self._timeout = read_timeout_s
+        self._client = client
+        self._owned = client is None
+        self._lock = threading.Lock()
 
-    def call(body: dict) -> Upstream:
-        http = client or httpx.Client(timeout=httpx.Timeout(read_timeout_s, connect=10.0), follow_redirects=False)
+    def _http(self):
+        with self._lock:
+            if self._client is None:
+                from http.cookiejar import CookieJar, DefaultCookiePolicy
+
+                import httpx
+
+                # Never store provider cookies across machines or accounts. Clearing a shared jar
+                # after each request would leave a race between concurrent generations.
+                jar = CookieJar(policy=DefaultCookiePolicy(allowed_domains=()))
+                self._client = httpx.Client(
+                    cookies=jar, follow_redirects=False,
+                    timeout=httpx.Timeout(self._timeout, connect=10.0, pool=10.0),
+                    limits=httpx.Limits(max_connections=100, max_keepalive_connections=8, keepalive_expiry=30.0),
+                )
+            return self._client
+
+    def close(self) -> None:
+        """Release only connections we own, after the application's requests have drained."""
+        with self._lock:
+            if self._owned and self._client is not None:
+                self._client.close()
+                self._client = None
+
+    def __call__(self, body: dict) -> Upstream:
+        import httpx
+
+        http = self._http()
         try:
-            req = http.build_request("POST", url, json=body, headers=headers)
-            r = http.send(req, stream=True)
+            req = http.build_request("POST", self._url, json=body, headers=self._headers)
+            req.headers.pop("cookie", None)  # even if a caller supplied a client with its own cookies
+            r = http.send(req, stream=True, follow_redirects=False)
         except httpx.HTTPError as e:
-            if client is None:
-                http.close()
             raise Refused(502, "upstream_unreachable") from e
-
-        def close():
-            r.close()
-            if client is None:
-                http.close()
 
         if r.status_code != 200 or not body.get("stream"):
             try:
@@ -470,7 +494,7 @@ def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None):
             except httpx.HTTPError as e:
                 raise Refused(502, "upstream_unreachable") from e
             finally:
-                close()
+                r.close()
 
         def lines():
             # SSE separates events with a blank line, and b"" is this iterator's END: a blank line is skipped here
@@ -480,12 +504,17 @@ def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None):
                     if ln:
                         yield ln.encode() if isinstance(ln, str) else ln
             except httpx.HTTPError:
-                pass
+                pass  # the relay reports upstream_incomplete if no finish marker arrived
+            finally:
+                r.close()
             yield b""
 
-        return Upstream(200, lines=lines(), close=close)
+        return Upstream(200, lines=lines(), close=r.close)
 
-    return call
+
+def http_upstream(endpoint, *, read_timeout_s: float = 280.0, client=None) -> _HTTPUpstream:
+    """POST to one model endpoint. Close the returned callable on shutdown. Injected clients stay caller-owned."""
+    return _HTTPUpstream(endpoint, read_timeout_s, client)
 
 
 # ------------------------------------------------------------------ the relay
@@ -518,9 +547,16 @@ class Relay:
         self.cfg, self.counters = cfg, counters
         ep = cfg.upstream
         self.served = str(getattr(ep, "model", "") or "bird-35b-fast")
-        self.upstream = upstream or (http_upstream(ep, read_timeout_s=cfg.read_timeout_s) if ep is not None else None)
+        self._owned_upstream = (
+            http_upstream(ep, read_timeout_s=cfg.read_timeout_s) if ep is not None and upstream is None else None
+        )
+        self.upstream = upstream if upstream is not None else self._owned_upstream
         self._log = log or (lambda line: print(line, flush=True))
         self.clock, self.monotonic, self.sleep = clock, monotonic, sleep
+
+    def close(self) -> None:
+        if self._owned_upstream is not None:
+            self._owned_upstream.close()
 
     def __repr__(self) -> str:  # never the endpoint, never a key
         return f"<engine relay alias={self.cfg.alias} slots={self.cfg.slots}>"

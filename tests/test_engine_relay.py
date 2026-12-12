@@ -613,3 +613,101 @@ def test_whole_read_failure_closes_the_connection():
         r, clock = make(R.http_upstream(ep, client=client))
         rep = r.complete("Bearer " + tok(now=clock()), BODY)
     assert closed and rep.status == 502 and rep.body["error"]["code"] == "upstream_unreachable"
+
+
+@pytest.fixture
+def local_model():
+    """An HTTP/1.1 provider. Each accepted TCP socket serves as many completions as the relay allows."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    records = SimpleNamespace(connections=0, cookies=[], modes=[])
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True
+
+        def setup(self):
+            super().setup()
+            records.connections += 1
+
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):  # noqa: N802
+            assert self.path == "/v1/chat/completions"
+            assert self.headers["authorization"] == "Bearer model-test-key"
+            data = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            records.cookies.append(self.headers.get("cookie"))
+            mode = records.modes.pop(0) if records.modes else "normal"
+            if data.get("stream"):
+                body = b"".join(line + b"\n\n" for line in (STREAM[:2] if mode == "broken" else STREAM))
+            else:
+                body = json.dumps(answer()).encode()
+            self.send_response(307 if mode == "redirect" else 200)
+            if mode == "redirect":
+                self.send_header("Location", "/elsewhere")
+            self.send_header("Set-Cookie", "provider=do-not-retain; Path=/")
+            self.send_header("Content-Length", str(len(body) + int(mode == "broken")))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = mode == "broken"
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        records.endpoint = Endpoint(f"http://127.0.0.1:{server.server_port}/v1", "bird-35b-fast", "model-test-key")
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        thread.start()
+        try:
+            yield records
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def test_web_relay_reuses_one_connection_without_cookies_and_releases_it_at_shutdown(local_model, monkeypatch):
+    cfg = R.Config(key=KEY, upstream=local_model.endpoint, read_timeout_s=6.5)
+    gateway = R.Relay(cfg, R.Counters(None))
+    monkeypatch.setattr(engine_relay_web, "build", lambda *a, **k: gateway)
+    with app_with({"BIRD_ENGINE_MODES": "atelier"}) as c:
+        assert c.get("/api/atelier/relay/healthz").json()["upstream"] and gateway.upstream._client is None
+        for index in range(3):
+            auth = "Bearer " + tok(turn=f"turn-000{index}", machine=R.machine_key(str(index)))
+            response = c.post("/api/atelier/relay/v1/chat/completions", content=BODY, headers={"Authorization": auth})
+            assert response.status_code == 200 and "set-cookie" not in response.headers
+        client = gateway.upstream._client
+        assert (client.timeout.read, client.timeout.connect, client.timeout.pool) == (6.5, 10.0, 10.0)
+        assert not list(client.cookies.jar) and not client.is_closed
+        assert local_model.connections == 1 and local_model.cookies == [None] * 3
+    assert client.is_closed
+    gateway.close()  # shutdown is idempotent
+
+
+def test_relay_pool_survives_cut_stream_and_refuses_redirects_without_replay(local_model):
+    local_model.modes.extend(["broken", "normal", "redirect", "normal"])
+    gateway = R.Relay(R.Config(key=KEY, upstream=local_model.endpoint), R.Counters(None))
+    try:
+        auth = "Bearer " + tok()
+        body = json.dumps({**json.loads(BODY), "stream": True}).encode()
+        failed = b"".join(gateway.complete(auth, body).stream)
+        assert b"upstream_incomplete" in failed and b"[DONE]" not in failed
+        assert gateway.complete(auth, BODY).status == 200
+        assert gateway.upstream({"stream": False}).status == 307
+        stream = gateway.upstream({"stream": True})
+        assert list(stream.lines)[-2:] == [b"data: [DONE]", b""]
+        stream.close()
+        assert local_model.connections == 2 and local_model.cookies == [None] * 4
+    finally:
+        gateway.close()
+
+
+def test_http_upstream_never_sends_borrowed_client_cookies_or_closes_that_client():
+    import httpx
+
+    def serve(request):
+        assert "cookie" not in request.headers
+        return httpx.Response(200, json=answer())
+
+    with httpx.Client(transport=httpx.MockTransport(serve), cookies={"test": "private"}) as client:
+        send = R.http_upstream(Endpoint("https://m.invalid/v1", "bird-35b-fast"), client=client)
+        assert send({}).status == 200
+        send.close()
+        assert not client.is_closed and client.cookies.get("test") == "private"

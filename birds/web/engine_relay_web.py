@@ -16,6 +16,7 @@ Counters: the quota store (``quota.store_from``), else this process's memory.
 from __future__ import annotations
 
 import os
+import threading
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -52,13 +53,26 @@ def register(app: FastAPI, settings, *, env=None, relay: relay_mod.Relay | None 
     """Mount the routes. ``relay``: an already built relay (tests). Returns the relay (kept on ``app.state``)."""
     env = os.environ if env is None else env
     state = {"relay": relay}
+    lock = threading.Lock()
 
     def get() -> relay_mod.Relay | None:
         if not switched_on(env):
             return None
-        if state["relay"] is None:
-            state["relay"] = build(settings, env=env)
-        return state["relay"]
+        # Health checks and chat can race on first use. Share exactly one relay
+        # and its model connection pool, including across simultaneous requests.
+        with lock:
+            if state["relay"] is None:
+                state["relay"] = build(settings, env=env)
+            return state["relay"]
+
+    def shutdown() -> None:
+        with lock:
+            current, state["relay"] = state["relay"], None
+        if current is not None:
+            current.close()
+
+    if relay is None:  # an injected relay belongs to its caller
+        app.router.add_event_handler("shutdown", shutdown)
 
     def off() -> Response:
         return JSONResponse({"error": {"message": "not found", "type": "not_found_error"}}, status_code=404)
