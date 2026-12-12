@@ -559,11 +559,9 @@ def runner_run(ctx, code: str, title: str = "", timeout: float = 0.0, kind: str 
     session = runner.session_of(cfg, ctx)
     # the model's profile (a build or an install takes longer than a calculation), never below the deployment's own
     wall = max(float(cfg.python_wall_s), float(getattr(cfg, "runner_wall_s", 0.0) or 0.0), float(timeout or 0.0))
-    import httpx
-
-    # one connection for the files in, the run and the files out (a new TLS handshake per request otherwise)
-    with httpx.Client(follow_redirects=False) as client:
-        return _runner_run(ctx, cfg, client, session, wall, code, title, kind, need, send)
+    # The same cookie-free connection pool as native Office operations. Authentication and the
+    # working folder remain per request. Never pass the general-purpose web client to the runner.
+    return _runner_run(ctx, cfg, runner._client(), session, wall, code, title, kind, need, send)
 
 
 def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: str,

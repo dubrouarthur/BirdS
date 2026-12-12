@@ -133,3 +133,22 @@ def test_ambiguous_gateway_failure_does_not_repeat_writes_or_own_injected_transp
             runner.background(settings, "one", "start", code="pass", client=client)
         assert not client.is_closed
     assert paths == ["/v1/files", "/v1/exec", "/v1/bg"]
+
+def test_python_then_shell_then_native_office_share_only_the_connection(gateway, tmp_path):
+    from birds.harness.config import Config, Context
+    from birds.harness.tools.actions import runner_run
+
+    def turn(key):
+        config = Config(workspace=tmp_path, audit_file=None, runner_url=gateway.url, runner_token=key, cache_salt=key)
+        return Context(config=config, http=None)
+
+    a, b = turn("first"), turn("second")
+    runner_run(a, "print(42)")
+    runner_run(b, "echo hello", kind="shell")
+    runner.get_file(a.config, runner.session_of(a.config, a), "report.xlsx")
+    assert len({addr for addr, *_ in gateway.calls}) == 1
+    assert [(path, token, cookie) for _, path, _, token, cookie in gateway.calls] == [
+        ("/v1/exec", "Bearer first", None), ("/v1/exec", "Bearer second", None),
+        ("/v1/file", "Bearer first", None)]
+    first, second, last = (call[2] for call in gateway.calls)
+    assert first == last and first != second
