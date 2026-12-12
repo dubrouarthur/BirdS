@@ -38,7 +38,8 @@ export const CHATUX_STRINGS = {
     "rs.lost": "La connexion a coupé pendant la réponse.",
     "rs.resume": "Reprendre",
     "rs.resume.hint": "Bird a peut-être continué de son côté : « Reprendre » récupère la suite sans la refaire.",
-    "rs.gone": "La suite n'est plus disponible sur le serveur : « Réessayer » relance la réponse.",
+    "rs.received": "Réponse conservée",
+    "rs.gone": "La reprise n’est plus disponible. « Réessayer » lance une nouvelle réponse.",
     // search sources and speed (« + Outils » › Recherche)
     "ra.title": "Bird Runner",
     "ra.label": "Demander avant chaque exécution",
@@ -100,7 +101,8 @@ export const CHATUX_STRINGS = {
     "rs.lost": "The connection dropped during the answer.",
     "rs.resume": "Resume",
     "rs.resume.hint": "Bird may have carried on meanwhile: “Resume” fetches the rest without redoing it.",
-    "rs.gone": "The rest is no longer available on the server: “Retry” runs the answer again.",
+    "rs.received": "Answer saved",
+    "rs.gone": "Resuming is no longer available. Choose “Try again” for a new answer.",
     // search sources and speed (« + Outils » › Recherche)
     "ra.title": "Bird Runner",
     "ra.label": "Ask before each run",

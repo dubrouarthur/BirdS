@@ -207,14 +207,18 @@ part("resume", async (page, name, fail, shot) => {
   await idle(page, 120000);
   if (await page.locator('#conversation > .turn-bird [data-error]').count()) fail("resume: « Reprendre » did not bring the answer");
   // c. a reload while Bird answers: the answer goes on by itself after the reload
-  await send(page, "Quelle est la capitale de l'Australie ?", false);
-  await page.waitForSelector("#conversation.is-busy", { timeout: 5000 });
-  await page.waitForTimeout(1200);
+  // Wait for this turn's actual checkpoint, then verify its GET, even if the replay finishes in a single frame.
+  const opened = page.waitForResponse("**/api/chat");
+  await type(page, "Quelle est la capitale de l'Australie ?");
+  const id = (await opened).headers()["x-bird-turn"];
+  await page.waitForFunction(id => {
+    const conv = JSON.parse(localStorage.getItem("bird.conv." + localStorage.getItem("bird.current")));
+    return id && conv?.turns.at(-1)?.resume?.id === id;
+  }, id, { timeout: 5000 });
+  const replay = page.waitForResponse(r => r.url().includes(`/api/chat/resume?turn=${id}&after=0`), { timeout: 15000 });
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(600);
+  if (!(await replay).ok()) fail("resume: replay unavailable after reload");
   await page.evaluate(() => document.querySelector("dialog[open]")?.close());
-  await page.waitForFunction(() => document.getElementById("conversation")?.classList.contains("is-busy"), null, { timeout: 15000 })
-    .catch(() => fail("resume: the answer did not go on after a reload"));
   await shot("3-resume-after-reload");
   await idle(page, 120000);
   if (await page.locator('#conversation > .turn-bird [data-error]').count()) fail("resume: an error card after the reload");

@@ -488,9 +488,7 @@ function slimTurns(list) {
             }
           : turn,
       )
-      // a team at work is kept once it sent a checkpoint: after a reload, « Reprendre la tâche » continues it; an
-      // answer that heads versions is kept too (as interrupted), so the earlier versions survive a reload; and an
-      // answer the server keeps (turn.resume, docs/RESUME.md), which goes on by itself after the reload
+      // Keep interrupted tasks with checkpoints, versions or a live server stream (docs/RESUME.md).
       .filter(
         (turn) =>
           turn.role === "user" ||
@@ -514,13 +512,11 @@ function slimTurns(list) {
 }
 
 function slimTurn(turn) {
-  // running, or between two slices of a long task: after a reload, the task resumes from its checkpoint
-  // (errors.js: its words kept as an interrupted answer, a team state only for a turn that had a team)
-  if (
-    turn.role === "assistant" &&
-    (turn.status === "running" || turn.status === "slice")
-  )
+  if (turn.role === "assistant" && ["running", "slice"].includes(turn.status)) {
+    const prior = replays.get(turn);
     turn = droppedTurn(turn, t("error.dropped"));
+    if (prior) keepReplay(turn, prior);
+  }
   if (turn.role === "user")
     return {
       ...turn,
@@ -562,9 +558,7 @@ function saveConv(conv = state.conv) {
       ...(conv.project ? { project: conv.project } : {}), // « Projets »
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
-    // while its answer is being written, a conversation's saves (a canvas version, an agent slice, a redraw) are
-    // coalesced into one write a second later: each write is the whole conversation, 8-16 per turn (audit 4). The
-    // question (before the answer starts) and the end of the turn are written at once.
+    // Batch writes during streaming. Save the question and the final turn immediately.
     if (running.has(conv.id)) {
       laterBodies.set(conv.id, conv);
       if (!bodyTimer) bodyTimer = window.setTimeout(flushBodies, 1000);
@@ -625,9 +619,14 @@ function writeBody(conv) {
 }
 // printing shows the whole conversation, the older exchanges of a long one included (turns.js draws them lazily)
 window.addEventListener("beforeprint", () => T?.drawAll?.());
-// the page hidden or left (a reload, a closed tab, a phone app switch): the coalesced saves are written now
-window.addEventListener("pagehide", flushBodies);
-document.addEventListener("visibilitychange", () => document.hidden && flushBodies());
+// Deltas can arrive long after the last coalesced save. Snapshot resumable answers when leaving the page.
+function saveRunning() {
+  for (const [id, { turn, conv }] of running)
+    if (turn.resume?.id && !pz.isTemp(conv)) laterBodies.set(id, conv);
+  flushBodies();
+}
+window.addEventListener("pagehide", saveRunning);
+document.addEventListener("visibilitychange", () => document.hidden && saveRunning());
 
 function loadConv(id) {
   flushBodies();
@@ -3661,6 +3660,10 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.files.push(...(event.files || []));
       turn.text = "";
+      if (turn.resume?.id && turn.files.length) {
+        saveConv(conv);
+        flushBodies();
+      }
       announce(t("live.answer"));
       break;
     case "plan": {
@@ -3918,12 +3921,15 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
   const r = turn.resume;
   if (!r?.id) return null;
   turn.reconnecting = true;
-  if (state.conv?.turns.includes(turn)) toast(t(said), "info", { ms: 4000 }); // said once, calmly
+  const notice = !r.tries && state.conv?.turns.includes(turn) ? toast(t(said)) : null;
   try {
-    for (const wait of r.project ? [0] : RESUME_WAITS) {
+    // A proxy can return 200 and immediately close the stream. Only a new frame resets the backoff.
+    for (const wait of r.project ? [0] : RESUME_WAITS.slice(r.tries || 0)) {
       await pause(wait, controller.signal);
+      controller.signal.throwIfAborted();
       await backOnline(RESUME_OFFLINE_MS, controller.signal);
-      if (controller.signal.aborted) return null;
+      if (controller.signal.aborted || navigator.onLine === false) return null;
+      r.tries = (r.tries || 0) + 1;
       const a = linkedAbort(controller);
       setAttempt(a);
       try {
@@ -3936,16 +3942,14 @@ async function reattach(turn, controller, setAttempt, said = "rs.reconnecting") 
           r.gone = true; // ended long ago, or asked of another instance: « Réessayer » runs it again
           return null;
         }
-        if (res.ok && res.body) {
-          announce(t("rs.resumed"));
-          return res;
-        }
+        if (res.ok && res.body) return res;
       } catch {
         if (controller.signal.aborted) return null; // Stop
       }
     }
     return null;
   } finally {
+    notice?.remove();
     turn.reconnecting = false;
   }
 }
@@ -3961,12 +3965,21 @@ function canResume(turn) {
   );
 }
 
+// A second interruption or Stop during replay must not discard the answer and files already delivered.
+const replays = new WeakMap();
+function keepReplay(turn, prior) {
+  if ((prior.answer?.content?.length || 0) > (turn.answer?.content?.length || 0)) turn.answer = prior.answer;
+  if (!turn.files.length) turn.files = prior.files || [];
+  if (!turn.canvasMade && prior.canvasMade) turn.canvasMade = prior.canvasMade;
+}
+
 // Replay in place, without a new generation.
 function resumeTurn(turn) {
   const conv = state.conv;
   if (state.busy || !conv || conv.turns[conv.turns.length - 1] !== turn || !canResume(turn)) return;
   const key = { id: turn.resume.id, at: turn.resume.at, n: 0, project: turn.resume.project };
   const partial = { ...turn };
+  replays.set(turn, partial);
   const kept = Object.fromEntries(KEPT_ON_RESUME.filter((k) => turn[k] !== undefined).map((k) => [k, turn[k]]));
   for (const k of Object.keys(turn)) delete turn[k];
   Object.assign(turn, newAssistantTurn(), kept, { resume: key });
@@ -4107,9 +4120,9 @@ async function runTurn(turn, extra = {}, partial = null) {
           signal: attempt.signal,
         });
     if (!response) {
-      // the server no longer keeps this turn (ended long ago, or another instance): « Réessayer » runs it again
+      controller.signal.throwIfAborted();
       turn.status = "error";
-      turn.error = { code: "dropped", message: t("rs.gone") };
+      turn.error = { code: "dropped", message: t(turn.resume?.gone ? "rs.gone" : "error.dropped") };
       return;
     }
     if (!response.ok || !response.body) {
@@ -4165,7 +4178,11 @@ async function runTurn(turn, extra = {}, partial = null) {
         for (;;) {
           const { value: event, done } = await events.next();
           if (done) break;
-          if (turn.resume) turn.resume.n++; // the events read so far: where a reattach reads on from
+          if (turn.resume) {
+            if (turn.resume.tries && state.conv === conv) announce(t("rs.resumed"));
+            turn.resume.tries = 0;
+            turn.resume.n++;
+          }
           if (event.type === "done") finished = true;
       else if (event.type === "quota") {
         if (turn.mode === "server") quotaEvent(event); // what is left today; a refund or supplement ticket
@@ -4202,6 +4219,7 @@ async function runTurn(turn, extra = {}, partial = null) {
       stalled = false;
       lastByte = Date.now();
     }
+    if (!finished) controller.signal.throwIfAborted();
     if (finished && !turn.resume?.project) turn.resume = null;
     if (finished && turn.status === "running" && !turn.answer) {
       // the plan card waits for « Lancer »; a long task's slice ended: the next one starts below
@@ -4222,11 +4240,11 @@ async function runTurn(turn, extra = {}, partial = null) {
     if (turn.status === "error" && !turn.error)
       turn.error = { code: "dropped", message: t("error.dropped") };
   } catch (error) {
-    if (stalled) {
-      turn.status = "error"; // not the user's Stop: the « Réessayer » card
+    if (controller.signal.aborted) turn.status = "stopped";
+    else if (stalled) {
+      turn.status = "error";
       turn.error = { code: "dropped", message: t("error.dropped") };
-    } else if (controller.signal.aborted) turn.status = "stopped";
-    else if (turn.mode === "local" && !finished && state.online) {
+    } else if (turn.mode === "local" && !finished && state.online) {
       turn.status = "error"; // the user's machine did not answer: the three steps to start Bird local
       turn.error = {
         code: "local_unreachable",
@@ -4293,11 +4311,9 @@ async function runTurn(turn, extra = {}, partial = null) {
     endThinking(turn); // Stop, an error, a lost connection: the live reasoning goes with the wait
     delete turn.workFrom;
     keepPartial(turn);
-    // A replay can fail earlier than the original stream. Keep the longer answer and any files already received.
-    if (partial && turn.status === "error") {
-      if ((partial.answer?.content?.length || 0) > (turn.answer?.content?.length || 0)) turn.answer = partial.answer;
-      if (!turn.files.length) turn.files = partial.files || [];
-      if (!turn.canvasMade && partial.canvasMade) turn.canvasMade = partial.canvasMade;
+    if (partial) {
+      if (turn.status === "error" || turn.status === "stopped") keepReplay(turn, partial);
+      replays.delete(turn);
     }
     if (turn.cont) {
       delete turn.cont; // « Continuer » is over: the answer is one text again

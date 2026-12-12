@@ -2126,7 +2126,9 @@ function renderError(turn, isLast) {
   const calm = code === "waking" || down;
   const config = CONFIG_ERRORS.has(code);
   const http = /^http_(\d+)$/.exec(code);
-  const text = down
+  const gone = code === "dropped" && turn.resume?.gone;
+  const received = gone && turn.answer?.stop_reason === "answer";
+  const text = gone ? t("rs.gone") : down
     ? t(ownDown ? "error.pause.own" : "error.pause")
     : http
       ? Number(http[1]) >= 502 && Number(http[1]) <= 504
@@ -2140,7 +2142,7 @@ function renderError(turn, isLast) {
   // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
   // model, where the visitor can do nothing about it, it is not shown at all
   const raw =
-    down && turn.mode !== "user" // only one's own server's administrator can act on its sentence
+    gone || (down && turn.mode !== "user") // only one's own server's administrator can act on its sentence
       ? ""
       : [turn.error.detail, turn.error.message !== text ? turn.error.message : ""].filter(Boolean).join("\n");
   const done = turn.steps.filter((s) => s.status === "done").length;
@@ -2180,16 +2182,16 @@ function renderError(turn, isLast) {
   return h(
     "div",
     {
-      class: `notice ${calm ? "notice-calm" : "notice-error"}`,
-      role: calm ? "status" : "alert",
+      class: `notice ${calm || received ? "notice-calm" : "notice-error"}`,
+      role: calm || received ? "status" : "alert",
       "data-error": code,
     },
-    icon(calm ? "moon" : "alert"),
+    icon(received ? "check" : calm ? "moon" : "alert"),
     h(
       "div",
       { class: "notice-text" },
       h("strong", {
-        text: down
+        text: received ? t("rs.received") : down
             ? t(ownDown ? "error.pause.own.title" : "error.pause.title")
             : calm
               ? t("error.waking.title")
