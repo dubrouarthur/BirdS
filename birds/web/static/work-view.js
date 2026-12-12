@@ -102,9 +102,8 @@ const FR = {
   "tool.project_run": "Commande",
   "tool.project_output": "Sortie de la commande",
   "tool.project_stop": "Arrêt d'une tâche",
-  // the Atelier machine's tools (birds/workshop/agent_tools.py)
+  // the Atelier machine's tools (birds/workshop/agent_tools.py; read_file keeps the chat's own label, i18n.js)
   "tool.run_shell_command": "Commande",
-  "tool.read_file": "Lecture d'un fichier",
   "tool.write_file": "Écriture d'un fichier",
   "tool.edit": "Modification",
   "tool.glob": "Fichiers du projet",
@@ -209,9 +208,8 @@ const EN = {
   "tool.project_run": "Command",
   "tool.project_output": "Command output",
   "tool.project_stop": "Task stopped",
-  // the Atelier machine's tools (birds/workshop/agent_tools.py)
+  // the Atelier machine's tools (birds/workshop/agent_tools.py; read_file keeps the chat's own label, i18n.js)
   "tool.run_shell_command": "Command",
-  "tool.read_file": "File read",
   "tool.write_file": "File written",
   "tool.edit": "Change",
   "tool.glob": "Project files",

@@ -193,6 +193,15 @@ ordinaires (6 par tour au plus, écritures confirmées, résultats en cartes, in
 du banc. **Reste** : essayer OAuth contre de vrais services, révocation à la suppression, appliquer la migration
 `0015` en production, Bird local par le relais.
 
+## Bird Academy (12/12/2026)
+
+**Fait** (docs/ACADEMY.md, § 13) : `/academie` et `/en/academy` sous la CSP du chat, accueil, parcours, leçons, quiz et
+examen notés côté serveur (réponses jamais envoyées au navigateur), certificat signé sans état (QR, impression A4,
+PDF, PNG) et page publique de vérification, 41 composants interactifs, illustrations en laine, liens depuis le menu du
+chat, « Essayer dans Bird » et le pied de page du site ; parcours 1 « Découvrir l'IA » rédigé FR + EN comme
+référence, avec validateur de contenu. **Reste** : rédiger les parcours 2 à 8 et leurs banques (l'examen s'ouvre avec
+le 8ᵉ), relecture UNESCO / AI Act, notation via le relais pour Bird local, audit Lighthouse.
+
 ## Plus tard
 
 - **Bird local « sur mon ordinateur »** (demande du propriétaire, 29/11 ; esprit agent de bureau local) : Bird

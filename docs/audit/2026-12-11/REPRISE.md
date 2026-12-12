@@ -316,3 +316,14 @@ source (par hôtes, par API réseau, par fonctionnalité) → série de correcti
 (UPSTREAM épinglé, patches/, build.sh, NOTICE Apache-2.0 « modifié par Bird ») construite depuis les sources dans une
 machine de l'Atelier → preuves statique (aucun hôte retiré dans le bundle) et dynamique (journal de la porte : seul le
 relais) → contre-vérification adverse. L'intégration utilise ce build, jamais le paquet npm.
+
+## 00:45 UTC (12/12) — Qwen Code : « fais-en l'agent du mode Agent », « tu peux réécrire tout ce que tu veux »
+
+- Lot `wf_4f5e01e2-2cc` (tâche `w1uwtrimn`, script `bird-agent-mode-engine-wf_ad36efb9-d88.js`) : le moteur devient
+  l'agent du mode Agent du chat, en restant Bird — Design → serveur MCP des outils de Bird (cartes tirées des résultats
+  d'outils) + identité/méthode de Bird → branchement (attend `docs/ENGINE.md` du lot Atelier) → mesure avant/après →
+  revue. Commutateur `BIRD_AGENT_ENGINE=engine|bird` (bird par défaut).
+- « tu peux réécrire tout ce que tu veux » ajouté aux deux lots (OWNER4 dans le script adopt, après les audits pour
+  garder leur cache) : fork libre dans le dépôt de Bird (engine/ + MODIFICATIONS.md si la série de correctifs grossit),
+  LICENSE + NOTICE + commit amont gardés. À faire quand la veille `b23i9co8n` signale les 3 audits : TaskStop
+  `wzmbx7xpt` puis reprise `Workflow({scriptPath: …/bird-qwencode-engine-adopt.js, resumeFromRunId: "wf_12fa98ef-da5"})`.

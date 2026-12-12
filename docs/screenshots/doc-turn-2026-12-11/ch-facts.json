@@ -1,0 +1,34 @@
+[
+ {
+  "tag": "ch-1280-light",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 4,
+  "lists": 1,
+  "chips": [
+   "↳Comparer avec un autre pays",
+   "↳Comparer l'inflation sur la même période",
+   "↳Ajouter « Synthèse »"
+  ],
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "ch-360-light",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 4,
+  "lists": 1,
+  "chips": [
+   "↳Comparer avec un autre pays",
+   "↳Comparer l'inflation sur la même période",
+   "↳Ajouter « Synthèse »"
+  ],
+  "hscroll": false,
+  "errors": []
+ }
+]

@@ -3,7 +3,10 @@
 _« Comprendre l'IA, bien l'utiliser, savoir ce qu'elle consomme. »_ — sous le titre de marque **« Rapprocher les
 besoins de l'énergie disponible »**, une académie **conçue en France**.
 
-État au 11 décembre 2026 : **conception, aucun code produit**. Ce document fixe le programme (8 parcours, 55 leçons,
+État au 12 décembre 2026 : **moteur livré** (routes FR/EN, coquille, accueil, parcours, leçon, quiz et examen notés
+serveur, certificat signé, impression, vérification publique, 41 composants interactifs, illustrations en laine, liens
+du chat et du site) et **parcours 1 « Découvrir l'IA » entièrement rédigé** comme référence ; parcours 2 à 8 annoncés
+« Bientôt ». Voir § 13 « État de la réalisation ». Ce document fixe le programme (8 parcours, 55 leçons,
 quiz, examen final, certificat vérifiable), l'architecture, le format des données, les composants interactifs,
 l'identité visuelle en laine feutrée (avec la table des illustrations), l'accessibilité, les tests et les sources.
 Résumé anglais en fin de document. Il remplace le premier brouillon (7 parcours, SVG maison, attestation locale) :
@@ -102,7 +105,7 @@ pour les élèves et pour les enseignants** (2024) sont cités en « pour aller 
 - `birds/web/academy.py` : `register(app, s, *, client_ip, api_error)` ajoute
   - pages : `GET|HEAD /academie`, `/academie/{parcours}`, `/academie/{parcours}/{leçon}`, `/academie/examen`,
     `/academie/certificat`, `/academie/certificat/{jeton}` et les équivalents `/en/academy/...` (`exam`,
-    `certificate`). Toutes rendent la coquille `static/academy.html`, langue décidée par le préfixe d'URL (une URL
+    `certificate`). Toutes rendent la coquille `static/academy/shell.html`, langue décidée par le préfixe d'URL (une URL
     partagée reste dans sa langue), `lang` posé côté serveur, `Cache-Control: no-cache`. Identifiants validés par
     `^[a-z0-9-]{2,24}$` et présence au catalogue, sinon 404.
   - API (même origine, `same_origin` exigé, limitation par IP, corps ≤ 16 Kio) : voir § 6.
@@ -129,21 +132,23 @@ Fichiers nouveaux (propriété de l'Académie) :
 | `birds/web/academy.py` | Routes pages + API (catalogue, notation, reçus, certificat, vérification) |
 | `birds/web/academy_cert.py` | Pur : signature / vérification des reçus et certificats (HMAC), encodage du jeton, ID court |
 | `birds/web/academy_bank/<parcours>.json` | **Banque serveur** : questions de fin de parcours et d'examen avec réponses et explications (jamais servie telle quelle) |
-| `birds/web/static/academy.html` | Coquille : `header` (logo, langue, thème), `main#ac`, `noscript` lisible, région `aria-live` globale |
-| `birds/web/static/academy.css` | Mise en page, typographie, cartes laine, impression du certificat (`@page A4 landscape`) |
-| `birds/web/static/academy.js` | Routeur, rendu accueil / parcours / leçon / examen / certificat, progression, guide oiseau |
-| `birds/web/static/academy/courses/<id>.json` | **Contenu FR + EN** d'un parcours (leçons, sections, glossaire, points clés, quiz de leçon, `tryIt`) |
+| `birds/web/academy_content.py` | Chargement et **validateur** du contenu (parcours, banque, sources, registre des composants, illustrations), catalogue et index `tryIt` |
+| `birds/web/static/academy/shell.html` | Coquille : lien d'évitement, `header#ac-head`, `main#ac` avec `noscript` lisible, `footer#ac-foot` ; jetons `__LANG__`, `__BASE__`… remplis côté serveur |
+| `birds/web/static/academy/academy.css` | Mise en page, jetons clair/sombre, cartes laine, composants, impression du certificat (`@page A4 landscape`), mouvement réduit |
+| `birds/web/static/academy/js/app.js` | Routeur (`pushState`, focus sur le `h1`), accueil / parcours / leçon / examen / certificat / vérification / glossaire, pied de page crédits et licences |
+| `birds/web/static/academy/js/{dom,i18n,progress,quiz,cert,guide,art}.js` | `h()`/`fill()` sûrs, chaînes FR/EN, progression `bird.academy.v1` (pure), moteur de quiz, rendu du certificat (QR, PNG), guide oiseau, illustrations |
+| `birds/web/static/academy/widgets/*.js` | Composants (§ 5), **regroupés en 8 modules** (`choice`, `order`, `spot`, `reveal`, `dilemma`, `ml`, `energy`, `work`) + `kit.js` ; registre `index.js` (chargement à la demande) ; parties pures exportées |
+| `birds/web/static/academy/courses/<id>.json` | **Contenu FR + EN** d'un parcours (leçons, sections, glossaire, points clés, vérification, `tryIt`) |
+| `birds/web/static/academy/plan.json` | Plan des 8 parcours (titres, nombre de leçons, illustration) pour l'accueil avant rédaction |
 | `birds/web/static/academy/sources.json` | Table `SOURCES` unique |
 | `birds/web/static/academy/catalog.json` | Ordre des parcours, durées, illustrations (généré, vérifié par test) |
 | `birds/web/static/academy/prompts.json` | Index des `tryIt` (généré par `scripts/academy_build.py`) |
-| `birds/web/static/academy-i18n.js` | Chaînes d'interface FR/EN (boutons, ARIA, états, certificat) |
-| `birds/web/static/academy-progress.js` | Pur : lecture/écriture/validation de `bird.academy.v1`, export, effacement |
-| `birds/web/static/academy-widgets/*.js` | Un module par composant (§ 5), avec sa partie **pure** exportée, testable sans DOM |
-| `birds/web/static/academy/wool/*.webp` | Illustrations laine, 2 tailles (`-480`, `-1024`), noms sémantiques (§ 8) |
+| `birds/web/static/academy/img/*.webp` + `manifest.json` | Illustrations laine, 2 tailles (`-480`, `-1024`), noms sémantiques (§ 8) |
 | `scripts/academy_build.py` | Valide les JSON, génère `catalog.json` et `prompts.json`, vérifie la banque serveur |
-| `scripts/academy_wool.py` | Copie et renomme les WebP retenus depuis l'export Higgsfield, produit les 2 tailles, vérifie l'alpha |
-| `scripts/academy_shots.js` | Captures Playwright 360 / 1280 px × clair / sombre |
-| `tests/test_academy_routes.py`, `tests/test_academy_cert.py` | Routes, CSP, notation serveur, signature, vérification, falsification |
+| `scripts/academy_demo.py` | Serveur de démonstration (signature configurée) ; `--token-file` écrit un certificat signé d'exemple |
+| `scripts/academy_shots.js` | Captures Playwright 360 / 1280 px × clair / sombre × FR / EN, parcours quiz → certificat → vérification → altération refusée → PDF |
+| `scripts/academy_gallery.js` | Monte les 41 composants sur une vraie page et capture chacun (`THEME`, `WIDTH`) |
+| `tests/test_academy_routes.py`, `tests/test_academy_cert.py`, `tests/test_academy_content.py` | Routes, CSP, notation serveur, signature, vérification, falsification ; validateur de contenu |
 | `tests/js/academy-*.test.mjs` | Données, parité, composants purs, progression |
 | `docs/screenshots/academy/` | Captures regardées avant livraison |
 
@@ -152,11 +157,11 @@ Câblage minimal (relire chaque fichier juste avant de l'éditer ; rien dans `st
 
 | Fichier | Changement |
 | --- | --- |
-| `birds/web/server.py` | import + `academy.register(app, s, client_ip=client_ip, api_error=ApiError)` |
+| `birds/web/server.py` | import + `academy.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(30))` |
 | `birds/web/static/index.html` | 1 entrée « Académie » dans `#side-menu` (`<a role="menuitem" href="/academie">`) |
 | `birds/web/static/i18n.js` | Clé `nav.academy` FR/EN |
 | `birds/web/static/app.js` | `academyFromLink()` à côté de `quickFromLink()` |
-| `site/*.html`, `site/en/*.html` | Lien menu + pied de page ; encart sur `energie` / `empreinte` |
+| `site/*.html`, `site/en/*.html`, `site/assets/site.js` | Lien de pied de page `data-academy` (masqué tant que `site.js` ne l'a pas résolu vers le chat) |
 | `docs/ROADMAP.md` | Ligne « Bird Academy » |
 
 ---
@@ -703,6 +708,50 @@ Les probabilités du « mot suivant », les données du jeu de biais, les fiches
 
 ---
 
+## 13. État de la réalisation (12 décembre 2026)
+
+**Livré.**
+
+- Pages `/academie` et `/en/academy` (accueil, parcours, leçon, examen, certificat, vérification
+  `/academie/certificat/<jeton>`, glossaire), `HEAD`, 404 propres, `noindex` sur les pages de jeton, `hreflang`. CSP
+  du chat, **aucune exception** : aucun style en ligne, aucun tiers, aucun script hors `'self'`.
+- API `GET|POST /api/academy/quiz/{parcours}`, `GET|POST /api/academy/exam`, `POST /api/academy/certificate`,
+  `GET /api/academy/certificate/{jeton}` : même origine exigée, 30 requêtes/min/IP, corps ≤ 16 Kio, `no-store`.
+  Questions servies **sans réponses** avec un ticket signé (2 h, à usage unique) ; notation serveur ; reçus HMAC
+  (366 jours) ; certificat = jeton signé sans état, ID court `BA-XXXX-XXXX-XXXX-XXXX`, révocation par
+  `BIRD_ACADEMY_REVOKED` ; **503** si la clé de signature est éphémère (pas de certificat invérifiable).
+- Coquille, progression locale (export, effacement), moteur de quiz avec explications, examen 30 questions (≥ 24),
+  certificat (QR de vérification, impression A4 paysage, PDF par le navigateur, PNG, copie du lien), page publique de
+  vérification (valide / altéré / révoqué).
+- **41 composants** interactifs (registre `widgets/index.js`), tous montés et capturés en clair/sombre, 360 px et
+  bureau (`scripts/academy_gallery.js`).
+- Illustrations en laine placées (accueil, cartes, héros, guide, examen, certificat) ; crédits et licence UNESCO
+  (CC BY-NC-SA 3.0 IGO) au pied de chaque page.
+- Liens : menu latéral du chat (« Bird Academy », FR/EN), « Essayer dans Bird » (`/?academie=<parcours>.<leçon>`,
+  remplit la zone de saisie seulement si elle est vide, **n'envoie rien**), pied de page des 22 pages du site.
+- **Parcours 1 « Découvrir l'IA »** : 6 leçons rédigées FR + EN (700-1 200 mots FR), banque serveur de 18 questions
+  dont 9 d'examen ; c'est la référence du format (§ 7).
+
+**Format du contenu.** § 7, avec les blocs `p | list | figure | tip | unesco | quote | widget | art`. Chaque parcours
+est validé par `birds/web/academy_content.py` (`Content().problems()`), puis `scripts/academy_build.py` régénère
+`catalog.json` et `prompts.json` (`--check` échoue si l'un est périmé). Le validateur refuse aussi toute adresse web
+dans les textes (on cite un identifiant de `sources.json`).
+
+**Écarts assumés par rapport à la conception.** Fichiers sous `static/academy/` (et non à la racine de `static/`) ;
+composants regroupés en 8 modules au lieu d'un fichier par composant ; QR de vérification ajouté au certificat ;
+illustrations dans `static/academy/img/`.
+
+**Reste à faire.** Rédaction des parcours 2 à 8 et de leurs banques (l'examen et le certificat s'ouvrent quand les 8
+parcours sont publiés) ; relecture UNESCO / AI Act sur les textes officiels (`checked` encore à `null`) ; relais de
+notation pour Bird local ; audit Lighthouse et parcours clavier complet par parcours ; poids affichés dans les pieds
+de page du site à remesurer (+≈ 90 octets par page).
+
+**Vérifications.** `pytest` : 66 tests Académie (routes 23, certificat et notation 25, contenu 18) ; `node --test` :
+22 tests Académie (données, progression, quiz, composants) ; `ruff` propre ; banc des déclenchements inchangé
+(38 565/38 565). Captures regardées : `docs/screenshots/academy/`.
+
+---
+
 ## English summary
 
 **Bird Academy** is an interactive academy to understand AI, use it well and know what it consumes, under Bird's
@@ -730,3 +779,8 @@ tables, reduced motion, AA contrast in light and dark, 44 px targets at 360 px, 
 CSP, server grading, signature forgery and replay, data schema and FR/EN parity, word counts, sourced figures,
 forbidden words, pure widget logic and progress; screenshots at 360 px and desktop in light and dark are reviewed
 before delivery.
+
+**Status (12 December 2026):** the engine is delivered (routes, shell, server-graded quizzes and exam, signed
+certificate with QR code, print and public verification, 41 interactive components, wool illustrations, chat and
+corporate-site links) with course 1 "Discover AI" fully written in FR and EN as the reference; courses 2-8 are
+announced as "coming soon" and remain to be written (§ 13).

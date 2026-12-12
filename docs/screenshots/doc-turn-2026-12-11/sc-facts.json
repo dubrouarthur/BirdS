@@ -1,0 +1,30 @@
+[
+ {
+  "tag": "sc-1280-light",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 0,
+  "lists": 1,
+  "chips": [
+   "↳Ajoute une section sur l'économie"
+  ],
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "sc-360-light",
+  "hasFig": true,
+  "toc": false,
+  "tocPages": [],
+  "figures": 1,
+  "breaks": 0,
+  "lists": 1,
+  "chips": [
+   "↳Ajoute une section sur l'économie"
+  ],
+  "hscroll": false,
+  "errors": []
+ }
+]
