@@ -322,6 +322,22 @@ def same_word(w: str, h: str) -> bool:
     return len(w) >= 5 and len(h) >= 5 and w[:5] == h[:5]
 
 
+_MONUMENTS = (("tour", "tower"), ("pont", "bridge"), ("chateau", "castle"), ("eglise", "church"),
+              ("cathedrale", "cathedral"))
+
+
+def _monument(query: str) -> tuple[str, str, str] | None:
+    """Two content words, type first in French (« pont de Brooklyn »), last in English (« Brooklyn Bridge »)."""
+    words = om.words(query)
+    if len(words) != 2:
+        return None
+    parts = [w for w in re.findall(r"[a-z0-9]{3,}", _fold(query)) if w in words]
+    for fr, en in _MONUMENTS:
+        if parts[0] == fr or parts[-1] == en:
+            return (parts[-1] if parts[0] == fr else parts[0]), fr, en
+    return None
+
+
 def relevant(query: str, title: str, tags: list[str] | None = None) -> bool:
     """Does a result speak of the query? One of the query's words (a word or its first 5 letters: « tramways » ~
     « tramway ») is in the title, or in the tags for a query of one or two words; a query of three words or more
@@ -337,6 +353,11 @@ def relevant(query: str, title: str, tags: list[str] | None = None) -> bool:
         return sum(1 for w in want if w in have or any(same_word(w, h) for h in have))
 
     head = clean_title(title)
+    if monument := _monument(query):
+        # « Tour de France » and a portrait of Gustave Eiffel both match one word of « tour Eiffel ».
+        name, fr, en = monument
+        have = om.words(head)
+        return name in have and (fr in have or en in have)
     in_title = hits(head)
     # tags count for a query of one or two words only, and with one of its words in the title
     total = hits(head + " " + " ".join(tags or [])) if len(want) <= 2 else in_title
@@ -456,7 +477,7 @@ def variants(query: str, lang: str = "", also: list[str] | tuple[str, ...] = ())
         for v in (one, plain, short_query(one)):
             if v and v.lower() not in {x.lower() for x in out}:
                 out.append(v)
-    if lang == "fr":
+    if lang == "fr" and not _monument(q):
         v = head_noun(q)
         if v and v.lower() not in {x.lower() for x in out}:
             out.append(v)
@@ -558,6 +579,9 @@ def _search_openverse(query: str, fetch, exclude: list[str] | None = None, mid: 
             continue  # a CC BY licence needs its author
         m, errs = None, []
         for big in _openverse_urls(r):
+            if deadline is not None and time.monotonic() >= deadline:
+                no("deadline")
+                break
             try:
                 m = om.prepare(fetch.image(big), mid, "web", max_bytes=SHOW_BYTES, alt=q, title=title[:120],
                                licence=lic, source=source[:300])  # fmt: skip
@@ -634,7 +658,8 @@ def search_commons(query: str, fetch, exclude: list[str] | None = None, mid: str
         if not lic or not str(lic.get("thumb") or "").startswith("https://upload.wikimedia.org/"):
             no("licence")
             continue
-        if lic.get("url") in skip or title in skip:
+        source = lic["url"] or f"https://commons.wikimedia.org/wiki/{quote(title)}"
+        if source in skip or title in skip:
             no("excluded")
             continue
         try:
@@ -642,7 +667,7 @@ def search_commons(query: str, fetch, exclude: list[str] | None = None, mid: str
             name = re.sub(r"^File:", "", title)
             label = re.sub(r"\.[a-z]{3,4}$", "", name, flags=re.I).replace("_", " ")[:120]
             m = om.prepare(raw, mid, "web", max_bytes=SHOW_BYTES, alt=q, title=label, licence=lic["licence"],
-                           source=lic["url"] or f"https://commons.wikimedia.org/wiki/{quote(title)}")  # fmt: skip
+                           source=source)  # fmt: skip
         except Exception as e:  # noqa: BLE001 - this file fails, the next one may not
             no("fetch_" + error_status(e))
             continue
@@ -672,7 +697,8 @@ def search_web(query: str, fetch, exclude: list[str] | None = None, mid: str = "
     """For each variant of the cleaned query (``variants``: as written, plainer, shorter, then ``also`` — the model's
     English words for the same subject — and, for French, the head noun alone): Openverse (wide: Flickr, museums,
     Commons), then Wikimedia Commons directly (its descriptions are multilingual: the French words find French
-    files); the source that refused us (429) in the last seconds is asked second. Then Pexels when the deployment
+    files). For named monuments try Commons first (multilingual titles and credits). A recently rate-limited
+    source is tried second. Then Pexels when the deployment
     has a key (BIRD_PEXELS_API_KEY): a keyed quota, never shared with the hosting provider's other tenants. The first
     relevant picture wins. ``judge`` (``vision_judge``): the model looks at each candidate and says whether it shows
     the query as asked — the words of a title are only a first sieve (« Night train at Høje Taastrup Station » was a
@@ -680,17 +706,17 @@ def search_web(query: str, fetch, exclude: list[str] | None = None, mid: str = "
     query = clean_query(query) or str(query or "")
     tried = variants(query, lang, tuple(clean_query(a) for a in also if a))
     for q in tried:
-        if deadline is not None and time.monotonic() > deadline:
-            break
         order = (search_openverse, search_commons)
-        if COOL.hot("openverse") and not COOL.hot("commons"):
+        if (COOL.hot("openverse") or _monument(q)) and not COOL.hot("commons"):
             order = (search_commons, search_openverse)
         # judged against the words searched: the shorter variants keep the core of the query (« night train »)
         for source in order:
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             m = source(q, fetch, exclude, mid, deadline, judge, q)
             if m is not None:
                 return m
-    if not tried:
+    if not tried or (deadline is not None and time.monotonic() >= deadline):
         return None  # a chart or a table: no photograph stands for it
     m = search_pexels(next((a for a in also if a), query), fetch, exclude, mid, deadline)
     if m is not None and not _looks(judge, query, m, [0]):

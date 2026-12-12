@@ -155,6 +155,45 @@ def test_openverse_then_commons_and_a_long_query_is_retried_shorter():
     assert m is not None and m.title.startswith("Delivery cyclist") and m.credit.endswith("Wikimedia Commons")
 
 
+def test_named_monument_keeps_its_name_and_uses_commons_photos_in_both_languages():
+    first = _page("Tour Eiffel Wikimedia Commons", 2)
+    first["imageinfo"][0].pop("descriptionurl")  # the fallback source must still exclude it on the next search
+    f = Fake(commons=[_page("Tour de France 2025"), _page("Gustave Eiffel", 1), first,
+                      _page("Paris - The Eiffel Tower in spring - 2307", 3)])
+    a = images.search_web("tour Eiffel", f, lang="fr")
+    b = images.search_web("tour Eiffel", f, exclude=[a.source], lang="fr")
+    assert [a.title, b.title] == ["Tour Eiffel Wikimedia Commons", "Paris - The Eiffel Tower in spring - 2307"]
+    assert a.src != b.src and a.source != b.source
+    assert all("commons.wikimedia.org" in url for url in f.calls)
+    assert images.relevant("Eiffel Tower", "Reflet-tour-Eiffel-Paris")
+    assert images.relevant("Château de Chambord", "Chambord Castle at sunset")
+    assert not images.relevant("tour Eiffel", "Tour de France", ["Paris", "Eiffel"])
+    assert not images.relevant("Eiffel Tower", "Tower of London")
+    assert images.variants("tour Eiffel", "fr") == ["tour Eiffel"]
+    assert images.variants("pont de Brooklyn", "fr") == ["pont de Brooklyn", "pont Brooklyn"]
+
+
+def test_monument_search_respects_rate_limits_and_stops_before_another_request(monkeypatch):
+    from types import SimpleNamespace
+
+    images.COOL.refuse("commons")
+    f = Fake(commons=[], openverse=[_ov(1, "Eiffel Tower in Paris")])
+    assert images.search_web("tour Eiffel", f).title == "Eiffel Tower in Paris"
+    assert len(f.calls) == 1 and "openverse" in f.calls[0]
+    clock = SimpleNamespace(monotonic=lambda: 1.0)
+    monkeypatch.setattr(images, "time", clock)
+
+    class Slow(Fake):
+        def json(self, url, **kw):
+            clock.monotonic = lambda: 10.0
+            return super().json(url)
+
+    slow = Slow()
+    monkeypatch.setenv("BIRD_PEXELS_API_KEY", "test")
+    assert images.search_web("Paris", slow, deadline=3.0) is None
+    assert len(slow.calls) == 1
+
+
 def test_a_rate_limited_source_is_noted_not_skipped():
     f = Fake(commons=[], openverse=ValueError("HTTP 429"))
     assert images.search_web("tramway lyon", f) is None
