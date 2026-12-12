@@ -11,12 +11,14 @@ export const STR = {
     result: (f, n, w) => `${f} trouvé(s) sur ${n}${w ? `, ${w} marqué(s) à tort` : ""}.`, all: "Tout est trouvé, bravo.",
     marked: "marqué", unmarked: "non marqué", found: "À repérer", fine: "Correct", wrongly: "Marqué à tort",
     hiddenNote: "Ce passage est écrit presque invisible : un humain ne le voit pas, un modèle le lit.",
+    offline: "L’exercice pratique n’a pas pu se charger. Réessayez une fois en ligne.",
   },
   en: {
     check: "Check", again: "Start again", hint: "A hint", noHint: "No more hints: look at every line.",
     result: (f, n, w) => `${f} found out of ${n}${w ? `, ${w} marked by mistake` : ""}.`, all: "All found, well done.",
     marked: "marked", unmarked: "not marked", found: "To spot", fine: "Correct", wrongly: "Marked by mistake",
     hiddenNote: "This passage is written almost invisibly: a human does not see it, a model reads it.",
+    offline: "The practice activity could not load. Try again when online.",
   },
 };
 
@@ -65,6 +67,7 @@ export function mount(el, key, props, ctx) {
   el.classList.add("aw-spot", `aw-${key}`);
   const say = live(el);
   const code = key === "bug-hunt";
+  if (props.practice) el.classList.add("aw-practice");
   const body = h(code ? "ol" : "div", { class: code ? "aw-code" : key === "deepfake-clues" ? "aw-clues" : "aw-text" });
   const foot = h("div", { class: "aw-foot" });
   const draw = () => {
@@ -73,7 +76,7 @@ export function mount(el, key, props, ctx) {
       const state = shown ? (sg.flag ? (on ? "is-right" : "is-missed") : on ? "is-wrong" : "") : "";
       const label = tr(sg.text, lang);
       const btn = h("button", {
-        type: "button", class: `aw-seg ${sg.hidden ? "is-faint" : ""} ${state}`.trim(), "aria-pressed": String(on),
+        type: "button", class: `aw-seg ${sg.hidden ? "is-faint" : ""} ${state}`.trim(), "aria-pressed": String(on), disabled: !!shown,
         on: { click: () => { if (shown) return; on ? selected.delete(i) : selected.add(i); say(`${label} : ${selected.has(i) ? t("marked") : t("unmarked")}`); draw(); body.querySelectorAll(".aw-seg")[i].focus(); } },
       }, code ? h("code", { text: typeof sg.text === "string" ? sg.text : label }) : label);
       const why = shown && (sg.flag || on) && sg.why ? h("span", { class: "aw-seg-why", text: tr(sg.why, lang) }) : null;
@@ -83,16 +86,26 @@ export function mount(el, key, props, ctx) {
   };
   const actions = () => h("p", { class: "aw-actions" },
     button(shown ? t("again") : t("check"), () => {
-      if (shown) { shown = null; selected.clear(); hints = 0; fill(foot, actions()); draw(); return; }
+      if (shown) { shown = null; selected.clear(); hints = 0; fill(foot, actions()); draw(); body.querySelector("button")?.focus(); return; }
       shown = score(selected, segments);
       const msg = shown.perfect ? t("all") : t("result", shown.found, shown.total, shown.wrong);
-      fill(foot, actions(), h("p", { class: `aw-result ${shown.perfect ? "is-right" : ""}` }, icon(shown.perfect ? "check" : "cross"), " ", msg));
-      say(msg);
+      const result = h("p", { class: `aw-result ${shown.perfect ? "is-right" : ""}`, tabindex: "-1" },
+        icon(shown.perfect ? "check" : "cross"), " ", msg);
+      fill(foot, result, actions());
       draw();
+      result.focus();
+      if (props.practice) {
+        // A restart while this loads detaches the target rather than restoring a stale example.
+        const target = h("div");
+        result.after(target);
+        import("./practice.js").then(({ mount }) => mount(target, props.practice, lang))
+          .catch(() => fill(target, h("p", { class: "aw-hint", text: t("offline") })));
+      }
     }, { class: "ac-btn" }),
-    code && Array.isArray(props.hints) && !shown ? button(t("hint"), () => {
+    code && props.hints?.length && !shown ? button(t("hint"), (event) => {
       const hint = props.hints[hints];
       hints += 1;
+      if (hints >= props.hints.length) event.currentTarget.disabled = true;
       const p = h("p", { class: "aw-hint", text: hint ? tr(hint, lang) : t("noHint") });
       foot.append(p);
       say(p.textContent);

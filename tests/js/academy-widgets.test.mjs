@@ -12,6 +12,7 @@ import * as energy from "../../birds/web/static/academy/widgets/energy.js";
 import { shuffled, strings } from "../../birds/web/static/academy/widgets/kit.js";
 import * as ml from "../../birds/web/static/academy/widgets/ml.js";
 import * as order from "../../birds/web/static/academy/widgets/order.js";
+import * as practice from "../../birds/web/static/academy/widgets/practice.js";
 import * as reveal from "../../birds/web/static/academy/widgets/reveal.js";
 import * as spot from "../../birds/web/static/academy/widgets/spot.js";
 import * as work from "../../birds/web/static/academy/widgets/work.js";
@@ -125,6 +126,21 @@ test("energy: sourced figures only, readable units", () => {
   assert.equal(plain(energy.fmtEnergy(0.24, "fr")), "0,24 Wh");
   assert.ok(Object.values(GRIDS).every((g) => g.source && /^https:/.test(g.url)));
   assert.ok(EQUIVALENTS.length >= 3);
+});
+
+test("work: quote subtotal is independent of the changing quantities, booking correction covers equality", () => {
+  assert.deepEqual(Object.keys(practice.STR.fr).sort(), Object.keys(practice.STR.en).sort());
+  const initial = practice.recalculate(4, false);
+  assert.deepEqual(initial.rows.map(row => row.cost), [36, 40, 24]);
+  assert.equal(initial.total, 100);
+  assert.equal(practice.recalculate(4, true).total, 200);
+  const updated = practice.recalculate(5, false);
+  assert.deepEqual(updated.rows.map(row => row.cost), [36, 40, 30]);
+  assert.equal(updated.total, 106);
+  assert.equal(practice.recalculate(5, true).total, 206);
+  assert.deepEqual(practice.bookingResults(9), { before: "confirm", after: "confirm" });
+  assert.deepEqual(practice.bookingResults(10), { before: "confirm", after: "wait" });
+  assert.deepEqual(practice.bookingResults(11), { before: "wait", after: "wait" });
 });
 
 test("work: each prompt variant keeps a request and the example follows the selected details", () => {

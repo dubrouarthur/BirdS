@@ -651,6 +651,47 @@ button.ac-choice { text-align: start; }
 .aw-seg.is-missed { outline: 2px dashed var(--warn-ink); outline-offset: 1px; }
 .aw-seg.is-hidden, .aw-seg[data-hidden] { color: color-mix(in srgb, var(--ink) 30%, var(--surface)); font-size: 0.82em; }
 .aw-code, .aw-spot pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.88rem; }
+.aw-practice > p.aw-prompt { line-height: 1.45; }
+.aw-practice .aw-seg { display: block; width: 100%; padding: 8px 10px; min-height: 44px; margin-block: 4px; line-height: 1.4; border: 1px solid var(--line); }
+.aw-practice .aw-seg-wrap { display: block; }
+.aw-practice .aw-seg:disabled { cursor: default; }
+.aw-practice .aw-seg.is-missed { background: var(--warn-bg); }
+.aw-practice .aw-code { padding-left: 1.6em; }
+.aw-lab { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: clamp(10px, 2vw, 18px); font-size: .94rem;
+  line-height: 1.45; background: var(--wool-blue); border-radius: var(--radius); overflow-wrap: anywhere; }
+.aw-lab > strong { color: var(--accent-strong); }
+.aw-formula, .aw-lab label, .aw-lab-controls { display: flex; gap: 10px; min-height: 44px; align-items: center; }
+.aw-formula { padding: 6px 10px; background: var(--surface); border-radius: 10px; gap: 0; font-size: .91rem; }
+.aw-formula strong { margin-right: 12px; color: var(--accent); }
+.aw-formula mark { padding: 2px 6px; background: var(--warn-bg); color: var(--warn-ink); border-radius: 4px; }
+.aw-lab table { width: 100%; text-align: right; background: var(--surface); border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.aw-lab th, .aw-lab td { border: 1px solid var(--line-strong); padding: 6px; }
+.aw-lab tr > :first-child { text-align: left; }
+.aw-lab tbody th { font-weight: 500; }
+.aw-lab tbody td:last-child::after { content: ""; display: block; width: var(--cost); height: 4px; background: var(--accent); margin-top: 3px; border-radius: 2px; }
+.aw-lab small { display: inline-block; font-size: .8rem; color: var(--muted); }
+.aw-lab th small { min-width: 1.4em; }
+.aw-lab thead small { display: block; }
+.aw-lab tbody tr:last-child td:is(:nth-child(2), :last-child) { background: var(--wool-blue); color: var(--accent-strong); font-weight: 700; }
+.aw-lab tfoot { font-weight: 700; background: var(--warn-bg); color: var(--warn-ink); }
+.aw-lab.is-correct tfoot { background: var(--eco-soft); color: var(--eco); }
+.aw-lab label { cursor: pointer; }
+.aw-lab input { flex: 0 0 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.aw-lab p { margin: 0; }
+.aw-lab .aw-opt { min-width: 44px; }
+.aw-lab .aw-opt:disabled { cursor: default; opacity: .6; }
+.aw-lab-controls { flex-wrap: wrap; }
+.aw-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.aw-comparison > div { background: var(--surface); border-radius: 10px; display: grid; gap: 4px; padding: 12px; }
+.aw-comparison > div:nth-child(2) { background: var(--eco-soft); color: var(--eco); }
+.aw-comparison p { grid-column: 1 / -1; }
+@media (max-width: 430px) {
+  .aw-lab table { font-size: .82rem; }
+  .aw-lab th, .aw-lab td { padding: 5px 3px; }
+  .aw-lab .aw-opt { padding: 6px 10px; }
+  .aw-comparison { grid-template-columns: 1fr; }
+  .aw-comparison > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+}
 .aw-portrait { width: 100%; max-width: 420px; height: auto; display: block; margin: 0 auto 12px; border-radius: 14px; }
 .aw-p-bg { fill: #e8eef8; } .aw-p-ground { fill: #c9d9c0; } .aw-p-poster { fill: #f2e3c2; stroke: #b89a5a; }
 .aw-p-scrawl { stroke: #7a6a4a; stroke-width: 2; fill: none; } .aw-p-face { fill: #e7b896; } .aw-p-ear { fill: #d49c7a; }

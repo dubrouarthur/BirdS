@@ -16,9 +16,9 @@ async function practice(browser, lang, width) {
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const loc = sel => page.locator(sel);
-  const open = async lesson => {
-    await page.goto(origin + (fr ? "/academie" : "/en/academy") + "/usage/" + lesson + "#ac-activity");
-    await loc("#ac-activity .aw-work").waitFor();
+  const open = async (lesson, course = "usage") => {
+    await page.goto(origin + (fr ? "/academie" : "/en/academy") + "/" + course + "/" + lesson + "#ac-activity");
+    await loc("#ac-activity .aw-work, #ac-activity .aw-practice").waitFor();
     await page.evaluate(() => document.fonts.ready);
   };
   const fits = async () => {
@@ -82,6 +82,50 @@ async function practice(browser, lang, width) {
   await loc(".aw-choices .is-happy").waitFor();
   assert.equal(await history.count(), 4);
   assert.ok((await draft.textContent()).includes(venue));
+
+  const verify = async (...indices) => {
+    for (const i of indices) await loc(".aw-seg").nth(i).press("Space");
+    await loc(".aw-foot .aw-actions button").first().press("Enter");
+    await loc(".aw-foot .aw-result.is-right").waitFor();
+    await loc(".aw-lab").waitFor();
+    await fits();
+  };
+  await open("tableaux", "travail");
+  await verify(2, 3);
+  const total = loc(".aw-lab tfoot td");
+  const line = loc(".aw-lab tbody tr:last-child td:last-child");
+  const buttons = loc(".aw-lab .aw-opt");
+  assert.match(await total.textContent(), /200/);
+  assert.match(await loc(".aw-formula").textContent(), /\+F2/);
+  assert.ok(await buttons.last().isDisabled());
+  await loc(".aw-lab input").press("Space");
+  assert.match(await total.textContent(), /100/);
+  assert.doesNotMatch(await loc(".aw-formula").textContent(), /\+F2/);
+  const bar = () => line.evaluate(el => parseFloat(getComputedStyle(el, "::after").width));
+  const widthBefore = await bar();
+  await buttons.last().click();
+  assert.match(await total.textContent(), /106/);
+  assert.match(await line.textContent(), /30/);
+  assert.ok(await bar() > widthBefore);
+  await fits();
+  await buttons.first().click();
+  assert.match(await total.textContent(), /100/);
+  await loc(".aw-foot .aw-actions button").click();
+  assert.equal(await loc(".aw-lab").count(), 0);
+
+  await open("atelier", "travail");
+  const hint = loc(".aw-foot .aw-actions button").last();
+  await hint.click();
+  await hint.click();
+  assert.ok(await hint.isDisabled());
+  await verify(1);
+  const comparison = loc(".aw-comparison code");
+  assert.ok((await comparison.allTextContents()).every(value => value.endsWith("False")));
+  await buttons.nth(1).click();
+  assert.deepEqual(await comparison.allTextContents(), ["10 > 10 → False", "10 >= 10 → True"]);
+  await buttons.last().click();
+  assert.ok((await comparison.allTextContents()).every(value => value.endsWith("True")));
+  await fits();
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Academy practice OK", lang, width);

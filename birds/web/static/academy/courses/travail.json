@@ -445,9 +445,10 @@
        "key": "flag-claims",
        "props": {
         "prompt": {
-         "fr": "Repérez les deux erreurs dans cette synthèse du devis initial.",
-         "en": "Mark both errors in this summary of the original quote."
+         "fr": "Repérez les deux erreurs dans ce résumé du devis. Vérifiez vos choix, puis corrigez le calcul dans le mini-tableur.",
+         "en": "Spot both errors in this summary of the quote. Check your choices, then fix the calculation in the mini spreadsheet."
         },
+        "practice": "quote",
         "segments": [
          {
           "text": {
@@ -747,9 +748,10 @@
        "key": "bug-hunt",
        "props": {
         "prompt": {
-         "fr": "Sélectionnez la ligne qui laisse passer une demande lorsque la salle est pleine.",
-         "en": "Select the line that admits a request when the room is full."
+         "fr": "Repérez la ligne qui accepte une réservation quand la salle est pleine. Vérifiez votre choix, puis testez la correction.",
+         "en": "Find the line that accepts a booking when the room is full. Check your answer, then test the fix."
         },
+        "practice": "booking",
         "segments": [
          {
           "text": "def booking(n, max_places):"
