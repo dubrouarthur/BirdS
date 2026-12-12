@@ -11,3 +11,13 @@ site/screenshots
 site/COPY.md
 birds/synth
 **/__pycache__
+!deploy/
+deploy/*
+!deploy/atelier/
+deploy/atelier/*
+!deploy/atelier/engine/
+!deploy/atelier/start.sh
+!engine/
+engine/*
+!engine/NOTICE
+!engine/LICENSE
