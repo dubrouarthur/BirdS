@@ -226,6 +226,7 @@ def scripted(text: str, lang: str) -> dict:
 def draft(backend, description: str, *, current: dict | None, answers=None, lang: str = "fr") -> dict:
     """{cadrage, questions, changed, emptied, source, flagged, seconds?}."""
     lang = "en" if lang == "en" else "fr"
+    current = C.clean(current) if isinstance(current, dict) else None
     text, flagged = draft_mod.clean_input(description)
     if not text.strip():
         raise draft_mod.DraftFlagged()
@@ -246,6 +247,6 @@ def draft(backend, description: str, *, current: dict | None, answers=None, lang
         return {**out, "source": "model", "flagged": flagged, "seconds": got["seconds"]}
     if answers or (current and any(C.filled(C.get(current, f)) for f in C.FIELDS if current["meta"]["rempli_par"].get(f) == "bird")):
         raise DraftFailed()  # answering questions needs the model: the demo never pretends
-    got = scripted(text, lang)
-    return {**finish(got["raw"], current=current, said=said + " " + json.dumps(got["raw"], ensure_ascii=False), lang=lang),
-            "source": "script", "example": got["example"], "flagged": flagged}  # fmt: skip
+    got = scripted(text, lang)  # every figure of an example's note is in its description: checked like the model's
+    return {**finish(got["raw"], current=current, said=said, lang=lang), "source": "script", "example": got["example"],
+            "flagged": flagged}  # fmt: skip

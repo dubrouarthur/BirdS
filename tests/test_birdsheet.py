@@ -64,9 +64,26 @@ def test_every_problem_comes_back_at_once_with_its_cell(tmp_path):
     with pytest.raises(BookError) as e:
         b.save()
     text = str(e.value)
-    assert "not like a cell" in text and "is text" in text and "never used" in text
+    assert "not like a cell" in text and "is text" in text and "never used" not in text  # unused: a warning only
     assert "coef" in text and "not a column" in text and "one column of numbers" in text
     assert text.count("\n") >= 4
+
+
+def test_the_usual_slips_are_read_as_meant_and_an_unused_input_is_only_said(tmp_path):
+    import json
+
+    b = Book("Plan", folder=str(tmp_path))
+    b.inputs("Hypothèses", [("prix", "Prix", 10, "eur"), ("taux_tva", "TVA", 0.2, "pct"), ("inutile", "x", 3, "int")])
+    s = b.sheet("Ventes", title="Ventes")
+    # an input written like a column, a formula written without its « = »
+    s.table("V", ["Mois", "Qté", "CA", "TTC"], [["Janvier", 3, "[Qté]*[prix]", "=[CA]*(1+[taux_tva])"]],
+            formats={"Qté": "int", "CA": "eur", "TTC": "eur"})
+    out = b.save()
+    ws = openpyxl.load_workbook(out)["Ventes"]
+    flat = [c.value for row in ws.iter_rows() for c in row if isinstance(c.value, str) and c.value.startswith("=")]
+    assert any(f.endswith("*prix") for f in flat) and any("(1+taux_tva)" in f for f in flat)
+    man = json.loads((tmp_path / "book.json").read_text())
+    assert man["warnings"] == ["input « inutile » is never used by a formula: use it in a formula, or remove it"]
 
 
 def test_the_workbook_palettes_are_the_decks():
