@@ -181,3 +181,23 @@ def test_whole_file_replacement_outside_a_review_still_reaches_speaker_notes():
     d = Presentation(io.BytesIO(after))
     assert values(d) == ["Value 140 units"] * 3
     assert all(s.notes_slide.notes_text_frame.text == "Keep 140 for comparison" for s in d.slides)
+@pytest.mark.parametrize("one,two", [
+    ("Diapositive 1 — Remplace 120 par 130 dans le texte, sans changer les notes.",
+     "Diapositive 2 — Remplace 120 par 150 dans le texte, sans changer les notes."),
+    ("Diapositive 1 — Remplace 120 par 130, conserve les notes.",
+     "Diapositive 2 — Remplace 120 par 150, ne modifie pas les notes du présentateur."),
+    ("Slide 1 — Replace 120 with 130. Keep speaker notes unchanged.",
+     "Slide 2 — Replace 120 with 150 without changing the notes."),
+])
+def test_visible_replacements_when_speaker_notes_are_explicitly_protected(tmp_path, one, two):
+    ctx = setup_review(tmp_path, one, two)
+    after = revise(ctx, {**replace("150"), "title": "Diapositive 2"}, replace("130"))
+    assert values(after) == ["Value 130 units", "Value 150 units", "Value 120 units"]
+    assert all(s.notes_slide.notes_text_frame.text == "Keep 120 for comparison" for s in after.slides)
+
+
+def test_note_exclusion_does_not_hide_another_request_about_speaker_notes(tmp_path):
+    ctx = setup_review(tmp_path, "Slide 1 — Keep notes unchanged. Change 120 to 130 in notes only.")
+    with pytest.raises(guard.ToolError, match="s1.notes"):
+        revise(ctx, replace("130"))
+    assert not ctx.files

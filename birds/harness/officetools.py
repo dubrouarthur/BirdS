@@ -516,6 +516,16 @@ _AGAIN = ("Correct the operations as these reasons say and call edit_office_file
 
 
 _SLIDE_NOTE = re.compile(r"^(?:Slide|Diapositive) ([1-9]\d{0,3}) — ", re.M)
+# The editor's numbered instruction may mention notes simply to protect them.
+# Remove only explicit preservation clauses, never an instruction concerning their contents.
+_KEEP_NOTES = re.compile(
+    r"\b(?:(?:sans (?:modifier|changer|toucher à)|ne (?:modifie[rz]?|change[rz]?) pas|"
+    r"(?:conserve|garde|préserve)(?:r|z)?) les notes(?: (?:du présentateur|de présentation|de l['’]orateur))?"
+    r"(?: (?:inchangées|intactes))?|"
+    r"(?:without (?:changing|editing|modifying)|(?:do not|don['’]t) (?:change|edit|modify)|keep|leave|preserve) "
+    r"(?:the )?(?:speaker )?notes(?: (?:unchanged|untouched|as is|intact))?)(?=\s*(?:[.,;!?]|\n|$))",
+    re.I,
+)
 
 
 def _review_replacements(ctx, ops: list) -> list:
@@ -550,7 +560,7 @@ def _review_replacements(ctx, ops: list) -> list:
             raise guard.ToolError("Multiple slides were selected. Give each replace_text an explicit id from "
                                   "read_file (e.g. s2, s2.3 or s2.notes). No edit made.")
         n, text = targets[0]
-        if re.search(r"\bnotes?\b", text, re.I):
+        if re.search(r"\bnotes?\b", _KEEP_NOTES.sub("", text), re.I):
             raise guard.ToolError(f"Specify id=s{n}.notes for speaker notes or id=s{n} for visible text. No edit made.")
         scoped.append({**op, "id": "s" + n})
     return scoped
