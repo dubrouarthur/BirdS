@@ -147,3 +147,17 @@ test("thumbs down: known reasons only, a short plain comment, French and English
   for (const lang of ["fr", "en"])
     for (const r of REASONS) assert.ok(ANSWER_STRINGS[lang][`fb.r.${r}`], `${lang} fb.r.${r}`);
 });
+
+test("Atelier tools have live and saved labels in both languages", () => {
+  for (const lang of ["fr", "en"]) {
+    state.prefs.lang = lang;
+    for (const tool of ["edit", "run_shell_command", "glob", "grep_search", "task_stop", "list_directory",
+                        "mcp__bird__calculate", "mcp__connectors__calendar"]) {
+      const shown = stepTool({ tool, info: { engine: true } });
+      assert.notEqual(toolLabel(tool), toolLabel("unknown"), tool);
+      assert.equal(toolLabel(tool), toolLabel(shown));
+      assert.ok(ANSWER_STRINGS[lang]["live." + shown], tool);
+    }
+  }
+  state.prefs.lang = "fr";
+});

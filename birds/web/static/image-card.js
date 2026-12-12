@@ -5,7 +5,6 @@
 // Built with h() only. States: ok (skeleton until the picture is decoded), refused (content rules), quota (the day's
 // allowance), and « the picture is no longer on this device » (a conversation reopened elsewhere).
 import { button, copyText, download, h, state } from "./core.js";
-import { STRINGS } from "./i18n.js";
 
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
 const FILE = /^bird-image-([0-9a-f]{8})-v(\d{1,3})\.jpg$/;
@@ -125,14 +124,6 @@ export const IMAGE_STRINGS = {
     text: "AI-generated picture — {title}",
   },
 };
-
-// the step's label while the tool runs and in the steps list (the app's own table, filled from here so the card's
-// module carries everything the tool shows; answers-i18n.js may hold the same two keys)
-const LABELS = {
-  fr: { "tool.generate_image": "Image", "live.generate_image": "Bird crée l'image" },
-  en: { "tool.generate_image": "Picture", "live.generate_image": "Bird is making the picture" },
-};
-for (const l of ["fr", "en"]) for (const [k, v] of Object.entries(LABELS[l])) if (STRINGS?.[l] && !(k in STRINGS[l])) STRINGS[l][k] = v;
 
 function it(key, vars) {
   const pick = (o) => key.split(".").reduce((x, k) => (x == null ? x : x[k]), o);

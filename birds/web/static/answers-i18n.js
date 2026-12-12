@@ -1,9 +1,6 @@
-// Strings of the answer content (answers.js: math, citations, copy, feedback, the work line; tool labels), French
-// first with English parity (tests/js/answers.test.mjs). Kept apart from i18n.js and merged into its STRINGS at load.
-
+// Tool and answer strings, merged into i18n.js by core.js.
 export const ANSWER_STRINGS = {
   fr: {
-    // every tool of the harness has a human label (tests/test_answers.py): never « lookup_entity » on screen
     "tool.lookup_entity": "Fiche encyclopédique",
     "tool.about_bird": "Fiche officielle de Bird",
     "tool.recall": "Vos échanges passés",
@@ -17,6 +14,9 @@ export const ANSWER_STRINGS = {
     "tool.list_environment": "Inventaire",
     "tool.write_file": "Écriture de fichier",
     "tool.edit_file": "Modification de fichier",
+    "tool.grep_search": "Recherche dans le projet",
+    "tool.list_directory": "Fichiers du projet",
+    "tool.task_stop": "Arrêt d’une tâche",
     "tool.search_tools": "Recherche d'outils",
     "tool.create_in_canvas": "Canevas",
     "tool.calculate": "Calculatrice",
@@ -27,6 +27,7 @@ export const ANSWER_STRINGS = {
     "tool.get_quote": "Cours de bourse",
     "tool.plot_function": "Graphique scientifique",
     "tool.draw_scene": "Dessin",
+    "tool.generate_image": "Image",
     "tool.make_diagram": "Schéma",
     "tool.make_qr": "QR code",
     "tool.route_travel": "Itinéraire",
@@ -88,6 +89,9 @@ export const ANSWER_STRINGS = {
     "live.list_environment": "Bird fait l'inventaire de ce qui est disponible",
     "live.write_file": "Bird écrit un fichier",
     "live.edit_file": "Bird modifie un fichier",
+    "live.grep_search": "Bird cherche dans le projet",
+    "live.list_directory": "Bird parcourt les fichiers du projet",
+    "live.task_stop": "Bird arrête une tâche",
     "live.search_tools": "Bird cherche l'outil qui convient",
     "live.create_in_canvas": "Bird ouvre le canevas",
     "live.calculate": "Bird calcule",
@@ -101,6 +105,7 @@ export const ANSWER_STRINGS = {
     "live.get_quote": "Bird consulte le cours",
     "live.plot_function": "Bird trace la courbe",
     "live.draw_scene": "Bird dessine",
+    "live.generate_image": "Bird crée l’image",
     "live.make_diagram": "Bird trace le schéma",
     "live.make_qr": "Bird génère le QR code",
     "live.find_recipe": "Bird cherche la recette",
@@ -159,6 +164,9 @@ export const ANSWER_STRINGS = {
     "tool.list_environment": "Inventory",
     "tool.write_file": "File writing",
     "tool.edit_file": "File edit",
+    "tool.grep_search": "Project search",
+    "tool.list_directory": "Project files",
+    "tool.task_stop": "Stopping a task",
     "tool.search_tools": "Tool search",
     "tool.create_in_canvas": "Canvas",
     "tool.calculate": "Calculator",
@@ -169,6 +177,7 @@ export const ANSWER_STRINGS = {
     "tool.get_quote": "Market quote",
     "tool.plot_function": "Scientific graph",
     "tool.draw_scene": "Drawing",
+    "tool.generate_image": "Picture",
     "tool.make_diagram": "Diagram",
     "tool.make_qr": "QR code",
     "tool.route_travel": "Route",
@@ -230,6 +239,9 @@ export const ANSWER_STRINGS = {
     "live.list_environment": "Bird is checking what is available",
     "live.write_file": "Bird is writing a file",
     "live.edit_file": "Bird is editing a file",
+    "live.grep_search": "Bird is searching the project",
+    "live.list_directory": "Bird is browsing the project files",
+    "live.task_stop": "Bird is stopping a task",
     "live.search_tools": "Bird is looking for the right tool",
     "live.create_in_canvas": "Bird is opening the canvas",
     "live.calculate": "Bird is calculating",
@@ -243,6 +255,7 @@ export const ANSWER_STRINGS = {
     "live.get_quote": "Bird is checking the quote",
     "live.plot_function": "Bird is plotting the curve",
     "live.draw_scene": "Bird is drawing",
+    "live.generate_image": "Bird is creating the image",
     "live.make_diagram": "Bird is laying out the diagram",
     "live.make_qr": "Bird is making the QR code",
     "live.find_recipe": "Bird is looking for the recipe",

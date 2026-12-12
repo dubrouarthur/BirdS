@@ -113,10 +113,11 @@ function body(att, lang, extra = {}) {
   };
 }
 
-async function call(path, att, lang, extra) {
+async function call(path, att, lang, extra, signal) {
   const res = await fetch(`/api/workbook/${path}`, {
     method: "POST",
     headers: headers(),
+    signal,
     body: JSON.stringify(body(att, lang, extra)),
   });
   if (!res.ok) {
@@ -788,6 +789,8 @@ class Viewer {
   }
 
   gone() {
+    this.rowRequest?.abort();
+    clearTimeout(this.rowTimer);
     this.actor?.dispose();
     this.actor = null;
     this.ro?.disconnect();
@@ -882,9 +885,20 @@ class Viewer {
     this.versions = data.versions || [];
     this.audit = data.audit || this.audit || null;
     this.sheet = this.sheets.find((s) => s.name === (data.window?.sheet || data.active)) || this.sheets[0];
-    this.rows.clear();
-    this.styles.clear();
+    this.resetRows();
     this.take(data.window);
+  }
+
+  // A slow /rows response for a previous version must never overwrite a freshly edited cell, even when the
+  // worksheet has the same name. The row map belongs to this version, including during a patch preview.
+  resetRows() {
+    this.rowRequest?.abort();
+    clearTimeout(this.rowTimer);
+    this.fetching = null;
+    this.rows = new Map();
+    this.styles.clear();
+    this.enCache = false;
+    this.failures = 0;
   }
 
   take(win) {
@@ -974,7 +988,7 @@ class Viewer {
       h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.att.delivered ? null : this.fmtBtn, names)); // prettier-ignore
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
-      onkeydown: (e) => this.key(e), onscroll: () => this.paint() }); // prettier-ignore
+      onkeydown: (e) => this.key(e), onscroll: () => this.paint(true) }); // prettier-ignore
     this.canvas = h("div", { class: "wb-canvas", role: "presentation" });
     this.colHead = h("div", { class: "wb-colhead", role: "row", "aria-rowindex": "1" });
     // at the selection's corner: « Demander à Bird sur B2:D14 », and a grip to extend the range with a finger
@@ -1391,7 +1405,7 @@ class Viewer {
   }
 
   // -- painting (virtual rows and columns; the frozen rows and columns stay)
-  paint() {
+  paint(scrolling = false) {
     const s = this.sheet;
     if (!s || !this.grid) return;
     const headH = this.rowH;
@@ -1402,20 +1416,45 @@ class Viewer {
     const vc = K.virtualCols(view.left, view.width - this.headW, this.ws, 2);
     const freezeR = s.freeze?.r || 0;
     const freezeC = this.frozenCols();
-    this.painted = `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${freezeC}`;
+    const key = `${vr.first}:${vr.last}:${vc.first}:${vc.last}:${freezeC}`;
+    if (scrolling && this.painted === key) {
+      this.placeCharts(freezeC);
+      this.placeFloat(view);
+      return;
+    }
+    this.painted = key;
     this.grid.style.setProperty("--wb-fixw", `${this.headW + this.left[freezeC + 1]}px`);
     this.grid.classList.toggle("has-wbfc", freezeC > 0);
     const cols = [];
     for (let c = 1; c <= freezeC; c++) cols.push(c);
     for (let c = Math.max(vc.first, freezeC + 1); c <= vc.last; c++) cols.push(c);
+    const rs = this.ranges();
+    const columns = `${vc.first}:${vc.last}:${freezeC}`;
+    if (!scrolling || this.headerKey !== columns) {
+      this.headerKey = columns;
+      this.paintHeader(cols, freezeC, rs);
+    }
+    this.paintRows(cols, freezeR, freezeC, rs, vr);
+    this.placeCharts(freezeC);
+    this.placeFloat(view);
+    if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
+    const need = K.missingWindow((r) => this.rows.has(r), vr.first, vr.last, s.rows, 200);
+    // Each request carries the whole file. During a long drag only ask for the window where it ends.
+    clearTimeout(this.rowTimer);
+    if (need && !this.fetching) {
+      if (scrolling) this.rowTimer = setTimeout(() => this.fetch(need.r0, need.r1), 160);
+      else this.fetch(need.r0, need.r1);
+    }
+  }
+
+  paintHeader(cols, freezeC, rs) {
+    const s = this.sheet;
     const headers = s.headers || {};
     // column heads: letter, header name, type glyph; the corner and the frozen ones in the sticky block
     const fixHead = h("div", { class: "wb-fix" }, h("div", { class: "wb-corner", role: "columnheader", "aria-colindex": "1", title: this.w.selAll },
       h("span", { class: "sr-only", text: this.w.rowsHead }))); // prettier-ignore
     const heads = [fixHead];
-    const rs = this.ranges();
     const colOn = (c) => rs.some((x) => c >= x.c0 && c <= x.c1);
-    const rowOn = (r) => rs.some((x) => r >= x.r0 && r <= x.r1);
     for (const c of cols) {
       const L_ = K.colLetter(c);
       const info = headers[L_];
@@ -1432,6 +1471,11 @@ class Viewer {
       else heads.push(el);
     }
     this.colHead.replaceChildren(...heads);
+  }
+
+  paintRows(cols, freezeR, freezeC, rs, vr) {
+    const s = this.sheet;
+    const rowOn = (r) => rs.some((x) => r >= x.r0 && r <= x.r1);
     // rows: the frozen ones first (sticky), then the window
     const rowsToDraw = [];
     for (let r = 1; r <= Math.min(freezeR, s.rows); r++) rowsToDraw.push([r, true]);
@@ -1442,7 +1486,9 @@ class Viewer {
         "data-r": String(r), text: String(r) })); // prettier-ignore
       const cells = [fix];
       const row = this.rows.get(r);
-      for (const c of cols) {
+      // When scrolling far ahead of the server only paint row numbers. Empty cells would look editable
+      // and cost hundreds of DOM allocations per frame. Keep the active cell for aria-activedescendant.
+      for (const c of row || r === this.cur.r ? cols : []) {
         const cell = row?.get(c);
         const flags = cell ? cell[2] : "";
         const id = `wbc-${r}-${c}`;
@@ -1461,16 +1507,11 @@ class Viewer {
         else cells.push(el);
       }
       const line = h("div", { class: `wb-r${frozen ? " is-frozen" : ""}${row ? "" : " is-wbloading"}`, role: "row", "aria-rowindex": String(r + 1) }, cells);
-      if (frozen) line.style.top = `${headH + (r - 1) * this.rowH}px`;
+      if (frozen) line.style.top = `${r * this.rowH}px`;
       else line.style.transform = `translateY(${(r - 1) * this.rowH}px)`;
       frag.push(line);
     }
     this.canvas.replaceChildren(...frag);
-    this.placeCharts(freezeC);
-    this.placeFloat(view);
-    if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
-    const need = K.missingWindow((r) => this.rows.has(r), vr.first, vr.last, s.rows, 200);
-    if (need) this.fetch(need.r0, need.r1);
   }
 
   place(el, c, r = 0) {
@@ -1562,20 +1603,24 @@ class Viewer {
   async fetch(r0, r1) {
     if (this.fetching) return;
     const sheet = this.sheet.name;
+    const rows = this.rows;
+    this.rowRequest = new AbortController();
     for (let r = r0; r <= r1; r++) if (!this.rows.has(r)) this.rows.set(r, null); // placeholder: asked once
-    this.fetching = call("rows", this.att, this.lang, { sheet, r0, r1 })
+    this.fetching = call("rows", this.att, this.lang, { sheet, r0, r1 }, this.rowRequest.signal)
       .then((res) => res.json())
       .then((d) => {
-        if (sheet !== this.sheet.name) return;
+        if (rows !== this.rows) return;
         for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
         this.take(d.window);
         this.failures = 0;
       })
       .catch(() => {
+        if (rows !== this.rows) return;
         for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
         this.failures = (this.failures || 0) + 1;
       })
       .finally(() => {
+        if (rows !== this.rows) return;
         this.fetching = null; // then the next window the view needs (never more than one request in flight)
         if ((this.failures || 0) < 3 && this.root?.isConnected) this.paint();
       });
@@ -1986,22 +2031,24 @@ class Viewer {
     const sh = this.sheets.find((s) => s.name === name);
     if (!sh || sh === this.sheet) return;
     this.sheet = sh;
-    this.rows.clear();
-    this.styles.clear();
+    this.resetRows();
     this.extra = [];
     this.changed = null;
-    this.layout();
-    const d = await (await call("rows", this.att, this.lang, { sheet: name, r0: 1, r1: 160 })).json();
-    this.take(d.window);
+    const rows = this.rows;
+    this.layout(); // paint() requests the first window
+    await this.fetching;
+    if (rows !== this.rows || !this.root?.isConnected) return;
     this.select(this.firstData(), false);
   }
 
   setEnglish(on) {
     this.english = on;
     if (on && !this.enCache) {
+      const rows = this.rows;
       call("rows", this.att, "en", { sheet: this.sheet.name, r0: 1, r1: Math.min(this.sheet.rows, 500) })
         .then((r) => r.json())
         .then((d) => {
+          if (rows !== this.rows) return;
           this.enCache = true;
           for (const row of d.window.rows)
             for (const cell of row.cells) {
@@ -2078,8 +2125,7 @@ class Viewer {
       this.versions = res.versions || this.versions;
       this.audit = res.audit || this.audit;
     }
-    this.rows.clear();
-    this.styles.clear();
+    this.resetRows();
     this.take(res.window);
     this.changed = new Set(plain ? [] : (res.diff?.changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`));
     this.build();

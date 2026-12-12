@@ -238,7 +238,7 @@ def _result_text(content) -> str:
     return ""
 
 
-_EXIT = re.compile(r"(?:Command exited with code|Exit Code):\s*(-?\d+)")
+_EXIT = re.compile(r"^(?:Command exited with code|Exit Code):[ \t]*(-?\d{1,5})\s*$", re.M)
 
 
 def shell_outcome(text: str, is_error: bool) -> dict:
@@ -246,10 +246,12 @@ def shell_outcome(text: str, is_error: bool) -> dict:
     t = str(text or "")
     timed_out = t.startswith("Command timed out")
     cancelled = t.startswith(("Command was cancelled", "Command cancelled"))
-    m = _EXIT.search(t)
-    code = int(m.group(1)) if m else (124 if timed_out else 1 if is_error else 0)
+    # Qwen 0.29.9 gives a failed command's diagnostic and exit code, but only
+    # stdout for success. Console output can itself quote a previous exit code.
+    matches = _EXIT.findall(t) if is_error else []
+    code = int(matches[-1]) if matches else (124 if timed_out else 1 if is_error else 0)
     out = t
-    if t.startswith("Command exited with code") and "\n" not in t:
+    if is_error and t.startswith("Command exited with code") and "\n" not in t:
         out = ""
     return {"exit_code": code, "timed_out": timed_out, "cancelled": cancelled, "stdout": out}
 
@@ -264,12 +266,14 @@ def _step(index: int, tool: str, arguments: dict, status: str, summary: str = ""
 
 SUMMARY = {
     "fr": {"run": "Commande exécutée (code {code})", "run_fail": "La commande a échoué (code {code})",
-           "timeout": "Commande arrêtée : délai dépassé", "write": "{path} écrit ({lines} lignes)",
+           "timeout": "Délai de la commande dépassé", "write": "{path} écrit ({lines} lignes)",
+           "write_one": "{path} écrit (1 ligne)",
            "edit": "{path} modifié (+{added} −{removed})", "read": "{path} lu", "search": "Recherche dans le projet",
            "files": "Fichiers du projet listés", "error": "Étape en échec", "web": "Recherche sur le web",
            "fetch": "Page lue", "done": "Étape terminée", "todo": "Plan mis à jour"},
     "en": {"run": "Command ran (exit {code})", "run_fail": "The command failed (exit {code})",
-           "timeout": "Command stopped: time limit", "write": "{path} written ({lines} lines)",
+           "timeout": "Command timed out", "write": "{path} written ({lines} lines)",
+           "write_one": "{path} written (1 line)",
            "edit": "{path} edited (+{added} −{removed})", "read": "{path} read", "search": "Searched the project",
            "files": "Listed the project's files", "error": "Step failed", "web": "Web search", "fetch": "Page read",
            "done": "Step done", "todo": "Plan updated"},
@@ -412,7 +416,8 @@ class Mapper:
                                  {**got, "duration_ms": int(secs * 1000), "network": "isolated"}, [], "sh")  # fmt: skip
             info.update(runner={"remote": True}, work={"kind": "run", "ok": not failed, "exit": got["exit_code"]})
             summary = self.t("timeout") if got["timed_out"] else self.t("run_fail" if failed else "run", code=got["exit_code"])
-            events.append(_step(index, name, shown, "error" if failed else "done", summary, secs, preview, info))
+            code = "timeout" if got["timed_out"] else "engine_tool" if failed else None
+            events.append(_step(index, name, shown, "error" if failed else "done", summary, secs, preview, info, code))
             events.append({"type": "widget", "index": index, "widgets": [card]})
             return events
         path = _rel(args.get("file_path") or args.get("path") or args.get("absolute_path") or "")
@@ -421,7 +426,7 @@ class Mapper:
         elif name == "write_file":
             lines = _lines(args.get("content"))
             info["work"] = {"kind": "write", "path": path, "added": lines, "removed": 0}
-            summary = self.t("write", path=path, lines=lines)
+            summary = self.t("write_one" if lines == 1 else "write", path=path, lines=lines)
         elif name == "edit":
             added, removed = _lines(args.get("new_string")), _lines(args.get("old_string"))
             info["work"] = {"kind": "edit", "path": path, "added": added, "removed": removed}
@@ -558,8 +563,6 @@ def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopp
     if re.search(r"econnrefused|enotfound|econnreset|etimedout|fetch failed|socket hang up|\b50[234]\b|"
                  r"upstream_unreachable|connection error", text):  # fmt: skip
         return "relay_down"
-    if result and result.get("ok"):
-        return ""
     return "crash"
 
 
@@ -736,7 +739,7 @@ class EngineTurn:
         if exit_code is None and (self.mapper.st.get("exit") or {}).get("code") is not None:
             exit_code = self.mapper.st["exit"]["code"]
         stopped = bool(self.run.get("stopped"))
-        stderr = "" if (res.get("ok") and exit_code in (0, None)) or stopped else self._stderr()
+        stderr = "" if (res.get("ok") and exit_code in (0, None)) or stopped or self.run.get("lost") else self._stderr()
         reason = "" if self.run.get("lost") is None else "unavailable"
         if not reason:
             reason = "timeout" if self.run.get("timed_out") else classify(exit_code, res, stderr, stopped)

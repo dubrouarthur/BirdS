@@ -115,6 +115,18 @@ async function send(page, text) {
     const tabs = cfg.viewport.width < 640 ? await dlg.locator(".wb-tabsel option").count() : await dlg.locator('.wb-tab[role="tab"]').count();
     if (tabs !== 2) problems.push(`${name}: ${tabs} sheet tabs`);
     if ((await dlg.locator(".wb-r.is-frozen").count()) !== 3) problems.push(`${name}: header rows not frozen`);
+    // The first window drawn on a sheet switch is one read. A second read used to race the first and
+    // could restore cells from another version after a fast edit.
+    const reads = [];
+    const record = (r) => { if (r.url().endsWith("/api/workbook/rows")) reads.push(r.postDataJSON().sheet); };
+    page.on("request", record);
+    for (const [sheet, title] of [["Prix", "Produit"], ["Ventes", "Rapport ventes 2025"]]) {
+      if (await dlg.locator(".wb-tabsel").isVisible()) await dlg.locator(".wb-tabsel").selectOption(sheet);
+      else await dlg.locator(".wb-tab", { hasText: sheet }).click();
+      await dlg.locator("#wbc-1-1", { hasText: title }).waitFor();
+    }
+    page.off("request", record);
+    if (reads.join(",") !== "Prix,Ventes") problems.push(`${name}: unexpected sheet reads: ${reads.join(",")}`);
     const grid = dlg.locator(".wb-grid");
     if ((await grid.getAttribute("role")) !== "grid" || !(await grid.getAttribute("aria-rowcount")))
       problems.push(`${name}: grid semantics missing`);

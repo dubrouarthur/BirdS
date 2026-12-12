@@ -479,21 +479,25 @@ export function fmtEnergy(wh, kind) {
 /** A decimal in the interface's language (« 1,2 » in French, "1.2" in English). */
 export const fmtNum = (v, digits = 1) => nf({ maximumFractionDigits: digits }).format(Number(v) || 0);
 export const fmtCo2 = (g) => `≈ ${fmtSig(g)} g CO₂e`;
-// a tool id never reaches the screen: an unknown one (a tool added without its label) reads « Outil »
-// the labels of tools that are not Bird's own (a Studio agent's MCP tools: « Créer une note · Carnet »), set by
-// studio-pick.js from the server's ``studio`` event; plain text, shown with textContent
+// Studio labels come from the server as plain text.
 export const extraToolLabels = new Map();
-// the tool a step is shown as: lookup_entity serving Bird's own card (« qui est Arthur Dubrou ») reads as Bird's
-// official card, never « Bird consulte l'encyclopédie » (no encyclopedia is consulted)
+// Display aliases keep the original Atelier events intact.
+const atelierLabels = new Map([
+  ["run_shell_command", "run_command"], ["edit", "edit_file"], ["notebook_edit", "edit_file"],
+  ["glob", "grep_search"], ["read_many_files", "read_file"], ["zoom_image", "read_image"],
+  ["tool_search", "search_tools"], ["mcp__bird__calculate", "calculate"],
+  ["mcp__bird__get_statistics", "get_statistics"], ["mcp__bird__lookup_entity", "lookup_entity"],
+]);
+const displayTool = (tool) =>
+  atelierLabels.get(tool) || (typeof tool === "string" && tool.startsWith("mcp__connectors__") ? "connect_mcp" : tool);
 export const stepTool = (step) =>
-  step?.tool === "lookup_entity" && step?.info?.first_party ? "about_bird" : step?.tool;
+  step?.tool === "lookup_entity" && step?.info?.first_party ? "about_bird" : displayTool(step?.tool);
 export const toolLabel = (tool) => {
-  const key = `tool.${tool}`;
+  const key = `tool.${displayTool(tool)}`;
   const label = t(key);
   return label === key ? extraToolLabels.get(tool) || (state.stale && newTool(tool)) || t("tool.unknown") : label;
 };
-// a page older than its server (state.stale) meets a tool added since: its id as words (« draw_scene » → « Draw
-// scene »), better than a bare « Outil » until the page reloads with the new labels
+// Only stale clients fall back to words derived from a new tool id.
 export function newTool(id) {
   const s = String(id || "");
   if (!/^[a-z][a-z0-9_]{1,47}$/.test(s)) return "";
