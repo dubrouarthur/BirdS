@@ -75,6 +75,17 @@ viendront sur cette même base.
   Le test `tests/test_academy_progress_sql.py` vérifie les droits, deux écritures concurrentes, la remise à
   zéro et la suppression du compte sur un PostgreSQL jetable (`BIRD_TEST_PG`).
 
+- `migrations/0028_academy_programs.sql` ajoute les programmes partenaires (`docs/ACADEMY.md` § 6.5).
+  Les deux tables privées ont la sécurité par ligne activée. La fonction
+  `public.bird_academy_programs(p_op, p_uid, p_args)` s'exécute avec les droits de l'appelant, réservés à
+  `service_role`. Dans `bird.academy_programs`, seuls l'état actif et l'empreinte HMAC du code sont modifiables
+  par ce rôle. Le logo est un PNG normalisé par Bird. La table `bird.academy_enrollments` lie l'identifiant du
+  compte à un seul programme. Le départ supprime l'inscription et la suppression du compte la supprime en cascade.
+  La liste administrateur ne contient qu'un effectif par programme. Aucune attestation nominative n'est enregistrée.
+  Le renouvellement de `BIRD_SIGNING_SECRET` nécessite de régénérer les codes et invalide les anciennes signatures.
+  Les tests `tests/test_academy_programs_sql.py` et `tests/test_academy_programs.py` couvrent les autorisations,
+  l'inscription, les actions de gestion et la vérification d'une attestation sur PostgreSQL jetable (`BIRD_TEST_PG`).
+
 Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
 
 ## Comptes : réglages du tableau de bord (à faire par le propriétaire)

@@ -6,7 +6,6 @@ the authenticated server-side user ID determines the owner of the SQL row.
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -23,20 +22,25 @@ MAX_SAFE_INT = (1 << 53) - 1
 _FIELDS = {"v", "seen", "done", "receipts", "exam"}
 
 
+def account_tag(secret: bytes, uid: str) -> str:
+    """Same opaque tag for progress, authenticated quiz tickets and program enrollment."""
+    return hmac.digest(secret, b"bird-academy-account-v1:" + uid.encode(), "sha256").hex()[:32]
+
+
 def _counter(value: Any) -> bool:
     return type(value) is int and 0 <= value <= MAX_SAFE_INT
 
 
-def _passed(token: str, key: bytes, course: str = "") -> bool:
+def pass_receipt(token: str, key: bytes, *, exam: bool = False) -> dict | None:
     try:
-        p = cert.verify(token, key, kind="course" if course else "exam", ttl=cert.RECEIPT_TTL)
+        p = cert.verify(token, key, kind="exam" if exam else "course", ttl=cert.RECEIPT_TTL)
     except cert.BadToken:
-        return False
+        return None
     if not (_counter(p.get("s")) and _counter(p.get("n")) and 0 < p["s"] <= p["n"]):
-        return False
-    if course:
-        return p.get("c") == course and p["s"] / p["n"] >= QUIZ_PASS
-    return p["n"] >= EXAM_SIZE and p["s"] / p["n"] >= EXAM_PASS
+        return None
+    if exam:
+        return p if p["n"] >= EXAM_SIZE and p["s"] / p["n"] >= EXAM_PASS else None
+    return p if p["s"] / p["n"] >= QUIZ_PASS else None
 
 
 def _clean(data: Any, store: Callable[[], Content], key: bytes) -> dict:
@@ -60,8 +64,8 @@ def _clean(data: Any, store: Callable[[], Content], key: bytes) -> dict:
         "v": 1,
         "seen": {k: t for k, t in seen.items() if k in lessons},
         "done": sorted(lessons.intersection(done)),
-        "receipts": {c: t for c, t in receipts.items() if c in courses and _passed(t, key, c)},
-        "exam": exam if exam and _passed(exam, key) else "",
+        "receipts": {c: t for c, t in receipts.items() if c in courses and (pass_receipt(t, key) or {}).get("c") == c},
+        "exam": exam if exam and pass_receipt(exam, key, exam=True) else "",
     }
 
 
@@ -79,9 +83,7 @@ def register(
     budget = accounts.Window(120, 60)
 
     def exchange(user: accounts.User, op: str, data: dict) -> JSONResponse:
-        tag = hmac.new(s.signing_secret, b"bird-academy-account-v1:" + user.id.encode(), hashlib.sha256).hexdigest()[
-            :32
-        ]
+        tag = account_tag(s.signing_secret, user.id)
         key = cert.derive_key(s.signing_secret)
         rev, epoch, progress = 0, 0, None
         if op != "get":

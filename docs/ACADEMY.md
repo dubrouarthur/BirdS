@@ -432,6 +432,58 @@ marques locales en attente avec cette version avant de réessayer. Si `epoch` a 
 Abandonner la copie antérieure. Une déconnexion (**401**) ou un changement de compte (**403**) suspend les écritures.
 Une indisponibilité du stockage (**503**) laisse intacte la copie locale.
 
+### 6.5 Programmes partenaires et attestations
+
+Un organisme peut proposer une sélection ordonnée de parcours parmi ceux dont le quiz est ouvert.
+L'apprenant rejoint le programme depuis son compte Bird. Il peut aussi continuer à suivre tous les cours publics.
+L'attestation partenaire constate la réussite des seuls quiz de la sélection. Le certificat public conserve ses
+propres conditions, dont l'examen final.
+
+**Administration.** La console existante utilise `GET` et `POST /api/admin/academy/programs`. Elle liste
+20 programmes par page et donne uniquement le nombre d'inscrits pour chacun. Toute écriture exige une session
+administrateur valide, la même origine et l'en-tête `X-Bird-Admin: 1`. À la création, renseigner l'organisme,
+l'intitulé, le logo et les parcours dans l'ordre souhaité. Ces données restent fixes pour que les anciennes
+attestations gardent leur sens. Pour une sélection différente, créer un autre programme.
+
+Bird accepte les logos PNG, JPEG ou WebP fixes jusqu'à 1 Mio, 4 096 pixels par côté et 8 millions de pixels.
+Le serveur décode les pixels et produit un PNG sans métadonnées, de 288 pixels de côté et 64 Kio au maximum.
+Les URL distantes et les SVG sont refusés.
+
+Le code d'accès aléatoire comporte 16 caractères regroupés par quatre. La console ne l'affiche qu'à la création
+ou au renouvellement. Seule son empreinte HMAC est conservée. Les actions de gestion passent par
+`POST /api/admin/academy/programs/{id}/{action}`.
+
+| Action | Nouvelles inscriptions | Attestations des personnes déjà inscrites |
+| --- | --- | --- |
+| `rotate` | Le nouveau code remplace immédiatement l'ancien. | Inchangées |
+| `revoke` | Bloquées jusqu'au renouvellement | Inchangées |
+| `pause` | Bloquées, quel que soit le code | Émission suspendue |
+| `resume` | Possibles si un code est actif | Émission rétablie |
+
+**Espace apprenant.** Sous `/api/academy/program`, chaque écriture exige le champ `account` de la session
+du chat (§ 6.4). Un changement de compte dans un autre onglet interrompt l'action.
+
+| Requête | Effet |
+| --- | --- |
+| `GET` | Retrouve le programme ou renvoie `program: null`. |
+| `POST /join` | Contrôle le code envoyé dans le corps de la requête. Une seule inscription à la fois. |
+| `DELETE` | Quitte le programme identifié par `id`. La progression reste disponible pour les cours publics. |
+| `POST /certificate` | Vérifie l'inscription, le programme actif et les reçus de réussite des quiz sélectionnés. Renvoie le jeton signé, son identifiant et le lien de vérification. |
+| `GET /verify/{jeton}` | Vérifie publiquement la signature, une éventuelle révocation et l'empreinte du programme. |
+
+Le quiz doit être commencé et terminé avec le même compte pour que son reçu signé contienne l'identifiant opaque
+`u`. L'attestation exige un reçu valide de ce compte par parcours, obtenu dans les 366 derniers jours. Les quiz
+réussis en invité ou avant l'ajout de cet identifiant restent valables pour le certificat public. Pour les faire
+compter dans un programme partenaire, repasser ces quiz en étant connecté.
+
+Le nom inscrit sur l'attestation est déclaré par l'apprenant. Il figure dans le jeton signé, lisible par toute
+personne qui reçoit le lien `/academie/attestation/{jeton}` ou `/en/academy/attestation/{jeton}`. Les pages sont
+exclues de l'indexation. La clé de signature dédiée et le type `partner` séparent les deux justificatifs.
+Le jeton engage le nom, la date, la langue et une empreinte de l'organisme, du programme, du logo et des parcours
+ordonnés. La vérification nécessite l'accès au programme en base. Les attestations émises restent vérifiables
+après un départ, une suspension ou une révocation du code. Pour invalider une attestation précise, ajouter son
+identifiant à `BIRD_ACADEMY_REVOKED`.
+
 ---
 
 ## 7. Format des données
@@ -494,12 +546,14 @@ dans `static/`.
 Progression `bird.academy.v1` :
 
 ```json
-{ "v": 1, "seen": { "consomme.calculateur": 1765400000000 },
+{ "v": 1, "seen": { "consomme.calculateur": 1765400000000 }, "done": ["consomme.calculateur"],
   "check": { "consomme.calculateur": [1, 1, 0] },
-  "receipts": { "consomme": "<jeton>" }, "exam": "<jeton>", "cert": "<jeton>", "pledges": [] }
+  "receipts": { "consomme": "<jeton>" }, "exam": "<jeton>", "cert": "<jeton>",
+  "award": "<jeton d'attestation facultatif>", "pledges": [] }
 ```
 
 Lecture tolérante (valeur corrompue → état vide), taille bornée (≤ 64 Kio), export JSON et effacement en un bouton.
+La synchronisation du compte exclut les champs locaux `check`, `cert`, `award` et `pledges`.
 
 ---
 

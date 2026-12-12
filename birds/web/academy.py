@@ -22,9 +22,10 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from . import academy_cert as cert
-from . import assets
+from . import accounts, assets
 from .academy_content import EXAM_PASS, EXAM_SIZE, ID, QUIZ_PASS, QUIZ_SIZE, Content, content
 
 SHELL = assets.STATIC_DIR / "academy" / "shell.html"
@@ -166,11 +167,14 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             title = f"{w[kind + '_t']} · {w['title']}"
             alt = f"{o['home']}/{o[kind]}"
             noindex = kind == "cert"
-        elif kind == "verify":
+        elif kind in ("verify", "attestation"):
             if not TOKEN_PATH.match(token):
                 raise api_error(404, "not_found", "not a certificate")
-            title, alt, noindex = f"{w['cert_t']} · {w['title']}", f"{o['home']}/{o['cert']}/{token}", True
-            body = f"<h1>{w['cert_t']}</h1><p>{_e(w['noscript'])}</p>"
+            label, route = w["cert_t"], o["cert"]
+            if kind == "attestation":
+                label, route = ("Attestation partenaire" if lang == "fr" else "Partner attestation"), "attestation"
+            title, alt, noindex = f"{label} · {w['title']}", f"{o['home']}/{route}/{token}", True
+            body = f"<h1>{label}</h1><p>{_e(w['noscript'])}</p>"
         return _shell(lang, title, desc, body, noindex=noindex, alt=alt, cert_on=cert_on())
 
     def ok_id(value: str) -> str:
@@ -194,17 +198,20 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         def p_verify(request: Request, token: str):
             return page(request, lang, "verify", token=token)
 
+        def p_attestation(request: Request, token: str):
+            return page(request, lang, "attestation", token=token)
+
         def p_course(request: Request, course: str):
             return page(request, lang, "course", ok_id(course))
 
         def p_lesson(request: Request, course: str, lesson: str):
             return page(request, lang, "lesson", ok_id(course), ok_id(lesson))
 
-        return p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson
+        return p_home, p_exam, p_cert, p_glossary, p_verify, p_attestation, p_course, p_lesson
 
     for lang, w in WORDS.items():
         home = w["home"]
-        p_home, p_exam, p_cert, p_glossary, p_verify, p_course, p_lesson = bind(lang)
+        p_home, p_exam, p_cert, p_glossary, p_verify, p_attestation, p_course, p_lesson = bind(lang)
         opts = {"methods": ["GET", "HEAD"], "include_in_schema": False, "response_class": HTMLResponse}
         app.add_api_route(home, p_home, **opts)
         app.add_api_route(home + "/", p_home, **opts)
@@ -212,6 +219,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         app.add_api_route(f"{home}/{w['cert']}", p_cert, **opts)
         app.add_api_route(f"{home}/{w['glossary']}", p_glossary, **opts)
         app.add_api_route(f"{home}/{w['cert']}/{{token}}", p_verify, **opts)
+        app.add_api_route(f"{home}/attestation/{{token}}", p_attestation, **opts)
         app.add_api_route(f"{home}/{{course}}", p_course, **opts)
         app.add_api_route(f"{home}/{{course}}/{{lesson}}", p_lesson, **opts)
 
@@ -222,13 +230,13 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         if not limiter.allow(client_ip(request)):
             raise api_error(429, "rate_limited", "too many requests, wait a minute")
 
-    async def body_of(request: Request) -> dict:
+    async def body_of(request: Request, limit: int = MAX_BODY) -> dict:
         declared = request.headers.get("content-length")
-        if declared and declared.isdecimal() and (len(declared) > 10 or int(declared) > MAX_BODY):
+        if declared and declared.isdecimal() and (len(declared) > 10 or int(declared) > limit):
             raise api_error(413, "too_large", "request body too large")
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > MAX_BODY:
+            if len(raw) + len(chunk) > limit:
                 raise api_error(413, "too_large", "request body too large")
             raw.extend(chunk)
         try:
@@ -239,14 +247,16 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             raise api_error(400, "bad_json", "the body is a JSON object")
         return data
 
-    from . import academy_progress
+    from . import academy_programs, academy_progress
 
     academy_progress.register(app, s, same_origin=same_origin, api_error=api_error, store=store, body_of=body_of)
+    academy_programs.register(app, s, same_origin=same_origin, client_ip=client_ip, api_error=api_error,
+                              store=store, body_of=body_of, qr=_qr)
 
     def bank_index(c: Content) -> dict[str, dict]:
         return {q["id"]: q for qs in c.banks.values() for q in qs}
 
-    def serve(c: Content, scope: str, picked: list[dict]) -> dict:
+    def serve(c: Content, scope: str, picked: list[dict], member=None) -> dict:
         rnd = secrets.SystemRandom()
         perms = []
         out = []
@@ -256,8 +266,11 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
             perms.append(order)
             out.append({"id": q["id"], "q": q["q"], "choices": [q["choices"][i] for i in order]})
         issued = int(time.time())
-        ticket = cert.sign({"k": "ticket", "c": scope, "q": [q["id"] for q in picked], "o": perms,
-                            "iat": issued, "x": secrets.token_urlsafe(9)}, key())  # fmt: skip
+        payload = {"k": "ticket", "c": scope, "q": [q["id"] for q in picked], "o": perms,
+                   "iat": issued, "x": secrets.token_urlsafe(9)}  # fmt: skip
+        if member is not None:
+            payload["u"] = academy_progress.account_tag(s.signing_secret, member.id)
+        ticket = cert.sign(payload, key())
         return {"questions": out, "ticket": ticket, "expires": issued + cert.TICKET_TTL}
 
     def grade(c: Content, scope: str, data: dict, size_pass: float) -> tuple[int, int, list[dict], dict]:
@@ -291,7 +304,7 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         if not ID.match(course) or not c.quiz_open(course):
             raise api_error(404, "not_found", "no quiz for this course yet")
         picked = secrets.SystemRandom().sample(c.banks[course], QUIZ_SIZE)
-        return {**serve(c, course, picked), "pass": QUIZ_PASS}
+        return {**serve(c, course, picked, accounts.current_user(request)), "pass": QUIZ_PASS}
 
     @app.post("/api/academy/quiz/{course}", include_in_schema=False)
     async def quiz_post(request: Request, course: str):
@@ -307,8 +320,14 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
         if passed and not first:
             out["note"] = "already_graded"
         if passed and first:
-            out["receipt"] = cert.sign({"k": "course", "c": course, "s": score, "n": total, "iat": int(time.time())},
-                                       key())  # fmt: skip
+            receipt = {"k": "course", "c": course, "s": score, "n": total, "iat": int(time.time())}
+            # A partner pass belongs to the same account at quiz start and finish.
+            # Anonymous and switched sessions keep the ordinary public course receipt.
+            if t.get("u"):
+                member = await run_in_threadpool(accounts.current_user, request)
+                if member and t["u"] == academy_progress.account_tag(s.signing_secret, member.id):
+                    receipt["u"] = t["u"]
+            out["receipt"] = cert.sign(receipt, key())
         return out
 
     @app.get("/api/academy/exam", include_in_schema=False)
