@@ -20,6 +20,13 @@ ORIGIN = "https://www.askbird.io"
 ENVIRONMENT = "7c63619a-f7e4-4c9e-8883-63dd4fafd923"
 
 
+def manager_for(settings):
+    manager = workshop.build(settings)
+    if manager is not None:
+        manager.runner_env = {**manager.runner_env, "RUNNER_BIRD_RELAY": "1"}
+    return manager
+
+
 def bind(request, settings):
     from .studio import identity
 
@@ -51,6 +58,10 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     if result is None:
         return None
     run, commits = result
+    receipt = getattr(ctx, "atelier_receipt", None)
+    if receipt is not None:
+        receipt.end(commits[-1] if commits else None, extra.get("aid"), extra.get("version") or None,
+                    bool(run.report.get("engine_failure")))
     if extra.get("new") and not extra.get("base") and not commits:
         # Keep the actual reason (save failure, timeout, etc). A Qwen invocation
         # never ran the classic loop's second attempt.
@@ -82,10 +93,9 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         db = state.engine["store"]
         if not gateway or not gateway.health()["upstream"] or db is None:
             return None
-        manager = workshop.build(settings)
+        manager = manager_for(settings)
         if manager is None:
             return None
-        manager.runner_env = {**manager.runner_env, "RUNNER_BIRD_RELAY": "1"}
         project = hmac.new(secret, ("code-project:" + token).encode(), hashlib.sha256).hexdigest()[:24]
         ws = Workspace(manager_connect(manager, owner, project), store=projects, token=token, state={},
                        session=route.session_for(secret, owner, project + turn_id), on_commit=commits.append, lang=lang)
@@ -122,10 +132,18 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         if "bird-code-project" in guides:
             system += "\n" + guides["bird-code-project"].split("---\n")[-1]
         with manager.heartbeat(owner, project):
+            receipt = getattr(ctx, "atelier_receipt", None)
+            if receipt is not None:
+                receipt.begin(token, lang)
+            next_stop_check = time.monotonic() + 6
             started = True
             active.start(prompt, history=history, system_prompt=system, voice_settings=voice.settings(), skills=guides)
             end = min(ctx.deadline - 25, time.monotonic() + seconds)
             while not active.done:
+                if receipt is not None and time.monotonic() >= next_stop_check:
+                    if receipt.stopped():
+                        ctx.cancel.set()
+                    next_stop_check = time.monotonic() + 6
                 if ctx.cancel.is_set() or time.monotonic() >= end:
                     active.cancel(timed_out=not ctx.cancel.is_set())
                     break

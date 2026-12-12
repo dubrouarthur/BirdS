@@ -197,3 +197,29 @@ def test_the_panel_loads_after_the_first_screen_and_keeps_the_csp():
     src = (assets.STATIC_DIR / "session-panel.js").read_text()
     assert "style=" not in src and ".style." not in src and "onclick=" not in src and "eval(" not in src
     assert "http://" not in src.replace("http://www.w3.org/2000/svg", "") and "https://" not in src
+
+
+def test_panel_finds_the_chat_machine_without_launching_another(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from birds.web import atelier_turn
+    from birds.web.studio import identity
+
+    c, _ = make(tmp_path)
+    alice = identity.Identity("11111111-1111-4111-8111-111111111111", "owner@example.com", None)
+    monkeypatch.setattr(identity, "current", lambda request: alice)
+    monkeypatch.setenv("BIRD_ATELIER", "owner")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier:owner")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
+    seen = []
+
+    def peek(owner, key):
+        seen.append((owner, key))
+        return SimpleNamespace(ready=True, url="https://machine.invalid", token="private")
+
+    monkeypatch.setattr(atelier_turn, "manager_for", lambda settings: SimpleNamespace(peek=peek))
+    token = new_project(c, 1)
+    response = c.post("/api/session/state", json={"project": token})
+    assert response.json()["environment"]["id"] == "atelier"
+    assert seen[0][0] == alice.owner and len(seen[0][1]) == 24
+    assert "private" not in response.text and "machine.invalid" not in response.text

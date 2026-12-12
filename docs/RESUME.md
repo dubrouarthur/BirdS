@@ -10,7 +10,7 @@ Bird ; aucun code repris.
 1. `POST /api/chat` ne vit plus dans la réponse HTTP qui l'a demandé : le serveur lance le tour dans une tâche à part
    (`birds/web/live_turns.py`) et garde ses événements SSE (déjà signés, quota et carbone compris) en mémoire. La
    réponse HTTP les lit depuis le premier et porte l'identifiant du tour dans l'en-tête `X-Bird-Turn` (128 bits
-   aléatoires : la seule clé).
+   aléatoires).
 2. La page compte les événements lus (`turn.resume = {id, n}`, gardé avec le tour). Si le flux se termine avant son
    événement final, ou se tait plus de 35 s, elle redemande `GET /api/chat/resume?turn=…&after=n` (essais à 0,4 s,
    1,5 s, 4 s, 8 s ; hors ligne, elle attend le retour du réseau jusqu'à 30 s) et lit la suite : la réponse continue
@@ -22,18 +22,30 @@ Bird ; aucun code repris.
    garde peut-être : elle le reprend d'elle-même, depuis son premier événement (« Reprise de la réponse en
    cours… »). Pour cela, le tour en cours est enregistré sur l'appareil dès que le serveur l'a ouvert.
 5. **« Arrêter »** prévient le serveur (`POST /api/chat/cancel`) : une connexion coupée n'arrête plus le tour, le
-   bouton, lui, l'arrête vraiment. Un tour que personne ne lit pendant 45 s s'arrête aussi (la page est partie : pas
-   d'énergie dépensée pour personne).
+   bouton, lui, l'arrête vraiment. En général, le serveur arrête aussi le tour après 45 s sans lecteur.
+   Un Atelier privé déjà lancé avec un reçu de reprise garde son budget initial.
 
 ## Bornes et confidentialité
 
-- En mémoire seulement, jamais écrit sur disque ni dans une base. Les événements d'un tour sont effacés 2 minutes
+- Les événements du flux restent en mémoire seulement. Ils sont effacés 2 minutes
   après sa fin.
 - Jamais pour une conversation temporaire : le serveur n'ouvre pas de tampon, la réponse se comporte comme avant.
 - 64 tours au plus par instance (les tours finis cèdent la place ; si tous tournent, le nouveau tour s'exécute sans
   reprise), 8 Mo d'événements par tour (au-delà, les événements déjà lus par tous les lecteurs sont lâchés ; une
   reprise qui en aurait besoin reçoit `turn_gone`).
 - Mêmes gardes que les autres routes de la page : même origine, limite de débit.
+
+## Retrouver un projet Atelier après une coupure
+
+Pour un Atelier privé, le compte qui a lancé le tour doit aussi être connecté pour le reprendre ou l’arrêter.
+Si le stockage chiffré est disponible, un reçu permet pendant 15 minutes de retrouver le résultat Git sur une
+autre instance. Le reçu contient les références du projet, de la version et du canevas, la langue et le statut.
+Il ne contient ni discussion, ni fichiers, ni sortie du terminal. Il suit la purge des sessions moteur à 24 h.
+
+Si le travail continue, la seconde instance attend sa fin dans la limite de la requête. Elle affiche la version
+enregistrée uniquement si elle est toujours en tête du projet et appartient au même utilisateur. Elle ne relance
+jamais le travail. En cas de mise en veille du serveur avant l’enregistrement, le reçu seul ne suffit pas à finir
+la tâche. Un arrêt demandé depuis une autre instance est vérifié toutes les six secondes pendant l’exécution.
 
 ## Sur Vercel
 
@@ -43,7 +55,7 @@ est possible :
 - **Coupure brève, même instance** : avec Fluid compute, une instance traite plusieurs requêtes et reste active tant
   qu'une requête est en cours ; le tour continue dans la tâche de l'instance qui l'a lancé, tant que sa durée tient
   dans `maxDuration`. Une reprise qui arrive sur **cette** instance lit la suite.
-- **Reprise sur une autre instance** : la mémoire n'est pas partagée. La route répond `404 turn_gone` et la page
+- **Reprise sur une autre instance** : la mémoire n'est pas partagée. En dehors de l’Atelier, la route répond `404 turn_gone` et la page
   affiche « Réessayer » avec la phrase « La suite n'est plus disponible sur le serveur ». Jamais d'erreur muette.
 - **Après la fin de la réponse HTTP** : une fonction peut être suspendue quand plus aucune requête n'est en cours.
   Si la page a disparu, le tour peut donc s'arrêter plus tôt que les 45 s prévues ; c'est sans conséquence (rien

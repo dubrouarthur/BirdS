@@ -38,7 +38,7 @@ class StateBody(BaseModel):
 def register(app: FastAPI, settings, *, guard_request, check_access, store=None, client_ip=None, admin_emails=(),
              workspaces=None, health=None) -> None:  # fmt: skip
     """``store``: the code projects' store (``app.state.code_projects`` when None). ``health``: the reader of a
-    runner's ``/healthz`` (tests). ``workspaces``: the Atelier registry, when there is one (not built)."""
+    runner's ``/healthz`` (tests). ``workspaces``: the Atelier registry, when provided by the caller."""
     secret = settings.signing_secret
     owners = {str(e).lower() for e in admin_emails or getattr(settings, "admin_emails", ()) or ()}
 
@@ -93,9 +93,19 @@ def register(app: FastAPI, settings, *, guard_request, check_access, store=None,
         default = model.select(project=repo is not None, signed_in=bool(ident.user_id), atelier=atelier)
         env = model.from_meta((meta or {}).get("env"), default) if route.allowed("BIRD_ENVIRONMENTS", owner=is_owner) \
             else model.BUILTINS[default]  # fmt: skip
+        registry = workspaces if atelier else None
+        if registry is None and atelier and repo and env.kind == "dedicated" and ident.user_id:
+            from birds.workshop.lifecycle import Registry
+
+            from . import atelier_turn
+
+            if atelier_turn.bind(request, settings):
+                manager = atelier_turn.manager_for(settings)
+                if manager:
+                    registry = Registry(manager)  # peek only, no VM creation or renewal on a panel read
         target = route.runner_for(settings, env, owner=who(request),
                                   project_key=project_key(body.project) if body.project else "",
-                                  workspaces=workspaces if atelier else None)  # fmt: skip
+                                  workspaces=registry)  # fmt: skip
         facts = snapshot.runner_facts(target, health=health)
         changes, ahead, project = None, None, None
         if repo is not None:

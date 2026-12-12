@@ -169,6 +169,7 @@ def test_no_model_sent_goes_to_the_35b_when_it_is_ready():
     # owner 10/12/2026: both up, people start on the 35B, silently
     app, four, big = _app(True)
     with TestClient(app) as c:
+        assert c.get("/api/health").json()["model_label"] == "Bird 35B"
         ev = _chat(c)
     assert not _of(ev, "notice") and big.prompts and four.prompts == []
     assert _of(ev, "usage")[0]["model_id"] == "bird-35b"

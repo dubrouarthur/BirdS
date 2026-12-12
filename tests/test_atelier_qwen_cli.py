@@ -5,6 +5,7 @@ temporary folder and set BIRD_TEST_QWEN_CLI to its cli-entry.js. Linux, Node
 and OpenSSL are required. No cloud credentials. The model streams a fixed
 script and the runner HTTP transport executes only this fixture's local
 commands. The launcher, MCP tools, model relay, worktree sync and Git are real.
+Each turn reads the project from a fresh cache backed by a fake Supabase.
 """
 
 import base64
@@ -17,6 +18,7 @@ import ssl
 import subprocess
 import threading
 import time
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace as Obj
@@ -24,13 +26,16 @@ from types import SimpleNamespace as Obj
 import httpx
 import pytest
 
+from birds.canvas import code
+from birds.canvas.turn import Plan
 from birds.engine import execute, mcp_server, session
 from birds.engine.store import EngineStore, MemoryCalls
 from birds.web import atelier_turn as turn
-from birds.web import codegit_web
+from birds.web import canvas_work, codegit_web
 from birds.web.workspace.crypto import Keyring
 from birds.workshop import engine, lifecycle, relay, relay_gate, store
 from birds.workshop.workspace import Workspace
+from tests.test_codegit_store import ALICE, FakeSupabase, instance
 
 CLI = os.getenv("BIRD_TEST_QWEN_CLI")
 pytestmark = pytest.mark.skipif(not CLI, reason="set BIRD_TEST_QWEN_CLI to the pinned Qwen Code entry")
@@ -176,9 +181,12 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
                   bird_relay=relay_gate.VERSION)
     monkeypatch.setattr(turn.runner, "health", lambda _: health)
     monkeypatch.setattr(engine, "served_context", lambda _: 32768)
-    owner = "user:" + store.new_account()
-    projects = codegit_web.Store(tmp_path / "projects", SECRET)
-    token, repo = projects.new("Qwen", {"kind": "bird"}, owner=owner)
+    owner, remote = "user:" + ALICE, FakeSupabase()
+    agent = Obj(_allowed=lambda: {"calculator"}, cfg=Obj(runner_url="", runner_token=""))
+    state = Obj(engine_relay=lambda: machine.gateway, engine={"store": machine.db})
+    request = Obj(code_owner=lambda: owner, runner_ask=False, canvas=None,
+                  atelier_turn=partial(turn.drive, settings=Obj(signing_secret=SECRET), owner=owner, state=state))
+    plan = Plan(mode="create", kind="code", aid="a0123456789ab")
     history = []
     prompts = ["Crée et teste main.py, et calcule 19,99 € HT avec TVA 20 %.", "Traduis en anglais et teste.",
                "Relis le fichier sans le modifier."]
@@ -198,16 +206,31 @@ def test_qwen_real_cli_edit_resume_and_read_only(tmp_path, local_machine, monkey
             ][i]
             events = []
             ctx = Obj(seconds_left=lambda: 240, deadline=time.monotonic() + 240, cancel=threading.Event(), emit=events.append)
-            state = Obj(engine_relay=lambda: machine.gateway, engine={"store": machine.db})
-            run, commits = turn.drive(settings=Obj(signing_secret=SECRET), owner=owner, state=state,
-                                      agent=Obj(_allowed=lambda: {"calculator"}), request=Obj(), ctx=ctx,
-                                      projects=projects, token=token, prompt=prompt, history=history, lang="fr")
-            assert not run.report.get("engine_failure") and run.answer == "Terminé." and run.usage
-            assert not machine.actions and not any(e["status"] == "error" for e in events)
-            assert not any(e["arguments"] or e["preview"] for e in events)
-            assert len(commits) == int(i < 2)
-            assert repo.files_at(None)["main.py"] == ('print("Hello")\n' if i else 'print("Bonjour")\n').encode()
+            projects = instance(remote, tmp_path, f"cache{i}")
+            monkeypatch.setattr(codegit_web, "STORE", projects)
+            invoke = canvas_work.run_new if i == 0 else canvas_work.run_work
+            run = invoke(agent, plan, request, ctx, user_sent=prompt, words=prompt, history=history, lang="fr", system=None)
+            assert not run.report.get("engine_failure") and run.answer.startswith("Terminé.") and run.usage
+            steps = [e for e in events if e["type"] == "step"]
+            assert steps and not machine.actions and not any(e["status"] == "error" for e in steps)
+            assert not any(e["arguments"] or e["preview"] for e in steps)
+            expected = 'print("Hello")\n' if i else 'print("Bonjour")\n'
+            if i == 0:
+                token = run.canvas["project"]["id"]
+            repo = projects.open(token)
+            assert len(repo.log()) == min(i + 1, 2)
+            assert repo.files_at(None)["main.py"] == expected.encode()
+            canvases = [e for e in events if e["type"] == "canvas"]
+            if i < 2:
+                assert len(canvases) == 1 and canvases[0]["phase"] == "final"
+                assert code.files_of(canvases[0]["doc"])[0]["text"] == expected
+                assert run.canvas["version"] == i + 1
+                request.canvas = {"project": {"id": token, "head": repo.ref()}, "doc": run.canvas["doc"]}
+                plan = Plan(mode="patch", kind="code", aid=plan.aid, base=run.canvas["doc"], version=i + 1)
+            else:
+                assert not canvases and "Aucun fichier modifié." in run.answer
             history += [dict(role="user", content=prompt), dict(role="assistant", content=run.answer)]
+    assert remote.gets == 2 and remote.calls.count("commit") == 2 and len(remote.rows) == 1
     assert len(machine.requests) == 10
     assert "Bonjour" in json.dumps(machine.requests[3]["messages"][-1])
     assert "Hello" in json.dumps(machine.requests[7]["messages"][-1])

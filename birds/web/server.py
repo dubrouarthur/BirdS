@@ -1070,6 +1070,7 @@ def create_app(
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None,
                   telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False})  # fmt: skip
     app.state.chat_streams = chat_streams
+    from . import atelier_resume
     from .live_turns import Gone, LiveTurns
 
     # answers that pick up after a dropped connection (birds/web/live_turns.py, docs/RESUME.md)
@@ -1436,6 +1437,10 @@ def create_app(
         cap = getattr(local, "capacity", None)
         if cap is not None:
             cap.refresh()  # the context again after a restart of the model server (background, at most every 30 s)
+        hosted_state = model_state()
+        available = hosted_models()
+        active_label = next((m["label"] for m in available
+                             if m.get("default") and m.get("available") and m["id"] != models_web.DEFAULT), None)
         return {
             **({"bird_local": local.public(paired)} if local else {}),
             # what the model server can hold: the Mode Réflexion levels it allows (birds/harness/capacity.py)
@@ -1446,12 +1451,12 @@ def create_app(
             # the deployed front-end version (birds/web/assets.py): an open page older than it reloads (update.js)
             "version": assets.version(),
             "session_panel": session_web.mode(),  # the Session panel is offered: "0" | "owner" | "1"
-            "model_label": s.model_label,
-            "model_state": (hosted_state := model_state()),
+            "model_label": active_label or s.model_label,
+            "model_state": hosted_state,
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
             "waking_since": waking_at() if hosted_state == "waking" else None,
             # the selector's models (birds/harness/models.py): id, label, FR/EN line, available or why not
-            "models": hosted_models(),
+            "models": available,
             # False: the priority system picks the model (models.PRIORITY), the page shows no selector
             "model_choice": bool(selector.choice or selector.local),
             # every hosted model switched off in the console: the page says Bird is in beta, back very soon
@@ -2503,6 +2508,12 @@ def create_app(
         # (or that was reloaded) reads on from where it was (live_turns.py); never for a temporary chat
         live = None if body.temp or body.temporary is True else live_turns.open(cancel)
 
+        receipt = None
+        if live and chat_request.atelier_turn and someone and mode == "server":
+            receipt = ctx.atelier_receipt = await asyncio.to_thread(atelier_resume.for_request, request, live.id)
+            if receipt:
+                live.account = receipt.user
+
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
@@ -2523,7 +2534,7 @@ def create_app(
                 if qp is not None:  # what is left today, for the page's discreet line
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 while True:
-                    if live is not None and live.abandoned() and not cancel.is_set():
+                    if live is not None and live.abandoned() and not cancel.is_set() and not (receipt and receipt.started):
                         cancel.set()  # nobody has read this turn for a while (the page is gone): it stops here
                     if time.monotonic() > ctx.deadline + s.chat_overrun_seconds:
                         # the worker is stuck past its budget (a call that ignores it): end the stream now, the
@@ -2601,6 +2612,16 @@ def create_app(
         that was being written when the connection dropped, or the page was reloaded (docs/RESUME.md)."""
         guard_request(request)
         live = live_turns.get(turn)
+        if after >= 0 and (live is None or live.account):
+            receipt = await asyncio.to_thread(atelier_resume.for_request, request, turn)
+            if live and (not receipt or receipt.user != live.account):
+                raise ApiError(404, "turn_gone", "turn unavailable")
+            if live is None and receipt:
+                row = await asyncio.to_thread(receipt.read)
+                if row:
+                    return StreamingResponse(recover_project(receipt, row), media_type="text/event-stream",
+                                             headers={"Cache-Control": "no-store, no-transform",
+                                                      "X-Accel-Buffering": "no", "X-Bird-Version": assets.version()})
         if live is None or after < live.base or after < 0 or after > live.total:
             raise ApiError(404, "turn_gone", "this answer is no longer kept here: send the message again")
         return StreamingResponse(
@@ -2610,10 +2631,31 @@ def create_app(
                      "X-Bird-Version": assets.version()},
         )  # fmt: skip
 
+    async def recover_project(receipt, row):
+        # Only the result is replayed, never a second generation or a second write.
+        until = time.monotonic() + min(s.max_seconds, 250)
+        while row and not row.get("end") and time.monotonic() < until:
+            yield ": keep-alive\n\n"
+            await asyncio.sleep(3)
+            row = await asyncio.to_thread(receipt.read)
+        events = await asyncio.to_thread(receipt.events, row, codegit_web.STORE) if row and row.get("end") else []
+        if not events:
+            events = [{"type": "error", "code": "turn_gone", "message": "No recoverable project version."},
+                      {"type": "done"}]
+        for event in events:
+            yield _sse(event)
+
     @app.post("/api/chat/cancel")
     async def chat_cancel(body: CancelBody, request: Request) -> JSONResponse:
         """« Arrêter »: the turn stops on the server too (a dropped connection alone no longer stops it)."""
         guard_request(request)
+        live = live_turns.get(body.turn)
+        if live is None or live.account:
+            receipt = await asyncio.to_thread(atelier_resume.for_request, request, body.turn)
+            if not live:
+                return JSONResponse({"stopped": bool(receipt and await asyncio.to_thread(receipt.stop))})
+            if not receipt or live.account != receipt.user:
+                return JSONResponse({"stopped": False})
         return JSONResponse({"stopped": live_turns.cancel(body.turn)})
 
     # ------------------------------------------------------------------ frontend
