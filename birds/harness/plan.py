@@ -255,7 +255,15 @@ def extract(request: str, lang: str = "fr", message: str = "", chart: bool = Fal
         if any(f"{w} {q}{short}" in (message or "") for w in ("[Bird a analysé", "[Bird a lu", "[Bird analysed",
                                                                   "[Bird read") for q in ("« ", "'")):  # fmt: skip
             items["read"].done = True
+        # agent vs Qwen Code (live 11/12/2026, J8): the harness drew the chart of its analysis (hooks.NOTE ends so
+        # only when it did): « graphique » is done, never « unavailable » beside the chart shown
+        if "chart" in items and any(CHART_SHOWN[k] in (message or "") for k in CHART_SHOWN):
+            items["chart"].done = True
     return sorted(items.values(), key=lambda i: i.at)
+
+
+# the end of birds/harness/analysis/hooks.NOTE when the analysis drew its chart
+CHART_SHOWN = {"fr": "il est affiché, avec son graphique.]", "en": "it is shown, with its chart.]"}
 
 
 # ---------------------------------------------------------------- a question about now

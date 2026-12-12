@@ -81,7 +81,9 @@ _GUIDE = {
         "chaque question, chaque partie, chaque élément d'une liste : « résultats des 5 dernières années » = cinq "
         "points, un par année), et pour chacun « answered » : le brouillon donne-t-il l'information elle-même ? Un "
         "brouillon qui dit qu'elle manque, qu'elle ne figure pas dans les résultats, ou qui propose à la personne "
-        "de relancer la recherche ou de fournir les sources, n'y répond pas : false. Un seul false = « revise ».\n"
+        "de relancer la recherche ou de fournir les sources, n'y répond pas : false. Un seul false = « revise ». "
+        "Sauf quand les outils de ce tour qui pouvaient la donner ont tous échoué (ERROR plus bas) : dire "
+        "honnêtement qu'elle manque et pourquoi est alors la bonne réponse : true (jamais réexiger l'impossible).\n"
         "« queries » : quand il manque une information qu'une recherche peut donner (un chiffre, une date, un "
         'fait), action "search" et une recherche web précise par élément manquant (le sujet + l\'élément, 3 au '
         "plus) ; sinon [].\n"
@@ -90,6 +92,9 @@ _GUIDE = {
         "- le brouillon s'arrête avant la fin, annonce un travail sans le faire, ou laisse un passage à compléter ;\n"
         "- un calcul, une date, un nom ou une conclusion contredit la demande ou les résultats d'outils ;\n"
         "- un fait précis ne vient d'aucun résultat alors que la demande exigeait de le vérifier ;\n"
+        "- un chiffre, une date ou une source (« INSEE 2022 ») présenté comme vérifié alors qu'aucun résultat "
+        "d'outil de ce tour ni la demande ne le donne, ou un travail annoncé comme fait (une formule, un "
+        "graphique, un test) qu'aucun résultat ne montre : dis lequel, à retirer ou à dire non vérifié ;\n"
         "- le brouillon est trop superficiel pour la question posée (dis ce qui manque) ;\n"
         "- le brouillon recopie, décrit ou résume le contenu fourni (image, fichier, texte collé) alors que la "
         "demande pose une question dessus ou attend un avis, une analyse, un calcul : il doit y répondre lui-même, "
@@ -117,7 +122,9 @@ _GUIDE = {
         'part, each element of a list: "results of the last 5 years" = five points, one per year), and for each '
         '"answered": does the draft give the information itself? A draft that says it is missing, that it is not '
         "in the results, or that offers the person to search again or to provide the sources, does not answer it: "
-        'false. A single false = "revise".\n'
+        'false. A single false = "revise". Except when the tools of this turn that could give it all failed '
+        "(ERROR below): saying honestly that it is missing and why is then the right answer: true (never ask "
+        "again for the impossible).\n"
         '"queries": when information is missing that a search can give (a figure, a date, a fact), action '
         '"search" and one precise web search per missing item (the subject + the item, 3 at most); else [].\n'
         '"revise" only for a precise defect that keeps the draft from satisfying the request:\n'
@@ -125,6 +132,9 @@ _GUIDE = {
         "- the draft stops before the end, announces work without doing it, or leaves a passage to fill in;\n"
         "- a calculation, date, name or conclusion contradicts the request or the tool results;\n"
         "- a precise fact comes from no result although the request required checking it;\n"
+        '- a figure, a date or a source ("INSEE 2022") presented as checked although no tool result of this turn '
+        "nor the request gives it, or work announced as done (a formula, a chart, a test) that no result shows: "
+        "say which, to remove or to say it is not checked;\n"
         "- the draft is too shallow for the question asked (say what is missing);\n"
         "- the draft copies, describes or summarises the content provided (image, file, pasted text) although the "
         "request asks a question about it or expects an opinion, an analysis, a calculation: it must answer that "
@@ -232,6 +242,76 @@ def context(history, attached: bool = False, lang: str = "fr", echoed: float = 0
     if echoed >= ECHO_MIN:
         out.append(_ECHO[lg].format(n=round(echoed * 100)))
     return "\n\n".join(out)
+
+
+# ---- agent vs Qwen Code (docs/measures/agent-vs-qwencode-2026-12-11.md): a figure of the draft or of the deliverable
+# that no tool result of the turn nor the request carries is said to the judge, as a finding (the judge decides; a
+# value said to be an example or an estimate may stay). Live 11/12/2026 (J3 bis): two re-readings asked for the chart,
+# none saw « 47 221 habitants (2022, INSEE) » written after every source had failed
+_UNSOURCED = {
+    "fr": "(Constat du harnais : ces chiffres du brouillon{made} ne figurent dans aucun résultat d'outil de ce tour ni "
+          "dans la demande : {figs}. Présentés comme vérifiés, c'est un défaut ; dits estimés, d'exemple ou à "
+          "vérifier, ils peuvent rester.)",
+    "en": "(Harness finding: these figures of the draft{made} appear in no tool result of this turn nor in the "
+          "request: {figs}. Presented as checked, that is a defect; said to be estimates, examples or to be checked, "
+          "they may stay.)",
+}  # fmt: skip
+_MADE = {"fr": " et du livrable", "en": " and of the deliverable"}
+UNSOURCED_MAX = 6
+_NOT_INFO = ("list_environment", "search_tools")
+
+
+def _strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def unsourced(draft: str, steps, words: str = "") -> tuple[list[str], bool]:
+    """(figures of the draft and of the deliverables this turn wrote that no tool result nor ``words`` carries, one
+    of them is in a deliverable). Only on a turn that looked something up (an information tool, failed or not): an
+    answer from knowledge, a template of example values or code are not audited here."""
+    from birds.harness import crew_checks as cc
+    from birds.harness.agentfirst import PRODUCERS
+
+    steps = [s for s in steps or [] if getattr(s, "tool", "")]
+    if not any(s.tool not in PRODUCERS and s.tool not in _NOT_INFO for s in steps):
+        return [], False
+    corpus = "\n".join(str(getattr(s, "result", "") or "") for s in steps)
+    allowed = cc.allowed_figures(words, corpus) | cc.derived_figures(words)
+    made = "\n".join(t for s in steps if s.tool in PRODUCERS and not getattr(s, "error", None)
+                     for t in _strings(getattr(s, "arguments", None)))  # fmt: skip
+    # each figure is checked once and the scan stops once UNSOURCED_MAX are named (and the deliverable's part is
+    # known): ``cc.supported`` tries every pair of allowed figures, so a deck script of 200 unsourced figures took
+    # 7 s when the whole list was computed twice (review 12/12/2026)
+    out: list[str] = []
+    in_made = False
+    for text, is_made in ((draft or "", False), (made, True)):
+        for raw, v in cc.figures(text):
+            full = len(out) >= UNSOURCED_MAX
+            if full and (in_made or not is_made):
+                break
+            if cc.supported(v, allowed):
+                continue
+            in_made = in_made or is_made
+            if not full and raw.strip() not in out:
+                out.append(raw.strip())
+    return out, in_made
+
+
+def unsourced_note(draft: str, steps, words: str = "", lang: str = "fr") -> str:
+    figs, in_made = unsourced(draft, steps, words)
+    if not figs:
+        return ""
+    lg = "en" if lang == "en" else "fr"
+    return _UNSOURCED[lg].format(figs=", ".join(figs), made=_MADE[lg] if in_made else "")
+
+
+# ---- end agent vs Qwen Code
 
 
 def messages(request: str, draft: str, steps_text: str = "", lang: str = "fr", seen: str = "") -> list[dict]:
@@ -391,6 +471,8 @@ def judge(llm, tok, request: str, draft: str, *, steps=(), lang: str = "fr", can
     """One short structured call: is this draft good to send? Never raises; « ok / skipped » when it cannot ask."""
     if not (draft or "").strip():
         return Critique(why="empty")
+    finding = unsourced_note(draft, steps, f"{request}\n{seen}", lang)
+    seen = f"{seen}\n\n{finding}".strip() if finding else seen
     return _ask(llm, tok, messages(request, draft, evidence(steps), lang, seen), can_search=can_search,
                 deadline=deadline,
                 cache_salt=cache_salt, structured=structured)  # fmt: skip
@@ -562,6 +644,10 @@ def nudge(c: Critique, lang: str = "fr") -> str:
         )
     else:
         parts.append("Think each of them through step by step, then fix them all.")
+    # agent vs Qwen Code: a fix never means inventing what the tools could not give (J3 bis, 11/12/2026)
+    parts.append("A point your tools could not give is not made up: say plainly that it is missing and why. Never "
+                 "add a figure, a date or a source that no tool result gave, and never call done what no result "
+                 "shows.")
     parts.append(
         "Write your full answer again, complete from the first line to the last, in the user's language"
         + (" (French)" if lang != "en" else "")

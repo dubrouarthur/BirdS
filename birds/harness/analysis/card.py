@@ -207,6 +207,17 @@ def explain(res: dict, lang: str = "fr", name: str = "") -> str:
     vals = [r for r in rows if isinstance(r[1], int | float)]
     if not vals:
         return f"**{title}**."
+    # agent vs Qwen Code (docs/measures/agent-vs-qwencode-2026-12-11.md, J8): « Total ventes par mois » in the file's
+    # own order (janvier … décembre) was read as a ranking: « janvier arrive en tête » while décembre is the highest.
+    # Months, dates or years that follow each other are a time series; otherwise the leader is the real maximum
+    srt = (res.get("query") or {}).get("sort")
+    if kind == "category" and srt in (None, "natural") and len(vals) >= 3:
+        from birds.harness.analysis.charts import temporal
+
+        if temporal([str(r[0]) for r in rows]):
+            kind = "time"
+            if res.get("change_pct") is None and vals[0][1]:
+                res = {**res, "change_pct": round((vals[-1][1] - vals[0][1]) / abs(vals[0][1]) * 100, 1)}
     if kind == "time":
         hi = max(vals, key=lambda r: r[1])
         lo = min(vals, key=lambda r: r[1])
@@ -217,7 +228,14 @@ def explain(res: dict, lang: str = "fr", name: str = "") -> str:
             s += ("; de" if not en else "; from") + f" {rows[0][0]} " + ("à" if not en else "to") + \
                 f" {rows[-1][0]} : {'+' if ch > 0 else ''}{fmt_value(ch, '%', lang)}"  # fmt: skip
         return s + "."
-    first = vals[0]
+    if srt == "asc":  # the lowest first (« les 3 plus faibles »): never « arrive en tête »
+        low = sorted(vals, key=lambda r: r[1])
+        s = f"**{title}** : " + ("le plus bas est" if not en else "the lowest is") + f" {low[0][0]} ({_v(low[0][1], unit, lang)})"
+        if len(low) > 1:
+            s += (", puis" if not en else ", then") + f" {low[1][0]} ({_v(low[1][1], unit, lang)})"
+        return s + "."
+    ranked = sorted(vals, key=lambda r: r[1], reverse=True)  # the rows may be in the file's order, not ranked
+    first = ranked[0]
     s = (
         f"**{title}** : {first[0]} "
         + ("arrive en tête avec" if not en else "leads with")
@@ -226,7 +244,7 @@ def explain(res: dict, lang: str = "fr", name: str = "") -> str:
     if kind == "share" and len(first) > 2:
         s += f" ({fmt_value(first[2], '%', lang)})"
     if len(vals) > 1:
-        second = vals[1]
+        second = ranked[1]
         s += (", devant" if not en else ", ahead of") + f" {second[0]} ({_v(second[1], unit, lang)})"
     if res.get("total") is not None and kind in ("share", "category", "ranking") and not res["query"].get("top"):
         s += ("; total" if not en else "; total") + f" {_v(res['total'], unit, lang)}"

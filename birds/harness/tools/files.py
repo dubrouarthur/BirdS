@@ -807,6 +807,54 @@ def blank_sheet_asked(request: str) -> bool:
     return bool(_BLANK_ASK.search(request or ""))
 
 
+# ---- agent vs Qwen Code (live 11/12/2026, J5 after 2): « =SUMIF(B2:B9,">0") » written in B9 and « =B10+B11 » in
+# B11, then « totaux et solde calculés par des formules »: a formula that contains its own cell is refused with the
+# rows' numbers, like Qwen Code's exact tool errors, so the model fixes the ranges instead of announcing them done
+_REF = re.compile(r"(?<![A-Za-z0-9_!])\$?([A-Z]{1,3})\$?(\d{1,6})(?::\$?([A-Z]{1,3})\$?(\d{1,6}))?")
+
+
+def _col_letter(j: int) -> str:
+    out = ""
+    j += 1
+    while j:
+        j, r = divmod(j - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def _col_index(letters: str) -> int:
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def circular_formulas(args: dict) -> str:
+    """The fix to give when a formula cell refers to itself (row 1 is the header), or ''."""
+    rows = args.get("rows") if isinstance(args, dict) and isinstance(args.get("rows"), list) else []
+    bad = []
+    for i, row in enumerate(r for r in rows if isinstance(r, list)):
+        for j, v in enumerate(row):
+            if not (isinstance(v, str) and v.startswith("=")):
+                continue
+            body = re.sub(r'"[^"]*"', "", v)  # « ">0" » is a criterion, never a cell
+            for m in _REF.finditer(body):
+                c1, r1 = _col_index(m.group(1)), int(m.group(2))
+                c2, r2 = (_col_index(m.group(3)), int(m.group(4))) if m.group(3) else (c1, r1)
+                if min(c1, c2) <= j <= max(c1, c2) and min(r1, r2) <= i + 2 <= max(r1, r2):
+                    bad.append(f"{_col_letter(j)}{i + 2} {v} contains its own cell {_col_letter(j)}{i + 2}")
+                    break
+    if not bad:
+        return ""
+    names = [f"« {str(r[0])[:30]} » row {i + 2}" for i, r in enumerate(x for x in rows if isinstance(x, list))
+             if r and str(r[0] if r[0] is not None else "").strip()][:40]  # fmt: skip
+    return (f"No file made: {'; '.join(bad[:3])} (a circular reference: Excel shows 0 or an error). Row 1 is the "
+            f"header: {', '.join(names)}. Fix the ranges and call make_sheet again.")
+
+
+# ---- end agent vs Qwen Code
+
+
 def make_sheet(args: dict, ctx) -> str:
     _no_rebuild(ctx, "make_sheet")
     if sheet_rows_empty(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
@@ -814,6 +862,8 @@ def make_sheet(args: dict, ctx) -> str:
         raise ToolError(EMPTY_SHEET)
     if sheet_rows_placeholders(args) and not blank_sheet_asked(getattr(ctx, "request", "") or ""):
         raise ToolError(HOLDER_SHEET)
+    if circle := circular_formulas(args):  # agent vs Qwen Code: a total that counts itself is no total
+        raise ToolError(circle)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_sheet", args, ctx)
     _need("openpyxl", "openpyxl")
@@ -826,4 +876,9 @@ def make_sheet(args: dict, ctx) -> str:
     extra = f", {stats['formulas']} formula(s)" if stats["formulas"] else ""
     if stats["blocked_formulas"]:
         extra += f", {stats['blocked_formulas']} formula(s) reaching outside the file written as text"
+    # ---- agent vs Qwen Code (live 11/12/2026, J5): the result says what is NOT in the file, so the answer cannot
+    # claim totals « calculés par des formules » over a sheet of plain values
+    if not stats["formulas"] and getattr(ctx, "agent_first", False):
+        extra += ", no formula: values only, nothing is computed in the file"
+    # ---- end agent vs Qwen Code
     return _done(ctx, p, f"{len(args['columns'])} columns, {len(args['rows'])} rows{extra}")

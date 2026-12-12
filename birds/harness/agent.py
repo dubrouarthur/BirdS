@@ -1202,6 +1202,15 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step, agent: bool =
     if page is not None:  # the page itself (a scanned PDF, a cookie wall): a calm line; the model's text is kept
         step.info = {**(step.info or {}), "code": "page_" + page["code"], "summary": page["summary"], "retry": False}
         return ""
+    # ---- agent vs Qwen Code (docs/measures/agent-vs-qwencode-2026-12-11.md): one failure contract in agent-first
+    # mode; the web search's « Answer without searching from what you know » (the 4B's text) is not read by the 35B
+    if agent and name == "web_search" and outcome == "error":
+        from birds.harness import agentfirst
+        from birds.harness.tools.web import UNAVAILABLE
+
+        if str(error).startswith(UNAVAILABLE):
+            return agentfirst.failure_text(name, "unreachable", lang)
+    # ---- end agent vs Qwen Code
     d = toolerrors.describe(name, outcome, str(error), lang)
     if d is None:
         return ""
@@ -4156,6 +4165,9 @@ class Agent:
                         # 07/12/2026). A bare question to a bare message stays the model's
                         and (not turnchecks.bare_question(content) or bool(run.steps) or len(ctx.request.split()) >= 8)
                         and deadline - time.monotonic() > selfcheck.MIN_LEFT_S
+                        # agent vs Qwen Code (live 11/12/2026, J3): an honest « je ne peux pas » after three sources
+                        # were down is the answer; the review never sends it back for the deliverable it cannot fill
+                        and not (af and agentfirst.honest_stop(content, ctx.request, run.steps))
                     ):
                         # Auto-vérification (selfcheck.py): the model re-reads its draft against the request in one
                         # short structured call and names what is wrong; the draft then goes back once per round,
@@ -4368,7 +4380,10 @@ class Agent:
                     result = "Reading budget spent: nothing more can be read. Answer now from the results above."
                     withdrawn.update(READ_TOOLS)
                 else:
-                    result = guard.truncate(result, min(cfg.max_result_chars, budget))
+                    # agent vs Qwen Code: a program's output keeps its head AND its tail (the error is at the end)
+                    cut = guard.truncate_both if (step.tool in _CODE_TOOLS and getattr(ctx, "agent_first", False)) \
+                        else guard.truncate  # fmt: skip
+                    result = cut(result, min(cfg.max_result_chars, budget))
                 if rkey and reps.note(rkey):  # 3-7 identical calls in a row: it ran, the ladder's reminder follows
                     result += "\n\n" + reps.note(rkey)
                 budget = max(0, budget - len(result))
