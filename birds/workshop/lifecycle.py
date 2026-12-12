@@ -57,6 +57,7 @@ RUNNER_PORT = 8080
 TOKEN_VAR = "RUNNER_TOKEN"  # the machine's own variable; the shared runner's is BIRD_RUNNER_TOKEN on the server
 CREATING, RUNNING, FAILED, GONE = "creating", "running", "failed", "gone"
 START_TRIES = 3  # starts of the runner tried by one ``_settle``
+STARTED_STATUS_S = 5.0  # provider recheck while a started runner's /healthz is not ready yet
 
 # what a person is told (env-DECISION § 3.1 Workspace.state)
 STATES = ("none", "preparing", "ready", "stored", "queued", "unavailable")
@@ -473,7 +474,12 @@ class Manager:
         token = self._token(row)
         # a machine from the pool was started and checked before it was taken: only its /healthz is waited for
         mid, url, started, tries = row.get("machine_id"), row.get("url"), bool(row.get("pool")), 0
+        recheck_at = None
         while True:
+            # After start, keep probing the runner at the normal cadence. Check the provider
+            # again before accepting a late success, periodically, and at the deadline.
+            probe_first = recheck_at is not None and self.clock() < recheck_at
+            healthy_url = url if probe_first and serving(self.health(url, token)) else None
             if not mid:  # claimed by another request that has not created it yet
                 fresh = self._call("machine_get", acct, {"ws": row["ws"]}).get("machine")
                 if not fresh or fresh["nonce"] != row["nonce"]:
@@ -483,7 +489,8 @@ class Manager:
                 if fresh["state"] != "preparing":
                     return self._answer(fresh, reason="provider")
                 mid, url = fresh.get("machine_id"), fresh.get("url")
-            else:
+            elif not probe_first or healthy_url:
+                recheck_at = None
                 try:
                     info = self.driver.status(mid)
                 except DriverError:
@@ -502,7 +509,9 @@ class Manager:
                             started = True
                         except DriverError:
                             pass
-                    if started and serving(self.health(url, token)):
+                    if started and not row.get("pool"):
+                        recheck_at = min(deadline, self.clock() + STARTED_STATUS_S)
+                    if started and (healthy_url == url or serving(self.health(url, token))):
                         got = self._call("machine_update", acct, {"ws": row["ws"], "nonce": row["nonce"],
                                                                   "state": "ready", "machine_id": mid, "url": url,
                                                                   "failures": 0})  # fmt: skip

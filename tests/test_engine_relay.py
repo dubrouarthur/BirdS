@@ -222,6 +222,63 @@ def test_one_generation_per_machine_waits_then_refuses():
 
 
 @pytest.mark.parametrize("stream", [False, True])
+def test_saturated_relay_polls_read_only_and_respects_wait_budget(stream, monkeypatch):
+    logs, batches = [], []
+    monkeypatch.setattr(R.random, "uniform", lambda lo, hi: (lo + hi) / 2)
+    r, clock = make(slot_wait_s=90, slots=1, logs=logs)
+    remote = R.MemoryCounters(clock)
+
+    def pipeline(commands):
+        batches.append(commands)
+        return remote.pipeline(commands)
+
+    r.counters.store = SimpleNamespace(pipeline=pipeline)
+    held = r._try_hold(r.claims("Bearer " + tok(machine="b" * 16, now=clock())))
+    assert held
+    batches.clear()
+    start = clock()
+    rep = r.complete("Bearer " + tok(now=start), json.dumps({**json.loads(BODY), "stream": stream}).encode())
+    if stream:
+        output = b"".join(rep.stream)
+        assert output.count(b": keep-alive") >= 7 and b"relay: busy" in output
+    else:
+        assert rep.status == 429 and rep.body["error"]["code"] == "busy"
+    assert clock() - start == 90 and not r.upstream.sent
+    retries = json.loads(logs[-1])["slot_retries"]
+    # Admission and one failed reservation with its undo, followed by read-only probes.
+    assert len(batches) == 3 + retries and 30 <= retries <= 46
+    assert all(cmd[0] == "GET" for batch in batches[3:] for cmd in batch)
+    r._release(held)
+    assert r.complete("Bearer " + tok(now=clock()), BODY).status == 200
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("stop", ["revoked", "expired", "released"])
+def test_waiter_checks_its_authorisation_before_using_a_new_slot(stream, stop):
+    up = FakeUpstream(lines=STREAM)
+    r, clock = make(up, slot_wait_s=90, slots=1, rpm=1)
+    held = r._try_hold(r.claims("Bearer " + tok(machine="b" * 16, now=clock())))
+    assert held
+
+    def free_slot(delay):
+        clock.sleep(60 if stop == "expired" else delay)
+        if stop == "revoked":
+            r.counters.revoke(turn="turn-0001")
+        r._release(held)
+
+    r.sleep = free_slot
+    rep = r.complete("Bearer " + tok(now=clock(), ttl=60), json.dumps({**json.loads(BODY), "stream": stream}).encode())
+    if stream:
+        output = b"".join(rep.stream)
+        assert (b"[DONE]" in output) if stop == "released" else (b"relay: " + stop.encode() in output)
+    elif stop == "released":
+        assert rep.status == 200
+    else:
+        assert rep.status == 401 and rep.body["error"]["code"] == stop
+    assert len(up.sent) == int(stop == "released")
+
+
+@pytest.mark.parametrize("stream", [False, True])
 def test_store_round_trips_before_model_and_after_release(stream):
     batches, logs, arrivals = [], [], []
     clock = Clock(t=0)
@@ -387,6 +444,29 @@ def test_stream_busy_ends_with_an_error_event():
     body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "x"}]}).encode()
     out = b"".join(r.complete("Bearer " + tok(now=clock()), body).stream)
     assert json.loads(out.split(b"data: ", 1)[1])["error"]["code"] == "busy"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("body", [{"error": {"message": "provider details"}}, "provider details"])
+def test_upstream_throttle_is_busy_and_does_not_expose_provider_details(stream, body):
+    logs = []
+    r, clock = make(FakeUpstream(status=429, body=body), logs=logs)
+    rep = r.complete("Bearer " + tok(now=clock()), json.dumps({**json.loads(BODY), "stream": stream}).encode())
+    if stream:
+        error = json.loads(b"".join(rep.stream).split(b"data: ", 1)[1])
+    else:
+        assert rep.status == 429
+        error = rep.body
+    assert error == R.Refused(429, "busy").body()
+    rec = json.loads(logs[-1])
+    assert (rec["status"], rec["upstream_status"], rec["refused"]) == (429, 429, "busy")
+    assert "provider details" not in logs[-1]
+
+
+def test_in_band_stream_throttle_preserves_busy_reason():
+    r, clock = make(FakeUpstream(lines=[sse({"error": {"type": "rate_limit_error", "message": "details"}})]))
+    rep = r.complete("Bearer " + tok(now=clock()), json.dumps({**json.loads(BODY), "stream": True}).encode())
+    assert json.loads(b"".join(rep.stream).split(b"data: ", 1)[1]) == R.Refused(429, "busy").body()
 
 
 def test_stream_upstream_refusal_is_an_error_event():

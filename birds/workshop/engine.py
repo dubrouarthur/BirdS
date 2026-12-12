@@ -537,11 +537,19 @@ class Mapper:
                 text = raw.strip() or "\n".join(self.st["texts"]).strip()
             if not text or not isinstance(ev.get("permission_denials", []), list):
                 self.st["incomplete"] = True
-        err = ev.get("error") if isinstance(ev.get("error"), dict) else {}
+        err = ev.get("error")
+        if isinstance(err, dict):
+            message = str(err.get("message") or "")
+            if err.get("code") in (*_QUOTAS, "busy"):
+                message = "relay: " + err["code"]
+            elif err.get("type") == "rate_limit_error" or any(str(err.get(k)) == "429" for k in ("code", "status")):
+                message = "429 " + message
+        else:
+            message = err if isinstance(err, str) else ""
         denials = ev.get("permission_denials")
         self.st["result"] = {"ok": ok, "subtype": str(ev.get("subtype") or "")[:40], "turns": ev.get("num_turns"),
                              "ms": ev.get("duration_ms"), "api_ms": ev.get("duration_api_ms"), "text": text,
-                             "error": str(err.get("message") or "")[:400],
+                             "error": message[:400],
                              "denied": len(denials) if isinstance(denials, list) else 0,
                              "usage": _usage(ev.get("usage"))}  # fmt: skip
         return []
@@ -556,12 +564,22 @@ def _usage(u) -> dict:
 
 # ------------------------------------------------------------------ failures in calm words
 
+_QUOTAS = {
+    "requests_per_minute": ("L’Atelier a atteint sa limite de requêtes par minute. Réessayez dans une minute.",
+                            "The workspace reached its request limit for this minute. Try again in a minute."),
+    "tokens_per_hour": ("L’Atelier a atteint sa limite horaire. Réessayez au début de la prochaine heure.",
+                        "The workspace reached its hourly limit. Try again at the start of the next hour."),
+    "tokens_per_day": ("Votre compte a atteint sa limite quotidienne pour les Ateliers. Réessayez après minuit UTC.",
+                       "Your account reached its daily workspace limit. Try again after midnight UTC."),
+}
+
 FAILURES = {
+    **_QUOTAS,
     # Only the project summary can attest to saved files after a Git commit.
     "relay_down": ("Le modèle de Bird ne répond pas pour le moment. Réessayez dans un instant.",
                    "Bird’s model is not responding. Try again in a moment."),
-    "quota": ("La limite d’usage de l’Atelier est atteinte. Réessayez dans quelques minutes.",
-              "The workspace usage limit has been reached. Try again in a few minutes."),
+    "quota": ("La limite d’usage de l’Atelier est atteinte. Réessayez plus tard.",
+              "The workspace usage limit has been reached. Try again later."),
     "busy": ("Le modèle de Bird est très demandé en ce moment. Réessayez dans un instant.",
              "Bird’s model is busy. Try again in a moment."),
     "auth": ("L’accès de l’Atelier au modèle a expiré. Relancez votre demande pour le renouveler.",
@@ -589,6 +607,18 @@ def failure(code: str, lang: str = "fr") -> str:
     return en if lang == "en" else fr
 
 
+def _diagnostic(result: dict | None, stderr: str) -> str:
+    return f"{(result or {}).get('error') or ''}\n{stderr or ''}".lower()
+
+
+def _relay_refusal(text: str) -> str:
+    """Only explicit relay counters attest to a quota. A provider 429 can simply mean saturation."""
+    match = re.search(r"\brelay:\s*(requests_per_minute|tokens_per_hour|tokens_per_day|busy)\b", text)
+    if match:
+        return match.group(1)
+    return "busy" if re.search(r"\b(429|rate_limit_error|too many requests)\b", text) else ""
+
+
 def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopped: bool = False) -> str:
     """The calm reason of a turn that did not end well ('' when it did): stopped | budget | quota | busy | auth |
     relay_down | context | incomplete | crash. Read from the engine's own exit and words, never shown raw."""
@@ -599,13 +629,12 @@ def classify(exit_code: int | None, result: dict | None, stderr: str = "", stopp
             return "incomplete"
         if exit_code == 0:
             return ""
-    text = f"{(result or {}).get('error') or ''}\n{stderr or ''}".lower()
+    text = _diagnostic(result, stderr)
     if exit_code in EXIT_BUDGET or (result or {}).get("subtype") == "error_max_turns":
         return "budget"
-    if "relay: busy" in text:
-        return "busy"
-    if re.search(r"relay: (requests_per_minute|tokens_per_hour|tokens_per_day)|\b429\b", text):
-        return "quota"
+    refusal = _relay_refusal(text)
+    if refusal:
+        return "quota" if refusal in _QUOTAS else refusal
     if re.search(r"relay: (revoked|expired|bad_signature|bad_token|too_long)|\b401\b", text):
         return "auth"
     if re.search(r"context (size|length)|exceeds the available context|context_length", text):
@@ -856,7 +885,9 @@ class EngineTurn:
             usage = {**res["usage"], "source": "engine"}
         answer = res.get("text") or ""
         if reason:
-            answer = "" if reason == "no_session" else failure(reason, self.lang)
+            # Keep the stable quota verdict for callers, but give the person the right reset window.
+            message = _relay_refusal(_diagnostic(res, stderr)) if reason == "quota" else reason
+            answer = "" if reason == "no_session" else failure(message, self.lang)
         return TurnResult(ok=not reason, answer=answer, reason=reason, saved=saved, usage=usage,
                           steps=int(self.mapper.st.get("steps") or 0), turns=res.get("turns"), ms=res.get("ms"),
                           session=self.st.get("session", ""), exit_code=exit_code, denied=res.get("denied", 0))  # fmt: skip

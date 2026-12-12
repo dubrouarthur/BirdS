@@ -251,15 +251,17 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
     active = ws = tid = None
     since = time.monotonic()
     stage = "office_init"
+    fallback = "time_left"
     try:
         account = store.account_id(owner)
         if not account or ctx.cancel.is_set() or ctx.seconds_left() < 100:
             return None
-        gateway, db, reason = atelier_turn.services(state)
-        if reason:
+        gateway, db, fallback = atelier_turn.services(state)
+        if fallback:
             return None
         manager = atelier_turn.manager_for(settings)
         if manager is None:
+            fallback = "no_manager"
             return None
         stage = "office_machine"
         project = atelier_turn.project_key(secret, "office-" + account)
@@ -267,8 +269,13 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
         ws = OfficeWorkspace(manager_connect(manager, owner, project, wait_s=wait_s),
                              session=route.session_for(secret, owner, project + turn))
         target = ws.target()
-        if atelier_turn.runner_issue(runner.health(target)) or not (engine.available(ws) or {}).get("verified"):
+        fallback = atelier_turn.runner_issue(runner.health(target))
+        if fallback:
             return None
+        if not (engine.available(ws) or {}).get("verified"):
+            fallback = "unverified"
+            return None
+        fallback = "time_left"
         budget = modes.budget(MODE)
         seconds = min(int(ctx.seconds_left()) - 35, budget.seconds)
         if seconds < 60 or ctx.cancel.is_set():
@@ -309,8 +316,12 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
                     run.answer = missing + "\n\n" + atelier_turn._without_verdict(run.answer, unsaved=True)
         if run.report.get("office_preview_missing"):
             run.answer += "\n\n" + ("Aperçu indisponible." if lang == "fr" else "Preview unavailable.")
-    except Exception:  # noqa: BLE001 - No provider credentials or user content in diagnostics.
+    except Exception as exc:  # noqa: BLE001 - No provider credentials or user content in diagnostics.
         if not started or active and active.run.get("upload_failed"):
+            fallback = "upload" if started else "unavailable"
+            if not started and isinstance(exc, WorkspaceError) and exc.message in (
+                    "cap", "fleet", "backoff", "timeout", "provider", "store"):
+                fallback = exc.message
             started = False
             return None
         run.report["engine_failure"] = "unavailable"
@@ -326,6 +337,7 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
                 session.revoke(db, tid)
         outcome = ("fallback" if not started else "failed" if run.report.get("engine_failure") else
                    "partial" if run.report.get("atelier_incomplete") else "completed")
-        atelier_turn._trace(stage, outcome, run.report.get("engine_failure", ""),
+        reason = run.report.get("engine_failure", "") if started else "stopped" if ctx.cancel.is_set() else fallback
+        atelier_turn._trace(stage, outcome, reason,
                             ms=int((time.monotonic() - since) * 1000), steps=len(run.steps))
     return run

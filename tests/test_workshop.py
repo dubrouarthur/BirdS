@@ -483,6 +483,63 @@ def test_a_runner_that_will_not_start_costs_a_bounded_number_of_provider_calls()
     assert sum(1 for c in drv.calls if c[0] == "start") == lifecycle.START_TRIES  # not one per poll for 25 s
 
 
+@pytest.mark.parametrize(("ready_at", "wait", "statuses"), [(0, 25, 1), (12, 25, 4), (None, 8, 3)])
+def test_settle_polls_runner_every_second_but_bounds_provider_requests(db, ready_at, wait, statuses):
+    drv, clock = FakeDriver(), Clock()
+    start, probes = clock(), []
+
+    def health(url, token):
+        probes.append(clock() - start)
+        return drv.health(url, token) if probes[-1] == ready_at else None
+
+    m = Manager(db, drv, SECRET, health=health, clock=clock, sleep=clock.sleep, wait_s=wait)
+    got = m.ensure("user:" + db.new_account(), "site")
+    if ready_at is None:
+        assert (got.state, got.reason) == ("preparing", "timeout")
+    else:
+        assert got.ready and drv.health(got.url, got.token)["ok"]
+    assert probes == list(range((ready_at if ready_at is not None else wait) + 1))
+    assert [op for op, _ in drv.calls] == ["create", "status", "start"] + ["status"] * (statuses - 1)
+
+
+@pytest.mark.parametrize(("stale_reply_at", "wait", "detected_at"), [(2, 25, 2), (None, 25, 5), (None, 3, 3)])
+def test_settle_detects_gone_before_ready_periodically_and_at_deadline(db, stale_reply_at, wait, detected_at):
+    drv, clock = FakeDriver(), Clock()
+    start = clock()
+
+    def health(url, token):
+        elapsed = clock() - start
+        if elapsed == 1:
+            drv.vanish("m0001")
+        if elapsed == stale_reply_at:  # an old successful health response must not revive the machine
+            return {"ok": True, "ready": True, "network": "isolated", "sessions": "separated"}
+        return None
+
+    m = Manager(db, drv, SECRET, health=health, clock=clock, sleep=clock.sleep, wait_s=wait)
+    owner = "user:" + db.new_account()
+    got = m.ensure(owner, "site")
+    assert (got.state, got.reason, got.url, got.token) == ("unavailable", "provider", None, None)
+    assert clock() - start == detected_at and m.peek(owner, "site").state == "unavailable"
+
+
+def test_settle_rechecks_health_if_provider_changes_url_during_startup(db):
+    drv, clock, probes = FakeDriver(), Clock(), []
+    new_url = "https://new.machines.invalid"
+
+    def health(url, token):
+        probes.append(url)
+        if len(probes) == 2:
+            answer = drv.health(url, token)
+            drv.machines["m0001"]["url"] = new_url
+            return answer  # the previous address was serving, the current one is not
+        return None
+
+    m = Manager(db, drv, SECRET, health=health, clock=clock, sleep=clock.sleep, wait_s=2)
+    got = m.ensure("user:" + db.new_account(), "site")
+    assert probes[0] == probes[1] != new_url and probes[2:] == [new_url, new_url]
+    assert (got.state, got.reason, got.url, got.token) == ("preparing", "timeout", None, None)
+
+
 def test_ensure_creates_one_machine_with_its_own_token():
     m, drv, db, alice = rig(boot_polls=3)
     got = m.ensure(alice, "proj-1", atelier())

@@ -41,6 +41,7 @@ import hmac
 import json
 import math
 import queue
+import random
 import re
 import threading
 import time
@@ -258,6 +259,18 @@ class Counters:
             raise Refused(429, "tokens_per_day")
 
     # --- concurrency: a hold that expires by itself (a request that died never blocks for long)
+    def can_retry(self, c: Claims, holds: list[tuple[str, int]]) -> bool:
+        """A read-only hint while queued. A free slot still requires a successful acquire."""
+        if c.exp <= self.clock():
+            raise Refused(401, "expired")
+        revoked_machine, revoked_turn, *values = self.run([
+            ["GET", self.k("rev", "m", c.machine)], ["GET", self.k("rev", "t", c.turn)],
+            *[["GET", key] for key, _ in holds],
+        ])
+        if self._int(revoked_machine) or self._int(revoked_turn):
+            raise Refused(401, "revoked")
+        return all(not limit or self._int(v) < limit for (_, limit), v in zip(holds, values, strict=True))
+
     def _held(self, hold: Hold, commands: list[list]) -> list | None:
         try:
             return hold.store.pipeline(commands)
@@ -555,6 +568,9 @@ def _upstream_error(status: int, ans: dict, rec: dict) -> Reply:
     err = ans.get("error") if isinstance(ans, dict) else None
     if status in (401, 403):
         raise Refused(502, "upstream_auth")
+    if status == 429:
+        # A provider throttle is not the account's own hourly or daily quota.
+        raise Refused(429, "busy")
     if 400 <= status < 600 and isinstance(err, dict) and err.get("message"):
         rec.update(status=status, refused="upstream_error")
         return Reply(status, {"error": err})
@@ -634,8 +650,21 @@ class Relay:
             holds.append((Counters.k("slots"), self.cfg.slots))
         return holds
 
-    def _try_hold(self, c: Claims) -> Hold | None:
-        return self.counters.acquire(self._holds(c))
+    def _try_hold(self, c: Claims, *, retry: bool = False) -> Hold | None:
+        holds = self._holds(c)
+        if retry and not self.counters.can_retry(c, holds):
+            return None
+        return self.counters.acquire(holds)
+
+    def _pause_before_retry(self, deadline: float, rec: dict) -> bool:
+        # Stagger contenders. Keep short waits responsive and bound the cost of a long queue.
+        remaining = deadline - self.monotonic()
+        if remaining <= 0:
+            return False
+        low, high = ((0.55, 0.95), (1.0, 1.35), (2.0, 3.0))[min(2, rec["slot_retries"])]
+        self.sleep(min(remaining, random.uniform(low, high)))
+        rec["slot_retries"] += 1
+        return True
 
     def _release(self, hold: Hold) -> None:
         try:
@@ -646,10 +675,13 @@ class Relay:
     def _whole(self, c: Claims, out: dict, rec: dict, t0: float) -> Reply:
         deadline = self.monotonic() + self.cfg.slot_wait_s
         held = self._try_hold(c)
-        while held is None and self.monotonic() < deadline:
-            rec["slot_retries"] += 1
-            self.sleep(1.0)
-            held = self._try_hold(c)
+        try:
+            while held is None and self._pause_before_retry(deadline, rec):
+                held = self._try_hold(c, retry=True)
+        except Refused as e:
+            rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
+            self.log(status=e.status, refused=e.code, **rec)
+            return Reply(e.status, e.body())
         rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
         if held is None:
             self.log(status=429, refused="busy", **rec)
@@ -702,14 +734,12 @@ class Relay:
             deadline = self.monotonic() + self.cfg.slot_wait_s
             held = self._try_hold(c)
             last = self.monotonic()
-            while held is None and self.monotonic() < deadline:
-                rec["slot_retries"] += 1
-                self.sleep(1.0)
+            while held is None and self._pause_before_retry(deadline, rec):
                 if self.monotonic() - last >= KEEPALIVE_S:
                     keepalives += 1
                     last = self.monotonic()
                     yield b": keep-alive\n\n"
-                held = self._try_hold(c)
+                held = self._try_hold(c, retry=True)
             rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
             if held is None:
                 rec["status"] = 429
@@ -766,7 +796,11 @@ class Relay:
                         j = json.loads(s[5:])
                     except ValueError:
                         raise Refused(502, "upstream_incomplete") from None
-                    if not isinstance(j, dict) or j.get("error"):
+                    error = j.get("error") if isinstance(j, dict) else None
+                    if isinstance(error, dict) and (str(error.get("code")) == "429" or error.get("type") == "rate_limit_error"):
+                        rec["upstream_status"] = 429
+                        raise Refused(429, "busy")
+                    if not isinstance(j, dict) or error:
                         raise Refused(502, "upstream_error")
                     if j.get("usage") or j.get("timings"):
                         usage.update(usage_of(j))

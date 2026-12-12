@@ -231,13 +231,18 @@ def attempt(agent, request, ctx, extra, prompt, history, lang, tainted):
     receipt = getattr(ctx, "atelier_receipt", None)
     if receipt is not None:
         receipt.canvas = (extra.get("aid"), extra.get("version") or None)
+    if hasattr(ctx, "atelier_capacity"):
+        del ctx.atelier_capacity  # a previous attempt is not evidence about this project
     result = execute(agent=agent, request=request, ctx=ctx, projects=codegit_web.STORE,
                      token=extra["token"], prompt=prompt, history=history, lang=lang)
     if result is None:
         # A stop during preparation must never start the classic loop.
         if cancel is not None and cancel.is_set():
             raise Cancelled
-        extra["atelier_fallback"] = "unavailable"
+        reason, limit = getattr(ctx, "atelier_capacity", ("unavailable", None))
+        extra["atelier_fallback"] = reason if reason in ("cap", "fleet") else "unavailable"
+        if reason == "cap" and type(limit) is int and 1 <= limit <= 10:
+            extra["atelier_limit"] = limit
         return None
     run, commits = result
     run.report["engine_mode"] = "atelier"
@@ -512,6 +517,10 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                     receipt.stop()
                 receipt.started = False
         if not started:
+            # Keep drive's pre-launch None contract. Only capacity decisions by the
+            # machine manager can be shown alongside the classic project's steps.
+            if stage == "machine" and reason in ("cap", "fleet"):
+                ctx.atelier_capacity = (reason, getattr(manager, "cap", None))
             return None
         run.report["engine_failure"] = "unavailable"
         run.answer = engine.failure("unavailable", lang)

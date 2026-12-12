@@ -102,6 +102,23 @@ def test_public_tools_are_not_offered_for_closed_requests(tmp_path):
     assert tools(PROMPT, {"sources": "academic", "depth": "fast"}) == limited
 
 
+@pytest.mark.parametrize(("detail", "reason"), [("cap", "cap"), ("fleet", "fleet"), ("private", "unavailable")])
+def test_office_capacity_fallback_trace(scenario, tmp_path, monkeypatch, detail, reason):  # noqa: F811
+    args, spec, db, ws = scenario
+    args = {k: v for k, v in args.items() if k not in ("projects", "token", "history")}
+    args.update(request=_request(), agent=_agent(tmp_path), prompt=PROMPT, subject="make_deck")
+    traces = []
+
+    def failed_target():
+        raise WorkspaceError("unavailable", detail)
+
+    ws.target = failed_target
+    monkeypatch.setattr(office_turn, "OfficeWorkspace", lambda *a, **kw: ws)
+    monkeypatch.setattr(atelier_turn, "_trace", lambda *args, **kw: traces.append(args))
+    assert office_turn.drive(**args) is None and not spec
+    assert traces == [("office_machine", "fallback", reason)]
+
+
 @pytest.mark.parametrize("phase", ["unverified", "upload", "launch", "broken_stream"])
 def test_only_prelaunch_failure_can_return_none(scenario, tmp_path, monkeypatch, phase):  # noqa: F811
     args, spec, db, ws = scenario

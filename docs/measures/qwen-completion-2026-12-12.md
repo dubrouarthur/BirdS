@@ -18,7 +18,7 @@ Le CLI de l’image reste Qwen Code 0.29.9. Le modèle d’inférence est Bird 3
 
 Pour les comptes connectés, y compris gratuits, régler `BIRD_ATELIER=1` et `BIRD_ENGINE_MODES=atelier,work-docs`. La variante `atelier,work-docs:owner` réserve uniquement les documents aux administrateurs. Retirer `work-docs` désactive ce parcours sans toucher au code. Le retour au périmètre antérieur utilise `BIRD_ATELIER=owner` et `BIRD_ENGINE_MODES=atelier:owner`. Une modification de configuration Vercel demande un nouveau déploiement.
 
-Le code concerne les projets appartenant au compte. Pour Word et PowerPoint, le parcours traite une création explicite sur un premier message autonome, y compris les deux formats ensemble et plusieurs corrections au sein du tour. Les modifications d’un fichier déjà joint, Excel, Studio, les demandes avec connecteurs et les confirmations explicites conservent leurs parcours spécialisés. Le plafond configuré de deux machines pour le service est distinct des droits d’accès.
+Le code concerne les projets appartenant au compte. Pour Word et PowerPoint, le parcours traite une création explicite sur un premier message autonome, y compris les deux formats ensemble et plusieurs corrections au sein du tour. Les modifications d’un fichier déjà joint, Excel, Studio, les demandes avec connecteurs et les confirmations explicites conservent leurs parcours spécialisés. Le plafond initial de deux machines pour le service est relevé à trente dans le [lot capacité](feuille-de-route-bird-2026-12-12.md#capacité-et-attente). Le plafond par compte reste de deux.
 
 ## Contrôles
 

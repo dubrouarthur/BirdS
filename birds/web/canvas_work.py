@@ -259,10 +259,12 @@ def _tools(token: str, lang: str, cfg, ctx, project_state: dict, live: dict, age
                               base=lambda: extra.get("base"), extra=extra))
     # Keep a broad, non-sensitive explanation with the actual project steps, including after a confirmation.
     fallback = (extra or {}).get("atelier_fallback")
-    if fallback in {"confirmation", "studio", "untrusted", "unavailable"}:
+    if fallback in {"confirmation", "studio", "untrusted", "unavailable", "cap", "fleet"}:
         for tool in out:
             if tool.info.get("project"):
                 tool.info["atelier_fallback"] = fallback
+                if fallback == "cap" and "atelier_limit" in extra:
+                    tool.info["atelier_limit"] = extra["atelier_limit"]
     if out and agent is not None:
         # the turn's own extra tools (Bird's notepad, birds/web/notes_web.py): the same function in the work loop
         # as in the chat loop, so a plan or a decision noted while coding is found again at the next turn

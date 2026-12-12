@@ -13,7 +13,7 @@ EXIT = {"type": "bird_exit", "code": 0}
 TEXT = {"type": "assistant", "message": {"content": [{"type": "text", "text": "Draft."}]}}
 
 
-def finish(*events, status="done", code=0):
+def finish(*events, status="done", code=0, lang="en"):
     log = "\n".join(ev if isinstance(ev, str) else json.dumps(ev) for ev in events)
     saves = []
 
@@ -26,7 +26,7 @@ def finish(*events, status="done", code=0):
     ws = SimpleNamespace(read=read, harvest=saves.append, _exec=lambda *_: {}, target=lambda: None)
     state = {"run": {"tid": "t1"}}
     for _ in range(len(log) // 31 + 2):
-        turn = engine.EngineTurn(ws, relay_url="", token="", turn_id="test", state=state, lang="en", win=32768, env={})
+        turn = engine.EngineTurn(ws, relay_url="", token="", turn_id="test", state=state, lang=lang, win=32768, env={})
         turn.poll()
         if turn.done:
             result = turn.finish(label="snapshot")
@@ -87,3 +87,44 @@ def test_an_error_never_publishes_preliminary_text_or_a_later_verdict():
     result = finish(INIT, TEXT, error, SUCCESS, EXIT)
     assert not result.ok and result.reason == "busy"
     assert result.answer == engine.failure("busy", "en")
+
+
+@pytest.mark.parametrize("error", [
+    {"message": "HTTP 429 private provider diagnostic"},
+    {"status": 429, "message": "private provider diagnostic"},
+    {"type": "rate_limit_error", "message": "private provider diagnostic"},
+    {"code": "429"},
+    {"code": "busy"},
+    "Too many requests",
+    "rate_limit_error",
+])
+def test_model_saturation_is_not_a_personal_quota(error):
+    event = {**SUCCESS, "subtype": "error_during_execution", "is_error": True, "error": error}
+    result = finish(INIT, TEXT, event, EXIT, lang="fr")
+    assert not result.ok and result.reason == "busy"
+    assert result.answer == engine.failure("busy", "fr")
+    assert "private" not in result.answer and "limite" not in result.answer
+
+
+@pytest.mark.parametrize(("code", "fr", "en"), [
+    ("requests_per_minute", "dans une minute", "in a minute"),
+    ("tokens_per_hour", "prochaine heure", "next hour"),
+    ("tokens_per_day", "minuit UTC", "midnight UTC"),
+])
+def test_only_explicit_limits_name_a_quota_and_its_reset_window(code, fr, en):
+    for lang, error, expected in (("fr", {"message": f"HTTP 429 relay: {code}"}, fr),
+                                  ("en", {"code": code, "message": "private"}, en)):
+        event = {**SUCCESS, "subtype": "error_during_execution", "is_error": True, "error": error}
+        result = finish(INIT, TEXT, event, EXIT, lang=lang)
+        assert not result.ok and result.reason == "quota"
+        assert expected in result.answer and "private" not in result.answer
+    assert engine.classify(1, None, f"HTTP 429 relay: {code}") == "quota"
+
+
+def test_status_only_and_priority_of_explicit_terminal_failures():
+    assert engine.classify(1, None, "HTTP 429") == "busy"
+    assert engine.classify(1, {"error": "relay: busy"}, "old relay: tokens_per_day") == "busy"
+    assert engine.classify(1, {"error": "relay: tokens_per_day"}, "old relay: busy") == "quota"
+    assert engine.classify(0, {"ok": True}, "old HTTP 429") == ""
+    assert engine.classify(1, None, "HTTP 429", stopped=True) == "stopped"
+    assert engine.classify(55, None, "HTTP 429") == "budget"

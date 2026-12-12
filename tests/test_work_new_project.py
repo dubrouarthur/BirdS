@@ -396,14 +396,21 @@ def test_empty_game_uses_independent_canvas_writer(store, tmp_path, monkeypatch)
 
 
 @pytest.mark.usefixtures("fake_runner")
-@pytest.mark.parametrize("reason", ["confirmation", "unavailable"])
+@pytest.mark.parametrize("reason", ["confirmation", "unavailable", "cap", "fleet"])
 def test_classic_project_steps_keep_the_fallback_reason(store, tmp_path, monkeypatch, reason):
     script_checks(monkeypatch, [checked()])
     req = Req()
     req.runner_ask = reason == "confirmation"
-    req.atelier_turn = lambda **kw: pytest.fail("must honour confirmation") if req.runner_ask else None
+    def attempt(*, ctx, **kw):
+        if req.runner_ask:
+            pytest.fail("must honour confirmation")
+        if reason in ("cap", "fleet"):
+            ctx.atelier_capacity = (reason, 2)
+
+    req.atelier_turn = attempt
     run = canvas_work.run_new(agent_for(tmp_path, build_texts()), plan(), req, Ctx(),
                               user_sent="Un kanban", words="Un kanban", system=None, history=[], lang="fr")
     writes = [s for s in run.steps if s.tool == "project_write"]
     assert writes and all(s.info["studio"]["atelier_fallback"] == reason for s in writes)
+    assert all(s.info["studio"].get("atelier_limit") == (2 if reason == "cap" else None) for s in writes)
     assert all(s.info["studio"]["project"] is True and "engine" not in s.info for s in writes)

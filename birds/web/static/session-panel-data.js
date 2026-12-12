@@ -145,13 +145,14 @@ const atelier = (s) => s?.info?.engine === true;
 const classic = (s) => s?.info?.studio?.project === true;
 function executionOf(conv) {
   const turn = [...(conv?.turns || [])].reverse().find((x) => x?.role === "assistant");
-  if (!turn || turn.copied || turn.shared) return "";
+  if (!turn || turn.copied || turn.shared) return { execution: "" };
   const steps = turn.steps || [];
-  if (steps.some(atelier)) return "atelier";
+  if (steps.some(atelier)) return { execution: "atelier" };
   const project = steps.find(classic)?.info.studio;
-  if (!project) return "";
-  const reason = project.atelier_fallback;
-  return ["confirmation", "untrusted", "unavailable"].includes(reason) ? reason : "classic";
+  if (!project) return { execution: "" };
+  const reason = project.atelier_fallback, n = project.atelier_limit;
+  if (reason === "cap") return { execution: reason, cap: Number.isInteger(n) && n > 0 && n <= 10 ? n : null };
+  return { execution: ["confirmation", "untrusted", "unavailable", "fleet"].includes(reason) ? reason : "classic" };
 }
 
 // A plain answer being written is not a run.
@@ -175,7 +176,7 @@ export function pageOf(conv, { health = null, connectors = [], now = Date.now(),
     outputs: outputsOf(conv),
     tasks: tasksOf(conv, now),
     run: runOf(conv),
-    execution: executionOf(conv),
+    ...executionOf(conv),
     ran: ranSomething(conv),
     connectors: (Array.isArray(connectors) ? connectors : [])
       .map((c) => ({ id: str(c?.id, 80), name: str(c?.name || c?.label, 60), state: c?.state === "signin" ? "signin" : "connected" }))
@@ -232,7 +233,7 @@ function environmentBlock(env, page) {
   const L = page.lang;
   if (!env) return null;
   if (!page.project && !page.execution && !page.ran && !page.tasks.length && !page.run) return null; // a plain chat: nothing ran
-  const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution) };
+  const execution = page.execution && { kind: "note", text: tr(L, "env.last") + " · " + tr(L, "env.via." + page.execution, { limit: page.cap ? " (" + page.cap + ")" : "" }) };
   // Before the first commit there is no project to query. A shared default says nothing about this machine.
   if (page.execution === "atelier" && !page.project)
     return { id: "environment", title: tr(L, "b.environment"), summary: tr(L, "env.via.atelier"), tone: "idle", state: "unknown", rows: [execution] };

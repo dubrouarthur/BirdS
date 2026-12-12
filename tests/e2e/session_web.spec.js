@@ -11,7 +11,7 @@ const html = `<!doctype html><meta name="viewport" content="width=device-width, 
   <div class="app"><div class="main"><header class="top"></header><div id="conversation"></div></div></div>
   <div id="toasts"></div>`;
 
-async function scenario(browser, width, height, lang, theme) {
+async function scenario(browser, width, height, lang, theme, capacity = "") {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 600 });
   const errors = [], sent = [];
   let reject = true;
@@ -44,7 +44,7 @@ async function scenario(browser, width, height, lang, theme) {
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, width + "-" + label + ".png") });
   };
   await page.goto("http://bird.test");
-  await page.evaluate(async ({ id, theme, lang }) => {
+  await page.evaluate(async ({ id, theme, lang, capacity }) => {
     const { state } = await import("/static/core.js");
     const { mountSessionPanel } = await import("/static/session-panel.js");
     document.documentElement.dataset.theme = theme;
@@ -52,20 +52,28 @@ async function scenario(browser, width, height, lang, theme) {
     state.prefs.lang = lang;
     state.health = { session_panel: "1" };
     state.view = "chat";
-    const info = lang === "en" ? { engine: true } : { studio: { project: true, atelier_fallback: "confirmation" } };
+    const info = capacity ? { studio: { project: true, atelier_fallback: capacity, atelier_limit: 2 } }
+      : lang === "en" ? { engine: true } : { studio: { project: true, atelier_fallback: "confirmation" } };
     const turns = [{ role: "assistant", status: "done", steps: [{ info }] }];
     state.conv = { id: "c1", turns, repo: { id, name: "Châteaux de la Loire", branch: "main" } };
     mountSessionPanel({ headers: () => ({ "Content-Type": "application/json", "X-Session-Test": "1" }) });
-  }, { id, theme, lang });
+  }, { id, theme, lang, capacity });
   const btn = page.locator(".sp-web-link"), dialog = page.locator(".sp-web-modal");
   await page.locator("#btn-session").click();
   await btn.waitFor();
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".sp-web-link")).display === "flex");
   const block = page.locator('[data-block="environment"]');
   assert.match(await block.innerText(), lang === "fr" ? /Atelier · En ligne/ : /Atelier · Online/);
-  assert.match(await block.innerText(), lang === "fr" ? /Agent classique avec confirmation/ : /Workshop agent/);
+  const reason = { cap: /compte atteinte \(2\).*agent classique a pris le relais/, fleet: /All Workshops were busy.*classic agent took over/ };
+  assert.match(await block.innerText(), reason[capacity] || (lang === "fr" ? /Agent classique avec confirmation/ : /Workshop agent/));
   assert.ok(await block.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-  await shot("panel");
+  await shot(capacity || "panel");
+  if (capacity) {
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("OK", width, lang, capacity);
+    return;
+  }
   await btn.click();
   await dialog.locator('[value="hosts"]').check();
   const input = dialog.locator("textarea"), submit = dialog.locator('[type="submit"]');
@@ -120,5 +128,7 @@ async function scenario(browser, width, height, lang, theme) {
     await scenario(browser, 1440, 900, "fr", "light");
     await scenario(browser, 768, 900, "en", "light");
     await scenario(browser, 360, 720, "fr", "dark");
+    await scenario(browser, 360, 720, "fr", "dark", "cap");
+    await scenario(browser, 360, 720, "en", "light", "fleet");
   } finally { await browser.close(); }
 })().catch((e) => { console.error(e); process.exitCode = 1; });

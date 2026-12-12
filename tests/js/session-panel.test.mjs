@@ -365,6 +365,19 @@ test("machine availability and the latest agent are distinct facts", () => {
     if (reason === "unavailable") assert.match(last(), /pas pu démarrer/);
     assert.doesNotMatch(last(), /other/);
   }
+  for (const [reason, limit, fr, en] of [
+    ["cap", 2, /compte atteinte \(2\)/, /Account Workshop limit reached \(2\)/],
+    ["cap", 4, /compte atteinte \(4\)/, /Account Workshop limit reached \(4\)/],
+    ["fleet", 2, /Tous les Ateliers étaient occupés\./, /All Workshops were busy\./],
+    ["cap", "private token", /compte atteinte\./, /Account Workshop limit reached\./],
+  ]) {
+    reply.steps = [{ info: { studio: { project: true, atelier_fallback: reason, atelier_limit: limit } } }];
+    assert.match(last(), fr);
+    assert.match(last("en"), en);
+    assert.match(last(), /agent classique a pris le relais/);
+    assert.match(last("en"), /classic agent took over/);
+    assert.doesNotMatch(last() + last("en"), /private|queue|attente/i);
+  }
   const bad = view("fr", { state: "unavailable", issue: "no_store" });
   assert.match(bad.rows.find((r) => r.retry).text, /ne peut pas démarrer/);
   conv.turns.push({ role: "assistant", steps: [], status: "done" });

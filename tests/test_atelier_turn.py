@@ -147,6 +147,38 @@ def test_machine_fallback_has_a_safe_reason(scenario, capsys, detail, reason):
     assert all(value not in str(event) for value in (OWNER, args["prompt"], args["token"], "private token"))
 
 
+@pytest.mark.parametrize(("detail", "cap", "public"), [
+    ("cap", 2, {"atelier_fallback": "cap", "atelier_limit": 2}),
+    ("cap", 4, {"atelier_fallback": "cap", "atelier_limit": 4}),
+    ("fleet", 2, {"atelier_fallback": "fleet"}),
+    ("provider", 2, {"atelier_fallback": "unavailable"}),
+    ("private token", 2, {"atelier_fallback": "unavailable"}),
+])
+def test_capacity_survives_the_classic_handoff_only_for_this_attempt(scenario, monkeypatch, detail, cap, public):
+    from birds.web import codegit_web
+
+    args, record, _, ws = scenario
+    monkeypatch.setattr(codegit_web, "STORE", args["projects"])
+    turn.workshop.build(args["settings"]).cap = cap
+    req, ctx = args["request"], args["ctx"]
+    req.runner_ask = False
+    req.atelier_turn = lambda **kw: turn.drive(**{**args, **kw})
+
+    def fail():
+        raise WorkspaceError("unavailable", detail)
+
+    ws.target = fail
+    extra = {"token": args["token"]}
+    call = (Obj(cfg=Obj()), req, ctx, extra, args["prompt"], [], "fr", False)
+    assert turn.attempt(*call) is None and not record
+    assert extra == {"token": args["token"], **public}
+    ctx.seconds_left = lambda: 10
+    extra.clear()
+    extra["token"] = args["token"]
+    assert turn.attempt(*call) is None and not record
+    assert extra == {"token": args["token"], "atelier_fallback": "unavailable"}
+
+
 def test_cancellation_during_preparation_prevents_launch(scenario, monkeypatch):
     args, record, *_ = scenario
 
