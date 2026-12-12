@@ -532,3 +532,8 @@ dans la machine, interrupteurs internet, voix Bird). Ce qui change : la base ven
 (1.0 au lieu de 0.29.9), le mapping stream-json du pilote, le format des réglages. À la reprise, **première étape** :
 banc comparatif 0.29.9 contre 1.0.0-preview.2 avec le modèle de Bird (10 tâches, réussite, jetons du prompt + outils,
 durée, appels parallèles), dans une machine Atelier ; bascule si la 1.0 gagne.
+
+**Décision du propriétaire (12/12) : « reste sur la stable ».** Le moteur reste basé sur la ligne stable 0.29.9 (celle
+déjà auditée, spikée et en cours de durcissement) : pas de banc 0.29 / 1.0, pas de bascule. La 1.0 preview est
+surveillée ; on pourra y reprendre des mécanismes plus tard (jamais ses textes), une fois stable et le point
+juridique éclairci. Reprise inchangée : moteur + Atelier d'abord.
