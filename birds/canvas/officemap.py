@@ -650,17 +650,18 @@ def outline(data: bytes, name: str, start: int = 0, limit: int = MAX_LINES) -> d
 
 
 def _set_runs(paragraphs, text: str) -> None:
-    """The text of a frame or cell replaced, the formatting of its first run kept (others emptied)."""
-    paras = list(paragraphs)
-    first = paras[0]
-    runs = list(first.runs)
-    if runs:
-        runs[0].text = text
-        for r in runs[1:]:
-            r.text = ""
-    else:
-        first.add_run(text)
-    for p in paras[1:]:
+    """Keep the original runs for unchanged PowerPoint words, including their links and font settings."""
+    first, *others = paragraphs
+    if first.text != text:
+        parts = [(r, r.text) for r in first.runs if r.text]
+        if parts:
+            old = "".join(t for _, t in parts)
+            for run, value in _splice_text(parts, _text_edits(old, text)):
+                run.text = value
+        elif text:
+            run = first.runs[0] if first.runs else first.add_run()
+            run.text = text
+    for p in others:
         for r in p.runs:
             r.text = ""
 
@@ -684,28 +685,22 @@ def _set_frame(tf, text: str) -> None:
 
 
 def _replace_runs(runs, find: str, repl: str) -> int:
-    """``find`` replaced by ``repl`` in the text these runs spell together, run by run: the replacement takes the
-    formatting of the run where the match starts, the other runs keep theirs. A run that holds a picture is never
-    rewritten. Returns the number of replacements."""
-    runs = [r for r in runs if not any(el.tag.endswith(("}drawing", "}pict")) for el in r._r.iter())]
-    count, pos = 0, 0
-    while True:
-        texts = [r.text for r in runs]
-        full = "".join(texts)
-        i = full.find(find, pos)
-        if i < 0:
-            return count
-        j, acc, first = i + len(find), 0, True
-        for r, t in zip(runs, texts, strict=True):
-            lo, hi = acc, acc + len(t)
-            acc = hi
-            if hi <= i or lo >= j:
-                continue
-            a, b = max(i, lo) - lo, min(j, hi) - lo
-            r.text = t[:a] + (repl if first else "") + t[b:]
-            first = False
-        count += 1
-        pos = i + len(repl)
+    """PowerPoint runs omit fields and soft breaks. Never match text across those boundaries."""
+    groups = []
+    previous = None
+    for run in runs:
+        if previous is None or previous.getnext() is not run._r:
+            groups.append([])
+        groups[-1].append((run, run.text))
+        previous = run._r
+    count = 0
+    for parts in groups:
+        text = "".join(t for _, t in parts)
+        changes = [(m.start(), m.end(), repl) for m in re.finditer(re.escape(find), text)]
+        for run, value in _splice_text(parts, changes):
+            run.text = value
+        count += len(changes)
+    return count
 
 
 def _hex(value) -> str | None:
@@ -852,11 +847,9 @@ def _docx_text_groups(runs):
         yield group
 
 
-def _docx_splice(parts, changes):
+def _splice_text(parts, changes):
     """Apply sorted (start, end, replacement) spans in one pass over the original text. A replacement
     takes the first matched character's style. Each untouched suffix stays in its own run."""
-    from docx.oxml import OxmlElement
-
     pos = i = 0
     for el, text in parts:
         if i == len(changes):
@@ -874,13 +867,20 @@ def _docx_splice(parts, changes):
                 break
             i += 1
         if cursor or chunks:
-            # Use python-docx's text encoding for tabs, line breaks and xml:space, in a temporary run.
-            tmp = OxmlElement("w:r")
-            tmp.text = "".join(chunks) + text[cursor:]
-            for child in list(tmp):
-                el.addprevious(child)
-            el.getparent().remove(el)
+            yield el, "".join(chunks) + text[cursor:]
         pos = end
+
+
+def _docx_splice(parts, changes):
+    from docx.oxml import OxmlElement
+
+    for el, value in _splice_text(parts, changes):
+        # Use python-docx's text encoding for tabs, line breaks and xml:space, in a temporary run.
+        tmp = OxmlElement("w:r")
+        tmp.text = value
+        for child in list(tmp):
+            el.addprevious(child)
+        el.getparent().remove(el)
 
 
 def _docx_replace(p, find: str, repl: str) -> int:
@@ -914,7 +914,7 @@ def _docx_new_paragraph(model, text):
     return p
 
 
-def _docx_text_edits(old: str, new: str) -> list[tuple[int, int, str]]:
+def _text_edits(old: str, new: str) -> list[tuple[int, int, str]]:
     """Keep equal words in their own runs. Treat a price as one token: when « 100 » grows to « 100,50 »,
     its decimals belong to the amount, not to the following unit with a different style."""
     from itertools import accumulate
@@ -950,7 +950,7 @@ def _docx_set_text(paragraphs, text):
         parts = [part for group in _docx_text_groups(runs) for part in group]
         if parts:
             old = "".join(s for _, s in parts)
-            _docx_splice(parts, _docx_text_edits(old, value))
+            _docx_splice(parts, _text_edits(old, value))
         elif value:
             p.add_run(value)
 
@@ -1154,8 +1154,8 @@ def _find_shape(slide, shape_id: int):
     return next((sh for sh, _ in _walk(slide.shapes) if sh.shape_id == shape_id), None)
 
 
-def _pptx_frames(slide):
-    """Every text holder of a slide a replacement may reach: frames (in groups too), table cells, the notes."""
+def _pptx_frames(slide, *, notes=False):
+    """Visible text on one slide. Include speaker notes only in a whole-file replacement."""
     for sh, _ in _walk(slide.shapes):
         if getattr(sh, "has_table", False) and sh.has_table:
             for row in sh.table.rows:
@@ -1163,7 +1163,7 @@ def _pptx_frames(slide):
                     yield cell.text_frame
         elif sh.has_text_frame:
             yield sh.text_frame
-    if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+    if notes and slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
         yield slide.notes_slide.notes_text_frame
 
 
@@ -1276,7 +1276,7 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             continue
         if name == "replace_text" and not oid:
             n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for s in prs.slides
-                    for tf in _pptx_frames(s) for p in tf.paragraphs)  # fmt: skip
+                    for tf in _pptx_frames(s, notes=True) for p in tf.paragraphs)  # fmt: skip
             log.append(f"replace_text « {_short(op['find'], 40)} » -> « {_short(op['replace'], 40)} »: {n} "
                        "replacement(s)" if n else
                        f"refused replace_text « {_short(op['find'], 40)} »: this text is not in the file")  # fmt: skip
@@ -1308,13 +1308,18 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             gone.add(id(s))
             log.append(f"delete {oid} (slide {k})")
             continue
-        if name == "replace_text" and part is None:
-            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for tf in _pptx_frames(s) for p in tf.paragraphs)
+        if name == "replace_text" and part in (None, "notes") and ri is None:
+            if part == "notes":
+                notes = s.notes_slide.notes_text_frame if s.has_notes_slide else None
+                frames = [notes] if notes is not None else []
+            else:
+                frames = _pptx_frames(s)
+            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for tf in frames for p in tf.paragraphs)
             log.append(f"replace_text « {_short(op['find'], 40)} » in {oid}: {n} replacement(s)" if n else
                        f"refused replace_text « {_short(op['find'], 40)} »: this text is not in {oid}")  # fmt: skip
             continue
         if part == "notes":
-            if name != "set_text":
+            if name != "set_text" or ri is not None:
                 _wrong(op, "pptx", log)
                 continue
             _set_frame(s.notes_slide.notes_text_frame, op["text"])

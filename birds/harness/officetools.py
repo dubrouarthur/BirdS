@@ -208,7 +208,12 @@ def resolve_for(ctx, asked: str, *, write: bool = False) -> tuple[Path, int, dic
     for version, path in got.items():
         if version > original and path.parent == root / OUT_DIR and path.relative_to(root).as_posix() in made:
             allowed.add(version)
-    v = wanted if explicit else max(allowed)
+    # The editor names the original in every request. Following the same path for
+    # a second write must not discard the first correction. Explicit reads still
+    # let the model compare against the original. Never pick an older turn's v2.
+    if write and wanted == original and max(allowed) >= MAX_VERSIONS:
+        raise guard.ToolError("this file already has 99 versions")
+    v = wanted if explicit and not (write and wanted == original) else max(allowed)
     if v not in allowed:
         raise review_error(selected)
     return got[v], v, got
@@ -266,7 +271,9 @@ EDIT_DESC = (
     "is a new version of the same file (the earlier ones stay). Use it for any change of an existing .docx, .pptx "
     "or .xlsx (attached, or made earlier); never rebuild such a file with make_slides / make_document / make_sheet. "
     "Operations: set_text {id, text} (a paragraph, a shape, a table cell such as t1.r2.c3, notes; lines split by "
-    "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} (everywhere, or under one id; formatting kept); insert_after {id, "
+    "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} "
+    "(omit id only for the whole file; s2 targets visible slide 2 text, s2.notes targets only its notes, "
+    "s2.3 targets one shape; use an explicit id per change in a multi-slide review; formatting kept); insert_after {id, "
     "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
     "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; move_slide {id: « s3 », "
     "position: its new number, 1 = first} (the slide and everything on it moves, the others keep their order); "
@@ -508,6 +515,47 @@ _AGAIN = ("Correct the operations as these reasons say and call edit_office_file
           "person gets no file until a version is written, and « I will correct it » is not an answer.")
 
 
+_SLIDE_NOTE = re.compile(r"^(?:Slide|Diapositive) ([1-9]\d{0,3}) — ", re.M)
+
+
+def _review_replacements(ctx, ops: list) -> list:
+    """A missing replace_text id normally means the entire file, including speaker notes.
+    In an editor request the numbered notes supply an explicit scope. Never apply
+    an ambiguous list of replacements to every slide or pair it by operation order.
+    """
+    if not review_request(ctx).lower().endswith(".pptx"):
+        return ops
+    request = ctx.request.strip().replace("\r\n", "\n")
+    # Ignore any draft left in the composer before the generated review block.
+    headings = list(_SLIDE_NOTE.finditer(request, _REVIEW.search(request).end()))
+    if not headings:
+        return ops
+    # A note can span several lines. Its scope ends at the next numbered one.
+    ends = [h.start() for h in headings[1:]] + [len(request)]
+    notes = [(h[1], request[h.end():end]) for h, end in zip(headings, ends, strict=True)]
+    scoped = []
+    for op in ops:
+        if not isinstance(op, dict) or op.get("op") != "replace_text" or op.get("id"):
+            scoped.append(op)
+            continue
+        targets = notes
+        if len(notes) > 1:
+            find, replacement = op.get("find"), op.get("replace")
+            targets = [
+                (n, text) for n, text in notes
+                if all(isinstance(t, str) and t and t in text and re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", text)
+                       for t in (find, replacement))
+            ]
+        if len(targets) != 1:
+            raise guard.ToolError("Multiple slides were selected. Give each replace_text an explicit id from "
+                                  "read_file (e.g. s2, s2.3 or s2.notes). No edit made.")
+        n, text = targets[0]
+        if re.search(r"\bnotes?\b", text, re.I):
+            raise guard.ToolError(f"Specify id=s{n}.notes for speaker notes or id=s{n} for visible text. No edit made.")
+        scoped.append({**op, "id": "s" + n})
+    return scoped
+
+
 def edit(agent, args: dict, run, ctx) -> str:
     got = resolve_for(ctx, args.get("path", ""), write=True)
     if got is None:
@@ -524,6 +572,7 @@ def edit(agent, args: dict, run, ctx) -> str:
         entry, text = deliver(ctx, src, version, fam, _read(fam[max(fam)]), before, [f"restored version {version}"],
                               "restore", run.lang)  # fmt: skip
         return text
+    ops = _review_replacements(ctx, ops)
     after, log = officemap.apply(before, src.name, ops)
     if after is None:
         # nothing was written: the reasons stay on the turn (the answer says what was not done, never a silence)
