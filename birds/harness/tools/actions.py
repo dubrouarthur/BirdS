@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -177,6 +178,8 @@ RUNNER_DIR = "runner"  # under <workspace>/bird_out: the files a run wrote on th
 RUNNER_SEND = 8  # files of the conversation put on the remote computer for a run (Config.runner_files per model)
 RUNNER_BACK = 8  # files a run wrote that are brought back as downloads
 RUNNER_BACK_BYTES = 12_000_000  # in all
+RUNNER_BOOKS = (".xlsx", ".xlsm")
+RUNNER_TEMP_BOOK = re.compile(r"^(?:~\$|\.|_|(?:tmp|temp|scratch|intermediate|recalc)(?:[-_. ]|$))|[.-](?:tmp|part)\.", re.I)
 
 
 def _files_cap(cfg, default: int) -> int:
@@ -381,23 +384,44 @@ def _runner_send(cfg, ctx, session: str, client=None, need: list[str] | None = N
     def put(item):
         name, f = item
         try:
-            runner.put_file(cfg, session, name, f.read_bytes(), client=client)
+            raw = f.read_bytes()
+            runner.put_file(cfg, session, name, raw, client=client)
         except runner.RunnerError as e:
             return e
-        return f.stat().st_size
+        return len(raw), hashlib.sha256(raw).digest() if name.lower().endswith((*RUNNER_BOOKS, ".xls")) else None
 
+    books = getattr(ctx, "_runner_input_books", None) or set()
     for (name, _), got in zip(todo, _together(put, todo), strict=True):
         if isinstance(got, runner.RunnerDown):
             raise got  # it does not answer: the run would only wait as long
         if isinstance(got, Exception):
             skipped.append(name)
         else:
-            sent[name] = got
+            sent[name], digest = got
+            if digest:
+                books.add(digest)
+    ctx._runner_input_books = books
     ctx._runner_sent, ctx._runner_skipped = sent, skipped
     return sent
 
 
-def _runner_back(cfg, ctx, session: str, listing: list, client=None) -> list[str]:
+def _book_problem(ctx, data: bytes) -> str:
+    """Cheap preflight for the model. The web layer reopens the final workbook with the guarded reader."""
+    import io
+    import zipfile
+
+    if hashlib.sha256(data).digest() in getattr(ctx, "_runner_input_books", ()):
+        return "unchanged copy of an input"
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if all(p in archive.NameToInfo for p in ("[Content_Types].xml", "xl/workbook.xml")):
+                return ""
+    except (zipfile.BadZipFile, ValueError, OSError):
+        pass
+    return "incomplete or invalid Excel workbook"
+
+
+def _runner_back(cfg, ctx, session: str, listing: list, client=None, *, failed=False) -> list[str]:
     """The files this run wrote or changed (the runner says which), brought back under <workspace>/bird_out/runner
     and offered as downloads: their names. A file that was only sent, or left as it was, is not a result."""
     from birds.harness.tools.files import OUT_DIR
@@ -406,9 +430,27 @@ def _runner_back(cfg, ctx, session: str, listing: list, client=None) -> list[str
     back, total, wanted = [], 0, []
     one = int(getattr(cfg, "runner_file_bytes", 0) or 0) or RUNNER_BACK_BYTES  # what the front end can hand over
     left = ctx._runner_left = []  # written by the run and not handed over: said to the model, never passed over
+    problems = ctx._runner_book_errors = []
+    # The runner lists all top-level files up to LIST_TOP. Retire a deleted or superseded workbook,
+    # including when the next write failed or exceeded the transfer limit.
+    top = {str(f["name"]): f for f in listing if "/" not in str(f["name"])}
+    retired = set()
+    prefix = f"{OUT_DIR}/{RUNNER_DIR}/"
+    for rel in list(ctx.files):
+        if rel.startswith(prefix) and rel.lower().endswith(RUNNER_BOOKS):
+            previous = top.get(Path(rel).name)
+            if (previous is None and len(top) < 50) or (previous and previous.get("changed")):
+                ctx.files.remove(rel)
+                retired.add(Path(rel).name)
     for f in listing:
         name, size = str(f.get("name") or ""), int(f.get("bytes") or 0)
-        if not f.get("changed") or not _RUNNER_NAME.fullmatch(name) or size <= 0:
+        if not f.get("changed") or not _RUNNER_NAME.fullmatch(name):
+            continue
+        if name.lower().endswith(RUNNER_BOOKS) and (failed or size <= 0 or RUNNER_TEMP_BOOK.search(name)):
+            why = "command failed" if failed else "empty file" if size <= 0 else "temporary file"
+            problems.append(f"{name} ({why})")
+            continue
+        if size <= 0:
             continue
         if len(wanted) >= _files_cap(cfg, RUNNER_BACK) or size > one or total + size > RUNNER_BACK_BYTES:
             left.append(f"{name} ({max(1, round(size / 1_000_000))} MB)" if size > one else name)
@@ -426,13 +468,16 @@ def _runner_back(cfg, ctx, session: str, listing: list, client=None) -> list[str
         if isinstance(data, Exception):
             left.append(name)
             continue
+        if name.lower().endswith(RUNNER_BOOKS) and (why := _book_problem(ctx, data)):
+            problems.append(f"{name} ({why})")
+            continue
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / name).write_bytes(data)
         rel = f"{OUT_DIR}/{RUNNER_DIR}/{name}"
         if rel not in ctx.files:
             ctx.files.append(rel)
         back.append(name)
-    ctx._runner_made = [*[n for n in getattr(ctx, "_runner_made", None) or [] if n not in back], *back]
+    ctx._runner_made = [*[n for n in getattr(ctx, "_runner_made", None) or [] if n not in back and n not in retired], *back]
     return back
 
 
@@ -552,7 +597,7 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
     # « Fichiers écrits »: what this run wrote or changed, never a file that was only there (sent, or left by an
     # earlier command)
     files = [str(f["name"])[:80] for f in listing if f.get("changed")][:12]
-    back = _runner_back(cfg, ctx, session, listing, client)
+    back = _runner_back(cfg, ctx, session, listing, client, failed=bool(got.get("exit_code")))
     card = terminal_card(code, got, files, lang)
     card["downloads"] = back
     card["images"] = _runner_images(ctx, back)
@@ -576,6 +621,9 @@ def _runner_run(ctx, cfg, client, session: str, wall: float, code: str, title: s
         notes.append("Written but NOT handed to the user (too large or too many for one answer): "
                      + ", ".join(ctx._runner_left[:6]) + ". Say so plainly and offer a smaller result (fewer pages, a "
                      "lower resolution, one file at a time); never say these files are available.")  # fmt: skip
+    if problems := getattr(ctx, "_runner_book_errors", None):
+        notes.append("Workbooks NOT delivered: " + ", ".join(problems[:8]) + ". Do not announce them. "
+                     "If the user asked for a workbook, fix it and save the complete result under a final filename.")
     notes += _workbench_notes(ctx, got, code, kind)
     if card["images"]:
         # the model does not see them: it says what its code plotted, never how the picture looks (nothing invented)

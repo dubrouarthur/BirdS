@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 
 from birds.harness.officetools import family
+from birds.harness.tools.actions import RUNNER_TEMP_BOOK
 from birds.harness.workbook import made
 
 log = logging.getLogger("bird.workbook")
-_TEMP = re.compile(r"^(?:~\$|\.|_|(?:tmp|temp|scratch|intermediate|recalc)(?:[-_. ]|$))|[.-](?:tmp|part)\.", re.I)
 
 
 def _output_name(name: str, taken: set[str]) -> tuple[str, int]:
@@ -76,7 +75,7 @@ def publish(run, files: list[dict], candidates: list[tuple[Path, dict]], request
         tool = writers.get(path.name, "runner")
         if not entry.get("data"):  # Preserve an explicit transfer error, without a card for inaccessible bytes.
             continue
-        if not tool or _TEMP.search(path.name) or entry["data"] in seen:
+        if not tool or RUNNER_TEMP_BOOK.search(path.name) or entry["data"] in seen:
             rejected.add(id(entry))
             continue
         name, version = _output_name(entry["name"], taken)

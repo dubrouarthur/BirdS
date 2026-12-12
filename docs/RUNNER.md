@@ -143,6 +143,17 @@ session, exécute le programme (python-docx, python-pptx, openpyxl…) et ramèn
 `bird_out/runner/` (téléchargeables, ouverts par les visionneuses) ; l'original de la personne n'est jamais modifié.
 Testé de bout en bout avec un .docx, un .pptx et un .xlsx réels : `test_real_office_documents_go_in_are_edited_and_come_back`.
 
+Les sorties Excel de la console suivent le même parcours que les classeurs générés par les outils spécialisés.
+Le harnais signale au modèle les fichiers temporaires, les copies intactes des entrées, les archives incomplètes
+et les écritures en échec. Il retire également les classeurs supprimés ou remplacés lors d’une commande ultérieure.
+Un dossier de travail peut contenir des fichiers intermédiaires sans que Bird les ajoute aux livrables.
+
+Pour chaque sortie `.xlsx` ou `.xlsm` retenue, le serveur relit le classeur avec le lecteur de Bird avant de
+proposer son ouverture. Le téléchargement conserve les octets du fichier, y compris les macros éventuelles,
+sans exécuter celles-ci. Une révision sous le même nom reçoit le suffixe de version suivant pour préserver
+l’original. Si le classeur dépasse la limite de la grille mais tient dans celle du téléchargement, seul le
+téléchargement est proposé. Les tests de parcours sont dans `tests/test_console_workbooks.py`.
+
 ### Paquets : la passerelle des registres (option, éteinte par défaut)
 
 Avec `RUNNER_PACKAGES=pypi,npm` sur le service, `pip install` et `npm install` fonctionnent dans la session, et rien

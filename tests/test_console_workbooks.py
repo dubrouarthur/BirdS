@@ -117,3 +117,37 @@ def test_an_online_workbook_over_the_viewer_limit_stays_a_download(tmp_path, mon
     raw = _book()
     files, run = _publish(tmp_path, {"data.xlsx": raw})
     assert not run.widgets and base64.b64decode(files[0]["data"]) == raw
+
+
+def test_console_warns_model_then_keeps_only_the_final_corrected_workbook(monkeypatch, tmp_path):
+    from birds.harness import runner
+    from birds.harness.tools import actions
+    from tests.test_filejobs import ctx_for
+
+    original = _book()
+    (tmp_path / "input.xlsx").write_bytes(original)
+    ctx = ctx_for("http://127.0.0.1:18080", tmp_path, "workbook")
+    current = {}
+    monkeypatch.setattr(runner, "put_file", lambda *args, **kw: None)
+    monkeypatch.setattr(runner, "get_file", lambda cfg, session, name, **kw: current[name])
+
+    def execute(cfg, code, **kw):
+        return {"exit_code": int(code == "failed"),
+                "files": [{"name": n, "bytes": len(b), "changed": True} for n, b in current.items()]}
+
+    monkeypatch.setattr(runner, "execute", execute)
+    current.update({"copy.xlsx": original, "data.xlsx": b"partial workbook", "tmp.xlsx": _book(7)})
+    _, back, text = actions.runner_run(ctx, "first", kind="shell")
+    assert not back and not ctx.files and "Workbooks NOT delivered" in text
+    assert "unchanged copy" in text and "invalid Excel workbook" in text and "temporary file" in text
+    current.clear()
+    current["data.xlsx"] = _book(13)
+    _, back, text = actions.runner_run(ctx, "fixed", kind="shell")
+    assert back == ["data.xlsx"] and "NOT delivered" not in text and ctx.files == ["bird_out/runner/data.xlsx"]
+    current["data.xlsx"] = _book(14)
+    _, back, text = actions.runner_run(ctx, "failed", kind="shell")
+    assert not back and not ctx.files and "command failed" in text and "data.xlsx" not in ctx._runner_made
+    actions.runner_run(ctx, "corrected", kind="shell")
+    current["final.xlsx"] = current.pop("data.xlsx")
+    _, back, text = actions.runner_run(ctx, "renamed", kind="shell")
+    assert back == ["final.xlsx"] and ctx.files == ["bird_out/runner/final.xlsx"] and ctx._runner_made == ["final.xlsx"]
