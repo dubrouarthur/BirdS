@@ -2199,11 +2199,14 @@ function webImageTile(turn, img) {
     decoding: "async",
     referrerpolicy: "no-referrer",
   });
-  // an image that does not load (expired link, upstream error) is removed, not shown as an empty frame; the
-  // section goes when none is left
+  // Signed thumbnails expire. Keep a credited source usable even when its preview is no longer available.
   el.addEventListener(
     "error",
     () => {
+      if (page && img.free) {
+        frame.replaceChildren(h("span", { class: "web-image-missing", text: t("webimg.source") }));
+        return;
+      }
       const li = el.closest("li");
       const list = li?.parentElement;
       li?.remove();
@@ -2289,7 +2292,7 @@ function webImagesSection(turn, images) {
   const free = images.every((img) => img.free);
   return h(
     "section",
-    { class: "web-images", "aria-label": t("webimg.aria") },
+    { class: free ? "web-images free-photos" : "web-images", "aria-label": t("webimg.aria") },
     h("h3", { class: "eyebrow", text: t(free ? "webimg.free_title" : "webimg.title") }),
     h(
       "ul",

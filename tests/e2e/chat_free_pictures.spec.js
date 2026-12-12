@@ -209,6 +209,8 @@ function seed(fixture) {
         .locator("img")
         .evaluate((im) => im.complete && im.naturalWidth > 0);
       check(loaded, `${name}: tile ${i} picture not loaded`);
+      check(await tile.locator("img").evaluate((im) => getComputedStyle(im).objectFit === "contain"),
+        `${name}: tile ${i} crops the picture`);
     }
     const hscroll = await page.evaluate(
       () =>
@@ -230,6 +232,12 @@ function seed(fixture) {
         height: Math.min(vp.height - Math.max(0, box.y - 12), box.height + 24),
       },
     });
+    const first = tiles.first();
+    const url = await first.getAttribute("href");
+    await first.locator("img").dispatchEvent("error");
+    check(await first.locator(".web-image-missing").isVisible() && (await first.getAttribute("href")) === url,
+      `${name}: no source after the preview expired`);
+    check(await first.locator("xpath=..").locator(".web-image-credit").isVisible(), `${name}: credit lost`);
     await ctx.close();
   }
   await browser.close();

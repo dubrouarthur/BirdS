@@ -267,12 +267,12 @@
 /* On short screens the search, notepad and runner controls can consume the whole menu.
    Give quick actions and settings one scroll area. A typed slash keeps its compact list. */
 @media (max-width: 760px), (max-height: 700px) {
-  .slash:not([hidden]):has(> .ss-head) {
+  #slash-menu:not([hidden]):has(> .ss-head) {
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-padding-block-start: 56px;
   }
-  .slash > .ss-head {
+  #slash-menu > .ss-head {
     position: sticky;
     inset-block-start: -6px;
     background: var(--surface);
@@ -281,18 +281,12 @@
     padding: 6px;
     border-block-end: 1px solid var(--line);
   }
-  .slash > .ss-head + #slash-list {
+  #slash-menu > .ss-head + #slash-list {
     flex: none;
     max-block-size: none;
     overflow: visible;
   }
-  .slash > .ss-box {
+  #slash-menu > .ss-box {
     position: static;
-  }
-}
-@media (max-height: 660px) {
-  /* Leave room for the header, message box and send button with browser controls visible. */
-  .main.is-home .slash:not([hidden]):has(> .ss-head) {
-    max-block-size: min(66dvh, max(120px, 100dvh - 180px));
   }
 }

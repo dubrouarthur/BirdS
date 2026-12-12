@@ -278,7 +278,7 @@ function openTokenSheet(c, got, act, onDone) {
     c.tokenNote && h("p", { class: "cn-sheet-note muted", text: c.tokenNote }),
     c.tokenUrl && h("p", { class: "cn-sheet-note" }, ext(c.tokenUrl, t("cn.sheet.token.where"))),
     err,
-    h("div", { class: "cx-dialog-acts" }, h("button", { class: "btn btn-outline", type: "button", text: t("cn.sheet.cancel"), onclick: () => dialog.close() }), go));
+    h("div", { class: "cx-dialog-acts cn-sheet-acts" }, h("button", { class: "btn btn-outline", type: "button", text: t("cn.sheet.cancel"), onclick: () => dialog.close() }), go));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const secret = input.value.trim();
@@ -346,7 +346,7 @@ function openOAuthSheet(c, got, act, onDone) {
     h("p", { class: "cx-dialog-text", text: t("cn.sheet.oauth.lead", { host }) }),
     h("p", { class: "cn-sheet-note muted", text: t("cn.sheet.oauth.back") }),
     wait,
-    h("div", { class: "cx-dialog-acts" }, h("button", { class: "btn btn-outline", type: "button", text: t("cn.sheet.cancel"), onclick: () => dialog.close() }), link));
+    h("div", { class: "cx-dialog-acts cn-sheet-acts" }, h("button", { class: "btn btn-outline", type: "button", text: t("cn.sheet.cancel"), onclick: () => dialog.close() }), link));
   dialog.showModal();
   link.focus();
   act && (act.disabled = false);

@@ -245,7 +245,7 @@
 }
 
 @media (max-width: 559px) {
-  .cn-sheet .cx-dialog-acts > .btn {
+  .cn-sheet .cn-sheet-acts > .btn {
     flex: 1 1 auto;
   }
 }
@@ -320,4 +320,23 @@
   display: grid;
   gap: 8px;
   min-inline-size: 0;
+}
+
+/* Shared connector cards inside the full catalogue. */
+.cn-browser .cn-mono {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 0;
+}
+.cn-browser .cn-name {
+  font: 650 1.2rem/1.25 var(--display);
+}
+.cn-browser .cn-item {
+  padding-block: 0;
+  gap: 16px;
+}
+.cn-browser .cn-facts {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 14px;
+  row-gap: 12px;
 }

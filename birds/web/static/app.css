@@ -2602,6 +2602,27 @@ details[open] > summary > .chev {
   block-size: 100%;
   object-fit: cover;
 }
+.free-photos .web-image-list > li {
+  flex: 1 0 42%;
+  max-inline-size: 340px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.free-photos .web-image-frame {
+  block-size: clamp(148px, 42vw, 260px);
+  aspect-ratio: auto;
+}
+.free-photos .web-image-frame img {
+  position: absolute;
+  inset: 0;
+  object-fit: contain;
+}
+.web-image-missing {
+  padding: 12px;
+  text-align: center;
+  font-size: .85rem;
+  color: var(--link);
+}
 .web-image-cap {
   display: grid;
   font-size: 0.78rem;
@@ -13297,6 +13318,12 @@ html:has(#welcome[open]) .empty > :is(.fi-mark, .empty-title, .empty-promise) {
 }
 .main.is-home .slash:has(> [role="group"]) {
   max-block-size: min(72vh, calc(6 * 44px + 220px));
+}
+@media (max-height: 660px) {
+  /* Leave room for the header, message box and send button with browser controls visible. */
+  .main.is-home .slash:has(> [role="group"]) {
+    max-block-size: min(66dvh, max(120px, 100dvh - 180px));
+  }
 }
 
 /* ---- C10: one composer layout on a phone: [+] [Auto] … [model] [Send] */

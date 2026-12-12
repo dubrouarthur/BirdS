@@ -43,6 +43,7 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
     document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
   const title = t("cn.catalog.title");
   const dialog = dialogShell("cn-catalog", title);
+  dialog.classList.add("cn-browser");
   dialog.returnTo = trigger;
   const close = button("btn-icon btn-quiet", "cross", t("cn.sheet.close"), () => dialog.close());
   const back = button("btn-quiet", "back", t("cn.catalog.back"), () => browse(), { hidden: true });
@@ -102,7 +103,7 @@ export function openCatalog(trigger, { load, savedList, candidateEl, removeAsk }
         onclick: () => { previous = item; scrollTop = results.scrollTop; detail(item); },
       },
       h("span", { class: "cn-mono", "aria-hidden": "true", text: c.monogram }),
-      h("span", { class: "cn-id" }, h("strong", { text: c.name }), h("span", { class: "muted", text: item.category || c.host })),
+      h("span", { class: "cn-id" }, h("strong", { text: c.name }), h("span", { class: "cn-category muted", text: item.category || c.host })),
       icon("chevron"),
       c.description && h("span", { class: "cn-summary", text: c.description }),
       h("span", { class: "cn-access" }, icon(record ? "check" : reason ? "info" : symbol || "connect_mcp"), t(access)));
