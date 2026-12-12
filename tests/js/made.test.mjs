@@ -4,11 +4,105 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MADE_MAX, madeFiles, mediaWithin, namesFormat } from "../../birds/web/static/made-data.js";
+import {
+  MADE_MAX, madeFiles, mediaWithin, namesFormat, bindReview, madePayload,
+  reviewDocs, reviewError, reviewFor, reviewName, selectForReview,
+} from "../../birds/web/static/made-data.js";
 
 const file = (name, data = "QUJD") => ({ name, data, mime: "application/octet-stream" });
 const bird = (...files) => ({ role: "assistant", content: "", files });
 const me = (content) => ({ role: "user", content });
+
+const ui = { prefs: { lang: "fr" }, health: { limits: { max_binary_chars: 200_016 } } };
+function prepare(conv, selected) {
+  const prompt = "Modifie « " + reviewName(conv, selected) + " ».\nPage 1 — Correction\nConserve le reste et fournis une nouvelle version modifiable.";
+  selectForReview(conv, selected, prompt);
+  return { prompt, target: reviewFor(conv, prompt) };
+}
+
+test("the selected original outranks homonyms and recent files, including a newer canvas", () => {
+  const source = file("Résumé.docx", "YQ==");
+  const conv = { turns: [
+    bird(source), bird(file("Resume-v2.docx", "Yg==")),
+    bird(file("RESUME-v1.docx"), file("Resume.docx")),
+    ...Array.from({ length: 10 }, (_, n) => bird(file("annexe" + n + ".pdf"))),
+  ] };
+  const before = JSON.stringify(conv);
+  const { prompt, target } = prepare(conv, source);
+  assert.equal(JSON.stringify(conv), before);
+  assert.match(prompt, /« Resume-v1.docx »/);
+  assert.equal(reviewError(target, conv, ui), "");
+  const lastUser = me(prompt + "\nMerci");
+  bindReview(lastUser, target);
+  bindReview(conv, null);
+  const turn = bird();
+  conv.turns.push(lastUser, turn);
+  const sent = madePayload(conv, turn, {
+    lastUser, target: reviewFor(lastUser, lastUser.content), docs: [], resend: true,
+    canvas: { payload() { assert.fail("do not rebuild from the canvas"); }, fileStale: () => true },
+  });
+  assert.deepEqual(sent, { made: [
+    { name:"Resume-v1.docx", content: source.data, turn:0 },
+    { name:"Resume-v2.docx", content:"Yg==", turn:1 },
+  ] });
+  assert.equal(madeFiles(conv.turns, { target, budget: 1024 }).length, MADE_MAX);
+  assert.deepEqual(madeFiles(conv.turns, { target, budget: 4 }), sent.made.slice(0, 1));
+  assert.deepEqual(madeFiles(conv.turns, { target, budget: 3 }), []);
+  assert.equal(madeFiles(conv.turns, { budget: 1024 })[0].name, "annexe9.pdf");
+});
+
+test("the numbered slide deck remains explicit, even with other copies of that exact version", () => {
+  const selected = file("Deck-v2.pptx", "YQ==");
+  const conv = { turns: [bird(file("Deck.pptx")), bird(selected), bird(file("DECK-v2.pptx")), bird(file("Deck-v4.pptx"))] };
+  const { target } = prepare(conv, selected);
+  assert.deepEqual(madeFiles(conv.turns, { budget: 12, target }), [
+    { name:"Deck-v2.pptx", content:"YQ==", turn:1 },
+    { name:"Deck-v4.pptx", content:"QUJD", turn:3 },
+    { name:"Deck.pptx", content:"QUJD", turn:0 },
+  ]);
+  assert.equal(reviewName({ turns:[bird(selected)] }, selected), selected.name);
+  const unique = file("Budget.pptx");
+  assert.equal(reviewName({ turns:[bird(unique)] }, unique), unique.name);
+});
+
+test("the composer keeps edited notes bound but never guesses when a reference is lost or invalid", () => {
+  const source = file("Notes.docx");
+  const conv = { turns:[bird(source)] };
+  const { prompt, target } = prepare(conv, source);
+  assert.equal(reviewFor(conv, "Dear Bird\n" + prompt.replace("Correction", "Correction B")), target);
+  assert.equal(reviewFor(conv, "unrelated"), null);
+  assert.match(reviewError(reviewFor(conv, prompt + "\n" + prompt), conv, ui), /un document/);
+  assert.match(reviewError(reviewFor(conv, prompt.replace("Notes", "Plan")), conv, ui), /Rouvrez/);
+  const restored = JSON.parse(JSON.stringify(conv));
+  assert.match(reviewError(reviewFor(restored, prompt), restored, ui), /Rouvrez/);
+  assert.match(reviewError(target, conv, ui, [], true), /tour/);
+  source.data = "YQ==";
+  assert.match(reviewError(target, conv, ui), /Rouvrez/);
+  source.data = "QUJD";
+  conv.turns.push(bird(file("Notes-v2.docx")));
+  assert.match(reviewError(target, conv, ui), /Rouvrez/);
+  conv.turns[0].hidden = true;
+  assert.match(reviewError(target, conv, ui), /Rouvrez/);
+});
+
+test("binary room includes attachments and images, excludes old duplicate sources and blocks fresh duplicates", () => {
+  const source = file("Plan.pptx", "A".repeat(12));
+  const old = { name:"Plan.pptx", content:"Yg==", encoding:"base64", sent:true };
+  const attachment = { ...old, name:"source.pdf" };
+  const conv = { turns:[bird(source)], attachments:[old, attachment] };
+  const { target } = prepare(conv, source);
+  assert.equal(reviewError(target, conv, ui), "");
+  assert.match(reviewError(target, conv, ui, [{url:"A"}]), /volumineux/);
+  assert.deepEqual(reviewDocs(conv.attachments, target), [attachment]);
+  assert.deepEqual(reviewDocs([{...old, sent:false}], target, true), []);
+  old.sent = false;
+  assert.match(reviewError(target, conv, ui), /même nom/);
+  old.sent = true;
+  for (const data of ["", null, "xyz", "xx=y", "1234===="]) {
+    source.data = data;
+    assert.match(reviewError(prepare(conv, source).target, conv, ui), /Rouvrez/);
+  }
+});
 
 test("the newest file of each name is sent, with the turn it came from", () => {
   const turns = [me("a"), bird(file("rapport.docx", "AAAA")), me("b"), bird(file("figure-1.png"), file("rapport.docx", "BBBB"))];

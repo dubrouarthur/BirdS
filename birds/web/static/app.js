@@ -154,6 +154,7 @@ import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPa
 // conversation, a page (#reglages) or a message needs them (with the whole style sheets, all.css: the first screen
 // blocks on its own rules only, birds/web/assets.py). Until then T, V… are null: there is nothing of theirs on screen,
 // and their arrival draws what is open (afterEngine).
+let MA = null; // made-data.js
 let T = null; // turns.js
 let V = null; // views.js
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl"; // shortcut tooltips
@@ -202,6 +203,7 @@ function engine() {
         document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href: base + name }));
     engineAsk = Promise.all([
       import("./turns.js"),
+      import("./made-data.js"),
       import("./views.js"),
       import("./agents.js"),
       import("./plan.js"),
@@ -211,8 +213,8 @@ function engine() {
       import("./richcode.js"),
       import("./delight.js"), // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
       loadAllCss(),
-    ]).then(([turns, views, agents, plan, research, followups, modules, richcode]) => {
-      [T, V, AG, PL, RS, FU] = [turns, views, agents, plan, research, followups];
+    ]).then(([turns, made, views, agents, plan, research, followups, modules, richcode]) => {
+      [T, V, AG, PL, RS, FU, MA] = [turns, views, agents, plan, research, followups, made];
       for (const set of engineSetup) set({ turns, views, modules, richcode });
       afterEngine();
     }, (err) => {
@@ -704,6 +706,7 @@ function setDraft(conv, text) {
 function draftSoon() {
   const conv = state.conv;
   if (!conv || state.editing) return;
+  if (!input().value.trim()) MA?.bindReview(conv, null);
   window.clearTimeout(draftTimer);
   draftTimer = window.setTimeout(() => state.conv === conv && setDraft(conv, input().value), 400);
 }
@@ -4017,43 +4020,28 @@ async function runTurn(turn, extra = {}, partial = null) {
     // « Projets »: the project's files, read from this device (projects.js is here long before, most often)
     if (conv.project) await projects().catch(() => null);
     await prj?.ready(conv);
-    const docs = conv.attachments.filter((a) => a.content && !a.lost);
+    const lastUser = conv.turns.filter((x) => x.role === "user").pop();
+    const target = reattachOnly ? null : MA.reviewFor(lastUser, lastUser?.content);
+    const docs = MA.reviewDocs(conv.attachments, target);
     // its files after the conversation's own, within the same limits
     const inProject = prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };
+    if (target) inProject.attachments = MA.reviewDocs(inProject.attachments, target, true);
     // « Bases de connaissances »: the passages of the attached bases that best match the message, read on this device
     const inKb = kb || conv.kb?.length || conv.project ? await knowledge().then((m) => m.turnPayload(conv, !!resend), () => ({})) : {};
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
-    const lastUser = conv.turns.filter((x) => x.role === "user").pop();
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
-    const sentDocs = docs.concat(inProject.attachments);
-    // the artifact open in the canvas, so « ajoute une slide » changes it (read once: it clears the block pointed at)
-    const cvPayload = lazy.mods.canvas?.payload(conv) || {};
-    // the files Bird delivered in earlier answers go back with the message, like the attachments and within the same
-    // request budget (made-data.js): « convertis-le en PDF », « ajoute cette figure au document » need no new upload.
-    // The deliverable the canvas sends whole is rebuilt from it on the server (its current version), with its
-    // pictures when the message names a file format
-    // (loaded with the first message, never with the first screen)
-    const { madeFiles, namesFormat } = await import("./made-data.js").catch(() => ({
-      madeFiles: () => [],
-      namesFormat: () => false,
-    }));
-    const binaryMax = (state.health?.limits || {}).max_binary_chars || 3_400_000;
-    let room =
-      binaryMax -
-      200_000 -
-      sentDocs.reduce((n, a) => n + (a.encoding === "base64" ? (a.content || "").length : 0), 0) -
-      (extra.images || []).reduce((n, i) => n + (i.url || "").length, 0);
-    const sentAid = cvPayload.canvas?.doc ? cvPayload.canvas.aid : null;
-    const cvMedia =
-      sentAid && namesFormat(lastUser?.content) ? lazy.mods.canvas?.mediaFor?.(conv, room / 2) || {} : {};
-    room -= Object.values(cvMedia).reduce((n, d) => n + d.length, 0);
-    const made = resend
-      ? []
-      : madeFiles(conv.turns.slice(0, Math.max(0, conv.turns.indexOf(turn))), {
-          budget: room,
-          stale: (tn, f) => !!lazy.mods.canvas?.fileStale?.(conv, tn, f.name, sentAid),
-          sent: (tn) => sentImages.get(tn) || [], // the person's own pictures of earlier messages (memory only)
-        });
+    const problem = MA.reviewError(target, conv, state, extra.images);
+    const files = !problem && MA.madePayload(conv, turn, {
+      target, docs: docs.concat(inProject.attachments), images: extra.images, health: state.health,
+      canvas: lazy.mods.canvas, lastUser, resend, sent: (tn) => sentImages.get(tn) || [],
+    });
+    if (!files) {
+      const message = problem || t("error.attachment_too_long");
+      turn.status = "error";
+      turn.error = { code: "attachment_invalid", message };
+      if (state.conv === conv) toast(message, "error");
+      return;
+    }
     // the selector loads after the first screen; its pure part is fetched here if it is not there yet
     const sentModel = (await import("./model-picker-data.js")).modelForRequest(state.prefs.hostedModel, state.health, activeMode());
     // « Connecter un dépôt »: the conversation's repository ({repo: {id}}), never in the secure mode
@@ -4099,9 +4087,7 @@ async function runTurn(turn, extra = {}, partial = null) {
       })).concat(inProject.attachments),
       ...inProject.payload, // « Projets »: the project's name, instructions and files' names (quoted, never rules)
       ...inKb, // « Bases de connaissances »: the bases and the passages preselected here (knowledge-data.js)
-      ...cvPayload,
-      ...(made.length ? { made } : {}),
-      ...(Object.keys(cvMedia).length ? { canvas_media: cvMedia } : {}),
+      ...files,
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
@@ -4409,6 +4395,11 @@ function send(text, opts = {}) {
   }
   // a turn asked from a workbook's Bird panel (sheet-assist.js): the message box and its images stay as they are
   const panel = opts.scope && typeof opts.scope === "object" ? opts.scope : null;
+  const review = panel ? null : MA.reviewFor(state.conv, text);
+  if (review) {
+    const problem = MA.reviewError(review, state.conv, state, readyImages(), state.busy || state.editing || opts.queued || opts.resumed);
+    if (problem) return toast(problem, "error");
+  }
   // written while Bird answers: the message waits in the queue above the box (chatux.js), sent once the answer ends
   if (state.busy && !panel && !opts.queued && String(text ?? "").trim() && enqueueMessage(text)) return;
   // a queued message (sendQueued) goes like a panel's question: its text only; the box, its files, quotes and images
@@ -4429,7 +4420,7 @@ function send(text, opts = {}) {
   // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
   // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
-  if (state.stale && upd && !opts.resumed && text === input().value && !images.length &&
+  if (!review && state.stale && upd && !opts.resumed && text === input().value && !images.length &&
       upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
     return;
   const conv = state.conv;
@@ -4487,11 +4478,13 @@ function send(text, opts = {}) {
   saveConv(conv); // the question is stored before the answer starts: a reload or a switch never loses it
   const payload = images.map(({ name, url }) => ({ name, url }));
   sentImages.set(conv.turns[conv.turns.length - 2], payload);
+  if (review) MA.bindReview(conv.turns.at(-2), review);
   if (!scope) {
     pending.images = [];
     input().value = "";
     setDraft(conv, "");
     renderQuotes();
+    MA.bindReview(conv, null);
     autosize();
   }
   renderChat();
@@ -4513,6 +4506,8 @@ function send(text, opts = {}) {
   if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
     if (!edited) unsendForQuota(conv, turn, content, images, newDocs);
+    if (review && turn.error?.code === "quota_reached" && state.conv === conv && input().value === content)
+      MA.bindReview(conv, review);
   });
 }
 
@@ -4795,6 +4790,7 @@ function editSend(i, text) {
   };
   const imgs = sentImages.get(old);
   if (imgs) sentImages.set(user, imgs);
+  MA.bindReview(user, MA.reviewFor(old, text));
   const turn = newAssistantTurn();
   fork(turns, i, [user, turn]);
   lazy.mods.canvas?.followBranch(conv);
