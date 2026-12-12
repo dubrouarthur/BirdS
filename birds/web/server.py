@@ -2377,7 +2377,7 @@ def create_app(
             canvas=canvas_in,
             repo=repo_in,
             code_owner=_code_owner(request),
-            atelier_turn=atelier_turn.bind(request, s),
+            atelier_turn=atelier_turn.bind(request, s, model_key) if mode == "server" else None,
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,

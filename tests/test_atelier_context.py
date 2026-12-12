@@ -6,6 +6,56 @@ from birds.workshop import engine, relay
 
 ENV = {"BIRD_MODEL_35B_FAST_BASE_URL": "https://fast.invalid/v1/",
        "BIRD_MODEL_35B_FAST_CONTEXT": "160000"}
+FAST = {**ENV, "BIRD_MODEL_35B_FAST": "fast-alias"}
+FULL = {"BIRD_MODEL_35B_BASE_URL": "https://full.invalid/v1", "BIRD_MODEL_35B": "org/full-model",
+        "BIRD_MODEL_35B_CONTEXT": "65536"}
+
+
+def test_legacy_relay_config_defaults_to_fast_without_an_endpoint():
+    assert relay.Config(key=b"a" * 32).profile == "bird-35b-fast"
+    assert relay.config_from({}, b"a" * 32).upstream is None
+
+
+@pytest.mark.parametrize(("env", "profile", "host", "alias", "limit"), [
+    ({**FAST, **FULL}, "bird-35b-fast", "fast.invalid", "fast-alias", 160000),
+    (FULL, "bird-35b", "full.invalid", "org/full-model", 65536),
+    ({**FAST, **FULL, "BIRD_ENGINE_PROFILE": "bird-35b"}, "bird-35b", "full.invalid", "org/full-model", 65536),
+    ({**FAST, **FULL, "BIRD_ENGINE_PROFILE": "bird-35b-fast"}, "bird-35b-fast", "fast.invalid", "fast-alias", 160000),
+])
+def test_relay_and_cli_probe_use_same_profile_even_with_server_alias(monkeypatch, env, profile, host, alias, limit):
+    monkeypatch.setattr(engine, "_PROPS", {})
+    calls = []
+
+    def metadata(req):
+        calls.append((req.url.host, req.url.path))
+        if req.url.path == "/props":
+            return httpx.Response(404)
+        return httpx.Response(200, json={"data": [{"id": "other", "max_model_len": 8192},
+                                                 {"id": alias, "max_model_len": 32768}]})
+
+    cfg = relay.config_from(env, b"a" * 32)
+    assert cfg.profile == profile and cfg.upstream.context == limit
+    assert relay.config_from(env, b"a" * 32, upstream=relay.endpoint(env)).profile == profile
+    assert cfg.upstream.base_url.rstrip("/") == f"https://{host}/v1"
+    gateway = relay.Relay(cfg, relay.Counters(None), upstream=lambda: None)
+    sent, _ = relay.shape({"model": "chosen-by-client"}, cfg, gateway.served)
+    assert sent["model"] == alias
+    with httpx.Client(transport=httpx.MockTransport(metadata)) as client:
+        assert engine.served_context(env, client=client) == 32768
+    assert calls == [(host, "/props"), (host, "/v1/models")]
+
+
+@pytest.mark.parametrize(("available", "profile"), [
+    (FAST, "bird-35b"), (FULL, "bird-35b-fast"), ({**FAST, **FULL}, "org/full-model"),
+    ({**FAST, **FULL, "BIRD_BASE_URL": "https://small.invalid/v1"}, "bird-s-4b"),
+])
+def test_missing_or_unknown_forced_profile_never_falls_back(available, profile):
+    env = {**available, "BIRD_ENGINE_PROFILE": profile}
+    cfg = relay.config_from(env, b"a" * 32)
+    assert cfg.upstream is None
+    transport = httpx.MockTransport(lambda req: pytest.fail("unexpected model probe"))
+    with httpx.Client(transport=transport) as client:
+        assert engine.served_context(env, client=client) is None
 
 
 def test_configured_cap_applies_to_cached_probe_and_never_raises_smaller_slot(monkeypatch):
@@ -22,6 +72,15 @@ def test_configured_cap_applies_to_cached_probe_and_never_raises_smaller_slot(mo
         assert engine.served_context(smaller, client=client, now=lambda: 1) == 65536
         assert engine.served_context(ENV, client=client, now=lambda: 301) == 32768
         assert calls == ["/props", "/props"]
+
+
+@pytest.mark.parametrize("per_seq,expected", [(65536, 65536), (False, 160000), (True, 160000), (0, 160000)])
+def test_gguf_prefers_explicit_per_request_limit_without_dividing_shared_pool(monkeypatch, per_seq, expected):
+    monkeypatch.setattr(engine, "_PROPS", {})
+    props = {"default_generation_settings": {"n_ctx": 160000}, "n_ctx_per_seq": per_seq, "total_slots": 2}
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json=props))
+    with httpx.Client(transport=transport) as client:
+        assert engine.served_context(ENV, client=client) == expected
 
 
 def test_explicit_window_skips_probe_without_overriding_the_deployment(monkeypatch):

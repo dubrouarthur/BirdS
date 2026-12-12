@@ -374,6 +374,7 @@ class Config:
     thinking: str = "off"
     read_timeout_s: float = 280.0
     sampling: dict = field(default_factory=lambda: dict(CODE_SAMPLING))
+    profile: str = "bird-35b-fast"  # Bird registry id, independent of the model server's alias
 
 
 def _env_int(env, name: str, default: int, lo: int, hi: int) -> int:
@@ -383,11 +384,21 @@ def _env_int(env, name: str, default: int, lo: int, hi: int) -> int:
         return default
 
 
-def endpoint(env):
-    """Resolve the same deployment for the CLI's probe and the model relay."""
+def deployment(env):
+    """Resolve the same profile and endpoint for Qwen Code, health and the relay."""
     from birds.harness import models
 
-    return models.endpoint(models.spec("bird-35b-fast"), env) or models.endpoint(models.spec("bird-35b"), env)
+    requested = str(env.get("BIRD_ENGINE_PROFILE") or "").strip().lower()
+    for key in ("bird-35b-fast", "bird-35b"):
+        if not requested or requested == key:
+            ep = models.endpoint(models.spec(key), env)
+            if ep is not None:
+                return key, ep
+    return "", None
+
+
+def endpoint(env):
+    return deployment(env)[1]
 
 
 def context_limit(env, served: int | None) -> int | None:
@@ -406,11 +417,14 @@ def output_limit(env, window: int | None) -> int:
 
 def config_from(env, secret: bytes, upstream=None) -> Config:
     """The relay's settings from the environment (names in docs/ENGINE.md « Variables »)."""
+    profile, configured = deployment(env)
     if upstream is None:
-        upstream = endpoint(env)
+        upstream = configured
+    elif upstream != configured:
+        profile = "bird-35b" if getattr(upstream, "model", "") == "bird-35b" else "bird-35b-fast"
     thinking = str(env.get("BIRD_ENGINE_THINKING") or "off").strip().lower()
     window = context_limit(env, getattr(upstream, "context", None))
-    return Config(key=relay_key(secret), upstream=upstream, max_tokens=output_limit(env, window),
+    return Config(key=relay_key(secret), upstream=upstream, profile=profile, max_tokens=output_limit(env, window),
                   rpm=_env_int(env, "BIRD_ENGINE_RPM", 30, 1, 600),
                   tokens_hour=_env_int(env, "BIRD_ENGINE_TOKENS_HOUR", 1_500_000, 10_000, 100_000_000),
                   tokens_day=_env_int(env, "BIRD_ENGINE_TOKENS_DAY", 10_000_000, 10_000, 1_000_000_000),

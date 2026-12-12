@@ -5,8 +5,8 @@ environment only, never from a file in the repository, never printed:
 
 - ``OVH_AUTH=oauth2``: an OVH service account. ``POST https://www.ovh.com/auth/oauth2/token``
   (``grant_type=client_credentials``, ``scope=all``) with HTTP Basic ``OVH_CLIENT_ID`` / ``OVH_CLIENT_SECRET``, then
-  ``Authorization: Bearer`` on ``https://eu.api.ovh.com/1.0``. In the Claude session the proxy injects the client id
-  and secret: leave both unset and the placeholder ``proxy-injected`` is sent.
+  ``Authorization: Bearer`` on ``https://eu.api.ovh.com/1.0``. Also accepts the pair OVH_CLIENT / OVH_SECRET.
+  If neither pair is set, a configured proxy can replace the placeholder ``proxy-injected``.
 - ``OVH_AUTH=classic``: ``OVH_APPLICATION_KEY`` / ``OVH_APPLICATION_SECRET`` / ``OVH_CONSUMER_KEY``, each call signed
   (``X-Ovh-Signature: "$1$" + sha1(AS+CK+METHOD+URL+BODY+TS)``, the server time from ``/auth/time``).
 - ``OVH_AUTH=token``: an AI token (``OVH_AI_TOKEN``, role ``ai_training_operator``) as a Bearer on the regional AI
@@ -47,7 +47,8 @@ REGION = "GRA"
 PLACEHOLDER = "proxy-injected"
 REDACTED = "«redacted»"
 SECRET_ENV = ("OVH_AI_TOKEN", "OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY", "OVH_CLIENT_ID",
-              "OVH_CLIENT_SECRET", "OVH_AI_ENDPOINTS_TOKEN", "HF_TOKEN", "BIRD_S3_ACCESS", "BIRD_S3_SECRET")  # fmt: skip
+              "OVH_CLIENT_SECRET", "OVH_CLIENT", "OVH_SECRET", "OVH_AI_ENDPOINTS_TOKEN", "HF_TOKEN",
+              "BIRD_S3_ACCESS", "BIRD_S3_SECRET")  # fmt: skip
 SECRET_HEADERS = {"authorization", "x-ovh-application", "x-ovh-consumer", "x-ovh-signature", "x-amz-security-token"}
 SECRET_KEYS = {"access", "secret", "secretkey", "accesskey", "access_token", "token", "password", "value_secret"}
 
@@ -180,8 +181,13 @@ class Auth:
     def bearer(self) -> str:
         if self._bearer and time.time() < self._bearer_until:
             return self._bearer
-        cid = self.env.get("OVH_CLIENT_ID") or PLACEHOLDER
-        csec = self.env.get("OVH_CLIENT_SECRET") or PLACEHOLDER
+        cid, csec = (self.env.get(k, "").strip() for k in ("OVH_CLIENT_ID", "OVH_CLIENT_SECRET"))
+        if not (cid or csec):
+            cid, csec = (self.env.get(k, "").strip() for k in ("OVH_CLIENT", "OVH_SECRET"))
+        if bool(cid) != bool(csec):
+            raise OvhError("Incomplete OVH OAuth2 credentials")
+        if not cid:
+            cid = csec = PLACEHOLDER
         basic = base64.b64encode(f"{cid}:{csec}".encode()).decode()
         data = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": "all"}).encode()
         st, _, body = http("POST", OAUTH_URL, {"Authorization": "Basic " + basic,

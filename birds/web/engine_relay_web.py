@@ -106,5 +106,6 @@ def register(app: FastAPI, settings, *, env=None, relay: relay_mod.Relay | None 
         # the admission asks the shared store and a whole answer waits for the model: never on the event loop
         return send(await run_in_threadpool(r.complete, request.headers.get("authorization"), raw))
 
+    app.state.engine_profile = relay.cfg.profile if relay is not None else relay_mod.deployment(env)[0]
     app.state.engine_relay = get
     return relay

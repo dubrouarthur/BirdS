@@ -508,13 +508,60 @@ llama_fits() {
   fi
   die "Bird 35B demande $need Go de mémoire ou plus ; cette machine en a $RAM_GB. Bird-S-4B, lui, y tourne : relancez sans BIRD_SERVED_MODEL."
 }
-# gguf_first QUANT : le fichier que llama.cpp ouvre pour Bird 35B, relatif à GGUF_DIR : le premier morceau
-# (…-00001-of-0000N.gguf), sinon le fichier unique ; vide s'il n'est pas encore là
+# gguf_first QUANT : le premier morceau d'une série complète, sinon un véritable fichier unique.
+# Un téléchargement interrompu peut laisser n'importe quel sous-ensemble des morceaux dans le cache.
 gguf_first() {
   [ -d "$GGUF_DIR" ] || return 0
-  f="$(cd "$GGUF_DIR" && find . -path ./.cache -prune -o -type f -name "*$1*-00001-of-*.gguf" -print 2>/dev/null | sort | head -n 1)"
-  [ -n "$f" ] || f="$(cd "$GGUF_DIR" && find . -path ./.cache -prune -o -type f -name "*$1*.gguf" ! -name "mmproj*" -print 2>/dev/null | sort | head -n 1)"
-  printf '%s' "${f#./}"
+  "${PY:-python3}" -I - "$GGUF_DIR" "$1" "${2:-}" <<'PY_GGUF'
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+
+root, quant = Path(sys.argv[1]), sys.argv[2]
+files = set()
+for directory, dirs, names in os.walk(root):
+    dirs[:] = [d for d in dirs if d != ".cache"]
+    for name in names:
+        if quant not in name or not name.endswith(".gguf") or name.startswith("mmproj"):
+            continue
+        path = Path(directory) / name
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_size:
+            files.add(path.relative_to(root))
+
+single = missing = None
+for path in sorted(files):
+    if "-of-" not in path.name:
+        single = single or path
+        continue
+    match = re.fullmatch(r"(.+)-00001-of-([0-9]{5})\.gguf", path.name)
+    if not match or not int(match[2]):
+        continue
+    prefix, total = match.groups()
+    for i in range(1, int(total) + 1):
+        if path.with_name(f"{prefix}-{i:05d}-of-{total}.gguf") not in files:
+            missing = f"{i}/{int(total)}"
+            break
+    else:
+        print(path)
+        break
+else:
+    if single:
+        print(single)
+    elif missing and sys.argv[3] == "check":
+        print(f"Morceau {missing} manquant ou vide.", file=sys.stderr)
+PY_GGUF
+}
+gguf_check() {
+  GGUF_FILE="$(gguf_first "$1" check)"
+  [ -n "$GGUF_FILE" ] || die "Bird 35B ($1) incomplet : un fichier du modèle manque ou est vide. Relancez l'installation pour reprendre le téléchargement."
+  [ -f "$GGUF_DIR/$MMPROJ_FILE" ] && [ -s "$GGUF_DIR/$MMPROJ_FILE" ] \
+    || die "Le fichier de vision de Bird 35B manque ou est vide. Relancez l'installation pour reprendre le téléchargement."
 }
 # llama_on ACCÉLÉRATION : ce qui fait les calculs, en clair
 llama_on() {
@@ -611,18 +658,19 @@ get_gguf() {
 # en sortie (le premier morceau, que llama.cpp ouvre). Un téléchargement interrompu reprend où il s'était arrêté.
 get_gguf_parts() {
   HF="$VENV/bin/hf"
+  first="$(gguf_first "$1")"
+  if [ -n "$first" ] && [ -f "$GGUF_DIR/$MMPROJ_FILE" ] && [ -s "$GGUF_DIR/$MMPROJ_FILE" ]; then
+    # Un cache complet reste utilisable hors ligne. Revérifier les fichiers après une mise à jour, même interrompue.
+    if [ ! -x "$HF" ]; then GGUF_FILE="$first"; return 0; fi
+    { "$HF" download "$GGUF_REPO" --include "*$1*" --local-dir "$GGUF_DIR" >/dev/null \
+      && "$HF" download "$GGUF_REPO" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null; } 2>>"$LOGS/llama-install.log" \
+      || say "Hugging Face indisponible. Vérification des fichiers déjà téléchargés."
+    gguf_check "$1"
+    return 0
+  fi
   if [ ! -x "$HF" ]; then
     "$VENV/bin/python" -m pip install -q huggingface_hub >>"$LOGS/llama-install.log" 2>&1 \
       || die "Installation de l'outil Hugging Face impossible. Journal : $LOGS/llama-install.log"
-  fi
-  first="$(gguf_first "$1")"
-  if [ -n "$first" ] && [ -s "$GGUF_DIR/$MMPROJ_FILE" ]; then
-    # déjà là : une vérification rapide (un morceau manquant est complété), et sans réseau on garde les fichiers
-    { "$HF" download "$GGUF_REPO" --include "*$1*" --local-dir "$GGUF_DIR" >/dev/null \
-      && "$HF" download "$GGUF_REPO" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null; } 2>>"$LOGS/llama-install.log" \
-      || say "Vérification auprès de Hugging Face impossible (réseau ou connexion) : le modèle déjà téléchargé est utilisé."
-    GGUF_FILE="$first"
-    return 0
   fi
   llama_hf_login
   need="$(llama_need "$1")"; gb="${need#*|}"  # les morceaux, la vision et une marge
@@ -640,8 +688,7 @@ get_gguf_parts() {
     need_space "$BIRD_HOME" 1 "finir le téléchargement du modèle (il reprendra où il s'est arrêté)"  # disque plein ?
     die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès à $GGUF_REPO (hf auth login)."
   fi
-  GGUF_FILE="$(gguf_first "$1")"
-  [ -n "$GGUF_FILE" ] || die "Aucun fichier $1 de Bird 35B dans $GGUF_REPO : choisissez l'autre avec BIRD_GGUF (Q4_K_M ou Q8_0)."
+  gguf_check "$1"
 }
 # llama_key : une clé aléatoire pour l'API du modèle (fichier 0600, réutilisée) et l'en-tête que curl lit dans un fichier
 llama_key() {

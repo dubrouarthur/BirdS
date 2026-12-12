@@ -137,14 +137,14 @@ def _tools(agent, subject, prompt, request):
     return tools, search
 
 
-def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, preferences):
+def _run_cli(active, ctx, run, prompt, lang, tools, subject, deadline, tokens, preferences, *, profile):
     offered = ["todo_write", "skill"] + ["mcp__bird__" + name for name in (
         *writers(subject), "calculate", "lookup_entity", "read_page", "web_search")
         if name in writers(subject) or name == "calculate" or name in tools]
     names = voice.resolve(offered, MODE, False)
     if "read_page" in names:
         names["web_fetch"] = names["read_page"]
-    system = voice.compose(MODE, lang, tools=offered, machine=False,
+    system = voice.compose(MODE, lang, model=profile, tools=offered, machine=False,
                            web="on" if "web_search" in tools else "off-person")
     system += ("\nYou own this request until your final answer. A tool result is an observation, not the end of "
                "the task. Check the file against the request, inspect any reported defects, correct the same "
@@ -334,7 +334,7 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
         owner_key = session.owner_key(secret, account)
         mcp_token, record = session.open_session(
             db, secret, owner=owner_key, cid=project, turn=turn, mode=MODE, machine=relay.machine_key(target.machine),
-            lang=lang, request=prompt, tools=sorted(tools), model="bird-35b-fast", runner_ask=False,
+            lang=lang, request=prompt, tools=sorted(tools), model=gateway.cfg.profile, runner_ask=False,
             web="bird" if "web_search" in tools else "off",
             context={"office_subject": writers(subject)[0], "office_pair": subject == PAIR, "search_scope": search},
             budget=modes.Budget(budget.generations, budget.calls, seconds, budget.file_bytes, budget.per_minute))
@@ -352,7 +352,7 @@ def drive(*, settings, owner, state, agent, request, ctx, prompt, lang, subject)
             stage, started = "office_cli", True
             _run_cli(active, ctx, run, prompt, lang, tools, subject,
                      min(ctx.deadline - 25, time.monotonic() + seconds), (token, mcp_token),
-                     getattr(request, "personal", None))
+                     getattr(request, "personal", None), profile=gateway.cfg.profile)
         stage = "office_collect"
         office_delivery.collect(db, tid, owner_key, agent.cfg.workspace, run)
         _check_delivery(run, subject, agent.cfg.workspace, getattr(ctx, "max_inline_file_bytes", None), lang)

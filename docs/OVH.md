@@ -25,7 +25,8 @@ Outils :
    projet 2d4d1472afc3479f9e61066174832f9e ». Un projet en crédit d'essai peut demander de passer en projet payant
    (moyen de paiement enregistré) pour débloquer les GPU ; le crédit de 200 € reste consommé en premier.
 2. **Authentification.** Un compte de service OAuth2 (déjà en place dans la session : le proxy injecte l'identifiant
-   et le secret, `OVH_AUTH=oauth2`). Hors session : `OVH_CLIENT_ID` / `OVH_CLIENT_SECRET`, ou les clés classiques
+   et le secret, `OVH_AUTH=oauth2`). Les paires `OVH_CLIENT_ID` / `OVH_CLIENT_SECRET` et `OVH_CLIENT` / `OVH_SECRET`
+   sont acceptées dans cet ordre. Les clés classiques utilisent
    `OVH_APPLICATION_KEY` / `OVH_APPLICATION_SECRET` / `OVH_CONSUMER_KEY` (`OVH_AUTH=classic`, signature calculée
    localement). Si aucune ne peut être injectée, créer un **jeton IA** : Public Cloud › AI & Machine Learning ›
    AI Dashboard › onglet Tokens › « Create a token », rôle *AI Training Operator*, région GRA, label `project=birds`

@@ -10,7 +10,7 @@ from birds.harness.llm import Cancelled
 from birds.web import atelier_turn, office_turn
 from birds.web.backends import ChatRequest
 from birds.web.studio import identity
-from birds.workshop import engine
+from birds.workshop import engine, relay
 from birds.workshop.workspace import WorkspaceError
 from tests.test_atelier_turn import OWNER, scenario  # noqa: F401
 
@@ -59,6 +59,36 @@ def test_server_binds_the_same_user_and_switches(monkeypatch):
     assert not hasattr(atelier_turn.bind(req, settings), "office")
     user.user_id = None
     assert atelier_turn.bind(req, settings) is None
+
+
+def _set_relay(state, profile):
+    env = {"BIRD_MODEL_35B_BASE_URL": "https://full.invalid/v1", "BIRD_MODEL_35B": "org/full-model",
+           "BIRD_MODEL_35B_FAST_BASE_URL": "https://fast.invalid/v1", "BIRD_MODEL_35B_FAST": "fast-alias",
+           "BIRD_ENGINE_PROFILE": profile}
+    cfg = relay.config_from(env, b"a" * 32)
+    gateway = relay.Relay(cfg, relay.Counters(None), upstream=lambda: None)
+    state.engine_relay = lambda: gateway
+
+
+@pytest.mark.parametrize(("profile", "other"), [("bird-35b", "bird-35b-fast"), ("bird-35b-fast", "bird-35b")])
+def test_chat_and_relay_must_use_the_same_canonical_profile(scenario, monkeypatch, profile, other):  # noqa: F811
+    state = scenario[0]["state"]
+    _set_relay(state, profile)
+    monkeypatch.setenv("BIRD_ATELIER", "1")
+    monkeypatch.setenv("BIRD_ENGINE_MODES", "atelier,work-docs:owner")
+    monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
+    user = Obj(user_id=OWNER[5:], email="test@example.org")
+    monkeypatch.setattr(identity, "current", lambda _: user)
+    settings = Obj(admin_emails={user.email})
+    req = Obj(app=Obj(state=state))
+    for key in (other, "bird-s-4b", state.engine_relay().served):
+        assert atelier_turn.bind(req, settings, model_key=key) is None
+    assert callable(atelier_turn.bind(req, settings, model_key=profile).office)
+    settings.admin_emails.clear()
+    bound = atelier_turn.bind(req, settings, model_key=profile)
+    assert callable(bound) and not hasattr(bound, "office")
+    user.user_id = None
+    assert atelier_turn.bind(req, settings, model_key=profile) is None
 
 
 def _request(**opts):
@@ -203,10 +233,44 @@ def test_unusable_latest_document_does_not_confirm_a_previous_version(tmp_path):
     assert run.report["atelier_incomplete"] and run.files == ["bird_out/x.docx"]
 
 
-def test_no_machine_charge_while_model_is_known_down(scenario, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("mode", ["atelier", "work-docs"])
+def test_full_session_uses_relay_profile_and_ignores_paused_fast(scenario, tmp_path, monkeypatch, mode):  # noqa: F811
+    args, spec, db, ws = scenario
+    _set_relay(args["state"], "bird-35b")
+    args["state"].hosted = Obj(status={"bird-35b-fast": Obj(value="down", clock=lambda: 60, at=50, ttl=30)})
+    create = db.create_session
+    sessions = []
+    compose = office_turn.voice.compose
+    profiles = []
+
+    def capture_voice(*args, **kwargs):
+        profiles.append(kwargs.get("model"))
+        return compose(*args, **kwargs)
+
+    monkeypatch.setattr(office_turn.voice, "compose", capture_voice)
+
+    def capture(record):
+        sessions.append((record["mode"], record["model"]))
+        create(record)
+
+    monkeypatch.setattr(db, "create_session", capture)
+    if mode == "work-docs":
+        args = {k: v for k, v in args.items() if k not in ("projects", "token", "history")}
+        args.update(request=_request(), agent=_agent(tmp_path), prompt=PROMPT, subject="make_deck")
+        monkeypatch.setattr(office_turn, "OfficeWorkspace", lambda *a, **kw: ws)
+        assert office_turn.drive(**args) is not None
+    else:
+        assert atelier_turn.drive(**args) is not None
+    assert spec and sessions == [(mode, "bird-35b")]
+    assert profiles == ["bird-35b"]
+
+
+@pytest.mark.parametrize("profile", ["bird-35b-fast", "bird-35b"])
+def test_no_machine_charge_while_model_is_known_down(scenario, monkeypatch, profile):  # noqa: F811
     args, spec, *_ = scenario
+    _set_relay(args["state"], profile)
     status = Obj(value="down", clock=lambda: 60, at=50, ttl=30)
-    args["state"].hosted = Obj(status={"bird-35b-fast": status})
+    args["state"].hosted = Obj(status={profile: status})
     monkeypatch.setattr(atelier_turn, "manager_for", lambda _: pytest.fail("unnecessary VM"))
     assert atelier_turn.drive(**args) is None and not spec
     status.at = 10

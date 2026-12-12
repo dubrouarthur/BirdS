@@ -4545,7 +4545,7 @@ class HarnessBackend:
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined or back == "file", single=bool(back))  # fmt: skip
                         office_run = None
-                        if (af and self.model_key == "bird-35b-fast" and cplan is None and not edit_image
+                        if (af and self.model_key in ("bird-35b-fast", "bird-35b") and cplan is None and not edit_image
                                 and not joined and not old_names and not kept and request.atelier_turn):
                             from . import office_turn
 

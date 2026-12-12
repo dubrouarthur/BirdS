@@ -3,6 +3,7 @@ gate, teacher specs, mix rules, cold start of an OVH app. Nothing here touches t
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
@@ -63,6 +64,24 @@ def test_paths_of_the_ovh_api_and_of_the_ai_api():
     assert ovh.Auth("token").path(p, "ai/job/abc/log") == "/v1/job/abc/log"
     with pytest.raises(ovh.OvhError):
         ovh.Auth("token").path(p, "user")
+
+
+def test_oauth_alias_pair_trims_whitespace_and_redacts_values(monkeypatch):
+    seen = []
+
+    def http(method, url, headers, data):
+        assert method == "POST" and url == ovh.OAUTH_URL
+        seen.append(base64.b64decode(headers["Authorization"].split()[1]).decode())
+        return 200, {}, b'{"access_token":"fake"}'
+
+    monkeypatch.setattr(ovh, "http", http)
+    env = {"OVH_CLIENT": " alias-id\n", "OVH_SECRET": "alias-value\r\n"}
+    assert ovh.Auth.from_env(env).bearer() == "fake"
+    assert "alias-" not in ovh.redact("alias-id alias-value", ovh.secrets_in_env(env))
+    with pytest.raises(ovh.OvhError, match="Incomplete"):
+        ovh.Auth.from_env({**env, "OVH_CLIENT_ID": "id"}).bearer()
+    assert ovh.Auth.from_env({**env, "OVH_CLIENT_ID": "id", "OVH_CLIENT_SECRET": "key"}).bearer() == "fake"
+    assert seen == ["alias-id:alias-value", "id:key"]
 
 
 def test_redact_hides_headers_env_values_and_inline_secrets():

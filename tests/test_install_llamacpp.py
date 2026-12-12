@@ -415,3 +415,74 @@ def test_bird_35b_downloads_every_part_and_its_vision_and_llama_cpp_opens_the_fi
     # with or without an NVIDIA card, the 35B goes through llama.cpp
     step3 = SH[SH.index("# ---- 3. le modèle (vLLM)") :]
     assert step3.index("elif is_35b; then") < step3.index('BASE_URL="http://127.0.0.1:$VLLM_PORT/v1"')
+
+
+@pytest.fixture
+def q8_cache(tmp_path):
+    root = tmp_path / "home" / "models" / "bird-35b-v3-gguf"
+    parts = root / "Q8_0"
+    parts.mkdir(parents=True)
+    for i in range(1, 11):
+        (parts / f"bird-35b-v3-Q8_0-{i:05d}-of-00010.gguf").write_bytes(b"GGUF")
+    (root / "mmproj-bird-35b-v3-f16.gguf").write_bytes(b"vision")
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    return parts
+
+
+def _download_q8(tmp_path, hf):
+    if hf:
+        fake(tmp_path / "venv" / "bin", "hf", hf)
+    script = (
+        f'set -eu; VENV="{tmp_path / "venv"}"; HF_TOKEN=x; need_space() {{ echo "need=$2"; }}; '
+        'get_gguf_parts Q8_0; echo "file=$GGUF_FILE"'
+    )
+    return run(tmp_path, script, B35)
+
+
+@pytest.mark.parametrize(("part", "empty"), [(1, False), (2, False), (8, True), (10, False)])
+def test_bird_35b_rejects_missing_or_empty_q8_parts_even_if_hf_reports_success(tmp_path, q8_cache, part, empty):
+    piece = q8_cache / f"bird-35b-v3-Q8_0-{part:05d}-of-00010.gguf"
+    if empty:
+        piece.write_bytes(b"")
+    else:
+        piece.unlink()
+    # Neither a different model nor HF's temporary cache can complete this set.
+    (q8_cache / f"other-Q8_0-{part:05d}-of-00010.gguf").write_bytes(b"GGUF")
+    (q8_cache.parent / ".cache").mkdir()
+    (q8_cache.parent / ".cache" / "bird-35b-v3-Q8_0.gguf").write_bytes(b"GGUF")
+    assert not run(tmp_path, "gguf_first Q8_0", B35)
+    out = _download_q8(tmp_path, "exit 0")
+    assert "die: Bird 35B (Q8_0) incomplet" in out and "file=" not in out
+    if part > 1:
+        assert f"Morceau {part}/10 manquant ou vide" in out
+
+
+def test_bird_35b_resumes_q8_after_missing_second_part_and_works_offline(tmp_path, q8_cache):
+    missing = q8_cache / "bird-35b-v3-Q8_0-00002-of-00010.gguf"
+    missing.unlink()
+    out = _download_q8(tmp_path, "exit 1")
+    assert "die:" in out and "file=" not in out
+    expected = "file=Q8_0/bird-35b-v3-Q8_0-00001-of-00010.gguf"
+    out = _download_q8(tmp_path, f'printf GGUF >"{missing}"')
+    assert "need=64" in out and out.endswith(expected)
+    out = _download_q8(tmp_path, "exit 1")
+    assert "need=" not in out and out.endswith(expected)
+    # A failed refresh must not cause the installer to trust its check from before the refresh.
+    out = _download_q8(tmp_path, f': >"{missing}"; exit 1')
+    assert "die: Bird 35B (Q8_0) incomplet" in out and "file=" not in out
+
+
+def test_bird_35b_checks_the_projector_after_download(tmp_path, q8_cache):
+    (q8_cache.parent / "mmproj-bird-35b-v3-f16.gguf").write_bytes(b"")
+    out = _download_q8(tmp_path, "exit 0")
+    assert "fichier de vision" in out and "file=" not in out
+
+
+def test_bird_35b_accepts_complete_q8_cache_or_a_real_single_file_without_hf(tmp_path, q8_cache):
+    assert _download_q8(tmp_path, None) == "file=Q8_0/bird-35b-v3-Q8_0-00001-of-00010.gguf"
+    (q8_cache / "bird-35b-v3-Q8_0-00001-of-00010.gguf").unlink()
+    single = q8_cache.parent / "bird-35b-v3-Q8_0.gguf"
+    single.touch()
+    assert not run(tmp_path, "gguf_first Q8_0", B35)
+    single.write_bytes(b"GGUF")
+    assert _download_q8(tmp_path, None) == "file=bird-35b-v3-Q8_0.gguf"

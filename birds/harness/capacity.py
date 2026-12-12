@@ -170,15 +170,20 @@ def read_context(models_body: dict | None, props_body: dict | None, model: str |
                 v = m.get("context_length")
                 if isinstance(v, int) and not isinstance(v, bool) and v > 0:
                     return v, "ollama"
+    if isinstance(props_body, dict):
+        for src in (props_body, props_body.get("default_generation_settings")):
+            seq = src.get("n_ctx_per_seq") if isinstance(src, dict) else None
+            if type(seq) is int and seq > 0:
+                return seq, "llama.cpp"
     for m in (models_body or {}).get("data", []) if isinstance(models_body, dict) else []:
         if isinstance(m, dict) and (model is None or m.get("id") == model):
             v = m.get("max_model_len")
-            if isinstance(v, int) and v > 0:
+            if type(v) is int and v > 0:
                 return v, "vllm"
     if isinstance(props_body, dict):
         dg = props_body.get("default_generation_settings")
         for v in ((dg or {}).get("n_ctx") if isinstance(dg, dict) else None, props_body.get("n_ctx")):
-            if isinstance(v, int) and v > 0:
+            if type(v) is int and v > 0:
                 return v, "llama.cpp"
     return None, ""
 

@@ -166,7 +166,7 @@ def services(state):
     # A configured relay does not prove that inference is available. Reuse
     # the selector's fresh evidence without waking a GPU on a panel read.
     hosted = getattr(state, "hosted", None)
-    status = getattr(hosted, "status", {}).get("bird-35b-fast")
+    status = getattr(hosted, "status", {}).get(gateway.cfg.profile)
     if status and status.value == "down" and status.clock() - status.at < status.ttl:
         return gateway, db, "no_relay"
     return gateway, db, "no_store" if db is None else ""
@@ -181,7 +181,7 @@ def _trace(stage, outcome, reason, *, ms=0, steps=0, commits=0):
         pass
 
 
-def bind(request, settings):
+def bind(request, settings, model_key=None):
     from .studio import identity
 
     if not engine.enabled(owner=True) or not route.allowed("BIRD_ATELIER", owner=True):
@@ -194,6 +194,15 @@ def bind(request, settings):
         return None
     owner = f"user:{ident.user_id}"
     state = request.app.state
+    if model_key is not None:
+        # A deployment has one fixed upstream. Never run a selected model's work on a different one.
+        profile = getattr(state, "engine_profile", None)
+        if profile is None:
+            getter = getattr(state, "engine_relay", None)
+            gateway = getter() if getter else None
+            profile = gateway.cfg.profile if gateway else None
+        if model_key != profile:
+            return None
 
     def execute(**kw):
         return drive(settings=settings, owner=owner, state=state, **kw)
@@ -358,7 +367,7 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
         mcp_token, record = session.open_session(
             db, secret, owner=session.owner_key(secret, owner[5:]), cid=project, turn=turn_id, mode="atelier",
             machine=relay.machine_key(target.machine), lang=lang, request=words if web_tools else prompt,
-            tools=sorted(allowed), model="bird-35b-fast", web="bird" if web_tools else "off",
+            tools=sorted(allowed), model=gateway.cfg.profile, web="bird" if web_tools else "off",
             context=context if web_tools else None,
             engine_tools=engine.MACHINE_TOOLS, extras=refs,
             budget=modes.Budget(budget.generations, budget.calls, seconds))
@@ -370,7 +379,8 @@ def drive(*, settings, owner, state, agent, request, ctx, projects, token, promp
                                    budget_s=seconds, max_turns=budget.generations, max_tools=budget.calls, lang=lang,
                                    web=False, counters=gateway.counters,
                                    mcp={"url": ORIGIN + "/api/engine/mcp", "token": mcp_token, "more": bool(refs)})
-        system = voice.compose("atelier", lang, tools=engine.MACHINE_TOOLS, web="on" if web_tools else "off-admin")
+        system = voice.compose("atelier", lang, model=gateway.cfg.profile, tools=engine.MACHINE_TOOLS,
+                               web="on" if web_tools else "off-admin")
         system += atelier_sources.instructions(web_tools, policy)
         system += (f"\nBudget: {seconds}s, {budget.generations} turns, {budget.calls} tool calls. "
                    "You decide when to end the turn. Saving a file or passing a check is not a stop signal. "

@@ -251,7 +251,8 @@ def test_private_runner_must_also_be_usable_by_chat(tmp_path, monkeypatch, chang
     monkeypatch.setenv("BIRD_ATELIER_RAILWAY_ENVIRONMENT", atelier_turn.ENVIRONMENT)
     machine = SimpleNamespace(ready=True, url="https://machine.invalid", token="private")
     monkeypatch.setattr(atelier_turn, "manager_for", lambda settings: SimpleNamespace(peek=lambda *_: machine))
-    c.app.state.engine_relay = lambda: SimpleNamespace(health=lambda: {"upstream": True})
+    c.app.state.engine_relay = lambda: SimpleNamespace(
+        health=lambda: {"upstream": True}, cfg=SimpleNamespace(profile="bird-35b-fast"))
     c.app.state.engine = {"store": object()}
     token = new_project(c, 1)
 

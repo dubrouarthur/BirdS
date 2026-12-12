@@ -11,7 +11,10 @@ Uses the profile's usual environment (default BIRD_MODEL_35B_FAST_BASE_URL and B
 BIRD_MODEL_35B_FAST_API_KEY in this process. No other API key or URL is used in that mode.
 Only --live sends requests. At most two metadata reads and 36 bounded generations, no retries.
 --words sizes the synthetic payload, never the server context. --expect-context checks the served
-window (/props per slot or /v1/models), even if the configured client limit differs.
+window per request, even if the configured client limit or advertised window differs. A reported
+n_ctx_per_seq takes priority. Never divide the window by slots or use the training context.
+The benchmark checks the configured service ID against the advertised IDs before generating.
+Missing metadata stays null. --require-model-id also stops if no ID can be verified.
 
 Compare matching rows across runs on an idle endpoint with a fresh prefix cache. Cold = distinct
 seeded prefixes, warm = immediate replay, never a claim about replica startup or a cache hit.
@@ -41,7 +44,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from birds.harness import capacity, chatroute, llm, models
+from birds.harness import chatroute, llm, models
 from birds.harness.template import TemplateTokenizer
 from scripts.measure_energy import synthetic_message
 
@@ -57,6 +60,78 @@ def _metadata(client, path):
         return data if isinstance(data, dict) else {}
     except (httpx.HTTPError, ValueError):
         return {}
+
+
+def _positive(*values):
+    return next((v for v in values if type(v) is int and 0 < v <= 2**31 - 1), None)
+
+
+def _ids(*values):
+    return {
+        s
+        for value in values
+        for s in (value if isinstance(value, list) else [value])
+        if isinstance(s, str) and s.strip()
+    }
+
+
+def _other_profile(spec, names):
+    return any(
+        name.casefold() == other.served.casefold()
+        for name in names
+        for other in models.REGISTRY.values()
+        if other.key != spec.key
+    )
+
+
+def _inspect(report, spec, endpoint, props, served):
+    """Keep only counters and comparisons. Model paths, IDs and arbitrary metadata can be private."""
+    data = served.get("data")
+    rows = [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+    advertised = [(r, _ids(r.get("id"), r.get("aliases"))) for r in rows]
+    chosen = next(((r, names) for r, names in advertised if endpoint.model in names), None)
+    aliases = _ids(
+        props.get("model_alias"), props.get("model_aliases"), props.get("served_model_name"), props.get("model_id")
+    )
+    listed = any(names for _, names in advertised)
+    if (not chosen and (listed or (aliases and endpoint.model not in aliases))) or _other_profile(
+        spec, (chosen[1] if chosen else set()) | aliases
+    ):
+        report["model_id_verified"] = False
+        return "served_model_id_mismatch"
+    report["model_id_verified"] = True if chosen or aliases else None
+    row = chosen[0] if chosen else {}
+    meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+    defaults = props.get("default_generation_settings")
+    defaults = defaults if isinstance(defaults, dict) else {}
+    # A sequence limit is authoritative even when another field describes a larger engine window.
+    # A vLLM scheduler's sequence ceiling is not a fixed number of llama.cpp slots.
+    seq = _positive(
+        props.get("n_ctx_per_seq"), defaults.get("n_ctx_per_seq"), row.get("n_ctx_per_seq"), meta.get("n_ctx_per_seq")
+    )
+    slot = _positive(defaults.get("n_ctx"))
+    maximum = _positive(row.get("max_model_len"), meta.get("max_model_len"))
+    raw = _positive(props.get("n_ctx"), row.get("n_ctx"), meta.get("n_ctx"))
+    announced = maximum or slot or raw
+    context = seq or slot or maximum or raw
+    source = "vllm" if maximum and not (seq or slot) else "llama.cpp"
+    report.update(
+        served_context=context,
+        context_source=source if context else None,
+        advertised_context=announced,
+        context_matches_advertised=context == announced if announced else None,
+        configured_context=endpoint.context,
+        context_matches_configured=context == endpoint.context if context and endpoint.context else None,
+        n_ctx_per_seq=seq,
+        n_ctx_total=_positive(props.get("n_ctx_total"), row.get("n_ctx_total"), meta.get("n_ctx_total")),
+        slots=_positive(
+            props.get("total_slots"), props.get("n_parallel"), row.get("total_slots"), meta.get("total_slots")
+        ),
+        max_num_seqs=_positive(row.get("max_num_seqs"), meta.get("max_num_seqs"), props.get("max_num_seqs")),
+        max_num_batched_tokens=_positive(
+            row.get("max_num_batched_tokens"), meta.get("max_num_batched_tokens"), props.get("max_num_batched_tokens")
+        ),
+    )
 
 
 def _request(endpoint, tokenizer, words, tokens, rng):
@@ -150,11 +225,11 @@ def _aggregate(batches):
 
 
 def _run(args, report, transport):
+    from scripts.code_arms_eval import ENDPOINT
+
     spec = models.REGISTRY[args.profile]
     if args.bird_fast:
         # Pin the destination, route and model, even in a checkout with a different default provider.
-        from scripts.code_arms_eval import ENDPOINT
-
         key = os.environ.get(spec.env_key, "").strip()
         if not key:
             return "missing_bird_fast_secret"
@@ -167,6 +242,10 @@ def _run(args, report, transport):
     url = httpx.URL(base)
     if not models._inference_endpoint(str(url)) or url.raw_path != b"/v1" or url.fragment:
         return "invalid_hf_path"
+    if _other_profile(spec, {endpoint.model}) or (
+        spec.key != models.BIRD_35B_FAST.key and url.host == httpx.URL(ENDPOINT).host
+    ):
+        return "configured_service_belongs_to_another_profile"
     headers = {"Authorization": f"Bearer {endpoint.api_key}"} if endpoint.api_key else {}
     route = "/v1/chat/completions" if endpoint.route == "chat" else "/v1/completions"
     rng = random.Random(args.seed)
@@ -181,18 +260,15 @@ def _run(args, report, transport):
         ) as client,
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
-        # Open two idle connections before the timed trials. Extract only numeric capacity, never raw metadata.
+        # Open two idle connections before the timed trials. Never print raw metadata.
         props, served = pool.map(lambda path: _metadata(client, path), ("/props", "/v1/models"))
-        context, source = capacity.read_context(served, props, endpoint.model)
-        slots = props.get("total_slots")
-        report.update(
-            route=route,
-            served_context=context,
-            context_source=source or None,
-            configured_context=endpoint.context,
-            slots=slots if _number(slots) else None,
-        )
-        if args.expect_context and args.expect_context != context:
+        report["route"] = route
+        error = _inspect(report, spec, endpoint, props, served)
+        if error:
+            return error
+        if args.require_model_id and not report["model_id_verified"]:
+            return "served_model_id_unverified"
+        if args.expect_context and args.expect_context != report["served_context"]:
             return "served_context_unverified_or_different"
         for words in args.words:
             for n in (1, 2):
@@ -217,6 +293,9 @@ def main(argv=None, *, transport=None):
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--seed", type=int, default=20261212)
     parser.add_argument("--expect-context", type=int)
+    parser.add_argument(
+        "--require-model-id", action="store_true", help="Require a matching service ID before generation"
+    )
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     if args.bird_fast and args.profile != models.BIRD_35B_FAST.key:
@@ -236,6 +315,7 @@ def main(argv=None, *, transport=None):
         max_tokens=args.tokens,
         rounds=args.rounds,
         expect_context=args.expect_context,
+        require_model_id=args.require_model_id,
         planned_generations=count,
         rows=[],
     )
@@ -252,6 +332,16 @@ def main(argv=None, *, transport=None):
             error = "invalid_config_or_stream"
         if error:
             report["error"] = error
+            if error in {
+                "configured_service_belongs_to_another_profile",
+                "served_model_id_mismatch",
+                "served_model_id_unverified",
+            }:
+                spec = models.REGISTRY[args.profile]
+                report["hint"] = (
+                    "Check --profile and the endpoint's served model ID. "
+                    f"Use {spec.env_base} and {spec.env_model} for a custom service without --bird-fast."
+                )
     payload = json.dumps(report, indent=2, allow_nan=False) + "\n"
     if args.out:
         args.out.write_text(payload, encoding="utf-8")

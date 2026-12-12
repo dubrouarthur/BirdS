@@ -143,6 +143,8 @@ def test_hf_chat_flow_replays_pairs_and_excludes_all_content(tmp_path):
     assert not any(word in raw for word in ["private", "fake-secret", "server-alias", "Recopie", *prompts])
     report = json.loads(raw)
     assert report["served_context"] == 8192 and report["configured_context"] == 65536 and report["slots"] == 2
+    assert report["context_matches_configured"] is False
+    assert report["model_id_verified"] is None and report["n_ctx_per_seq"] is None
     assert [(r["concurrent"], r["phase"], r["cached_tokens"]) for r in report["rows"]] == [
         (1, "cold", 0),
         (1, "warm", 88),
@@ -242,3 +244,112 @@ def test_pinned_fast_checks_only_the_fixed_origin_without_exposing_credentials(m
     report = capsys.readouterr().out
     assert all(value not in report for value in (ENDPOINT, "response-marker", "fake-secret"))
     assert calls.count("/v1/chat/completions") == 6 and len(calls) == 8
+
+
+def _probe(capsys, *, props=None, rows=None, flags=(), success=False):
+    def serve(req):
+        if req.url.path == "/props":
+            return httpx.Response(200, json=props or {})
+        if req.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": rows or []})
+        assert success, "generation before the model and context were verified"
+        return stream({"choices": [{"delta": {"content": "ok"}}]})
+
+    assert bench.main([*ARGS, *flags], transport=httpx.MockTransport(serve)) == int(not success)
+    raw = capsys.readouterr().out
+    assert not any(private in raw for private in ("private", "server-alias", "fake-secret"))
+    report = json.loads(raw)
+    assert len(report["rows"]) == (4 if success else 0)
+    return report
+
+
+def test_per_sequence_window_beats_larger_announced_context(capsys):
+    props = {"default_generation_settings": {"n_ctx": 160000}, "n_ctx_per_seq": 65536, "total_slots": 2}
+    rows = [{"id": "server-alias", "max_model_len": 160000}]
+    bad = _probe(capsys, props=props, rows=rows, flags=["--expect-context", "160000"])
+    assert bad["error"] == "served_context_unverified_or_different"
+    assert bad["advertised_context"] == 160000 and bad["context_matches_advertised"] is False
+    assert bad["served_context"] == bad["n_ctx_per_seq"] == 65536 and bad["context_matches_configured"] is True
+    assert bad["slots"] == 2 and bad["model_id_verified"] is True
+    good = _probe(capsys, props=props, rows=rows, flags=["--expect-context", "65536"], success=True)
+    assert good["served_context"] == 65536 and good["context_source"] == "llama.cpp"
+
+
+def test_only_the_requested_model_supplies_scheduler_limits(capsys):
+    rows = [
+        {"id": "bird-35b", "max_model_len": 32000, "max_num_seqs": 64},
+        {
+            "id": "private-model",
+            "aliases": ["server-alias"],
+            "max_model_len": 65536,
+            "max_num_seqs": 16,
+            "max_num_batched_tokens": 8192,
+        },
+    ]
+    report = _probe(capsys, rows=rows, flags=["--require-model-id"], success=True)
+    assert report["context_matches_configured"] and report["context_matches_advertised"]
+    assert report["max_num_seqs"] == 16 and report["max_num_batched_tokens"] == 8192
+    assert report["slots"] is None and report["context_source"] == "vllm"
+
+
+def test_props_alias_is_sufficient_but_training_window_and_invalid_counters_are_not(capsys):
+    props = {
+        "model_alias": "server-alias",
+        "n_ctx_train": 1048576,
+        "total_slots": True,
+        "n_ctx_per_seq": -1,
+        "default_generation_settings": {"n_ctx": True},
+        "max_num_seqs": 1.5,
+    }
+    report = _probe(capsys, props=props, flags=["--require-model-id"], success=True)
+    assert report["model_id_verified"] is True
+    for key in ("served_context", "context_source", "context_matches_configured", "slots", "max_num_seqs"):
+        assert report[key] is None
+
+
+def test_model_meta_exposes_sequence_window_and_slots_without_division(capsys):
+    row = {
+        "id": "server-alias",
+        "meta": {"n_ctx_train": 1048576, "n_ctx_per_seq": 160000, "total_slots": 2, "n_ctx_total": 320000},
+    }
+    report = _probe(capsys, rows=[row], flags=["--expect-context", "160000"], success=True)
+    assert report["served_context"] == 160000 and report["slots"] == 2
+    assert report["n_ctx_total"] == 320000
+    assert report["advertised_context"] is None and report["context_matches_advertised"] is None
+
+
+@pytest.mark.parametrize(
+    ("props", "rows", "flags"),
+    [
+        ({"model_alias": "private-name"}, [], []),
+        ({"model_id": "private-name"}, [], []),
+        ({"model_alias": "server-alias"}, [{"id": "private-name"}], []),
+        ({}, [{"id": "bird-35b"}], ["--bird-fast"]),
+        ({}, [{"id": "bird-35b", "aliases": ["server-alias"]}], []),
+        ({}, [{"id": "bird-35b-fast"}], ["--profile", "bird-35b"]),
+    ],
+)
+def test_wrong_model_rejected_before_timing(monkeypatch, capsys, props, rows, flags):
+    monkeypatch.setenv("BIRD_MODEL_35B_BASE_URL", BASE)
+    monkeypatch.setenv("BIRD_MODEL_35B", "bird-35b")
+    monkeypatch.setenv("BIRD_MODEL_35B_API_KEY", "fake-secret")
+    report = _probe(capsys, props=props, rows=rows, flags=flags)
+    assert report["error"] == "served_model_id_mismatch" and report["model_id_verified"] is False
+    assert "--profile" in report["hint"]
+
+
+def test_missing_identity_is_optional_unless_required(capsys):
+    report = _probe(capsys, props={"model_path": "private-path"}, flags=["--require-model-id"])
+    assert report["error"] == "served_model_id_unverified" and report["model_id_verified"] is None
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_wrong_profile_config_rejected_without_sending_credentials(monkeypatch, capsys, pinned):
+    from scripts.code_arms_eval import ENDPOINT
+
+    monkeypatch.setenv("BIRD_MODEL_35B_BASE_URL", ENDPOINT if pinned else BASE)
+    monkeypatch.setenv("BIRD_MODEL_35B", "bird-35b" if pinned else "bird-35b-fast")
+    monkeypatch.setenv("BIRD_MODEL_35B_API_KEY", "fake-secret")
+    monkeypatch.setattr(bench.httpx, "Client", lambda *a, **k: pytest.fail("cross-profile credential"))
+    assert bench.main([*ARGS, "--profile", "bird-35b"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "configured_service_belongs_to_another_profile"
