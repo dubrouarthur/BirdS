@@ -576,7 +576,7 @@ def note_markdown(case: dict, lang: str = "fr", metrics: dict | None = None, flo
     lines += [f"# {L['summary']}", f"**{L['verdict.' + s['verdict']['code']].format(n=s['verdict']['n'])}** · "
               f"{L['score']} {s['total']}/100", ""]
     gauge_names = {"besoin": L["need"], "valeur": L["value"], "donnees": L["data"], "risques": L["risks"],
-                   "faisabilite": "Faisability" if en else "Faisabilité"}  # fmt: skip
+                   "faisabilite": "Feasibility" if en else "Faisabilité"}  # fmt: skip
     lines += ["::: kpi"] + [f"{v}/100 | {gauge_names[k]}" for k, v in s["gauges"].items()] + [":::", ""]
     top = [*(f"{L['ai_act']} : {E.get(c['risques']['ai_act']['niveau'] or '', L['none'])}",),
            *(f"{P[x['principe']]} : {x['constat']}" for x in c["risques"]["ethique"] if x["constat"])][:3]

@@ -116,6 +116,11 @@ test("the card: candidates checked again, their state, access and tools lines", 
   assert.equal(D.authKey(a), "cn.auth.optional");
   assert.deepEqual(D.toolsKey(a), ["cn.tools.ro", { n: 2 }]);
   assert.deepEqual(D.sourceKey(a), ["cn.source.bird", { date: "2026-12-09" }]);
+  // the card writes the date out in the person's language, never « vérifié le 2026-12-09 » (screenshot 12/12/2026)
+  assert.deepEqual(D.sourceKey(a, "fr"), ["cn.source.bird", { date: "9 décembre 2026" }]);
+  assert.deepEqual(D.sourceKey(a, "en"), ["cn.source.bird", { date: "9 December 2026" }]);
+  assert.equal(D.dateText("2026-13-45", "fr"), "2026-13-45");
+  assert.equal(D.dateText("", "fr"), "");
   assert.equal(b.state, "linked");
   assert.equal(b.docs, ""); // only an https link
   assert.deepEqual(D.toolsKey(b), ["cn.tools.later", {}]);

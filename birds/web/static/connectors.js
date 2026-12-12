@@ -149,7 +149,7 @@ function candidateEl(c) {
   };
   if (c.state === "ready") act = button("btn-primary btn-small cn-connect", "connect_mcp", t("cn.connect"), start, { "aria-label": t("cn.connect.aria", { name: c.name }), "data-act": "cn-connect" });
   const by = [c.publisher, c.host].filter((x, i, a) => x && a.indexOf(x) === i).join(" · ");
-  const [sk, sv] = D.sourceKey(c);
+  const [sk, sv] = D.sourceKey(c, lang());
   if (c.state === "refused")
     return h("li", { class: "cn-item cn-refused", "data-state": "refused" },
       h("p", { class: "cn-error", role: "alert" }, icon("ban"), h("span", { text: `${t("cn.refused")} · ${c.host}` })),

@@ -198,9 +198,19 @@ export function toolsKey(c) {
   return [c.tools === 1 ? "cn.tools.one" : "cn.tools.n", { n: c.tools }];
 }
 
-/** The source line: [key, vars]. */
-export function sourceKey(c) {
-  if (c.source === "bird") return ["cn.source.bird", { date: c.verified }];
+/** A catalogue date (YYYY-MM-DD) as the person reads it (« 9 décembre 2026 », "9 December 2026"); the ISO text when
+ *  no language is given or the date cannot be read. */
+export function dateText(iso, lang) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m || !lang) return String(iso || "");
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return String(iso); // « 2026-13-45 » does not roll over
+  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(d);
+}
+
+/** The source line: [key, vars]; with ``lang`` the date is written out (the card is read, not parsed). */
+export function sourceKey(c, lang) {
+  if (c.source === "bird") return ["cn.source.bird", { date: dateText(c.verified, lang) }];
   return [`cn.source.${c.source}`, {}];
 }
 
