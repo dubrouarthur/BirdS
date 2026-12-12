@@ -440,3 +440,31 @@ def test_error_status_names_the_cause():
     assert images.error_status(guard.FetchError("upstream", "ConnectError")) == "upstream:ConnectError"
     bad = guard.FetchError("image_type", "not an image type we accept: text/html")
     assert images.error_status(bad).startswith("image_type:")
+
+
+@pytest.mark.parametrize("query", ["Château d’Azay-le-Rideau", "Chateau d'Azay-le-Rideau",
+                                   "Azay-le-Rideau Castle", "Azay‑le‑Rideau Castle"])
+def test_compound_monuments_keep_the_entire_name_and_prefer_an_exterior(query):
+    f = Fake(commons=[_page("Château d'Azay-le-Ferron", 1), _page("Biencourt Salon, Château d'Azay-le-Rideau", 2),
+                      _page("Château d'Azay le Rideau", 3)])
+    m = images.search_web(query, f, lang="fr")
+    assert m.title == "Château d'Azay le Rideau"
+    assert len(f.calls) == 1 and "commons.wikimedia.org" in f.calls[0]
+    assert all("azay" in q.lower() and "rideau" in q.lower() for q in images.variants(query, "fr"))
+    assert all(not images.relevant(q, "Moulin d'Azay-le-Rideau") for q in images.variants(query, "fr"))
+    assert not images.relevant(query, "Château d'Azay-le-Ferron")
+
+
+def test_a_castle_overview_outranks_a_detail_unless_the_detail_is_requested():
+    # Commons' first free Chenonceau photograph is a close-up of the chapel's steeple.
+    unsuitable = _page("Château de Chenonceau panorama", 1)
+    unsuitable["imageinfo"][0]["extmetadata"]["LicenseShortName"]["value"] = "CC BY-NC 4.0"
+    bell = _page("Château de Chenonceau - chapelle - clocher (Chenonceaux)", 2)
+    vertical = _page("Château de Chenonceau - est (2)", 3)
+    vertical["imageinfo"][0].update(width=1000, height=1600)
+    wide = _page("Château de Chenonceau - est (1)", 4)
+    f = Fake(commons=[unsuitable, bell, vertical, wide])
+    m = images.search_web("Château de Chenonceau", f, lang="fr")
+    assert m.title == "Château de Chenonceau - est (1)" and m.credit == "Ada — CC BY-SA 4.0 — Wikimedia Commons"
+    assert images.search_commons("Clocher du château de Chenonceau", f).title.endswith("clocher (Chenonceaux)")
+    assert images.search_commons("Château de Chenonceau", f, exclude=[m.source]).title.endswith("est (2)")

@@ -326,15 +326,18 @@ _MONUMENTS = (("tour", "tower"), ("pont", "bridge"), ("chateau", "castle"), ("eg
               ("cathedrale", "cathedral"))
 
 
-def _monument(query: str) -> tuple[str, str, str] | None:
-    """Two content words, type first in French (« pont de Brooklyn »), last in English (« Brooklyn Bridge »)."""
-    words = om.words(query)
-    if len(words) != 2:
+def _monument(query: str) -> tuple[set[str], str, str] | None:
+    """A type and a name (« pont de Brooklyn », « Brooklyn Bridge »). Keep a hyphenated name together
+    for the query, then require all its words in the result, regardless of spacing or hyphens."""
+    parts = [words for part in re.findall(r"[a-z0-9]+(?:[-‐‑–][a-z0-9]+)*", _fold(query))
+             if (words := om.words(part))]
+    if len(parts) != 2:
         return None
-    parts = [w for w in re.findall(r"[a-z0-9]{3,}", _fold(query)) if w in words]
     for fr, en in _MONUMENTS:
-        if parts[0] == fr or parts[-1] == en:
-            return (parts[-1] if parts[0] == fr else parts[0]), fr, en
+        if parts[0] == {fr}:
+            return parts[1], fr, en
+        if parts[1] == {en}:
+            return parts[0], fr, en
     return None
 
 
@@ -357,7 +360,7 @@ def relevant(query: str, title: str, tags: list[str] | None = None) -> bool:
         # « Tour de France » and a portrait of Gustave Eiffel both match one word of « tour Eiffel ».
         name, fr, en = monument
         have = om.words(head)
-        return name in have and (fr in have or en in have)
+        return name <= have and (fr in have or en in have)
     in_title = hits(head)
     # tags count for a query of one or two words only, and with one of its words in the title
     total = hits(head + " " + " ".join(tags or [])) if len(want) <= 2 else in_title
@@ -474,7 +477,10 @@ def variants(query: str, lang: str = "", also: list[str] | tuple[str, ...] = ())
         if not one or _NO_PHOTO.search(one):
             continue
         plain = " ".join(w for w in one.split() if w.lower().strip(",.;:") not in FLUFF | FLUFF_FR)
+        monument = _monument(one)
         for v in (one, plain, short_query(one)):
+            if monument and _monument(v) != monument:
+                continue  # never shorten « Château d’Azay-le-Rideau » to « Château Azay »
             if v and v.lower() not in {x.lower() for x in out}:
                 out.append(v)
     if lang == "fr" and not _monument(q):
@@ -612,6 +618,21 @@ def _search_openverse(query: str, fetch, exclude: list[str] | None = None, mid: 
     return _renamed(found, mid)
 
 
+_CASTLE_DETAIL = re.compile(
+    r"\b(?:interieur|interior|salon|salle|room|chapelle|chapel|clocher|bell tower|caryatid|caryatide|"
+    r"pont[- ]levis|drawbridge|ferme|farm|jardin|garden|labyrinthe|maze|buste|bust|fenetre|window|detail)s?\b"
+)
+
+
+def _castle_view(page: dict) -> tuple[bool, bool]:
+    """For the castle itself, prefer a broad view over a chapel steeple or a room. Keep API order on ties."""
+    detail = _CASTLE_DETAIL.search(_fold(page.get("title", "")).replace("_", " "))
+    info = (page.get("imageinfo") or [{}])[0]
+    width, height = info.get("width"), info.get("height")
+    portrait = isinstance(width, int) and isinstance(height, int) and height > width
+    return bool(detail), portrait
+
+
 def search_commons(query: str, fetch, exclude: list[str] | None = None, mid: str = "w1",
                    deadline: float | None = None, judge=None, want: str = "") -> om.Media | None:  # fmt: skip
     """The first free-licence Commons photograph for ``query`` (files in ``exclude``, by source URL, skipped)."""
@@ -638,6 +659,9 @@ def search_commons(query: str, fetch, exclude: list[str] | None = None, mid: str
         _trace("commons", q, status)
         return None
     pages = sorted((p for p in pages if isinstance(p, dict)), key=lambda p: p.get("index", 99))
+    monument = _monument(q)
+    if monument and monument[1] == "chateau":
+        pages.sort(key=_castle_view)
     skip = set(exclude or [])
     why: dict[str, int] = {}
 
