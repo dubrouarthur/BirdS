@@ -75,6 +75,14 @@
       }
     }
 
+    // Dans le déploiement intégré, l'Academy est à la racine du chat, hors de /a-propos/.
+    // Le lien absolu du HTML reste utilisable sur un site autonome et sans script.
+    if (url === "/" && window.location && window.location.pathname.indexOf("/a-propos/") === 0) {
+      var academy = document.querySelectorAll("[data-academy]");
+      for (var k = 0; k < academy.length; k++)
+        academy[k].setAttribute("href", root.lang === "en" ? "/en/academy" : "/academie");
+    }
+
     // Adresse de contact : une seule constante dans /config.js.
     var mail =
       typeof cfg.CONTACT_EMAIL === "string" &&
@@ -110,6 +118,8 @@
         );
       };
       sync();
+      var scheme = window.matchMedia && matchMedia("(prefers-color-scheme: dark)");
+      if (scheme && scheme.addEventListener) scheme.addEventListener("change", sync);
       tb.addEventListener("click", function () {
         var next = currentTheme() === "dark" ? "light" : "dark";
         root.setAttribute("data-theme", next);
@@ -131,10 +141,13 @@
         nav.classList.remove("is-open");
         mb.setAttribute("aria-expanded", "false");
       };
+      var compact = window.matchMedia && matchMedia("(max-width: 900px)");
+      if (compact && compact.addEventListener) compact.addEventListener("change", close);
       mb.addEventListener("click", function () {
         var open = !isOpen();
         nav.classList.toggle("is-open", open);
         mb.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) nav.scrollTop = 0;
       });
       nav.addEventListener("click", function (e) {
         if (e.target.closest("a")) close();
@@ -149,30 +162,52 @@
         if (isOpen() && !nav.contains(e.target) && !mb.contains(e.target))
           close();
       });
-      nav.addEventListener("focusout", function (e) {
-        var to = e.relatedTarget;
-        if (isOpen() && to && !nav.contains(to) && to !== mb) close();
+      document.addEventListener("focusin", function (e) {
+        if (isOpen() && !nav.contains(e.target) && e.target !== mb) close();
       });
     }
 
     // Galerie : un arrêt de tabulation seulement quand elle défile (carrousel sous 640 px), pour qu'on la
     // fasse défiler au clavier ; sur bureau elle tient en entier et ne doit pas ajouter un arrêt vide.
-    var bentos = document.querySelectorAll(".bento");
-    if (bentos.length) {
+    Array.prototype.forEach.call(document.querySelectorAll(".bento"), function (el) {
+      var controls = el.parentNode.querySelector(".feature-controls");
+      var buttons = controls && controls.querySelectorAll("button");
+      var status = controls && controls.querySelector('[role="status"]');
+      var cards = el.children;
+      var index = 0;
+      function update() {
+        if (!controls || controls.hidden) return;
+        // Les cartes ont la même largeur. Le dernier cran montre le bord de l'avant-dernière.
+        var stride = cards[1].offsetLeft - cards[0].offsetLeft;
+        index = Math.max(0, Math.min(cards.length - 1, Math.round(el.scrollLeft / stride)));
+        var label = cards[index].querySelector(".bt-tag").textContent;
+        var next = label + " · " + (index + 1) + " / " + cards.length;
+        if (status.textContent === next) return;
+        status.textContent = next;
+        buttons[0].setAttribute("aria-disabled", String(index === 0));
+        buttons[1].setAttribute("aria-disabled", String(index === cards.length - 1));
+      }
+      if (controls) {
+        Array.prototype.forEach.call(buttons, function (button, i) {
+          button.addEventListener("click", function () {
+            if (button.getAttribute("aria-disabled") === "true") return;
+            var card = cards[index + (i ? 1 : -1)];
+            el.scrollLeft = card.offsetLeft - cards[0].offsetLeft;
+          });
+        });
+        el.addEventListener("scroll", update, { passive: true });
+      }
       var syncBento = function () {
-        for (var b = 0; b < bentos.length; b++) {
-          var el = bentos[b];
-          if (el.scrollWidth > el.clientWidth + 1) el.setAttribute("tabindex", "0");
-          else {
-            el.removeAttribute("tabindex");
-            if (document.activeElement === el) el.blur();
-          }
-        }
+        var sliding = el.scrollWidth > el.clientWidth + 1 && cards.length > 1;
+        if (controls) controls.hidden = !sliding;
+        if (sliding) el.setAttribute("tabindex", "0");
+        else el.removeAttribute("tabindex");
+        update();
       };
       syncBento();
       window.addEventListener("resize", syncBento, { passive: true });
       window.addEventListener("load", syncBento);
-    }
+    });
 
     // En-tête : filet au défilement.
     var header = document.querySelector(".site-header");

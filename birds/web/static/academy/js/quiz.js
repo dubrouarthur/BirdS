@@ -10,6 +10,13 @@ export function grade(questions, answers) {
   return { score: results.reduce((a, b) => a + b, 0), total: questions.length, results };
 }
 
+/** Lesson checks only. Keep the correct answers in their original slots when retrying mistakes. */
+export function retryAnswers(questions, results) {
+  const valid = Array.isArray(results) && results.length === questions.length &&
+    results.every((r) => r === 0 || r === 1) && results.includes(0);
+  return questions.map((q, i) => valid && results[i] === 1 ? q.answer : null);
+}
+
 /** Pure: may a set of answers be sent (one per question, each a choice index)? */
 export const complete = (questions, answers) =>
   questions.length > 0 && questions.every((q, i) => Number.isInteger(answers[i]) && answers[i] >= 0 && answers[i] < q.choices.length);
@@ -19,16 +26,23 @@ export const percent = (score, total) => (total ? Math.floor((score / total) * 1
 
 let uid = 0;
 
-function choiceGroup(q, lang, name, chosen, onPick, { locked = false, answer = null } = {}) {
-  const legend = h("legend", { class: "ac-q-text", text: tr(q.q, lang) });
-  const list = h("div", { class: "ac-choices", role: "radiogroup" });
+function choiceGroup(q, lang, name, chosen, onPick, { instant = false, locked = false, answer = null } = {}) {
+  const legend = h("legend", { class: "ac-q-text", tabindex: "-1", text: tr(q.q, lang) });
+  const list = h("div", { class: "ac-choices" });
   q.choices.forEach((c, i) => {
     const id = `${name}-${i}`;
     const state = answer === null ? "" : i === answer ? "is-right" : i === chosen ? "is-wrong" : "";
+    const content = [h("span", { class: "ac-choice-mark", "aria-hidden": "true" }), h("span", { class: "ac-choice-text", text: tr(c, lang) })];
+    const cls = `ac-choice ${state}`.trim();
+    // Arrow keys select a native radio immediately. In an instant check that would
+    // lock the first option reached before a keyboard user could read the others.
+    if (instant) {
+      list.append(button(content, () => onPick(i), { class: cls, disabled: locked }));
+      return;
+    }
     const input = h("input", { type: "radio", name, id, value: String(i), checked: chosen === i, disabled: locked });
     input.addEventListener("change", () => onPick(i));
-    list.append(h("label", { class: `ac-choice ${state}`.trim(), for: id }, input,
-      h("span", { class: "ac-choice-mark", "aria-hidden": "true" }), h("span", { class: "ac-choice-text", text: tr(c, lang) })));
+    list.append(h("label", { class: cls, for: id }, input, content));
   });
   return h("fieldset", { class: "ac-q" }, legend, list);
 }
@@ -39,22 +53,39 @@ export function lessonCheck(questions, { lang, t, previous = null, onDone }) {
   const say = live(root);
   const body = h("div", { class: "ac-check-body" });
   root.prepend(body);
-  const answers = questions.map(() => null);
+  let answers = questions.map(() => null);
+  let active = questions.map((_, i) => i);
+  function restart(results) {
+    answers = retryAnswers(questions, results);
+    active = answers.flatMap((answer, i) => answer === null ? [i] : []);
+    previous = null;
+    draw();
+    body.querySelector(".ac-q-text")?.focus();
+  }
+  function retry(results) {
+    const count = results.filter((r) => !r).length;
+    return count ? button(t("check.retry", count), () => restart(results), { class: "ac-btn ac-btn-primary" }) : null;
+  }
   const draw = () => {
     body.replaceChildren();
-    questions.forEach((q, i) => {
+    if (previous?.length === questions.length && answers.every((a) => a === null)) {
+      const sc = previous.reduce((a, b) => a + b, 0);
+      body.append(h("p", { class: "ac-actions" }, h("span", { class: "ac-muted", text: t("check.previous", sc, previous.length) }), retry(previous)));
+    }
+    active.forEach((i, index) => {
+      const q = questions[i];
       const name = `ac-check-${++uid}`;
       const done = answers[i] !== null;
       const box = h("div", { class: "ac-q-wrap" },
-        h("p", { class: "ac-q-num", text: t("quiz.qOf", i + 1, questions.length) }),
+        h("p", { class: "ac-q-num", text: t("quiz.qOf", index + 1, active.length) }),
         choiceGroup(q, lang, name, answers[i], (pick) => {
           answers[i] = pick;
           const ok = pick === q.answer;
           say(`${ok ? t("quiz.right") : t("quiz.review")}. ${tr(q.why, lang)}`);
           draw();
-          body.querySelectorAll(".ac-q-wrap")[i]?.querySelector(".ac-feedback")?.focus();
+          body.querySelectorAll(".ac-q-wrap")[index]?.querySelector(".ac-feedback")?.focus();
           if (answers.every((a) => a !== null)) onDone?.(grade(questions, answers).results);
-        }, { locked: done, answer: done ? q.answer : null }));
+        }, { instant: true, locked: done, answer: done ? q.answer : null }));
       if (done) {
         const ok = answers[i] === q.answer;
         box.append(h("div", { class: `ac-feedback ${ok ? "is-right" : "is-wrong"}`, tabindex: "-1" },
@@ -67,10 +98,7 @@ export function lessonCheck(questions, { lang, t, previous = null, onDone }) {
       const g = grade(questions, answers);
       body.append(guide(g.score === g.total ? "happy" : g.score >= g.total / 2 ? "neutral" : "surprised",
         t(g.score === g.total ? "check.perfect" : "check.done", g.score, g.total), { lang }),
-      h("p", {}, button(t("check.again"), () => { answers.fill(null); draw(); }, { class: "ac-btn ac-btn-quiet" })));
-    } else if (previous && previous.length === questions.length) {
-      const sc = previous.reduce((a, b) => a + b, 0);
-      body.append(h("p", { class: "ac-muted", text: t("check.previous", sc, previous.length) }));
+      h("p", { class: "ac-actions" }, retry(g.results), button(t("check.again"), () => restart(null), { class: "ac-btn ac-btn-quiet" })));
     }
   };
   draw();
@@ -129,22 +157,35 @@ export function remoteQuiz({ url, lang, t, kind = "course", onResult }) {
     const name = `ac-remote-${++uid}`;
     const bar = h("div", { class: "ac-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(n), "aria-valuenow": String(at + 1), "aria-label": t("quiz.qOf", at + 1, n) },
       h("span", { style: { width: `${((at + 1) / n) * 100}%` } }));
-    const answered = answers.filter((a) => a !== null).length;
-    const next = at < n - 1
-      ? button(t("quiz.next"), () => { at += 1; question(); }, { class: "ac-btn" })
-      : button(t("quiz.send"), send, { class: "ac-btn ac-btn-primary", disabled: answered < n });
+    const count = h("span", { class: "ac-muted" });
+    const next = button("", () => {
+      if (at < n - 1) at += 1;
+      else if (answers.includes(null)) at = answers.indexOf(null);
+      else return send();
+      question();
+    });
+    const update = () => {
+      count.textContent = t("quiz.answered", answers.filter((a) => a !== null).length, n);
+      const last = at === n - 1;
+      const missing = answers.indexOf(null);
+      next.textContent = !last ? t("quiz.next") : missing < 0 || missing === at ? t("quiz.send") : t("quiz.missing", missing + 1);
+      next.disabled = last && missing === at;
+      next.classList.toggle("ac-btn-primary", last && missing < 0);
+    };
+    update();
     fill(body,
       h("p", { class: "ac-q-num", text: t("quiz.qOf", at + 1, n) }), bar,
-      choiceGroup(q, lang, name, answers[at], (pick) => { answers[at] = pick; question(); body.querySelector(`#${name}-${pick}`)?.focus(); }),
+      choiceGroup(q, lang, name, answers[at], (pick) => { answers[at] = pick; update(); }),
       h("div", { class: "ac-quiz-nav" },
         at > 0 ? button(t("quiz.prev"), () => { at -= 1; question(); }, { class: "ac-btn ac-btn-quiet" }) : h("span"),
-        h("span", { class: "ac-muted", text: t("quiz.answered", answered, n) }), next));
-    body.querySelector(".ac-q-text")?.setAttribute("tabindex", "-1");
-    body.querySelector(".ac-q-text")?.focus({ preventScroll: true });
+        count, next));
+    body.querySelector(".ac-q-text")?.focus();
   }
 
   async function send() {
+    if (body.getAttribute("aria-busy") === "true" || !complete(quiz.questions, answers)) return;
     body.setAttribute("aria-busy", "true");
+    for (const control of body.querySelectorAll("button, input")) control.disabled = true;
     const { body: data, error } = await call(url, { method: "POST", body: JSON.stringify({ ticket: quiz.ticket, answers }) });
     body.setAttribute("aria-busy", "false");
     if (error) return fail(error);

@@ -648,11 +648,11 @@ L’échange rejoué (« Bird au travail ») suit le héros, puis la section « 
 
 Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
 
-# Rapprocher les besoins de l’*énergie disponible*.
+# Rapprocher les besoins *de l’énergie disponible.*
 
 Léger. Installé où vous voulez.
 
-Bird, c’est d’abord la légèreté : des petits modèles pour de *vrais* usages, qui s’installent là où l’énergie est disponible, chez vous ou dans le centre de votre choix, sur des sources d’énergie variées.
+Bird propose de petits modèles pour de *vrais* usages, de la rédaction d’un rapport à la relecture du code. Leur légèreté permet de les installer près de sources d’énergie variées.
 
 [Essayer Bird →]  ·  Notre philosophie de l’énergie → (/energie)
 
@@ -668,7 +668,7 @@ héros pour la section suivante.)
 ## Petit modèle, *vrais* usages.
 
 Un mail à écrire, une réunion à décaler : Bird prépare le brouillon, vous relisez, vous envoyez. Et chaque réponse
-affiche ce qu’elle a coûté.  ·  Où installer Bird →
+affiche ce qu’elle a coûté.  ·  Où installer Bird → · Apprendre avec Bird Academy →
 
 (Décembre 2026, passe UX : le message de marque devient le héros lui-même ; le paragraphe « Chez vous ou dans le centre
 de votre choix… » et le lien vers le webinaire ont quitté le héros, la section « Installez Bird où vous voulez » suit
@@ -699,11 +699,11 @@ Parler de votre installation → (affiché seulement si `CONTACT_EMAIL` est rens
 
 Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
 
-# Bringing needs closer to *available energy*.
+# Bringing needs closer to *available energy.*
 
 Light. Installed wherever you want.
 
-Bird is lightness, first: small models for *real* work, that install where energy is available, on your premises or in the data centre of your choice, on varied energy sources.
+Bird uses small models for *real* work, from revising reports to reviewing code. Their lightness makes it easier to run them close to varied energy sources.
 
 [Try Bird →]  ·  Our energy philosophy → (/en/energy)
 
@@ -719,7 +719,7 @@ hero for the next section.)
 ## Small model, *real* work.
 
 An email to write, a meeting to move: Bird drafts it, you read it over, you send it. And every answer shows what it
-cost.  ·  Where to install Bird →
+cost.  ·  Where to install Bird → · Learn with Bird Academy →
 
 (December 2026 UX pass: the brand message is the hero itself; the “On your premises…” paragraph and the webinar link
 left the hero, the “Install Bird wherever you want” section follows right below.)

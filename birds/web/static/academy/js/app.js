@@ -168,7 +168,7 @@ function courseCard(c) {
 
 async function home() {
   document.title = `${t("app.name")} · ${t("app.tagline")}`;
-  const next = P.nextLesson(progress, catalog);
+  const next = P.resumeLesson(progress, catalog);
   const started = seenCount() > 0;
   const first = catalog.courses.find((c) => c.published);
   const cta = next ? lessonUrl(next.course, next.lesson) : first ? courseUrl(first.id) : `${BASE}#parcours`;
@@ -177,7 +177,8 @@ async function home() {
       h("div", { class: "ac-hero-text" },
         h("p", { class: "ac-kicker", text: t("home.kicker") }),
         h("h1", { tabindex: "-1", text: t("home.title") }),
-        h("p", { class: "ac-lead", text: t("home.lead") }),
+        h("p", { class: "ac-lead", text: catalog.exam.open ? t("home.lead")
+          : t("home.available", catalog.courses.filter((c) => c.published).length, totalLessons()) }),
         h("div", { class: "ac-actions" }, link(cta, started ? t("home.resume") : t("home.start"), "ac-btn ac-btn-primary"), link(`${BASE}#parcours`, t("home.see"), "ac-btn ac-btn-quiet")),
         started ? h("p", { class: "ac-muted", text: t("home.progress", seenCount(), totalLessons()) }) : null),
       h("div", { class: "ac-hero-art" }, art("chemin-drapeaux", { lang, eager: true, decorative: false, sizes: "(max-width: 700px) 92vw, 520px" }))),
@@ -190,18 +191,17 @@ async function home() {
       h("ol", { class: "ac-grid" }, catalog.courses.map(courseCard))),
     h("section", { class: "ac-split ac-exam-card" },
       h("div", { class: "ac-split-art" }, art("oiseau-sage", { lang }), art("obj-parchemin", { lang, cls: "ac-seal-mini" })),
-      h("div", {}, h("h2", { text: t("home.examTitle") }), h("p", { text: t("home.examText") }), link(`${BASE}/${SEG.exam}`, t("home.examCta"), "ac-btn"))),
+      h("div", {}, h("h2", { text: t("home.examTitle") }), h("p", { text: t(catalog.exam.open ? "home.examText" : "exam.closed") }), link(`${BASE}/${SEG.exam}`, t("home.examCta"), "ac-btn"))),
     h("section", { class: "ac-story" },
       h("div", { class: "ac-story-photo" }, art("bandeau-geants", { lang, decorative: false, sizes: "(max-width: 700px) 92vw, 1024px" })),
       h("div", { class: "ac-story-text" }, h("h2", { text: t("home.storyTitle") }), h("p", { text: t("home.storyText") }),
         catalog.courses.find((c) => c.id === "consomme" && c.published) ? link(courseUrl("consomme"), t("home.storyCta"), "ac-btn ac-btn-quiet") : null)),
     h("section", { class: "ac-inspired" }, art("obj-globe", { lang, cls: "ac-inspired-art" }), h("p", { text: t("home.inspired") })),
     progressPanel());
-  if (location.hash === "#parcours") document.getElementById("parcours")?.scrollIntoView();
 }
 
 function progressPanel() {
-  const status = h("p", { class: "ac-muted", "aria-live": "polite" });
+  const status = h("p", { class: "ac-muted", role: "status", tabindex: "-1" });
   return h("section", { class: "ac-progress-panel", "aria-labelledby": "ac-prog-h" },
     h("h2", { id: "ac-prog-h", text: t("progress.title") }), h("p", { class: "ac-muted", text: t("progress.local") }),
     h("p", { class: "ac-actions" },
@@ -217,7 +217,10 @@ function progressPanel() {
         if (!window.confirm(t("progress.confirm"))) return;
         P.clear(kv);
         progress = P.read(kv);
-        status.textContent = t("progress.cleared");
+        home();
+        const message = main.querySelector(".ac-progress-panel [role=status]");
+        message.textContent = t("progress.cleared");
+        message.focus();
       }, { class: "ac-btn ac-btn-quiet" })), status);
 }
 
@@ -238,21 +241,27 @@ async function coursePage(id) {
   const c = await course(id);
   const ids = c.lessons.map((l) => l.id);
   const st = P.courseStatus(progress, id, ids);
-  const next = c.lessons.find((l) => !progress.seen[P.lessonKey(id, l.id)]) || c.lessons[0];
+  const next = P.resumeLesson(progress, { courses: [c] });
+  const toQuiz = !next && entry.quiz;
   hero.querySelector(".ac-course-hero-text").append(
     h("p", { class: "ac-card-meta" }, h("span", {}, icon("book"), t("course.lessons", ids.length)), h("span", {}, icon("clock"), t("course.minutes", entry.minutes))),
-    progressBar(st.seen, st.total, t("course.done", st.done, st.total)),
-    h("p", { class: "ac-actions" }, link(lessonUrl(id, next.id), st.seen ? t("course.continue") : t("course.start"), "ac-btn ac-btn-primary")));
+    progressBar(st.done, st.total, t("course.done", st.done, st.total)),
+    h("p", { class: "ac-muted", text: t("course.done", st.done, st.total) }),
+    h("p", { class: "ac-actions" }, link(toQuiz ? `${courseUrl(id)}#quiz` : lessonUrl(id, next?.lesson || ids[0]),
+      toQuiz ? t("lesson.toQuiz") : st.seen ? t("course.continue") : t("course.start"), "ac-btn ac-btn-primary")));
   const list = h("ol", { class: "ac-lessons" }, c.lessons.map((l, i) => {
     const k = P.lessonKey(id, l.id);
-    const done = (progress.check[k] || []).length > 0;
+    const results = progress.check[k];
+    const done = results?.length === l.check.length;
     return h("li", { class: `ac-lesson-row ${progress.seen[k] ? "is-seen" : ""}` },
       h("div", { class: "ac-lesson-thumb" }, art(l.art, { lang })),
       h("div", { class: "ac-lesson-row-text" }, h("p", { class: "ac-card-n", text: t("lesson.of", i + 1, ids.length) }),
         h("h3", {}, link(lessonUrl(id, l.id), tr(l.title, lang), "ac-card-link")),
         h("p", { class: "ac-muted", text: tr(l.goal, lang) })),
       h("p", { class: "ac-lesson-row-end" }, h("span", { class: "ac-muted" }, icon("clock"), t("course.minutes", l.minutes)),
-        done ? h("span", { class: "ac-pill is-pass" }, icon("check"), h("span", { class: "ac-sr-inline", text: t("quiz.right") })) : null));
+        !done ? null : results.includes(0)
+          ? link(`${lessonUrl(id, l.id)}#ac-ck`, t("quiz.review"), "ac-pill is-review")
+          : h("span", { class: "ac-pill is-pass" }, icon("check"), t("quiz.right"))));
   }));
   fill(main, crumbs([t("app.name"), BASE], [tr(entry.title, lang)]), hero,
     h("section", { class: "ac-section" }, list), quizSection(entry));
@@ -493,7 +502,12 @@ async function route(focus = false) {
     fill(main, guide("surprised", t("err.load"), { lang }));
   }
   header();
-  if (focus) {
+  const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+  if (target && main.contains(target)) {
+    target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+    target.scrollIntoView();
+  } else if (focus) {
     window.scrollTo(0, 0);
     main.querySelector("h1")?.focus({ preventScroll: true });
   }
@@ -516,7 +530,7 @@ document.addEventListener("click", (ev) => {
     return;
   }
   history.pushState(null, "", url.pathname + url.hash);
-  route(true).then(() => url.hash && document.getElementById(url.hash.slice(1))?.scrollIntoView());
+  route(true);
 });
 window.addEventListener("popstate", () => route(true));
 window.addEventListener("storage", (ev) => {

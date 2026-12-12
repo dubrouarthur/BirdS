@@ -130,9 +130,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ac-icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; border-radius: 10px; cursor: pointer; }
 .ac-icon-btn .ac-icon { width: 20px; height: 20px; }
 @media (max-width: 760px) {
+  html { scroll-padding-top: 124px; }
   .ac-topbar { flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px; }
   .ac-nav { order: 3; width: 100%; overflow-x: auto; margin: 0 -4px; }
-  .ac-nav a { padding: 8px 10px; white-space: nowrap; }
+  .ac-nav a { padding: 8px 10px; min-height: 44px; white-space: nowrap; }
   .ac-bar-end .ac-btn-small { display: none; }
 }
 
@@ -167,6 +168,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ac-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 1.2em 0; }
 .ac-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--side); color: var(--muted); font-size: 0.82rem; font-weight: 600; margin: 0; }
 .ac-pill.is-pass { background: var(--eco-soft); color: var(--eco); }
+.ac-pill.is-review { position: relative; min-height: 44px; background: var(--warn-bg); color: var(--warn-ink); }
 .ac-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 10px 0; }
 .ac-bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.4s ease; }
 .ac-kicker { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.78rem; font-weight: 700; color: var(--accent); margin-bottom: 0.6em; }
@@ -249,16 +251,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .ac-course-hero { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
   .ac-course-hero-art { order: -1; }
   .ac-lesson-row { grid-template-columns: 64px minmax(0, 1fr); gap: 12px; }
-  .ac-lesson-row-end { grid-column: 2; flex-direction: row; align-items: center; }
+  .ac-lesson-row-end { grid-column: 2; flex-direction: row; align-items: center; flex-wrap: wrap; }
   .ac-quiz-card { grid-template-columns: 1fr; padding: 20px; gap: 12px; }
   .ac-quiz-art { max-width: 120px; }
 }
 
 /* ------------------------------------------------------------------ lesson reader */
 
-.ac-lesson-head { max-width: var(--col); margin: 0 auto 32px; display: grid; gap: 20px; }
-.ac-lesson-art { max-width: 300px; background: var(--wool-cream); border-radius: 24px; overflow: hidden; }
-.ac-lesson-art .ac-art { border-radius: 0; }
+.ac-lesson-head { max-width: var(--col); margin: 0 auto 32px; display: grid; grid-template-columns: minmax(0, 1fr) 154px; gap: 20px; }
+.ac-lesson-art { grid-area: 1 / 2; align-self: start; background: var(--wool-cream); border-radius: 24px; overflow: hidden; }
+.ac-lesson-art .ac-art { height: 190px; object-fit: contain; border-radius: 0; }
+@media (max-width: 650px) {
+  .ac-lesson-head { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ac-lesson-art { grid-area: auto; width: 98px; border-radius: 18px; }
+  .ac-lesson-art .ac-art { height: 98px; }
+}
 .ac-goal { font-size: 1.07rem; padding: 14px 18px; border-radius: var(--radius-sm); background: var(--accent-soft); border-left: 4px solid var(--accent); }
 .ac-article { max-width: var(--col); margin: 0 auto; }
 .ac-sec { margin: 0 0 40px; }
@@ -331,7 +338,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ac-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .ac-choice:has(input:checked) .ac-choice-mark { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--surface); background: var(--accent); }
 .ac-choice:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
-.ac-choice:has(input:disabled) { cursor: default; }
+.ac-choice:has(input:disabled), .ac-choice:disabled { cursor: default; }
+button.ac-choice { text-align: start; }
 .ac-choice.is-right, .ac-choice.is-right:has(input:checked) { border-color: var(--eco); background: var(--eco-soft); }
 .ac-choice.is-right .ac-choice-mark, .ac-choice.is-right:has(input:checked) .ac-choice-mark { border-color: var(--eco); background: var(--eco); box-shadow: inset 0 0 0 4px var(--eco-soft); }
 .ac-choice.is-wrong, .ac-choice.is-wrong:has(input:checked) { border-color: var(--danger-line); background: var(--danger-bg); }

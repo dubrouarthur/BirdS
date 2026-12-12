@@ -82,3 +82,24 @@ test("course status, next lesson and eligibility", () => {
   assert.equal(P.eligible(st, { courses: [] }), false);
   assert.equal(P.peek("%%%"), null);
 });
+
+test("resume reopens the most recent unfinished lesson, then stays on that course", () => {
+  const catalog = { courses: [
+    { id: "decouvrir", lessons: [{ id: "une-idee" }, { id: "histoire" }] },
+    { id: "langage", lessons: [{ id: "jetons" }, { id: "taille" }] },
+    { id: "travail" },
+  ] };
+  const st = P.empty();
+  assert.deepEqual(P.resumeLesson(st, catalog), { course: "decouvrir", lesson: "une-idee" });
+  P.markSeen(st, "langage", "jetons", 100);
+  P.markSeen(st, "decouvrir", "une-idee", 110);
+  assert.deepEqual(P.resumeLesson(st, catalog), { course: "decouvrir", lesson: "une-idee" });
+  P.markSeen(st, "langage", "jetons", 120);
+  assert.deepEqual(P.resumeLesson(P.parse(P.serialize(st)), catalog), { course: "langage", lesson: "jetons" });
+  P.recordCheck(st, "langage", "jetons", [1, 1, 0]);
+  assert.deepEqual(P.resumeLesson(st, catalog), { course: "langage", lesson: "taille" });
+  P.markSeen(st, "langage", "taille", 130);
+  P.recordCheck(st, "langage", "taille", [1, 1, 1]);
+  assert.equal(P.resumeLesson(st, { courses: [catalog.courses[1]] }), null);
+  assert.deepEqual(P.resumeLesson(st, catalog), { course: "decouvrir", lesson: "histoire" });
+});

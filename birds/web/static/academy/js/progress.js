@@ -68,7 +68,7 @@ export const lessonKey = (course, lesson) => `${course}.${lesson}`;
 
 export function markSeen(state, course, lesson, now = Date.now()) {
   const k = lessonKey(course, lesson);
-  if (LESSON.test(k) && !state.seen[k]) state.seen[k] = now;
+  if (LESSON.test(k)) state.seen[k] = now;
   return state;
 }
 
@@ -115,6 +115,28 @@ export function nextLesson(state, catalog) {
   for (const c of catalog.courses || [])
     for (const l of c.lessons || []) if (!state.seen[lessonKey(c.id, l.id)]) return { course: c.id, lesson: l.id };
   return null;
+}
+
+/** Continue the last course visited. Opening a lesson does not complete its check. */
+export function resumeLesson(state, catalog) {
+  let latest = 0;
+  let current = null;
+  for (const course of catalog.courses || []) {
+    for (const lesson of course.lessons || []) {
+      const key = lessonKey(course.id, lesson.id);
+      if (state.seen[key] > latest) {
+        latest = state.seen[key];
+        current = { course, lesson, key };
+      }
+    }
+  }
+  if (current) {
+    const { course, lesson, key } = current;
+    if (!state.check[key]?.length) return { course: course.id, lesson: lesson.id };
+    const next = nextLesson(state, { courses: [course] });
+    if (next) return next;
+  }
+  return nextLesson(state, catalog);
 }
 
 /** Every course quiz of the plan passed and the exam passed: the certificate can be asked for. */

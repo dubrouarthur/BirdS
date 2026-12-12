@@ -1,0 +1,85 @@
+// BIRD_URL=http://127.0.0.1:3952 CHROMIUM=/usr/bin/chromium node tests/e2e/about_site.spec.js
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+
+const base = (process.env.BIRD_URL || "http://127.0.0.1:9493").replace(/\/$/, "");
+
+async function check(browser, lang, colorScheme) {
+  const page = await browser.newPage({
+    viewport: { width: 768, height: 360 }, hasTouch: true, isMobile: true,
+    reducedMotion: "reduce", colorScheme,
+  });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const english = lang === "en";
+  await page.goto(base + (english ? "/a-propos/en/" : "/a-propos/"));
+  await page.evaluate(() => document.fonts.ready);
+
+  // The bottom of the sticky menu must remain reachable on a landscape phone.
+  const menu = page.locator(".menu-btn");
+  const nav = page.locator("#nav");
+  await menu.click();
+  const box = await nav.boundingBox();
+  assert.ok(box.y + box.height <= 361);
+  const last = nav.locator("a:visible").last();
+  await last.focus();
+  assert.ok(await last.evaluate(a => a.getBoundingClientRect().bottom <= innerHeight));
+  await page.keyboard.press("Escape");
+  assert.ok(await nav.isHidden());
+  assert.ok(await menu.evaluate(b => b === document.activeElement));
+  await menu.click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => document.querySelector(".menu-btn").getAttribute("aria-expanded") === "false");
+  assert.ok(await nav.isVisible());
+  assert.ok(await page.locator(".feature-controls").isHidden());
+
+  // Read every card with the buttons, then go back using native horizontal scrolling.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await nav.waitFor({ state: "hidden" });
+  const gallery = page.locator("#features");
+  const buttons = page.locator(".feature-controls button");
+  await buttons.first().waitFor();
+  assert.equal(await gallery.getAttribute("tabindex"), "0");
+  assert.equal(await buttons.first().getAttribute("aria-disabled"), "true");
+  const names = await gallery.locator(".bt-tag").allTextContents();
+  assert.ok(names.length > 1);
+  for (const [i, title] of names.entries()) {
+    if (i) await buttons.last().click();
+    await page.waitForFunction(
+      t => document.querySelector(".feature-controls [role=status]").textContent === t,
+      title + " · " + (i + 1) + " / " + names.length,
+    );
+    assert.ok(await gallery.locator(".bt").nth(i).evaluate(card => {
+      const r = card.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth;
+    }));
+  }
+  assert.equal(await buttons.last().getAttribute("aria-disabled"), "true");
+  await gallery.evaluate(g => { g.scrollLeft = 0; });
+  await page.waitForFunction(() => document.querySelector(".feature-controls button").getAttribute("aria-disabled") === "true");
+  await buttons.last().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".feature-controls [role=status]").textContent.includes(" 2 / "));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  assert.equal(await page.locator(".theme-btn").getAttribute("aria-pressed"), String(colorScheme === "dark"));
+
+  // Never send a learner from a preview to production or to /a-propos/academie.
+  const dest = english ? "/en/academy" : "/academie";
+  assert.deepEqual(await page.locator("[data-academy]").evaluateAll(as => as.map(a => a.getAttribute("href"))), [dest, dest]);
+  await page.locator(".academy-link").click();
+  await page.waitForURL(base + dest);
+  assert.equal(await page.locator("html").getAttribute("lang"), lang);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log("OK", lang, colorScheme);
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+  try {
+    await check(browser, "fr", "light");
+    await check(browser, "en", "dark");
+  } finally {
+    await browser.close();
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });
