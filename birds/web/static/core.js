@@ -664,6 +664,8 @@ export const A1_RANGE = /^[A-Z]{1,3}\d{1,7}(:[A-Z]{1,3}\d{1,7})?$/;
  * sheet when the message was typed with no chip (`sel`, sent `soft`: used only when the words point at it, « la
  * sélection », « ces cellules », « ici »). */
 export function selectionOf(user, name) {
+  // A photo edit can replay a saved turn while a sheet is open beside the chat.
+  if (user?.scope?.kind === "photo") return {};
   const sc = [user?.scope, user?.sel].find((x) => x && x.name === name && typeof x.range === "string" && A1_RANGE.test(x.range));
   if (!sc || typeof sc.sheet !== "string" || !sc.sheet || sc.sheet.length > 64) return {};
   const ranges = Array.isArray(sc.ranges) ? sc.ranges.filter((r) => typeof r === "string" && A1_RANGE.test(r)).slice(0, 10) : [];

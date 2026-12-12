@@ -42,7 +42,7 @@ test("the selection of a panel question reaches the server with its file", () =>
 // while the sheet is open beside the chat carries what is selected there, and Ctrl + click sends every range.
 test("a message typed in the message box carries the selection of the sheet open beside the chat", () => {
   assert.match(APP, /new CustomEvent\("bird:selection-request", \{ detail: d \}\)/);
-  assert.match(APP, /const sheetSel = scope\?\.range \? null : openSheetSelection\(conv, scope\);/);
+  assert.match(APP, /const sheetSel = scope\?\.range \|\| scope\?\.kind === "photo" \? null : openSheetSelection\(conv, scope\);/);
   assert.match(APP, /\.\.\.\(sheetSel \? \{ sel: sheetSel \} : \{\}\),/);
   // only for a file of this conversation
   assert.match(APP, /\(conv\.attachments \|\| \[\]\)\.some\(\(a\) => a\.name === sc\.name && !a\.lost\)/);
@@ -50,6 +50,7 @@ test("a message typed in the message box carries the selection of the sheet open
   const sel = { kind: "workbook", name: "v.xlsx", sheet: "Ventes", range: "E4:E5", ranges: ["E12:E13", "E4:E5", "x"] };
   assert.deepEqual(selectionOf({ sel }, "v.xlsx"), { selection: { sheet: "Ventes", range: "E4:E5", ranges: ["E12:E13", "E4:E5"], soft: true } });
   // the panel's own scope wins over the sheet's selection
+  assert.deepEqual(selectionOf({ scope: { kind: "photo", name: "cover.jpg" }, sel }, "v.xlsx"), {});
   assert.deepEqual(selectionOf({ scope: { ...sel, range: "A1", ranges: undefined }, sel }, "v.xlsx"), { selection: { sheet: "Ventes", range: "A1" } });
   const many = Array.from({ length: 14 }, (_, i) => `A${i + 1}`);
   assert.equal(selectionOf({ sel: { ...sel, ranges: many } }, "v.xlsx").selection.ranges.length, 10);
