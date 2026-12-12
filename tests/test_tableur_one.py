@@ -207,6 +207,24 @@ def test_a_column_still_empty_after_its_fix_round_is_said_never_ready(runner_cfg
     made.finish(run, None, "fr")
     assert [c["label"] for c in run.chips] == ["Remplis la colonne Variation", "Ajoute un onglet"]
     assert all("fix" not in c for c in run.chips)
+    # the answer that does not name the column left empty says it, plainly, after the model's own words
+    run.answer = "Le classeur des ventes a 12 mois et un total."
+    made.finish(run, None, "fr")
+    assert run.answer == ("Le classeur des ventes a 12 mois et un total.\n\n"
+                          "À compléter dans le classeur : Colonne D « Variation » vide (12 lignes).")  # fmt: skip
+    run.answer = "La colonne Variation reste à remplir : dites-moi si je calcule l'écart d'un mois à l'autre."
+    made.finish(run, None, "fr")
+    assert "À compléter" not in run.answer  # named by the model already: said once
+
+
+def test_the_answer_around_a_made_workbook_has_no_file_line_and_never_ends_empty():
+    card = {"made": {"file": "conges-20261212-1.xlsx", "title": "Congés"}, "stats": {"sheets": 2, "rows": 1},
+            "missing": ["Column C “Days” is empty (4 rows)"]}  # fmt: skip
+    assert made.said("[congés-20261212.xlsx](//)", card, "en") == (
+        "The workbook “Congés” is open in the Classeur: 2 sheets, 1 row.\n\n"
+        "Still to complete in the workbook: Column C “Days” is empty (4 rows).")  # fmt: skip
+    assert made.said("Fichier : conges-20261212-1.xlsx\nLes jours de congé, à remplir (Days).", card, "fr") == \
+        "Les jours de congé, à remplir (Days)."  # fmt: skip
 
 
 def test_a_next_version_keeps_the_sample_label_and_path_alone_shows_it_again(runner_cfg, tmp_path):

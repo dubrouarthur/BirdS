@@ -466,3 +466,11 @@ Propriétaire : « l'Atelier et le moteur Qwen Code sont prioritaires ».
 - Restent actifs, car proches de la prod : revues Saint-Cloud (wf_7aee209b-aef), connecteurs (wf_8ab392ff-4fa),
   documents multitours (wf_f44fa961-d5a), workflows Studio (wf_6e803876-aec) ; correctif tableur (wf_fd6fccc1-d31).
 - Aucune machine Railway restée allumée dans bird-atelier (liste des services vide).
+
+## 12/12 03:55 — Le propriétaire : « le moteur qwen c le plus important », « l'atelier de bird et le moteur »
+
+- Pause levée tout de suite : moteur adopt (relancé, tâche wodyf4jpw), moteur partout (w26j5q09k), Atelier (wbecq3t4i),
+  boîte à outils v2 (wvgq43ldm). Ce sont LES priorités ; le quota leur revient en premier.
+- Pour leur laisser le quota : Academy et docs natifs restent en pause ; Studio cadrage/POC sera mis en pause dès que
+  la revue des workflows Studio rend son verdict. Les revues presque finies (Saint-Cloud, connecteurs, multitours,
+  workflows Studio) et le tableur vont au bout, puis sont déployées.

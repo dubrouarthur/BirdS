@@ -229,7 +229,9 @@ async function turn(words, { files = [], workflow = null } = {}, resumeOf = null
   st.abort = ctrl;
   let stopped = false;
   try {
-    const body = P.chatBody({ messages: resumeOf ? st.messages.slice(0, tr.userAt) : st.messages, conversation: st.conversation, lang: contentLang, workflow, files });
+    // a resume carries the very messages and files of the turn that paused: the pause's token is bound to them
+    if (!resumeOf) tr.files = files;
+    const body = P.chatBody({ messages: resumeOf ? st.messages.slice(0, tr.userAt) : st.messages, conversation: st.conversation, lang: contentLang, workflow, files: tr.files || [] });
     tr.userAt ??= st.messages.length;
     const res = await fetch(api("/chat"), { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal: ctrl.signal });
     if (!res.ok || !res.body) {

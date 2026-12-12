@@ -426,6 +426,43 @@ def _nextsteps_off() -> bool:
     return os.environ.get("BIRD_NEXTSTEPS", "on").strip().lower() in ("off", "0", "false")
 
 
+SAID = {
+    "fr": {"made": "Le classeur « {title} » est ouvert dans le Classeur : {sheets}, {rows}.",
+           "sheets": ("1 onglet", "{n} onglets"), "rows": ("1 ligne", "{n} lignes"),
+           "missing": "À compléter dans le classeur : {items}."},
+    "en": {"made": "The workbook “{title}” is open in the Classeur: {sheets}, {rows}.",
+           "sheets": ("1 sheet", "{n} sheets"), "rows": ("1 row", "{n} rows"),
+           "missing": "Still to complete in the workbook: {items}."},
+}  # fmt: skip
+_QUOTED = re.compile(r"«\s*([^»]+?)\s*»|“([^”]+)”")
+
+
+def _key(item: str) -> str:
+    """What names a defect in the answer: its column's header (« Variation »), else its cell (Ventes!E4)."""
+    m = _QUOTED.search(item)
+    return (m.group(1) or m.group(2)) if m else item.split(" ", 1)[0].rstrip(":")
+
+
+def said(answer: str, card: dict, lang: str) -> str:
+    """The answer around a workbook Bird made: the card is the deliverable (no « Fichier : x.xlsx » line, no link to
+    nowhere); the answer that was only that line says what the card holds, counted; a defect the check left in the
+    file and the answer does not name is said plainly (never a workbook called ready with a column still empty)."""
+    from birds.web.canvas_web import _fold, strip_file_lines
+
+    w = SAID["en" if lang == "en" else "fr"]
+    out = strip_file_lines(answer, [str((card.get("made") or {}).get("file") or "")])
+    if not out.strip():
+        st = card.get("stats") or {}
+        n, r = int(st.get("sheets") or len(card.get("sheets") or []) or 1), int(st.get("rows") or 0)
+        title = (card.get("made") or {}).get("title") or Path(str(card.get("name") or "")).stem
+        out = w["made"].format(title=title, sheets=w["sheets"][n > 1].format(n=n), rows=w["rows"][r > 1].format(n=r))
+    folded = _fold(out)
+    left = [m for m in card.get("missing") or [] if isinstance(m, str) and _fold(_key(m)) not in folded]
+    if left:
+        out = out.rstrip() + "\n\n" + w["missing"].format(items=" ; ".join(left) if lang != "en" else "; ".join(left))
+    return out
+
+
 def finish(run, ctx, lang: str) -> None:
     """After the turn (canvas_web.adopt_files): the next steps of the workbook Bird made — the fix of a column its
     check found empty first, then the model's own next steps (its answer's, or Bird's next-steps call) — or one
@@ -435,6 +472,8 @@ def finish(run, ctx, lang: str) -> None:
     cards = [w for w in widgets if isinstance(w, dict) and w.get("made")]
     own = [c for c in getattr(run, "chips", None) or [] if isinstance(c, dict)]
     if cards:
+        if hasattr(run, "answer"):
+            run.answer = said(str(getattr(run, "answer", "") or ""), cards[-1], lang)
         mine = [c for c in cards[-1].get("chips") or [] if isinstance(c, dict)]
         fix = [{k: v for k, v in c.items() if k != "fix"} for c in mine if c.get("fix")]  # a column found empty
         # the rest is the model's (its own, or Bird's next-steps call fills the row after the answer); the card's

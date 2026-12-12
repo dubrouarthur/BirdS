@@ -1074,7 +1074,7 @@ export const STUDIO_STRINGS = {
     "studio.wf.run.missing": "Missing: {list}.",
     "studio.wf.run.off": "Workflows are not open on this service yet.",
     "studio.wf.run.invalid": "Fix the workflow before running it.",
-    "studio.wf.run.too_large": "A file for « {name} » is larger than 8 MB: choose a lighter one.",
+    "studio.wf.run.too_large": "A file for “{name}” is larger than 8 MB: choose a lighter one.",
     "studio.wf.card.title": "Workflow",
     "studio.wf.card.progress": "{done} of {n} steps",
     "studio.wf.st.pending": "Upcoming",

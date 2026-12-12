@@ -72,7 +72,7 @@ def test_turn1_knowledge_table_is_answered_inline_after_the_empty_sheet_is_refus
     assert steps and steps[-1]["status"] == "empty" and steps[-1]["summary"] == "Tableur sans aucune ligne écarté"
 
 
-def test_turn1_a_filled_sheet_opens_with_its_rows_its_chips_and_no_dead_link():
+def test_turn1_a_filled_sheet_opens_in_the_classeur_with_its_rows_its_chips_and_no_dead_link():
     from fastapi.testclient import TestClient
 
     rows = [["Loss", "Écart aux cibles"], ["Perplexité", "Lisible"], ["F1", "Classes rares"]]
@@ -81,13 +81,15 @@ def test_turn1_a_filled_sheet_opens_with_its_rows_its_chips_and_no_dead_link():
     with TestClient(app) as client:
         events = _chat(client, ASK1)
     answer = next(e for e in events if e["type"] == "answer")
-    assert answer["canvas"]["doc"]["sheet"]["rows"] == rows
+    # one spreadsheet system (12/12/2026): the table is a workbook in the Classeur, never the canvas mini-sheet
+    assert not answer.get("canvas") and not [e for e in events if e["type"] == "canvas"]
+    card = next(w for w in answer["widgets"] if w.get("type") == "workbook")
+    assert card["made"]["file"] == answer["files"][0]["name"] and card["stats"]["rows"] == 3
     assert "(//)" not in answer["content"] and "20261204" not in answer["content"]
     # the answer was only the file's line: the harness says what the card holds, counted
-    assert answer["content"].startswith("Le tableau « Métriques d'entraînement et intérêt » est dans le canevas : "
-                                        "3 lignes, 2 colonnes.")  # fmt: skip
-    chips = [c for e in events if e["type"] == "suggestions" for c in e["items"]]
-    labels = [c["label"] for c in chips]
+    assert answer["content"] == ("Le classeur « Métriques d'entraînement et intérêt » est ouvert dans le Classeur : "
+                                 "1 onglet, 3 lignes.")  # fmt: skip
+    labels = [c["label"] for c in card["chips"]]  # the chip row shows them (widgets.js widgetAsks « workbook »)
     assert "Ajoute trois lignes" in labels and not any("section" in x.lower() or "couleur" in x.lower() for x in labels)
 
 
@@ -102,35 +104,31 @@ def test_rewrite_keeps_the_new_rows_of_a_sheet():
         "1 ligne ajoutée.", "1 ligne ajoutée")  # fmt: skip
 
 
-def test_turn2_add_rows_applies_as_version_2_with_the_rows_named():
+def test_turn2_a_legacy_sheet_open_in_the_canvas_is_never_patched_there():
     from fastapi.testclient import TestClient
 
+    # the canvas mini-sheet only shows conversations saved before (read-only, « Ouvrir dans le Classeur »): a turn
+    # that reaches the server with one open is an ordinary turn, never a canvas version of the old sheet
     app, llm = _app([TABLE])
     with TestClient(app) as client:
         events = _chat(client, ASK2, canvas=_canvas_body(_sheet(), version=1))
     prompt = json.loads(llm.prompts[0])["messages"][-1]["content"]
-    assert "| Métrique | Intérêt |" in prompt and "Écris le tableau complet" in prompt
-    final = [e for e in events if e["type"] == "canvas"][-1]
-    assert final["phase"] == "final" and final["base"] == 1
-    assert [r[0] for r in final["doc"]["sheet"]["rows"]] == ["Loss d'entraînement", "Loss de validation", "Perplexité"]
-    answer = next(e for e in events if e["type"] == "answer")
-    assert answer["canvas"]["version"] == 2
-    assert "3 lignes ajoutées (3 lignes, 2 colonnes)." in answer["content"]
-    assert "(code)" not in answer["content"]
-    labels = [c["label"] for e in events if e["type"] == "suggestions" for c in e["items"]]
-    assert labels and not any(x in " ".join(labels) for x in ("section", "couleur", "Section"))
+    assert "Écris le tableau complet" not in prompt
+    assert not [e for e in events if e["type"] == "canvas"]
+    assert not next(e for e in events if e["type"] == "answer").get("canvas")
 
 
-def test_turn2_through_a_captured_make_sheet_keeps_the_rows():
+def test_turn2_through_a_captured_make_sheet_is_a_workbook_in_the_classeur():
     from fastapi.testclient import TestClient
 
     rows = [["Loss", "Écart aux cibles"], ["Perplexité", "Lisible"]]
     app, llm = _app([_tool_call("make_sheet", **{**EMPTY, "rows": rows}), "Deux lignes ajoutées."])
     with TestClient(app) as client:
         events = _chat(client, ASK2, canvas=_canvas_body(_sheet(), version=1))
-    final = [e for e in events if e["type"] == "canvas"][-1]
-    assert final["doc"]["sheet"]["rows"] == rows
-    assert "2 lignes ajoutées" in next(e for e in events if e["type"] == "answer")["content"]
+    answer = next(e for e in events if e["type"] == "answer")
+    assert not [e for e in events if e["type"] == "canvas"] and not answer.get("canvas")
+    card = next(w for w in answer["widgets"] if w.get("type") == "workbook")
+    assert card["stats"]["rows"] == 2 and answer["content"] == "Deux lignes ajoutées."
 
 
 def test_turn2_an_unchanged_sheet_is_no_new_version():

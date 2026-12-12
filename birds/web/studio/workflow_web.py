@@ -615,7 +615,7 @@ def _pause_event(flow, state, sign, agent, given, lang) -> dict:
                                                          else "Check this output before going on.")  # fmt: skip
     if state.get("end") == "budget":
         ask = ("Le budget de ce tour est atteint : « Continuer » lance la suite du déroulé." if lang != "en"
-               else "This turn's budget is reached: « Continue » runs the rest of the workflow.")  # fmt: skip
+               else "This turn's budget is reached: “Continue” runs the rest of the workflow.")  # fmt: skip
     return {"type": "workflow_pause", "run": state["run"], "id": sid, "ask": ask, "reason": state.get("end"),
             "output": {"kind": step["output"]["kind"], "value": state["outputs"].get(sid)} if step else None,
             "token": token,
