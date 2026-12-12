@@ -327,6 +327,18 @@ def _plain_style_fonts(style) -> None:
 # ---------------------------------------------------------------- the document
 
 
+def place_picture(paragraph, source, width, max_height, alt: str) -> None:
+    """Embed a picture in the document (never linked). Bound both axes in EMUs, without stretching or cropping."""
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    shape = paragraph.add_run().add_picture(source, width=width)
+    if shape.height > max_height:
+        shape.width = Emu(max(1, round(shape.width * max_height / shape.height)))
+        shape.height = Emu(max_height)
+    label = " ".join(str(alt or "").split())[:300]
+    if label:
+        shape._inline.docPr.set("descr", label)
+
+
 class Doc:
     """One Word document. ``kind``: report | memo | letter | cv | contract; ``theme``: corporate | modern | warm |
     forest | night; ``accent``: an RRGGBB colour that replaces the theme's (the person asked for one); ``lang``: fr |
@@ -627,7 +639,8 @@ class Doc:
             if m:
                 ip = self._p()
                 ip.paragraph_format.space_before = Pt(90)
-                ip.add_run().add_picture(m["path"], width=Cm(self.text_w))
+                # Leave room for the title band, the credit and the facts even for a portrait.
+                place_picture(ip, m["path"], Cm(self.text_w), Cm(8.5), m.get("alt", ""))
                 self._credit_line(m)
                 used = m["id"]
         foot = self._p()
@@ -1132,14 +1145,14 @@ class Doc:
             self._n["figure"] += 1
             self._check(where, "caption", caption, 18)
             cp = self._p("Caption")
+            cp.paragraph_format.keep_with_next = True
             self._runs(cp, f"{self.w['figure']} {self._n['figure']} — {caption}")
         if m:
             p = self._p()
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p.paragraph_format.keep_with_next = True
+            p.paragraph_format.keep_with_next = bool(m.get("credit"))
             w = float(width) if _num(width) and 2 <= float(width) <= self.text_w else self.text_w
             try:
-                p.add_run().add_picture(m["path"], width=Cm(w))
+                place_picture(p, m["path"], Cm(w), Cm(16), caption or m.get("alt", ""))
             except Exception:  # noqa: BLE001 - a picture python-docx cannot read
                 self.problems.append(f"{where}: image {image!r} could not be placed")
             self._credit_line(m)
@@ -1470,7 +1483,9 @@ class Doc:
 
     def _sources_part(self) -> None:
         cited = [n for n in self.cited if n in self.sources]
-        if not cited and not self.credited:
+        # A generated illustration is labelled immediately below the picture. It is not a cited source.
+        credits = [i for i in self.credited if self.images[i].get("credit") and self.images[i].get("kind") != "generated"]
+        if not cited and not credits:
             return
         p = self._p("Heading 2" if self.kind != "report" else "Heading 1")
         self._runs(p, self.w["sources"])
@@ -1483,13 +1498,11 @@ class Doc:
                 r = q.add_run(" — " + s["url"])
                 r.font.size = Pt(SIZE["small"])
                 r.font.color.rgb = _rgb(self.c["accent"])
-        for i in self.credited:
-            m = self.images.get(i) or {}
-            if m.get("credit"):
-                q = self._p()
-                q.paragraph_format.space_after = Pt(2)
-                self._runs(q, f"{self.w['credit']} — {m.get('alt') or i} : {m['credit']}", SIZE["small"],
-                           self.c["muted"])  # fmt: skip
+        for i in credits:
+            m = self.images[i]
+            q = self._p()
+            q.paragraph_format.space_after = Pt(2)
+            self._runs(q, f"{self.w['credit']} — {m.get('alt') or i} : {m['credit']}", SIZE["small"], self.c["muted"])
 
     def save(self, path: str = "out.docx") -> str:
         """Write the document and its manifest (doc.json); every problem found raises one DocError."""

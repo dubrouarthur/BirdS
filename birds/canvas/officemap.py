@@ -57,7 +57,7 @@ RANGE_RE = re.compile(r"^" + _SHEET + r"(?P<a>[A-Z]{1,3}[1-9][0-9]{0,6}):(?P<b>[
 HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 THEME_SLOTS = ("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
                "hlink", "folHlink")  # fmt: skip
-OPS = ("set_text", "set_value", "insert_after", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
+OPS = ("set_text", "set_value", "insert_after", "insert_image", "delete", "replace_text", "add_slide", "add_rows", "set_theme",
        "add_chart", "add_sheet", "set_format", "move_slide", "format_text")  # fmt: skip
 ALIGNS = ("left", "center", "right", "justify")
 LOOKS = ("corporate", "modern", "warm", "forest", "night")  # the looks of the decks Bird makes (tokens.PRESETS)
@@ -75,6 +75,7 @@ OP_SCHEMA = {
                   "op": {"enum": list(OPS)},
                   "id": {"type": "string", "maxLength": 80},
                   "text": {"type": "string", "maxLength": MAX_TEXT},
+                  "image": {"type": "string", "minLength": 1, "maxLength": 80},
                   "value": _CELL_VALUE,
                   "find": {"type": "string", "minLength": 1, "maxLength": 400},
                   "replace": {"type": "string", "maxLength": MAX_TEXT},
@@ -98,7 +99,7 @@ OP_SCHEMA = {
 }  # fmt: skip
 # what each operation needs besides « op » (checked by check_ops, said by name in the refusal)
 _NEEDS = {"set_text": ("id", "text"), "set_value": ("id", "value"), "insert_after": ("id", "text"), "delete": ("id",),
-          "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
+          "insert_image": ("id", "image"), "replace_text": ("find", "replace"), "add_slide": ("title",), "add_rows": ("id", "rows"),
           "set_theme": (), "add_chart": ("id", "values"), "add_sheet": ("id",),
           "set_format": ("id", "format"), "move_slide": ("id", "position"), "format_text": ("id",)}  # fmt: skip
 
@@ -746,6 +747,10 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: {op['op']} needs {' and '.join(missing)}")
         elif op["op"] in ("set_text", "insert_after") and not isinstance(op.get("text"), str):
             bad.append(f"operation {i + 1}: {op['op']} needs a text")
+        elif op["op"] == "insert_image" and (
+            not isinstance(op["image"], str) or not 1 <= len(op["image"]) <= 80 or not isinstance(op.get("text", ""), str)
+        ):
+            bad.append(f"operation {i + 1}: insert_image needs a chat picture ID and optional caption text")
         elif op["op"] == "replace_text" and (
             not isinstance(op["find"], str) or not op["find"] or not isinstance(op["replace"], str)
         ):
@@ -777,7 +782,7 @@ def _wrong(op: dict, kind: str, log: list[str]) -> None:
                if op["op"] in _FOR[kind] else f"refused {op['op']}: not an operation for a .{kind} file")  # fmt: skip
 
 
-_FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
+_FOR = {"docx": {"set_text", "insert_after", "insert_image", "delete", "replace_text", "add_rows", "set_theme", "format_text"},
         "pptx": {"set_text", "delete", "replace_text", "add_slide", "add_rows", "set_theme", "move_slide",
                  "format_text"},
         "xlsx": {"set_value", "set_text", "replace_text", "add_rows", "set_theme", "add_chart", "add_sheet",
@@ -967,7 +972,33 @@ def _docx_paragraphs(d):
             yield Paragraph(p, part)
 
 
-def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
+def _docx_insert_image(d, anchor, media, caption: str):
+    """The picture and its optional caption / attribution stay together after this body paragraph or table."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt
+
+    from birds.canvas.birddoc import place_picture
+
+    # Use the narrowest printable area when the document contains both portrait and landscape sections.
+    width = min((s.page_width or Cm(21)) - (s.left_margin or Cm(2)) - (s.right_margin or Cm(2)) for s in d.sections)
+    height = min((s.page_height or Cm(29.7)) - (s.top_margin or Cm(2)) - (s.bottom_margin or Cm(2)) for s in d.sections)
+    p = d.add_paragraph()
+    anchor.addnext(p._p)
+    place_picture(p, io.BytesIO(media.data), min(Cm(16), width), min(Cm(15), height * 0.75), caption or media.alt)
+    for label, size in ((caption, 10), (media.credit, 9)):
+        if not label:
+            continue
+        p.paragraph_format.keep_with_next = True
+        q = d.add_paragraph()
+        p._p.addnext(q._p)
+        q.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        r = q.add_run(label)
+        r.italic, r.font.size = True, Pt(size)
+        p = q
+    return p._p
+
+
+def _apply_docx(data: bytes, ops: list[dict], log: list[str], images=None) -> bytes:
     from docx import Document
     from docx.table import _Row
     from docx.text.paragraph import Paragraph
@@ -991,7 +1022,18 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             if target is None:
                 _wrong(op, "docx", log)
                 continue
-        if name == "set_theme":
+        if name == "insert_image":
+            anchor = paras.get(int(m.group(1))) if m else table if c and c.group(2) is None else None
+            if anchor is None or anchor._element.getparent() is None:
+                _wrong(op, "docx", log)
+                continue
+            media = (images or {}).get(op["image"])
+            if media is None or not media.data:
+                log.append(f"refused insert_image on {oid}: unknown chat picture (use the exact generated name or img1)")
+                continue
+            tails[oid] = _docx_insert_image(d, tails.get(oid, anchor._element), media, op.get("text", "").strip())
+            log.append(f"insert_image {oid}")
+        elif name == "set_theme":
             _docx_theme(d, op, log)
         elif name == "format_text" and m and int(m.group(1)) in paras:
             p = paras[int(m.group(1))]
@@ -1881,7 +1923,7 @@ def _xlsx_chart(wb, ws, anchor: str, op: dict, log: list[str]) -> None:
                + (f"; left out, not a range: {', '.join(_short(x, 30) for x in ignored[:4])}" if ignored else ""))  # fmt: skip
 
 
-def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
+def apply(data: bytes, name: str, ops, *, images=None) -> tuple[bytes | None, list[str]]:
     """The file with ``ops`` applied (None and the reasons when the operations are malformed or the result does not
     open again). Every refused operation is named in the log (« refused … »); the others are applied."""
     kind = kind_of(name)
@@ -1899,7 +1941,10 @@ def apply(data: bytes, name: str, ops) -> tuple[bytes | None, list[str]]:
     log: list[str] = [f"refused {why}" for why in bad.values()]
     try:
         check_zip(data)
-        out = {"docx": _apply_docx, "pptx": _apply_pptx, "xlsx": _apply_xlsx}[kind](data, ops, log)
+        if kind == "docx":
+            out = _apply_docx(data, ops, log, images)
+        else:
+            out = {"pptx": _apply_pptx, "xlsx": _apply_xlsx}[kind](data, ops, log)
         items_of(out, name)  # the result must open again: else nothing is given back
     except Exception as exc:  # noqa: BLE001
         return None, log + [f"the edited file does not open: {type(exc).__name__}: {_short(str(exc), 120)}"]
@@ -1986,6 +2031,12 @@ def report(before: bytes, after: bytes, name: str, log: list[str] | None = None,
     "kept"}]), "same" (nothing changed)}. The answer to the person is built from this, never from what was claimed."""
     kind, a = items_of(before, name)
     _, b = items_of(after, name)
+    if kind == "docx":
+        # An inline illustration is a paragraph in Word's map but a picture in the user's change report.
+        # Distinguish it before pairing edits, so a nearby text change cannot swallow an inserted picture.
+        for item in a + b:
+            if item.get("pictures") and not item.get("text"):
+                item.update(type="picture", text=", ".join(item["pictures"]))
     sa, sb = [_sig(x) for x in a], [_sig(x) for x in b]
     changes: list[dict] = []
     counts = {"changed": 0, "added": 0, "removed": 0}

@@ -122,8 +122,9 @@ d.article("Objet", ["clause", "…"], items=["…"])     # numbered « Article 1
 d.signatures(["Le Propriétaire", "Le Locataire"])
 d.save()
 Every block takes source= (a number of sources.json, the pages your tools read, or a short text such as \
-"Chiffres communiqués"); images.json lists the pictures Bird's tools found (ids img1…); the sources and credits are \
-added at the end. Only birddoc, docx and plain standard modules; no file, no network. An error comes back with the \
+"Chiffres communiqués"); images.json lists pictures (img1…). For a requested original illustration generate it \
+first, then d.image("generated", caption="…") or d.cover(image="generated"). To reuse a picture, pass its exact \
+conversation filename as a literal string. Never a URL or path. Credits are added automatically. Only birddoc, docx and plain standard modules; no file, no network. An error comes back with the \
 block and the fix: correct the script and call again. To CHANGE a document made this way (« ajoute une section », \
 « plus formel », « mets-le en tableau »), give its file name in `path` and either the whole new `code` or `replace` \
 (exact replacements in its script): the next version of the same file is made."""
@@ -354,10 +355,10 @@ def package_problems(data: bytes, kind: str) -> list[str]:
 # ---------------------------------------------------------------- the pictures a script may use
 
 
-def _pictures(ctx, base: tuple | None, kind: str) -> list[tuple[dict, bytes]]:
+def _pictures(ctx, base: tuple | None, kind: str, code: str = "") -> list[tuple[dict, bytes]]:
     """(images.json entry, bytes): a follow-up keeps the file's own pictures under their ids, taken from the file
     with their credits; this turn's new pictures come after them (deckcode._pictures)."""
-    new = [(meta, m.data) for meta, m in zip(deckcode._media_meta(ctx), deckcode._media(ctx), strict=False)]
+    new = deckcode.fresh_pictures(ctx, code, word=True)
     if base is None:
         return new
     kept: list[tuple[dict, bytes]] = []
@@ -367,18 +368,52 @@ def _pictures(ctx, base: tuple | None, kind: str) -> list[tuple[dict, bytes]]:
             for meta in base[4].get("pictures") or []:
                 ok = isinstance(meta, dict) and re.fullmatch(r"img\d{1,3}", str(meta.get("id")))
                 if ok and meta.get("sha") in parts:
-                    kept.append(({k: v for k, v in meta.items() if k != "sha"}, z.read(parts[meta["sha"]])))
+                    data = z.read(parts[meta["sha"]])
+                    # The runner destination is always our own basename, never a path from a reuploaded manifest.
+                    ext = "png" if data.startswith(b"\x89PNG") else "jpg"
+                    clean = {k: v for k, v in meta.items() if k not in ("sha", "alias", "generated")}
+                    kept.append(({**clean, "file": f"{meta['id']}.{ext}"}, data))
     except (zipfile.BadZipFile, KeyError):
         kept = []
-    have = {deckcode._sha(d) for _, d in kept}
+    have = {deckcode._sha(d): m for m, d in kept}
     n = max([0, *(int(str(m["id"])[3:]) for m, _ in kept)])
     for meta, data in new:
-        if deckcode._sha(data) in have:
+        previous = have.get(deckcode._sha(data))
+        if previous is not None and meta.get("kind") == previous.get("kind") and not previous.get("alias"):
+            # Reuse an identical embedded picture, without reserving a new id on every edit.
+            if meta.get("alias"):
+                previous["alias"] = meta["alias"]
+                previous["generated"] = bool(meta.get("generated"))
             continue
         n += 1
         ext = meta["file"].rsplit(".", 1)[-1]
         kept.append(({**meta, "id": f"img{n}", "file": f"img{n}.{ext}"}, data))
     return kept[: deckcode.MAX_IMAGES + 6]
+
+
+def insertion_images(ctx, ops: list) -> dict:
+    """Resolve Word insertions only from bounded, local chat pictures. No paths or web fetches."""
+    if len(ops) > 200:
+        return {}
+    names = list(dict.fromkeys(op["image"] for op in ops if isinstance(op, dict) and op.get("op") == "insert_image"
+                               and isinstance(op.get("image"), str)))
+    if not names:
+        return {}
+    from birds.harness.tools.actions import PICTURE_SUFFIXES
+    from birds.harness.tools.files import file_media
+
+    out = {}
+    if any(re.fullmatch(r"img[1-6]", n) for n in names):
+        media = file_media(ctx, getattr(ctx, "request", "") or "", web=False)
+        out = {f"img{i}": m for i, m in enumerate(media[:deckcode.MAX_IMAGES], 1) if m.data}
+    if "generated" in names:
+        latest = deckcode.named_media(ctx, ["generated"])
+        if latest:
+            out["generated"] = latest[0]
+    exact = [n for n in names if n.lower().endswith(PICTURE_SUFFIXES) and re.fullmatch(r"[\w][\w .()+,@=-]{0,79}", n)]
+    if exact:
+        out.update((m.alias, m) for m in deckcode.named_media(ctx, exact[:deckcode.MAX_IMAGES]) if m.alias in exact)
+    return out
 
 
 # ---------------------------------------------------------------- the tool
@@ -507,7 +542,10 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
     srcs = deckcode._sources(ctx) if base is None else deckcode._with_deck_sources(base[4], deckcode._sources(ctx))
-    pics = _pictures(ctx, base, kind) if kind == "docx" else []
+    pics = _pictures(ctx, base, kind, code) if kind == "docx" else []
+    if pics:
+        # Store stable IDs in the embedded script. A later turn may generate a different picture.
+        code = deckcode.bind_aliases(code, pics, word=True)
     metas = [meta for meta, _ in pics]
     out_name = f"out.{kind}"
     try:
@@ -652,7 +690,7 @@ def _deliver(ctx, kind, code, data, manifest, rendered, defects, base, seconds, 
     used = {str(i.get("id")) for i in manifest.get("images") or [] if isinstance(i, dict)}
     manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
                 "pages": rendered.pages,
-                "pictures": [{**meta, "sha": deckcode._sha(pic)} for meta, pic in pics if meta["id"] in used]}  # fmt: skip
+                "pictures": [deckcode.picture_meta(meta, pic) for meta, pic in pics if meta["id"] in used]}  # fmt: skip
     if kind == "xlsx":  # « Valeurs d'exemple »: the harness's verdict (workbook/made.sample), never the model's
         from birds.harness.workbook import made
 

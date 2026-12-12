@@ -274,7 +274,9 @@ EDIT_DESC = (
     "\\n in a slide's text; an EXISTING row or cell, empty or not, is filled this way, never by adding a row); replace_text {find, replace, id?} "
     "(omit id only for the whole file; s2 targets visible slide 2 text, s2.notes targets only its notes, "
     "s2.3 targets one shape; use an explicit id per change in a multi-slide review; formatting kept); insert_after {id, "
-    "text, style?} (.docx: a new paragraph after a paragraph or a table); delete {id} (a paragraph, a table row, a "
+    "text, style?} (.docx: a new paragraph after a paragraph or a table); insert_image {id, image, text?} "
+    "(.docx: insert after p1 or t1, image is the exact chat picture name e.g. bird-image-…jpg, 'generated' for "
+    "the latest generation or img1 for the first available picture, text is an optional caption); delete {id} (a paragraph, a table row, a "
     "slide, a shape); add_slide {id: the slide it follows, title, bullets, notes?, layout?}; move_slide {id: « s3 », "
     "position: its new number, 1 = first} (the slide and everything on it moves, the others keep their order); "
     "format_text {id: a paragraph « p1 » or a shape « s2.3 », bold?, italic?, align?: left|center|right|justify} "
@@ -583,7 +585,12 @@ def edit(agent, args: dict, run, ctx) -> str:
                               "restore", run.lang)  # fmt: skip
         return text
     ops = _review_replacements(ctx, ops)
-    after, log = officemap.apply(before, src.name, ops)
+    images = None
+    if src.suffix.lower() == ".docx" and any(isinstance(op, dict) and op.get("op") == "insert_image" for op in ops):
+        from birds.harness import doccode
+
+        images = doccode.insertion_images(ctx, ops)
+    after, log = officemap.apply(before, src.name, ops, images=images)
     if after is None:
         # nothing was written: the reasons stay on the turn (the answer says what was not done, never a silence)
         _keep(ctx, {"file": src.name, "name": fam[min(fam)].name, "version": version, "from": version,
@@ -842,6 +849,8 @@ def _theme_delta(before: str, after: str, lang: str = "fr") -> str:
 # person; a reason not listed here is shown as the log gives it
 _REFUSED_FR = tuple((re.compile(rx, re.S), fr) for rx, fr in (
     (r"^\w+ on (?P<id>.+?): no such item in this file$", "{id} : cet élément n'existe pas dans le fichier"),
+    (r"^insert_image on (?P<id>.+?): unknown chat picture.*$",
+     "Image introuvable dans cette conversation. Joignez-la de nouveau ou précisez son nom."),
     (r"^add_slide after (?P<id>.+?): no such slide in this file$", "nouvelle diapo après {id} : cette diapo n'existe pas"),
     (r"^add_slide: too much text to fit, .*$",
      "Le texte dépasse la place disponible. Raccourcissez le titre ou répartissez les points sur plusieurs diapositives."),
