@@ -96,6 +96,19 @@ def test_api_is_never_cached(client):
     assert "no-store" in r.headers.get("cache-control", "")
 
 
+@pytest.mark.parametrize(("base", "language"), [("/academie", "fr"), ("/en/academy", "en")])
+def test_work_course_and_its_lessons_are_reachable(client, base, language):
+    store = content()
+    lessons = store.courses["travail"]["lessons"]
+    assert len(lessons) == 7
+    assert {q["lesson"] for q in store.banks["travail"]} == {lesson["id"] for lesson in lessons}
+    for lesson in lessons:
+        page = client.get(f"{base}/travail/{lesson['id']}")
+        assert page.status_code == 200 and page.headers["content-language"] == language
+        assert lesson["title"][language] in page.text
+        assert store.prompts()[f"travail.{lesson['id']}"][language]
+
+
 def test_chat_links_to_the_academy():
     from birds.web.assets import STATIC_DIR
 

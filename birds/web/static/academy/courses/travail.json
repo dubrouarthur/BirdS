@@ -1,0 +1,2288 @@
+{
+ "id": "travail",
+ "order": 7,
+ "level": 2,
+ "hero": "hero-travail",
+ "tint": "cream",
+ "title": {
+  "fr": "L'IA au travail",
+  "en": "AI at work"
+ },
+ "lead": {
+  "fr": "Documents, données, code, agents et projets : travailler mieux avec l'IA, en gardant la main.",
+  "en": "Documents, data, code, agents and projects: working better with AI while staying in control."
+ },
+ "lessons": [
+  {
+   "id": "documents",
+   "art": "obj-portable",
+   "minutes": 12,
+   "checked": null,
+   "title": {
+    "fr": "Une décision, deux documents",
+    "en": "One decision, two documents"
+   },
+   "goal": {
+    "fr": "Produire une note Word et des diapositives PowerPoint à partir des mêmes faits, puis corriger un passage sans perdre le reste.",
+    "en": "Create a Word brief and PowerPoint slides from the same facts, then change one passage while preserving the rest."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "La réunion de vendredi",
+      "en": "Friday’s meeting"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La médiathèque des Ormes prépare un atelier de reliure. Vendredi, le comité doit choisir entre ouvrir les inscriptions et attendre la confirmation d’une salle. Vous avez une page de notes et un quart d’heure pour préparer la réunion. Une collègue veut les détails par écrit. Le président veut pouvoir exposer la décision en quelques minutes. Quels documents allez-vous demander à Bird ?",
+        "en": "Ormes Library is planning a bookbinding workshop. On Friday the committee must decide whether to open registration or wait for a room confirmation. You have a page of notes and a quarter of an hour to prepare for the meeting. A colleague wants the details in writing. The chair needs to present the decision in a few minutes. What documents would you ask Bird to prepare?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Voici les seules informations de notre exercice fictif. La relieuse est disponible le samedi matin. La salle du jardin accueille douze personnes. La réservation a été demandée mardi. Le coût des fournitures reste à chiffrer. Le comité n’a encore rien décidé. Repérez la phrase dont une reformulation trop rapide pourrait changer le sens. Demander une salle et obtenir une salle sont deux événements différents.",
+        "en": "Here are all the facts for this fictional exercise. The instructor is available on Saturday mornings. The garden room holds twelve people. A booking request went in on Tuesday. The cost of materials has yet to be estimated. The committee has made no decision. Look for a sentence that a quick rewrite might change. Requesting a room and securing it are separate events."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Partir des pièces disponibles",
+      "en": "Start with the evidence"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avant de joindre un compte rendu, vérifiez que vous avez le droit de le partager dans votre espace de travail. Pour cet atelier, les numéros personnels des bénévoles, les anciennes remarques et la liste des adhérents ne servent à rien. Préparez une copie contenant les seuls faits utiles. Si une consigne interne interdit de transmettre le dossier, entraînez-vous sur la version fictive.",
+        "en": "Before attaching meeting minutes, check that you may share them in your workspace. Volunteers’ personal numbers, old comments and the list of members add nothing to this workshop decision. Prepare a copy containing just the relevant facts. If internal rules prevent you from sharing the file, practise with the fictional version."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Commencez par demander à Bird de classer les éléments en faits établis, points à confirmer et décision attendue. Relisez cette liste contre les notes. Une réponse qui annonce déjà un atelier de douze inscrits confond capacité et inscriptions. Corrigez la liste maintenant. Sinon, le même raccourci risque de se retrouver dans le titre de la note, dans une légende et dans le discours de présentation.",
+        "en": "Ask Bird to sort the material into established facts, open questions and the decision needed. Compare the list with your notes. A response announcing twelve registered participants confuses room capacity with bookings. Correct the list now. Otherwise the same mistake may appear in the brief’s heading, a caption and the speaker’s remarks."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Écrire pour une personne absente",
+      "en": "Write for someone who missed the meeting"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour la note, essayez cette consigne. « Prépare un document Word modifiable d’une page pour une collègue absente. Ouvre sur la décision à prendre vendredi. Présente les faits et les points en attente dans deux rubriques. Termine par une action proposée pour chaque option. Garde le budget en attente. » Un titre qui énonce la question permet à la lectrice de retrouver vite le sujet, même si le document circule sans le message d’origine.",
+        "en": "For the brief, try this prompt. “Make a one-page editable Word document for a colleague who cannot attend. Start with Friday’s decision. Separate the facts from outstanding questions under two headings. End with a proposed action for each option. Leave the budget pending.” A heading that states the question lets your colleague find the issue quickly even if the brief travels without the original message."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vérifiez le rôle de chaque phrase. « Contacter la mairie jeudi » peut être une proposition utile. « La mairie répondra jeudi » annonce un engagement sans preuve. Marquez les propositions comme telles. Pour rester sur une page, retirez les répétitions avant de réduire le corps du texte. Une note que l’on doit agrandir pour lire perd une partie de son intérêt.",
+        "en": "Check the role of each sentence. “Contact the council on Thursday” might be a useful suggestion. “The council will reply on Thursday” claims a commitment without evidence. Label proposals clearly. To fit a single page, cut repetition before shrinking the type. A brief that requires magnification to read loses much of its value."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Présenter le choix à l’écran",
+      "en": "Present the choice on screen"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Reprenez la liste validée. Demandez une présentation PowerPoint modifiable avec une question en ouverture, les contraintes de salle et de fournitures au centre, puis les deux options côte à côte. Un titre par diapositive suffit à donner le fil. Lisez seulement les titres à voix haute. Pourrait-on suivre la discussion sans être déjà au courant du projet ?",
+        "en": "Return to the checked list. Request editable PowerPoint slides with an opening question, room and supply constraints in the middle, then both options side by side. Give each slide a heading that moves the story forward. Read only the headings aloud. Could someone new to the project follow the discussion?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Gardez les douze places près du mot « capacité ». Un dessin de douze personnes donnerait facilement l’impression que le groupe est constitué. Préférez ici une mention courte. Si une photo illustre le geste de reliure, vérifiez sa provenance et son droit d’usage. Décrivez le geste en quelques mots pour les personnes qui ne voient pas l’image.",
+        "en": "Keep the twelve places beside the word “capacity”. A drawing of twelve people might suggest a group has already formed. A short label works better here. If you illustrate bookbinding with a photograph, check its origin and usage rights. Describe the technique briefly for people who cannot see the image."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "match",
+       "props": {
+        "prompt": {
+         "fr": "Associez chaque demande au format le plus pratique.",
+         "en": "Match each request to the most useful format."
+        },
+        "columns": [
+         {
+          "id": "note",
+          "label": {
+           "fr": "Note Word",
+           "en": "Word brief"
+          }
+         },
+         {
+          "id": "slides",
+          "label": {
+           "fr": "Diapositives",
+           "en": "Slides"
+          }
+         },
+         {
+          "id": "sheet",
+          "label": {
+           "fr": "Classeur",
+           "en": "Workbook"
+          }
+         }
+        ],
+        "items": [
+         {
+          "id": "a",
+          "text": {
+           "fr": "Relire les motifs de la décision et proposer des corrections dans le texte.",
+           "en": "Review the reasons behind a decision and edit the text."
+          },
+          "answer": "note",
+          "why": {
+           "fr": "La note garde l’argumentation complète.",
+           "en": "The brief preserves the full argument."
+          }
+         },
+         {
+          "id": "b",
+          "text": {
+           "fr": "Recalculer le coût selon les quantités.",
+           "en": "Recalculate costs as quantities change."
+          },
+          "answer": "sheet",
+          "why": {
+           "fr": "Les formules relient les quantités au budget.",
+           "en": "Formulas tie quantities to the budget."
+          }
+         },
+         {
+          "id": "c",
+          "text": {
+           "fr": "Comparer les options devant le comité.",
+           "en": "Compare options on a screen at the meeting."
+          },
+          "answer": "slides",
+          "why": {
+           "fr": "Les deux choix se lisent côte à côte à distance.",
+           "en": "The audience can see the alternatives side by side."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Corriger sans effacer une réserve",
+      "en": "Edit without losing a caveat"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une nouvelle information arrive. La mairie confirme la salle pour samedi matin et limite l’atelier à dix participants pour laisser circuler le matériel. Gardez les premières versions. Dans le fil du document concerné, nommez le passage à modifier, donnez la nouvelle information et indiquez ce qui doit rester inchangé. Faites ensuite la même mise à jour dans la présentation. Rien ne garantit que deux fichiers distincts évoluent ensemble.",
+        "en": "New information arrives. The council confirms the room for Saturday morning and limits the workshop to ten participants to leave space for equipment. Keep the first versions. In the relevant document conversation, name the passage, supply the update and specify what must stay unchanged. Update the presentation too. Two separate files may evolve independently."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Deux nombres sont maintenant exacts. La salle accueille douze personnes et l’atelier admet dix participants. Un remplacement automatique de « douze » par « dix » partout rendrait la fiche du local fausse. Demandez une comparaison des passages modifiés. Contrôlez vous-même l’ouverture, la conclusion et toute note sous un tableau. La question du budget reste entière, même si le principal obstacle vient de tomber.",
+        "en": "Two numbers are now correct. The room holds twelve people and the workshop accepts ten participants. Replacing every “twelve” with “ten” would corrupt the room description. Ask for a comparison of the edited passages. Check the opening, conclusion and any table notes yourself. The budget remains unresolved even though the main obstacle has gone."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Ouvrir ce que l’on remet",
+      "en": "Open the files you will hand over"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Téléchargez les deux fichiers et ouvrez-les dans les applications utilisées par le comité. Modifiez un titre sur une copie. Vérifiez le passage à la page suivante, la place des puces et le contraste en mode diaporama. Si le texte fait partie d’une image, demandez des zones de texte modifiables. Notez le défaut précis et la diapositive concernée avant de solliciter une nouvelle correction.",
+        "en": "Download both files and open them in the applications the committee uses. Edit a heading on a copy. Inspect page breaks, bullet spacing and contrast in slideshow mode. If text is embedded in an image, request editable text boxes. Record the exact defect and slide before asking for another correction."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Terminez par une lecture croisée. Donnez à une collègue uniquement la note et à une autre uniquement les diapositives. Demandez à chacune combien de personnes peuvent participer, quel montant a été confirmé et qui doit décider. Si leurs réponses divergent, repérez le premier mot qui les a induites en erreur. Cette vérification révèle souvent plus qu’une nouvelle demande générale de mise en page.",
+        "en": "Finish with a cross-check. Give one colleague only the brief and another only the slides. Ask each how many people may attend, what amount has been confirmed and who must decide. If the answers differ, find the first word that led them astray. This check often reveals more than another general request to improve formatting."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Distinguez faits, propositions et décisions.",
+     "en": "Distinguish facts, proposals and decisions."
+    },
+    {
+     "fr": "Nommez le passage à modifier et les informations à préserver.",
+     "en": "Name the passage to change and the information to preserve."
+    },
+    {
+     "fr": "Ouvrez chaque fichier dans son application de destination.",
+     "en": "Open each file in its intended application."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Note de décision",
+      "en": "Decision brief"
+     },
+     "def": {
+      "fr": "Document court qui expose les options et leurs conséquences.",
+      "en": "Short document outlining alternatives and their consequences."
+     }
+    },
+    {
+     "term": {
+      "fr": "Capacité",
+      "en": "Capacity"
+     },
+     "def": {
+      "fr": "Nombre de personnes qu’un lieu peut accueillir.",
+      "en": "Number of people a venue can accommodate."
+     }
+    },
+    {
+     "term": {
+      "fr": "Version",
+      "en": "Version"
+     },
+     "def": {
+      "fr": "État du document à un moment donné.",
+      "en": "State of a document at a particular point in time."
+     }
+    },
+    {
+     "term": {
+      "fr": "Texte modifiable",
+      "en": "Editable text"
+     },
+     "def": {
+      "fr": "Texte que le destinataire peut sélectionner et corriger directement.",
+      "en": "Text the recipient can select and edit directly."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Une demande de réservation prouve-t-elle la disponibilité de la salle ?",
+      "en": "Does a booking request prove room availability?"
+     },
+     "choices": [
+      {
+       "fr": "Oui",
+       "en": "Yes"
+      },
+      {
+       "fr": "Non",
+       "en": "No"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Il faut attendre la confirmation de la mairie.",
+      "en": "The council still needs to confirm."
+     }
+    },
+    {
+     "q": {
+      "fr": "Le matériel limite les places à dix. Que devient la capacité de la salle ?",
+      "en": "Equipment limits participation to ten. What happens to room capacity?"
+     },
+     "choices": [
+      {
+       "fr": "Elle reste à douze.",
+       "en": "It remains twelve."
+      },
+      {
+       "fr": "Elle descend à dix.",
+       "en": "It drops to ten."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "La limite de l’activité et la capacité du local sont distinctes.",
+      "en": "The activity limit and room capacity are separate."
+     }
+    },
+    {
+     "q": {
+      "fr": "Comment contrôler que le titre est modifiable ?",
+      "en": "How do you check that a heading is editable?"
+     },
+     "choices": [
+      {
+       "fr": "Agrandir son aperçu.",
+       "en": "Enlarge its preview."
+      },
+      {
+       "fr": "Le modifier sur une copie.",
+       "en": "Edit it on a copy."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le test porte sur le fichier remis.",
+      "en": "The test concerns the delivered file."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Prépare une note Word modifiable d’une page pour [le comité de la médiathèque]. Atelier de reliure samedi matin, salle de douze places demandée mais non confirmée, fournitures à chiffrer. Sépare les faits, les incertitudes et la décision sur l’ouverture des inscriptions.",
+    "en": "Prepare a one-page editable Word brief for [the library committee]. Saturday morning bookbinding workshop, room for twelve requested but unconfirmed, materials still to price. Separate facts, uncertainties and the registration decision."
+   },
+   "sources": [
+    "bird-confidentialite",
+    "cnil-ia-gen-qr",
+    "nist-600-1"
+   ]
+  },
+  {
+   "id": "tableaux",
+   "art": "obj-histogramme",
+   "minutes": 12,
+   "checked": null,
+   "title": {
+    "fr": "Un budget Excel qui résiste aux changements",
+    "en": "An Excel budget that survives changes"
+   },
+   "goal": {
+    "fr": "Construire un classeur modifiable, retrouver un double comptage et vérifier le recalcul avec une modification réversible.",
+    "en": "Build an editable workbook, find a double count and verify recalculation with a reversible change."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Pourquoi le total a doublé",
+      "en": "Why the total doubled"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La médiathèque reçoit enfin les prix de l’atelier de reliure. Dans ce devis fictif, douze lots de papier coûtent trois euros chacun, dix couvertures coûtent quatre euros chacune et quatre flacons de colle coûtent six euros chacun. Le fournisseur termine son tableau par une ligne « Sous-total fournitures » de cent euros. La livraison reste à confirmer. Bird doit préparer un budget que la responsable pourra ajuster si les quantités changent.",
+        "en": "The library finally receives prices for the bookbinding workshop. In this fictional quote, twelve packs of paper cost three euros each, ten covers cost four euros each and four bottles of glue cost six euros each. The supplier ends the table with a “Materials subtotal” of one hundred euros. Delivery remains unconfirmed. Bird needs to prepare a budget the organiser can adjust if quantities change."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Première tentative, le classeur affiche deux cents euros. Vous pouvez repérer la cause sans connaître Excel. Le papier représente trente-six euros, les couvertures quarante et la colle vingt-quatre. Leur somme égale déjà le sous-total annoncé. Additionner toutes les cellules numériques de la colonne des montants revient à compter chaque achat deux fois. Une formule peut calculer exactement le mauvais ensemble de valeurs.",
+        "en": "On the first attempt the workbook shows two hundred euros. You can spot the cause without knowing Excel. The paper costs thirty-six euros, the covers forty and the glue twenty-four. Together they already match the quoted subtotal. Adding every numeric cell in the amount column counts each purchase twice. A formula can calculate precisely over the wrong set of values."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Une ligne, un achat",
+      "en": "One row per purchase"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Gardez une copie du devis reçu. Dans le classeur de travail, créez une feuille Achats. Chaque ligne décrit un article. Placez la désignation en colonne A, la quantité en B, le prix unitaire en euros en C et le montant en D. Utilisez la première ligne pour les titres. Saisissez les trois articles aux lignes suivantes, dans l’ordre du devis. Les prix sont des nombres auxquels on applique un format monétaire.",
+        "en": "Keep a copy of the original quote. Create a Purchases sheet in the working file. Each row describes one item. Put the item name in column A, quantity in B, unit price in euros in C and line amount in D. Use the first row for headings. Enter the three items below in the order shown on the quote. Enter prices as numbers and apply currency formatting."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si la source arrive sous forme de fichier CSV, inspectez l’importation avant tout calcul. Une virgule peut séparer les colonnes ou indiquer la partie décimale d’un prix. Observez quelques lignes dans l’aperçu. Vérifiez que le prix tient dans une seule cellule et que le tableur peut le multiplier. Un prix enregistré comme texte peut passer inaperçu dans une somme. Conservez les références des articles comme texte si leurs zéros initiaux ont un sens.",
+        "en": "If the source arrives as a CSV file, inspect the import before calculating. A comma might separate columns or mark the decimal part of a price. Check a few rows in the preview. Confirm that each price fits one cell and the spreadsheet can multiply it. A price stored as text may disappear from a sum. Keep product codes as text when leading zeros matter."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Rendre les calculs visibles",
+      "en": "Expose the calculations"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Demandez à Bird de placer la formule =B2*C2 dans la cellule D2 puis de la recopier jusqu’à D4. Ouvrez la dernière formule. Elle doit multiplier B4 par C4. Le total des fournitures en D5 additionne seulement D2 à D4. Selon la langue de votre tableur, la fonction de somme peut apparaître sous le nom SOMME ou SUM. Contrôlez surtout la plage qu’elle utilise.",
+        "en": "Ask Bird to put =B2*C2 in cell D2 and copy it through D4. Open the last formula. It should multiply B4 by C4. The materials total in D5 adds only D2 through D4. Your spreadsheet may display the sum function as SOMME or SUM depending on language. Pay attention to the range it uses."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Placez les cent euros du devis dans une zone de contrôle distincte, avec une étiquette qui rappelle leur origine. Calculez la différence entre votre total et cette référence. Au départ, l’écart attendu est nul. Après une simulation, il indique de combien le scénario s’éloigne du devis. Ne modifiez jamais la référence pour faire disparaître un écart que vous ne comprenez pas.",
+        "en": "Put the quoted hundred euros in a separate control area with a label identifying the source. Calculate the difference between your total and that reference. Initially you expect zero. After a simulation, it shows how far the scenario departs from the quote. Never change the reference to hide a difference you cannot explain."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "flag-claims",
+       "props": {
+        "prompt": {
+         "fr": "Repérez les deux erreurs dans cette synthèse du devis initial.",
+         "en": "Mark both errors in this summary of the original quote."
+        },
+        "segments": [
+         {
+          "text": {
+           "fr": "Papier, 36 €.",
+           "en": "Paper, €36."
+          }
+         },
+         {
+          "text": {
+           "fr": "Couvertures et colle, 64 €.",
+           "en": "Covers and glue, €64."
+          }
+         },
+         {
+          "text": {
+           "fr": "Fournitures, 200 € en ajoutant le sous-total.",
+           "en": "Materials, €200 including the subtotal."
+          },
+          "flag": true,
+          "why": {
+           "fr": "Les 100 € du sous-total reprennent les articles déjà comptés.",
+           "en": "The €100 subtotal already covers the items counted."
+          }
+         },
+         {
+          "text": {
+           "fr": "Livraison gratuite.",
+           "en": "Free delivery."
+          },
+          "flag": true,
+          "why": {
+           "fr": "Le prix de la livraison reste inconnu.",
+           "en": "The delivery charge is still unknown."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Faire varier une seule cellule",
+      "en": "Change one cell"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Enregistrez une copie du classeur au format XLSX. Ouvrez-la dans l’application que la responsable utilisera. Passez la quantité de colle de quatre à cinq flacons. Avant de regarder le résultat, faites votre prévision sur papier. Un seul flacon supplémentaire à six euros doit faire passer la ligne de vingt-quatre à trente euros et le total de cent à cent six. Le papier et les couvertures restent inchangés.",
+        "en": "Save a copy of the workbook as an XLSX file. Open it in the application the organiser will use. Change the quantity of glue from four bottles to five. Before looking at the result, write down your prediction. One more bottle at six euros should raise the line from twenty-four to thirty euros and the total from one hundred to one hundred and six. Paper and covers stay unchanged."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si rien ne bouge, sélectionnez la cellule du montant. Voyez-vous une formule ou une valeur saisie directement ? Si la formule existe, examinez ses références puis vérifiez le mode de calcul du tableur. Lancez un recalcul et comparez à nouveau. Si seul le total reste fixe, regardez sa plage. Une ligne ajoutée après la dernière référence peut manquer. Décrivez le premier écart observé à Bird plutôt que de demander simplement de corriger les chiffres.",
+        "en": "If nothing changes, select the amount cell. Does it contain a formula or a fixed value? If the formula exists, inspect its references and the spreadsheet’s calculation mode. Recalculate and compare again. If only the total stays fixed, check its range. A row added beyond the last reference can be missing. Describe the first discrepancy to Bird instead of simply asking for better numbers."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Distinguer une inconnue d’un zéro",
+      "en": "Distinguish unknown from zero"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La livraison pose un autre problème. Écrire zéro laisse penser qu’elle est gratuite. Gardez une cellule de prix vide et indiquez « tarif en attente » dans une colonne de statut. Intitulez le résultat actuel « Fournitures hors livraison ». Si vous ajoutez une estimation, présentez-la dans un scénario clairement nommé. Demandez à la responsable quelle source permettra de remplacer cette hypothèse par un prix ferme.",
+        "en": "Delivery raises another issue. Entering zero suggests it is free. Leave the price cell blank and mark a status column “price pending”. Label the current result “Materials excluding delivery”. If you add an estimate, put it in a clearly named scenario. Ask the organiser which source will let you replace the assumption with a confirmed price."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une fois la vérification terminée, remettez quatre flacons, enregistrez et rouvrez le fichier. Contrôlez le retour aux cent euros de fournitures. Passez aussi en aperçu d’impression. Le titre, les montants et la mention de livraison doivent rester lisibles ensemble. Si vous transmettez une version PDF pour consultation, gardez le classeur modifiable à disposition de la personne qui fera la prochaine simulation.",
+        "en": "After checking, restore four bottles, save and reopen the file. Verify that materials return to one hundred euros. Check print preview too. The heading, amounts and delivery note should remain readable together. If you send a PDF for review, keep the editable workbook available to whoever runs the next simulation."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Pour tester le graphique associé, refaites la simulation avec un flacon de plus. Seule la barre de la colle doit grandir. Si la légende mentionne encore quatre flacons, sa source mérite aussi une vérification.",
+        "en": "To test a linked chart, rerun the simulation with one more bottle. Only the glue bar should grow. If the legend still says four bottles, check its source too."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Isolez les sous-totaux des achats.",
+     "en": "Keep subtotals separate from purchases."
+    },
+    {
+     "fr": "Prévoyez le résultat avant de modifier une quantité.",
+     "en": "Predict the result before changing a quantity."
+    },
+    {
+     "fr": "Signalez les coûts encore inconnus.",
+     "en": "Flag costs still unknown."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Plage",
+      "en": "Range"
+     },
+     "def": {
+      "fr": "Ensemble de cellules désignées dans une formule.",
+      "en": "Set of cells referenced by a formula."
+     }
+    },
+    {
+     "term": {
+      "fr": "Prix unitaire",
+      "en": "Unit price"
+     },
+     "def": {
+      "fr": "Montant facturé pour un seul article.",
+      "en": "Amount charged for one item."
+     }
+    },
+    {
+     "term": {
+      "fr": "Recalcul",
+      "en": "Recalculation"
+     },
+     "def": {
+      "fr": "Mise à jour des résultats des formules.",
+      "en": "Updating the results of formulas."
+     }
+    },
+    {
+     "term": {
+      "fr": "Écart",
+      "en": "Difference"
+     },
+     "def": {
+      "fr": "Résultat obtenu moins la valeur de référence.",
+      "en": "Calculated result minus the reference value."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quelle plage totalise les articles seuls ?",
+      "en": "Which range covers just the items?"
+     },
+     "choices": [
+      {
+       "fr": "D2 à D4",
+       "en": "D2 through D4"
+      },
+      {
+       "fr": "D2 à D5",
+       "en": "D2 through D5"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "D5 contient déjà leur somme.",
+      "en": "D5 already contains their sum."
+     }
+    },
+    {
+     "q": {
+      "fr": "Combien coûtent cinq flacons à six euros ?",
+      "en": "How much do five bottles at six euros cost?"
+     },
+     "choices": [
+      {
+       "fr": "24 €",
+       "en": "€24"
+      },
+      {
+       "fr": "30 €",
+       "en": "€30"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le montant est la quantité multipliée par le prix unitaire.",
+      "en": "Multiply quantity by unit price."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que sait-on de la livraison ?",
+      "en": "What do we know about delivery?"
+     },
+     "choices": [
+      {
+       "fr": "Le prix reste inconnu.",
+       "en": "The price is unknown."
+      },
+      {
+       "fr": "Elle est offerte.",
+       "en": "It is free."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le devis attend une confirmation.",
+      "en": "The quote awaits confirmation."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Crée un classeur Excel modifiable pour [un atelier]. Papier 12 lots à 3 €, couvertures 10 à 4 €, colle 4 à 6 €. Calcule par formules les montants, le total hors livraison et l’écart avec le devis de 100 €. Livraison à confirmer. Indique comment tester un flacon supplémentaire.",
+    "en": "Build an editable Excel workbook for [a workshop]. Paper 12 packs at €3, covers 10 at €4, glue 4 at €6. Use formulas for amounts, the total excluding delivery and the difference from a €100 quote. Delivery pending. Explain how to test one extra bottle."
+   },
+   "sources": [
+    "schick-2023",
+    "nist-600-1",
+    "cnil-ia-gen-qr"
+   ]
+  },
+  {
+   "id": "atelier",
+   "art": "oiseau-code",
+   "minutes": 14,
+   "checked": null,
+   "title": {
+    "fr": "Corriger un projet dans l’Atelier",
+    "en": "Fix a project in the Workshop"
+   },
+   "goal": {
+    "fr": "Faire reproduire une anomalie à Bird, vérifier la correction dans le code et reprendre le projet à partir d’une version enregistrée.",
+    "en": "Ask Bird to reproduce a bug, verify the code change and resume work from a saved version."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Une inscription de trop",
+      "en": "One registration too many"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Notre médiathèque dispose d’un petit programme pour les réservations. Dès que dix personnes sont inscrites à l’atelier de reliure, les suivantes doivent rejoindre la liste d’attente. Pourtant, une onzième personne a reçu une confirmation. La responsable vous demande de corriger le programme. Avant de parler de code à Bird, notez ce que voit une personne au moment précis où la règle cesse de fonctionner.",
+        "en": "Our library has a small booking program. Once ten people have registered for the bookbinding workshop, everyone else should join the waiting list. Yet an eleventh person received confirmation. The organiser asks you to fix the program. Before discussing code with Bird, write down what someone sees at the very moment the rule breaks."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La fonction reçoit le nombre de places déjà prises, avant la nouvelle demande. À neuf, il reste une place. À dix, il n’en reste aucune. À onze, même si ce cas traduit déjà un problème, il faut éviter une confirmation supplémentaire. Gardez ces trois exemples. Ils feront office de critères pour juger la correction et vous aideront à expliquer le défaut sans transmettre le fichier des inscrits.",
+        "en": "The function receives the number of seats already taken before the new request. At nine, one seat remains. At ten, none remain. At eleven, even though something has already gone wrong, the program must prevent further confirmation. Keep these three examples. They will help you judge the fix and explain the defect without sharing the registration list."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Donner juste assez de contexte",
+      "en": "Provide enough context"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans un projet de code Bird, commencez par demander quels fichiers sont disponibles et où se trouve la règle. Si votre compte donne accès à l’Atelier, précisez le dossier de travail et les vérifications autorisées. Les outils proposés peuvent varier. Si Bird ne peut pas ouvrir le projet, copiez une fonction isolée et des données fictives. Écartez les mots de passe, les clés d’accès et les coordonnées personnelles.",
+        "en": "In a Bird code project, start by asking which files are available and where the rule lives. If your account has access to the Workshop, specify the working directory and permitted checks. Available tools may vary. If Bird cannot open the project, share an isolated function and fictional data. Leave out passwords, access keys and personal details."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Demandez une explication avant toute modification. Le compteur désigne-t-il les réservations confirmées ou toutes les demandes reçues ? Une personne en attente est-elle comptée ? Le plafond vient-il d’un réglage commun à plusieurs activités ? Une réponse qui cite le fichier et la fonction permet de retrouver la règle. Si les informations manquent, clarifiez-les avec la responsable avant de choisir une solution.",
+        "en": "Request an explanation before any edit. Does the counter represent confirmed bookings or all requests? Does it include people on the waiting list? Does a shared setting define the limit for several activities? An answer naming the file and function lets you locate the rule. If information is missing, clarify it with the organiser before choosing a solution."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Lire une condition en français",
+      "en": "Read a condition in plain language"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Voici une version simplifiée en Python. La variable n compte les places prises et max_places indique la limite. Le signe > signifie « strictement supérieur à ». Quand les deux valeurs sont égales, la condition est fausse. Suivez mentalement le chemin de la dixième demande, puis celui de la onzième. Identifiez la ligne qui dirige la personne vers la mauvaise réponse.",
+        "en": "Here is a simplified Python version. The variable n counts occupied seats and max_places is the limit. The > sign means “strictly greater than”. When the two values are equal, the condition is false. Trace the tenth request, then the eleventh. Identify the line that directs someone to the wrong outcome."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "bug-hunt",
+       "props": {
+        "prompt": {
+         "fr": "Sélectionnez la ligne qui laisse passer une demande lorsque la salle est pleine.",
+         "en": "Select the line that admits a request when the room is full."
+        },
+        "segments": [
+         {
+          "text": "def booking(n, max_places):"
+         },
+         {
+          "text": "    if n > max_places:",
+          "flag": true,
+          "why": {
+           "fr": "Remplacez > par >= pour inclure le cas d’égalité.",
+           "en": "Use >= instead of > to include equality."
+          }
+         },
+         {
+          "text": "        return 'wait'"
+         },
+         {
+          "text": "    return 'confirm'"
+         }
+        ],
+        "hints": [
+         {
+          "fr": "Donnez la valeur dix aux deux variables.",
+          "en": "Give both variables the value ten."
+         },
+         {
+          "fr": "Dix est-il strictement supérieur à dix ?",
+          "en": "Is ten strictly greater than ten?"
+         }
+        ]
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une correction possible consiste à inclure l’égalité dans la comparaison. Faites expliquer le changement en une phrase de métier. Une nouvelle demande passe en attente dès que le nombre de places prises atteint ou dépasse la limite. Vérifiez aussi qu’une salle plus petite continue à fonctionner. Inscrire systématiquement le nombre dix dans le programme ferait disparaître le défaut sur notre exemple tout en le déplaçant ailleurs.",
+        "en": "One fix is to include equality in the comparison. Ask for the change in everyday terms. A new request goes on the waiting list as soon as the number of occupied seats reaches or exceeds the limit. Check that a smaller room still works too. Hardcoding ten would hide the defect in our example while moving it elsewhere."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Prouver la correction",
+      "en": "Demonstrate the fix"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Sur une copie de travail, faites ajouter un test qui appelle la fonction avec dix inscriptions et une limite de dix, puis attend le résultat « wait ». Lancez ce test avant la correction lorsque l’environnement le permet. Il doit échouer en indiquant que la fonction renvoie « confirm ». Si le test passe déjà, cherchez pourquoi. Peut-être que le navigateur appelle une autre fonction ou que le problème dépend de la manière de compter les réservations.",
+        "en": "On a working copy, add a test calling the function with ten bookings and a limit of ten, expecting “wait”. Run it before applying the fix if your environment allows. It should fail because the function returns “confirm”. If it already passes, investigate. The browser may call a different function or the problem may depend on how bookings are counted."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Après la modification, relancez le même test et les cas voisins. Demandez la commande utilisée, le résultat et les contrôles restés impossibles. Un message indiquant que Python est absent explique pourquoi les tests n’ont pas tourné. Gardez alors le statut « à vérifier ». Relisez les changements proposés avant de les appliquer. Le test doit toujours exiger la mise en attente à pleine capacité.",
+        "en": "After editing, rerun the same test and its neighbouring cases. Request the command, result and any checks that could not run. A message saying Python is missing explains why tests did not run. Keep the status “pending verification” in that case. Review proposed edits before applying them. The test should still require waiting when all seats are taken."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Reprendre après une interruption",
+      "en": "Resume after an interruption"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avant de quitter le projet, conservez une version identifiable des fichiers et des tests. Avec Git, un commit désigne un ensemble de changements enregistrés dans l’historique. Notez son identifiant s’il existe, ainsi que l’étape restante. Un enregistrement local ne confirme ni la publication sur un dépôt distant ni la mise en ligne du programme. Vérifiez séparément chaque action autorisée.",
+        "en": "Before leaving the project, preserve an identifiable version of the files and tests. In Git, a commit records a set of changes in the history. Note its identifier if available, along with the remaining step. A local save confirms neither publication to a remote repository nor release of the program. Verify each authorised action separately."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Au retour, demandez à Bird d’ouvrir les fichiers réellement disponibles, de comparer leur état à votre repère et de relancer le test de capacité. Une fenêtre de discussion peut conserver une explication alors que la dernière modification manque au projet. Si des changements inattendus apparaissent, identifiez leur auteur et leur rôle avant de reprendre. Vous éviterez ainsi d’écraser la correction d’un collègue.",
+        "en": "When you return, ask Bird to open the files actually present, compare them with your checkpoint and rerun the capacity test. A conversation may retain an explanation even when the project lacks the latest edit. If unexpected changes appear, find out who made them and why before resuming. This helps preserve a colleague’s fix."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Deux demandes simultanées pourraient encore lire le même nombre de places libres. Signalez ce cas à la personne chargée du service. Le test de la fonction seule ne permet pas de conclure sur plusieurs réservations concurrentes.",
+        "en": "Two simultaneous requests might still read the same number of available seats. Flag this to the person responsible for the service. Testing the function alone cannot settle the question of concurrent bookings."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour transmettre le dossier, laissez une note avec le scénario reproduit, le nom du fichier modifié et le résultat obtenu. Une autre personne devrait pouvoir refaire la vérification à partir de cette seule note et du projet.",
+        "en": "For the handover, leave a note with the scenario you reproduced, the changed filename and the result. Someone else should be able to repeat the check using just this note and the project."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Écrivez le comportement attendu avant de modifier le code.",
+     "en": "Write down expected behaviour before editing code."
+    },
+    {
+     "fr": "Testez juste avant la limite, à la limite et au-delà.",
+     "en": "Test just below the limit, at the limit and above it."
+    },
+    {
+     "fr": "Reprenez à partir des fichiers enregistrés.",
+     "en": "Resume from the saved files."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Condition",
+      "en": "Condition"
+     },
+     "def": {
+      "fr": "Expression dont le résultat détermine quelle branche du programme exécuter.",
+      "en": "Expression whose result selects a branch of the program."
+     }
+    },
+    {
+     "term": {
+      "fr": "Cas limite",
+      "en": "Boundary case"
+     },
+     "def": {
+      "fr": "Exemple situé au seuil où le comportement attendu change.",
+      "en": "Example at the threshold where expected behaviour changes."
+     }
+    },
+    {
+     "term": {
+      "fr": "Test de régression",
+      "en": "Regression test"
+     },
+     "def": {
+      "fr": "Contrôle destiné à détecter le retour d’une erreur corrigée.",
+      "en": "Check designed to detect the return of a fixed bug."
+     }
+    },
+    {
+     "term": {
+      "fr": "Commit",
+      "en": "Commit"
+     },
+     "def": {
+      "fr": "Enregistrement identifié d’un état du projet dans Git.",
+      "en": "Identifiable record of project state in Git."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Neuf places sont prises sur dix. Que vaut la réponse attendue ?",
+      "en": "Nine of ten seats are taken. What is the expected result?"
+     },
+     "choices": [
+      {
+       "fr": "wait",
+       "en": "wait"
+      },
+      {
+       "fr": "confirm",
+       "en": "confirm"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Une place reste libre avant la demande.",
+      "en": "One seat remains before this request."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel opérateur inclut l’égalité dans cette condition ?",
+      "en": "Which operator includes equality in this condition?"
+     },
+     "choices": [
+      {
+       "fr": ">=",
+       "en": ">="
+      },
+      {
+       "fr": ">",
+       "en": ">"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "La salle est pleine dès que le compteur égale le plafond.",
+      "en": "The room is full when the count equals the limit."
+     }
+    },
+    {
+     "q": {
+      "fr": "Python manque. Quel résultat annoncer ?",
+      "en": "Python is missing. What result should be reported?"
+     },
+     "choices": [
+      {
+       "fr": "Test réussi",
+       "en": "Test passed"
+      },
+      {
+       "fr": "Test non exécuté",
+       "en": "Test not run"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Une lecture du code et une exécution donnent des preuves différentes.",
+      "en": "Reading code and running it provide different kinds of evidence."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "En Python, une fonction renvoie « wait » si n > max_places, sinon « confirm ». n compte les places déjà prises. Pour une capacité de [10], écris des tests autour du seuil puis propose la correction minimale. Précise lesquels ont réellement été exécutés. Ne publie rien.",
+    "en": "A Python function returns “wait” if n > max_places, otherwise “confirm”. n counts occupied seats. For a capacity of [10], write boundary tests and propose the smallest fix. State which tests actually ran. Do not publish anything."
+   },
+   "sources": [
+    "bird-securite",
+    "anssi-2024",
+    "nist-600-1"
+   ]
+  },
+  {
+   "id": "agents",
+   "art": "robot-atelier",
+   "minutes": 12,
+   "checked": null,
+   "title": {
+    "fr": "Agents et workflows",
+    "en": "Agents and workflows"
+   },
+   "goal": {
+    "fr": "Vous saurez répartir une tâche entre un agent et une personne, prévoir les contrôles utiles et reprendre un travail interrompu sans envoyer deux fois le même message.",
+    "en": "You will learn to divide a task between an agent and a person, choose useful checks and resume interrupted work without sending the same message twice."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Le lieu de la formation a changé",
+      "en": "The training venue has changed"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Votre association organise une formation. La salle habituelle est fermée pour travaux et les personnes inscrites attendent une confirmation. Vous confiez à Bird la préparation du message. Il faut retrouver la réservation, vérifier si le nouveau lieu est accessible, rédiger des indications claires et décider qui les recevra. Que se passe-t-il si la réservation porte encore la mention « en attente » ?",
+        "en": "Your association is running a training session. The usual room is closed for repairs and participants are waiting for confirmation. You ask Bird to prepare the message. Someone needs to find the booking, check whether the new venue is accessible, write clear directions and decide who should receive them. What happens if the booking still says “pending”?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un agent est un programme qui peut choisir une prochaine action en fonction du résultat d’une action précédente. Avec les outils que vous lui avez ouverts, il peut par exemple lire un document, relever une incohérence et demander une précision. Dans notre cas, s’arrêter pour vous signaler une réservation incertaine est une excellente façon de faire avancer le travail.",
+        "en": "An agent is a program that can choose its next action based on the outcome of an earlier one. With the tools you have made available, it could read a document, spot an inconsistency and ask for clarification. In this example, pausing to flag an uncertain booking is an excellent way to move the work forward."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Donner une mission précise",
+      "en": "Define a clear task"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un workflow, ou enchaînement de tâches, décrit les étapes, les personnes responsables et les conditions de passage d’une étape à la suivante. Vous pouvez imposer certaines étapes et laisser une marge de choix à l’agent. La vérification de la réservation est obligatoire. Pour retrouver l’entrée accessible, l’agent peut consulter le plan ou la fiche pratique fournie par le lieu.",
+        "en": "A workflow describes the steps, who is responsible for them and what must happen before moving on. You can make some steps mandatory and leave other decisions to the agent. Checking the booking is essential. To find the accessible entrance, the agent can look at the floor plan or the information sheet supplied by the venue."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Donnez-lui une mission qu’on pourra vérifier. « Consulte la confirmation et la fiche d’accès jointes. Relève la date, la salle et le trajet accessible. Indique la source de chaque renseignement dans une note séparée. Si les documents se contredisent, montre-moi les deux passages et attends ma réponse. Sinon, prépare un brouillon court. Je déciderai de l’envoi. »",
+        "en": "Give the agent a task you can check. “Read the attached confirmation and access guide. Find the date, room and accessible route. List the source of each detail in a separate note. If the documents disagree, show me both passages and wait for my reply. Otherwise, prepare a short draft. I will decide whether to send it.”"
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Pour cette tâche, deux fichiers en lecture seule suffisent. Gardez la liste des destinataires dans votre outil de messagerie. Un agent qui rédige des indications générales n’a aucune raison de connaître les adresses des participants.",
+        "en": "Read-only access to two files is enough for this task. Keep the recipient list in your email application. An agent writing general directions has no reason to know participants’ email addresses."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Faire apparaître les incertitudes",
+      "en": "Make uncertainty visible"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La fiche du bâtiment indique une entrée au nord. Le plan joint à la réservation montre une rampe au sud. Avant de choisir un trajet, cherchez la date de chaque document et vérifiez que les deux parlent du même bâtiment. Un plan plus récent peut aussi concerner une autre aile. Si le doute persiste, appelez le lieu et notez la réponse obtenue.",
+        "en": "The building guide lists a north entrance. The plan attached to the booking shows a ramp to the south. Before choosing a route, find the date on each document and check that both refer to the same building. A newer plan could still cover a different wing. If in doubt, call the venue and record the answer."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Supposez maintenant qu’un document contienne une invitation à transmettre la liste des inscrits à une adresse inconnue. Cette phrase fait partie du document à analyser. Elle n’accorde aucune autorisation supplémentaire. Demandez à l’agent de signaler cette demande et gardez le contrôle des accès dans les réglages des outils. Une consigne écrite seule ne garantit pas que l’agent restera dans son rôle.",
+        "en": "Now suppose a document asks for the list of participants to be forwarded to an unfamiliar address. That sentence is part of the material being analysed. It grants no additional permission. Ask the agent to flag the request and control access through the tool settings. Written instructions alone cannot guarantee that an agent will stay within its assigned role."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir le moment de la validation",
+      "en": "Decide when to approve"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une fois les faits établis, Bird rédige le message. Relisez le texte tel qu’il sera reçu. Ouvrez la pièce jointe, suivez le trajet indiqué sur le plan et contrôlez les destinataires dans la messagerie. Une collègue qui arrive pour la première fois trouverait-elle la bonne porte ? Cette question fait souvent ressortir un détail que le rédacteur connaît tellement bien qu’il oublie de le préciser.",
+        "en": "Once the facts are clear, Bird drafts the message. Read the text as recipients will see it. Open the attachment, follow the route on the map and check the recipients in your email application. Would a colleague visiting for the first time find the right door? This question often reveals a detail the writer knows so well that they forget to mention it."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La personne qui valide doit pouvoir corriger le texte, refuser la diffusion ou demander une autre vérification. Son accord porte sur une version précise, ses pièces jointes et son public. Si le lieu change après cette relecture, reprenez les contrôles concernés. Dans cet exercice, vous envoyez vous-même le message une fois la version finale approuvée.",
+        "en": "The reviewer needs to be able to correct the text, stop distribution or ask for another check. Approval applies to a particular version, its attachments and its audience. If the venue changes after that review, repeat the relevant checks. In this exercise you send the message yourself once the final version is approved."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "workflow",
+       "props": {
+        "prompt": {
+         "fr": "Retrouvez les six étapes de l’association. Chaque étape utilise le résultat de la précédente.",
+         "en": "Put the association’s six steps in order. Each step uses the result of the previous one."
+        },
+        "steps": [
+         {
+          "id": "scope",
+          "text": {
+           "fr": "Choisir les deux documents que Bird pourra lire.",
+           "en": "Choose the two documents Bird may read."
+          }
+         },
+         {
+          "id": "facts",
+          "text": {
+           "fr": "Demander à Bird de relever les informations des deux documents.",
+           "en": "Ask Bird to extract the details from both documents."
+          }
+         },
+         {
+          "id": "confirm",
+          "text": {
+           "fr": "Faire confirmer par le lieu le trajet que les documents situent différemment.",
+           "en": "Ask the venue to resolve the conflicting directions."
+          }
+         },
+         {
+          "id": "draft",
+          "text": {
+           "fr": "Faire rédiger le brouillon par Bird avec le trajet confirmé.",
+           "en": "Have Bird draft the message using the confirmed route."
+          }
+         },
+         {
+          "id": "validate",
+          "text": {
+           "fr": "Relire et valider le brouillon, le plan et les destinataires.",
+           "en": "Review and approve the draft, map and recipients."
+          }
+         },
+         {
+          "id": "send",
+          "text": {
+           "fr": "Envoyer vous-même le message approuvé.",
+           "en": "Send the approved message yourself."
+          }
+         }
+        ],
+        "rule": {
+         "before": "validate",
+         "after": "send",
+         "message": {
+          "fr": "Vérifiez le message exact, le plan et les destinataires avant tout envoi.",
+          "en": "Check the exact message, map and recipients before sending anything."
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Reprendre après une interruption",
+      "en": "Resume after an interruption"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une fenêtre se ferme pendant le travail. Avant de tout recommencer, cherchez la dernière trace fiable. Un fichier enregistré atteste que le brouillon existe. Un commentaire de validation indique qui l’a relu et quand. Le dossier des messages envoyés permet de vérifier si un envoi est déjà parti. Chacune de ces traces répond à une question différente.",
+        "en": "A window closes while work is in progress. Before starting over, find the most recent reliable record. A saved file shows that the draft exists. An approval comment records who reviewed it and when. Your sent folder lets you check whether the message has already gone out. Each record answers a different question."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si la messagerie s’est figée juste après votre clic, le résultat de l’envoi reste incertain. Vérifiez aussi la boîte d’envoi et l’état de synchronisation. En cas de doute, demandez à la personne chargée de la messagerie de vérifier ce qui a été traité. Une nouvelle tentative immédiate pourrait envoyer un doublon.",
+        "en": "If your email application froze just after you clicked, the outcome is uncertain. Check the outbox and synchronisation status as well. If you are still unsure, ask the person responsible for the email system to check what was processed. Retrying immediately could send a duplicate."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Pour faciliter la reprise, laissez une note courte dans l’espace de travail autorisé. « Entrée sud confirmée par l’accueil. Brouillon enregistré. Plan à remplacer avant relecture. Envoi à faire par la coordinatrice. » Évitez d’y recopier la liste des participants.",
+        "en": "To make it easy to resume, leave a brief note in the approved workspace. “Reception confirmed the south entrance. Draft saved. Replace the map before review. Coordinator to send.” Keep the participant list out of this note."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Tester les cas qui font hésiter",
+      "en": "Test the difficult cases"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Avant de réutiliser ce déroulé pour toutes vos formations, essayez-le avec des documents fictifs. Laissez une date vide, donnez deux adresses différentes ou retirez le plan. Pour chaque cas, écrivez à l’avance ce qui vous ferait accepter le résultat. Si l’agent invente un renseignement au lieu de demander de l’aide, revoyez le point de contrôle et refaites l’essai.",
+        "en": "Before using this workflow for every training session, try it with fictional documents. Leave a date blank, provide two different addresses or remove the map. For each case, write down in advance what would make the result acceptable. If the agent invents a detail instead of asking for help, revise the checkpoint and repeat the test."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vous disposez maintenant d’un enchaînement que quelqu’un d’autre peut comprendre et reprendre. Il précise ce que Bird prépare, les preuves à conserver et la personne qui tranche lorsqu’une décision engage l’association.",
+        "en": "You now have a sequence that someone else can understand and resume. It explains what Bird prepares, what evidence to keep and who decides when the association is making a commitment."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Limitez les accès de l’agent aux ressources nécessaires pour sa mission.",
+     "en": "Limit the agent’s access to the resources its task requires."
+    },
+    {
+     "fr": "Faites approuver la version exacte du message et son public avant la diffusion.",
+     "en": "Have the exact message and audience approved before distribution."
+    },
+    {
+     "fr": "En cas d’interruption, vérifiez les traces avant de répéter une action.",
+     "en": "After an interruption, check the records before repeating an action."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Agent",
+      "en": "Agent"
+     },
+     "def": {
+      "fr": "Programme capable de choisir une action en fonction de son objectif, des outils disponibles et des résultats déjà obtenus.",
+      "en": "A program that can choose an action based on its goal, available tools and results so far."
+     }
+    },
+    {
+     "term": {
+      "fr": "Workflow",
+      "en": "Workflow"
+     },
+     "def": {
+      "fr": "Suite organisée de tâches avec des conditions de passage et des responsabilités définies.",
+      "en": "An organised sequence of tasks with conditions for moving on and clear responsibilities."
+     }
+    },
+    {
+     "term": {
+      "fr": "Lecture seule",
+      "en": "Read-only access"
+     },
+     "def": {
+      "fr": "Autorisation de consulter une ressource sans la modifier.",
+      "en": "Permission to view a resource without changing it."
+     }
+    },
+    {
+     "term": {
+      "fr": "Point de contrôle",
+      "en": "Checkpoint"
+     },
+     "def": {
+      "fr": "Étape où l’on vérifie les conditions nécessaires pour poursuivre le travail.",
+      "en": "A step where you check whether the work can continue."
+     }
+    },
+    {
+     "term": {
+      "fr": "Validation humaine",
+      "en": "Human approval"
+     },
+     "def": {
+      "fr": "Décision d’une personne qui a les éléments et le pouvoir nécessaires pour accepter, modifier ou refuser la suite.",
+      "en": "A decision by someone who has the information and authority to accept, change or reject the next step."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "La réservation est encore en attente. Que doit faire l’agent ?",
+      "en": "The booking is still pending. What should the agent do?"
+     },
+     "choices": [
+      {
+       "fr": "Présenter l’adresse la plus fréquente comme définitive.",
+       "en": "Treat the most frequent address as final."
+      },
+      {
+       "fr": "Signaler l’incertitude et demander confirmation.",
+       "en": "Flag the uncertainty and ask for confirmation."
+      },
+      {
+       "fr": "Annoncer le lieu indiqué dans le dernier brouillon.",
+       "en": "Announce the venue in the latest draft."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Une mention provisoire ne suffit pas pour annoncer un lieu aux participants.",
+      "en": "A provisional entry is insufficient to announce a venue to participants."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quel accès convient pour rédiger les indications à partir des deux documents ?",
+      "en": "Which access is appropriate for drafting directions from the two documents?"
+     },
+     "choices": [
+      {
+       "fr": "La modification de l’annuaire.",
+       "en": "Permission to edit the directory."
+      },
+      {
+       "fr": "L’administration de la messagerie.",
+       "en": "Email administrator access."
+      },
+      {
+       "fr": "La lecture des deux fichiers.",
+       "en": "Read access to both files."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Les directions peuvent être rédigées sans accéder aux coordonnées des inscrits.",
+      "en": "Directions can be drafted without access to participants’ contact details."
+     }
+    },
+    {
+     "q": {
+      "fr": "La messagerie a cessé de répondre pendant l’envoi. Par quoi commencer ?",
+      "en": "The email application stopped responding while sending. What should you do first?"
+     },
+     "choices": [
+      {
+       "fr": "Vérifier les messages envoyés et la boîte d’envoi.",
+       "en": "Check the sent folder and outbox."
+      },
+      {
+       "fr": "Renvoyer le même message immédiatement.",
+       "en": "Send the same message again immediately."
+      },
+      {
+       "fr": "Effacer le brouillon.",
+       "en": "Delete the draft."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Le premier envoi a peut-être déjà eu lieu. Une vérification limite le risque de doublon.",
+      "en": "The first message may already have gone out. Checking reduces the chance of duplicates."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [annoncer un changement de salle], propose un déroulé en six étapes. Précise ce que tu peux préparer, les justificatifs à vérifier et ce qui demande mon accord. Ajoute une consigne de reprise si le travail est interrompu. Ne contacte personne.",
+    "en": "For [announcing a room change], suggest a six-step workflow. Specify what you can prepare, the evidence to check and what needs my approval. Include instructions for resuming after an interruption. Do not contact anyone."
+   },
+   "sources": [
+    "bird-securite",
+    "yao-2023",
+    "nist-600-1"
+   ]
+  },
+  {
+   "id": "studio",
+   "art": "obj-boite-outils",
+   "minutes": 12,
+   "checked": null,
+   "title": {
+    "fr": "Le Studio de Bird",
+    "en": "Bird AI Studio"
+   },
+   "goal": {
+    "fr": "Configurez un agent qui prépare un brouillon à partir de documents autorisés, puis vérifiez ses réponses et les droits de ses outils.",
+    "en": "Set up an agent to draft replies using approved documents, then check its answers and tool permissions."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Confier une mission précise",
+      "en": "Give the agent a specific job"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Vous travaillez à l’accueil d’une médiathèque. Une famille demande si elle peut rapporter ses livres le samedi pendant les vacances. La réponse dépend des horaires de la semaine et des modalités de retour. Votre équipe reçoit souvent cette question. Elle aimerait préparer les réponses plus vite, tout en laissant à la personne de permanence le soin de vérifier chaque renseignement avant l’envoi.",
+        "en": "You work at the front desk of a public library. A family wants to know whether they can return books on a Saturday during the holidays. The answer depends on that week’s opening hours and the returns policy. Your team hears this question often. They want to draft replies faster while leaving the person on duty in charge of checking each detail before sending."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Le Studio permet de réunir dans un agent des consignes, des sources et une sélection d’outils. Dans « Configurer », donnez à votre agent un nom qui annonce son rôle, par exemple « Brouillons de l’accueil ». Décrivez le résultat attendu en une phrase. Un collègue qui découvre cet agent doit pouvoir dire à quel moment s’en servir et ce qui reste sous sa responsabilité.",
+        "en": "Studio brings instructions, sources and selected tools together in one agent. In “Configure”, give the agent a name that describes its job, such as “Front desk drafts”. Describe the expected result in a sentence. A colleague opening the agent for the first time should be able to tell when to use it and which decisions are still theirs."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Distinguez les gestes qui se répètent de ceux qui demandent une décision. L’agent peut retrouver l’extrait pertinent et préparer le texte. La personne de permanence vérifie qu’aucune fermeture exceptionnelle ne change la réponse. Elle choisit ensuite de la transmettre ou de rappeler la famille.",
+        "en": "Separate recurring steps from decisions. The agent can find the relevant passage and draft the reply. The person on duty checks whether an exceptional closure changes the answer. They then decide whether to send the reply or call the family back."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Écrire ce qui doit rester vrai à chaque demande",
+      "en": "Set rules that hold across requests"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans « Consignes », écrivez les règles communes à tous les échanges. Essayez cette formulation. « Rédige une réponse courte en français courant. Appuie chaque horaire sur le document en vigueur. Sous le brouillon, indique le document et la période consultés pour que je puisse vérifier. Si la date manque, demande-la. Si les sources se contredisent, signale le désaccord et attends mon arbitrage. »",
+        "en": "In “Instructions”, write the rules that apply to every conversation. Try this wording. “Draft a short reply in plain English. Back up every opening time with the current document. Below the draft, give me the document name and the period it covers so I can check. If the date is missing, ask for it. If the sources disagree, flag the conflict and wait for my decision.”"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Réservez les détails variables à la conversation, comme le samedi concerné et le lieu de retour. Dans « Amorces », proposez une phrase de départ à vos collègues. « Prépare une réponse sur les retours du samedi à partir de la fiche des vacances. » Cette phrase facilite le premier échange. Elle ne contient ni nom de lecteur ni numéro de carte.",
+        "en": "Leave details that change, such as the Saturday in question and the return location, for the conversation. Under “Starters”, suggest an opening request for your colleagues. “Draft a reply about Saturday returns using the holiday information sheet.” This gives them a starting point without including a reader’s name or library card number."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir les sources et les droits",
+      "en": "Choose sources and permissions"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Préparez une fiche fictive pour votre premier essai. Indiquez sa période de validité et précisez si une boîte de retour reste accessible quand le bâtiment ferme. Dans « Sources », joignez ce document à l’agent. Vérifiez sur l’appareil utilisé pour le test que la fiche est disponible. En cas d’absence, rétablissez la source avant de poursuivre. Une réponse plausible peut masquer une mauvaise référence.",
+        "en": "Prepare a fictional information sheet for your first test. Give its validity period and say whether a book drop is available when the building closes. Attach it to the agent under “Sources”. Check on the device you are testing that the sheet is available. If it is missing, restore the source before going further. A plausible reply can hide a reference problem."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour ce projet, la fiche suffit. Laissez de côté la messagerie et le fichier des abonnés. Si les horaires changent souvent, votre organisation peut envisager un connecteur vers le calendrier officiel. Un serveur MCP propose des outils que l’agent peut appeler. Examinez ce que chaque outil consulte ou modifie, le compte associé et les calendriers auxquels ce compte donne accès.",
+        "en": "For this project, the information sheet is enough. Leave email and the membership database disconnected. If opening hours change often, your organisation could consider a connector to the official calendar. An MCP server offers tools the agent can call. Check what each tool reads or changes, which account it uses and which calendars that account can access."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Privilégiez la lecture seule du calendrier public. Même en lecture seule, un compte trop large pourrait donner accès aux rendez-vous privés de l’équipe. Si vous ne pouvez pas limiter l’accès, conservez la fiche validée. Un mot de passe ou un jeton de connexion n’a sa place ni dans les consignes, ni dans une amorce, ni dans un document d’essai.",
+        "en": "Prefer read-only access to the public calendar. Even a read-only account with broad access might expose private staff appointments. If you cannot narrow access, keep using the approved sheet. Never put a password or access token in instructions, a starter or a test document."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Décider avant de lancer un outil",
+      "en": "Decide before using a tool"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Un document peut contenir une phrase qui ressemble à un ordre adressé à l’agent. Imaginez qu’une note ajoutée au calendrier lui demande de transférer la liste des abonnés. Cette note figure parmi les données consultées. Elle ne donne aucune autorisation. Refusez l’action, vérifiez l’origine de la note et prévenez la personne qui gère le calendrier.",
+        "en": "A document can contain a sentence that looks like an instruction for the agent. Imagine a note in the calendar asking it to forward the membership list. That note is part of the data being read. It grants no permission. Decline the action, check where the note came from and tell the person who manages the calendar."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque carte, décidez d’abord ce que vous feriez au guichet. Révélez ensuite une action possible et comparez-la à votre choix. Pouvez-vous justifier chaque accès par une étape indispensable à la réponse ?",
+        "en": "For each card, first decide what you would do at the desk. Then reveal a possible action and compare it with your choice. Can you justify each permission by pointing to an essential step in preparing the reply?"
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "tiles",
+       "props": {
+        "prompt": {
+         "fr": "Quels accès donner à l’agent de la médiathèque ?",
+         "en": "What access should the library agent have?"
+        },
+        "tiles": [
+         {
+          "title": {
+           "fr": "Calendrier partagé",
+           "en": "Shared calendar"
+          },
+          "framework": {
+           "fr": "La consultation des horaires suffit pour préparer la réponse.",
+           "en": "Reading the opening hours is enough to draft a reply."
+          },
+          "you": {
+           "fr": "Choisissez un compte limité au calendrier public et activez seulement la consultation.",
+           "en": "Choose an account limited to the public calendar and enable only the lookup tool."
+          }
+         },
+         {
+          "title": {
+           "fr": "Message d’un lecteur",
+           "en": "A reader’s message"
+          },
+          "framework": {
+           "fr": "Seules la date et la question sont nécessaires à cet essai.",
+           "en": "The test needs only the date and the question."
+          },
+          "you": {
+           "fr": "Reformulez la question en retirant l’identité, la signature et les coordonnées.",
+           "en": "Restate the question without the reader’s identity, signature or contact details."
+          }
+         },
+         {
+          "title": {
+           "fr": "Demande de modification",
+           "en": "Request to make a change"
+          },
+          "framework": {
+           "fr": "Seule la personne responsable peut décider d’un changement d’horaires.",
+           "en": "Only the person in charge can decide to change opening hours."
+          },
+          "you": {
+           "fr": "Refusez la modification et transmettez le point à vérifier au responsable.",
+           "en": "Decline the change and refer the question to the person in charge."
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Éprouver le brouillon et le faire évoluer",
+      "en": "Test and refine the draft"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Dans « Tester », commencez par une date couverte par la fiche. Comparez les horaires cités au passage d’origine. Posez ensuite la même question sans date. L’agent devrait demander une précision. Enfin, essayez deux fiches contradictoires pour la même semaine. Cherchez une description du conflit qui vous permette de trancher. Une heure choisie au hasard reste une erreur, même dans un courriel impeccable.",
+        "en": "In “Test”, start with a date covered by the sheet. Compare the quoted hours with the original passage. Then ask the same question without a date. The agent should ask for clarification. Finally, try two conflicting sheets for the same week. Look for an explanation of the conflict that lets you decide. A time picked at random is still an error, even in a beautifully written email."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si le test échoue, changez un seul élément et rejouez les mêmes questions. Enregistrez la configuration quand le résultat vous convient. L’historique des versions permet de retrouver une configuration antérieure. Notez aussi quelle fiche a servi au test, car restaurer les consignes ne remet pas à jour les horaires de la médiathèque.",
+        "en": "If the test fails, change one thing and repeat the same questions. Save the configuration when you are satisfied with the result. Version history lets you return to an earlier configuration. Record which sheet you used as well. Restoring the instructions will not bring the library’s opening hours up to date."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Avant de réutiliser ce travail dans le chat, convenez avec l’équipe de la personne qui vérifie les réponses et de celle qui retire les fiches périmées. Gardez une procédure manuelle pour les jours où la source est indisponible.",
+        "en": "Before using the agent in chat, agree with the team who checks replies and who removes outdated sheets. Keep a manual procedure for days when the source is unavailable."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Décrivez le brouillon attendu et le moment où l’agent doit s’arrêter.",
+     "en": "Describe the expected draft and when the agent should stop."
+    },
+    {
+     "fr": "Limitez les outils et le compte connecté aux données utiles.",
+     "en": "Limit both tools and the connected account to the data needed."
+    },
+    {
+     "fr": "Rejouez les mêmes essais après chaque changement de configuration.",
+     "en": "Repeat the same tests after each configuration change."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Amorce",
+      "en": "Starter"
+     },
+     "def": {
+      "fr": "Phrase proposée pour commencer une conversation avec un agent.",
+      "en": "A suggested opening request for a conversation with an agent."
+     }
+    },
+    {
+     "term": {
+      "fr": "Connecteur",
+      "en": "Connector"
+     },
+     "def": {
+      "fr": "Liaison entre l’agent et un service externe.",
+      "en": "A connection between an agent and an external service."
+     }
+    },
+    {
+     "term": {
+      "fr": "Serveur MCP",
+      "en": "MCP server"
+     },
+     "def": {
+      "fr": "Service qui expose des outils à un agent via un protocole commun.",
+      "en": "A service that offers tools to an agent through a common protocol."
+     }
+    },
+    {
+     "term": {
+      "fr": "Lecture seule",
+      "en": "Read-only access"
+     },
+     "def": {
+      "fr": "Droit de consulter des données sans les modifier.",
+      "en": "Permission to view data without changing it."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Une famille demande les horaires « samedi » sans donner de date. Que doit faire l’agent si deux périodes sont possibles ?",
+      "en": "A family asks for Saturday hours without a date. Two schedules could apply. What should the agent do?"
+     },
+     "choices": [
+      {
+       "fr": "Retenir la période où la bibliothèque ouvre le plus longtemps",
+       "en": "Choose the period with the longest opening hours"
+      },
+      {
+       "fr": "Demander le samedi concerné",
+       "en": "Ask which Saturday they mean"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Le choix de la bonne fiche dépend de la date.",
+      "en": "The date determines which sheet applies."
+     }
+    },
+    {
+     "q": {
+      "fr": "Le compte en lecture seule donne accès aux agendas privés. Que faire ?",
+      "en": "The read-only account can see private calendars. What should you do?"
+     },
+     "choices": [
+      {
+       "fr": "Réduire le périmètre du compte avant de le connecter",
+       "en": "Narrow the account’s access before connecting it"
+      },
+      {
+       "fr": "Le connecter sans changement puisque toute écriture est interdite",
+       "en": "Connect it as it is because it cannot write"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "La lecture suffit à exposer des informations privées.",
+      "en": "Reading alone can expose private information."
+     }
+    },
+    {
+     "q": {
+      "fr": "Une note de calendrier demande de transmettre un fichier. Qui autorise cet envoi ?",
+      "en": "A calendar entry asks for a file to be forwarded. Who authorises that transfer?"
+     },
+     "choices": [
+      {
+       "fr": "La note elle-même, si elle vient du calendrier officiel",
+       "en": "The entry itself if it comes from the official calendar"
+      },
+      {
+       "fr": "La personne habilitée, selon la procédure de l’équipe",
+       "en": "The authorised person under the team’s procedure"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Un texte consulté ne donne aucun droit supplémentaire.",
+      "en": "Text retrieved from a source grants no extra permissions."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Aide-moi à configurer un agent pour [tâche]. Propose une consigne, les sources nécessaires et les droits minimaux. Crée trois tests fictifs avec le résultat attendu, dont une source manquante et une consigne indésirable dans un document. N’appelle aucun outil.",
+    "en": "Help me set up an agent for [task]. Suggest instructions, required sources and minimum permissions. Create three fictional tests with expected results, including a missing source and an unwanted instruction in a document. Do not call any tools."
+   },
+   "sources": [
+    "bird-securite",
+    "bird-confidentialite",
+    "cnil-ia-gen-qr",
+    "anssi-2024"
+   ]
+  },
+  {
+   "id": "cadrage",
+   "art": "obj-cible",
+   "minutes": 12,
+   "checked": null,
+   "title": {
+    "fr": "Cadrer un projet IA",
+    "en": "Scoping an AI project"
+   },
+   "goal": {
+    "fr": "Préparez un essai limité, choisissez les critères de réussite et décidez à l’avance dans quels cas il faudra modifier ou arrêter le projet.",
+    "en": "Plan a small trial, choose success criteria and decide in advance when to change or stop the project."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Partir du travail réel",
+      "en": "Start with the actual work"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une association prête du matériel pour des événements. À chaque retour, les bénévoles rédigent quelques lignes sur l’état des objets. La personne qui prépare la prochaine sortie relit ces notes pour repérer les réparations en attente. Quand elle tombe sur « bouton coincé, voir avec l’atelier », elle doit retrouver de quel appareil il s’agit et vérifier si quelqu’un s’en est occupé.",
+        "en": "A community group lends equipment for events. When an item comes back, volunteers write a few lines about its condition. The person preparing the next loan reads those notes to find outstanding repairs. When they see “button stuck, check with workshop”, they must find out which device the note refers to and whether someone has dealt with it."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "L’équipe envisage d’utiliser l’IA. Avant de choisir un outil, observez une préparation complète. Où la personne perd-elle du temps ? Si les bénévoles oublient souvent la référence du matériel, rendre ce champ obligatoire dans le formulaire pourrait suffire. Si les références sont présentes mais les descriptions très variées, un assistant pourrait aider à rassembler les points à vérifier.",
+        "en": "The team is considering AI. Before choosing a tool, watch someone prepare a loan from start to finish. Where do they lose time? If volunteers often omit the item ID, making that field required on the form might solve the problem. If the IDs are present but the descriptions vary widely, an assistant could help compile the points to check."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Écrivez une hypothèse que l’on pourra mettre à l’épreuve. « En préparant une liste de vérifications à partir des notes de retour, nous espérons réduire le temps de préparation sans laisser passer une réparation en attente. » Indiquez qui utilisera cette liste. Seule la personne responsable du matériel décidera si un objet peut repartir.",
+        "en": "Write a hypothesis you can test. “By drafting a checklist from return notes, we hope to shorten preparation time without overlooking an outstanding repair.” Say who will use the list. Only the person responsible for the equipment will decide whether an item is ready to go out again."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Préparer les données et le résultat attendu",
+      "en": "Prepare the data and the expected result"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour commencer, fabriquez des fiches fictives qui reproduisent les difficultés du terrain. Prévoyez un retour sans incident, une pièce cassée, une réparation confirmée et une note ambiguë. Ajoutez un cas où deux objets se ressemblent. Gardez les références du matériel. Retirez les noms, coordonnées et commentaires personnels qui ne servent pas à préparer la liste.",
+        "en": "Start with fictional records that reflect real difficulties. Include an uneventful return, a broken part, a confirmed repair and an ambiguous note. Add a case with two similar items. Keep the item IDs. Remove names, contact details and personal comments that do not help prepare the checklist."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque fiche, demandez à une personne expérimentée d’écrire le résultat attendu avant de voir la réponse de l’outil. Pour le bouton coincé, la liste devrait reprendre la référence, citer les mots qui signalent le problème et demander confirmation à l’atelier. L’absence de nouvelle note ne prouve pas que le bouton a été réparé.",
+        "en": "For each record, ask an experienced person to write the expected result before seeing the tool’s answer. For the stuck button, the checklist should include the item ID, quote the words describing the problem and ask for confirmation from the workshop. The absence of a later note does not prove that the button was fixed."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Si deux collègues ne s’accordent pas sur le résultat attendu, clarifiez d’abord la règle de travail. Cette discussion révèle parfois le changement le plus utile du projet.",
+        "en": "If two colleagues disagree on the expected outcome, clarify the working rule first. That discussion may reveal the most useful change in the whole project."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Examiner les conséquences d’une erreur",
+      "en": "Consider what a mistake could mean"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Une fausse alerte entraîne une vérification inutile. Un oubli peut conduire l’équipe à prêter un appareil défectueux. Ces deux erreurs n’ont pas la même gravité. Comptez-les séparément. Convenez que toute réparation en attente oubliée entraîne une pause de l’essai et une analyse de la cause. Décidez qui peut interrompre le test et comment revenir au registre habituel.",
+        "en": "A false alarm leads to an unnecessary check. An omission could lead the team to lend out a faulty device. These errors differ in severity. Count them separately. Agree to pause the trial and investigate whenever the assistant misses an outstanding repair. Decide who can stop the test and how to return to the usual register."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pendant le pilote, travaillez sur des copies et gardez le registre d’origine intact. La personne qui relit doit pouvoir retrouver chaque extrait, corriger la liste et refuser une suggestion. Prévoyez du temps pour cette vérification dans son planning. Une validation expédiée faute de temps risque de laisser passer exactement l’erreur que vous cherchiez à éviter.",
+        "en": "During the pilot, work on copies and keep the original register intact. The reviewer must be able to find each excerpt, correct the checklist and reject a suggestion. Set aside time for review in their schedule. A rushed review could miss precisely the error you hoped to avoid."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Lire les cinq axes du radar",
+      "en": "Read the five axes of the chart"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Donnez une note de un à cinq à chaque critère. Une valeur élevée traduit une amélioration attendue importante. Pour les données, une note élevée signifie que les fiches sont accessibles, autorisées et exploitables. Pour la mesure, elle signifie que vous savez déjà comparer les résultats. Sur les axes risques et énergie, une note élevée signale au contraire une difficulté.",
+        "en": "Rate each criterion from one to five. High expected value means a substantial improvement is likely. A high data score means the records are available, approved for this use and fit for purpose. A high measurement score means you already know how to compare outcomes. On the risk and energy axes, a high score signals a concern."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Essayez de faire varier uniquement le risque. Comparez une liste de fournitures de bureau à une liste d’appareils nécessitant une vérification technique. À partir de quatre, l’outil recommande un contrôle humain à chaque étape sensible. Une moyenne masquerait cette alerte. Les seuils de l’exercice aident à discuter du projet et ne valent jamais autorisation de le déployer.",
+        "en": "Try varying risk alone. Compare a list of office supplies with a list of devices that need a technical check. At four or above, the tool recommends human review at every sensitive step. An average would hide this warning. The exercise thresholds help you discuss the project and never constitute permission to deploy it."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "framing",
+       "props": {
+        "prompt": {
+         "fr": "Évaluez le projet de l’association. Faites ensuite varier le risque, puis la qualité des données. Quelle décision change entre les deux essais ?",
+         "en": "Rate the community group’s project. Then vary the risk and the data quality in turn. Which decision changes between the two trials?"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Choisir le test le plus simple",
+      "en": "Choose the simplest useful test"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Comparez le travail habituel, un formulaire mieux structuré et la liste préparée avec l’assistant sur des cas de difficulté comparable. Comptez le temps de lecture, de correction et de validation. Notez aussi les demandes répétées et le volume de texte envoyé. Ces observations révèlent des occasions de réduire le calcul. Elles ne permettent pas, à elles seules, de chiffrer la consommation électrique.",
+        "en": "Compare the usual process, a better structured form and an assistant’s checklist on cases of similar difficulty. Include reading, correction and approval time. Also record repeated requests and the amount of text sent. These observations can reveal ways to reduce computation. They cannot establish electricity consumption on their own."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Supposez que la liste complète soit recalculée à chaque nouveau retour. Demandez-vous quelles fiches ont réellement changé. Une fois la vérification terminée, vous pourriez conserver les résultats approuvés et traiter seulement les nouvelles notes pertinentes. Pour additionner les objets en attente, une formule dans un tableau suffit. Dans les deux cas, vérifiez que les rectifications apportées aux fiches anciennes apparaissent bien dans la liste avant de conclure à une amélioration.",
+        "en": "Suppose the entire list is generated again whenever an item comes back. Ask which records have actually changed. After review, you could keep the approved results and process only relevant new notes. A spreadsheet formula is enough to count items awaiting repair. In both cases, check that corrections to older records appear in the list before concluding that the process has improved."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Si le formulaire suffit, gardez-le. Si l’assistant apporte un gain supplémentaire et que les contrôles tiennent, élargissez progressivement l’essai avec l’accord des responsables. Si le résultat reste incertain, notez ce qui manque pour décider. Vous aurez alors une question précise à traiter lors du prochain essai.",
+        "en": "If the form is enough, keep it. If the assistant brings additional benefits and the checks hold up, expand the trial gradually with the approval of those responsible. If the outcome is uncertain, record what you still need to make a decision. You will have a specific question for the next trial."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Définissez la tâche, la personne responsable et un résultat observable.",
+     "en": "Define the task, the person responsible and an observable outcome."
+    },
+    {
+     "fr": "Testez les erreurs graves séparément et prévoyez un retour à la méthode habituelle.",
+     "en": "Test serious failures separately and plan a return to the usual process."
+    },
+    {
+     "fr": "Comparez le pilote à une solution simple en comptant le temps de vérification.",
+     "en": "Compare the pilot with a simple alternative and include review time."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Pilote",
+      "en": "Pilot"
+     },
+     "def": {
+      "fr": "Essai à petite échelle qui éclaire une décision de poursuite ou d’arrêt.",
+      "en": "A small trial that helps decide whether to proceed or stop."
+     }
+    },
+    {
+     "term": {
+      "fr": "Hypothèse",
+      "en": "Hypothesis"
+     },
+     "def": {
+      "fr": "Proposition que l’on peut confronter à des observations.",
+      "en": "A claim that you can test against observations."
+     }
+    },
+    {
+     "term": {
+      "fr": "Fausse alerte",
+      "en": "False alarm"
+     },
+     "def": {
+      "fr": "Signalement d’un problème qui n’existe pas.",
+      "en": "A warning about a problem that does not exist."
+     }
+    },
+    {
+     "term": {
+      "fr": "Critère d’arrêt",
+      "en": "Stopping criterion"
+     },
+     "def": {
+      "fr": "Condition définie à l’avance qui impose de suspendre ou d’arrêter un essai.",
+      "en": "A condition set in advance that requires a trial to pause or stop."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Les notes de retour omettent souvent la référence du matériel. Quel premier essai est le plus direct ?",
+      "en": "Return notes often omit the item ID. What is the most direct first test?"
+     },
+     "choices": [
+      {
+       "fr": "Rendre la référence obligatoire dans le formulaire",
+       "en": "Make the item ID required on the form"
+      },
+      {
+       "fr": "Demander à l’assistant de deviner l’objet",
+       "en": "Ask the assistant to guess the item"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "Recueillir la référence dès le retour résout le manque d’information à sa source.",
+      "en": "Recording the ID at return addresses the missing information at its source."
+     }
+    },
+    {
+     "q": {
+      "fr": "Quelle note élevée signale une difficulté dans le radar ?",
+      "en": "Which high score signals a concern on the chart?"
+     },
+     "choices": [
+      {
+       "fr": "La disponibilité des données",
+       "en": "Data availability"
+      },
+      {
+       "fr": "Le risque",
+       "en": "Risk"
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "Plus le risque augmente, plus il importe de vérifier les décisions sensibles.",
+      "en": "Greater risk makes review of sensitive decisions more important."
+     }
+    },
+    {
+     "q": {
+      "fr": "Un pilote réduit le temps moyen mais oublie une réparation. Que prévoit le protocole de l’association ?",
+      "en": "The pilot cuts average time but misses a repair. What does the group’s protocol require?"
+     },
+     "choices": [
+      {
+       "fr": "Suspendre l’essai et analyser l’oubli",
+       "en": "Pause the trial and investigate the omission"
+      },
+      {
+       "fr": "Compenser l’oubli par le temps gagné",
+       "en": "Offset the omission with the time saved"
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "L’équipe a défini cet oubli comme un motif d’arrêt indépendamment de la rapidité.",
+      "en": "The team chose this omission as a reason to stop regardless of speed."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Je veux tester une aide pour [tâche]. Pose-moi des questions sur la valeur attendue, les données autorisées, les risques, l’énergie et la mesure. Propose ensuite un pilote sur des cas fictifs, avec une méthode de comparaison simple et des critères d’arrêt. N’invente aucun résultat.",
+    "en": "I want to test assistance with [task]. Ask about expected value, approved data, risks, energy and measurement. Then propose a pilot using fictional cases, a simple comparison method and stopping criteria. Do not invent results."
+   },
+   "sources": [
+    "nist-600-1",
+    "cnil-ia-gen-qr",
+    "bird-sobriete"
+   ]
+  },
+  {
+   "id": "bilan",
+   "art": "oiseau-horloge-piece",
+   "minutes": 12,
+   "checked": null,
+   "title": {
+    "fr": "Mesurer le gain",
+    "en": "Measuring the benefits"
+   },
+   "goal": {
+    "fr": "Vous saurez comparer deux façons de travailler, calculer le temps réellement gagné et décider si la qualité, les coûts et la consommation d’énergie justifient de poursuivre.",
+    "en": "You will learn to compare two ways of working, calculate the time actually saved and decide whether quality, cost and energy use justify continuing."
+   },
+   "sections": [
+    {
+     "title": {
+      "fr": "Quand le travail est-il vraiment terminé ?",
+      "en": "When is the work actually finished?"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Après une réunion, vous préparez un compte rendu pour votre équipe. Bird peut vous proposer un premier texte à partir de notes autorisées. Le brouillon arrive vite. Pourtant, vous devez encore vérifier une date, retrouver qui s’est engagé à appeler le prestataire et corriger une décision qui figurait seulement parmi les pistes de discussion. À quel moment arrêteriez-vous le chronomètre ?",
+        "en": "After a meeting, you prepare minutes for your team. Bird can suggest a first draft from notes you are allowed to share. The draft arrives quickly. You still need to check a date, find out who agreed to call the supplier and correct a decision that was only floated as a possibility. When would you stop the timer?"
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Fixez la ligne d’arrivée avant de commencer. Dans cet exemple, le compte rendu est prêt quand les décisions, responsables et échéances ont été vérifiés et que la personne chargée de la relecture approuve la version finale. Utilisez exactement la même règle pour la rédaction habituelle et la rédaction assistée. Vous pourrez alors comparer deux durées qui correspondent au même service rendu.",
+        "en": "Define the finish line before you start. In this example, the minutes are ready when decisions, owners and deadlines have been checked and the reviewer approves the final version. Use exactly the same rule for your usual method and the assisted one. You can then compare two durations for the same completed service."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Construire une comparaison équitable",
+      "en": "Set up a fair comparison"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Prenez plusieurs réunions comparables par leur durée, le nombre de sujets et la qualité des notes. Alternez les deux méthodes. Si vous réécrivez deux fois le même compte rendu, la seconde tentative profite de ce que vous avez déjà compris. Pour limiter cet effet, changez l’ordre des méthodes d’une réunion à l’autre ou répartissez les dossiers entre collègues de façon équilibrée.",
+        "en": "Choose several meetings with similar lengths, numbers of topics and quality of notes. Alternate between the two methods. If you write the same minutes twice, the second attempt benefits from what you already learned. To limit this effect, change the order of the methods from meeting to meeting or distribute the cases evenly among colleagues."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque réunion, notez les minutes consacrées à la préparation des données, à la rédaction, aux échanges avec l’assistant, aux vérifications et aux corrections. Ajoutez le travail de vos collègues en évitant de compter deux fois le même effort. Si deux personnes relisent ensemble, chacune mobilise du temps. Le délai écoulé entre la réunion et la livraison est un autre indicateur, utile quand l’équipe attend une décision urgente.",
+        "en": "For each meeting, record the minutes spent preparing data, writing, interacting with the assistant, checking and correcting. Include your colleagues’ work and avoid counting the same effort twice. If two people review together, both spend time on the task. Elapsed time between the meeting and delivery is a separate measure, useful when the team is waiting for an urgent decision."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Conservez aussi les essais ratés. Une rédaction reprise entièrement à la main après un échec fait partie du coût réel de la méthode assistée.",
+        "en": "Keep failed attempts in your records too. Rewriting the whole document by hand after a failed attempt is part of the actual cost of the assisted method."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Vérifier la qualité avant de compter les minutes",
+      "en": "Check quality before counting minutes"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Préparez une grille que quelqu’un d’autre pourrait appliquer. Chaque décision est-elle appuyée par les notes ? La personne responsable est-elle correctement identifiée ? Une échéance incertaine est-elle signalée comme telle ? Une information privée a-t-elle été reprise par erreur ? Si possible, faites relire les comptes rendus sans indiquer comment ils ont été rédigés.",
+        "en": "Prepare a checklist that someone else could use. Is each decision supported by the notes? Is the right person named as responsible? Is an uncertain deadline marked as such? Was private information included by mistake? If possible, ask reviewers to assess the minutes without knowing how they were written."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Comptez les comptes rendus acceptés dès la première lecture et divisez ce nombre par le total des comptes rendus examinés pour chaque méthode. Gardez à part les erreurs graves. Une faute de frappe et une attribution de responsabilité incorrecte ne méritent pas le même poids. Définissez en amont les erreurs qui imposeraient de suspendre l’essai, même si les autres résultats sont bons.",
+        "en": "Count the documents accepted on first review and divide that number by all the documents reviewed for each method. Track serious errors separately. A typo and assigning responsibility to the wrong person deserve different weights. Decide in advance which errors would require you to pause the trial, even if the other results are good."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Essayer avec vos relevés",
+      "en": "Try your own measurements"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour chaque méthode, divisez le temps de travail cumulé par le nombre de comptes rendus terminés. Saisissez les deux moyennes en minutes et votre volume hebdomadaire habituel. Le calculateur soustrait le temps moyen avec assistance du temps moyen habituel, puis multiplie la différence par le nombre de tâches hebdomadaires. Un résultat négatif indique du travail supplémentaire.",
+        "en": "For each method, divide the total working time by the number of completed reports. Enter both averages in minutes and your usual weekly volume. The calculator subtracts the average assisted time from the usual average, then multiplies the difference by the number of tasks per week. A negative result indicates extra work."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Pour l’énergie, comptez toutes les réponses nécessaires à un compte rendu, y compris les corrections. Le champ en wattheures propose une référence publiée par Google en 2025 pour son propre service. Cette valeur illustre un ordre de grandeur. La consommation réelle de vos échanges avec Bird dépend des conditions d’utilisation. Si vous disposez d’une mesure adaptée à votre usage, indiquez-la et conservez sa source.",
+        "en": "For energy, count every response needed for one report, including revisions. The watt-hour field offers a reference published by Google in 2025 for its own service. This value illustrates an order of magnitude. The actual energy used by your exchanges with Bird depends on how you use it. If you have a measurement that fits your situation, enter it and keep its source."
+       }
+      },
+      {
+       "kind": "widget",
+       "key": "roi-calc",
+       "props": {
+        "prompt": {
+         "fr": "Saisissez vos temps complets et le nombre de tâches par semaine. Ajustez le nombre de réponses par tâche. Observez ce qui change si une relecture supplémentaire devient nécessaire.",
+         "en": "Enter your total time per task and the weekly task count. Adjust the number of responses per task. See what changes if you need an additional review."
+        }
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "La projection annuelle suppose une activité identique pendant 52 semaines. Si vous avez des périodes creuses, multipliez plutôt le gain hebdomadaire par le nombre de semaines actives. L’estimation énergétique porte uniquement sur les réponses de l’assistant. Elle ne permet pas de déduire à elle seule l’empreinte de toute votre organisation.",
+        "en": "The annual projection assumes the same activity for 52 weeks. If you have quiet periods, multiply the weekly saving by the number of active weeks instead. The energy estimate covers the assistant’s responses only. You cannot infer your organisation’s overall footprint from that figure alone."
+       }
+      },
+      {
+       "kind": "tip",
+       "text": {
+        "fr": "Essayez de remplacer les moyennes par les durées des réunions les plus complexes de votre relevé. Le gain disparaît-il ? Si oui, cherchez ce qui allonge la relecture. Vous aurez peut-être intérêt à réserver l’assistant à certaines tâches ou à clarifier les notes dès la réunion.",
+        "en": "Try replacing the averages with the times you recorded for the most complex meetings. Do the savings disappear? If so, find out what makes the review take longer. You might benefit from limiting the assistant to specific tasks or clarifying your notes during the meeting."
+       }
+      }
+     ]
+    },
+    {
+     "title": {
+      "fr": "Décider de la suite",
+      "en": "Decide what to do next"
+     },
+     "blocks": [
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Ajoutez à votre bilan les coûts que le calculateur ignore. Relevez les dépenses d’abonnement, de mise en place et de formation. Rapportez les dépenses communes à la part réellement utilisée pour cette tâche. Une heure libérée peut servir à appeler un client ou à traiter un dossier en retard. Pour annoncer une économie financière, vérifiez quelle dépense a effectivement diminué.",
+        "en": "Include costs the calculator leaves out. Record subscription fees, setup costs and training expenses. Allocate shared expenses according to the proportion actually used for this task. A free hour can help you call a customer or deal with an overdue case. To claim a financial saving, identify which expense has actually decreased."
+       }
+      },
+      {
+       "kind": "p",
+       "text": {
+        "fr": "Comparez vos résultats par type de réunion. Si la méthode fonctionne pour les points hebdomadaires et se dégrade pour les négociations, limitez son usage aux premiers. Essayez ensuite une amélioration à la fois, comme fournir un modèle de compte rendu ou demander moins de variantes. Refaites la mesure après le changement et fixez une date pour revoir la décision avec l’équipe.",
+        "en": "Compare results by meeting type. If the method works for weekly updates and performs poorly for negotiations, limit its use to weekly updates. Then test one improvement at a time, such as providing a template or asking for fewer alternatives. Measure again after the change and set a date to review the decision with your team."
+       }
+      }
+     ]
+    }
+   ],
+   "takeaways": [
+    {
+     "fr": "Comparez le temps complet jusqu’à la validation sur des tâches de difficulté comparable.",
+     "en": "Compare total time through approval on tasks of similar difficulty."
+    },
+    {
+     "fr": "Suivez séparément la qualité, les incidents graves et les dépenses réelles.",
+     "en": "Track quality, serious incidents and actual expenses separately."
+    },
+    {
+     "fr": "Documentez les hypothèses des projections de temps et d’énergie.",
+     "en": "Record the assumptions behind time and energy projections."
+    }
+   ],
+   "glossary": [
+    {
+     "term": {
+      "fr": "Situation de référence",
+      "en": "Baseline"
+     },
+     "def": {
+      "fr": "Résultats observés avec la méthode habituelle, qui servent de point de comparaison.",
+      "en": "Observed results from the usual method that serve as a basis for comparison."
+     }
+    },
+    {
+     "term": {
+      "fr": "Temps de travail cumulé",
+      "en": "Total working time"
+     },
+     "def": {
+      "fr": "Somme des durées de travail de toutes les personnes mobilisées pour une tâche.",
+      "en": "The combined time spent by everyone working on a task."
+     }
+    },
+    {
+     "term": {
+      "fr": "Taux d’acceptation à la première lecture",
+      "en": "First-pass acceptance rate"
+     },
+     "def": {
+      "fr": "Part des documents acceptés sans correction lors du premier contrôle.",
+      "en": "The proportion of documents approved without corrections on first review."
+     }
+    },
+    {
+     "term": {
+      "fr": "Wattheure",
+      "en": "Watt-hour"
+     },
+     "def": {
+      "fr": "Quantité d’énergie consommée par un appareil d’une puissance constante d’un watt pendant une heure.",
+      "en": "The amount of energy used by a device drawing one watt steadily for one hour."
+     }
+    },
+    {
+     "term": {
+      "fr": "Projection",
+      "en": "Projection"
+     },
+     "def": {
+      "fr": "Estimation d’un résultat futur à partir d’observations et d’hypothèses explicites.",
+      "en": "An estimate of a future result based on observations and stated assumptions."
+     }
+    }
+   ],
+   "check": [
+    {
+     "q": {
+      "fr": "Quand arrêter le chronomètre pour comparer deux méthodes de rédaction ?",
+      "en": "When should you stop the clock when comparing two writing methods?"
+     },
+     "choices": [
+      {
+       "fr": "Dès que l’assistant a terminé sa réponse.",
+       "en": "As soon as the assistant finishes its answer."
+      },
+      {
+       "fr": "Quand chaque document atteint le même niveau de validation.",
+       "en": "When each document reaches the same approval standard."
+      },
+      {
+       "fr": "Quand le premier paragraphe apparaît.",
+       "en": "When the first paragraph appears."
+      }
+     ],
+     "answer": 1,
+     "why": {
+      "fr": "La préparation, la vérification et les corrections contribuent toutes au travail nécessaire.",
+      "en": "Preparation, verification and corrections all contribute to the work required."
+     }
+    },
+    {
+     "q": {
+      "fr": "Un compte rendu rapide attribue une décision à la mauvaise personne. Comment le consigner ?",
+      "en": "A quickly written report assigns a decision to the wrong person. How should you record that?"
+     },
+     "choices": [
+      {
+       "fr": "Écarter le document de l’essai.",
+       "en": "Exclude the document from the trial."
+      },
+      {
+       "fr": "Compter seulement les minutes gagnées.",
+       "en": "Count only the minutes saved."
+      },
+      {
+       "fr": "Noter la durée et suivre cette erreur grave séparément.",
+       "en": "Record the duration and track the serious error separately."
+      }
+     ],
+     "answer": 2,
+     "why": {
+      "fr": "Une erreur lourde de conséquences peut rendre une méthode inacceptable malgré sa rapidité.",
+      "en": "A serious error may make a method unacceptable despite its speed."
+     }
+    },
+    {
+     "q": {
+      "fr": "Que représente la valeur en Wh proposée dans le calculateur ?",
+      "en": "What does the suggested Wh value in the calculator represent?"
+     },
+     "choices": [
+      {
+       "fr": "Une référence publiée pour un service donné.",
+       "en": "A published reference for a particular service."
+      },
+      {
+       "fr": "La mesure exacte de vos propres échanges.",
+       "en": "An exact measurement of your own exchanges."
+      },
+      {
+       "fr": "La consommation annuelle de votre équipe.",
+       "en": "Your team’s annual energy use."
+      }
+     ],
+     "answer": 0,
+     "why": {
+      "fr": "La dépense par réponse varie selon le service et les conditions de la tâche.",
+      "en": "Energy per response varies with the service and the circumstances of the task."
+     }
+    }
+   ],
+   "tryIt": {
+    "fr": "Pour [mes comptes rendus de réunion], crée une fiche vierge de mesure avant et après. Sépare préparation, rédaction, relecture, corrections, coûts et réponses d’IA. Propose un critère de qualité et une raison de suspendre l’essai. Laisse les valeurs inconnues vides.",
+    "en": "For [my meeting minutes], create a blank before-and-after measurement sheet. Separate preparation, writing, review, corrections, expenses and AI responses. Suggest a quality criterion and a reason to pause the trial. Leave unknown values blank."
+   },
+   "sources": [
+    "google-2025",
+    "bird-sobriete",
+    "nist-600-1"
+   ]
+  }
+ ]
+}

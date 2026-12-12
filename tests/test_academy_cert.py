@@ -73,6 +73,16 @@ def pass_quiz(client: TestClient, store: Content, cid: str) -> str:
     return r.json()["receipt"]
 
 
+def test_work_course_quiz_does_not_unlock_the_incomplete_programme():
+    store = Content()
+    client = make(store)
+    receipt = pass_quiz(client, store, "travail")
+    assert payload(receipt)["c"] == "travail"
+    if set(store.plan_ids) - set(store.courses):
+        assert not store.exam_open
+        assert client.get("/api/academy/exam").json()["detail"]["code"] == "exam_closed"
+
+
 def pass_exam(client: TestClient, store: Content, wrong: int = 0) -> dict:
     served = client.get("/api/academy/exam").json()
     answers = right_answers(store, served)

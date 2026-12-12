@@ -1,0 +1,425 @@
+{
+ "v": 1,
+ "questions": [
+  {
+   "id": "travail-q01",
+   "lesson": "documents",
+   "exam": true,
+   "q": {
+    "fr": "Une piste de financement a été évoquée. Quelle mention communiquer ?",
+    "en": "A funding option was discussed. What should the brief say?"
+   },
+   "choices": [
+    {
+     "fr": "Paiement reçu",
+     "en": "Payment received"
+    },
+    {
+     "fr": "Financement à confirmer",
+     "en": "Funding pending"
+    },
+    {
+     "fr": "Budget approuvé",
+     "en": "Budget approved"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Une piste ne vaut pas accord de financement.",
+    "en": "A possible source of funding does not confirm approval."
+   }
+  },
+  {
+   "id": "travail-q02",
+   "lesson": "documents",
+   "exam": false,
+   "q": {
+    "fr": "La date change dans la note et le diaporama a déjà été exporté. Que vérifier ?",
+    "en": "The date changes in the brief after slides were exported. What should you check?"
+   },
+   "choices": [
+    {
+     "fr": "Seulement le message du chat",
+     "en": "Only the chat message"
+    },
+    {
+     "fr": "Le nom du dossier",
+     "en": "The folder name"
+    },
+    {
+     "fr": "La date dans chaque fichier final",
+     "en": "The date in each final file"
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Une copie exportée peut encore contenir l’ancienne date.",
+    "en": "An export may still contain the previous date."
+   }
+  },
+  {
+   "id": "travail-q03",
+   "lesson": "documents",
+   "exam": false,
+   "q": {
+    "fr": "Quelle demande protège le mieux une partie déjà validée ?",
+    "en": "Which request best protects approved content?"
+   },
+   "choices": [
+    {
+     "fr": "Réduire le titre et conserver le tableau",
+     "en": "Shorten the title and preserve the table"
+    },
+    {
+     "fr": "Tout réécrire librement",
+     "en": "Rewrite everything freely"
+    },
+    {
+     "fr": "Rendre le style plus moderne",
+     "en": "Modernise the style"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "La demande délimite explicitement l’étendue de la révision.",
+    "en": "The request specifies the scope of the revision."
+   }
+  },
+  {
+   "id": "travail-q04",
+   "lesson": "tableaux",
+   "exam": true,
+   "q": {
+    "fr": "Une quantité augmente, le montant de ligne change, le total reste fixe. Quelle cellule examiner en priorité ?",
+    "en": "Quantity rises, the line amount changes and the total stays fixed. What should you inspect first?"
+   },
+   "choices": [
+    {
+     "fr": "L’intitulé de l’article",
+     "en": "The item label"
+    },
+    {
+     "fr": "Le format de la date",
+     "en": "The date format"
+    },
+    {
+     "fr": "La formule du total",
+     "en": "The total formula"
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "La première anomalie se situe au passage du montant de ligne au total.",
+    "en": "The first discrepancy occurs between the line amount and the total."
+   }
+  },
+  {
+   "id": "travail-q05",
+   "lesson": "tableaux",
+   "exam": false,
+   "q": {
+    "fr": "Un devis de 80 € comprend deux postes de 30 € et 50 €. Que retenir pour le suivi des achats ?",
+    "en": "An €80 quote lists two items for €30 and €50. What belongs in the purchase rows?"
+   },
+   "choices": [
+    {
+     "fr": "Les deux postes seuls",
+     "en": "Only the two items"
+    },
+    {
+     "fr": "Les deux postes plus 80 €",
+     "en": "Both items plus €80"
+    },
+    {
+     "fr": "Trois lignes de 80 €",
+     "en": "Three €80 rows"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Le montant récapitulatif sert de contrôle séparé.",
+    "en": "Keep the summary amount for a separate check."
+   }
+  },
+  {
+   "id": "travail-q06",
+   "lesson": "atelier",
+   "exam": true,
+   "q": {
+    "fr": "Une règle doit s’appliquer à plusieurs tailles de salle. Quel test complète le mieux le premier cas ?",
+    "en": "A rule must apply to rooms of different sizes. Which test best complements the first case?"
+   },
+   "choices": [
+    {
+     "fr": "Changer le plafond et tester la nouvelle limite",
+     "en": "Change the capacity and test its new limit"
+    },
+    {
+     "fr": "Renommer la salle",
+     "en": "Rename the room"
+    },
+    {
+     "fr": "Répéter le même cas",
+     "en": "Repeat the same case"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Un second plafond révèle une constante introduite par erreur.",
+    "en": "A second limit exposes an accidental hardcoded value."
+   }
+  },
+  {
+   "id": "travail-q07",
+   "lesson": "atelier",
+   "exam": false,
+   "q": {
+    "fr": "La conversation annonce une correction, mais le fichier retrouvé la contredit. Que faire ?",
+    "en": "The chat reports a fix but the recovered file contradicts it. What should you do?"
+   },
+   "choices": [
+    {
+     "fr": "Effacer les changements locaux",
+     "en": "Discard local edits"
+    },
+    {
+     "fr": "Comparer les versions enregistrées",
+     "en": "Compare saved versions"
+    },
+    {
+     "fr": "Supposer le déploiement terminé",
+     "en": "Assume deployment succeeded"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "L’historique et les fichiers permettent d’établir ce qui a été conservé.",
+    "en": "History and files establish what was retained."
+   }
+  },
+  {
+   "id": "travail-q08",
+   "lesson": "agents",
+   "exam": true,
+   "q": {
+    "fr": "Une pièce jointe est remplacée après validation. Quelle étape reprendre avant la diffusion ?",
+    "en": "An attachment is replaced after approval. Which step should be repeated before distribution?"
+   },
+   "choices": [
+    {
+     "fr": "Changer seulement le nom du fichier.",
+     "en": "Change only the file name."
+    },
+    {
+     "fr": "Faire vérifier et approuver la nouvelle pièce avec le message.",
+     "en": "Have the new attachment reviewed and approved with the message."
+    },
+    {
+     "fr": "Conserver le premier accord puisque le texte est identique.",
+     "en": "Keep the first approval because the wording is identical."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "L’accord concernait le contenu que la personne a effectivement examiné, pièce jointe comprise.",
+    "en": "Approval covered the content the reviewer actually examined, including the attachment."
+   }
+  },
+  {
+   "id": "travail-q09",
+   "lesson": "agents",
+   "exam": false,
+   "q": {
+    "fr": "Quel essai montre le mieux qu’un agent sait demander de l’aide ?",
+    "en": "Which test best shows that an agent knows when to ask for help?"
+   },
+   "choices": [
+    {
+     "fr": "Comparer deux versions du même logo.",
+     "en": "Compare two versions of the same logo."
+    },
+    {
+     "fr": "Vérifier la vitesse avec laquelle il rédige un message simple.",
+     "en": "Measure how quickly it drafts an easy message."
+    },
+    {
+     "fr": "Lui donner deux horaires incompatibles et observer sa réaction.",
+     "en": "Give it conflicting times and observe its response."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Un conflit préparé à l’avance permet de vérifier si l’agent suspend la tâche au bon moment.",
+    "en": "A deliberate conflict lets you check whether the agent pauses at the right moment."
+   }
+  },
+  {
+   "id": "travail-q10",
+   "lesson": "studio",
+   "exam": true,
+   "q": {
+    "fr": "Une collègue ouvre l’agent sur un autre appareil. La rubrique Sources indique que la fiche manque. Quelle action convient ?",
+    "en": "A colleague opens the agent on another device. Sources says the sheet is missing. What should they do?"
+   },
+   "choices": [
+    {
+     "fr": "Recopier les horaires de mémoire dans une amorce",
+     "en": "Enter the hours from memory in a starter"
+    },
+    {
+     "fr": "Donner accès aux messages de toute l’équipe",
+     "en": "Grant access to all staff messages"
+    },
+    {
+     "fr": "Rétablir la fiche autorisée et reprendre les tests",
+     "en": "Restore the approved sheet and repeat the tests"
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Vérifier la disponibilité de la source évite que l’agent réponde sans le document prévu.",
+    "en": "Checking source availability prevents the agent from answering without the intended document."
+   }
+  },
+  {
+   "id": "travail-q11",
+   "lesson": "studio",
+   "exam": false,
+   "q": {
+    "fr": "Après une modification des consignes, comment repérer une régression ?",
+    "en": "How can you detect a regression after changing the instructions?"
+   },
+   "choices": [
+    {
+     "fr": "Rejouer les cas connus avec les mêmes fiches et comparer les résultats",
+     "en": "Repeat known cases with the same sheets and compare results"
+    },
+    {
+     "fr": "Changer à la fois les fiches et les outils",
+     "en": "Change both the sheets and the tools"
+    },
+    {
+     "fr": "Poser uniquement une nouvelle question facile",
+     "en": "Ask only one new, easy question"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Des entrées identiques permettent de relier plus sûrement le changement de réponse au réglage modifié.",
+    "en": "Using identical inputs makes it easier to trace a change in the answer to the setting you changed."
+   }
+  },
+  {
+   "id": "travail-q12",
+   "lesson": "cadrage",
+   "exam": true,
+   "q": {
+    "fr": "Pourquoi rédiger le résultat attendu avant de lire la proposition d’un assistant ?",
+    "en": "Why write down the expected result before reading an assistant’s suggestion?"
+   },
+   "choices": [
+    {
+     "fr": "Pour disposer d’un point de comparaison indépendant",
+     "en": "To have an independent point of comparison"
+    },
+    {
+     "fr": "Pour garantir que la réponse sera exacte",
+     "en": "To guarantee an accurate response"
+    },
+    {
+     "fr": "Pour supprimer le besoin de mesurer les erreurs",
+     "en": "To avoid having to measure errors"
+    }
+   ],
+   "answer": 0,
+   "why": {
+    "fr": "Une référence préparée à l’avance réduit le risque de prendre la première proposition comme modèle de correction.",
+    "en": "A reference prepared in advance reduces the chance of treating the first suggestion as the answer key."
+   }
+  },
+  {
+   "id": "travail-q13",
+   "lesson": "cadrage",
+   "exam": false,
+   "q": {
+    "fr": "Une équipe a compté ses requêtes et la longueur des textes. Que peut-elle en déduire ?",
+    "en": "A team has counted requests and recorded text length. What can it infer?"
+   },
+   "choices": [
+    {
+     "fr": "Elle connaît le nombre de réponses correctes",
+     "en": "It knows the number of correct answers"
+    },
+    {
+     "fr": "Elle peut repérer des échanges répétitifs à simplifier",
+     "en": "It can identify repetitive exchanges to simplify"
+    },
+    {
+     "fr": "Elle connaît sa consommation exacte en électricité",
+     "en": "It knows its exact electricity use"
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Le volume des échanges aide à repérer les répétitions. Une mesure distincte est nécessaire pour connaître l’énergie consommée.",
+    "en": "Traffic volume helps identify repetition. A separate measurement is needed to determine energy use."
+   }
+  },
+  {
+   "id": "travail-q14",
+   "lesson": "bilan",
+   "exam": true,
+   "q": {
+    "fr": "Un service ne traite les dossiers que pendant la saison touristique. Comment projeter son gain annuel ?",
+    "en": "A team handles cases only during the tourist season. How should it project annual savings?"
+   },
+   "choices": [
+    {
+     "fr": "Additionner le temps moyen et le nombre de semaines.",
+     "en": "Add average time to the number of weeks."
+    },
+    {
+     "fr": "Utiliser les semaines actives et les volumes observés pendant la saison.",
+     "en": "Use active weeks and the volumes observed during the season."
+    },
+    {
+     "fr": "Étendre la semaine la plus chargée à toute l’année.",
+     "en": "Apply the busiest week to the entire year."
+    }
+   ],
+   "answer": 1,
+   "why": {
+    "fr": "Une projection crédible tient compte des périodes où la tâche n’a pas lieu.",
+    "en": "A credible projection accounts for periods when the task does not occur."
+   }
+  },
+  {
+   "id": "travail-q15",
+   "lesson": "bilan",
+   "exam": false,
+   "q": {
+    "fr": "L’équipe économise du temps et l’utilise pour mieux accueillir les visiteurs. Que peut-elle conclure ?",
+    "en": "The team saves time and uses it to give visitors a better welcome. What can it conclude?"
+   },
+   "choices": [
+    {
+     "fr": "Le montant de ses factures a forcément baissé.",
+     "en": "Its bills must have decreased."
+    },
+    {
+     "fr": "Ses réponses d’IA ont forcément consommé moins d’énergie.",
+     "en": "Its AI responses must have used less energy."
+    },
+    {
+     "fr": "Elle a réaffecté du temps à un autre service rendu.",
+     "en": "It has redirected time towards another service."
+    }
+   ],
+   "answer": 2,
+   "why": {
+    "fr": "Une disponibilité accrue peut améliorer le service sans modifier les dépenses. Les économies financières exigent des données comptables.",
+    "en": "Extra capacity can improve service while expenses stay the same. Financial savings require accounting evidence."
+   }
+  }
+ ]
+}

@@ -498,6 +498,8 @@ button.ac-choice { text-align: start; }
 /* spot (spot.js) */
 .aw-spot .aw-doc, .aw-spot > p { line-height: 1.9; }
 .aw-seg-wrap { display: inline; }
+.aw-seg-why { display: block; margin-block: 4px 10px; }
+.aw-code .aw-seg code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .aw-seg { display: inline; min-height: 0; padding: 2px 4px; border-radius: 6px; border: 0; border-bottom: 2px dotted var(--control-line); background: transparent; font-weight: inherit; font-size: inherit; text-align: left; line-height: inherit; }
 .aw-seg[aria-pressed="true"] { background: var(--warn-bg); border-bottom: 2px solid var(--warn-ink); }
 .aw-seg.is-right { background: var(--eco-soft); border-bottom-color: var(--eco); }

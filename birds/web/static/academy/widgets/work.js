@@ -3,7 +3,7 @@
 // roi-calc (the learner's own figures before / after: nothing invented).
 
 import { REFERENCES } from "../../footprint-data.js";
-import { add, button, clamp, fill, h, live, num, prompt, s, strings, tr, urlLine } from "./kit.js";
+import { add, button, fill, h, live, num, prompt, s, strings, tr, urlLine } from "./kit.js";
 
 export const STR = {
   fr: {
@@ -27,8 +27,8 @@ export const STR = {
     before: "Minutes par tâche, avant", after: "Minutes par tâche, avec l'IA", perWeek: "Tâches par semaine",
     answersPer: "Réponses d'IA par tâche", whPer: "Wh par réponse (référence publiée)",
     saved: (m, h) => `Temps gagné : ${m} min par semaine, soit ${h} h sur 52 semaines.`,
-    energyUsed: (e) => `Énergie des réponses sur 52 semaines : ${e}.`, none: "Saisissez vos propres chiffres : rien n'est inventé ici.",
-    worse: "Avec ces chiffres, l'IA ne fait pas gagner de temps : gardez la méthode actuelle ou changez d'usage.",
+    energyUsed: (e) => `Énergie estimée des réponses sur 52 semaines · ${e}.`, none: "Renseignez chaque champ pour voir votre estimation.",
+    worse: (m) => `Temps supplémentaire par semaine · ${m} min.`, same: "Le temps de travail reste identique.",
   },
   en: {
     vague: "Write an email to a customer.", parts: "Add details", precision: (n) => `Precision: ${n} out of 5`,
@@ -51,8 +51,8 @@ export const STR = {
     before: "Minutes per task, before", after: "Minutes per task, with AI", perWeek: "Tasks per week",
     answersPer: "AI answers per task", whPer: "Wh per answer (published reference)",
     saved: (m, hr) => `Time saved: ${m} min per week, or ${hr} h over 52 weeks.`,
-    energyUsed: (e) => `Energy of the answers over 52 weeks: ${e}.`, none: "Enter your own figures: nothing is invented here.",
-    worse: "With these figures, AI saves no time: keep the current method or change the use.",
+    energyUsed: (e) => `Estimated energy of responses over 52 weeks · ${e}.`, none: "Complete each field to see your estimate.",
+    worse: (m) => `Extra time per week · ${m} min.`, same: "Working time stays the same.",
   },
 };
 
@@ -179,28 +179,30 @@ function framing(el, props, ctx, t) {
 
 /** Pure: minutes saved per week and over 52 weeks, and the answers' energy over 52 weeks. */
 export function gain({ before, after, perWeek, answers = 0, wh = 0 }) {
-  const week = (Math.max(0, before) - Math.max(0, after)) * Math.max(0, perWeek);
-  return { minutesWeek: week, hoursYear: (week * 52) / 60, whYear: Math.max(0, answers) * Math.max(0, wh) * Math.max(0, perWeek) * 52 };
+  if (![before, after, perWeek, answers, wh].every((v) => Number.isFinite(v) && v >= 0)) return null;
+  const week = (before - after) * perWeek;
+  return { minutesWeek: week, hoursYear: (week * 52) / 60, whYear: answers * wh * perWeek * 52 };
 }
 
 function roiCalc(el, props, ctx, t) {
   const lang = ctx.lang;
   const ref = REFERENCES.find((r) => r.key === "published");
-  const st = { before: 0, after: 0, perWeek: 0, answers: 1, wh: ref.wh };
+  const st = { before: null, after: null, perWeek: null, answers: 1, wh: ref.wh };
   const say = live(el);
   const out = h("div", { class: "aw-result" });
   const draw = () => {
-    if (!st.before || !st.perWeek) return fill(out, h("p", { class: "aw-muted", text: t("none") }));
     const g = gain(st);
-    fill(out, g.minutesWeek > 0 ? h("p", {}, h("strong", { text: t("saved", num(g.minutesWeek, lang), num(g.hoursYear, lang, 1)) })) : h("p", { text: t("worse") }),
+    if (!g) return fill(out, h("p", { class: "aw-muted", text: t("none") }));
+    fill(out, g.minutesWeek > 0 ? h("p", {}, h("strong", { text: t("saved", num(g.minutesWeek, lang, 2), num(g.hoursYear, lang, 1)) }))
+      : h("p", { text: g.minutesWeek < 0 ? t("worse", num(-g.minutesWeek, lang, 2)) : t("same") }),
       h("p", { text: t("energyUsed", `${num(g.whYear, lang, 1)} Wh`) }));
   };
   const field = (k, label, max, step = 1) => {
     const id = `aw-roi-${k}-${Math.random().toString(36).slice(2, 6)}`;
-    return h("div", { class: "aw-field" }, h("label", { for: id, text: label }), h("input", { id, type: "number", class: "aw-number", min: "0", max: String(max), step: String(step), value: String(st[k] || ""), inputmode: "decimal",
-      on: { input: (ev) => { const v = Number(ev.target.value); st[k] = Number.isFinite(v) ? clamp(v, 0, max) : 0; draw(); say(out.textContent); } } }));
+    return h("div", { class: "aw-field" }, h("label", { for: id, text: label }), h("input", { id, type: "number", class: "aw-number", min: "0", max: String(max), step: String(step), value: String(st[k] ?? ""), inputmode: "decimal",
+      on: { input: (ev) => { st[k] = ev.target.validity.valid ? ev.target.valueAsNumber : null; draw(); say(out.textContent); } } }));
   };
-  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" }, field("before", t("before"), 10000), field("after", t("after"), 10000),
+  add(el, prompt(tr(props.prompt, lang)), h("div", { class: "aw-fields" }, field("before", t("before"), 10000, 0.01), field("after", t("after"), 10000, 0.01),
     field("perWeek", t("perWeek"), 10000), field("answers", t("answersPer"), 100), field("wh", t("whPer"), 100, 0.01)), out, urlLine(lang, "Google 2025", ref.url));
   draw();
 }

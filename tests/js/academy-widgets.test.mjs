@@ -146,3 +146,10 @@ test("work: prompt builder, versions, framing and time saved", () => {
   assert.ok(Math.abs(g.whYear - 4 * 0.3 * 3 * 52) < 1e-9);
   assert.equal(work.gain({ before: 5, after: 20, perWeek: 2 }).minutesWeek, -30); // AI can cost time: shown honestly
 });
+
+test("work: a blank or invalid duration cannot silently become zero", () => {
+  for (const after of [null, undefined, NaN, -2, Infinity, ""]) {
+    assert.equal(work.gain({ before: 30, after, perWeek: 3 }), null);
+  }
+  assert.equal(work.gain({ before: 30, after: 0, perWeek: 3 }).minutesWeek, 90);
+});
