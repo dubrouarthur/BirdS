@@ -735,7 +735,11 @@ def test_static_payload_budget():
     academy = STATIC_DIR / "academy"
     images = academy / "img"
     assert sum(p.stat().st_size for p in images.iterdir()) < 3_600_000
-    assert sum(p.stat().st_size for p in academy.rglob("*") if p.is_file() and images not in p.parents) < 1_600_000
+    # Downloadable offline exercise. Never requested on page load.
+    sample = academy / "exemples" / "chateaux-de-la-loire.zip"
+    assert sample.stat().st_size < 1_350_000
+    assert sum(p.stat().st_size for p in academy.rglob("*")
+               if p.is_file() and p != sample and images not in p.parents) < 1_600_000
     # The catalogue is fetched only when opened. Account for the optional connector UI separately.
     # Keep connectors-data.js, loaded on first interaction, in the chat's own budget.
     connector_ui = {STATIC_DIR / name for name in (

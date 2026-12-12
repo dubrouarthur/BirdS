@@ -4,7 +4,9 @@ pages kept out of search engines."""
 
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +38,19 @@ def test_pages_answer_with_the_shell_in_their_language(client, url):
     assert r.headers.get("content-language") == lang
     assert '<script type="module" src="/static/v/' in r.text and "/academy/js/app.js" in r.text
     assert "<noscript>" in r.text and "__" not in re.sub(r"<noscript>.*</noscript>", "", r.text, flags=re.S)
+
+
+def test_offline_code_exercise_contains_the_photos_and_credits(client):
+    response = client.get("/static/academy/exemples/chateaux-de-la-loire.zip")
+    assert response.status_code == 200 and "zip" in response.headers["content-type"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        page = archive.read("index.html").decode()
+        names = {f"images/{name}.jpg" for name in ("chambord", "amboise", "blois", "chenonceau", "azay-le-rideau")}
+        assert set(archive.namelist()) == names | {"index.html", "style.css", "script.js"}
+        assert archive.testzip() is None
+        assert all(name in page and archive.read(name).startswith(b"\xff\xd8") for name in names)
+        assert page.count("commons.wikimedia.org/wiki/File:") == page.count("creativecommons.org/licenses/") == 5
+        assert not re.search(r'\bsrc=["\'](?:https?:)?//', page)
 
 
 def test_same_strict_csp_and_headers_as_the_chat(client):

@@ -422,6 +422,22 @@ function updateOutline() {
 }
 window.addEventListener("scroll", updateOutline, { passive: true });
 
+function offlineExercise() {
+  const file = "chateaux-de-la-loire.zip";
+  return h("section", { class: "ac-box", id: "ac-offline", "aria-labelledby": "ac-offline-title" },
+    h("p", { class: "ac-kicker", text: copy("Exercice bonus · 5 min", "Bonus exercise · 5 min") }),
+    h("h2", { id: "ac-offline-title", text: copy("Les photos voyagent-elles avec le site ?", "Do the photos travel with the site?") }),
+    h("p", { text: copy("Ce guide des châteaux de la Loire contient cinq photos et un carnet de visite. Vérifiez ce que reçoit une personne qui ouvre votre projet sans Internet.",
+      "This French guide to the Loire castles includes five photos and a trip planner. Check what someone sees when they open your project without internet access.") }),
+    h("ol", {},
+      h("li", { text: copy("Décompressez le ZIP et ouvrez index.html hors ligne.", "Extract the ZIP and open index.html offline.") }),
+      h("li", { text: copy("Faites défiler les cinq photos et ajoutez Blois à votre carnet.", "Browse all five photos and add Blois to your trip planner.") }),
+      h("li", { text: copy("Renommez images/blois.jpg et rechargez la page. Repérez la référence dans index.html puis rétablissez le nom du fichier.",
+        "Rename images/blois.jpg and reload the page. Find its reference in index.html, then restore the file name.") })),
+    h("a", { class: "ac-btn ac-btn-quiet", href: new URL("exemples/" + file, ROOT).href, download: file },
+      icon("download"), copy("Télécharger · ZIP 1,3 Mo", "Download · ZIP 1.3 MB")));
+}
+
 async function lessonPage(cid, lid) {
   const entry = catalog.courses.find((c) => c.id === cid);
   if (!entry || !entry.published) return notFound();
@@ -459,7 +475,8 @@ async function lessonPage(cid, lid) {
       lessonCheck(l.check, { lang, t, previous: progress.check[k], onDone: (results) => { P.recordCheck(progress, cid, lid, results); save(); trail.replaceChildren(...lessonTrail(c, i).children); } })),
     h("section", { class: "ac-box ac-try", "aria-labelledby": "ac-try" }, h("h2", { id: "ac-try", text: t("lesson.try") }), h("p", { class: "ac-muted", text: t("lesson.tryLead") }),
       h("blockquote", { class: "ac-try-text", text: tr(l.tryIt, lang) }),
-      h("p", {}, h("a", { class: "ac-btn ac-btn-primary", href: `/?academie=${cid}.${lid}` }, icon("spark"), t("lesson.tryCta")))))),
+      h("p", {}, h("a", { class: "ac-btn ac-btn-primary", href: `/?academie=${cid}.${lid}` }, icon("spark"), t("lesson.tryCta")))),
+    cid === "travail" && lid === "atelier" && offlineExercise())),
     h("section", { class: "ac-sources", "aria-labelledby": "ac-src" }, h("h2", { id: "ac-src", text: t("lesson.sources") }),
       h("ol", {}, l.sources.map(sourceItem)), l.checked ? null : h("p", { class: "ac-muted ac-small", text: t("lesson.toCheck") })),
     h("nav", { class: "ac-pager", "aria-label": t("lesson.back") },
