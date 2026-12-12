@@ -1,6 +1,6 @@
 """Stateless window of a large, unedited XLSX data sheet. Never used to save or analyse the workbook.
 
-Scan the sheet once and keep only the requested rows in a temporary in-memory copy. Openpyxl reads
+Validate the entire sheet and keep only the requested rows in a temporary in-memory copy. Openpyxl reads
 the original styles, date system, shared strings, column widths and frozen panes. Workbooks with
 dependencies between cells or other sheets take the regular path, including every edit and export.
 """
@@ -32,6 +32,52 @@ def _part(archive: zipfile.ZipFile, name: str) -> bytes:
     return data
 
 
+def _compact_dense(xml: bytes, start: int, end: int, limit: int) -> bytes:
+    """Clip a strictly rectangular, unprefixed sheet of scalar cells before building XML nodes.
+
+    Only the usual dense OpenXML layout qualifies. Check every coordinate against its row and
+    column, including cells outside the window. Keep both boundary rows for the normal dimension
+    checks. Unsupported layouts, styles-only cells, rich/shared strings, etc. keep the full scan.
+    """
+    from xml.parsers.expat import ParserCreate
+
+    from openpyxl.utils.cell import column_index_from_string, get_column_letter
+
+    if not xml.startswith(b'<worksheet xmlns="' + _NS[1:-1].encode() + b'">'):
+        return xml
+    dim = re.search(rb'<dimension ref="A1:([A-Z]{1,3})([1-9][0-9]{0,6})"/>', xml[:1024])
+    if not dim:
+        return xml
+    width, height = column_index_from_string(dim[1].decode()), int(dim[2])
+    if width > 32 or height <= end - start + 3 or width * height > limit:
+        return xml
+    opening, closing = b"<sheetData>", b"</sheetData>"
+    pos = xml.find(opening)
+    stop = xml.rfind(closing)
+    if pos < 0 or stop <= pos:
+        return xml
+    pos += len(opening)
+    # A full row has exactly one value per column. No skipped cells, child tags or extra attributes.
+    cell = rb'\1"(?: s="[0-9]{1,6}")? t="(?:inlineStr"><is><t>[^<]{1,32767}</t></is>|[nb]"><v>[^<]{1,64}</v>)</c>'
+    cells = b"".join(b'<c r="' + get_column_letter(c).encode() + cell for c in range(1, width + 1))
+    row = re.compile(rb'<row r="([1-9][0-9]{0,6})">' + cells + b"</row>")
+    keep = [xml[:pos]]
+    for n in range(1, height + 1):
+        match = row.match(xml, pos, stop)
+        if not match or int(match[1]) != n:
+            return xml
+        if n == 1 or n == height or start <= n <= end:
+            keep.append(match[0])
+        pos = match.end()
+    if pos != stop:
+        return xml
+    # Validate XML including character references and encoding in the discarded rows. _slice has
+    # already rejected all declarations and entities. Expat builds no tree and uses no resolver.
+    ParserCreate(namespace_separator="|").Parse(xml, True)
+    keep.append(xml[stop:])
+    return b"".join(keep)
+
+
 def _slice(xml: bytes, start: int, end: int, shared: list[str]):
     from lxml import etree
     from openpyxl.utils.cell import column_index_from_string
@@ -40,6 +86,7 @@ def _slice(xml: bytes, start: int, end: int, shared: list[str]):
 
     if b"<!" in xml or b"\x00" in xml or _COMPLEX.search(xml):
         return None
+    xml = _compact_dense(xml, start, end, MAX_CELLS)
     row_tag, data_tag, cell_tag = (_NS + tag for tag in ("row", "sheetData", "c"))
     value_tag, inline_tag, text_tag = (_NS + tag for tag in ("v", "is", "t"))
     stream = etree.iterparse(io.BytesIO(xml), events=("end",), tag=row_tag, resolve_entities=False,

@@ -180,3 +180,48 @@ def test_office_xml_declarations_rejected_before_parsing(client, large, part, mo
     monkeypatch.setattr(openpyxl, "load_workbook", lambda *a, **kw: pytest.fail("unsafe XML reached openpyxl"))
     reply = client.post("/api/workbook/open", json=body(data.getvalue(), quick=True))
     assert reply.status_code == 422 and reply.json()["detail"]["code"] == "workbook_unreadable"
+
+
+@pytest.fixture(scope="module")
+def dense():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Suivi"
+    ws.freeze_panes = "B2"
+    ws.append(["Date", "Région", "Actif", "CA (€)"])
+    for i in range(500):
+        ws.append([dt.date(2026, 1, 1) + dt.timedelta(days=i), "Paris & Lyon", False, i / 10])
+    return save(wb)
+
+
+@pytest.mark.parametrize(("r0", "r1"), [(1, 10), (250, 259), (495, 509)])
+def test_dense_slice_keeps_coordinates_formats_and_last_row(client, dense, monkeypatch, r0, r1):
+    monkeypatch.setattr(grid, "MIN_FILE", 0)
+    with zipfile.ZipFile(io.BytesIO(dense)) as archive:
+        xml = archive.read(grid._SHEET)
+    clipped = grid._compact_dense(xml, r0, r1, 10_000)
+    assert len(clipped) < len(xml) // 10
+    assert b'<row r="1">' in clipped and b'<row r="501">' in clipped
+    payload = body(dense, r0=r0, r1=r1)
+    full = post(client, "open", payload)
+    quick = post(client, "open", {**payload, "quick": True})
+    assert quick["quick"] is True and quick["sheets"][0]["used"] == 501
+    assert quick["window"] == full["window"] == post(client, "rows", payload)["window"]
+
+
+def test_dense_scan_checks_omitted_rows_and_rejects_bad_xml(dense, tmp_path, monkeypatch):
+    monkeypatch.setattr(grid, "MIN_FILE", 0)
+    with zipfile.ZipFile(io.BytesIO(dense)) as archive:
+        xml = archive.read(grid._SHEET)
+        assert grid._compact_dense(xml, 1, 10, 2003) == xml  # full area is 501 * 4
+        for bad in (xml.replace(b"A1:D501", b"A1:D500"), xml.replace(b'r="A300"', b'r="A299"'),
+                    xml.replace(b'r="C300"', b'r="D300"'), xml.replace(b'<row r="300">', b'<row r="301">')):
+            assert bad != xml and grid._compact_dense(bad, 1, 10, 10_000) == bad
+        # The value is far outside the viewport. It must still be parsed and rejected.
+        malformed = xml.replace(b'<v>29.8</v>', b'<v>&invalid;</v>')
+        assert malformed != xml
+        path = tmp_path / "invalid.xlsx"
+        with zipfile.ZipFile(path, "w") as out:
+            for part in archive.namelist():
+                out.writestr(part, malformed if part == grid._SHEET else archive.read(part))
+    assert grid.read(path, 1, 10) is None
