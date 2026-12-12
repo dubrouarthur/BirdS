@@ -537,3 +537,9 @@ durée, appels parallèles), dans une machine Atelier ; bascule si la 1.0 gagne.
 déjà auditée, spikée et en cours de durcissement) : pas de banc 0.29 / 1.0, pas de bascule. La 1.0 preview est
 surveillée ; on pourra y reprendre des mécanismes plus tard (jamais ses textes), une fois stable et le point
 juridique éclairci. Reprise inchangée : moteur + Atelier d'abord.
+
+## 12/12 04:40 — Reprise partielle : « essaie d'avancer encore un peu… sur l'agent et l'atelier »
+
+Relancés seuls (le reste reste en pause) : moteur adopt wf_12fa98ef-da5 (tâche wbmtvaeqy), moteur dans les modes
+wf_1a92147b-9b2 (wp8932cz7), Atelier wf_00b07c5b-04d (wh02xwvex), boîte à outils v2 wf_d5f53904-386 (wq5w9wkit, attend
+la fin de impl-executor). Base du moteur : version stable 0.29.9.
