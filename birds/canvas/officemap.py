@@ -716,6 +716,10 @@ def check_ops(ops) -> list[str]:
             bad.append(f"operation {i + 1}: {op['op']} needs {' and '.join(missing)}")
         elif op["op"] in ("set_text", "insert_after") and not isinstance(op.get("text"), str):
             bad.append(f"operation {i + 1}: {op['op']} needs a text")
+        elif op["op"] == "replace_text" and (
+            not isinstance(op["find"], str) or not op["find"] or not isinstance(op["replace"], str)
+        ):
+            bad.append(f"operation {i + 1}: replace_text needs a non-empty find string and a replacement string")
         elif any(isinstance(op.get(k), str) and len(op[k]) > MAX_TEXT for k in ("text", "replace", "notes")):
             bad.append(f"operation {i + 1}: text longer than {MAX_TEXT}")
         elif op["op"] == "set_theme" and not (isinstance(op.get("colors"), dict) or op.get("background")
@@ -753,6 +757,37 @@ _FOR = {"docx": {"set_text", "insert_after", "delete", "replace_text", "add_rows
 # ------------------------------------------------------------------ writing: .docx
 
 
+class _TableEdits:
+    """Keep row ids tied to the XML nodes read at the beginning of a batch, in both Word and PowerPoint."""
+
+    def __init__(self):
+        self.rows = {}
+        self.tails = {}
+
+    def target(self, table, ri, ci):
+        key = table._tbl
+        if key not in self.rows:
+            self.rows[key] = list(table.rows)
+        if ri is None:
+            return table
+        rows = self.rows[key]
+        if not 1 <= int(ri) <= len(rows):
+            return None
+        row = rows[int(ri) - 1]
+        if row._tr.getparent() is None:
+            return None
+        if ci is None:
+            return row
+        cells = row.cells
+        return cells[int(ci) - 1] if 1 <= int(ci) <= len(cells) else None
+
+    def insert(self, model):
+        new = copy.deepcopy(model)
+        self.tails.get(model, model).addnext(new)
+        self.tails[model] = new
+        return new
+
+
 def _docx_all_runs(p):
     from docx.text.run import Run
 
@@ -783,11 +818,19 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     for what, n, obj in _docx_body(d):  # ids refer to the file as read, whatever is inserted or deleted meanwhile
         (paras if what == "p" else tables)[n] = obj
     tails: dict[str, object] = {}  # where the next insert_after of an id goes: several land in the order given
+    edits = _TableEdits()
     for op in ops:
         name, oid = op["op"], str(op.get("id") or "")
         m = re.fullmatch(r"p(\d+)", oid)
         c = re.fullmatch(r"t(\d+)(?:\.r(\d+)(?:\.c(\d+))?)?", oid)
-        hf = re.fullmatch(r"(hdr|ftr)(\d+)\.p(\d+)", oid)
+        hf = re.fullmatch(r"(hdr|ftr)([1-9]\d*)\.p([1-9]\d*)", oid)
+        table = tables.get(int(c.group(1))) if c else None
+        if table is not None:
+            ri, ci = c.group(2, 3)
+            target = edits.target(table, ri, ci)
+            if target is None:
+                _wrong(op, "docx", log)
+                continue
         if name == "set_theme":
             _docx_theme(d, op, log)
         elif name == "format_text" and m and int(m.group(1)) in paras:
@@ -798,16 +841,17 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             _format_docx(p, op)
             log.append(f"format_text {oid}: {_look_said(op)}")
         elif name == "replace_text":
-            scope = None
-            if m and int(m.group(1)) in paras:
+            if not oid:
+                scope = _docx_paragraphs(d)
+            elif m and int(m.group(1)) in paras and paras[int(m.group(1))]._p.getparent() is not None:
                 scope = [paras[int(m.group(1))]]
-            elif c and int(c.group(1)) in tables:
+            elif table is not None:
                 w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
-                scope = [Paragraph(x, d) for x in tables[int(c.group(1))]._tbl.iter(w)]
-            elif oid:
+                scope = [Paragraph(x, d) for x in target._element.iter(w)]
+            else:
                 _wrong(op, "docx", log)
                 continue
-            n = sum(_replace_runs(_docx_all_runs(p), op["find"], op["replace"]) for p in scope or _docx_paragraphs(d))
+            n = sum(_replace_runs(_docx_all_runs(p), op["find"], op["replace"]) for p in scope)
             log.append(f"replace_text « {_short(op['find'], 40)} » -> « {_short(op['replace'], 40)} »: {n} "
                        f"replacement(s){f' in {oid}' if oid else ''}" if n else
                        f"refused replace_text « {_short(op['find'], 40)} »: this text is not in "
@@ -845,23 +889,19 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             else:
                 p._p.getparent().remove(p._p)
             log.append(f"{name} {oid}")
-        elif c and int(c.group(1)) in tables:
-            t = tables[int(c.group(1))]
-            rows = list(t.rows)
-            ri, ci = (int(c.group(2)) if c.group(2) else None), (int(c.group(3)) if c.group(3) else None)
-            if name == "add_rows" and ci is None:
-                after = rows[ri - 1] if ri and 1 <= ri <= len(rows) else rows[-1]
-                model, anchor = after._tr, after._tr
+        elif table is not None:
+            t = table
+            if name == "add_rows" and ci is None and len(t.rows):
+                at = ri or len(t.rows)
+                model = (target if ri else t.rows[-1])._tr
                 for values in op["rows"]:
-                    new = copy.deepcopy(model)
-                    anchor.addnext(new)
-                    anchor = new
+                    new = edits.insert(model)
                     cells = _Row(new, t).cells
                     for j, cell in enumerate(cells):
                         _set_runs(cell.paragraphs, "" if j >= len(values) or values[j] is None else str(values[j]))
-                log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added after row {rows.index(after) + 1}")
-            elif name == "delete" and ri and ci is None and 1 <= ri <= len(rows):
-                rows[ri - 1]._tr.getparent().remove(rows[ri - 1]._tr)
+                log.append(f"add_rows {oid}: {len(op['rows'])} row(s) added after row {at}")
+            elif name == "delete" and ri and ci is None:
+                target._tr.getparent().remove(target._tr)
                 log.append(f"delete {oid}")
             elif name == "insert_after" and ri is None:
                 new = d.add_paragraph(op["text"])._p  # made at the end, then moved under the table
@@ -871,12 +911,7 @@ def _apply_docx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                     Paragraph(new, d).style = d.styles[op["style"]]
                 log.append(f"insert_after {oid}")
             elif name == "set_text" and ri and ci:
-                try:
-                    cell = rows[ri - 1].cells[ci - 1]
-                except IndexError:
-                    log.append(f"refused: no {oid} in this file")
-                    continue
-                _set_runs(cell.paragraphs, op["text"])
+                _set_runs(target.paragraphs, op["text"])
                 log.append(f"set_text {oid}")
             else:
                 _wrong(op, "docx", log)
@@ -971,13 +1006,17 @@ def _pptx_frames(slide):
         yield slide.notes_slide.notes_text_frame
 
 
-def _add_slide(prs, slides, by_id, op: dict, log: list[str]) -> None:
+def _add_slide(prs, slides, by_id, tails, op: dict, log: list[str]) -> None:
+    from pptx.util import Pt
+
     oid = str(op.get("id") or "")
     m = re.fullmatch(r"s(\d+)", oid)
-    if oid and not (m and 1 <= int(m.group(1)) <= len(slides)):
+    lst = prs.slides._sldIdLst
+    if oid and not (m and 1 <= int(m.group(1)) <= len(slides)
+                    and by_id[id(slides[int(m.group(1)) - 1])].getparent() is not None):
         log.append(f"refused add_slide after {oid}: no such slide in this file")
         return
-    after = slides[int(m.group(1)) - 1] if m else slides[-1] if slides else None
+    after = slides[int(m.group(1)) - 1] if m else prs.slides[-1] if len(lst) else None
     layouts = list(prs.slide_layouts)
     want = str(op.get("layout") or "").strip().lower()
     layout = next((x for x in layouts if x.name.lower() == want), None)
@@ -994,31 +1033,40 @@ def _add_slide(prs, slides, by_id, op: dict, log: list[str]) -> None:
         if want:
             note = f" (layout « {op['layout']} » is not in this file: « {layout.name} » used)"
     new = prs.slides.add_slide(layout)
-    lst = prs.slides._sldIdLst
     el = lst[-1]
-    if after is not None:
+    if m:
+        key = by_id[id(after)]
+        anchor = tails.get(key, key)
         lst.remove(el)
-        lst.insert(list(lst).index(by_id[id(after)]) + 1, el)
-    if new.shapes.title is not None:
-        new.shapes.title.text_frame.text = str(op["title"])
+        anchor.addnext(el)
+        tails[key] = el
+    title = new.shapes.title
+    w, h = prs.slide_width, prs.slide_height
+    if title is None:
+        title = new.shapes.add_textbox(int(w * 0.08), int(h * 0.05), int(w * 0.84), int(h * 0.2))
+        title.text_frame.word_wrap = True
+        title.text_frame.paragraphs[0].font.size = Pt(28)
+        title.text_frame.paragraphs[0].font.bold = True
+    title.text_frame.text = str(op["title"])
     bullets = [str(b) for b in op.get("bullets") or [] if str(b).strip()] or \
         ([str(op["text"])] if op.get("text") else [])  # fmt: skip
     body = next((p for p in new.placeholders if p.has_text_frame and p != new.shapes.title
                  and _ph(p) in ("body", "object", "subtitle")), None)  # fmt: skip
     if bullets and body is None:
-        from pptx.util import Emu
-
-        w, h = prs.slide_width, prs.slide_height
-        body = new.shapes.add_textbox(Emu(int(w * 0.08)), Emu(int(h * 0.3)), Emu(int(w * 0.84)), Emu(int(h * 0.55)))
+        body = new.shapes.add_textbox(int(w * 0.08), int(h * 0.3), int(w * 0.84), int(h * 0.55))
         body.text_frame.word_wrap = True
     if bullets:
         tf = body.text_frame
         tf.text = bullets[0]
         for b in bullets[1:]:
             tf.add_paragraph().text = b
+        if not body.is_placeholder:
+            for p in tf.paragraphs:
+                p.font.size = Pt(20)
+                p.space_after = Pt(10)
     if op.get("notes"):
         new.notes_slide.notes_text_frame.text = str(op["notes"])
-    where = f"after slide {slides.index(after) + 1}" if after is not None else "first"
+    where = f"after slide {list(lst).index(el)}" if after is not None else "first"
     log.append(f"add_slide « {_short(op['title'], 60)} » {where}, layout « {layout.name} », "
                f"{len(bullets)} line(s){note}")  # fmt: skip
 
@@ -1030,6 +1078,8 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
     slides = list(prs.slides)
     by_id = {id(s): el for s, el in zip(slides, list(prs.slides._sldIdLst), strict=True)}
     gone: set[int] = set()
+    tails = {}
+    edits = _TableEdits()
     for op in ops:
         name, oid = op["op"], str(op.get("id") or "")
         m = re.fullmatch(r"s(\d+)(?:\.(\d+|notes)(?:\.r(\d+)(?:\.c(\d+))?)?)?", oid)
@@ -1038,10 +1088,10 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             _pptx_theme(prs, op, log)
             continue
         if name == "add_slide":
-            _add_slide(prs, slides, by_id, op, log)
+            _add_slide(prs, slides, by_id, tails, op, log)
             continue
         if name == "replace_text" and not oid:
-            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for s in slides if id(s) not in gone
+            n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for s in prs.slides
                     for tf in _pptx_frames(s) for p in tf.paragraphs)  # fmt: skip
             log.append(f"replace_text « {_short(op['find'], 40)} » -> « {_short(op['replace'], 40)} »: {n} "
                        "replacement(s)" if n else
@@ -1069,6 +1119,8 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             el = by_id[id(s)]
             prs.part.drop_rel(el.rId)
             prs.slides._sldIdLst.remove(el)
+            # python-pptx names the next slide by count. After a deletion this can overwrite a surviving slide.
+            prs.part.rename_slide_parts(x.rId for x in prs.slides._sldIdLst)
             gone.add(id(s))
             log.append(f"delete {oid} (slide {k})")
             continue
@@ -1089,20 +1141,22 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
             _wrong(op, "pptx", log)
             continue
         table = sh.table if getattr(sh, "has_table", False) and sh.has_table else None
+        if table is not None:
+            target = edits.target(table, ri, ci)
+            if target is None:
+                _wrong(op, "pptx", log)
+                continue
         if name == "delete" and ri is None:
             sh._element.getparent().remove(sh._element)
             log.append(f"delete {oid} (« {sh.name} »)")
-        elif table is not None and name == "add_rows" and ci is None:
-            trs = list(table._tbl.tr_lst)
-            at = int(ri) if ri and 1 <= int(ri) <= len(trs) else len(trs)
-            model = anchor = trs[at - 1]
+        elif table is not None and name == "add_rows" and ci is None and len(table.rows):
+            at = ri or len(table.rows)
+            model = target._tr if ri else table._tbl.tr_lst[-1]
             added = 0
             for values in op["rows"]:
-                new = copy.deepcopy(model)
+                new = edits.insert(model)
                 for ext in new.findall("{http://schemas.openxmlformats.org/drawingml/2006/main}extLst"):
                     new.remove(ext)  # the row's own id (a16:rowId) must stay unique in the table
-                anchor.addnext(new)
-                anchor = new
                 added += 1
                 row = next(r for r in table.rows if r._tr is new)
                 for j, cell in enumerate(row.cells):
@@ -1110,18 +1164,13 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
                               "" if j >= len(values) or values[j] is None else str(values[j]))  # fmt: skip
                 sh.height = int(sh.height + model.h)
             log.append(f"add_rows {oid}: {added} row(s) added after row {at}")
-        elif table is not None and name == "delete" and ri and ci is None and 1 <= int(ri) <= len(table.rows):
-            tr = list(table._tbl.tr_lst)[int(ri) - 1]
+        elif table is not None and name == "delete" and ri and ci is None:
+            tr = target._tr
             sh.height = int(max(0, sh.height - tr.h))
             tr.getparent().remove(tr)
             log.append(f"delete {oid}")
         elif table is not None and name == "set_text" and ri and ci:
-            try:
-                cell = table.rows[int(ri) - 1].cells[int(ci) - 1]
-            except IndexError:
-                _wrong(op, "pptx", log)
-                continue
-            _set_runs(cell.text_frame.paragraphs, op["text"])
+            _set_frame(target.text_frame, op["text"])
             log.append(f"set_text {oid}")
         elif name == "set_text" and ri is None and sh.has_text_frame:
             _set_frame(sh.text_frame, op["text"])
@@ -1129,9 +1178,15 @@ def _apply_pptx(data: bytes, ops: list[dict], log: list[str]) -> bytes:
         elif name == "format_text" and ri is None and sh.has_text_frame:
             _format_frame(sh.text_frame, op)
             log.append(f"format_text {oid}: {_look_said(op)}")
-        elif name == "replace_text" and ri is None:
-            frames = [c.text_frame for r in table.rows for c in r.cells] if table is not None else \
-                [sh.text_frame] if sh.has_text_frame else []  # fmt: skip
+        elif name == "replace_text" and (table is not None or ri is None):
+            if table is None:
+                frames = [sh.text_frame] if sh.has_text_frame else []
+            elif ci:
+                frames = [target.text_frame]
+            elif ri:
+                frames = [c.text_frame for c in target.cells]
+            else:
+                frames = [c.text_frame for r in table.rows for c in r.cells]
             n = sum(_replace_runs(p.runs, op["find"], op["replace"]) for tf in frames for p in tf.paragraphs)
             log.append(f"replace_text « {_short(op['find'], 40)} » in {oid}: {n} replacement(s)" if n else
                        f"refused replace_text « {_short(op['find'], 40)} »: this text is not in {oid}")  # fmt: skip

@@ -6,18 +6,21 @@ import { b64ToBytes, button, h, smooth, t } from "./core.js";
 // ------------------------------------------------------------------ pictures, charts and tables of the file
 
 // thumbnails come as base64 JPEG in the preview (p.media); the CSP has no data: in img-src, so each becomes a
-// blob: URL once (cached by key: the same picture in the stage and the filmstrip is decoded once)
-const blobs = new Map();
+// blob: URL. Keys like "sheet0" are local to a file, and can be reused by its next version.
+const blobs = new WeakMap();
 export function mediaUrl(media, key) {
-  if (!media || typeof media[key] !== "string") return null;
-  if (!blobs.has(key)) {
+  if (!media || typeof media !== "object" || typeof media[key] !== "string" || !media[key]) return null;
+  let cache = blobs.get(media);
+  if (!cache) blobs.set(media, cache = new Map());
+  const data = media[key];
+  if (!cache.has(data)) {
     try {
-      blobs.set(key, URL.createObjectURL(new Blob([b64ToBytes(media[key])], { type: "image/jpeg" })));
+      cache.set(data, URL.createObjectURL(new Blob([b64ToBytes(data)], { type: "image/jpeg" })));
     } catch {
       return null;
     }
   }
-  return blobs.get(key);
+  return cache.get(data);
 }
 
 const rgba = (hex, a) => {

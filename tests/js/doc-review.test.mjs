@@ -14,3 +14,18 @@ test("slides have slide numbers in the selected language",()=>{
   assert.match(reviewText("Plan.pptx",notes,true,true),/Slide 2 — Title/);
   assert.match(reviewText("Plan.pptx",notes,true,false),/Diapositive 2 — Title/);
 });
+
+test("two files may reuse a preview key without displaying the previous file", async () => {
+  const {mediaUrl} = await import("../../birds/web/static/previews.js");
+  const v1 = {sheet0: btoa("first")};
+  const v2 = {sheet0: btoa("next")};
+  const url = mediaUrl(v1, "sheet0");
+  assert.equal(mediaUrl(v1, "sheet0"), url);
+  const next = mediaUrl(v2, "sheet0");
+  assert.notEqual(next, url);
+  assert.equal(await (await fetch(next)).text(), "next");
+  assert.equal(mediaUrl(v1, "sheet0"), url);
+  assert.equal(mediaUrl({sheet0: "%%%"}, "sheet0"), null);
+  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(next);
+});
