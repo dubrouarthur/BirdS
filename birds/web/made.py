@@ -23,7 +23,7 @@ from birds.harness.tools.actions import MADE_DIR, NOW_TURN
 
 MAX_FILES = 8
 # what Bird itself delivers (make_document / make_slides / make_sheet, a run's results, a file job's)
-SUFFIXES = (".docx", ".pptx", ".xlsx", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".tsv", ".json",
+SUFFIXES = (".docx", ".pptx", ".xlsx", ".xlsm", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".tsv", ".json",
             ".txt", ".md", ".zip")  # fmt: skip
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 _B64 = re.compile(r"[A-Za-z0-9+/=]*")

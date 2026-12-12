@@ -307,21 +307,29 @@ def card(path: Path, *, lang: str, tool: str, version: int = 1, defects: list[di
          is_sample: bool = False, title: str = "") -> dict:
     """The Classeur card of a workbook Bird made: what the file holds (read back, formulas computed by Bird), the
     defects still in it, « Valeurs d'exemple » when the harness found the figures are the model's own."""
+    return book_card(open_checked(path), lang=lang, tool=tool, version=version, defects=defects,
+                     is_sample=is_sample, title=title)
+
+
+def book_card(book, *, lang: str, tool: str, version: int = 1, defects: list[dict] | None = None,
+              is_sample: bool = False, title: str = "") -> dict:
+    """The same card for an already checked workbook. Keep the exact published name, including any revision."""
     from birds.harness.workbook import hooks
+    from birds.harness.workbook.ops import State
 
     lg = "en" if lang == "en" else "fr"
-    st, _err = hooks.load(Path(path), Path(path).name, [], lg)
+    st = State(book)
     out = hooks.base_card(st, [], lg)
     out.pop("audit", None)
     out.pop("versions", None)
     defects = list(defects or [])
     out.update({
-        "id": "wbm-" + hashlib.sha256(f"{Path(path).name}|{version}|{tool}".encode()).hexdigest()[:10],
+        "id": "wbm-" + hashlib.sha256(f"{book.name}|{version}|{tool}".encode()).hexdigest()[:10],
         "version": version,
-        "made": {"file": Path(path).name, "version": version, "tool": tool, "title": str(title or "")[:120]},
+        "made": {"file": book.name, "version": version, "tool": tool, "title": str(title or "")[:120]},
         "sample": bool(is_sample),
         "missing": person_text(defects, lg),
-        "chips": chips(st.book, title or Path(path).stem, defects, lg),
+        "chips": chips(st.book, title or Path(book.name).stem, defects, lg),
     })  # fmt: skip
     return out
 
@@ -333,8 +341,8 @@ def deliver(ctx, path: Path, *, tool: str, version: int = 1, defects: list[dict]
     already taken (make_excel keeps it in the file's manifest across versions); else read from the figures."""
     try:
         book = open_checked(path)
-        c = card(path, lang=str(getattr(ctx, "lang", "fr") or "fr"), tool=tool, version=version, defects=defects,
-                 is_sample=sample(book, ctx) if is_sample is None else bool(is_sample), title=title)  # fmt: skip
+        c = book_card(book, lang=str(getattr(ctx, "lang", "fr") or "fr"), tool=tool, version=version, defects=defects,
+                      is_sample=sample(book, ctx) if is_sample is None else bool(is_sample), title=title)  # fmt: skip
     except Exception:  # noqa: BLE001 - never lose the file for its card
         log.debug("made workbook card failed", exc_info=True)
         return None

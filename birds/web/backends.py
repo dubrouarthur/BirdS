@@ -38,6 +38,7 @@ MIME = {
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
     ".md": "text/markdown",
     ".txt": "text/plain",
     ".csv": "text/csv",
@@ -4618,15 +4619,24 @@ class HarnessBackend:
                 for s in run.steps
                 if s.tool.startswith("make_") and s.tool != "make_chart" and not s.error
             )  # a chart is not a file: it is drawn from answer.charts
-            files = []
+            files, runner_books = [], []
             for rel in run.files:
-                # a file a run wrote on the remote computer (run_python) is not a make_* file: it has no outline
+                # A console output has no make_* arguments. Workbook previews come from the delivered bytes below.
                 preview = None if rel.startswith("bird_out/runner/") else next(previews, None)
                 path = output_file(workspace, rel)
                 if (
                     path is not None and path.is_file()
                 ):  # files made before a pause were already delivered with the confirm event
-                    files.append(inline_file(path, preview, ctx.max_inline_file_bytes))
+                    entry = inline_file(path, preview, ctx.max_inline_file_bytes)
+                    if rel.startswith("bird_out/runner/") and path.suffix.lower() in (".xlsx", ".xlsm"):
+                        if path.parent != workspace.resolve() / "bird_out" / "runner" or Path(rel).name != path.name:
+                            continue
+                        runner_books.append((path, entry))
+                    files.append(entry)
+            if runner_books:
+                from .console_workbooks import publish
+
+                publish(run, files, runner_books, request, out)
             seconds = float(carry.get("seconds") or 0.0) + (time.monotonic() - t0)
             seconds += float(report.get("carried_seconds") or 0.0)  # the earlier slices of a long task
             energy, energy_kind = report.get("energy_wh"), report.get("energy_kind")
@@ -5085,8 +5095,11 @@ class HarnessBackend:
 
         opts = ctx.geo or {}
         if not opts.get("on", True) or request.resume is not None:
-            return [] if not opts.get("on", True) else build_widgets(run.steps, "", lang, _now(request.tz),
-                                                                    ctx.secret or b"x")  # fmt: skip
+            # A console run after explicit confirmation can deliver a workbook too.
+            books = [w for w in getattr(run, "widgets", None) or [] if isinstance(w, dict) and w.get("type") == "workbook"]
+            if not opts.get("on", True):
+                return build_widgets([], "", lang, _now(request.tz), ctx.secret or b"x", extra=books) if books else []
+            return build_widgets(run.steps, "", lang, _now(request.tz), ctx.secret or b"x", extra=books)
         words = own_words(request.messages[-1]["content"]) if request.messages else ""
         holidays = None
         if opts.get("holiday_url"):
