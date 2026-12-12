@@ -31,7 +31,7 @@ def _encode(img, fmt: str, quality: int = 88) -> bytes:
     return buf.getvalue()
 
 
-def prepare_one(url: str, side: int, max_bytes: int) -> str | None:
+def prepare_one(url: str, side: int, max_bytes: int, *, strip_metadata: bool = False) -> str | None:
     """One image as a data URL within the limits, or None (not an accepted image, unreadable, still too big)."""
     from PIL import Image
 
@@ -47,6 +47,16 @@ def prepare_one(url: str, side: int, max_bytes: int) -> str | None:
         if img.width * img.height > MAX_PIXELS:
             return None
         img.load()
+        # A previous Bird JPEG carries the prompt and version history in EXIF. Only the visible
+        # pixels belong in the vision agent's context, including when a small image fits unchanged.
+        strip_metadata = strip_metadata and (img.format != "PNG" or bool(img.info))
+        if strip_metadata:
+            from PIL import ImageOps
+
+            img = ImageOps.exif_transpose(img)
+            if "transparency" in img.info:
+                img = img.convert("RGBA")
+            img.info.clear()
     except Exception:  # noqa: BLE001 - not an image Pillow can read: left out, the transcription still says why
         return None
     if getattr(img, "is_animated", False):
@@ -55,7 +65,7 @@ def prepare_one(url: str, side: int, max_bytes: int) -> str | None:
     if max(img.size) > side:
         img = img.copy()
         img.thumbnail((side, side))
-    elif len(raw) <= max_bytes and m.group(1) in ("png", "jpeg", "jpg"):
+    elif not strip_metadata and len(raw) <= max_bytes and m.group(1) in ("png", "jpeg", "jpg"):
         return f"data:image/{'jpeg' if m.group(1) == 'jpg' else m.group(1)};base64," + base64.b64encode(raw).decode()
     data = _encode(img, fmt)
     for q in (80, 65):  # still too big: JPEG, then lower quality
@@ -67,13 +77,14 @@ def prepare_one(url: str, side: int, max_bytes: int) -> str | None:
     return f"data:image/{'png' if fmt == 'PNG' else 'jpeg'};base64," + base64.b64encode(data).decode()
 
 
-def prepare(images: list[dict], limits) -> tuple[list[str], int]:
+def prepare(images: list[dict], limits, *, strip_metadata: bool = False) -> tuple[list[str], int]:
     """(data URLs to send, images left out) for the turn's ``images`` ([{"name", "url"}]) under ``limits``
     ({"count", "side", "bytes"}, models.ModelSpec.image_limits)."""
     count, side, max_bytes = int(limits.get("count") or 0), int(limits.get("side") or 0), int(limits.get("bytes") or 0)
     out, left = [], 0
     for img in images or []:
-        url = prepare_one(str((img or {}).get("url") or ""), side, max_bytes) if len(out) < count else None
+        url = (prepare_one(str((img or {}).get("url") or ""), side, max_bytes, strip_metadata=strip_metadata)
+               if len(out) < count else None)
         if url is None:
             left += 1
         else:

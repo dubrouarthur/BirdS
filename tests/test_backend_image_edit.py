@@ -114,3 +114,103 @@ def test_transcription_is_kept_for_ocr_only(monkeypatch):
     assert len(calls) == 1 and not calls[0].get("tools")
     assert any(e.get("tool") == "read_image" and e.get("status") == "done" for e in events)
     assert any("Texte lu." in e["content"] for e in events if e["type"] == "answer")
+
+
+def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_models(monkeypatch, capsys):
+    from birds.harness import guard
+    from birds.harness.tools import image
+    from birds.web.images_web import for_turn
+    from tests.test_imagegen import KEY, Provider, fal_answer
+
+    image.register()
+    provider = Provider(fal_answer(color="blue"), fal_answer(color="green"), fal_answer(color="yellow"))
+    monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(IG, "configured", lambda *_: True)
+    monkeypatch.setattr(IG, "active", lambda: IG.BUILTIN)
+    monkeypatch.setattr(IG, "QUOTA", IG.Quota())
+    monkeypatch.setenv("HF_TOKEN", KEY)
+    monkeypatch.delenv("BIRD_AGENT_FIRST", raising=False)
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "on")
+    model = models.BIRD_35B_FAST
+    calls = []
+
+    def serve(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        delta, reason = {"content": "Voilà votre image."}, "stop"
+        if body.get("tools") and body["messages"][-1]["role"] == "user":
+            # The model can accidentally omit 'edit'. The HTTP request owns source selection.
+            args = {"prompt": f"Make the requested visual change number {len(provider.seen) + 1}."}
+            delta, reason = {"tool_calls": [{"index": 0, "type": "function", "id": "test",
+                                            "function": {"name": "generate_image", "arguments": json.dumps(args)}}]}, "tool_calls"
+        chunk = {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
+                 "usage": {"prompt_tokens": 23, "completion_tokens": 4}}
+        return httpx.Response(200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                              headers={"content-type": "text/event-stream"})
+
+    def assert_pixels(url, channel):
+        data = base64.b64decode(url.split(",", 1)[1])
+        assert b"Make the requested" not in data and b"xmpmeta" not in data
+        with Image.open(io.BytesIO(data)) as photo:
+            assert not photo.getexif()
+            rgb = photo.getpixel((8, 8))
+            assert max(range(3), key=rgb.__getitem__) == channel
+
+    client = CompletionsClient("https://model.example.org/v1", model.served, stream=True,
+                               transport=httpx.MockTransport(serve))
+    client.route, client.model_spec = "chat", model
+    tok = models.tokenizer_for(TemplateTokenizer(), model, own=models.template_of(model))
+    made = []
+    with httpx.Client(transport=provider) as http:
+        backend = HarnessBackend(client, tok, model=model.key, http=http,
+                                 config={"agent_first": True, "router": "regex", "pin_dns": False})
+        for i, (text, channel) in enumerate([
+            ("Transforme-moi en cartoon.", 0), ("Plus réaliste", 2), ("Retouche cette image. Ajoute un bonnet.", 1),
+        ]):
+            calls.clear()
+            events = []
+            turn = ChatRequest(messages=[{"role": "user", "content": text}], lang="fr", reflexion="auto",
+                               images=[] if i else [{"name": "source.png", "url": png("red")}], made=made)
+            token = IG.begin(for_turn(IG.Caller("fixture", 3), turn, text))
+            try:
+                ctx = RunContext(events.append, threading.Event(), lambda _: "signed", time.monotonic() + 120)
+                backend.run(turn, ctx)
+            finally:
+                IG.end(token)
+            assert len(provider.seen) == i + 1
+            (reference,) = provider.body()["image_urls"]
+            assert_pixels(reference, channel)
+            assert len(calls) == 2  # one tool call and the answer, no OCR or planning
+            parts = calls[0]["messages"][-1]["content"]
+            assert isinstance(parts, list)
+            (seen,) = [p["image_url"]["url"] for p in parts if p["type"] == "image_url"]
+            assert_pixels(seen, channel)
+            assert not any(e.get("tool") == "read_image" or "data:image/" in json.dumps(e) for e in events)
+            answer = next(e for e in events if e["type"] == "answer")
+            (file,) = answer["files"]
+            if not i:
+                match = IG.FILE_NAME.fullmatch(file["name"])
+                ident = match[1]
+            assert file["name"] == IG.file_name(ident, i + 1)
+            assert answer["widgets"][0]["version"] == i + 1
+            made.insert(0, {"name": file["name"], "content": file["data"], "turn": 2 * i + 1})
+    log = capsys.readouterr()
+    assert "data:image/" not in log.out + log.err and "Make the requested" not in log.out + log.err
+
+
+def test_agent_sees_upright_pixels_without_upload_metadata():
+    from birds.harness import vision
+
+    data = io.BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[270] = "private-photo-description"
+    Image.new("RGB", (240, 160), "red").save(data, "JPEG", exif=exif)
+    source = "data:image/jpeg;base64," + base64.b64encode(data.getvalue()).decode()
+    limits = {"count": 1, "side": 512, "bytes": 200000}
+    urls, skipped = vision.prepare([{"url": source}], limits, strip_metadata=True)
+    assert not skipped
+    raw = base64.b64decode(urls[0].split(",", 1)[1])
+    assert b"private-photo-description" not in raw
+    with Image.open(io.BytesIO(raw)) as im:
+        assert im.size == (160, 240) and not im.getexif()
