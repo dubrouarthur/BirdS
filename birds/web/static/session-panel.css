@@ -35,12 +35,12 @@
 .sp-chip[aria-expanded="true"] {
   background: var(--hover);
 }
-/* Narrow chat alongside the canvas, with or without a rail. */
+/* Make room for Session whenever the chat header is narrow (phone, canvas or rail). */
 @container top (max-width: 520px) {
   .sp-chip-fact {
     display: none;
   }
-  html.cv-open #top-title:has(~ #btn-session:not([hidden])) {
+  #top-title:has(~ #btn-session:not([hidden])) {
     min-inline-size: 0;
   }
 }
@@ -533,4 +533,121 @@ a.sp-link:hover span {
   .sp-caret {
     transition: none;
   }
+}
+
+/* Web access for one Atelier project, separate from the terminal's network state. */
+.sp-web-link {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  gap: 10px;
+  margin-block: 4px;
+  padding: 9px 10px;
+  text-align: start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sp-web-link:hover {
+  background: var(--hover);
+}
+.sp-web-link > .icon {
+  color: var(--muted);
+}
+.sp-web-link .sp-item-text > :first-child {
+  font-weight: 600;
+}
+.sp-web-link .sp-meta {
+  white-space: normal;
+}
+.sp-web-modal {
+  font-size: var(--fs-s);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.sp-web-modal > form {
+  padding: clamp(14px, 4vw, 22px);
+  gap: 12px;
+}
+.sp-web-modal p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.sp-web-modal .sp-web-project {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  margin-block-end: 2px;
+}
+.sp-web-options,
+.sp-web-domains:not([hidden]) {
+  display: grid;
+  min-inline-size: 0;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sp-web-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+.sp-web-option:hover {
+  background: var(--hover);
+}
+.sp-web-option:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.sp-web-option input {
+  flex: none;
+  inline-size: 17px;
+  block-size: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.sp-web-option strong {
+  display: block;
+  font-weight: 600;
+  margin-block-end: 2px;
+}
+.sp-web-option span span,
+.sp-web-domains p {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+}
+.sp-web-input {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 8px 10px;
+  font: 400 1rem / 1.45 var(--mono);
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+.sp-web-modal .sp-web-error {
+  color: var(--warn-ink);
+}
+.sp-web-input[aria-invalid="true"] {
+  border-color: var(--warn-ink);
+}
+.sp-web-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sp-web-actions .btn {
+  min-block-size: 42px;
 }

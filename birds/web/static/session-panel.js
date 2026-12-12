@@ -6,7 +6,8 @@
 // Loaded after the first screen (app.js), its sheet with it; it mounts itself and listens to the page's own events
 // (« bird:turn », the conversation being redrawn): no other module calls it.
 
-import { $, h, state, store } from "./core.js";
+import { $, h, state, store, toast } from "./core.js";
+import { openEnvSettings } from "./env-settings.js";
 import * as D from "./session-panel-data.js";
 import { tr } from "./session-panel-i18n.js";
 
@@ -57,6 +58,7 @@ const ui = {
   snap: null, // the server's blocks held for ``snapFor``
   snapFor: "", // conversation id + project id the snapshot belongs to
   snapState: "idle", // idle | loading | ok | error
+  webDialog: null,
   asked: 0,
   connectors: [], // [{id, name, state}]
   connectorsAt: 0,
@@ -125,11 +127,19 @@ async function loadConnectors() {
 
 /** The server's blocks for this conversation: asked when there is something to show, again when a turn ends, with
  *  the etags held (a block that did not change comes back as « same »). Never asked in a plain chat. */
+const snapshotKey = (conv, project) => `${conv?.id || ""}|${project?.id || ""}`;
+
+function resetSnapshot(key) {
+  ui.webDialog?.close();
+  ++ui.asked;
+  Object.assign(ui, { snap: null, snapFor: key, snapState: "idle" });
+}
+
 async function loadSnapshot(force = false) {
   const conv = state.conv;
   const p = D.projectOf(conv);
-  const key = `${conv?.id || ""}|${p?.id || ""}`;
-  if (ui.snapFor !== key) Object.assign(ui, { snap: null, snapFor: key, snapState: "idle" });
+  const key = snapshotKey(conv, p);
+  if (ui.snapFor !== key) resetSnapshot(key);
   if (ui.snapState === "loading" || (!force && ui.snapState === "ok")) return;
   const mine = ++ui.asked;
   ui.snapState = "loading";
@@ -140,11 +150,16 @@ async function loadSnapshot(force = false) {
     if (r.status === 404 && p) {
       // the project is gone (or is another person's): the environment alone, said without it
       const again = await fetch("/api/session/state", { method: "POST", headers: ui.headers(), body: JSON.stringify({ lang: lang() }) });
-      ui.snap = again.ok ? D.mergeSnapshot(null, await again.json()) : null;
+      const snap = again.ok ? D.mergeSnapshot(null, await again.json()) : null;
+      if (mine !== ui.asked) return;
+      ui.snap = snap;
       ui.snapState = again.ok ? "ok" : "error";
     } else if (!r.ok) ui.snapState = "error";
     else {
-      ui.snap = D.mergeSnapshot(ui.snap, await r.json());
+      const next = await r.json();
+      if (mine !== ui.asked) return;
+      ui.snap = D.mergeSnapshot(ui.snap, next);
+      if (!D.webPolicy(ui.snap?.environment?.public_web)) ui.webDialog?.close();
       ui.snapState = "ok";
     }
   } catch {
@@ -187,6 +202,10 @@ const RENDER = {
   environment: (b) =>
     h("ul", { class: "sp-rows" }, b.rows.map((r) =>
       r.kind === "pair" ? pair(r)
+        : r.kind === "web" ? h("li", {}, h("button", { class: "sp-web-link", type: "button", "data-key": "env-web", "aria-haspopup": "dialog",
+            "aria-label": [T("web.manage"), r.value, r.pending].filter(Boolean).join(" · "), onclick: () => manageWeb(r.policy) }, ic("net"),
+            h("span", { class: "sp-item-text" }, h("span", { text: T("web.title") }), h("span", { class: "sp-meta", text: r.value }),
+              r.pending && h("span", { class: "sp-meta", text: r.pending })), ic("caret")))
         : h("li", { class: `sp-row sp-${r.kind}` }, r.kind === "warn" ? ic("warn", "sp-row-ic") : r.icon ? ic(r.icon, "sp-row-ic") : null,
             h("span", { text: r.text }),
             r.retry && h("button", { class: "btn btn-quiet sp-link", type: "button", "data-key": "env-retry", onclick: () => loadSnapshot(true), text: T("retry") })))), // prettier-ignore
@@ -263,6 +282,8 @@ function blockEl(b, v) {
 function draw() {
   if (!ui.mounted) return;
   const p = page();
+  const key = snapshotKey(state.conv, p.project);
+  if (ui.snapFor !== key) resetSnapshot(key); // never display a previous project's domains during a switch
   const v = D.view(ui.snap, p);
   const show = offered() && v.show && state.view === "chat";
   // ---- the chip
@@ -332,6 +353,31 @@ function soon(ms = 120) {
 
 // ------------------------------------------------------------------ actions
 
+function manageWeb(policy) {
+  const project = D.projectOf(state.conv);
+  const key = snapshotKey(state.conv, project);
+  if (!project || ui.snapFor !== key || ui.webDialog?.open) return;
+  const current = () => ui.snapFor === key && key === snapshotKey(state.conv, D.projectOf(state.conv));
+  const dialog = openEnvSettings({ panel, project, policy, T, headers: ui.headers, current,
+    saved(next) {
+      if (!current() || !ui.snap?.environment) return;
+      // Discard any state request started before the save. Only the server's acknowledgement updates the panel.
+      ++ui.asked;
+      ui.snap.environment = { ...ui.snap.environment, public_web: next, etag: null };
+      ui.snapState = "ok";
+      draw();
+      toast(T("web.saved"), "ok");
+    },
+  });
+  ui.webDialog = dialog;
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (ui.webDialog !== dialog) return;
+    ui.webDialog = null;
+    if (current() && ui.open) body.querySelector('[data-key="env-web"]')?.focus({ preventScroll: true });
+  }, { once: true });
+}
+
 function stopWork() {
   document.dispatchEvent(new CustomEvent("bird:stop")); // app.js: the page's own « Arrêter » (the versions saved stay)
   soon(200);
@@ -383,6 +429,7 @@ function open({ auto = false } = {}) {
 
 function close({ quiet = false, byPerson = false } = {}) {
   if (!ui.open) return;
+  ui.webDialog?.close();
   ui.open = false;
   panel.hidden = true;
   if (byPerson) store.set(QUIET_KEY, "1");
@@ -395,7 +442,7 @@ function close({ quiet = false, byPerson = false } = {}) {
 }
 
 function onKey(e) {
-  if (!ui.open) return;
+  if (!ui.open || ui.webDialog?.open) return;
   if (e.key === "Escape" && mode() !== "rail" && !e.defaultPrevented) {
     if (document.querySelector("dialog[open]")) return; // a dialog above closes first
     e.preventDefault();

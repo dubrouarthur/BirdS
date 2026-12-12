@@ -115,15 +115,15 @@ test("environment: the place, the project, the network actually applied, honest 
   assert.ok(!D.view(null, page).blocks.some((b) => b.id === "environment"));
 });
 
-test("Atelier: web tools via Bird are distinct from direct network access", () => {
+test("Atelier: no promise of web tools unless the server actually offers them", () => {
   const net = (over = {}, lang = "fr") => {
     const environment = { ...SNAP.environment, id: "atelier", name: "Atelier", kind: "dedicated", ...over };
     const page = D.pageOf(codeConv(), { health: HEALTH, now: NOW, lang });
     return D.view({ environment }, page).blocks.find((b) => b.id === "environment").rows.find((r) => r.icon === "nonet" || r.icon === "net");
   };
   assert.deepEqual([net().icon, net().wrap], ["nonet", true]);
-  assert.match(net().value, /Pas d’accès direct.*Bird sur demande/);
-  assert.match(net({}, "en").value, /No direct access.*Bird on request/);
+  assert.equal(net().value, "Aucun accès direct depuis le terminal.");
+  assert.equal(net({}, "en").value, "No direct access from the terminal.");
   for (const over of [{ fallback: "atelier_off" }, { state: "unavailable" }, { mode: "local" }, { mode: "secure" }])
     assert.equal(net(over).value, "Sans réseau");
   assert.equal(net({ network: { level: "none", declared: "open" } }).value, "Réseau ouvert sur cet ordinateur");
@@ -307,4 +307,34 @@ test("closed by default with the canvas open; a panel that opened by itself step
   assert.equal(D.closesForCanvas({ open: true, byAuto: false, canvasWas: false, canvasNow: true }), false); // opened by the person: it stays
   assert.equal(D.closesForCanvas({ open: true, byAuto: true, canvasWas: true, canvasNow: true }), false); // already open: nothing new
   assert.equal(D.closesForCanvas({ open: false, byAuto: true, canvasWas: false, canvasNow: true }), false);
+});
+
+test("the Workshop policy is scoped to a project, independent of the terminal and never inferred from the VM", () => {
+  const page = D.pageOf(codeConv(), { health: HEALTH, now: NOW, lang: "fr" });
+  const policy = { mode: "hosts", hosts: ["fr.wikipedia.org", "docs.python.org"], max_hosts: 8 };
+  const rows = (patch, local = page) => D.view({ environment: {
+    ...SNAP.environment, public_web: policy, kind: "dedicated", ...patch,
+  } }, local).blocks.find((b) => b.id === "environment").rows;
+  const web = (...args) => rows(...args).find((r) => r.kind === "web");
+  assert.equal(web().value, "2 domaines autorisés");
+  assert.equal(web({}, { ...page, lang: "en" }).value, "2 allowed domains");
+  assert.equal(rows().find((r) => r.label === "Terminal").value, "Sans réseau");
+  assert.equal(web({ public_web: { mode: "off", max_hosts: 8, hosts: [] } }).value, "Désactivé");
+  assert.equal(web({ state: "unavailable", fallback: "atelier_off" }).value, "2 domaines autorisés");
+  assert.match(web({ state: "unavailable", fallback: "atelier_off" }).pending, /prochain lancement/);
+  assert.equal(web().pending, "");
+  assert.equal(web({ public_web: null }), undefined);
+  assert.equal(web({ public_web: { ...policy, hosts: "example.org" } }), undefined);
+  assert.equal(web({ public_web: { ...policy, mode: "open" } }), undefined);
+  assert.equal(web({ mode: "local" }), undefined);
+  assert.equal(web({}, { ...page, project: null }), undefined);
+});
+
+test("domain names are exact, normalized and bounded without silently widening a URL", () => {
+  assert.deepEqual(D.webHosts(" Example.org, docs.python.org\nexample.ORG  "), { hosts: ["example.org", "docs.python.org"] });
+  for (const s of ["*.example.org", "https://example.org", "example.org/path", "example.org:443", "127.0.0.1",
+    "[::1]", "0x7f.1", "localhost", "a.internal", "a.home.arpa", "api.example.org.", "a..org", "ex ample.org", "a".repeat(64) + ".org"])
+    assert.equal(D.webHosts(s).error, "invalid", s);
+  assert.equal(D.webHosts("     ").error, "empty");
+  assert.equal(D.webHosts("a.org\nb.org", 1).error, "limit");
 });
