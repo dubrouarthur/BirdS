@@ -64,6 +64,10 @@ SHARED = {
     "is-bird-pending", "is-bird-now",
     # the composer and the reflexion menu's option icon, that repo-picker.css scopes its git button and menu under
     "composer", "rf-opt-icon",
+    # Existing app components used inside the scoped .ss-head quick-actions menu (chatux.css).
+    "chip-icon", "eyebrow", "slash-group", "slash-name", "slash-title",
+    # One local logo across two catalogues, one Studio tile in the chat and editor, agent and service cards.
+    "is-data-gouv", "sd-tile", "sd-card-name", "sd-card-top",
 }
 
 

@@ -49,9 +49,6 @@
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 16l.6-3.2L13.5 4l2.5 2.5-8.800 8.800z" /><path d="M12 5.5L14.5 8" /></svg>
           <span data-i18n="nav.new">Nouvelle conversation</span>
         </button>
-        <button id="nav-connectors" class="btn btn-quiet btn-nav" type="button" aria-haspopup="dialog">
-          <span data-i18n="nav.connectors">Connecteurs</span>
-        </button>
         <div class="side-search">
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="9" cy="9" r="5.2" /><path d="M13 13l4 4" /></svg>
           <input id="conv-search" type="search" autocomplete="off" data-i18n-aria="side.search" data-i18n-placeholder="side.search.short" placeholder="Rechercher" />
@@ -61,6 +58,12 @@
         </div>
         <h2 id="side-title" class="sr-only" data-i18n="nav.menu">Conversations</h2>
         <nav id="conv-list" class="conv-list" aria-labelledby="side-title"></nav>
+        <div class="side-tools">
+          <button id="nav-studio" class="btn btn-quiet btn-nav" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z" /></svg><span data-i18n="studio.nav">Studio</span></button>
+          <button id="nav-connectors" class="btn btn-quiet btn-nav" type="button" aria-haspopup="dialog">
+            <span data-i18n="nav.connectors">Connecteurs</span>
+          </button>
+        </div>
         <div class="side-foot">
           <button id="side-profile" class="btn btn-quiet side-profile" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="side-menu">
             <span id="side-profile-avatar" class="side-avatar" aria-hidden="true"><svg class="icon" viewBox="0 0 20 20" focusable="false"><circle cx="10" cy="7.2" r="3" /><path d="M4.5 16.2c.8-3 3-4.6 5.5-4.6s4.7 1.6 5.5 4.6" /></svg></span>
@@ -71,7 +74,6 @@
             <ul class="side-nav" role="none">
               <li role="none"><button id="nav-settings" class="btn btn-quiet btn-nav" type="button" role="menuitem" tabindex="-1"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.4" /><path d="M10 3v2M10 15v2M3 10h2M15 10h2M5.1 5.1l1.4 1.4M13.5 13.5l1.4 1.4M5.1 14.9l1.4-1.4M13.5 6.5l1.4-1.4" /></svg><span data-i18n="nav.settings">Réglages</span></button></li>
               <li role="none"><button id="nav-footprint" class="btn btn-quiet btn-nav" type="button" role="menuitem" tabindex="-1"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 16c0-6.5 4.2-11 12-12 .2 7.6-3.6 12-9.6 12.4M4 16.6C6 12.5 8.6 10 12 8.2" /></svg><span data-i18n="nav.footprint">Empreinte</span></button></li>
-              <li role="none"><button id="nav-studio" class="btn btn-quiet btn-nav" type="button" role="menuitem" tabindex="-1"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 3l1.600 4.400L16 9l-4.400 1.600L10 15l-1.600-4.400L4 9l4.400-1.600z" /></svg><span data-i18n="studio.nav">Studio et MCP</span></button></li>
               <li role="none"><button id="nav-knowledge" class="btn btn-quiet btn-nav" type="button" role="menuitem" tabindex="-1"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4.5 4h7.5l3.5 3.5V16h-11z" /><path d="M7 9.5h6M7 12.5h4" /><circle cx="13.5" cy="13.5" r="2.200" /><path d="M15.100 15.100l1.900 1.900" /></svg><span data-i18n="kb.nav">Connaissances</span></button></li>
               <li id="nav-api-item" role="none" hidden><button id="nav-api" class="btn btn-quiet btn-nav" type="button" role="menuitem" tabindex="-1"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M7.5 6L3.5 10l4 4M12.5 6l4 4-4 4" /></svg><span data-i18n="apikeys.console.nav">API</span></button></li>
               <li id="nav-shortcuts-item" role="none"><button id="nav-shortcuts" class="btn btn-quiet btn-nav" type="button" role="menuitem" tabindex="-1"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="5.5" width="15" height="9" rx="1.6" /><path d="M5.5 8.5h1M8.5 8.5h1M11.5 8.5h1M14 8.5h.5M6.5 11.5h7" /></svg><span data-i18n="side.shortcuts">Raccourcis</span></button></li>
@@ -139,7 +141,7 @@
           <section id="view-studio" class="view" hidden aria-labelledby="sd-title">
             <div class="column column-page sd-column">
               <h2 id="sd-title" class="page-title" tabindex="-1" data-i18n="studio.title">Bird AI Studio</h2>
-              <p class="page-lead" data-i18n="studio.lead">Créez vos propres agents sur Bird : des consignes, les bons outils, vos compétences et vos serveurs MCP.</p>
+              <p class="page-lead" data-i18n="studio.lead">Concevez votre agent et testez-le avant de l’utiliser dans le chat.</p>
               <div id="view-studio-body" class="page-body"></div>
             </div>
           </section>

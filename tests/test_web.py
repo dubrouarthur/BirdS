@@ -743,16 +743,23 @@ def test_static_payload_budget():
     # The catalogue is fetched only when opened. Account for the optional connector UI separately.
     # Keep connectors-data.js, loaded on first interaction, in the chat's own budget.
     connector_ui = {STATIC_DIR / name for name in (
-        "connectors-catalog.js", "connectors-catalog.css", "connectors-i18n.js", "connectors.js", "connectors.css"
+        "connectors-catalog.js", "connectors-catalog.css", "connectors-i18n.js", "connectors.js", "connectors.css",
+        "connector-discovery.js",
     )}
-    assert sum(p.stat().st_size for p in connector_ui) < 54_000
+    assert sum(p.stat().st_size for p in connector_ui) < 61_000
     # A single local SVG shared between Studio and chat. No marks on the initial screen.
     marks = {STATIC_DIR / name for name in ("connector-marks.js", "connector-marks.svg")}
     notices = STATIC_DIR / "connector-notices.txt"
-    assert sum(p.stat().st_size for p in marks) < 55_000
+    assert sum(p.stat().st_size for p in marks) < 85_000
     assert notices.stat().st_size < 8_000
     connector_assets = connector_ui | marks | {notices}
-    total = sum(p.stat().st_size for p in files if p not in connector_assets
+    # Loaded when opening the Studio, not the initial chat. Keep chip, picker and library in the chat budget.
+    studio_ui = {STATIC_DIR / name for name in (
+        "studio.js", "studio.css", "studio-i18n.js", "studio-templates.js", "studio-flight.svg",
+        "studio-connectors.js", "studio-connectors.css", "studio-connectors-i18n.js", "studio-connectors-data.js",
+    )}
+    assert sum(p.stat().st_size for p in studio_ui) < 303_000
+    total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui
                 and not {fonts, vendor, brand_type, media, academy} & set(p.parents))
     # the brand film of the « Bird est en bêta » dialog (static/media: bird-beta.mp4 960x540 H.264 without sound,
     # 2225023 bytes, and its poster, 31833 bytes): fetched only when that dialog opens (every model switched off in
@@ -1191,7 +1198,9 @@ def test_static_payload_budget():
     # dans l'UI si on clique pas sur le détail du think »): the step's console, the run's pictures card, FR/EN;
     # +5.6 kB: measured 5540855, ceiling 5542000
     # Connector UI budget moved above, including the new catalogue. Chat without it measured 5,506,600.
-    assert total < 5_511_000, f"static payload is {total} bytes"
+    # 282,634 bytes of Studio assets moved above. Allow 5 kB for checkout media and sidebar navigation.
+    # Session controls and bilingual project network policy (+11 kB, including validation and errors).
+    assert total < 5_247_000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

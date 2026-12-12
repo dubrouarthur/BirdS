@@ -1,4 +1,5 @@
 // Loaded on demand from the chat tools menu and Settings. Only the signed card action may start a connection.
+import { popular, rank } from "./connector-discovery.js";
 import { connectorMark } from "./connector-marks.js";
 import { button, copyText, h, icon, t } from "./core.js";
 import { dialogShell } from "./conversation.js";
@@ -29,11 +30,12 @@ function services(catalog, saved) {
     if (disabled) c.state = "shown";
     const reason = disabled ? raw.reason || t("cn.catalog.disabled") : "";
     const search = fold([c.name, c.host, c.publisher, c.description, category, ...uses].join(" "));
-    items.push({ c, key, custom, reason, category, id: raw.category, example: uses[0], search });
+    items.push({ c, key, custom, reason, category, id: raw.category, example: uses[0], search,
+      pick: disabled || custom ? 0 : popular(c.url), group: [...labels.keys()].indexOf(raw.category) });
   }
   for (const raw of catalog.candidates) add(raw);
   for (const rec of saved.values()) add({ name: rec.label, url: rec.url, auth: rec.auth.kind, source: "address" }, true);
-  return items.sort((a, b) => Number(!!a.reason) - Number(!!b.reason));
+  return items;
 }
 
 export function openCatalog(trigger, { url, load, savedList, candidateEl, removeAsk }) {
@@ -81,15 +83,27 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
   }
 
   function render() {
-    const terms = fold(search.value).split(/\s+/);
+    const q = search.value.trim();
+    const grouped = !onlyMine && !q && !category.value;
+    const scores = new Map();
     const shown = items.filter((item) => {
       if ((onlyMine || item.custom) && !saved.has(item.key)) return false;
       const { auth, read } = access(item);
       const f = category.value;
-      if (f && f !== item.id && f !== "@" + auth && !(f === "@read" && read)) return false;
+      if (f && !(f === "@popular" && item.pick) && f !== item.id && f !== "@" + auth && !(f === "@read" && read)) return false;
       const index = item.search + " " + fold([auth, t(authKey({ auth })), read].join(" "));
-      return terms.every((term) => index.includes(term));
+      const score = rank({ name: item.c.name, url: item.c.url, search: index }, q);
+      scores.set(item, score);
+      return score >= 0;
     });
+    const section = (item) => saved.has(item.key) ? -3 : item.pick ? -2 : item.reason ? 1000 : item.group;
+    shown.sort((a, b) => scores.get(b) - scores.get(a) ||
+      (grouped ? section(a) - section(b) : Number(!!a.reason) - Number(!!b.reason)) ||
+      Number(saved.has(b.key)) - Number(saved.has(a.key)) ||
+      (!onlyMine && !q && (!category.value || category.value === "@popular") ? b.pick - a.pick : 0) ||
+      a.c.name.localeCompare(b.c.name));
+    const groups = new Map();
+    if (grouped) for (const item of shown) groups.set(section(item), (groups.get(section(item)) || 0) + 1);
     all.setAttribute("aria-pressed", String(!onlyMine));
     mine.setAttribute("aria-pressed", String(onlyMine));
     mine.lastChild.textContent = `${t("cn.catalog.mine")} (${saved.size})`;
@@ -107,7 +121,15 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       return;
     }
     const grid = h("ul", { class: "cn-grid" });
+    let last;
     for (const item of shown) {
+      if (grouped && section(item) !== last) {
+        last = section(item);
+        const label = last === -3 ? t("cn.catalog.mine") : last === -2 ? t("cn.catalog.popular") :
+          last === 1000 ? t("cn.catalog.disabled") : item.category;
+        grid.append(h("li", { class: "cn-group", role: "presentation" },
+          h("h3", null, label, h("span", { class: "muted", text: String(groups.get(last)) }))));
+      }
       const { c, key, reason } = item;
       const record = saved.get(key);
       const badge = record ? "cn.catalog.added" : reason ? "cn.catalog.disabled" : authKey(c);
@@ -189,8 +211,9 @@ export function openCatalog(trigger, { url, load, savedList, candidateEl, remove
       items = services(catalog, saved);
       const selected = category.value;
       category.replaceChildren(h("option", { value: "", text: t("cn.catalog.categories") }),
+        ...(items.some((item) => item.pick) ? [h("option", { value: "@popular", text: t("cn.catalog.popular") })] : []),
         ...catalog.categories.filter((cat) => items.some((it) => it.id === cat.id))
-          .map((cat) => h("option", { value: cat.id, text: cat.label })),
+          .map((cat) => h("option", { value: cat.id, text: cat.label + " (" + items.filter((it) => it.id === cat.id).length + ")" })),
         h("optgroup", { label: t("cn.access") },
           [...new Set(items.map((item) => access(item).auth)), "read"].map((kind) =>
             h("option", { value: "@" + kind, text: t(kind === "read" ? "cn.read" : authKey({ auth: kind })) }))));

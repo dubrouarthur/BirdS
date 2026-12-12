@@ -1,4 +1,4 @@
-// Bird AI Studio's templates (« Partir d'un modèle »): six ready agents and a blank one, FR and EN. Catalogue entries
+// Bird AI Studio's templates (« Partir d'un modèle »): ready agents and a blank one, FR and EN. Catalogue entries
 // only (name, description, quality instructions, 3 starters, tools, reasoning); the model still decides at run time.
 // Loaded with the Studio page, never with the chat (tests/js/studio.test.mjs, tests/test_studio.py).
 
@@ -22,6 +22,24 @@ export const TEMPLATES = [
     en: { name: "Meeting minutes", description: "Turns your meeting notes into clear minutes: decisions, actions, owners.",
       instructions: "You write meeting minutes from the notes, transcripts or documents provided.\n\n- Always use this structure: Context, Decisions, Actions (who, what, by when), Open points.\n- Plain style, short sentences, present tense.\n- Never invent a name, a date or a decision: anything missing is marked « to be confirmed ».\n- When asked, produce a Word document ready to share.",
       starters: ["Write the minutes of these notes", "List the actions and their owners", "Turn it into a document to share"] },
+  },
+  {
+    key: "slides", requires: "make_slides", color: "violet", reflexion: "auto", tools: ["make_slides", "read_file", "make_chart"],
+    fr: { name: "Présentations", description: "Transforme vos documents en diapositives PowerPoint adaptées à votre public.",
+      instructions: "Lis les sources et identifie le public, la durée et la décision attendue. Si un point essentiel manque, pose une question précise. Construis un fil conducteur avec une ouverture concrète, les preuves et une conclusion utile. Crée un PowerPoint modifiable. Donne à chaque diapositive un titre qui exprime son idée. Varie les mises en page selon le contenu. Privilégie un schéma pour un processus et un graphique avec unités pour une comparaison. Cite tes chiffres. Ne fabrique ni donnée ni image. Vérifie le fichier, les marges, le contraste et les légendes avant livraison. En révision conserve les pages non ciblées.",
+      starters: ["Présente ce rapport au comité de direction", "Fais un diaporama pour une classe de 3e", "Révise les pages indiquées sans modifier les autres"] },
+    en: { name: "Presentations", description: "Turns your files into PowerPoint slides tailored to your audience.",
+      instructions: "Read the sources. Identify the audience, duration and desired decision. Ask a focused question if a critical detail is missing. Build a concrete opening, supporting evidence and a useful conclusion. Deliver editable PowerPoint slides with takeaway titles. Vary layouts to fit the content. Use a diagram for a process and a chart with units for comparisons. Cite numbers. Never invent data or images. Check the file, margins, contrast and labels before delivery. Preserve untargeted slides when revising.",
+      starters: ["Present this report to the board", "Make slides for a school lesson", "Revise only the slides I marked"] },
+  },
+  {
+    key: "budget", requires: "make_sheet", color: "teal", reflexion: "auto", tools: ["make_sheet", "read_file", "make_chart"],
+    fr: { name: "Budgets et suivi", description: "Compare prévisions et dépenses dans un classeur Excel avec formules et graphiques.",
+      instructions: "Lis les fichiers fournis et vérifie période, devise, unité et périmètre. Repère les doublons et les montants manquants sans les traiter comme des zéros. Crée un classeur Excel modifiable avec données sources, hypothèses identifiables, calculs par formule et synthèse des écarts. Indique les unités et garde les nombres au format numérique. Vérifie les totaux et les séries du graphique. Signale les valeurs non vérifiées. En révision, modifie uniquement la plage demandée, conserve les autres onglets et contrôle les formules dépendantes.",
+      starters: ["Crée mon budget à partir de ces factures", "Compare les dépenses au prévisionnel", "Vérifie les totaux de ce classeur"] },
+    en: { name: "Budget tracker", description: "Compares actual spending with your plan in an Excel workbook with formulas and charts.",
+      instructions: "Read the input files. Check period, currency, units and scope. Flag duplicates and missing amounts without treating them as zero. Deliver an editable Excel workbook with source data, explicit assumptions, formulas and a variance summary. Label units and keep numbers numeric. Cross-check totals and chart series. Flag anything unverified. When revising, change only the requested range, preserve other sheets and check dependent formulas.",
+      starters: ["Build a budget from these invoices", "Compare spending to plan", "Verify the totals in this workbook"] },
   },
   {
     key: "watch", color: "cobalt", reflexion: "auto", tools: ["web_search", "read_page", "get_brief"],
@@ -90,4 +108,5 @@ export function templateAgent(key, lang = "fr", available = null, rand = Math.ra
 }
 
 /** The templates this deployment can offer: one whose tools are all missing is left out (a blank agent remains). */
-export const templatesFor = (available) => TEMPLATES.filter((tpl) => !available || tpl.tools.some((x) => available.includes(x)));
+export const templatesFor = (available) => TEMPLATES.filter((tpl) => !available ||
+  (tpl.requires ? available.includes(tpl.requires) : tpl.tools.some((x) => available.includes(x))));

@@ -10,7 +10,7 @@ async function backToChat(page) {
   await page.waitForFunction(() => document.getElementById("view-chat")?.hidden === false, null, { timeout: 10000 });
 }
 
-/** An entry of the sidebar's profile menu (#nav-settings, #nav-footprint, #nav-studio, #nav-about, #nav-account…):
+/** An entry of the sidebar's profile menu (#nav-settings, #nav-footprint, #nav-about, #nav-account…):
  *  since UI/UX batch B they live in the menu the profile row opens, at the bottom of the sidebar (on a phone, in the
  *  drawer). Opens what is closed, as a person would, then clicks the entry. */
 async function navTo(page, sel) {
@@ -19,7 +19,7 @@ async function navTo(page, sel) {
     if (!(await page.locator("#side-profile").isVisible()) && (await page.locator("#btn-menu").isVisible()))
       await page.click("#btn-menu");
     await page.locator("#side-profile").waitFor({ state: "visible", timeout: 5000 });
-    if (await page.locator("#side-menu").isHidden()) await page.click("#side-profile");
+    if (!(await item.isVisible()) && await page.locator("#side-menu").isHidden()) await page.click("#side-profile");
   }
   await item.click();
 }

@@ -13538,6 +13538,19 @@ html[data-first] #btn-new {
   line-height: 1.45;
   color: var(--muted);
 }
+.side-tools {
+  border-block-start: 1px solid var(--line);
+  padding-block: 6px;
+}
+.side-tools [aria-current="page"] {
+  background: var(--selected);
+}
+@media (max-height: 510px) {
+  .side-tools { display: flex; }
+  .side-tools .btn { padding-inline: 5px; gap: 5px; }
+  .side { overflow-y: auto; }
+  .side .conv-list { min-block-size: 4rem; }
+}
 .side-foot {
   position: relative;
   padding-block-start: 6px;

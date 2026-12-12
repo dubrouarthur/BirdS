@@ -1493,6 +1493,8 @@ function showView(view, hash = VIEW_HASH[view]) {
   closeModelMenu(false);
   if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
+  if (view === "studio") $("nav-studio").setAttribute("aria-current", "page");
+  else $("nav-studio").removeAttribute("aria-current");
   for (const name of ["chat", "footprint", "settings", "about", "studio", "api", "project", "knowledge"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";

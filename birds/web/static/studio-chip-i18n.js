@@ -4,9 +4,9 @@
 
 export const CHIP_STRINGS = {
   fr: {
-    "studio.nav": "Studio et MCP",
+    "studio.nav": "Studio",
     "studio.title": "Bird AI Studio",
-    "studio.lead": "Créez vos propres agents sur Bird : des consignes, les bons outils, vos compétences et vos serveurs MCP.",
+    "studio.lead": "Concevez votre agent et testez-le avant de l’utiliser dans le chat.",
     "studio.untitled": "Agent sans nom",
     "studio.pick.label": "Agent",
     "studio.pick.none": "Bird",
@@ -72,9 +72,9 @@ export const CHIP_STRINGS = {
     "studio.proj.kept": "Le fichier est resté tel quel.",
   },
   en: {
-    "studio.nav": "Studio & MCP",
+    "studio.nav": "Studio",
     "studio.title": "Bird AI Studio",
-    "studio.lead": "Build your own agents on Bird: instructions, the right tools, your skills and your MCP servers.",
+    "studio.lead": "Build your agent and try it before using it in chat.",
     "studio.untitled": "Untitled agent",
     "studio.pick.label": "Agent",
     "studio.pick.none": "Bird",

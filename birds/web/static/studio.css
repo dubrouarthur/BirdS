@@ -456,8 +456,8 @@ textarea.sd-input {line-height:1.55;resize:vertical}
   .sd-chip {flex:1 1 100%;}
   .sd-chip-add {flex:0 0 auto;}
   .sd-hero-title {font-size:var(--fs-l);}
-  .sd-describe-go {inline-size:40px;padding:0;}
-  .sd-describe-go .btn-label {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+  .sd-refine .sd-describe-go {inline-size:40px;padding:0;}
+  .sd-refine .sd-describe-go .btn-label {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
 }
 
 @media (max-width: 900px) {#view-studio:not([hidden]) .sd-top {padding-block-start:calc(var(--sp-1) + env(safe-area-inset-top, 0px));}
@@ -577,4 +577,78 @@ textarea.sd-input {line-height:1.55;resize:vertical}
 
   .sd-src-x {inline-size:36px;padding:0;}
   .sd-src-x .btn-label {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+}
+
+/* Studio home. The header, creation field and saved drafts share one reading order. */
+#view-studio #sd-title + p {display:none}
+#view-studio:not(.sd-editing) #view-studio-body {margin-block-start:var(--sp-3)}
+.sd-list, .sd-listhead, .sd-panel, .sd-sub {grid-template-columns:minmax(0,1fr)}
+.sd-list, .sd-panel {gap:var(--sp-4)}
+.sd-listhead {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;border-block-end:1px solid var(--line)}
+.sd-where {min-inline-size:0;align-items:center;overflow-wrap:anywhere;font-size:var(--fs-xs);padding-block:var(--sp-1)}
+.sd-tabs {border:0;mask:none}
+.sd-tab {margin:0}
+.sd-tab[aria-selected="true"] {border-color:var(--accent);color:var(--accent)}
+.sd-tab-n {border-radius:1rem;padding:1px 6px;background:var(--hover);color:inherit}
+.sd-create {
+  border-radius:calc(var(--radius) + 4px);
+  border:1px solid color-mix(in srgb,#4f9983 25%,var(--surface));
+  padding:clamp(20px,2.4vw,36px);
+  padding-inline-end:32%;
+  background:url("./studio-flight.svg") 100% 50% / 32% auto no-repeat,
+    linear-gradient(110deg,color-mix(in srgb,#96cfb5 9%,var(--surface)),color-mix(in srgb,#50bfa4 23%,var(--surface)));
+}
+.sd-create .sd-hero-text {margin-block:var(--sp-2) var(--sp-4);font-size:var(--fs-s);max-inline-size:42rem;line-height:1.55}
+.sd-describe:not(.sd-refine) {max-inline-size:none;align-items:flex-end;background:var(--surface);padding:10px 10px 10px 16px;border-color:var(--line-strong);box-shadow:0 2px 6px #1138290b}
+.sd-describe textarea {align-self:center;line-height:1.5;resize:vertical;min-block-size:3.2em;max-block-size:14em;padding:0;white-space:pre-wrap}
+.sd-ideas {display:flex;flex-wrap:wrap;gap:6px;margin-block-start:var(--sp-3)}
+.sd-ideas button, .sd-jumps button {font:500 var(--fs-s)/1.3 var(--sans);color:var(--ink-2);background:none;border:none;padding:7px 10px;border-radius:var(--radius-s);cursor:pointer}
+.sd-ideas button {font-size:var(--fs-xs);border-radius:2rem;border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:color-mix(in srgb,var(--surface) 52%,transparent)}
+.sd-ideas button:hover, .sd-jumps button:hover {background:var(--hover);color:var(--ink)}
+.sd-tpls:not(.is-row) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.sd-tpl-btn {gap:var(--sp-3);padding:var(--sp-4);position:relative}
+.sd-tpl-btn:hover {background:var(--surface);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.sd-tpl-btn:hover .sd-tpl-name {color:var(--accent)}
+.sd-tpl-desc {line-height:1.5}
+.sd-tpl-tools:empty {display:none}
+.sd-pane-edit {gap:var(--sp-4);scroll-padding-top:4rem;container-type:inline-size}
+.sd-jumps {display:flex;align-items:center;justify-content:space-between;position:sticky;inset-block-start:0;background:var(--bg);z-index:2;border-block-end:1px solid var(--line);padding-block:4px}
+.sd-jumps button {padding:8px 5px;font-size:var(--fs-xs);min-block-size:36px}
+.sd-jumps button:last-child {color:var(--accent)}
+.sd-sec-title:focus {outline:none;color:var(--accent)}
+.sd-test-empty {margin-block:auto;gap:var(--sp-4)}
+.sd-identity {display:grid;justify-items:center;gap:var(--sp-2);text-align:center;overflow-wrap:anywhere;padding-block:var(--sp-3)}
+.sd-identity .sd-tile {inline-size:52px;block-size:52px;font:600 var(--fs-xl)/1 var(--display);border-radius:16px}
+.sd-identity h3 {margin:0;font:600 var(--fs-xl)/1.25 var(--display);letter-spacing:var(--track)}
+.sd-identity p {max-inline-size:36ch;margin:0;color:var(--ink-2);font-size:var(--fs-s)}
+.sd-capabilities {display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.sd-capabilities span {background:var(--surface-2);color:var(--muted);font-size:var(--fs-xs);padding:3px 8px;border-radius:6px}
+.sd-test-hint {text-align:center;justify-content:center}
+@container (width < 460px) {
+  .sd-jumps {flex-wrap:wrap;justify-content:center}
+  .sd-jumps button {padding:5px 4px;font-size:.75rem;flex:auto}
+  .sd-jumps button:nth-child(4) {display:none}
+}
+@media (max-width:1180px) and (min-width:901px), (max-width:770px) {
+  .sd-create {padding-inline-end:var(--sp-5);background-size:140px auto,auto;background-position:100% 3%,center}
+  .sd-create .sd-hero-text, .sd-create .sd-hero-title {max-inline-size:calc(100% - 112px)}
+  .sd-tpls:not(.is-row) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:580px) {
+  #view-studio #sd-title {display:none}
+  #view-studio:not(.sd-editing) #view-studio-body {margin-block-start:0}
+  .sd-tabs {inline-size:100%;justify-content:space-between;gap:0}
+  .sd-tab {gap:3px;padding-inline:4px;font-size:var(--fs-s)}
+  .sd-tab .icon {display:none}
+  .sd-listhead {gap:0;border:0}
+  .sd-where {padding-block-start:var(--sp-2)}
+  .sd-create {padding:var(--sp-4);background-size:89px auto,auto;background-position:100% 0,center}
+  .sd-create .sd-hero-title {max-inline-size:calc(100% - 70px);font-size:1.35rem}
+  .sd-create .sd-hero-text {max-inline-size:none}
+  .sd-describe:not(.sd-refine) {flex-direction:column;padding:10px}
+  .sd-describe textarea {inline-size:100%;flex:auto;min-block-size:4.6em}
+  .sd-describe:not(.sd-refine) button {inline-size:100%;min-block-size:42px}
+  .sd-ideas button {flex-grow:1;min-block-size:36px}
+  .sd-tpls:not(.is-row) {grid-template-columns:1fr}
+  .sd-identity {padding-block:0}
 }

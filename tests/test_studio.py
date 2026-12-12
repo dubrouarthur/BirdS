@@ -935,7 +935,7 @@ def test_templates_pass_the_server_rules():
             "JSON.stringify(D.TEMPLATES.flatMap((x) => ['fr', 'en'].map((l) => D.templateAgent(x.key, l, null))))))")  # fmt: skip
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     agents = json.loads(r.stdout)
-    assert len(agents) == 12
+    assert len(agents) == 16  # eight bilingual templates
     for a in agents:
         assert sorted(spec.clean_agent(a)["tools"]) == sorted(a["tools"]) and a["tools"], a["name"]
 

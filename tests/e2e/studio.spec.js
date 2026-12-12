@@ -139,11 +139,17 @@ async function run(browser, cfg) {
   let clicks = 0;
   const click = async (sel) => ((clicks += 1), page.click(sel));
   if (mobile) await click("#btn-menu");
-  await click("#side-profile"); // « Studio et MCP » is in the profile row's menu since UI/UX batch B (one more click)
   await click("#nav-studio");
   await page.waitForSelector(".sd-tpl-btn");
   check(tx.where.test(await page.locator("#sd-where").innerText()), "the storage is said: this browser only");
   await shot(page, cfg, "empty");
+  check(await page.locator("#nav-studio").getAttribute("aria-current") === "page", "Studio is a direct, active sidebar item");
+  await page.click(".sd-ideas button:nth-child(2)");
+  const prompt = await page.inputValue("#sd-describe");
+  await page.click("#sd-tab-skills");
+  await page.click("#sd-tab-agents");
+  check(prompt.length > 40 && await page.inputValue("#sd-describe") === prompt, "an example remains editable across tabs");
+  await page.fill("#sd-describe", "");
   await click('.sd-tpl-btn[data-template="minutes"]');
   await page.waitForSelector("#sd-pane-edit");
   check(/#studio\/agent\/agent-/.test(await page.evaluate(() => location.hash)), "the workspace has its address (#studio/agent/<id>)");
@@ -152,6 +158,14 @@ async function run(browser, cfg) {
   // words): the first field starts lower, still in the first fifth of the screen
   check(top.first < (mobile ? 180 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
   await shot(page, cfg, "editor");
+  for (const id of ["sd-s-servers", "sd-s-tools", "sd-s-sources", "sd-instructions"]) {
+    await page.click(`.sd-jumps [aria-controls="${id}"]`);
+    check(await page.evaluate((id) => {
+      const el = document.getElementById(id);
+      const rect = el.getBoundingClientRect();
+      return document.activeElement === el && rect.top >= document.querySelector(".sd-jumps").getBoundingClientRect().bottom - 1 && rect.top < innerHeight;
+    }, id), "jump to " + id + " stays visible and transfers focus");
+  }
   if (mobile) await click("#sd-ptab-test");
   await click(".sd-test-empty .sd-starter");
   await page.waitForSelector(".sd-msg-bot .sd-msg-actions", { timeout: 15000 });
@@ -180,7 +194,7 @@ async function run(browser, cfg) {
   await sleep(100);
   const chatFocus = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
   check(mobile ? chatFocus !== "composer-input" : chatFocus === "composer-input", `« Utiliser » lands on the chat ${mobile ? "with the keyboard down" : "ready to type"} (${chatFocus})`);
-  check(clicks <= (mobile ? 7 : 6), `template → test → use in ${clicks} clicks`);
+  check(clicks <= (mobile ? 6 : 5), `template → test → use in ${clicks} clicks`);
   check((await page.locator("#sd-pick").count()) === 1, "the composer shows the agent chip");
   // the agent stays in sight (a phone's one-row composer too) and its placeholder does not rotate to Bird's examples
   check(await page.locator("#sd-pick").isVisible(), "the agent chip is visible in the composer");

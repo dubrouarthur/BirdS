@@ -69,11 +69,12 @@ export function libraryView(ctx) {
   const category = h("select", { id: "sdc-category", class: "sd-input", "aria-label": t("studio.lib.cats") });
   const access = h("div", { class: "sdc-cats", role: "group", "aria-label": t("studio.lib.access") },
     ["", "studio", "free"].map((id) => h("button", { class: "sdc-cat", type: "button", "data-access": id,
-      onclick: () => { ui.access = id; paintGrid(); } }, t("studio.lib.cat." + (id || "all")))), status);
+      onclick: () => { ui.access = id; paintGrid(); } }, t(`studio.lib.cat.${id || "all"}`))), status);
 
   const paintGrid = () => {
     for (const btn of access.querySelectorAll("button")) btn.setAttribute("aria-pressed", String(btn.dataset.access === ui.access));
-    const shown = C.filterConnectors(catalogue, { ...ui, lang: lang() }).sort((a, b) => C.isSoon(a) - C.isSoon(b));
+    const shown = C.filterConnectors(catalogue, { ...ui, lang: lang() });
+    if (!ui.query?.trim()) shown.sort((a, b) => C.isSoon(a) - C.isSoon(b));
     if (!shown.length) {
       const reset = button("btn-outline btn-small", null, t("studio.lib.none.reset"), () => {
         search.value = category.value = ui.query = ui.category = ui.access = "";

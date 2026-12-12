@@ -5,7 +5,8 @@
 
 import { LIMITS, findServerByUrl } from "./studio-data.js";
 
-const fold = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+import { popular, rank } from "./connector-discovery.js";
+
 const pick = (both, lang) => (both ? both[lang === "en" ? "en" : "fr"] || both.fr || "" : "");
 
 /** A text of the catalogue in the person's language (French first). */
@@ -13,18 +14,18 @@ export const text = pick;
 
 export const categoryLabel = (catalogue, id, lang) => pick((catalogue?.categories || []).find((c) => c.id === id), lang);
 
-/** The entries a search and a category keep, in catalogue order: every word must be found in the name, the
- *  publisher, description, example or category (accents and case ignored). */
+/** Same task aliases as the chat catalogue. Without a query, prefer popular services within each access level. */
 export function filterConnectors(catalogue, { query = "", category = "", access = "", lang = "fr" } = {}) {
-  const words = fold(query).split(/\s+/).filter(Boolean);
+  const scores = new Map();
   return (catalogue?.connectors || []).filter((c) => {
     if (category && c.category !== category) return false;
     if (access && isSoon(c)) return false;
     if (access === "free" && needsToken(c)) return false;
-    if (!words.length) return true;
-    const hay = fold([c.name, c.publisher, pick(c.description, lang), pick(c.example, lang), categoryLabel(catalogue, c.category, lang)].join(" "));
-    return words.every((w) => hay.includes(w));
-  });
+    const search = [c.name, c.publisher, pick(c.description, lang), pick(c.example, lang), categoryLabel(catalogue, c.category, lang)].join(" ");
+    const score = rank({ name: c.name, url: c.url, search }, query);
+    scores.set(c, score);
+    return score >= 0;
+  }).sort((a, b) => scores.get(b) - scores.get(a) || popular(b.url) - popular(a.url));
 }
 
 /** The categories to offer: those of the catalogue that have at least one entry. */

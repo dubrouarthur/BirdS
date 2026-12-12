@@ -23,7 +23,7 @@ import { renderKnowledge } from "./knowledge-card.js";
 
 for (const [l, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[l], strings); // with the page only
 
-const view = { mode: "list", tab: "agents", key: null, draft: null, base: null, pane: "edit", test: null, ui: null, query: "", tried: false };
+const view = { mode: "list", tab: "agents", key: null, draft: null, base: null, pane: "edit", test: null, ui: null, query: "", idea: "", tried: false };
 const tests = new Map(); // agent id → its Tester conversation (kept while the page lives)
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
@@ -236,8 +236,8 @@ function tabs() {
   for (const key of order) {
     const on = view.tab === key;
     list.append(h("button", { class: "sd-tab", type: "button", role: "tab", id: `sd-tab-${key}`, "aria-selected": String(on), "aria-controls": "sd-panel", tabindex: on ? "0" : "-1",
-      onclick: () => ((view.tab = key), drawList(), $(`sd-tab-${key}`)?.focus()) }, t(`studio.tab.${key}`),
-      h("span", { class: "sd-tab-n num", text: String(counts[key]) })));
+      onclick: () => ((view.tab = key), drawList(), $(`sd-tab-${key}`)?.focus()) }, icon({ agents: "spark", skills: "markdown", servers: "connect_mcp" }[key]), t(`studio.tab.${key}`),
+      counts[key] > 0 && h("span", { class: "sd-tab-n num", text: String(counts[key]) })));
   }
   list.addEventListener("keydown", (e) => {
     const i = order.indexOf(view.tab);
@@ -320,7 +320,7 @@ function templateCard(tpl, compact = false) {
   const tools = tpl ? tpl.tools.filter((x) => L.available().includes(x)) : [];
   return h("li", { class: `sd-tpl${compact ? " sd-compact" : ""}` },
     h("button", { class: "sd-tpl-btn", type: "button", "data-template": tpl?.key || "blank", onclick: (e) => fromTemplate(tpl?.key || "blank", e.currentTarget) },
-      tpl ? h("span", { class: `sd-tile sd-c-${tpl.color}`, "aria-hidden": "true" }, icon(tools[0] || "spark")) : h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("plus")),
+      tpl ? h("span", { class: `sd-tile sd-c-${tpl.color}`, "aria-hidden": "true" }, icon(({ watch: "web_search", docs: "make_document", public: "make_chart", minutes: "read_file" })[tpl.key] || tools[0] || "spark")) : h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("plus")),
       h("span", { class: "sd-tpl-text" }, h("span", { class: "sd-tpl-name", text: name }), h("span", { class: "sd-tpl-desc", text: desc }),
         tpl && !compact && h("span", { class: "sd-tpl-tools", text: [...new Set(tools.map((x) => D.TOOL_GROUPS.find((g) => g.tools.includes(x))?.key))].filter(Boolean).map((g) => t(`studio.group.${g}`)).join(" · ") }))));
 }
@@ -332,23 +332,40 @@ const AI_FIELDS = ["name", "description", "instructions", "starters", "reflexion
 function describeForm(where) {
   const list = where === "list";
   const id = list ? "sd-describe" : "sd-refine";
-  const input = h("input", { id, class: "sd-describe-input", type: "text", maxlength: "4000", autocomplete: "off", enterkeyhint: "send",
+  const input = h(list ? "textarea" : "input", { id, class: "sd-describe-input", rows: list ? "2" : null, maxlength: "4000", autocomplete: "off", enterkeyhint: "send",
     // a phone: the short hint (the long one was cut at « plus fo… »)
     placeholder: t(list ? "studio.describe.ph" : matchMedia("(max-width: 560px)").matches ? "studio.refine.ph.short" : "studio.refine.ph"), "aria-label": t(list ? "studio.describe.label" : "studio.refine.label") });
+  if (list) {
+    input.value = view.idea;
+    input.addEventListener("input", () => { view.idea = input.value; });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        input.form.requestSubmit();
+      }
+    });
+  }
   const go = button(`${list ? "btn-primary" : "btn-outline"} btn-small sd-describe-go`, "spark", t(list ? "studio.describe.go" : "studio.refine.go"), null, { type: "submit", id: `${id}-go` });
   return h("form", { class: `sd-describe${list ? "" : " sd-refine"}`, onsubmit: async (e) => {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return input.focus();
+    if (go.hasAttribute("data-busy")) return;
+    const owner = view.draft;
     await busy(go, async () => {
       try {
         const got = await L.draftAgent(text, list ? null : view.draft, lang());
-        if (list) fromDescription(got);
-        else {
+        // A late answer must not replace another editor or erase a newer request.
+        if (!input.isConnected || input.closest("[hidden]") || input.value.trim() !== text || owner !== view.draft) return;
+        if (list) {
+          view.idea = "";
+          fromDescription(got);
+        } else {
           applyRefine(got);
           input.value = "";
         }
       } catch (err) {
+        if (!input.isConnected || input.closest("[hidden]") || owner !== view.draft) return;
         // the server tried again and still changed nothing: said in the banner, with requests that would
         // (422 « draft_unchanged »: the server's sentence says why; the tries come from what this agent lacks)
         if (!list && ["draft_unchanged", "unchanged", "no_change", "same"].includes(err?.code)) {
@@ -357,7 +374,7 @@ function describeForm(where) {
         } else note(errText(err), "error");
       }
     });
-  } }, icon("spark"), input, go);
+  } }, !list && icon("spark"), input, go);
 }
 
 function fromDescription(got) {
@@ -412,29 +429,38 @@ function agentsPanel() {
   const agents = L.shownAgents();
   const drafts = L.orphanDrafts();
   const tpls = TPL.templatesFor(L.lib.info?.tools || null);
+  const ideas = h("div", { class: "sd-ideas" }, ["brief", "compare", "study"].map((key) =>
+    h("button", { type: "button", text: t(`studio.idea.${key}`), onclick: () => {
+      const field = $("sd-describe");
+      if (!field) return;
+      field.value = view.idea = t(`studio.idea.${key}.text`);
+      field.focus();
+      field.setSelectionRange(0, 0);
+    } })));
+  const composer = describeForm("list");
   if (!agents.length && !drafts.length)
     return [
-      h("div", { class: "sd-hero" }, h("h3", { class: "sd-hero-title", text: t("studio.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.empty.text") }), describeForm("list")),
-      h("ul", { class: "sd-tpls", "aria-label": t("studio.tpl.title") }, ...tpls.map((x) => templateCard(x)), templateCard(null)),
-      h("div", { class: "sd-bar is-end" }, ...importButton()),
+      h("section", { class: "sd-create" }, h("h3", { class: "sd-hero-title", text: t("studio.empty.title") }),
+        h("p", { class: "sd-hero-text", text: t("studio.empty.text") }), composer, ideas),
+      h("section", { class: "sd-sub" }, h("div", { class: "sd-bar" }, h("h3", { class: "sd-sub-title", id: "sd-tpl-title", text: t("studio.tpl.title") }), ...importButton()),
+        h("ul", { class: "sd-tpls", "aria-labelledby": "sd-tpl-title" }, ...tpls.map((x) => templateCard(x)), templateCard(null))),
     ];
-  const q = view.query.trim().toLowerCase();
-  const shown = q ? agents.filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(q)) : agents;
-  const search = agents.length >= 6 && h("input", { id: "sd-search", class: "sd-input sd-search", type: "search", placeholder: t("studio.search"), "aria-label": t("studio.search"), value: view.query,
+  const searchable = agents.length + drafts.length >= 6;
+  if (!searchable) view.query = "";
+  const matches = (a) => `${a.name} ${a.description}`.toLowerCase().includes(view.query.trim().toLowerCase());
+  const grid = () => agentGrid(agents.filter(matches), drafts.filter((d) => matches(d.agent)));
+  const search = searchable && h("input", { id: "sd-search", class: "sd-input sd-search", type: "search", placeholder: t("studio.search"), "aria-label": t("studio.search"), value: view.query,
     oninput: (e) => {
       view.query = e.target.value;
-      const grid = $("sd-agents");
-      if (grid) grid.replaceWith(agentGrid(e.target.value.trim().toLowerCase() ? agents.filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(e.target.value.trim().toLowerCase())) : agents, drafts));
+      $("sd-agents")?.replaceWith(grid());
     } });
-  // the person's own agents first; « Partir d'un modèle » (a sentence or a template) folded under them, a grid
   const more = h("details", { class: "sd-sub sd-more-tpl", id: "sd-tpl-more", open: view.tplOpen || null, ontoggle: (e) => (view.tplOpen = e.currentTarget.open) },
     h("summary", { class: "sd-more-head" }, h("h3", { class: "sd-sub-title", id: "sd-tpl-title", text: t("studio.tpl.more") }), icon("chevron", "sd-adv-chev")),
-    describeForm("list"),
     h("ul", { class: "sd-tpls is-grid", "aria-labelledby": "sd-tpl-title" }, ...tpls.map((x) => templateCard(x, true)), templateCard(null, true)));
   return [
     h("section", { class: "sd-sub", "aria-labelledby": "sd-mine-title" },
       h("div", { class: "sd-bar" }, h("h3", { class: "sd-sub-title", id: "sd-mine-title", text: t("studio.mine") }), search, ...importButton()),
-      agentGrid(shown, q ? [] : drafts)),
+      composer, grid()),
     more,
   ];
 }
@@ -1080,6 +1106,7 @@ function form() {
   const sec = (titleEl, hint, body) => h("section", { class: "sd-sec", "aria-labelledby": titleEl.id }, h("div", { class: "sd-sec-head" }, titleEl, h("p", { class: "sd-hint", text: hint })), body);
   return [
     describeForm("edit"),
+    jumps(),
     textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { multiline: true, oneLine: true, rows: 2, placeholder: t("studio.f.description.ph") }),
     textField("sd-instructions", t("studio.f.instructions"), a.instructions, D.LIMITS.instructions, (v) => (a.instructions = v),
       { multiline: true, rows: 8, placeholder: t("studio.f.instructions.ph"), hint: t("studio.f.instructions.hint") }),
@@ -1090,6 +1117,24 @@ function form() {
     sec(ui.serversTitle, t("studio.f.servers.hint"), ui.servers),
     ui.adv,
   ];
+}
+
+function jumps() {
+  const links = [
+    ["sd-instructions", "studio.f.instructions"], ["sd-s-sources", "studio.src.title"],
+    ["sd-s-tools", "studio.f.tools"], ["sd-s-skills", "studio.f.skills"], ["sd-s-servers", "studio.f.servers"],
+  ];
+  const jump = (id) => {
+    const target = $(id);
+    if (!target) return;
+    if (target.tagName === "H3") target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    const pane = $("sd-pane-edit");
+    pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - nav.offsetHeight - parseFloat(getComputedStyle(pane).paddingTop) - 12;
+  };
+  const nav = h("nav", { class: "sd-jumps", "aria-label": t("studio.jump") },
+    links.map(([id, label]) => h("button", { type: "button", text: t(label), "aria-controls": id, onclick: () => jump(id) })));
+  return nav;
 }
 
 function drawStarters(focusIndex = -1) {
@@ -2039,12 +2084,19 @@ function paintEmpty(force = false) {
   if (!ui || view.test.turns.length) return;
   const a = view.draft;
   const starters = a.starters.map((s) => s.trim()).filter(Boolean);
-  const key = JSON.stringify([D.initial(a.name), a.color, starters]);
+  const key = JSON.stringify([a.name, a.description, a.color, starters, a.tools.length, a.skills.length, a.mcp.length]);
   if (!force && ui.emptyKey === key) return;
   ui.emptyKey = key;
   const box = h("div", { class: "sd-test-empty" },
+    h("div", { class: "sd-identity" }, tile(a),
+      h("h3", { text: a.name.trim() || t("studio.untitled") }),
+      a.description.trim() && h("p", { text: a.description }),
+      h("div", { class: "sd-capabilities" }, ["tools", "skills", "servers"].map((k, i) => {
+        const n = [a.tools.length, a.skills.length, a.mcp.length][i];
+        return n > 0 && h("span", { text: t(`studio.f.${k}`) + " · " + n });
+      }))),
     starters.length > 0 && h("ul", { class: "sd-hello-starters sd-test-starters" }, starters.map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => (view.ui?.input.focus({ preventScroll: true }), send(s)) }, h("span", { text: s }), icon("send"))))),
-    h("p", { class: "sd-test-hint" }, tile(a, "sd-tile-s"), h("span", { text: t("studio.test.empty") })));
+    h("p", { class: "sd-test-hint" }, h("span", { text: t("studio.test.empty") })));
   const old = ui.log.querySelector(".sd-test-empty");
   if (old) old.replaceWith(box);
   else ui.log.replaceChildren(box);

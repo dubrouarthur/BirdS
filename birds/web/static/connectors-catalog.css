@@ -118,6 +118,10 @@
   padding: 0;
   margin: 0;
 }
+.cn-group { grid-column: 1 / -1; }
+.cn-group:not(:first-child) { margin-block-start: 14px; }
+.cn-group h3 { margin: 0; font: 600 1.04rem/1.35 var(--display); }
+.cn-group h3 span { margin-inline-start: 8px; font: 500 .84rem var(--sans); }
 .cn-tile {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
