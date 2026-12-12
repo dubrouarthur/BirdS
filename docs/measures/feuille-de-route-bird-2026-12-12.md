@@ -2,18 +2,22 @@
 
 Les éléments de la colonne « État observé » sont dans le dépôt ou ont fait l’objet de la mesure indiquée. La colonne de droite précise le prochain résultat à démontrer. Un essai avec un fournisseur simulé ne valide pas ses accès de production.
 
+## Décision de production
+
+Le 12 décembre, Bird 35B Full est devenu le seul modèle hébergé actif sur askbird.io. L’API de santé confirme sa disponibilité. Deux conversations temporaires sans choix explicite de modèle ont renvoyé `bird-35b` dans les données d’usage. Le GGUF Q8 est en pause, sans réplique active. Le [relevé d’inférence](inference-full-gguf-2026-12-12.md) détaille les essais et la configuration.
+
 ## Priorité immédiate
 
 | Chantier | État observé | Prochain résultat à démontrer |
 |---|---|---|
 | [Bird 35B Full](inference-full-gguf-2026-12-12.md) | Une A100 de 80 Go, 65 536 jetons. Lecture de facture, appel d’outil et réutilisation du résultat vérifiés après correction de vLLM. | Évaluer deux séquences simultanées en conservant la vision et la fenêtre actuelle. Mesurer attente, coût et taux de réussite. |
 | [Fast et Q8](inference-full-gguf-2026-12-12.md) | Partie 2 restaurée depuis OVH, les dix parties sont sur le Hub. Q8 chargé et testé à 160 000 jetons avec deux emplacements. Endpoint en pause. | Conserver la solution de repli. Lors d’un essai autorisé, comparer la qualité des livrables sur les mêmes briefs que le Full. |
-| Modèle réellement utilisé | Le chat, le relais, sa sonde et les deux parcours Qwen Code acceptent le Full. Le relais refuse une session dont le profil ne correspond pas au modèle choisi. | Vérifier sur compte de test que le modèle sélectionné, le modèle appelé et la consommation affichée concordent même en cas d’incident. |
+| Modèle réellement utilisé | Le chat de production répond avec le Full. Le relais, sa sonde et les deux parcours Qwen Code utilisent le même profil. Le relais refuse une session dont le profil ne correspond pas au modèle choisi. | Vérifier sur compte de test que le modèle sélectionné, le modèle appelé et la consommation affichée concordent même en cas d’incident. |
 | Disponibilité du chat | Le Full est le choix de production. Fast reste en pause. Le chat garde le brouillon en cas d’indisponibilité et propose « Vérifier ». [Preuves de reprise](reprise-chat-2026-12-12.md). | Alerter en cas de perte du modèle actif et suivre le délai de reprise sans réveiller une autre machine. |
 | Capacité des Ateliers | 30 places partagées à la demande, deux par compte. Admission concurrente vérifiée sur PostgreSQL local. | Mesurer sur Railway le démarrage, le taux de succès et le coût pour 1, 5, 15 puis 30 comptes. Contrôler le rangement dans les deux services. |
 | Attente et erreurs 429 | Le relais de l’Atelier distingue la saturation du modèle et les quotas par minute, heure ou jour. Le panneau Session explique les deux plafonds de machines lorsqu’un projet passe à l’agent classique. | Répartir les tours entre comptes et éviter qu’une longue série d’appels d’un projet monopolise le modèle. Montrer quand une attente est réelle et quand il faut réessayer. |
 | Performance du modèle | Sur une nouvelle entrée de 5 863 jetons, premier jeton en 0,54 s sur le Full et 1,88 s sur Q8. Le rejeu immédiat favorise Q8. | Mesurer le délai jusqu’à la première réponse utile du chat, médiane et 95e centile, en distinguant le démarrage de l’Atelier, l’inférence et les outils. |
-| Agent et Qwen Code | Le CLI 0.29.9 décide de la fin d’un tour. Le contrôle de fin et la reprise de plan s’inspirent de la préversion 1.0. Les comptes connectés, gratuits compris, sont éligibles au code et aux premières créations Word et PowerPoint autonomes. | Sur compte standard, obtenir une preuve de bout en bout avec le vrai chat, une VM neuve, la bonne branche Git, deux versions, une question et une reprise après fermeture. Vérifier les demandes mixtes avant d’étendre le routage. |
+| Agent et Qwen Code | Le CLI 0.29.9 décide de la fin d’un tour. Le Full a créé puis relu et modifié un fichier sur un banc local avec outils limités. Le contrôle de fin et la reprise de plan s’inspirent de la préversion 1.0. Les comptes connectés, gratuits compris, sont éligibles au code et aux premières créations Word et PowerPoint autonomes. | Sur compte standard, obtenir une preuve de bout en bout avec le vrai chat, une VM neuve, la bonne branche Git, deux versions, une question et une reprise après fermeture. Vérifier les demandes mixtes avant d’étendre le routage. |
 | Tâches longues | La reprise retrouve certains résultats et préserve une question en attente. Un reçu ne maintient pas à lui seul un processus en vie. | Continuer le travail après fermeture du navigateur et redémarrage du serveur, reprendre sans dupliquer une commande, permettre l’annulation depuis une autre session. |
 | Word et PowerPoint | Production par script natif et aperçu du fichier livré. Après la fin décidée par Qwen Code, Bird vérifie chaque fichier attendu et indique les livraisons partielles. Un essai avec le vrai modèle a produit un graphique modifiable, une note et un tableau cohérent. Des répétitions de titres subsistaient. | Tester dix briefs variés et leurs corrections, dont la tour Eiffel. Contrôler les sources, les chiffres, les photos, le contraste, les chevauchements et les conclusions utiles. Distinguer une version simplifiée. |
 | Éditeur et PDF | L’éditeur Word et PowerPoint s’appuie sur le rendu natif de la version sélectionnée. Les fichiers joints et les révisions suivent encore des circuits spécialisés. | Refaire le scénario CSRD sur ordinateur et téléphone. Comparer aperçu, fichier téléchargé et version rouverte, modifier une seule page, annuler, vérifier que les autres restent intactes. Préserver le PDF lors des corrections. |
@@ -40,6 +44,32 @@ Les éléments de la colonne « État observé » sont dans le dépôt ou ont fa
 | Bird Academy | Les huit parcours enseignent l’IA générale. Progression invitée ou liée au compte du chat, certificat par parcours et certificat d’ensemble après les huit réussites. | Tester la synchronisation entre appareils, le scan des QR imprimés et les liens anciens. Ajouter des exercices adaptés aux métiers avec correction expliquée. |
 | Academy pour les entreprises | Le créateur peut composer un parcours sans compte et le partager par lien. Les contacts et configurations relèvent de l’administration. | Vérifier le parcours complet avec logo et certificat personnalisé, expiration et révocation du lien, contrôle de la marque, accès invité et confidentialité du contact. |
 | À propos et communication | Page bilingue, illustrations en laine et contact. [Post LinkedIn](../marketing/linkedin/bird-academy.md) et [illustration](../marketing/linkedin/bird-academy.png) préparés. | Tester la réception du formulaire avec un contact autorisé. Intégrer le film publicitaire original quand le fichier source est disponible et contrôler le chargement à la demande sur mobile. |
+
+## Six chantiers ajoutés après la bascule
+
+| Ordre | Chantier | Premier critère de réussite |
+|---|---|---|
+| 1 | Repérer les détours de l’agent | Une multiplication et un pourcentage simples donnent la bonne valeur en un seul appel à la calculatrice, sans démarrer Python. Le test du chat a montré jusqu’à deux échecs masqués par une bonne réponse finale. Compter séparément les reprises, leur coût et les erreurs finales. |
+| 2 | Vérifier le modèle de bout en bout | Après chaque livraison, vérifier automatiquement la concordance entre le modèle annoncé, la fenêtre d’inférence, l’usage du chat, la session de l’Atelier et le profil du relais. Alerter en cas d’écart, y compris si un modèle en réserve reçoit une requête. |
+| 3 | Réduire le temps avant la première réponse utile | Sur un jeu constant de conversations courtes et longues, mesurer le poids du message système, des outils, de l’historique et des suggestions. Tester un catalogue chargé à la demande. Écarter le changement si le choix des outils ou la qualité baisse. |
+| 4 | Tester la cohérence entre livrables | Modifier une donnée dans un classeur puis retrouver la bonne valeur dans le graphique PowerPoint et le tableau Word. Une version antérieure reste consultable et les cellules non concernées ne changent pas. |
+| 5 | Reprendre sans doublons | Couper la connexion pendant un export, une retouche ou une action de connecteur. La reprise retrouve le livrable avec son identifiant et évite un second débit ou une seconde action externe. |
+| 6 | Donner un diagnostic simple des connecteurs | Depuis le catalogue, afficher les droits demandés et proposer un test de lecture sans écriture. Si l’autorisation a expiré, proposer la reconnexion puis reprendre la demande originale après accord. |
+
+Les points 2 à 6 sont proposés. Pour le premier point, les opérations simples sont prises en charge par la calculatrice et couvertes par des tests. La mesure agrégée des reprises reste à construire.
+
+## Renforcer l’agent
+
+| Priorité | Chantier supplémentaire | Scénario de validation |
+|---|---|---|
+| P0 | Conserver la bonne image | Joindre un portrait, demander « ameliore le met le dans un avion », puis « garde le pilote, au coucher du soleil ». Vérifier la référence utilisée à chaque tour, tester le retour à l’original, changer de conversation et confirmer qu’aucune photo ne traverse cette limite. |
+| P0 | Détecter les répétitions inutiles | Simuler deux échecs identiques. Proposer au modèle le motif précis et les autres outils disponibles. Qwen Code décide de la suite et de la fin de la tâche dans le budget restant. |
+| P0 | Vérifier les fichiers avant de promettre une livraison | Rouvrir le fichier livré, vérifier les pages, les données attendues et les images. Pour un site, lancer son point d’entrée et tester une interaction. Présenter ce qui manque si un contrôle échoue. |
+| P0 | Distinguer une source bloquée d’une absence de résultat | Rejouer le cas de la tour Eiffel. Après un refus d’accès, tenter les sources autorisées, vérifier l’image et sa licence, conserver le crédit dans le fichier hors ligne. |
+| P1 | Préserver les consignes dans les tâches longues | Au bout de vingt tours, reprendre après fermeture. Vérifier la bonne version, les corrections demandées, la langue et les contraintes initiales malgré la réduction de l’historique. |
+| P1 | Diagnostiquer les pannes de l’Atelier | Distinguer manque de place, démarrage lent, modèle occupé et outil indisponible. Sur un compte standard, vérifier la machine, le CLI, deux versions Git puis la libération de la place. |
+| P1 | Rendre la validation plus simple | Laisser les lectures autorisées se dérouler. Regrouper les demandes d’accord par action externe, préciser la destination et le contenu avant envoi et vérifier qu’un refus n’arrête pas le reste du travail. |
+| P1 | Évaluer les régressions à chaque nouvelle version | Même série de demandes anonymes pour chaque moteur. Vérifier résultats, qualité des fichiers, durée totale, appels évitables et coût par tâche réussie. Publier aussi les cas ignorés. |
 
 ## Capacité et attente
 

@@ -221,8 +221,7 @@ const ACTIONS = [
   }],
   ["model", async (page) => {
     await page.fill("#composer-input", "");
-    await press(page, "#btn-model");
-    await press(page, "#btn-menu[data-state]");
+    await press(page, "#md-button");
   }],
   ["photo", async (page) => {
     await page.keyboard.press("Escape");

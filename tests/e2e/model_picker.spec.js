@@ -7,16 +7,39 @@ const root = new URL(process.env.BIRD_URL || "http://127.0.0.1:9624/");
 const fast = "bird-35b-fast";
 const caps = { images: "native", context_tokens: 163840, effort: true, thinking: true, tools: true };
 
+async function checkLevel(menu, expected) {
+  const level = menu.locator('[data-act="reasoning"] .md-level');
+  assert.equal((await level.innerText()).trim(), expected);
+  const geometry = await level.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el.firstChild);
+    const label = text.getBoundingClientRect();
+    const arrow = el.querySelector(".icon").getBoundingClientRect();
+    const row = el.closest("button").getBoundingClientRect();
+    return {
+      lines: text.getClientRects().length,
+      fits: label.left >= row.left && label.right <= arrow.left + 1 && arrow.right <= row.right,
+      aligned: Math.abs((label.top + label.bottom - arrow.top - arrow.bottom) / 2) < 3,
+    };
+  });
+  assert.deepEqual(geometry, { lines: 1, fits: true, aligned: true }, expected);
+}
+
 async function check(browser, width, lang, paused, choice) {
   const height = width < 600 ? 640 : width === 1024 ? 720 : 850;
-  const page = await browser.newPage({ viewport: { width, height }, colorScheme: paused ? "dark" : "light" });
+  const mobile = width < 600;
+  const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, colorScheme: paused ? "dark" : "light" });
   page.setDefaultTimeout(4500);
   const errors = [];
+  let releaseStyles;
+  const stylesReady = new Promise(resolve => { releaseStyles = resolve; });
   page.on("pageerror", e => errors.push(e.message));
   await page.addInitScript(lang => localStorage.setItem("bird.prefs", JSON.stringify({ lang, mode: "server", welcomed: true })), lang);
   await page.route("**/*", async r => {
     const url = new URL(r.request().url());
     if (url.origin !== root.origin) return r.abort();
+    // On a slow connection the picker must work before the full conversation styles arrive.
+    if (mobile && !choice && url.pathname.endsWith("/all.css")) await stylesReady;
     if (url.pathname !== "/api/health") return r.continue();
     const res = await r.fetch();
     const body = await res.json();
@@ -37,12 +60,13 @@ async function check(browser, width, lang, paused, choice) {
   const shot = async name => {
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, tag + name + ".png") });
   };
-  await page.goto(root.href);
+  await page.goto(root.href, { waitUntil: "domcontentloaded" });
   const menu = page.locator("#model-menu"), pill = page.locator("#md-button");
+  const settleMenu = () => menu.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
   await pill.waitFor();
   await pill.press("ArrowDown");
   await menu.waitFor();
-  await page.waitForTimeout(200);
+  await settleMenu();
   const dims = await menu.evaluate(el => {
     const b = el.getBoundingClientRect();
     return [b.x, b.y, b.width, b.height, el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth];
@@ -57,6 +81,7 @@ async function check(browser, width, lang, paused, choice) {
   const fold = menu.locator('[data-act="details"]');
   assert.equal(await fold.getAttribute("aria-expanded"), "false");
   assert.ok(await menu.locator('[data-act="reasoning"]').isVisible());
+  await checkLevel(menu, "Auto");
   if (!choice) {
     assert.equal(await menu.locator("[data-model]").count(), 0);
     assert.equal(await menu.locator('[data-act="arena"]').count(), 0);
@@ -85,7 +110,18 @@ async function check(browser, width, lang, paused, choice) {
     await menu.locator('[data-act="reasoning"]').click();
     assert.ok(await menu.isHidden());
     assert.equal(await page.locator("#rf-button").getAttribute("aria-expanded"), "true");
+    if (mobile) {
+      const deep = lang === "fr";
+      if (!deep) await page.locator(".rf-menu:visible .rf-more").click();
+      await page.locator(`button[data-level="${deep ? "chouette" : "albatros"}"].rf-tick`).click();
+      await pill.click();
+      await menu.waitFor();
+      await settleMenu();
+      await checkLevel(menu, deep ? "Approfondi" : "Endurance");
+      await shot("-level");
+    }
   }
+  releaseStyles();
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -94,6 +130,6 @@ async function check(browser, width, lang, paused, choice) {
   const browser = await chromium.launch();
   try {
     for (const config of [[1280, "fr", true, false], [360, "en", false, false], [320, "fr", true, false],
-      [1280, "en", false, true], [360, "fr", false, true], [1024, "fr", true, false]]) await check(browser, ...config);
+      [320, "en", false, false], [360, "fr", false, false], [1280, "en", false, true], [360, "fr", false, true], [1024, "fr", true, false]]) await check(browser, ...config);
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

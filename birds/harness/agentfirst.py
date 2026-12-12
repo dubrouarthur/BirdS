@@ -334,7 +334,7 @@ def schemas(deferred: list[dict], canvas: bool, office: dict | None = None, deck
              "replace_all": {"type": "boolean"},
              "line": {"type": "integer", "minimum": 1, "description": "When `old` appears several times: the line "
                       "where the match to change starts (the error lists them)."}}, ["path", "old", "new"]),
-        _fn("calculate", "Bird's exact calculator, shown to the person as a calculator card: a loan's monthly "
+        _fn("calculate", "Bird's exact calculator, shown as a card: one operation (e.g. 12 * 8), a loan's monthly "
                          "payment, VAT, a margin, a percentage, a unit conversion, a sum on dates. Use it before "
                          "Bird's computer (run_python) for any such calculation.",
             {"question": {"type": "string", "minLength": 3, "maxLength": 400,
@@ -1041,9 +1041,10 @@ def _calculate(agent, args: dict, run, ctx) -> str:
 
     today = datetime.now(clock.ZoneInfo(clock.valid_zone(getattr(agent, "_af_tz", None)))).date()
     w, facts = None, ""
-    for words in (str(args.get("question") or ""), str(getattr(ctx, "request", "") or "")):
+    for words, solve in ((str(args.get("question") or ""), calc.tool_facts),
+                         (str(getattr(ctx, "request", "") or ""), calc.facts_for)):
         if words.strip():
-            w, facts = calc.facts_for(words, run.lang, today)
+            w, facts = solve(words, run.lang, today)
             if w:
                 break
     if not w:

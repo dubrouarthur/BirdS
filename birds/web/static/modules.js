@@ -1719,6 +1719,11 @@ function renderCalc(w) {
       .join(", ");
   };
   for (const f of fields) f.addEventListener("input", recompute);
+  const footer = [
+    w.note,
+    w.source ? `${w.lang === "en" ? "Source:" : "Source :"} ${w.source}.` : "",
+    inputs.length ? t("mod.calc.note") : "",
+  ].filter(Boolean).join(" ");
   return card(
     dates ? "mod-calc is-dates" : "mod-calc",
     w.title || t("mod.calc.title"),
@@ -1781,10 +1786,7 @@ function renderCalc(w) {
         { "data-act": "calc-copy" },
       ),
     ),
-    h("p", {
-      class: "widget-source",
-      text: [w.note, w.source ? `${w.lang === "en" ? "Source:" : "Source :"} ${w.source}.` : "", t("mod.calc.note")].filter(Boolean).join(" "),
-    }),
+    footer ? h("p", { class: "widget-source", text: footer }) : null,
   );
 }
 

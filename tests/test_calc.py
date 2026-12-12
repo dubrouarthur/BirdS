@@ -17,6 +17,39 @@ def facts(q, lang="fr"):
     return calc.facts_for(q, lang)
 
 
+@pytest.mark.parametrize(("expression", "lang", "value"), [
+    ("713 × 431", "fr", "307 303"),
+    ("Calcule 713*431 =", "fr", "307 303"),
+    ("12,50 x 4", "fr", "50"),
+    ("0,1 + 0,2", "fr", "0,3"),
+    ("0.125 * 16", "fr", "2"),
+    ("−1,200 + 400", "en", "-800"),
+    ("2 400 000 × 0,18", "fr", "432 000"),
+    ("−7 − 2", "fr", "-9"),
+    ("What is 1,200 / 8?", "en", "150"),
+    ("1 ÷ 3", "fr", "1/3"),
+    ("0.0075 * 2", "en", "0.015"),
+])
+def test_explicit_calculator_arithmetic(expression, lang, value):
+    w, result = calc.tool_facts(expression, lang)
+    assert w["kind"] == "arithmetic" and not w["inputs"]
+    assert w["rows"][0]["value"] == value and value in result
+
+
+@pytest.mark.parametrize("expression", ["1 / 0", "7 ** 4", "2 * 3 + 4", "2026-12-12", "f(32) + 10",
+                                        "print(2 * 2)", "2 * " + "9" * 50, "Rédige un rapport sur 18 % de 100."])
+def test_explicit_calculator_does_not_run_code_or_partially_read_an_expression(expression):
+    assert calc.tool_facts(expression) == (None, "")
+
+
+def test_explicit_percentage_keeps_the_existing_editable_card_without_changing_passive_detection():
+    for expr, lang, value in [("18 % de 2 400 000 euros", "fr", "432 000 €"), ("5% of 1,200", "en", "60")]:
+        w, result = calc.tool_facts(expr, lang)
+        assert w["kind"] == "percent_of" and w["inputs"] and value in result
+        assert calc.facts_for(expr, lang) == (None, "")
+    assert calc.facts_for("713 × 431") == (None, "")
+
+
 @pytest.mark.parametrize(
     "q, want",
     [

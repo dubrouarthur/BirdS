@@ -11,9 +11,11 @@ Currencies are left to ``convert_currency`` (« 100 dollars en euros » is a rat
 
 from __future__ import annotations
 
+import operator
 import re
 from contextvars import ContextVar
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, getcontext, localcontext
+from fractions import Fraction
 
 from birds.harness import algebra, daily, datecalc
 
@@ -814,6 +816,52 @@ def chart_facts(text: str, chart: dict | None, lang: str = "fr") -> str:
     )  # fmt: skip
     title = str(chart.get("title") or "").strip()
     return CHART_NOTE["en" if en else "fr"].format(title=f" « {title} »" if title else "", facts=facts)
+
+
+# Only for an explicit calculate call. Never interpret a fragment of a document, date or code as a sum.
+_BINARY = re.compile(
+    rf"(?P<a>[-−]?{_NUM})\s*(?P<op>[+×x*÷/−-])\s*(?P<b>[-−]?{_NUM})", re.I
+)
+_OPERATIONS = {"+": operator.add, "−": operator.sub, "×": operator.mul, "÷": operator.truediv}
+
+
+def _operand(raw: str, lang: str) -> Decimal | None:
+    unsigned = raw.lstrip("-−")
+    # A leading zero before a single separator cannot be a thousands group (e.g. 0.125).
+    v = Decimal(unsigned.replace(",", ".")) if re.fullmatch(r"0[.,]\d+", unsigned) else number(unsigned, lang)
+    if v is None or len(v.as_tuple().digits) > 16 or v.as_tuple().exponent < -16:
+        return None
+    return v.copy_negate() if unsigned != raw else v
+
+
+def tool_facts(text: str, lang: str = "fr", today=None) -> tuple[dict | None, str]:
+    """A tool call already expresses intent, even for a bare « 18 % de 240 » or « 713 × 431 »."""
+    t = " ".join(text.split())
+    if not t or len(t) > 400:
+        return None, ""
+    expr = re.sub(r"^(?:calcule[rz]?|combien (?:font|fait)|calculate|compute|what is)\s+", "", t, flags=re.I)
+    expr = expr.rstrip(" ?=")
+    if _PCT_OF.fullmatch(re.sub(r"\s*(?:€|euros?|eur)$", "", expr, flags=re.I)):
+        return facts_for("Calculate " + expr, lang, today)
+    m = _BINARY.fullmatch(expr)
+    if not m:
+        return facts_for(t, lang, today)
+    a, b = (_operand(m[key], lang) for key in ("a", "b"))
+    if a is None or b is None:
+        return None, ""
+    op = m["op"].lower().translate(str.maketrans({"x": "×", "*": "×", "/": "÷", "-": "−"}))
+    with localcontext() as ctx:
+        ctx.prec = 40
+        if op == "÷" and not b:
+            return None, ""
+        result = _OPERATIONS[op](a, b)
+        label = f"{fmt(a, lang, -1)} {op} {fmt(b, lang, -1)} ="
+        row = _row(label, result, lang, places=-1, main=True)
+        if op == "÷" and Fraction(result) != (ratio := Fraction(a) / Fraction(b)):
+            row["value"] = row["raw"] = str(ratio)
+    w = {"type": "calc", "v": 1, "kind": "arithmetic", "title": "Calculation" if lang == "en" else "Calcul",
+         "inputs": [], "rows": [row]}
+    return w, summary(w, lang)
 
 
 def facts_for(text: str, lang: str = "fr", today=None) -> tuple[dict | None, str]:

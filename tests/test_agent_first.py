@@ -467,6 +467,15 @@ def test_bird_s_own_tools_come_before_its_computer(stubs, tmp_path):
     assert "1 159,92" in agent.llm.prompts[1]["messages"][-1]["content"].replace("\u202f", " ")
 
 
+@pytest.mark.parametrize(("ask", "expected"), [("713 × 431", "307 303"), ("18 % de 2 400 000", "432 000")])
+def test_explicit_arithmetic_needs_no_python_retry(stubs, tmp_path, ask, expected):
+    agent, _ = agent_for([call("calculate", question=ask), expected], tmp_path)
+    run = agent.run(f"Donne-moi le résultat sans recherche, {ask}.", lang="fr")
+    assert [s.tool for s in run.steps] == ["calculate"] and not run.steps[0].error
+    assert [w["rows"][0]["value"] for w in run.widgets if w.get("type") == "calc"] == [expected]
+    assert expected in agent.llm.prompts[1]["messages"][-1]["content"]
+
+
 def test_calculate_refuses_what_it_cannot_read(stubs, tmp_path):
     agent, _ = agent_for([call("calculate", question="combien de moutons dans le pré"), "Pas de calcul ici."], tmp_path)
     run = agent.run("combien de moutons dans le pré ?", lang="fr")

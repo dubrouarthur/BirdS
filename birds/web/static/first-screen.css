@@ -3493,6 +3493,40 @@ body.rp-open {
 .md-pill-short {
   display: none;
 }
+.md-options .rf-opt {
+  min-block-size: 44px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.md-options .rf-opt-icon .icon, .md-level .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.md-level {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.md-details {
+  margin: 0 10px 6px;
+  color: var(--ink-2);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+.md-details > div + div {
+  padding-block-start: 5px;
+}
+.md-details b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.md-why {
+  margin-inline-start: 8px;
+  color: var(--muted);
+}
 @media (max-width: 480px) {
   .md-pill {
       padding-inline: 6px;
