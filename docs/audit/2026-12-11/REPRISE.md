@@ -346,3 +346,11 @@ moteur partout (design), tableur (diagnostic : même choix `make_sheet` sur 4a68
 déjà présente avant ; reste à expliquer le « nouveau tableur » vu par le propriétaire), multi-tours, documents
 natifs, Atelier, boîte à outils, Academy, Studio (cadrage/POC), connecteurs, Saint-Cloud, audit agent, étude Qwen.
 Prochain point programmé dans 60 min.
+
+## 01:35 UTC (12/12) — tableur : un seul système
+
+Propriétaire : « c'est bizarre d'avoir deux systèmes de tableur ». Décision ajoutée au lot `wf_fd6fccc1-d31`
+(script `bird-tableur-hotfix-wf_56ac9d03-d36.js`, prompts fix et review) : un seul tableur — tout tableau créé ou
+modifié est un vrai classeur Excel (make_excel natif quand prêt, sinon make_sheet) ouvert dans le Classeur ; le
+mini-tableau du canevas ne sert plus qu'à afficher les anciennes conversations. Veille `b2xdojb0h` : quand le
+diagnostic a rendu, TaskStop `w1xbq9zhl` puis reprise `resumeFromRunId: "wf_fd6fccc1-d31"` (diagnostic en cache).

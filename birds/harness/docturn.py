@@ -165,7 +165,9 @@ def missing(request: str, steps, attached: bool = False, lang: str = "fr") -> bo
     # with « 47 221 habitants (2022, INSEE) » that no tool gave
     from birds.harness import agentfirst
 
-    if len(agentfirst.outages(steps)) >= agentfirst.OUTAGE_SOURCES:
+    # read with getattr: this module also ships alone, on a production without that lot (review 12/12/2026)
+    outages = getattr(agentfirst, "outages", None)
+    if outages is not None and len(outages(steps)) >= getattr(agentfirst, "OUTAGE_SOURCES", 3):
         return False
     # ---- end agent vs Qwen Code
     try:
