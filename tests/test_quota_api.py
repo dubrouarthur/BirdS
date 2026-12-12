@@ -140,7 +140,8 @@ def test_rate_limited_keeps_its_own_code_and_costs_nothing():
         assert chat(c).status_code == 200
         r = chat(c)
         assert r.status_code == 429 and r.json()["detail"]["code"] == "rate_limited"
-        assert "quota" not in r.json()["detail"] and "retry-after" not in r.headers
+        assert "quota" not in r.json()["detail"]
+        assert 0 < int(r.headers["retry-after"]) == r.json()["detail"]["retry_after"] <= 60
         assert left(c)["messages"]["remaining"] == 3
 
 

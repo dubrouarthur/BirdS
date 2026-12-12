@@ -37,6 +37,26 @@ def test_the_limiter_counts_an_ipv6_64_as_one_client():
     assert lim.allow("2001:db8:1:3::1", 0.0)  # another /64
 
 
+def test_retry_delay_rounds_up_and_refusals_do_not_extend_the_window():
+    lim = RateLimiter(2)
+    assert [lim.admit("ip", t) for t in (0, 7, 7.3, 59.9, 60, 61)] == [0, 0, 53, 1, 0, 6]
+    assert RateLimiter(0).admit("ip") == 0
+
+
+def test_title_and_chat_have_independent_windows_and_retry_headers():
+    with TestClient(create_app(Settings(rate_limit=1, demo_delay=0.0))) as client:
+        title = {"question": "Bonjour", "subject": "Courriel"}
+        chat = {"messages": [{"role": "user", "content": "Bonjour"}]}
+        assert client.post("/api/title", json=title).status_code == 200
+        assert client.post("/api/title", json=title).status_code == 429
+        assert client.post("/api/chat", json=chat).status_code == 200
+        denied = client.post("/api/chat", json=chat)
+        assert denied.status_code == 429
+        detail = denied.json()["detail"]
+        assert detail["code"] == "rate_limited"
+        assert 0 < detail["retry_after"] == int(denied.headers["retry-after"]) <= 60
+
+
 class Slow:
     """A hosted model that blocks until released (« bloque ») or answers at once."""
 

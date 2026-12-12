@@ -12,9 +12,11 @@
 ## 1. Ce qui existait avant ce chantier (lu dans le code)
 
 - `birds/web/server.py` : `RateLimiter` (fenêtre glissante d'une minute, par adresse, en mémoire de l'instance),
-  `guard_request` (même origine puis limite → `ApiError(429, "rate_limited")`, sans `Retry-After`), `client_ip` →
+  `guard_request` (même origine puis limite → `ApiError(429, "rate_limited")`, délai restant dans `Retry-After`
+  et `detail.retry_after` en secondes). Les envois au chat ont leur propre fenêtre glissante de 60 s,
+  indépendante des titres, du panneau Session et des appels auxiliaires. `client_ip` →
   `peer_ip` (`X-Forwarded-For` lu seulement avec `BIRD_TRUSTED_PROXIES`, 1 sur Vercel). `/api/search/relay` a son
-  propre `RateLimiter(30)` par minute. Le gestionnaire d'`HTTPException` ne renvoie pas `exc.headers`.
+  propre `RateLimiter(30)` par minute. Le gestionnaire d'`HTTPException` relaie les en-têtes de délai.
 - `/api/chat` : toutes les validations (taille, pièces jointes, jetons signés de confirmation et d'agent) lèvent une
   `ApiError` avant le `StreamingResponse`. Une fois le flux SSE ouvert, les en-têtes sont partis : une panne du modèle
   arrive comme un événement `{"type":"error","code":"waking"|"endpoint_down"|"unreachable"|"internal"…}`. Le Mode Agent
@@ -23,8 +25,8 @@
 - `birds/web/settings.py` : `rate_limit` (`BIRD_RATE_LIMIT`, 20), `signing_secret` et `signing` =
   `configured` (`BIRD_SIGNING_SECRET`) | `derived` (clé d'API, code d'accès ou `VERCEL_DEPLOYMENT_ID`) | `ephemeral`.
 - `birds/web/tokens.py` : `sign` / `verify` (JSON compressé + HMAC-SHA256, expiration) déjà testés.
-- Interface : `app.js` transforme **tout** 429 en `rate_limited`, avec compte à rebours (`retryAfter`, plafonné à
-  600 s) puis renvoi automatique ; `turns.js` affiche la carte d'erreur dans le tour, avec `localWay`
+- Interface : `app.js` distingue le quota quotidien, la limite par minute et le nombre de flux en cours.
+  Après le délai, la personne choisit de réessayer. `turns.js` affiche la carte d'erreur dans le tour, avec `localWay`
   (« Passer sur Bird local · bêta ») pour `rate_limited`. Sous la zone de saisie : une ligne `.dock-note`
   (`composer.caution`). `/api/health` (public, `no-store`) alimente `state.health`.
 - Site : `site/securite.html` et `site/en/safety.html`, chapitre « Le navigateur ne parle qu'à Bird ».

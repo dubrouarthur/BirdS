@@ -582,20 +582,26 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     def allow(self, client: str, now: float | None = None) -> bool:
+        return self.admit(client, now) == 0
+
+    def admit(self, client: str, now: float | None = None) -> int:
+        """Consume one slot or return how many whole seconds to wait, in one critical section."""
+        from math import ceil
+
         if self.per_minute <= 0:
-            return True
+            return 0
         now = time.monotonic() if now is None else now
         client = quota_mod.network(client)  # an IPv6 /64 is one client: rotating its addresses gives nothing more
         with self._lock:
             if client not in self._hits and len(self._hits) >= self.max_clients:
                 self._evict(now)
             window = self._hits.setdefault(client, deque())
-            while window and now - window[0] > 60:
+            while window and now - window[0] >= 60:
                 window.popleft()
             if len(window) >= self.per_minute:
-                return False
+                return max(1, ceil(60 - (now - window[0])))
             window.append(now)
-            return True
+            return 0
 
     def _evict(self, now: float) -> None:
         """Room for a new client: the windows already over first, then the clients with the fewest hits, seen
@@ -1061,6 +1067,8 @@ def create_app(
     # the side features follow the priority model (never the default's machine while a higher model answers)
     side = models_web.Following(selector.current) if server is not None and selector.extra else server
     limiter = RateLimiter(s.rate_limit)
+    # A title, a session refresh or opening a workbook must never spend a chat message.
+    chat_limiter = RateLimiter(s.rate_limit)
     chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
     img_cache = ImageCache()
@@ -1155,11 +1163,13 @@ def create_app(
         if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
             raise ApiError(403, "cross_origin", "cross-origin requests are not accepted")
 
-    def guard_request(request: Request) -> None:
+    def guard_request(request: Request, *, chat_message: bool = False) -> None:
         """Same-origin only (no CORS headers are ever sent), then the best-effort rate limit."""
         same_origin(request)
-        if not limiter.allow(client_ip(request)):
-            raise ApiError(429, "rate_limited", "too many requests, wait a minute")
+        wait = (chat_limiter if chat_message else limiter).admit(client_ip(request))
+        if wait:
+            raise ApiError(429, "rate_limited", "too many requests, try again shortly",
+                           headers={"Retry-After": str(wait)}, retry_after=wait)
 
     def default_mode() -> str:
         return "server" if server is not None else "demo"
@@ -2041,9 +2051,8 @@ def create_app(
 
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
-        guard_request(request)
-        # a few streams per client network at once, before anything is counted (audit P2): the page shows the
-        # 429 with its Retry-After countdown and sends the message again by itself
+        guard_request(request, chat_message=True)
+        # Also cap active streams per network. This is separate from the daily quota.
         slot = chat_streams.acquire(client_ip(request))
         if slot is None:
             raise ApiError(429, "concurrency_limit", "too many answers running at once, wait a moment",
