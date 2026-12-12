@@ -292,14 +292,16 @@ def main(argv=None) -> int:
                 raise SystemExit("page check failed: " + json.dumps(out))
         if a.toolbox:  # every tool, from a real session, under the session's own limits
             t = time.monotonic()
+            # « ; true »: a failed check is read below, with each tool's verdict (its exit code says only « not ok »)
             detached(drv, sid, "cd /tmp && /usr/bin/python3 -I /opt/bird-atelier/toolbox/check.py "
-                               "> /tmp/atelier_toolbox_check.txt", "toolcheck", 900, 10)  # fmt: skip
+                               "> /tmp/atelier_toolbox_check.txt; true", "toolcheck", 900, 10)  # fmt: skip
             line = next((ln for ln in drv.exec(sid, "cat /tmp/atelier_toolbox_check.txt", 15)["stdout"].splitlines()
                          if ln.startswith("ATELIER-TOOLBOX ")), "")  # fmt: skip
             out["toolbox_check"] = json.loads(line.split(" ", 1)[1]) if line else {}
             out["toolbox_check_s"] = round(time.monotonic() - t, 1)
         if a.toolbox and out["toolbox_check"].get("ok") is not True:
-            raise SystemExit("toolbox check failed: " + json.dumps(out["toolbox_check"]))
+            log = "" if out["toolbox_check"] else drv.exec(sid, "tail -c 800 /tmp/atelier_toolcheck.log", 10)["stdout"]
+            raise SystemExit("toolbox check failed: " + json.dumps(out["toolbox_check"]) + log)
         if a.keep:  # a trial: nothing is captured, the machine goes
             out["checkpoint"], out["total_s"] = None, round(time.monotonic() - t0, 1)
             sys.stdout.write("ATELIER-GOLDEN " + json.dumps(out, separators=(",", ":")) + "\n")
