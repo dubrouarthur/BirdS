@@ -422,6 +422,19 @@ def leaks(text: str, asked: str = "") -> list[str]:
     return out
 
 
+def scrub(text: str, lang: str = "fr", asked: str = "", model: str = "Bird 35B") -> tuple[str, list[str]]:
+    """Bird's output gate for an engine answer: ``brandguard.check`` (base model, maker, hardware, self-deprecation,
+    signature), then every sentence that names the engine or its files is dropped, even a denial that echoes the
+    person's words (« I'm not … »: live 12/12/2026, 1 answer in 96). Code blocks are left whole. Nothing left: the
+    identity line of ``model``. Returns (text, kinds found); a clean answer comes back unchanged."""
+    out, hits = brandguard.check(text, lang, asked, model)
+    if not _ENGINE_NAMES.search(out or ""):
+        return out, hits
+    kept = [p for p, checkable in brandguard._pieces(out) if not (checkable and _ENGINE_NAMES.search(p))]
+    out = re.sub(r"[ \t]{2,}", " ", "".join(kept)).strip()
+    return (out or brandguard.identity_line(_lang(lang), model)), [*hits, "engine_name"]
+
+
 def _main(argv: list[str] | None = None) -> None:
     import argparse
 

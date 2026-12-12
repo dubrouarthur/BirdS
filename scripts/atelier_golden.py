@@ -207,9 +207,13 @@ def main(argv=None) -> int:
     ap.add_argument("--prune", action="store_true", help="delete the environment's other checkpoints")
     ap.add_argument("--chromium", action="store_true", help="add the page check's browser (see above)")
     ap.add_argument("--toolbox", action="store_true", help="add the toolbox (see above); implies --chromium")
+    ap.add_argument("--engine", action="store_true", help="add Bird's engine (scripts/atelier_engine_image.py, "
+                                                          "docs/ENGINE.md); implies --toolbox")
+    ap.add_argument("--engine-bundle", default="", help="Bird's engine build (.tgz); else the pinned stand-in")
     ap.add_argument("--memory-gb", type=float, default=railway.DEFAULT_MEMORY_GB)
     ap.add_argument("--keep", action="store_true", help="build and prove, but capture nothing (a trial)")
     a = ap.parse_args(argv)
+    a.toolbox = a.toolbox or a.engine
     a.chromium = a.chromium or a.toolbox
     import httpx
 
@@ -302,12 +306,22 @@ def main(argv=None) -> int:
         if a.toolbox and out["toolbox_check"].get("ok") is not True:
             log = "" if out["toolbox_check"] else drv.exec(sid, "tail -c 800 /tmp/atelier_toolcheck.log", 10)["stdout"]
             raise SystemExit("toolbox check failed: " + json.dumps(out["toolbox_check"]) + log)
+        if a.engine:  # Bird's engine, installed, sealed and proven from a session (docs/ENGINE.md « Image »)
+            from atelier_engine_image import install as engine_install
+            from atelier_engine_image import prove as engine_prove
+
+            engine_install(drv, sid, out, Path(a.engine_bundle) if a.engine_bundle else None)
+            engine_prove(drv, sid, out)
         if a.keep:  # a trial: nothing is captured, the machine goes
             out["checkpoint"], out["total_s"] = None, round(time.monotonic() - t0, 1)
             sys.stdout.write("ATELIER-GOLDEN " + json.dumps(out, separators=(",", ":")) + "\n")
             return 0
         run(drv, sid, CLEAN)
         name = checkpoint_name(a.chromium, a.toolbox)
+        if a.engine:
+            from atelier_engine_image import engine_hash
+
+            name += "-e" + engine_hash(Path(a.engine_bundle) if a.engine_bundle else None)
         t = time.monotonic()
         # a machine with the toolbox (≈ 4 GB written) takes longer to capture than a call waits (measured 12/12/2026:
         # the answer did not come in 120 s, the point was there): wait longer, then ask the list before giving up

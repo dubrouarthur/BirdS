@@ -474,3 +474,36 @@ Propriétaire : « l'Atelier et le moteur Qwen Code sont prioritaires ».
 - Pour leur laisser le quota : Academy et docs natifs restent en pause ; Studio cadrage/POC sera mis en pause dès que
   la revue des workflows Studio rend son verdict. Les revues presque finies (Saint-Cloud, connecteurs, multitours,
   workflows Studio) et le tableur vont au bout, puis sont déployées.
+
+## 12/12 04:05 — PAUSE GÉNÉRALE demandée par le propriétaire (« sauvegarde ton travail on reprendra après »)
+
+Tout est arrêté pour ne plus consommer de quota ; tout le travail est commité et poussé sur
+`claude/practical-planck-npk5ip`. Prod inchangée depuis 9421de1 (correctifs de l'agent, déploiement READY).
+Les machines Atelier sont des Railway Sandboxes qui s'éteignent seules à l'inactivité (aucun battement envoyé).
+
+**Pour reprendre** : `Workflow({scriptPath, resumeFromRunId})`. Les étapes finies reviennent du cache ; les agents
+qui tournaient repartent (ils retrouvent leurs fichiers déjà écrits). Ordre de reprise voulu par le propriétaire :
+moteur + Atelier d'abord, puis les revues presque finies (à déployer aussitôt), le reste ensuite.
+
+| Ordre | Lot | Run | Script (dans `/root/.claude/projects/-home-user-BirdS/4201e4b6-a8b2-5f56-a4a8-e1b566946fd0/workflows/scripts/`) | Où il en était |
+|---|---|---|---|---|
+| 1 | Moteur durci + adoption | wf_12fa98ef-da5 | bird-qwencode-engine-adopt.js | harden (vendorisation engine/, pty) + implement (pilote Railway, image dorée) |
+| 1 | Moteur dans tous les modes | wf_1a92147b-9b2 | bird-agent-mode-engine-wf_ad36efb9-d88.js | mcp (passerelle faite, tests de limites) + voice (identité) |
+| 1 | Atelier | wf_00b07c5b-04d | bird-atelier-prepare-wf_00b07c5b-04d.js | impl-executor : e2e Railway fait, suite complète en cours |
+| 1 | Boîte à outils v2 | wf_d5f53904-386 | bird-atelier-toolbox-v2-wf_d5f53904-386.js | attend impl-executor (consignes corrigées : runtime hébergé du moteur) |
+| 2 | Documents multitours | wf_f44fa961-d5a | bird-agent-multiturn-wf_f44fa961-d5a.js | review:docs-loop : patch prod prêt (scratchpad prod-patches/multiturn-docs-loop.patch), suite complète en cours |
+| 2 | Workflows Studio (+ cadrage/POC) | wf_6e803876-aec | bird-studio-workflows-cadrage-poc-wf_6e803876-aec.js | studio:review-workflows : patch prod prêt (prod-patches/studio-workflows.patch) ; cadrage/POC : e2e et captures |
+| 2 | Connecteurs | wf_8ab392ff-4fa | bird-plugin-library-wf_8ab392ff-4fa.js | plugins:review : suite complète en cours |
+| 2 | Saint-Cloud (documents) | wf_7aee209b-aef | bird-doc-turn-quality-wf_7aee209b-aef.js | doc:review : sonde d'export PDF |
+| 2 | Tableur | wf_fd6fccc1-d31 | bird-tableur-hotfix-wf_56ac9d03-d36.js | fix : tests unitaires/node, puis live et revue |
+| 3 | Academy | wf_0192eb16-1f2 | bird-academy-v2-wf_0192eb16-1f2.js | write-2 / write-3 (chapitres) |
+| 3 | Docs natifs | wf_582009b8-f03 | bird-decks-native-wf_582009b8-f03.js | mesure APRÈS |
+
+Les patchs prod sont dans le scratchpad (`/tmp/claude-0/s/774047353808/scratchpad/prod-patches/`) : il peut être vidé
+par un redémarrage ; dans ce cas la revue les reconstruit à la reprise.
+Après chaque revue OK : patch sur prod-wt, tests + banc (38565/38565) + ruff, commit, push sur
+`claude/hopeful-cray-drzc5i`, create_deployment, READY + erreurs runtime, merge retour dans la branche de travail.
+
+Copies durables (au cas où le scratchpad serait vidé) : scripts de workflow dans `docs/audit/2026-12-12/workflows/`
+(33 fichiers ; pour reprendre, `resumeFromRunId` exige le script du dossier de session : s'il a disparu, relancer
+depuis ces copies, les étapes finies se refont alors) et patchs prod dans `docs/audit/2026-12-12/prod-patches/`.

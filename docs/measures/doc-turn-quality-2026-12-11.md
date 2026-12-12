@@ -314,7 +314,9 @@ renvoi, jamais en ajouter : un cas manqué retombe sur le comportement de produc
 
 Chaque fait du document SC a été retrouvé dans l'article ou dans la série (Noviocentum, 1589, 1658, 1793, « 29 560
 en 2020 », lignes de bus…). Captures rejouées dans la page (clair et sombre, 1280 et 360 px) :
-`docs/screenshots/doc-turn-2026-12-11/review2/`.
+`docs/screenshots/doc-turn-2026-12-11/review2/`. Le PDF (bouton « PDF » de la carte, impression du navigateur) :
+4 pages A4, la figure Insee depuis zéro avec sa légende, source et licence, les notes, pas de sommaire
+(`review2/sc-print-pdf-page3.png`).
 
 Contrôles sur l'arbre de production corrigé : pytest complet 98 échecs, les mêmes 98 que la production seule (runner,
 numpy absent ici), 11 998 réussis ; node 1187/1187 (production 1179/1179) ; banc des déclenchements 38565/38565 ;
