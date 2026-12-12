@@ -117,7 +117,10 @@ d.save()
 Every slide method also takes source= (a number of sources.json, e.g. source=1, or a short text such as \
 source="Chiffres communiqués") and notes= (what the speaker says; written for you if omitted). sources.json holds \
 the pages your tools read in this turn, numbered [1], [2]… as you cite them (d.source(n, title, url) adds one); \
-images.json the pictures Bird's tools found (ids img1, img2…; an unknown number or id is refused with the list). \
+images.json the pictures Bird's tools found (ids img1, img2…). For a requested AI illustration, use generate_image \
+first, then d.cover(image="generated") or d.image_text(title, "generated", text="…") to embed it. To reuse an \
+earlier image, pass its exact conversation filename there. Use literal strings, never paths or URLs. A generated \
+illustration is not documentary evidence. The image and credit are embedded automatically. \
 By default Bird adds a sources slide when needed. Escape hatch: s = \
 d.custom(title) returns a python-pptx slide (draw inside d.area = x, y, w, h in inches, Arial ≥ 14 pt). Only \
 birddeck, pptx and plain standard modules; no file, no network. An error comes back with the slide and the fix: \
@@ -197,7 +200,8 @@ def _media(ctx) -> list:
     """The pictures this turn holds (tools/files.file_media: attachments, free-licence pictures with credit, charts
     of real figures), at most MAX_IMAGES, cached on the turn."""
     got = getattr(ctx, "_deck_media", None)
-    if got is not None:
+    names = tuple(getattr(ctx, "generated_pictures", None) or ())
+    if got is not None and getattr(ctx, "_deck_names", ()) == names:
         return got
     from birds.harness.tools.files import file_media
 
@@ -208,31 +212,159 @@ def _media(ctx) -> list:
         got = []
     try:
         ctx._deck_media = got
+        ctx._deck_names = names
     except AttributeError:
         pass
     return got
 
 
-def _media_meta(ctx) -> list[dict]:
+def _image_args(code: str, *, word=False):
+    """Literal picture references only. A title, caption or note never requests a file."""
+    slots = {"cover": 2, "image": 0} if word else {"cover": 0, "image_text": 1}
+    for call in ast.walk(ast.parse(code)):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in slots):
+            continue
+        i = slots[call.func.attr]
+        node = next((kw.value for kw in call.keywords if kw.arg == "image"), None)
+        if node is None and len(call.args) > i:
+            node = call.args[i]
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node
+
+
+def _latest_picture(ctx) -> str:
+    """Only the current generation or a validated prior Bird picture, never a look-alike attachment."""
+    from birds.harness import imagegen
+    from birds.harness.tools import image
+
+    current = getattr(ctx, "generated_pictures", None) or []
+    if current:
+        return current[-1]
+    previous = image.previous(ctx)
+    if previous:
+        meta = previous[0]
+        return imagegen.file_name(meta["id"], meta["version"])
+    return ""
+
+
+def named_media(ctx, names) -> list:
+    """Load only requested conversation pictures. No URL, model-supplied path, sidecar or remote lookup."""
+    from birds.harness import imagegen
+    from birds.harness import office_media as om
+    from birds.harness.tools import actions
+    from birds.harness.tools.files import OUT_DIR
+
+    latest = _latest_picture(ctx) if "generated" in names else ""
+    wanted = [latest if name == "generated" else name for name in names]
+    wanted = [name for name in dict.fromkeys(wanted) if name.lower().endswith(actions.PICTURE_SUFFIXES)]
+    if not wanted:
+        return []
+    try:
+        root = Path(ctx.workspace).resolve()
+        available = actions.conversation_pictures(ctx)
+    except OSError:
+        return []
     out = []
-    for i, m in enumerate(_media(ctx), 1):
+    for name in wanted[:MAX_IMAGES]:
+        path = available.get(name)
+        if not path:
+            continue
+        try:
+            if path.resolve() != path or not path.is_relative_to(root):
+                continue
+            generated = bool(imagegen.FILE_NAME.fullmatch(name))
+            if path.parent == root / OUT_DIR:
+                if not generated or name not in (getattr(ctx, "generated_pictures", None) or ()):
+                    continue
+            elif generated and path.parent.parent != root / actions.MADE_DIR:
+                continue
+            raw = om._local_image(path.parent, path.name)
+            info = imagegen.read_meta(path) if generated else None
+            if generated and (not info or imagegen.file_name(info["id"], info["version"]) != name):
+                continue
+            alt = (info["title"] or "Bird Image") if generated else re.sub(r"[_-]+", " ", path.stem)[:120]
+            credit = "Illustration générée par IA · Bird Image" if getattr(ctx, "lang", "") != "en" else (
+                "AI-generated illustration · Bird Image")
+            out.append(om.prepare(raw, f"named{len(out) + 1}", "generated" if generated else "user",
+                                  alias=name, title=alt, alt=alt, credit=credit if generated else ""))
+        except (OSError, ValueError):
+            continue
+    return om.budget(out)
+
+
+def fresh_pictures(ctx, code: str, *, word=False) -> list[tuple[dict, bytes]]:
+    """Preserve img1… order. Resolve a named earlier picture only on demand, even on a retry."""
+    from birds.harness import office_media as om
+
+    media = _media(ctx)
+    aliases = {m.alias for m in media if m.alias}
+    refs = list(dict.fromkeys(n.value for n in _image_args(code, word=word)))
+    latest = _latest_picture(ctx) if "generated" in refs else ""
+    wanted = [latest if name == "generated" else name for name in refs]
+    extra = named_media(ctx, [name for name in wanted if name not in aliases])
+    if extra:
+        # Keep the same indices for all original media that still fit. Do not shrink cached images in-place.
+        from copy import copy
+
+        limit = MAX_IMAGES - len(extra)
+        if any(f"img{i}" in refs or m.alias and m.alias in wanted for i, m in enumerate(media[limit:], limit + 1)):
+            raise guard.ToolError(f"Too many pictures. Use at most {MAX_IMAGES} pictures in a single script.")
+        media = om.budget([copy(m) for m in media[:limit]] + extra)
+    out = []
+    for i, m in enumerate(media, 1):
         alt = m.alt or m.title or m.kind
-        out.append({"id": f"img{i}", "file": f"img{i}.{'png' if m.fmt == 'png' else 'jpg'}", "alt": alt[:160],
-                    "credit": (m.credit or ("Graphique : " + (m.title or "Bird") if m.kind == "chart" else ""))[:200],
-                    "kind": m.kind, "w": m.w, "h": m.h})  # fmt: skip
+        meta = {"id": f"img{i}", "file": f"img{i}.{'png' if m.fmt == 'png' else 'jpg'}", "alt": alt[:160],
+                "credit": (m.credit or ("Graphique : " + (m.title or "Bird") if m.kind == "chart" else ""))[:200],
+                "kind": m.kind, "w": m.w, "h": m.h}
+        if m.alias:
+            meta["alias"] = m.alias
+            if m.alias == latest and m.kind == "generated":
+                meta["generated"] = True
+        out.append((meta, m.data))
     return out
+
+
+def bind_aliases(code: str, pics, *, word=False) -> str:
+    """Pin literal references to stable IDs before the script is run and stored for future edits."""
+    from birds.harness.tools.actions import PICTURE_SUFFIXES
+
+    aliases = {}
+    for meta, _ in pics:
+        alias = meta.get("alias")
+        if isinstance(alias, str) and alias.lower().endswith(PICTURE_SUFFIXES):
+            aliases[alias] = meta["id"]
+        if meta.get("generated"):
+            aliases["generated"] = meta["id"]
+    if not aliases:
+        return code
+    # AST offsets count UTF-8 bytes. Preserve accents, comments and exact replacement targets elsewhere.
+    raw = code.encode()
+    starts = [0, *(m.end() for m in re.finditer(rb"\n", raw))]
+    changes = []
+    for node in _image_args(code, word=word):
+        if node.value in aliases and node.lineno == node.end_lineno:
+            off = starts[node.lineno - 1]
+            changes.append((off + node.col_offset, off + node.end_col_offset, aliases[node.value]))
+    for start, end, value in sorted(changes, reverse=True):
+        raw = raw[:start] + json.dumps(value).encode() + raw[end:]
+    return raw.decode()
 
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:20]
 
 
-def _pictures(ctx, base: tuple | None) -> list[tuple[dict, bytes]]:
+def picture_meta(meta: dict, data: bytes) -> dict:
+    """The embedded script refers to permanent imgN IDs. Keep temporary aliases out of the exported file."""
+    return {**{k: v for k, v in meta.items() if k not in ("alias", "generated")}, "sha": _sha(data)}
+
+
+def _pictures(ctx, base: tuple | None, code: str = "") -> list[tuple[dict, bytes]]:
     """(images.json entry, bytes) of every picture the script may use. A follow-up of a deck keeps the deck's own
     pictures under their ids (its script names them; this turn's research does not bring them back), taken from the
     deck itself, with their credits; this turn's new pictures come after them (gate 11/12/2026: « img1 » re-read
     against the new turn's pictures was refused, or silently became another picture with another credit)."""
-    new = [(meta, m.data) for meta, m in zip(_media_meta(ctx), _media(ctx), strict=False)]
+    new = fresh_pictures(ctx, code)
     if base is None:
         return new
     kept: list[tuple[dict, bytes]] = []
@@ -243,13 +375,19 @@ def _pictures(ctx, base: tuple | None) -> list[tuple[dict, bytes]]:
                 ok = isinstance(meta, dict) and re.fullmatch(r"img\d{1,3}", str(meta.get("id")))
                 if ok and meta.get("sha") in parts:
                     data = z.read(parts[meta["sha"]])
-                    kept.append(({k: v for k, v in meta.items() if k != "sha"}, data))
+                    old = {k: v for k, v in meta.items() if k not in ("sha", "generated")}
+                    ext = "png" if data.startswith(b"\x89PNG") else "jpg"
+                    old["file"] = f"{meta['id']}.{ext}"
+                    kept.append((old, data))
     except (zipfile.BadZipFile, KeyError):
         kept = []
-    have = {_sha(d) for _, d in kept}
+    have = {_sha(d): m for m, d in kept}
     n = max([0, *(int(str(m["id"])[3:]) for m, _ in kept)])
     for meta, data in new:
-        if _sha(data) in have:
+        previous = have.get(_sha(data))
+        if previous is not None and (not meta.get("alias") or meta.get("alias") == previous.get("alias")):
+            if meta.get("generated"):
+                previous["generated"] = True
             continue
         n += 1
         ext = meta["file"].rsplit(".", 1)[-1]
@@ -523,7 +661,8 @@ def run(agent, args: dict, run_, ctx) -> str:
     session = runner.session_of(ctx.config, ctx)
     t0 = time.monotonic()
     srcs = _sources(ctx) if base is None else _with_deck_sources(base[4], _sources(ctx))
-    pics = _pictures(ctx, base)
+    pics = _pictures(ctx, base, code)
+    code = bind_aliases(code, pics)
     metas = [meta for meta, _ in pics]
     try:
         runner.put_file(ctx.config, session, "birddeck.py", LIB.read_bytes())
@@ -610,7 +749,7 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
                                         if s.get("notes") != prior["slides"][i].get("notes")]
     used = {str(i.get("id")) for i in manifest.get("images") or [] if isinstance(i, dict)}
     manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
-                "pictures": [{**meta, "sha": _sha(pic)} for meta, pic in pics if meta["id"] in used]}  # fmt: skip
+                "pictures": [picture_meta(meta, pic) for meta, pic in pics if meta["id"] in used]}  # fmt: skip
     data = embed(data, guard.redact(code), manifest)
     if base is not None:
         src, version, fam = base[:3]

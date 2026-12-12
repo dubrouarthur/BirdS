@@ -156,3 +156,96 @@ def test_a_source_address_no_tool_read_is_refused():
     read = [{"n": 1, "title": "Wikipédia", "url": "https://fr.wikipedia.org/wiki/Tour_Eiffel"}]
     assert deckcode.unread_sources(man, read) == ["[2] https://www.insee.fr/fr/statistiques/1"]
     assert deckcode.unread_sources(man, read, "d'après https://www.insee.fr/fr/statistiques/1") == []
+
+
+def _generated(ctx, eid="a4bc55ff", color=(65, 106, 130)):
+    """Synthetic JPEG, with the same private EXIF as a real image tool result."""
+    from birds.harness import imagegen
+    from birds.harness.tools.image import _deliver
+
+    name = imagegen.file_name(eid, 1)
+    data, _, _ = imagegen.encode(_jpeg(color), {
+        "bird": imagegen.META_VERSION, "id": eid, "version": 1, "prompt": "PRIVATE-DRAFT-93084",
+        "title": "Le jardin du quartier", "ai_generated": True,
+    })
+    _deliver(ctx, name, data)
+    return name
+
+
+def test_generated_alias_does_not_read_an_unrelated_file_or_rewrite_another_literal(tmp_path):
+    from birds.harness.config import Config, Context
+
+    ctx = Context(Config(workspace=tmp_path, audit_file=None), http=None)
+    (tmp_path / "fake.jpg").write_bytes(_jpeg("red"))
+    (tmp_path / "linked.jpg").symlink_to(tmp_path / "fake.jpg")
+    assert not deckcode.named_media(ctx, ["generated", "linked.jpg", "../fake.jpg", "https://example.org/fake.jpg"])
+    assert not deckcode.fresh_pictures(ctx, 'd.cover(kicker="fake.jpg")')
+    pics = [({"id": "img4", "generated": True, "alias": "test.png"}, b"")]
+    code = "d.image_text('Été', 'generated', text='generated')  # test.png"
+    assert deckcode.bind_aliases(code, pics) == "d.image_text('Été', \"img4\", text='generated')  # test.png"
+    code = "d.cover('generated', image='test.png')\nd.image('generated', caption='generated')"
+    assert deckcode.bind_aliases(code, pics, word=True) == (
+        "d.cover('generated', image=\"img4\")\nd.image(\"img4\", caption='generated')")
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not shutil.which("pdftoppm"), reason="LibreOffice is not here")
+def test_generated_cover_and_earlier_png_roundtrip_across_three_deck_versions(cfg, tmp_path):  # noqa: F811
+    from PIL import Image
+
+    from birds.harness.tools.actions import MADE_DIR
+
+    ctx = _ctx(cfg, tmp_path, "Fais une présentation de 3 diapositives avec l’illustration et le plan.")
+    assert deckcode._media(ctx) == []  # the first attempt preceded generation
+    generated = _generated(ctx)
+    old = tmp_path / MADE_DIR / "001"
+    old.mkdir(parents=True)
+    plan = old / "plan.png"
+    logo = Image.new("RGBA", (400, 300), (20, 92, 48, 0))
+    logo.paste((50, 140, 70, 255), (40, 30, 360, 270))
+    logo.save(plan)
+    code = '''from birddeck import Deck
+d = Deck("Un jardin partagé", subtitle="Proposition pour le quartier")
+d.cover(image="generated")
+d.image_text("Ouvrir le jardin à tous", "plan.png", text="L’entrée se fait depuis la rue du marché.")
+d.chart("Deux parcelles à aménager", "column", ["Nord","Sud"], {"Aire":[20, 30]}, unit="m²")
+d.save()
+'''
+    deckcode.run(None, {"code": code}, _Run(), ctx)
+
+    def opened(turn):
+        assert turn.step_info["deck"]["rendered"] and turn.step_info["deck"]["checked"]
+        assert not turn.step_info["deck"]["defects"]
+        path = tmp_path / turn.files[-1]
+        data = path.read_bytes()
+        assert not deckcode.package_problems(data)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert not any(b"PRIVATE-DRAFT" in archive.read(n) for n in archive.namelist())
+        doc = Presentation(io.BytesIO(data))
+        assert len(doc.slides) == 3 and any(s.has_chart for s in doc.slides[2].shapes)
+        pics = [next(s for s in slide.shapes if s._element.tag.endswith("}pic")) for slide in list(doc.slides)[:2]]
+        return path, pics, deckcode.embedded(data)
+
+    path, pics, (script, manifest) = opened(ctx)
+    assert 'image="img1"' in script and '"img2"' in script
+    assert "Bird Image" in manifest["pictures"][0]["credit"]
+    assert all("generated" not in m and "alias" not in m for m in manifest["pictures"])
+    assert [s.image.ext for s in pics] == ["jpg", "png"]
+    assert pics[0]._element.nvPicPr.cNvPr.get("descr")
+    assert Image.open(io.BytesIO(pics[1].image.blob)).mode == "RGBA"
+    # Next turn can take the previous generated picture from the chat, without reading an arbitrary upload.
+    (tmp_path / ctx.files[0]).rename(old / generated)
+    ctx2 = _ctx(cfg, tmp_path, "Remplace le plan de la deuxième page par une nouvelle illustration.")
+    assert deckcode.named_media(ctx2, ["generated"])[0].alias == generated
+    _generated(ctx2, "ade0527c", (240, 168, 98))
+    plan.unlink()
+    deckcode.run(None, {"path": path.name, "replace": [{"old": '"img2"', "new": '"generated"'}]}, _Run(), ctx2)
+    second, revised, (script2, _) = opened(ctx2)
+    assert '"img3"' in script2 and revised[0].image.blob == pics[0].image.blob
+    assert revised[1].image.ext == "jpg" and revised[1].image.blob != pics[0].image.blob
+    assert ctx2.step_info["deck"]["changed_slides"] == [2]
+    ctx3 = _ctx(cfg, tmp_path, "Remplace le titre de la première page.")
+    deckcode.run(None, {"path": second.name, "replace": [{"old": "Un jardin partagé", "new": "Le jardin partagé"}]},
+                 _Run(), ctx3)
+    _, final, _ = opened(ctx3)
+    assert [s.image.blob for s in final] == [s.image.blob for s in revised]
+    assert ctx3.step_info["deck"]["changed_slides"] == [1]

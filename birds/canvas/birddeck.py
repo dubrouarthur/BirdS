@@ -506,6 +506,10 @@ class Deck:
             return None
         m = self.images.get(str(image))
         if m is None:
+            if image == "generated":
+                self.problems.append(f"{where}: no generated picture is available. Use generate_image first "
+                                     "or ask for the missing picture. Do not substitute an unrelated image.")
+                return None
             known = ", ".join(sorted(self.images)) or "none in this deck"
             self.problems.append(f"{where}: image {image!r} is unknown: use an id of images.json ({known}) or "
                                  "remove image=; never a file name of your own")  # fmt: skip
@@ -1515,7 +1519,10 @@ class Deck:
 
     def _sources_slide(self) -> None:
         cited = [n for n in sorted(self.sources) if n in self.cited]
-        creds = [self.images[i] for i in self.credited if self.images.get(i, {}).get("credit")]
+        # A generated illustration is already labelled on its slide and in the notes.
+        # It is not a documentary source and does not warrant an extra slide.
+        creds = [self.images[i] for i in self.credited if self.images.get(i, {}).get("credit")
+                 and self.images[i].get("kind") != "generated"]
         if not cited and not creds:
             return
         e = self._new("sources", self.w["sources"], None)
