@@ -339,7 +339,7 @@ def _workspace_names(ctx, limit: int = 8) -> list[str]:
 
 def _no_rebuild(ctx, tool: str) -> None:
     """Refused when a file of this kind was edited in place in this turn (officetools.no_rebuild says why)."""
-    if getattr(ctx, "office_reports", None):
+    if getattr(ctx, "office_reports", None) or tool in ("make_document", "make_slides"):
         from birds.harness import officetools
 
         officetools.no_rebuild(ctx, tool)
@@ -366,7 +366,7 @@ def _office_map(args: dict, ctx) -> str | None:
         return None
     from birds.harness import officetools
 
-    got = officetools.resolve(ctx.workspace, str(args.get("path") or ""))
+    got = officetools.resolve_for(ctx, str(args.get("path") or ""))
     start, ctx.read_start = int(getattr(ctx, "read_start", 0) or 0), 0
     if got is None:
         return None
@@ -383,10 +383,18 @@ def read_file(args: dict, ctx) -> str:
     mapped = _office_map(args, ctx)
     if mapped is not None:
         return mapped
-    try:
-        p = safe_path(ctx.workspace, args["path"])
-    except Blocked:
-        p = None
+    p = None
+    # Page-window reads and non-agent map readers must use the same source as edits.
+    if str(args["path"]).lower().endswith((".pptx", ".docx")):
+        from birds.harness import officetools
+
+        if officetools.review_request(ctx) and (got := officetools.resolve_for(ctx, args["path"])):
+            p = got[0]
+    if p is None:
+        try:
+            p = safe_path(ctx.workspace, args["path"])
+        except Blocked:
+            p = None
     if p is None or not (p.is_file() or (p.suffix.lower() in IMAGE_SUFFIXES and p.with_name(p.name + ".txt").is_file())):
         p = _attached(ctx, args["path"]) or p
     if p is None:

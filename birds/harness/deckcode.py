@@ -433,6 +433,8 @@ def _next_version(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
     from birds.harness import officetools
     from birds.harness.tools.files import OUT_DIR
 
+    if officetools.review_request(ctx):
+        return officetools._next_path(ctx, src, got)
     stem, ext, _ = officetools.family(src.name)
     n = max(got) + 1
     out = Path(ctx.workspace).resolve() / OUT_DIR
@@ -445,7 +447,7 @@ def _base(ctx, path: str) -> tuple[Path, int, dict, str, dict, bytes]:
     """The deck ``path`` names (its newest version): (path, version, versions, script, manifest, bytes)."""
     from birds.harness import officetools
 
-    got = officetools.resolve(ctx.workspace, path)
+    got = officetools.resolve_for(ctx, path, write=True)
     if got is None or not str(path).lower().endswith(".pptx"):
         names = [f["latest"] for f in officetools.families(ctx.workspace) if f["latest"].endswith(".pptx")]
         raise guard.ToolError(f"no deck named « {path} » in this conversation"
@@ -453,6 +455,8 @@ def _base(ctx, path: str) -> tuple[Path, int, dict, str, dict, bytes]:
     src, version, fam = got
     found = current(ctx, src)
     if found is None:
+        if officetools.review_request(ctx):
+            raise guard.ToolError(f"« {src.name} » has no current script. Use edit_office_file on that exact file.")
         raise guard.ToolError(f"« {src.name} » has no make_deck script that still makes it (a file given in the "
                               "conversation, or changed with edit_office_file since): change it with "
                               "edit_office_file, or make a new deck with make_deck and no path")  # fmt: skip
@@ -472,7 +476,7 @@ def _runnable(code: str) -> str:
 
 
 def run(agent, args: dict, run_, ctx) -> str:
-    from birds.harness import runner
+    from birds.harness import officetools, runner
 
     if not runner.configured(ctx.config):
         raise guard.ToolError("Bird's computer is not available here: use make_slides")
@@ -485,6 +489,9 @@ def run(agent, args: dict, run_, ctx) -> str:
     edits = list(args.get("replace") or [])
     if not path and code and runs:
         path = getattr(ctx, "_deck_path", "")
+    if not path and (selected := officetools.review_request(ctx)):
+        if not (edits and runs and getattr(ctx, "_deck_path", "")):
+            raise officetools.review_error(selected)
     base = None
     if path:
         base = _base(ctx, path)
@@ -663,11 +670,11 @@ def context_line(ctx, lang: str) -> str:
     from birds.harness import officetools
 
     try:
-        fams = [f for f in officetools.families(ctx.workspace) if f["latest"].lower().endswith(".pptx")]
+        fams = [f for f in officetools.context_families(ctx) if f["latest"].lower().endswith(".pptx")]
     except Exception:  # noqa: BLE001
         return ""
     for f in fams[::-1]:
-        got = officetools.resolve(ctx.workspace, f["latest"])
+        got = officetools.resolve_for(ctx, f["latest"])
         if got is None:
             continue
         found = current(ctx, got[0])  # Bird's own deck, unchanged since: never a third party's « script »

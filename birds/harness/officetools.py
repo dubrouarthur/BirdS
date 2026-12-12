@@ -40,6 +40,10 @@ ANSWER_CHANGES = 8  # and in the answer's own statement
 CHECK_TOKENS = 200
 CHECK_S = 8.0  # the claims check: one short structured call (BIRD_OFFICE_CHECK_S)
 _VERSION = re.compile(r"^(?P<stem>.+?)-v(?P<n>[1-9]\d{0,1})$")
+# made-data.js sends a sanitized 110-character stem, optionally followed by -vNN.
+_REVIEW = re.compile(r"^(?:Modifie|Edit) « (\w[\w. -]{0,113}\.(?:docx|pptx)) »\.[ \t]*\r?$", re.M | re.I)
+_REVIEW_END = ("Conserve le reste et fournis une nouvelle version modifiable.",
+               "Preserve the rest and return a new editable version.")
 _WHERE = (("bird_out",), (".bird_made",), ("",), ("pieces-jointes",))
 
 
@@ -126,6 +130,96 @@ def resolve(workspace: Path, asked: str) -> tuple[Path, int, dict[int, Path]] | 
     explicit = bool(_VERSION.match(Path(name).stem))
     v = n if explicit and n in got else max(got) if not explicit else None
     return (got[v], v, got) if v is not None else None
+
+
+def review_request(ctx) -> str:
+    """Only the card's explicit FR/EN header in this user's turn, never an old message or a tool result."""
+    text = (getattr(ctx, "request", "") or "").strip().replace("\r\n", "\n")
+    match = _REVIEW.match(text)
+    if not match and text.endswith(_REVIEW_END):
+        # An existing composer draft is preserved before two newlines and the complete review block.
+        match = _REVIEW.search(text)
+        if match and not text[:match.start()].endswith("\n\n"):
+            return ""
+    return match[1] if match and len(family(match[1])[0]) <= 110 else ""
+
+
+def _review_source(ctx, name: str) -> Path | None:
+    """The selected card travels in .bird_made. It wins even over a stale homonym in bird_out."""
+    from birds.harness.tools.actions import MADE_DIR
+
+    made = Path(ctx.workspace).resolve() / MADE_DIR
+    fallback = None
+    for path in _candidates(ctx.workspace):
+        if path.name.lower() != name.lower():
+            continue
+        if path.parent.parent == made:
+            return path
+        if fallback is None:
+            fallback = path
+    # A browser review never falls back to a project's attachment or a previous runner output.
+    return None if made.is_dir() else fallback
+
+
+def review_target(ctx) -> str:
+    """The exact original selected in the editor, or '' when absent or not a review."""
+    name = review_request(ctx)
+    if name and (source := _review_source(ctx, name)):
+        return source.name
+    return ""
+
+
+def review_error(name: str) -> guard.ToolError:
+    return guard.ToolError(
+        f"This review targets « {name} ». Use read_file and edit that original with path=\"{name}\" "
+        "or a revision written from it in this turn. Do not create another file from scratch."
+    )
+
+
+def resolve_for(ctx, asked: str, *, write: bool = False) -> tuple[Path, int, dict[int, Path]] | None:
+    """For an editor review a bare family name follows only the selected branch.
+
+    Other files and earlier versions remain readable as references. All versions
+    stay in the numbering map so a revision of v1 never overwrites an existing v2.
+    """
+    selected = review_request(ctx)
+    if not selected:
+        return resolve(ctx.workspace, asked)
+    name = re.split(r"[\\/]", str(asked or "").strip())[-1]
+    stem, ext, original = family(selected)
+    base, suffix, wanted = family(name)
+    if (stem.lower(), ext) != (base.lower(), suffix):
+        if write:
+            raise review_error(selected)
+        return resolve(ctx.workspace, asked)
+    explicit = bool(_VERSION.match(Path(name).stem))
+    if explicit and wanted != original and not write:
+        return resolve(ctx.workspace, asked)
+    source = _review_source(ctx, selected)
+    if not source:
+        raise guard.ToolError(f"The selected original « {selected} » is unavailable. Ask to reopen the exact file.")
+    got = versions(ctx.workspace, selected)
+    got[original] = source
+    from birds.harness.tools.files import OUT_DIR
+
+    made = set(getattr(ctx, "files", None) or [])
+    root = Path(ctx.workspace).resolve()
+    allowed = {original}
+    for version, path in got.items():
+        if version > original and path.parent == root / OUT_DIR and path.relative_to(root).as_posix() in made:
+            allowed.add(version)
+    v = wanted if explicit else max(allowed)
+    if v not in allowed:
+        raise review_error(selected)
+    return got[v], v, got
+
+
+def context_families(ctx) -> list[dict]:
+    """Do not show the model a newer, unrelated script as the basis for this revision."""
+    if not review_request(ctx):
+        return families(ctx.workspace)
+    name = review_target(ctx)
+    return [{"name": name, "latest": name, "versions": [family(name)[2]]}] if name else []
 
 
 def _read(path: Path) -> bytes:
@@ -241,13 +335,13 @@ CONTEXT = {
 def context_line(ctx, lang: str) -> str:
     """One fact for the turn's context note (agentfirst.context_note): which office files the conversation holds and
     which version is the newest. The model decides whether the message is about them."""
-    fams = families(ctx.workspace)[:6]
+    fams = context_families(ctx)[:6]
     if not fams:
         return ""
     lg = "en" if lang == "en" else "fr"
 
     def one(f: dict) -> str:
-        name = " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", f["name"]).split())[:80]
+        name = " ".join(re.sub(r"[«»\"()\[\]<>{}]", " ", f["name"]).split())[:120]
         if len(f["versions"]) == 1:
             return name
         return f"{name} (version {max(f['versions'])}, {len(f['versions'])} versions)"
@@ -276,7 +370,8 @@ def _next_path(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
         raise guard.ToolError("this file already has 99 versions")
     out = Path(ctx.workspace).resolve() / OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^\w.\- ]+", "", stem, flags=re.UNICODE).strip()[:80] or "document"
+    limit = 110 if review_request(ctx) else 80
+    safe = re.sub(r"[^\w.\- ]+", "", stem, flags=re.UNICODE).strip()[:limit] or "document"
     return out / f"{safe}-v{n}{ext}", n
 
 
@@ -389,6 +484,8 @@ def no_rebuild(ctx, tool: str) -> None:
     template, without the person's table, picture, notes or master, and the turn went to the canvas. A fact of the
     turn (what was edited), never the person's words."""
     ext = _MAKERS.get(tool)
+    if ext in (".docx", ".pptx") and (selected := review_request(ctx)):
+        raise review_error(selected)
     if not ext or not getattr(ctx, "agent_first", False):
         return
     name = next((e["name"] for e in getattr(ctx, "office_reports", None) or []
@@ -412,13 +509,15 @@ _AGAIN = ("Correct the operations as these reasons say and call edit_office_file
 
 
 def edit(agent, args: dict, run, ctx) -> str:
-    got = resolve(ctx.workspace, args["path"])
+    got = resolve_for(ctx, args.get("path", ""), write=True)
     if got is None:
         raise _not_found(ctx, args["path"])
     src, version, fam = got
     ops = list(args.get("operations") or [])
     before = _read(src)
     if not ops:
+        if review_request(ctx):
+            raise guard.ToolError(f"Give operations on « {src.name} ». An empty review would restore an older file.")
         if version == max(fam):
             raise guard.ToolError("no operation given: nothing to change (give operations, or name an earlier "
                                   "version such as « name-v2.ext » to restore it)")  # fmt: skip
@@ -460,7 +559,7 @@ def script(agent, args: dict, run, ctx) -> str:
         # not. The person's own attachments do not count (Agent._read_untrusted explains why).
         raise guard.ToolError("content from outside the conversation was read this turn: scripts are not run after "
                               "it. Use edit_office_file (operations by id) for this change.")  # fmt: skip
-    got = resolve(ctx.workspace, args["path"])
+    got = resolve_for(ctx, args.get("path", ""), write=True)
     if got is None:
         raise _not_found(ctx, args["path"])
     src, version, fam = got

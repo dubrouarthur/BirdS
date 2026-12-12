@@ -413,6 +413,8 @@ def _next_version(ctx, src: Path, got: dict[int, Path]) -> tuple[Path, int]:
     from birds.harness import officetools
     from birds.harness.tools.files import OUT_DIR
 
+    if officetools.review_request(ctx):
+        return officetools._next_path(ctx, src, got)
     stem, ext, _ = officetools.family(src.name)
     n = max(got) + 1
     out = Path(ctx.workspace).resolve() / OUT_DIR
@@ -426,7 +428,7 @@ def _base(ctx, path: str, kind: str) -> tuple[Path, int, dict, str, dict, bytes]
     from birds.harness import officetools
 
     k = KINDS[kind]
-    got = officetools.resolve(ctx.workspace, path)
+    got = officetools.resolve_for(ctx, path, write=True)
     if got is None or not str(path).lower().endswith("." + kind):
         names = [f["latest"] for f in officetools.families(ctx.workspace) if f["latest"].lower().endswith("." + kind)]
         raise guard.ToolError(f"no {k['what']} named « {path} » in this conversation"
@@ -434,6 +436,8 @@ def _base(ctx, path: str, kind: str) -> tuple[Path, int, dict, str, dict, bytes]
     src, version, fam = got
     found = current(ctx, src)
     if found is None:
+        if officetools.review_request(ctx):
+            raise guard.ToolError(f"« {src.name} » has no current script. Use edit_office_file on that exact file.")
         raise guard.ToolError(f"« {src.name} » has no {k['tool']} script that still makes it (a file given in the "
                               "conversation, or changed with edit_office_file since): change it with "
                               f"edit_office_file, or make a new one with {k['tool']} and no path")  # fmt: skip
@@ -453,7 +457,7 @@ def _st(ctx, kind: str) -> dict:
 
 
 def run(agent, args: dict, run_, ctx, kind: str) -> str:
-    from birds.harness import docrender, runner
+    from birds.harness import docrender, officetools, runner
 
     k = KINDS[kind]
     if not runner.configured(ctx.config):
@@ -466,6 +470,9 @@ def run(agent, args: dict, run_, ctx, kind: str) -> str:
     path = str(args.get("path") or "").strip()
     if not path and args.get("code") and st["runs"]:
         path = st.get("path", "")
+    if kind == "docx" and not path and (selected := officetools.review_request(ctx)):
+        if not (args.get("replace") and st["runs"] and st.get("path")):
+            raise officetools.review_error(selected)
     if not path:  # a file of this kind edited in place in this turn: a new one would lose the person's (no_rebuild)
         edited = next((e["name"] for e in getattr(ctx, "office_reports", None) or [] if isinstance(e, dict)
                        and str(e.get("name") or "").lower().endswith("." + kind)), "")  # fmt: skip
@@ -751,13 +758,13 @@ def context_line(ctx, lang: str) -> str:
 
     lg = "en" if lang == "en" else "fr"
     try:
-        fams = officetools.families(ctx.workspace)
+        fams = officetools.context_families(ctx)
     except Exception:  # noqa: BLE001
         return ""
     out = []
     for kind in ("docx", "xlsx"):
         for f in [x for x in fams if x["latest"].lower().endswith("." + kind)][::-1]:
-            got = officetools.resolve(ctx.workspace, f["latest"])
+            got = officetools.resolve_for(ctx, f["latest"])
             if got is None:
                 continue
             found = current(ctx, got[0])  # Bird's own file, unchanged since: never a third party's « script »
