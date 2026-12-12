@@ -49,6 +49,7 @@ from . import sso as sso_mod
 from . import webinar as webinar_mod
 from . import widgets as widgets_mod
 from .backends import (
+    IMG_MAX_BYTES,
     Backend,
     Cancelled,
     ChatRequest,
@@ -801,7 +802,6 @@ class ImageCache:
                 self._data.popitem(last=False)
 
 
-IMG_MAX_BYTES = 2_000_000
 # 16 Mpx is ample for a 640 px card. A small compressible file can still decode big (an 8000 x 5000 RGBA PNG of
 # 165 KB is 160 MB of pixels), so decoding is also bounded in concurrency.
 IMG_MAX_PIXELS = 16_000_000

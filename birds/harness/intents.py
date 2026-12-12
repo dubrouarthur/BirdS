@@ -1243,7 +1243,7 @@ _IMG_VERB = (
     r"i(?:'d| would)? (?:like|want|love) to see|let me see|pull up)"
 )
 _RX_IMG = re.compile(
-    r"^(?:" + _IMG_VERB + r"\s+)?(?:(?:une?|des|la|les|quelques|deux|trois|quatre|a|an|some|a few|few|the|any)\s+)?"
+    r"^(?:" + _IMG_VERB + r"\s+)?(?:(?:une?|des|la|les|quelques|deux|trois|quatre|[1-4]|one|two|three|four|a|an|some|a few|few|the|any)\s+)?"
     r"(?:(?:belles?|jolies?|vraies?|nice|real)\s+)?" + _IMG_NOUN + r"\s+(?:de\s+|du\s+|des\s+|d'|of\s+)(?P<s>.+)$",
     re.I,
 )

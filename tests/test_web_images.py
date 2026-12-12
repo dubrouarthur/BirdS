@@ -558,6 +558,9 @@ def test_free_pictures_when_pictures_were_asked_and_the_web_gave_none(monkeypatc
     calls = []
 
     def search(query, fetch, exclude, mid, deadline=None, judge=None, lang="", also=()):
+        from birds.web.server import IMG_MAX_BYTES
+
+        assert fetch.image_max_bytes == IMG_MAX_BYTES
         calls.append((query, list(exclude), lang))
         if len(calls) > 2:
             return None
@@ -578,3 +581,80 @@ def test_free_pictures_when_pictures_were_asked_and_the_web_gave_none(monkeypatc
     text = (Path(STATIC_DIR) / "i18n.js").read_text(encoding="utf-8")
     for key in ("webimg.free_title", "webimg.free_note"):
         assert text.count(f'"{key}"') == 2, key
+
+
+@pytest.mark.parametrize("lang,words,subject", [
+    ("fr", "Montre-moi 2 photos de la tour Eiffel", "tour Eiffel"),
+    ("en", "Show me two pictures of the Eiffel Tower", "Eiffel Tower"),
+])
+def test_agent_first_displays_verified_photos_despite_a_refusal(monkeypatch, lang, words, subject):
+    from birds.web import backends
+
+    lookups = []
+
+    def photo(agent, query, sign, lang, **kw):
+        lookups.append(query)
+        return [{"src": sign(f"https://upload.wikimedia.org/{n}.jpg"), "page": f"https://commons.wikimedia.org/{n}",
+                 "free": True, "licence": "CC BY 4.0", "credit": "Author"} for n in (1, 2)]
+
+    monkeypatch.setattr(backends, "free_pictures", photo)
+    monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
+    llm = FakeClient([call("web_search", query=subject),
+                      call("read_page", url="https://paris.fr/not-in-results"),
+                      ("Aucune image n’a pu être récupérée." if lang == "fr" else "No images could be retrieved.")]*2)
+    backend = HarnessBackend(llm, Tok(), config={"agent_first": True}, search=StaticBackend([
+        {"title": subject, "url": "https://fr.wikipedia.org/wiki/Tour_Eiffel", "snippet": "Paris."}
+    ]))
+    app = create_app(Settings(rate_limit=0, signing_secret=SECRET, signing="configured"), server_backend=backend)
+    with TestClient(app) as c:
+        events = sse(c.post("/api/chat", json={"messages": [{"role": "user", "content": words}], "lang": lang}))
+    ans = answer_of(events)
+    assert lookups == [subject]
+    assert len(ans["web_images"]) == 2 and ans["picture_subject"] == subject
+    assert all(pic["src"].startswith("/api/img?") and pic["credit"] for pic in ans["web_images"])
+    assert "2 photos" in ans["content"]
+    steps = [e for e in events if e["type"] == "step" and e.get("tool") == "read_page"]
+    assert steps and ("précaution" if lang == "fr" else "not verified") in steps[-1]["summary"]
+    assert "untrusted content" not in json.dumps(steps)
+    assert "2 credited photos" in str(llm.prompts) and "upload.wikimedia.org" not in str(llm.prompts)
+
+
+def test_photo_search_stays_within_the_persons_sources_and_excludes_private_data():
+    from birds.web import backends
+
+    for scope in ("public", "academic"):
+        assert not backends._photo_lookup_allowed("tour Eiffel", {"sources": scope})
+    assert backends._photo_lookup_allowed("tour Eiffel", {"sources": "web", "depth": "deep"})
+    for subject in ("bird@exemple.fr", "01 23 45 67 89 01", "https://example.com", ""):
+        assert not backends._photo_lookup_allowed(subject, None)
+    for words in ("Montre-moi des photos de mon équipe", "Génère une image de la tour Eiffel",
+                  "Ajoute une photo de la tour Eiffel à la présentation"):
+        assert not backends._picture_subject(words)
+
+
+def test_when_no_photos_are_found_bird_does_not_invent_an_access_refusal():
+    from birds.web import backends
+
+    message = "Aucune image n’a pu être récupérée, tous les sites refusent l’accès."
+    assert "refus" not in backends._photo_answer(message, [], "fr")
+    useful = "Je n’ai pas vérifié la date de prise de vue."
+    assert backends._photo_answer(useful, [{}], "fr") == useful
+    assert "Here’s a photo" in backends._photo_answer("I cannot display photos without access.", [{}], "en")
+
+
+def test_a_document_image_cannot_prime_the_gallery_cache_above_its_limit(monkeypatch):
+    from birds.harness import office_media as om
+    from birds.web.server import IMG_MAX_BYTES
+
+    seen = []
+
+    def fetch(http, cfg, url, *, max_bytes, timeout):
+        seen.append(max_bytes)
+        return "image/jpeg", b"picture"
+
+    monkeypatch.setattr(guard, "fetch_image", fetch)
+    url = "https://images.example.com/cache-isolation.jpg"
+    om.Fetcher.reset()
+    om.Fetcher(None, None).image(url)
+    om.Fetcher(None, None, image_max_bytes=IMG_MAX_BYTES).image(url)
+    assert seen == [4_000_000, 2_000_000]

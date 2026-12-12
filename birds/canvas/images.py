@@ -531,7 +531,8 @@ def _search_openverse(query: str, fetch, exclude: list[str] | None = None, mid: 
         return None
     want = want or q
     tries = [0]
-    key = ("openverse", q.lower(), tuple(sorted(exclude or [])), want.lower() if judge else None)
+    key = ("openverse", q.lower(), tuple(sorted(exclude or [])), want.lower() if judge else None,
+           getattr(fetch, "image_policy", None))
     hit, m = CACHE.get(key)
     if hit:
         _trace("openverse", q, "cache_hit" if m else "cache_miss")
@@ -619,7 +620,8 @@ def search_commons(query: str, fetch, exclude: list[str] | None = None, mid: str
         return None
     want = want or q
     tries = [0]
-    key = ("commons", q.lower(), tuple(sorted(exclude or [])), want.lower() if judge else None)
+    key = ("commons", q.lower(), tuple(sorted(exclude or [])), want.lower() if judge else None,
+           getattr(fetch, "image_policy", None))
     hit, cached = CACHE.get(key)
     if hit:
         _trace("commons", q, "cache_hit" if cached else "cache_miss")
@@ -737,7 +739,7 @@ def search_pexels(query: str, fetch, exclude: list[str] | None = None, mid: str 
     if not key or not q or fetch is None:
         _trace("pexels", q, "no_key" if not key else "skipped")
         return None
-    ck = ("pexels", q.lower(), tuple(sorted(exclude or [])))
+    ck = ("pexels", q.lower(), tuple(sorted(exclude or [])), getattr(fetch, "image_policy", None))
     hit, cached = CACHE.get(ck)
     if hit:
         return _renamed(cached, mid)

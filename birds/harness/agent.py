@@ -1212,6 +1212,12 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step, agent: bool =
     the tool's own message stays."""
     from birds.harness import toolerrors
 
+    if name == "read_page" and outcome == "blocked" and str(error).startswith("page suggested by untrusted content"):
+        summary = ("Bird skipped this link because it was not verified." if lang == "en"
+                   else "Bird a écarté ce lien non vérifié par précaution.")
+        step.info = {**(step.info or {}), "code": "page_unverified", "summary": summary, "retry": False}
+        return ("This URL was not opened. The website did not refuse access. Use an exact URL from the user's "
+                "message or a web_search result. Do not retry the same link or infer that other sites are blocked.")
     page = toolerrors.page_failure(str(getattr(error, "code", "") or ""), lang) if name == "read_page" else None
     if page is not None:  # the page itself (a scanned PDF, a cookie wall): a calm line; the model's text is kept
         step.info = {**(step.info or {}), "code": "page_" + page["code"], "summary": page["summary"], "retry": False}
@@ -1347,6 +1353,8 @@ class Hooks:
     # The page places it in the trace before the step ``at``: search, pages read, code run and what the model
     # thought between them, in the order they happened
     on_thought: Callable[[dict], None] | None = None
+    # Optional credited pictures for a web search. The UI supplies the subject from the person's own request.
+    on_picture_search: Callable[[], tuple[str, int]] | None = None
 
 
 THOUGHT_CHARS = 6000  # of one reasoning kept in the trace (the model's context keeps it whole)
@@ -2803,6 +2811,11 @@ class Agent:
                                                    office=bool(ctx.office), deck=deck_native, docs=docs_native)
             if hint_line:
                 messages[-1]["content"] += hint_line
+            if hooks.on_picture_search and not run.privacy:
+                messages[-1]["content"] += (
+                    "\n(Bird : web_search recherche aussi des photos avec leurs crédits. Vérifie son résultat.)"
+                    if lg == "fr" else
+                    "\n(Bird: web_search also searches for credited photos. Check its result.)")
             messages[-1]["content"] += agentfirst.context_note(ctx, run.lang)
             af_rounds = 0
             # Bird's computer is never withdrawn by the words of the request (turnchecks.native_first): the owner's
@@ -4948,6 +4961,17 @@ class Agent:
                 # the chart this step drew (public statistics...): kept on the step (not a field: never serialized)
                 # so a front end can show it even if the model then fails
                 step.chart_spec = next((c for c in ctx.charts if c.get("id") == step.info["chart"]), None)
+        if (name == "web_search" and self.hooks.on_picture_search and not run.privacy and not run.picture_subject
+                and step.decision == "allow" and (not step.error or str(step.error).startswith("Search unavailable"))):
+            run.picture_subject, count = self.hooks.on_picture_search()
+            step.info["credited_images"] = count
+            if count:
+                result += (f"\nBird found {count} credited photos for the requested subject. They are displayed below "
+                           "your answer with sources. Respond briefly. No more tools are needed to display them. "
+                           "Do not invent captions, visual details or image links.")
+            else:
+                result += ("\nNo verified photo from the image libraries. This does not imply access was refused. "
+                           "Use the exact links returned by search for alternative pages.")
         step.seconds = round(time.monotonic() - t0, 3)
         self.audit.log(
             "tool_call",

@@ -391,8 +391,9 @@ class Fetcher:
     caps, no cookie). Tests pass a fake with the same two methods. The same search or the same picture asked twice
     within 10 minutes (two slides, a cover and a slide, « une autre image ») is fetched once (``_Once``)."""
 
-    def __init__(self, http, cfg):
+    def __init__(self, http, cfg, *, image_max_bytes: int = 4_000_000):
         self.http, self.cfg = http, cfg
+        self.image_max_bytes = image_max_bytes
 
     @staticmethod
     def reset() -> None:
@@ -406,13 +407,17 @@ class Fetcher:
         return repr((tuple(getattr(c, "allowed_ports", ()) or ()), tuple(getattr(c, "allow_domains", ()) or ()),
                      tuple(getattr(c, "deny_domains", ()) or ()), bool(getattr(c, "pin_dns", True))))  # fmt: skip
 
+    @property
+    def image_policy(self) -> tuple[str, int]:
+        return self._policy(), self.image_max_bytes
+
     def image(self, url: str) -> bytes:
-        return _IMAGES.get(f"{self._policy()}|{url}", lambda: self._image(url))
+        return _IMAGES.get(f"{self.image_policy}|{url}", lambda: self._image(url))
 
     def _image(self, url: str) -> bytes:
         from birds.harness import guard
 
-        _, raw = guard.fetch_image(self.http, self.cfg, url, max_bytes=4_000_000, timeout=8.0)
+        _, raw = guard.fetch_image(self.http, self.cfg, url, max_bytes=self.image_max_bytes, timeout=8.0)
         return raw
 
     def user_agent(self, url: str) -> str:

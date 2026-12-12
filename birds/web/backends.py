@@ -246,6 +246,7 @@ def pick_web_images(run, answer: str, request_text: str, sources: list[dict], si
 
 FREE_PICTURES = 2  # free-licence pictures searched for an answer that asked for pictures and got none from the web
 FREE_PICTURE_SECONDS = 6.0
+IMG_MAX_BYTES = 2_000_000  # shared with /api/img so the gallery never selects a larger original
 
 
 def free_pictures(agent, subject: str, sign, lang: str = "fr", want: int = FREE_PICTURES,
@@ -260,7 +261,7 @@ def free_pictures(agent, subject: str, sign, lang: str = "fr", want: int = FREE_
     from birds.canvas import images
     from birds.harness import office_media as om
 
-    fetch = om.Fetcher(getattr(agent, "http", None), agent.cfg)
+    fetch = om.Fetcher(getattr(agent, "http", None), agent.cfg, image_max_bytes=IMG_MAX_BYTES)
     until = time.monotonic() + seconds
     out: list[dict] = []
     exclude: list[str] = []
@@ -273,7 +274,7 @@ def free_pictures(agent, subject: str, sign, lang: str = "fr", want: int = FREE_
             m = None
         if m is None or not str(m.src).startswith("https://") or not m.licence:
             break
-        exclude.append(m.source)
+        exclude.append(m.source or m.src)
         page = m.source if m.source.startswith("https://") else ""
         out.append({"src": sign(m.src), "page": page, "title": m.title[:120] or subject[:120],
                     "domain": (urlsplit(page).hostname or "").removeprefix("www."), "alt": (m.title or subject)[:160],
@@ -286,6 +287,37 @@ def _picture_subject(words: str) -> str:
 
     got = intents.images(words)
     return str(got.args["query"]) if got else ""
+
+
+def _photo_lookup_allowed(subject: str, search) -> bool:
+    """Image banks are third parties outside the public/academic source filters."""
+    from birds.harness import guard, safety
+    from birds.harness.tools import scope, web
+
+    return bool(subject and (scope.parse(search) or {}).get("sources", "web") == "web"
+                and not safety.is_adult_text(subject) and not web._SECRET_SHAPED.search(subject)
+                and guard.redact(subject) == subject and not re.search(r"[@/:=]|\d{7}", subject))
+
+
+_PHOTO_REFUSAL = re.compile(
+    r"\b(?:aucune? (?:photos?|images?|clichés?)|pas (?:de |d['’])(?:photos?|images?|clichés?)|"
+    r"je (?:ne |n['’])(?:peux|parviens|suis|ai)\b.{0,55}(?:images?|photos?|clichés?)|"
+    r"refuse\w* l['’]accès|(?:can['’]t|cannot|couldn['’]t|could not|was unable|unable to)\b.{0,55}"
+    r"(?:images?|photos?|pictures?)|no (?:images?|photos?|pictures?)|access (?:denied|blocked))\b", re.I
+)
+
+
+def _photo_answer(content: str, pictures: list[dict], lang: str) -> str:
+    """Don't display the model's blanket refusal alongside actual results or blame a site we didn't visit."""
+    if not _PHOTO_REFUSAL.search(content):
+        return content
+    if pictures:
+        if len(pictures) == 1:
+            return _t(lang, "Voici une photo avec sa source.", "Here’s a photo with its source.")
+        return _t(lang, f"Voici {len(pictures)} photos avec leurs sources.",
+                  f"Here are {len(pictures)} photos with their sources.")
+    return _t(lang, "Je n’ai trouvé aucune photo que je puisse afficher avec sa source.",
+              "I couldn’t find a photo I could display with its source.")
 
 
 def api_record(workspace: Path, names: list[str], run, *, whole: bool = False) -> dict:
@@ -4234,6 +4266,7 @@ class HarnessBackend:
             if studio is not None and request.resume is not None:
                 ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
+            credited: list[dict] = []
             words = ""  # the user's own words (a resumed confirmation has none of its own)
             if request.resume is not None:
                 if request.resume.get("k") not in ("harness", "crew", "work"):
@@ -4495,6 +4528,21 @@ class HarnessBackend:
                             agent._search_scope = request.search  # the person's search sources and speed (tools/scope.py)
                             plain = studio is None and not api and data_prep is None
                             steer = None
+                            if af and not joined and self.search is not None and ctx.sign_image and "web_search" in agent._allowed():
+                                # Only an allowed search chosen by the model triggers this lookup. Never take
+                                # the subject from generated queries, an uploaded file or a previous tool result.
+                                subject_ask = _picture_subject(own_words(last["content"]))
+                                if _photo_lookup_allowed(subject_ask, request.search):
+                                    def photos():
+                                        if not ctx.cancel.is_set():
+                                            try:
+                                                credited.extend(free_pictures(agent, subject_ask, ctx.sign_image, rl,
+                                                                              seconds=min(6, ctx.seconds_left() - 3)))
+                                            except Exception:  # an optional service cannot discard the web results
+                                                pass
+                                        return subject_ask, len(credited)
+
+                                    hooks.on_picture_search = photos
                             if af:  # « Envoyer maintenant à l'agent »: an inbox for this turn, read between two steps
                                 import secrets
 
@@ -4722,8 +4770,10 @@ class HarnessBackend:
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             widgets = self._widgets(run, request, ctx, out, draft)
             subject = getattr(run, "picture_subject", "") or _picture_subject(request_words)
-            web_pictures = pick_web_images(run, answer_text, request_words, sources, ctx.sign_image, subject=subject)
-            if not web_pictures and getattr(run, "picture_subject", "") and run.stop_reason == "answer":
+            web_pictures = (credited if credited and run.stop_reason == "answer" else
+                            pick_web_images(run, answer_text, request_words, sources, ctx.sign_image, subject=subject))
+            if (not web_pictures and getattr(run, "picture_subject", "") and run.stop_reason == "answer"
+                    and not hooks.on_picture_search and _photo_lookup_allowed(subject, request.search)):
                 # pictures were asked (the router's « images »), the web gave none: the free-licence banks
                 web_pictures = free_pictures(agent, run.picture_subject, ctx.sign_image, run.lang or lang)
             stop_reason, fallback = tidied.stop_reason, None
@@ -4741,6 +4791,8 @@ class HarnessBackend:
                 rejected = [a for s in run.steps for a in ((getattr(s, "info", None) or {}).get("rejected") or [])]
                 content = answer_checks.clean_draft_answer(content, draft, rejected)
             content, script_hit = answer_checks.fix_foreign_script(content, run.lang, request_words, draft)
+            if getattr(run, "picture_subject", "") and run.stop_reason == "answer" and not files and not widgets:
+                content = _photo_answer(content, web_pictures, run.lang or lang)
             if script_hit:  # counted in the live evals (the answer event's « tidy » repairs)
                 tidied.repairs.append("foreign_script")
             # the brand guard (birds/harness/brandguard.py), here and in the Agent's own answers and streams

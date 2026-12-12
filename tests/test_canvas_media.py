@@ -173,6 +173,15 @@ def test_named_monument_keeps_its_name_and_uses_commons_photos_in_both_languages
     assert images.variants("pont de Brooklyn", "fr") == ["pont de Brooklyn", "pont Brooklyn"]
 
 
+def test_a_prepared_photo_respects_the_next_consumers_fetch_policy():
+    f = Fake(commons=[_page("Tour Eiffel Wikimedia Commons")])
+    f.image_policy = ("documents", 4_000_000)
+    assert images.search_web("tour Eiffel", f, lang="fr")
+    f.image_policy = ("gallery", 2_000_000)
+    f.commons = []
+    assert images.search_web("tour Eiffel", f, lang="fr") is None
+
+
 def test_monument_search_respects_rate_limits_and_stops_before_another_request(monkeypatch):
     from types import SimpleNamespace
 
