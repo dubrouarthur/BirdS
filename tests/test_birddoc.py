@@ -130,3 +130,24 @@ def test_too_many_fields_is_refused_and_a_field_shows_highlighted(tmp_path):
         body = z.read("word/document.xml").decode()
     assert "[Nom du responsable]" in body and 'w:highlight w:val="yellow"' in body
     assert io.BytesIO(open(out, "rb").read()).getbuffer().nbytes > 5000
+
+
+def test_blanks_never_stand_for_figures_or_content(tmp_path):
+    # live 12/12/2026 (after 1): a report of « [Nombre] » key figures, a chart of 12 and 18 « {{unité}} » and a
+    # table of « [Action 1] | [Date] | [Résultat] »: a form, not a report; refused with the fix
+    d = Doc("Rapport", kind="report", folder=str(tmp_path))
+    d.heading("L'année", 1)
+    d.kpis([("{{Nombre}}", "adhérents"), ("{{Montant}}", "budget")])
+    d.chart("column", ["{{Année N-1}}", "{{Année N}}"], {"Indicateur": [12, 18]}, unit="{{unité}}")
+    d.table(["Action", "Période", "Résultat"], [["{{Action 1}}", "{{Date}}", "{{Résultat}}"],
+                                                ["{{Action 2}}", "{{Date}}", "{{Résultat}}"]])
+    with pytest.raises(DocError) as e:
+        d.save()
+    text = str(e.value)
+    assert "is no figure" in text and "draws figures nobody gave" in text and "the rows are named by fields" in text
+    ok = Doc("Rapport", kind="report", folder=str(tmp_path))
+    ok.heading("L'année", 1)
+    ok.para("L'association compte {{nombre d'adhérents}} adhérents.")  # a field inside a real sentence: fine
+    ok.table(["Activité", "Bénévoles", "Heures"], [["Accueil", "{{nombre}}", "{{heures}}"],
+                                                  ["Animation", "{{nombre}}", "{{heures}}"]])  # real rows, their values
+    ok.save()

@@ -34,9 +34,10 @@ LICENCES = (("wikipedia.org", "CC BY-SA 4.0"), ("wikidata.org", "CC0"), ("insee.
             ("europa.eu", "CC BY 4.0"), ("worldbank.org", "CC BY 4.0"))  # fmt: skip
 
 
-def complete(doc: dict, run, lang: str, repairs: list[str], words: str = "") -> dict:
+def complete(doc: dict, run, lang: str, repairs: list[str], words: str = "", open_canvas: dict | None = None) -> dict:
     """``doc`` (kind doc, made from the turn's make_document call) completed in place; returns what the caller
-    keeps on the canvas entry: {'next': chips, 'charts': placed}."""
+    keeps on the canvas entry: {'next': chips, 'charts': placed}. ``open_canvas``: the deliverable open in the
+    canvas, whose figures came from earlier turns (a whole document written again keeps them)."""
     if doc.get("kind") != "doc":
         return {}
     step = next((s for s in reversed(getattr(run, "steps", []) or []) if s.tool == "make_document" and not s.error
@@ -45,11 +46,22 @@ def complete(doc: dict, run, lang: str, repairs: list[str], words: str = "") -> 
         return {}
     lg = "en" if lang == "en" else "fr"
     results = tool_texts(run)
-    dropped = check(doc, words, results, run)
+    known = [words, *said_before(run)]
+    if isinstance(open_canvas, dict) and isinstance(open_canvas.get("doc"), dict):
+        known.append(json.dumps(open_canvas["doc"].get("blocks") or [], ensure_ascii=False))
+    dropped = check(doc, "\n".join(known), results, run)
     if dropped:
         repairs.append(f"{dropped} sentence(s) or point(s) with a figure no tool gave removed")
-    placed = place_charts(doc, step.arguments, run, lg, repairs)
-    sources(doc, run, lg, repairs)
+    from . import templates
+
+    tid = templates.pick(doc.get("template"), words, str(doc.get("title") or ""))[0]
+    if (templates.TEMPLATES.get(tid) or templates.TEMPLATES[templates.DEFAULT]).letter:
+        # a letter stays a letter (review 12/12/2026: a « Sources » section was added under « Je vous prie
+        # d'agréer… »): no chart nor list of sources put into it; its figures are still checked above
+        placed: list[str] = []
+    else:
+        placed = place_charts(doc, step.arguments, run, lg, repairs)
+        sources(doc, run, lg, repairs)
     out: dict = {"charts": placed}
     nxt = (getattr(step, "info", None) or {}).get("next")
     if isinstance(nxt, list) and nxt:

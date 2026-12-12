@@ -1,0 +1,62 @@
+[
+ {
+  "tag": "cv-1280-light",
+  "has": true,
+  "pages": 1,
+  "loaded": 1,
+  "alts": [
+   "Page 1 sur 1. [Prénom Nom] Développeuse web junior [e-mail] "
+  ],
+  "labels": [
+   "Page 1 sur 1"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "cv-1280-dark",
+  "has": true,
+  "pages": 1,
+  "loaded": 1,
+  "alts": [
+   "Page 1 sur 1. [Prénom Nom] Développeuse web junior [e-mail] "
+  ],
+  "labels": [
+   "Page 1 sur 1"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "cv-360-light",
+  "has": true,
+  "pages": 1,
+  "loaded": 1,
+  "alts": [
+   "Page 1 sur 1. [Prénom Nom] Développeuse web junior [e-mail] "
+  ],
+  "labels": [
+   "Page 1 sur 1"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ },
+ {
+  "tag": "cv-360-dark",
+  "has": true,
+  "pages": 1,
+  "loaded": 1,
+  "alts": [
+   "Page 1 sur 1. [Prénom Nom] Développeuse web junior [e-mail] "
+  ],
+  "labels": [
+   "Page 1 sur 1"
+  ],
+  "download": true,
+  "hscroll": false,
+  "errors": []
+ }
+]

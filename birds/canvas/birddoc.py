@@ -819,11 +819,12 @@ class Doc:
         if cells and empty > cells / 3:
             self.problems.append(f"{where}: {empty} of {cells} cells are empty or « — »: keep the columns you can "
                                  "fill, or write a field {{…}} where the person fills a value in")  # fmt: skip
-        holes = sum(1 for r in rows for c in r if _only_field(str(c)))
-        if rows and holes > sum(len(r) for r in rows) / 2:
-            self.problems.append(f"{where}: {holes} of the table's cells are fields: a grid of blanks is a form, not "
-                                 "content — write the rows you know (the usual items, the method, the steps), keep "
-                                 "a field only for a value the person alone has, or leave the table out")  # fmt: skip
+        # rows named by fields (« [Action 1] | [Date] | [Résultat] ») are a form, not content; real rows whose
+        # values the person fills in (« Accueil | {{heures}} ») are a table they asked for (live 12/12/2026)
+        if rows and sum(1 for r in rows if r and _only_field(str(r[0]))) > len(rows) / 2:
+            self.problems.append(f"{where}: the rows are named by fields: a grid of blanks is a form, not content — "
+                                 "name the rows yourself (the usual items, activities, steps) and keep a field only "
+                                 "for a value the person alone has, or leave the table out")  # fmt: skip
         for h in header:
             self._check(where, "header", h, 8)
         numeric = [bool(rows) and all(_num(r[j]) or NUMERIC.match(str(r[j])) or str(r[j]).strip() == "" for r in rows
