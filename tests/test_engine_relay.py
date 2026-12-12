@@ -210,13 +210,99 @@ def test_tokens_per_hour_and_per_day():
 
 
 def test_one_generation_per_machine_waits_then_refuses():
-    r, clock = make(slot_wait_s=3)
+    logs = []
+    r, clock = make(slot_wait_s=3, logs=logs)
     held = r._try_hold(R.verify(KEY, tok(now=clock()), now=clock()))
     assert held is not None
     rep = r.complete("Bearer " + tok(now=clock()), BODY)
     assert rep.status == 429 and rep.body["error"]["code"] == "busy"
+    assert json.loads(logs[-1])["slot_retries"] == 3
     r._release(held)
     assert r.complete("Bearer " + tok(now=clock()), BODY).status == 200
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_store_round_trips_before_model_and_after_release(stream):
+    batches, logs, arrivals = [], [], []
+    clock = Clock(t=0)
+
+    def upstream(out):
+        arrivals.append((len(batches), clock()))
+        return FakeUpstream(lines=STREAM)(out)
+
+    r, _ = make(upstream, clock=clock, logs=logs, slots=2)
+    remote = R.MemoryCounters(clock)
+
+    def pipeline(commands):
+        batches.append([cmd[0] for cmd in commands])
+        clock.sleep(0.1)
+        return remote.pipeline(commands)
+
+    r.counters.store = SimpleNamespace(pipeline=pipeline)
+    body = json.dumps({**json.loads(BODY), "stream": stream}).encode()
+    reply = r.complete("Bearer " + tok(now=clock()), body)
+    assert reply.status == 200
+    if stream:
+        assert b"[DONE]" in b"".join(reply.stream)
+    assert arrivals == [(3, pytest.approx(0.3))]
+    assert batches[1:4] == [["INCRBY"] * 2, ["EXPIREAT"] * 2, ["INCRBY"] * 2]
+    assert len(batches) == 5  # admission, reserve, confirm, release, usage
+    rec = json.loads(logs[-1])
+    assert (rec["admit_ms"], rec["waited_ms"], rec["slot_retries"]) == (100, 300, 0)
+
+
+@pytest.mark.parametrize("same_machine", [False, True])
+def test_refusal_does_not_renew_a_live_hold_or_leak_a_zero_key(same_machine):
+    clock = Clock()
+    counters = R.Counters(None, clock=clock)
+    slots = 2 if same_machine else 1
+    held = counters.acquire([("first", 1), ("global", slots)])
+    assert held is not None
+    clock.sleep(R.BUSY_TTL - 1)
+    other = "first" if same_machine else "second"
+    assert counters.acquire([(other, 1), ("global", slots)]) is None
+    assert counters.run([["GET", "first"], ["GET", "global"]]) == ["1", "1"]
+    clock.sleep(2)
+    assert counters.run([["GET", "first"], ["GET", "global"]]) == [None, None]
+    clock.sleep(R.BUSY_TTL)
+    assert counters.run([["GET", other]]) == [None]
+
+
+def test_local_hold_does_not_release_a_recovered_remote_store():
+    clock = Clock()
+    remote = R.MemoryCounters(clock)
+    counters = R.Counters(remote, clock=clock)
+    remote_hold = counters.acquire([("slot", 1)])
+    assert remote_hold is not None
+
+    def offline(commands):
+        raise OSError("down")
+
+    counters.store = SimpleNamespace(pipeline=offline)
+    local_hold = counters.acquire([("slot", 1)])
+    assert local_hold is not None
+    clock.sleep(10)
+    counters.store = remote
+    counters.refresh(local_hold)
+    counters.release(local_hold)
+    assert counters.run([["GET", "slot"]]) == ["1"]
+    assert counters.local.pipeline([["GET", "slot"]]) == ["0"]
+    clock.sleep(R.BUSY_TTL - 9)
+    assert counters.run([["GET", "slot"]]) == [None]
+
+
+def test_missing_hold_between_increment_and_expiry_releases_only_live_keys():
+    clock = Clock()
+    remote = R.MemoryCounters(clock)
+
+    def pipeline(commands):
+        if commands[0][0] == "EXPIREAT":
+            remote.store.data.pop("machine", None)
+        return remote.pipeline(commands)
+
+    counters = R.Counters(SimpleNamespace(pipeline=pipeline), clock=clock)
+    assert counters.acquire([("machine", 1), ("global", 2)]) is None
+    assert counters.run([["GET", "machine"], ["GET", "global"]]) == [None, "0"]
 
 
 def test_global_slots_and_stale_hold_expires():

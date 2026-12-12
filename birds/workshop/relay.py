@@ -46,6 +46,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from typing import Protocol
 
 PREFIX = "bt1"
 MAX_TTL = 2 * 3600  # seconds a token may live, whatever the turn's budget says
@@ -181,6 +182,18 @@ class MemoryCounters:
         return self.store.pipeline(commands)
 
 
+class CounterStore(Protocol):
+    def pipeline(self, commands: list[list]) -> list: ...
+
+
+@dataclass(frozen=True)
+class Hold:
+    """Keep the original store, including when a local fallback outlives an outage."""
+
+    keys: tuple[str, ...]
+    store: CounterStore = field(repr=False)
+
+
 class Counters:
     """The relay's counters over a quota store (``pipeline([[cmd, key, …], …]) -> results``). A store that fails
     lets the request through on the in-process counters (never a refusal for a failed store), and says so in the
@@ -192,14 +205,17 @@ class Counters:
         self.clock = clock
         self.failed = 0
 
-    def run(self, commands: list[list]) -> list:
+    def _pipeline(self, commands: list[list]) -> tuple[list, CounterStore]:
         try:
             got = self.store.pipeline(commands) if self.store is not None else None
             if got is not None:
-                return got
+                return got, self.store
         except Exception:  # noqa: BLE001 - network, timeout, odd answer: the local counters decide
             self.failed += 1
-        return self.local.pipeline(commands)
+        return self.local.pipeline(commands), self.local
+
+    def run(self, commands: list[list]) -> list:
+        return self._pipeline(commands)[0]
 
     @staticmethod
     def k(*parts) -> str:
@@ -242,24 +258,63 @@ class Counters:
             raise Refused(429, "tokens_per_day")
 
     # --- concurrency: a hold that expires by itself (a request that died never blocks for long)
-    def acquire(self, key: str, limit: int) -> bool:
-        if limit <= 0:
-            return True
-        got = self.run([["INCRBY", key, 1]])
-        if self._int(got[0]) <= limit:
-            self.run([["EXPIREAT", key, int(self.clock()) + BUSY_TTL]])
-            return True
-        self.run([["INCRBY", key, -1]])  # the expiry is not refreshed by a refusal: a stale hold ends on its own
-        return False
+    def _held(self, hold: Hold, commands: list[list]) -> list | None:
+        try:
+            return hold.store.pipeline(commands)
+        except Exception:  # noqa: BLE001 - never undo someone else's hold on a different store
+            self.failed += 1
+            return None
 
-    def refresh(self, key: str) -> None:
-        self.run([["EXPIREAT", key, int(self.clock()) + BUSY_TTL]])
+    def acquire(self, holds: list[tuple[str, int]]) -> Hold | None:
+        # Always reserve in machine / global order. Each INCRBY returns its own
+        # position even on stores where the pipeline is not a transaction.
+        active = [(key, limit) for key, limit in holds if limit > 0]
+        keys = tuple(key for key, _ in active)
+        if not keys:
+            return Hold((), self.local)
+        got, store = self._pipeline([["INCRBY", key, 1] for key in keys])
+        hold = Hold(keys, store)
+        values = [self._int(v) for v in got]
+        if all(1 <= v <= limit for (_, limit), v in zip(active, values, strict=True)):
+            confirmed = self.refresh(hold)
+            if confirmed is None:  # safe to repeat an expiry, never repeat an increment
+                confirmed = self.refresh(hold)
+            if confirmed is not None and all(self._int(v) == 1 for v in confirmed):
+                return hold
+            # A hold can expire between the two calls. Only release live keys.
+            live = keys if confirmed is None else tuple(
+                k for k, v in zip(keys, confirmed, strict=True) if self._int(v) == 1
+            )
+            self.release(Hold(live, store))
+            return None
+        # Undo *all* reservations. A refusal must not keep an abandoned hold
+        # alive. Only a key that started at zero needs a garbage-collection TTL.
+        undo = [["INCRBY", key, -1] for key in keys]
+        expires = int(self.clock()) + BUSY_TTL
+        undo.extend(["EXPIREAT", key, expires] for key, v in zip(keys, values, strict=True) if v == 1)
+        self._held(hold, undo)
+        return None
 
-    def release(self, key: str) -> None:
-        got = self.run([["INCRBY", key, -1]])
-        v = self._int(got[0])
-        if v < 0:  # the hold had expired meanwhile: never below zero
-            self.run([["INCRBY", key, -v]])
+    def refresh(self, hold: Hold) -> list | None:
+        if not hold.keys:
+            return []
+        expires = int(self.clock()) + BUSY_TTL
+        return self._held(hold, [["EXPIREAT", key, expires] for key in hold.keys])
+
+    def release(self, hold: Hold) -> None:
+        if not hold.keys:
+            return
+        got = self._held(hold, [["INCRBY", key, -1] for key in hold.keys])
+        if got is None:
+            return
+        # Two expired requests can release concurrently. Undo just our own
+        # decrement, never another request's correction.
+        fix = []
+        for key, v in zip(hold.keys, got, strict=True):
+            if self._int(v) < 0:
+                fix.extend([["INCRBY", key, 1], ["EXPIREAT", key, int(self.clock()) + BUSY_TTL]])
+        if fix:
+            self._held(hold, fix)
 
     # --- usage of a turn (read by the driver at the turn's end) and the quotas' totals
     def record(self, c: Claims, usage: dict) -> None:
@@ -504,7 +559,9 @@ class Relay:
                 raise Refused(400, "bad_request") from None
             if not isinstance(req, dict) or not isinstance(req.get("messages"), list) or not req["messages"]:
                 raise Refused(400, "bad_request")
+            admission = self.monotonic()
             self.counters.admit(c, rpm=self.cfg.rpm, tokens_hour=self.cfg.tokens_hour, tokens_day=self.cfg.tokens_day)
+            rec.update(admit_ms=round((self.monotonic() - admission) * 1000), slot_retries=0)
             out, meta = shape(req, self.cfg, self.served)
             rec.update(meta)
         except Refused as e:
@@ -521,27 +578,20 @@ class Relay:
             holds.append((Counters.k("slots"), self.cfg.slots))
         return holds
 
-    def _try_hold(self, c: Claims) -> list[str] | None:
-        got = []
-        for key, limit in self._holds(c):
-            if not self.counters.acquire(key, limit):
-                for k in got:
-                    self.counters.release(k)
-                return None
-            got.append(key)
-        return got
+    def _try_hold(self, c: Claims) -> Hold | None:
+        return self.counters.acquire(self._holds(c))
 
-    def _release(self, keys: list[str]) -> None:
-        for k in keys:
-            try:
-                self.counters.release(k)
-            except Exception:  # noqa: BLE001 - a hold expires by itself
-                pass
+    def _release(self, hold: Hold) -> None:
+        try:
+            self.counters.release(hold)
+        except Exception:  # noqa: BLE001 - a hold expires by itself
+            pass
 
     def _whole(self, c: Claims, out: dict, rec: dict, t0: float) -> Reply:
         deadline = self.monotonic() + self.cfg.slot_wait_s
         held = self._try_hold(c)
         while held is None and self.monotonic() < deadline:
+            rec["slot_retries"] += 1
             self.sleep(1.0)
             held = self._try_hold(c)
         rec["waited_ms"] = int((self.monotonic() - t0) * 1000)
@@ -587,7 +637,7 @@ class Relay:
     def _stream(self, c: Claims, out: dict, rec: dict, t0: float) -> Iterator[bytes]:
         """The SSE answer: keep-alive comments while waiting for a slot and during the prefill, the model server's
         lines passed through as they come, an error event if anything breaks after the headers were sent."""
-        held: list[str] | None = None
+        held: Hold | None = None
         usage: dict = {}
         up = None
         keepalives = 0
@@ -597,6 +647,7 @@ class Relay:
             held = self._try_hold(c)
             last = self.monotonic()
             while held is None and self.monotonic() < deadline:
+                rec["slot_retries"] += 1
                 self.sleep(1.0)
                 if self.monotonic() - last >= KEEPALIVE_S:
                     keepalives += 1
@@ -646,8 +697,7 @@ class Relay:
                     ln = q.get(timeout=KEEPALIVE_S)
                 except queue.Empty:
                     keepalives += 1
-                    for k in held:
-                        self.counters.refresh(k)
+                    self.counters.refresh(held)
                     yield b": keep-alive\n\n"
                     continue
                 if not ln:
