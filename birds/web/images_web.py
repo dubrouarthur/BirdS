@@ -149,6 +149,8 @@ def card(w) -> dict | None:
     left, limit = _int(w.get("left"), 0, 100_000), _int(w.get("limit"), 1, 100_000)
     if left is not None and limit is not None:
         out["left"], out["limit"] = left, limit
+        if resets := _int(w.get("resets"), 1, 2**33):
+            out["resets"] = resets
     return out
 
 

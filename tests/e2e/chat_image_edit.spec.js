@@ -12,7 +12,7 @@ function answer(version, jpeg) {
     type: "image", v: 1, state: "ok", id: "00112233", file: name(version), version, title,
     width: 900, height: 900, aspect: "square", alt: title, prompt: "Summer poster", source: {},
     history: version === 2 ? [{ version: 1, file: name(1), title: "Festival d’été" }] : [],
-    left: 0, limit: 1,
+    left: 0, limit: 1, resets: Math.floor(Date.now() / 1000) + 3600,
   };
   return {
     type: "answer", content: title, stop_reason: "answer", widgets: [widget],
@@ -34,7 +34,8 @@ async function scenario(browser, lang) {
     external.push(url.origin);
     return route.abort();
   });
-  await p.route("**/api/health*", async route => {
+  // Only the local demo needs the image tool enabled. A deployed build must advertise it itself.
+  if (["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname)) await p.route("**/api/health*", async route => {
     const res = await route.fetch();
     const data = await res.json();
     data.tools = [...data.tools, "generate_image"];
@@ -42,7 +43,7 @@ async function scenario(browser, lang) {
   });
   const health = p.waitForResponse(r => r.url().includes("/api/health"));
   await p.goto(base);
-  await health;
+  assert.ok((await (await health).json()).tools.includes("generate_image"));
   const jpeg = await p.evaluate(() => {
     const c = document.createElement("canvas");
     c.width = c.height = 900;
@@ -72,6 +73,7 @@ async function scenario(browser, lang) {
   const submit = dialog.locator('[data-act="image-submit"]');
   await cards.first().locator(".image-picture").waitFor();
   assert.match(await cards.first().innerText(), phone ? /image du jour/ : /image for today/);
+  assert.match(await cards.first().innerText(), /Word.*PowerPoint.*\d\d:\d\d/);
   assert.equal(await p.locator("#image-edit-css").count(), 0);
   await p.fill("#composer-input", "Mon brouillon");
   await cards.first().locator('[data-act="image-edit"]').click();

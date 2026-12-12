@@ -202,6 +202,12 @@ test("one daily image reads as a singular limit on the image and quota card", ()
     const ok = renderImage({ ...W, limit: 1, left: 0 }, turnOf(W.file));
     const q = renderImage({ type: "image", state: "quota", cap: "person", tier: "pro", limit: 1, resets: 1735689600 }, turnOf());
     assert.match(texts(ok), re);
+    const now = Math.floor(Date.now() / 1000);
+    const current = renderImage({ ...W, limit: 1, left: 0, resets: now + 3600 }, turnOf(W.file));
+    assert.match(texts(current), /Word.*PowerPoint.*\d\d:\d\d/);
+    const previous = renderImage({ ...W, limit: 1, left: 0, resets: now - 1 }, turnOf(W.file));
+    assert.doesNotMatch(texts(previous), re);
+    assert.ok(previous.querySelector("img"));
     assert.match(texts(q), used);
     assert.doesNotMatch(texts(q), /1 (images|pictures)|Qwen/);
   }

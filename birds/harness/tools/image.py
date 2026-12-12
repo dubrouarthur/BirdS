@@ -311,6 +311,8 @@ def generate_image(args: dict, ctx) -> str:
     }  # fmt: skip
     if left >= 0 and who is not None:
         card["left"], card["limit"] = left, who.limit
+        if who.resets > 0:
+            card["resets"] = who.resets
     ctx.step_info = {"widget": card, "image": {"endpoint": ep.id, "provider": made.provider, "seconds": made.seconds,
                                                "attempts": made.attempts, "version": version}}  # fmt: skip
     if re.search(r"\b(?:docx?|pptx?|powerpoint|word|diapos?(?:itives?)?|slides?|documents?|pr[ée]sentations?|"

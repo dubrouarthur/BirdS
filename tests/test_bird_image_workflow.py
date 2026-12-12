@@ -125,6 +125,8 @@ def test_one_quota_for_image_edits_and_generation(tmp_path, app, edit_first):
         try:
             image.generate_image({"prompt": "A forest in spring"}, c)
             assert c.step_info["widget"]["state"] == ("ok" if not i else "quota")
+            assert c.step_info["widget"]["resets"] == who.resets
+            assert images_web.card(c.step_info["widget"])["resets"] == who.resets
         finally:
             ig.end(token)
     assert len(provider.seen) == 1

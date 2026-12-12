@@ -15,6 +15,7 @@ export const IMAGE_STRINGS = {
     title: "Image",
     edit: "Retoucher",
     used: "Votre image du jour a été créée.",
+    nextImage: "Vous pouvez déjà l’utiliser dans Word ou PowerPoint. Prochaine création ou retouche à {time}.",
     "quota.one": "Vous avez utilisé votre image du jour. Une nouvelle image sera disponible à {time}.",
     "quota.title.one": "Image du jour utilisée",
     version: "Version {n}",
@@ -72,6 +73,7 @@ export const IMAGE_STRINGS = {
     title: "Picture",
     edit: "Edit",
     used: "You’ve created your image for today.",
+    nextImage: "You can use it in Word or PowerPoint now. Create or edit another image from {time}.",
     "quota.one": "You’ve used your image for today. You can create another at {time}.",
     "quota.title.one": "Daily image used",
     version: "Version {n}",
@@ -273,6 +275,17 @@ function notice(kind, uid, title, lines, extra) {
   );
 }
 
+function allowance(w) {
+  if (!Number.isInteger(w.left) || !Number.isInteger(w.limit) || w.left > 3) return null;
+  // A saved image stays usable after the allowance shown at creation has expired.
+  const reset = Number.isSafeInteger(w.resets) && w.resets > 0 ? w.resets : 0;
+  if (reset && reset * 1000 <= Date.now()) return null;
+  const text = w.limit === 1 && w.left === 0
+    ? [it("used"), reset && it("nextImage", { time: clock(reset) })].filter(Boolean).join(" ")
+    : it("left", { left: w.left, limit: w.limit });
+  return h("p", { class: "image-left muted", text });
+}
+
 function zoom(made, w) {
   const dlg = h(
     "dialog",
@@ -425,7 +438,7 @@ export function renderImage(w, turn) {
           ),
           button("btn-ghost btn-small", "copy", it("copy"), () => copyText(w.prompt || "", it("copied")), { "data-act": "image-copy" }),
         ),
-        Number.isInteger(w.left) && Number.isInteger(w.limit) && w.left <= 3 && h("p", { class: "image-left muted", text: w.limit === 1 && w.left === 0 ? it("used") : it("left", { left: w.left, limit: w.limit }) }),
+        allowance(w),
       ].filter(Boolean),
     );
   };
