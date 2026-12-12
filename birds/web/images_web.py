@@ -27,7 +27,9 @@ RULES = ("sexual", "minor", "gore", "provider")
 _DOCUMENT = re.compile(
     r"\b(?:pdf|docx?|pptx?|xlsx?|xlsm|csv|odt|ods|html|python|word|excel|powerpoint|"
     r"documents?|slides?|diapo\w*|presentations?|classeur\w*|spreadsheet\w*|site web|websites?|code|"
-    r"workbooks?|tableaux?|tables?|graphiques?|charts?|calculs?|calculations?|rapports?|reports?)\b")
+    r"workbooks?|tableaux?|tables?|graphiques?|charts?|calculs?|calculations?|rapports?|reports?|"
+    r"fichiers?|files?|listes?|lists?|dossiers?|folders?|archives?|markdown|articles?|"
+    r"cv|lettres?|letters?|formulaires?|forms?|diaporamas?|e-?books?|paragraphes?|paragraphs?)\b")
 # "Don't change the framing" constrains a separate positive edit. Remove only those clauses from
 # the consent check, never a request to avoid editing, sharing or sending a picture.
 _PRESERVE = re.compile(
@@ -39,14 +41,18 @@ _READ_ONLY = re.compile(
     r"\b(?:comment|how (?:to|can|do|would|could)|explique\w*|explain|analyse\w*|analyz\w*|"
     r"(?:en|into|to) (?:du |une? |a )?(?:texte?|liste?|csv|markdown)|"
     r"reponses?|answers?|calculs?|e-?mails?|messages?|conseils?|instructions?|legendes?|captions?|"
-    r"sans (?:partager|transmettre)|without (?:sharing|uploading)|resum\w*|summari[sz]\w*|reecris|rewrite|"
+    r"sans (?:la |le |l')?(?:partager|transmettre|generer|retouche|modification|y toucher)|"
+    r"without (?:sharing|uploading|generating)|resum\w*|summari[sz]\w*|reecris|rewrite|"
+    r"(?:donne|propose|suggere) (?:moi )?(?:des|une|tes) (?:idees?|methodes?|astuces?|etapes?)|"
+    r"should i|what if|if i|can i|could i|tell me how|tips|advice|instructions|tutorial|tuto(?:riel)?|"
     r"ocr|transcri\w*|recopie\w*|decris|describe|prompt|sans (?:la |le |l')?(?:modifier|retoucher|envoyer)|"
     r"(?:tradui\w*|translate) (?:just |uniquement )?(?:(?:the|le|ce|this) )?texte?|"
-    r"ne\b.{0,45}\bpas|n'\w+ pas|pas de retouche|do not|don't|never|without (?:editing|sending))\b")
+    r"ne\b.{0,45}\b(?:pas|jamais)|n'\w+ (?:pas|jamais)|pas de (?:retouche|modification)|"
+    r"do not|don't|never|without (?:editing|sending|changing (?:it|the photo)))\b")
 _EDIT = re.compile(
     r"\b(?:retouche\w*|regenere\w*|regenerate|redraw|refais|recree\w*|recreate|recolor\w*|"
     r"transforme\w*|transform|turn (?:me|this|my|it|us|the)|cartoonize|stylise\w*|"
-    r"variante? (?:de|of)|reprends la version|go back to version|"
+    r"variante? (?:de|of)|(?:reprends|repars de|reviens a|go back to|use) (?:la )?v(?:ersion)?\s*\d+|"
     r"(?:fais|faites|make)\b.{0,50}\b(?:version manga|version cartoon|en manga|en dessin anime|into a cartoon)|"
     r"(?:change|modifie|edit|make(?! (?:a|an|another|new) )|convert\w*|mets?|passe|tradui\w*|translate|adapte)\b.{0,60}\b"
     r"(?:affiches?|posters?|images?|pictures?|photos?|portrait\w*|visuels?|illustrations?|cartoon|"
@@ -55,15 +61,41 @@ _EDIT = re.compile(
     r"(?:ajoute|supprime|retire|enleve|efface|add|remove|erase|replace|remplace)\b.{0,38}\b"
     r"(?:arriere.plan|fond|background|chapeau|hat|lunettes|glasses|sur la photo|on the image)|"
     r"^(?:en|in|as a) (?:cartoon|dessin anime|aquarelle|watercolou?r))\b")
+# A scene change can target a person without naming the picture. Require an imperative
+# and its object, not just a place, a description of a photograph or a request for advice.
+_SCENE = re.compile(
+    r"\b(?:(?:mets?|place|installe|ajoute|incruste|positionne)[ -](?:le|la|les|moi|nous|"
+    r"(?:le|la|les|ce|cette|ces|mon|ma|mes) (?:pilote|personne|sujet|personnage|homme|femme)s?) "
+    r"(?:dans|sur|devant|derriere|sous|a|au|aux|en|avec|pres de)\b|"
+    r"(?:put|place|move|show) (?:me|us|him|her|them|it|the (?:pilot|person|subject|character)) "
+    r"(?:in|on|inside|into|behind|by|at|with|next to)\b|"
+    r"(?:garde|conserve|keep) (?:le meme|la meme|the same) (?:pilote|personne|personnage|sujet|"
+    r"visage|pilot|person|character|subject|face),? (?:au |dans |avec |sur |at |in |with |on ))")
+_ENHANCE = re.compile(
+    r"\b(?:(?:ameliore[rz]?|embellis|eclaircis|recadre|agrandis|floute|accentue|corrige) "
+    r"(?:(?:la|le|les|ma|mon|mes|cette|ce) |l')?(?:photos?|images?|portraits?|qualite(?! (?:du|des) )|nettete|"
+    r"luminosite|eclairage|lumiere|couleurs?|contraste|arriere.plan|fond|visage)|"
+    r"(?:enhance|improve|sharpen|crop|brighten|blur|adjust|fix) (?:(?:the|my|this|these|its) )?"
+    r"(?:photos?|pictures?|images?|portraits?|lighting|brightness|colou?rs?|contrast|background)|"
+    r"(?:rends?|rendez)[ -](?:la|le|les) (?:plus|moins) (?:realiste\w*|lumineu\w*|sature\w*|colore\w*|"
+    r"sombre\w*|net\w*|naturel\w*)|make (?:it|him|her|them) (?:(?:more|less) (?:realistic|natural|"
+    r"colou?rful|saturated)|brighter|darker|sharper))\b")
+_QUICK_EDIT = re.compile(
+    r"(?:(?:et |and )?(?:maintenant |now )?)?(?:(?:ameliore[rz]?|recadre|eclaircis)[ -](?:la|le|ca)|"
+    r"(?:enhance|improve|crop|brighten) (?:it|this))(?:,? (?:stp|s'il te plait|please))?[.! ]*")
+_VERSION = re.compile(r"\bv(?:ersion)?\s*(\d+)\b")
 # Elliptical changes advertised in the image tool's schema only apply to the last Bird creation.
 # A new upload always needs a request to edit it.
 _FOLLOWUP = re.compile(
     r"(?:(?:et |and )?(?:maintenant |now )?)?(?:"
-    r"(?:rends?[- ](?:la|le) )?(?:plus|moins) (?:realiste|lumineu\w*|sature\w*|colore\w*|sombre|net\w*)|"
-    r"(?:make it )?(?:(?:more|less) (?:realistic|colou?rful|saturated)|brighter|darker|sharper)|"
+    r"(?:plus|moins) (?:realiste|lumineu\w*|sature\w*|colore\w*|sombre|net\w*)|"
+    r"(?:(?:more|less) (?:realistic|colou?rful|saturated)|brighter|darker|sharper)|"
     r"(?:avec|sans) (?:(?:mon|ma|mes|le|la|les|un|une|des) )?(?:chapeau|lunettes|fond|arriere.plan)|"
     r"(?:with|without) (?:(?:the|my|a) )?(?:hat|glasses|background)|"
-    r"au coucher du soleil|at sunset|une (?:autre )?variante|(?:another|a) (?:version|variation))"
+    r"(?:dans|au bord de|sur|in|on) (?:un |une |la |le |l'|a |an |the )?(?:avion|cockpit|foret|plage|"
+    r"montagne|ville|espace|rue|plane|airplane|forest|beach|mountains?|city|space|street)|"
+    r"au coucher du soleil|at sunset|en noir et blanc|in black and white|"
+    r"une (?:autre )?variante|(?:another|a) (?:version|variation))"
     r"(?:,? (?:stp|s'il te plait|please))?[.! ]*")
 _GROUP = re.compile(r"\b(?:ces|les|both|these|all|the|mes|my|two|three|deux|trois) "
                     r"(?:(?:deux|trois|two|three) )?(?:photos|images|pictures|posters|affiches|portraits)\b")
@@ -82,9 +114,11 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
     if not text or _DOCUMENT.search(text) or _READ_ONLY.search(text):
         return who
     photos = tuple(i["url"] for i in request.images)
-    if not _EDIT.search(text) and (photos or not _FOLLOWUP.fullmatch(text)):
+    explicit = _EDIT.search(text) or _SCENE.search(text) or _ENHANCE.search(text) or _QUICK_EDIT.fullmatch(text)
+    if not explicit and (photos or not _FOLLOWUP.fullmatch(text)):
         return who
     selected = None
+    fork = False
     if photos:
         if len(photos) > 1 and not _GROUP.search(text):
             return who
@@ -97,7 +131,19 @@ def for_turn(who: IG.Caller, request, words: str) -> IG.Caller:
         selected = (request.made[0].get("turn", 0), request.made[0]["name"])
         if any(m.get("turn", 0) == selected[0] and IG.FILE_NAME.fullmatch(m["name"]) for m in request.made[1:]):
             return who  # more than one candidate: the edit dialog can send the exact selection
-    return replace(who, edit_requested=True, references=photos, edit_source=selected)
+        versions = set(_VERSION.findall(text))
+        if versions:
+            if len(versions) != 1:
+                return who
+            series, latest = IG.FILE_NAME.fullmatch(selected[1]).groups()
+            wanted = versions.pop()
+            name = f"bird-image-{series}-v{wanted}.jpg"
+            source = next((m for m in request.made if m["name"] == name), None)
+            if not source:
+                return who  # the named version is unavailable, never substitute the newest
+            selected = (source.get("turn", 0), name)
+            fork = wanted != latest
+    return replace(who, edit_requested=True, references=photos, edit_source=selected, edit_fork=fork)
 
 
 def _int(v, lo: int, hi: int):

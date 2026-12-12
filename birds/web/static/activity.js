@@ -214,7 +214,7 @@ function build(turn) {
  * details shown when the reader opens the line (the steps' timeline, the reasoning). Null when there is nothing to
  * say: the answer writes and the turn did nothing else (a quick answer keeps no line).
  */
-export function activityEl(turn, entry, body, { held = 0, work: worky = false } = {}) {
+export function activityEl(turn, entry, body, { held = 0, work: worky = false, image = false } = {}) {
   const view = activityText(turn);
   const writing = view.state === "writing";
   const work = A.hasWork(turn) || held > 0;
@@ -230,7 +230,7 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false } 
   a.el.dataset.state = view.state;
   a.box.className = `steps act${writing ? " act-folded" : " act-live"}${work ? "" : " act-flat"}`;
   a.summary.tabIndex = work ? 0 : -1;
-  const text = writing ? summaryText(turn) || t("steps.title") : view.text;
+  const text = writing ? summaryText(turn) || t("steps.title") : image ? "Bird Image" : view.text;
   if (a.text !== text) {
     if (writing) a.now.replaceChildren(...summaryNodes(text).filter(Boolean)); // (a null child would read « null »)
     else a.now.textContent = text;
@@ -262,7 +262,7 @@ export function activityEl(turn, entry, body, { held = 0, work: worky = false } 
   if (open) a.body.replaceChildren(...body());
   else if (a.body.firstChild) a.body.replaceChildren();
   // the quiet line under it: its place is kept while Bird works, so that nothing moves when it fills
-  a.sub.hidden = writing;
+  a.sub.hidden = writing || (image && !held);
   if (a.ctx.textContent !== view.ctx) a.ctx.textContent = view.ctx;
   a.auto.dataset.started = since;
   a.auto.dataset.kind = view.state;

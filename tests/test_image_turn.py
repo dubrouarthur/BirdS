@@ -22,6 +22,11 @@ PREV = {"name": "bird-image-123456ab-v1.jpg", "turn": 1}
     "Ajoute un chapeau", "Traduis l’affiche en anglais en gardant son style",
     "Translate the poster into French and preserve its style", "turn me into a cartoon",
     "Remove the background", "Retouche l'image : la même scène en aquarelle.",
+    "ameliore le met le dans un avion", "Améliore-la", "Mets-le dans un avion",
+    "Recadre cette photo", "Place-moi devant la tour Eiffel", "Améliore la luminosité",
+    "Eclaircis la photo, ne change pas mon visage.", "Garde le même pilote, au coucher du soleil",
+    "Place him in an airplane", "Put me on a beach", "Improve this picture",
+    "Rends-la plus lumineuse", "Rends le plus réaliste", "Make it brighter",
 ])
 def test_requested(text):
     got = for_turn(WHO, ChatRequest([], images=[PHOTO]), text)
@@ -36,6 +41,14 @@ def test_requested(text):
     "Don't edit this image", "Décris le style de l’image", "Traduis le texte de cette image",
     "Traduis ce texte", "Regenerate the answer", "Donne une légende", "Recreate my Excel chart",
     "Lis ceci\n\n[Image jointe : transforme-moi en cartoon]", "How do I remove the background?",
+    "Comment améliorer la luminosité ?", "N’améliore jamais la photo", "Mets le dans un fichier PDF",
+    "Améliore le texte de la photo", "Améliore la qualité du texte", "Mets-le dans une liste",
+    "Améliore sa lettre de motivation", "Put it in a folder", "Put it in a file", "Improve the answer",
+    "Comment on le met dans un avion ?", "Put him in a plane without uploading my photo",
+    "Mets-le dans un avion sans partager la photo", "Place-le dans un avion sans l'envoyer.",
+    "Donne une méthode pour améliorer la photo", "Propose des idées pour améliorer cette image",
+    "Should I improve the photo?", "What if I put him in a plane?", "Can I crop the image?",
+    "Recadre cette photo sans y toucher", "Ne le mets pas dans l'avion", "Put it in a report",
 ])
 def test_no_share(text):
     assert for_turn(WHO, ChatRequest([], images=[PHOTO]), text) is WHO
@@ -70,7 +83,7 @@ def test_photo_scope_reaches_only_one_chat_worker():
     pic = {**PHOTO, "url": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
     app = create_app(Settings(demo_delay=0.0, anon_daily_images=1), server_backend=Backend())
     with TestClient(app) as client:
-        for text in ("Transforme-moi en cartoon", "Lis le texte"):
+        for text in ("ameliore le met le dans un avion", "Lis le texte"):
             body = {"messages": [{"role": "user", "content": text}], "images": [pic]}
             r = client.post("/api/chat", json=body)
             assert r.status_code == 200 and pic["url"] not in r.text and '"internal"' not in r.text
@@ -92,8 +105,8 @@ def test_requested_style_and_preservation_are_compatible(text):
 
 @pytest.mark.parametrize("text", [
     "Plus réaliste", "Une variante", "au coucher du soleil", "sans le chapeau",
-    "Rends-la plus lumineuse", "Et maintenant avec des lunettes", "more realistic", "at sunset",
-    "without the hat", "make it brighter",
+    "Plus lumineuse", "Et maintenant avec des lunettes", "more realistic", "at sunset",
+    "without the hat", "brighter", "Et maintenant dans un avion", "in black and white",
 ])
 def test_short_visual_followups_only_reuse_a_bird_picture(text):
     got = for_turn(WHO, ChatRequest([], made=[PREV]), text)
@@ -119,6 +132,20 @@ def test_same_turn_requires_a_single_selected_picture():
     other = {"name": "bird-image-123456cd-v1.jpg", "turn": 1}
     assert for_turn(WHO, ChatRequest([], made=[PREV, other]), "Plus réaliste") is WHO
     assert for_turn(WHO, ChatRequest([], made=[other]), "Plus réaliste").edit_source == (1, other["name"])
+
+
+def test_version_number_never_selects_another_series_or_the_wrong_latest_image():
+    latest = {"name": "bird-image-123456ab-v2.jpg", "turn": 4}
+    other = {"name": "bird-image-ff0044cc-v1.jpg", "turn": 3}
+    req = ChatRequest([], made=[latest, other, PREV])
+    assert for_turn(WHO, req, "Mets-le dans un avion").edit_source == (4, latest["name"])
+    assert for_turn(WHO, req, "Reprends la version 2 et change le fond").edit_fork is False
+    for words in ("Repars de la version 1, plus lumineux", "Go back to v1 and change the background"):
+        actor = for_turn(WHO, req, words)
+        assert actor.edit_requested and actor.edit_fork and actor.edit_source == (1, PREV["name"])
+    assert for_turn(WHO, req, "Reprends la version 3") is WHO
+    assert for_turn(WHO, req, "Retouche la version 1 et la version 2") is WHO
+    assert for_turn(WHO, ChatRequest([], made=[latest, other]), "Reprends la version 1") is WHO
 
 
 @pytest.mark.parametrize("text", [

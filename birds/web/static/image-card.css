@@ -1,6 +1,76 @@
 /* Image card (image-card.js, generate_image): a picture made by the deployment's image model, in a quiet frame that
    reads in light and dark. Tokens of the app only (app.css); no style attribute (the ratio is a custom property set
    through CSSOM). 360 px: the picture takes the full width, the actions wrap, nothing scrolls sideways. */
+/* Only while a real image tool call is in progress. A small, moving field of colour rather
+   than an invented intermediate image. Transforms only, no blur on the conversation. */
+.image-progress {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  inline-size: min(100%, 480px);
+  aspect-ratio: 4 / 3;
+  max-block-size: 46vh;
+  min-block-size: 132px;
+  margin-block: 12px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-2) 84%, #7ba2ef);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.image-progress::before,
+.image-progress::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -35%;
+  background:
+    radial-gradient(ellipse at 38% 30%, #7999ffb0, transparent 38%),
+    radial-gradient(ellipse at 65% 58%, #78dacf99, transparent 35%),
+    radial-gradient(ellipse at 27% 68%, #b599f5a6, transparent 30%);
+}
+.image-progress::after {
+  background:
+    radial-gradient(ellipse at 76% 34%, #f6c6ab94, transparent 30%),
+    radial-gradient(ellipse at 39% 63%, #e7faff85, transparent 28%);
+}
+.image-progress-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px;
+  margin: 12px;
+  border-radius: 22px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  font-size: .9rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.image-progress-label .icon {
+  flex: none;
+  inline-size: 18px;
+  block-size: 18px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .image-progress::before {
+    animation: bird-colours 6s ease-in-out infinite alternate;
+  }
+  .image-progress::after {
+    animation: bird-colours 4s ease-in-out infinite alternate-reverse;
+  }
+  .image-progress-label .icon {
+    animation: bird-glint 2.4s ease-in-out infinite;
+  }
+}
+@keyframes bird-colours {
+  0% { transform: translate(-6%, 5%) rotate(-12deg); }
+  50% { transform: translate(3%, -6%) rotate(9deg) scale(1.09); }
+  100% { transform: translate(7%, 8%) rotate(27deg); }
+}
+@keyframes bird-glint {
+  50% { transform: scale(.85) rotate(-12deg); opacity: .63; }
+}
 .widget-image {
   gap: 12px;
   max-inline-size: 640px;

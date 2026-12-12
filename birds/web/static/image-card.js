@@ -4,7 +4,7 @@
 // from memory through a blob: address. The browser never contacts the image service (CSP: img-src 'self' blob:).
 // Built with h() only. States: ok (skeleton until the picture is decoded), refused (content rules), quota (the day's
 // allowance), and « the picture is no longer on this device » (a conversation reopened elsewhere).
-import { button, copyText, download, h, state } from "./core.js";
+import { button, copyText, download, h, icon, state } from "./core.js";
 
 const lang = () => (state.prefs?.lang === "en" ? "en" : "fr");
 const FILE = /^bird-image-([0-9a-f]{8})-v(\d{1,3})\.jpg$/;
@@ -13,6 +13,10 @@ const B64 = /^[A-Za-z0-9+/=]+$/;
 export const IMAGE_STRINGS = {
   fr: {
     title: "Image",
+    preparing: "Préparation de l’image…",
+    creating: "Création de l’image…",
+    editing: "Retouche de l’image…",
+    receiving: "Réception de l’image…",
     edit: "Retoucher",
     used: "Votre image du jour a été créée.",
     nextImage: "Vous pouvez déjà l’utiliser dans Word ou PowerPoint. Prochaine création ou retouche à {time}.",
@@ -71,6 +75,10 @@ export const IMAGE_STRINGS = {
   },
   en: {
     title: "Picture",
+    preparing: "Preparing your image…",
+    creating: "Creating your image…",
+    editing: "Editing your image…",
+    receiving: "Receiving your image…",
     edit: "Edit",
     used: "You’ve created your image for today.",
     nextImage: "You can use it in Word or PowerPoint now. Create or edit another image from {time}.",
@@ -144,6 +152,32 @@ function useSheet() {
   const href = new URL("./image-card.css", import.meta.url).href;
   if ([...document.querySelectorAll('link[rel="stylesheet"]')].some((l) => l.href === href)) return;
   document.head.append(h("link", { rel: "stylesheet", href }));
+}
+
+// Visual feedback belongs to the actual tool call. No guessed percentage or simulated preview.
+// Never copy a prompt, an uploaded image or a provider URL into this temporary element.
+export function imageProgress(turn, pending, entry) {
+  if (turn.status !== "running" || turn.answer || turn.error) return null;
+  const step = pending || turn.steps?.at(-1);
+  if (step?.tool !== "generate_image") return null;
+  const result = turn.widgets?.find(w => w?.type === "image" && w.step === step.index);
+  if (result && result.state !== "ok") return null;
+  const phase = pending ? "preparing" : step.status === "running"
+    ? (step.arguments?.edit === "change" ? "editing" : "creating")
+    : step.status === "done" && result ? "receiving" : "";
+  if (!phase) return null;
+  useSheet();
+  if (!entry.imageStage || entry.imageStage.index !== step.index) {
+    const label = h("span");
+    const el = h("div", { class: "image-progress", role: "status", "aria-atomic": "true" },
+      h("div", { class: "image-progress-label" }, icon("spark"), label));
+    entry.imageStage = { el, label, index: step.index };
+  }
+  const { el, label } = entry.imageStage;
+  const text = it(phase);
+  if (label.textContent !== text) label.textContent = text;
+  el.setAttribute("data-phase", phase);
+  return el;
 }
 
 export function checkImage(w) {

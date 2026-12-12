@@ -116,14 +116,16 @@ def test_transcription_is_kept_for_ocr_only(monkeypatch):
     assert any("Texte lu." in e["content"] for e in events if e["type"] == "answer")
 
 
-def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_models(monkeypatch, capsys):
+@pytest.mark.parametrize("model", [models.BIRD_35B, models.BIRD_35B_FAST])
+def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_models(monkeypatch, capsys, model):
     from birds.harness import guard
     from birds.harness.tools import image
     from birds.web.images_web import for_turn
     from tests.test_imagegen import KEY, Provider, fal_answer
 
     image.register()
-    provider = Provider(fal_answer(color="blue"), fal_answer(color="green"), fal_answer(color="yellow"))
+    provider = Provider(fal_answer(color="blue"), fal_answer(color="green"), fal_answer(color="yellow"),
+                        fal_answer(color="red"))
     monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
     monkeypatch.setattr(IG, "configured", lambda *_: True)
     monkeypatch.setattr(IG, "active", lambda: IG.BUILTIN)
@@ -131,7 +133,6 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
     monkeypatch.setenv("HF_TOKEN", KEY)
     monkeypatch.delenv("BIRD_AGENT_FIRST", raising=False)
     monkeypatch.setenv("BIRD_NEXTSTEPS", "on")
-    model = models.BIRD_35B_FAST
     calls = []
 
     def serve(request):
@@ -165,13 +166,14 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
         backend = HarnessBackend(client, tok, model=model.key, http=http,
                                  config={"agent_first": True, "router": "regex", "pin_dns": False})
         for i, (text, channel) in enumerate([
-            ("Transforme-moi en cartoon.", 0), ("Plus réaliste", 2), ("Retouche cette image. Ajoute un bonnet.", 1),
+            ("ameliore le met le dans un avion", 0), ("Plus réaliste", 2),
+            ("Retouche cette image. Ajoute un bonnet.", 1), ("Reprends la version 1, ajoute des lunettes", 2),
         ]):
             calls.clear()
             events = []
             turn = ChatRequest(messages=[{"role": "user", "content": text}], lang="fr", reflexion="auto",
                                images=[] if i else [{"name": "source.png", "url": png("red")}], made=made)
-            token = IG.begin(for_turn(IG.Caller("fixture", 3), turn, text))
+            token = IG.begin(for_turn(IG.Caller("fixture", 4), turn, text))
             try:
                 ctx = RunContext(events.append, threading.Event(), lambda _: "signed", time.monotonic() + 120)
                 backend.run(turn, ctx)
@@ -183,6 +185,11 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
             assert len(calls) == 2  # one tool call and the answer, no OCR or planning
             parts = calls[0]["messages"][-1]["content"]
             assert isinstance(parts, list)
+            names = {t["function"]["name"] for t in calls[0]["tools"]}
+            assert "generate_image" in names
+            assert "sans search_tools" in calls[0]["messages"][0]["content"]
+            if i:
+                assert "version sélectionnée" in str(parts)
             (seen,) = [p["image_url"]["url"] for p in parts if p["type"] == "image_url"]
             assert_pixels(seen, channel)
             assert not any(e.get("tool") == "read_image" or "data:image/" in json.dumps(e) for e in events)
@@ -191,8 +198,13 @@ def test_upload_then_edit_the_latest_version_passes_the_right_pixels_to_both_mod
             if not i:
                 match = IG.FILE_NAME.fullmatch(file["name"])
                 ident = match[1]
-            assert file["name"] == IG.file_name(ident, i + 1)
-            assert answer["widgets"][0]["version"] == i + 1
+            if i == 3:
+                # The earlier image is a new branch. Avoid overwriting its existing second version.
+                assert IG.FILE_NAME.fullmatch(file["name"])[1] != ident
+                assert answer["widgets"][0]["version"] == 1
+            else:
+                assert file["name"] == IG.file_name(ident, i + 1)
+                assert answer["widgets"][0]["version"] == i + 1
             made.insert(0, {"name": file["name"], "content": file["data"], "turn": 2 * i + 1})
     log = capsys.readouterr()
     assert "data:image/" not in log.out + log.err and "Make the requested" not in log.out + log.err

@@ -264,6 +264,11 @@ def generate_image(args: dict, ctx) -> str:
                     "Do not call the tool again.")
         return _QUOTA[cap][lang].format(limit=limit, account=account)
 
+    if prev is not None and who and who.edit_fork:
+        # Match the edit dialog's earlier-version behavior. Reuse its pixels, never
+        # overwrite the later version under the same generated name.
+        aspect = aspect or prev["aspect"]
+        prev = None
     if prev is not None:
         eid, version = prev["id"], prev["version"] + 1
         aspect = aspect or prev["aspect"]

@@ -16,7 +16,7 @@ from urllib.request import ProxyHandler, build_opener
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
     "model_picker", "repo_picker", "session_web", "model_capabilities", "home_quick",
-    "chat_recovery", "native_office_review",
+    "chat_recovery", "native_office_review", "image_progress", "chat_image_edit",
 )
 
 

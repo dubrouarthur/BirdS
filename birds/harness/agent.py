@@ -2885,8 +2885,8 @@ class Agent:
                           and not ctx.connectors and not ctx.office and not self.extras)
             if editing and not who.references:
                 messages[-1]["content"] += (
-                    "\n(Bird : modifie la dernière image avec generate_image, edit='change'.)"
-                    if lg == "fr" else "\n(Bird: edit the last picture with generate_image, edit='change'.)")
+                    "\n(Bird : modifie la version sélectionnée avec generate_image, edit='change'.)"
+                    if lg == "fr" else "\n(Bird: edit the selected version with generate_image, edit='change'.)")
             self._meta = agentfirst.schemas(deferred, bool(getattr(self, "_canvas_ok", False)), ctx.office,
                                             deck=deck_native, docs=docs_native)
             # Only an isolated greeting. Preserve the full contract for every follow-up, attached file,

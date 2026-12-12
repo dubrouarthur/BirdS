@@ -4570,6 +4570,10 @@ function send(text, opts = {}) {
   // no chip (the message box, or the panel on « Tout le classeur »): what is selected in the open sheet goes along
   const sheetSel = scope?.range || scope?.kind === "photo" ? null : openSheetSelection(conv, scope);
   const quotes = scope ? [] : (conv.quotes || []).slice(); // « Citer un passage »: shown apart, sent delimited (withQuotes)
+  const followUp = !scope && !edited && !review && !sheetSel && !quotes.length && !images.length && !newDocs.length &&
+    state.health?.tools?.includes("generate_image") && activeMode() === "server" &&
+    MA.photoFollowUp(conv, content, sentImages, state.prefs.lang);
+  if (followUp?.error) return toast(followUp.error, "info");
   if (!scope) conv.quotes = [];
   conv.turns.push(
     {
@@ -4577,7 +4581,7 @@ function send(text, opts = {}) {
       id: uid("u"),
       content,
       ...(quotes.length ? { quotes } : {}),
-      ...(panel ? { scope: panel } : {}),
+      ...(panel || followUp?.scope ? { scope: panel || followUp.scope } : {}),
       ...(sheetSel ? { sel: sheetSel } : {}),
       attachments: newDocs.map(({ name, size, encoding, content: c }) => ({
         name,

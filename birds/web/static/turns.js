@@ -2668,6 +2668,9 @@ function fillAssistant(el, turn, isLast) {
   if (!pend && turn.pending && turn.status !== "running") delete turn.pending; // never kept with a finished turn
   // intermediate results stay in the working area until the answer is here (heldResults)
   const held = calm && !turn.answer ? heldResults(turn, entry) : null;
+  const imageStage = calm && !turn.answer && (pend || turn.steps.at(-1))?.tool === "generate_image" && heavy()
+    ? lazy.mods.widgets.imageProgress(turn, pend, entry) : null;
+  if (!imageStage) delete entry.imageStage;
   const worky = isWorkTurn(turn); // files read, changed, run, checked: the work view, not a plain list of tools
   const actEl = calm
     ? activityEl(
@@ -2681,7 +2684,7 @@ function fillAssistant(el, turn, isLast) {
           ]
             .flat()
             .filter(Boolean),
-        { held: held ? held.n : 0, work: worky },
+        { held: held ? held.n : 0, work: worky, image: !!imageStage },
       )
     : ((entry.act = null), null);
   if (pend && entry.act) {
@@ -2748,6 +2751,7 @@ function fillAssistant(el, turn, isLast) {
     byline(entry, turn, mode),
     renderAgents(turn, handlers),
     actEl,
+    imageStage,
     // the activity first, the checklist under it; a finished turn keeps that order (steps, then a partial plan)
     ...(work ? [work] : [stepsEl, planEl, lone]),
     hasText && entry.md,
@@ -2849,9 +2853,12 @@ function fillAssistant(el, turn, isLast) {
   if (kids[0] === entry.byline && el.firstChild === entry.byline) {
     // the header stays attached (its wing animation keeps running), and so does the activity line under it (its
     // dot keeps turning, a reader's focus on it stays); only what follows them is replaced
-    const keep = kids[1] === entry.act?.el && el.children[1] === kids[1] ? kids[1] : entry.byline;
+    const keepAct = entry.act?.el && kids[1] === entry.act.el && el.children[1] === kids[1];
+    // Keep the animation alive across streamed events, without taking it into the saved conversation.
+    const count = keepAct ? (imageStage && el.children[2] === imageStage ? 3 : 2) : 1;
+    const keep = kids[count - 1];
     while (el.lastChild !== keep) el.lastChild.remove();
-    el.append(...kids.slice(keep === entry.byline ? 1 : 2));
+    el.append(...kids.slice(count));
   } else {
     el.replaceChildren(...kids);
   }
@@ -2915,6 +2922,11 @@ export function editUser(turn) {
   renderConversation();
 }
 
+function photoSourceLabel(name) {
+  const version = /^bird-image-[0-9a-f]{8}-v(\d{1,3})\.jpg$/.exec(name)?.[1];
+  return version ? "Bird Image · v" + version : state.prefs.lang === "en" ? "Attached photo" : "Photo jointe";
+}
+
 function renderUser(turn, i) {
   const turns = state.conv?.turns || [];
   const files = (turn.attachments || []).length > 0 || (turn.images || []).length > 0;
@@ -2976,6 +2988,9 @@ function renderUser(turn, i) {
             ),
           ),
         quotedBlocks(turn.quotes), // « Citer un passage »: what the person quoted, apart from their words
+        turn.scope?.kind === "photo" &&
+          h("p", { class: "bubble-scope", title: turn.scope.name }, icon("image"),
+            h("span", { text: photoSourceLabel(turn.scope.name) })),
         // asked from a workbook's Bird panel: the range it was about (app.css « bubble-scope »)
         turn.scope?.kind === "workbook" &&
           h("p", { class: "bubble-scope" }, icon("make_sheet"),

@@ -884,6 +884,7 @@ class Caller:
     references: tuple[str, ...] = field(default=(), repr=False, compare=False)
     edit_requested: bool = False
     edit_source: tuple[int, str] | None = field(default=None, repr=False)  # exact turn and file selected for this edit
+    edit_fork: bool = False  # an explicitly selected earlier version starts a separate series
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)

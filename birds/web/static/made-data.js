@@ -12,7 +12,7 @@ const B64 = /^[A-Za-z0-9+/=]+$/;
 // Keep a review bound to the exact card in this tab, then to that one user turn (retry).
 // No bytes or file references in the composer, draft storage, conversation JSON or queue.
 const reviews = new WeakMap();
-const visible = (t) => t?.role === "assistant" && !t.hidden && Array.isArray(t.files);
+const visible = (t) => t?.role === "assistant" && !t.hidden && !t.shared && Array.isArray(t.files);
 const owner = (turns, file) => turns.findIndex((t) => visible(t) && t.files.includes(file));
 
 // Match backends.sanitize_filename and officetools.family before comparing names. Bare
@@ -137,7 +137,7 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
   let left = Math.max(0, budget) - out.reduce((n, item) => n + item.content.length, 0);
   for (let i = list.length - 1; i >= 0 && out.length < max; i -= 1) {
     const turn = list[i];
-    if (turn && turn.role === "user" && !turn.hidden) {
+    if (turn && turn.role === "user" && !turn.hidden && !turn.shared) {
       // the pictures the person sent with an earlier message, still held by this page (`sent`, in memory only):
       // « convertis l'image en PNG » one message later works on it, without a new upload (live 09/12/2026: Bird
       // answered it had no access to the file)
@@ -153,7 +153,7 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
       }
       continue;
     }
-    if (!turn || turn.role !== "assistant" || turn.hidden) continue;
+    if (!visible(turn)) continue;
     for (const f of Array.isArray(turn.files) ? turn.files : []) {
       if (out.length >= max) break;
       if (!f || typeof f.name !== "string" || typeof f.data !== "string" || !f.data) continue;
@@ -168,9 +168,54 @@ export function madeFiles(turns, { budget = 0, stale = () => false, max = MADE_M
   return out;
 }
 
+// A direct follow-up uses the same isolated source as the explicit Edit button. Only
+// consider the immediately preceding exchange. The server independently checks intent.
+const generatedPhoto = /^bird-image-[0-9a-f]{8}-v\d{1,3}\.jpg$/;
+const notPhotoEdit = /\b(?:comment|how|why|pourquoi|ne|pas|sans envoyer|don't|do not|never|sans retoucher|analyse\w*|analyz\w*|explique\w*|explain|decris|describe|ocr|texte?|reponse|answer|mail|message|prompt|legende|caption|conseils?|instructions?|code|pdf|pptx?|docx?|xlsx?|word|excel|powerpoint|diapo\w*|slides?|presentations?|documents?|tableaux?|charts?|table|site|website|classeur|spreadsheet|rapport|report|v(?:ersion)?\s*\d+|premiere|first)\b/;
+const editPhoto = [
+  /^(?:retouche|regenere|regenerate|transforme|transform|turn (?:me|it|this|my)|cartoonize|passe)\b.{0,50}\b(?:image|photo|portrait|picture|poster|affiche|moi|me|le|la|ca|it|cartoon|dessin anime|manga|anglais|english|noir et blanc)\b/,
+  /^(?:(?:ameliore[ -]le[, ]+)?(?:mets?|place|ajoute|put|move|show)[ -](?:le|la|moi|les|me|it|him|her|them|the (?:pilot|person)|le pilote) (?:dans|sur|devant|en|au|a|avec|in|inside|at|on|into|with)|(?:garde|conserve|keep) (?:le meme|la meme|the same) (?:pilote|personne|sujet|personnage|visage|pilot|person|subject|character|face))\b/,
+  /^(?:ameliore|recadre|change|modifie|edit|improve|enhance|crop|translate|traduis|rends?|make)\b.{0,45}\b(?:lumineu\w*|realiste|realistic|brighter|image|photo|picture|poster|affiche|portrait|fond|background|contraste|contrast|nettete|eclairage|lighting)\b/,
+  /^(?:ameliore|recadre|eclaircis|enhance|improve|crop|brighten)[ -](?:le|la|ca|it|this)[.! ]*$/,
+  /^(?:floute|change|remplace|supprime|enleve|remove|blur|replace|add|ajoute)\b.{0,36}\b(?:fond|arriere.plan|background|lunettes|glasses|chapeau|hat)\b/,
+];
+
+function editIntent(words) {
+  const prompt = words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/’/g, "'")
+    .replace(/\s+/g, " ").trim().replace(/^(?:et |and )?(?:maintenant |now )?(?:stp |please )?/, "");
+  return !notPhotoEdit.test(prompt) && !/^make (?:a|an|another|new) /.test(prompt) &&
+    !/\b(?:nouvelle|nouveau|autre|new|another) (?:photo|image|portrait|picture)\b/.test(prompt) &&
+    editPhoto.some(re => re.test(prompt));
+}
+
+export function photoFollowUp(conv, words, sent, lang) {
+  if (conv.repo || conv.project || conv.studio || conv.canvas?.active || !editIntent(words)) return null;
+  const [user, answer] = conv.turns.slice(-2);
+  if (user?.role !== "user" || answer?.role !== "assistant" || user.hidden || answer.hidden ||
+      user.shared || answer.shared || answer.answer?.canvas) return null;
+  const files = Array.isArray(answer.files) ? answer.files : [];
+  const generated = files.some(f => generatedPhoto.test(f?.name));
+  if (files.length && !generated) return null;
+  const owner = generated ? answer : user;
+  const sources = generated ? files : user.images || [];
+  if (!owner.id || !sources.length) return null;
+  if (sources.length !== 1) return { error: lang === "en" ?
+    "Choose Edit under the picture you want to change." : "Choisissez « Retoucher » sous l’image à modifier." };
+  const name = sources[0]?.name;
+  const uploaded = sent.get(owner)?.[0];
+  const available = generated ? files[0].data : uploaded?.name === name && uploaded?.url;
+  if (!name || !available) return { error: lang === "en" ?
+    "Reattach the original picture to edit it." : "Joignez de nouveau l’image d’origine pour la retoucher." };
+  return { scope: { kind: "photo", source: owner.id, name, index: 0 } };
+}
+
 export function madePayload(conv, turn, { target, docs, images, health, canvas, lastUser, resend, sent }) {
   // An open canvas could rebuild a different version under the same name on the server.
   const payload = target ? {} : canvas?.payload(conv) || {};
+  // The actual upload already travels in images. For an explicit edit, avoid a second
+  // base64 copy under made and never substitute an unrelated picture from the chat.
+  if (images?.length && !target && !payload.canvas && !docs.length && !conv.repo && !conv.project && !conv.studio &&
+      health?.tools?.includes("generate_image") && editIntent(lastUser?.content || "")) return payload;
   const aid = payload.canvas?.doc ? payload.canvas.aid : null;
   const budget = room(health, docs, images);
   const media = aid && namesFormat(lastUser?.content) ? canvas.mediaFor?.(conv, budget / 2) || {} : {};

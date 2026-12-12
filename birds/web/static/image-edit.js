@@ -36,6 +36,8 @@ export function pixels(conv, scope, sent) {
 }
 
 export function editPayload(conv, user, sent) {
+  const at = conv.turns.indexOf(user);
+  if (at >= 0 && !conv.turns.slice(0, at).some(t => t.id === user.scope?.source)) return null;
   const ref = pixels(conv, user.scope, sent);
   if (!ref) return null;
   return { ...ref, agent: "auto", attachments: [], messages: [{ role: "user", content: user.content }] };

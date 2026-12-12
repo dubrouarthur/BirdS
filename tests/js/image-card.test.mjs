@@ -23,7 +23,7 @@ globalThis.URL.revokeObjectURL = () => {};
 
 const { state } = await import("../../birds/web/static/core.js");
 const { STRINGS } = await import("../../birds/web/static/i18n.js");
-const { IMAGE_RENDER, IMAGE_STRINGS, checkImage, fileName, findFile, imageAsks, imageText, renderImage, sourceLine } = await import(
+const { IMAGE_RENDER, IMAGE_STRINGS, checkImage, fileName, findFile, imageAsks, imageText, imageProgress, renderImage, sourceLine } = await import(
   "../../birds/web/static/image-card.js"
 );
 
@@ -42,6 +42,25 @@ const W = {
 const turnOf = (...names) => ({ answer: {}, files: names.map((name) => ({ name, mime: "image/jpeg", size: 4, data: B64 })) });
 const texts = (el) => el.textContent;
 const acts = (el) => el.querySelectorAll("[data-act]").map((b) => b.getAttribute("data-act"));
+
+test("only a real image task shows activity, without exposing prompts or suggesting a percentage", () => {
+  const cached = {};
+  const step = { index: 4, tool: "generate_image", arguments: { edit: "change", prompt: "sensitive" }, status: "running" };
+  const turn = { status: "running", steps: [] };
+  assert.equal(imageProgress(turn, null, cached), null);
+  const el = imageProgress(turn, step, cached);
+  assert.equal(el.getAttribute("data-phase"), "preparing");
+  turn.steps.push(step);
+  assert.equal(imageProgress(turn, null, cached), el);
+  assert.equal(el.getAttribute("data-phase"), "editing");
+  assert.doesNotMatch(el.textContent, /sensitive|%/);
+  for (const status of ["stopped", "done", "error"]) assert.equal(imageProgress({ ...turn, status }, null, cached), null);
+  for (const s of ["refused", "quota", "closed"]) {
+    assert.equal(imageProgress({ ...turn, widgets: [{ step: 4, type: "image", state: s }] }, null, cached), null);
+  }
+  assert.equal(imageProgress({ ...turn, answer: {} }, null, cached), null);
+  assert.equal(imageProgress({ ...turn, steps: [{...step, tool: "read_image"}] }, null, cached), null);
+});
 
 test("French first, English parity: the same keys, no empty string, the same placeholders", () => {
   const flat = (o, p = "") =>
@@ -233,4 +252,75 @@ test("photo selection survives retry, never falls back to another image or a thu
   assert.equal(editPayload({ turns: [] }, intent, sent), null);
   user.shared = true;
   assert.equal(locate(conv, { turn: user, index: 1 }), null);
+});
+
+test("chat edits reuse only the immediately preceding photo, never a later upload or a thumbnail", async () => {
+  const { photoFollowUp } = await import("../../birds/web/static/made-data.js");
+  const { editPayload } = await import("../../birds/web/static/image-edit.js");
+  const user = { id: "one", role: "user", images: [{ name: "photo.jpg", thumb: "blob:local" }] };
+  const reply = { id: "two", role: "assistant", files: [] };
+  const conv = { turns: [user, reply] };
+  const original = { name: "photo.jpg", url: "data:image/jpeg;base64,QUJD" };
+  const sent = new WeakMap([[user, [original]]]);
+  for (const text of ["Mets-le dans un avion", "ameliore le met le dans un avion", "Transforme-moi en cartoon",
+    "garde le même pilote, au coucher du soleil", "Rends-la plus lumineuse", "Améliore cette photo",
+    "Put him in an airplane", "Keep the same pilot, at sunset", "Improve this photo", "Remove the background"]) {
+    const { scope } = photoFollowUp(conv, text, sent, "fr");
+    assert.deepEqual(scope, { kind: "photo", source: user.id, name: "photo.jpg", index: 0 });
+    const data = editPayload(conv, { scope, content: text }, sent);
+    assert.deepEqual(data.images, [original]);
+    assert.deepEqual(data.attachments, []);
+    assert.deepEqual(data.messages, [{ role: "user", content: text }]);
+    assert.equal(data.made, undefined);
+  }
+  const ask = "Mets-le dans un avion";
+  assert.match(photoFollowUp(conv, ask, new WeakMap(), "fr").error, /origine/);
+  const scope = photoFollowUp(conv, ask, sent).scope;
+  const future = { scope, role: "user", content: ask };
+  assert.equal(editPayload({ turns: [future, user, reply] }, future, sent), null);
+  user.images.push({ name: "other.jpg" });
+  assert.match(photoFollowUp(conv, ask, sent, "en").error, /Choose Edit/);
+  const generated = { ...turnOf(W.file), id: "three", role: "assistant" };
+  const current = { turns: [user, generated] };
+  const followUp = photoFollowUp(current, ask, sent, "en");
+  assert.deepEqual(editPayload(current, { scope: followUp.scope, content: ask }, sent).made,
+    [{ name: W.file, content: B64, turn: 1 }]);
+  assert.match(photoFollowUp({ turns: [user, { ...generated, files: [...generated.files, ...generated.files] }] },
+    ask, sent, "fr").error, /Retoucher/);
+});
+
+test("photo reuse never turns ordinary conversation, analysis or document requests into a photo edit", async () => {
+  const { photoFollowUp, madeFiles } = await import("../../birds/web/static/made-data.js");
+  const request = { id: "one", role: "user", images: [{ name: "portrait.jpg" }] };
+  const answer = { ...turnOf(W.file), id: "two", role: "assistant" };
+  const conv = { turns: [request, answer] };
+  const sent = new WeakMap();
+  for (const text of ["Décris cette image", "Comment retoucher cette photo ?", "Don't edit this image.",
+    "Traduis le texte de la photo", "Transforme cette photo en PDF", "Change la couleur du graphique Excel",
+    "Régénère la réponse", "Refais la présentation", "Une nouvelle image", "Reprends la version 1",
+    "Change la photo de la diapo", "Transforme ma photo en tableau", "Mets-le dans un document",
+    "Garde le même format", "Comment mettre le pilote dans un avion ?", "Make a new image of a dog"]) {
+    assert.equal(photoFollowUp(conv, text, sent), null, text);
+  }
+  const edit = "Mets-le dans un avion";
+  for (const extra of [{ repo: {} }, { project: "project" }, { studio: "agent" }, { canvas: {active: "doc"} }])
+    assert.equal(photoFollowUp({ ...conv, ...extra }, edit, sent), null);
+  for (const flags of [{ shared: true }, { hidden: true }]) {
+    assert.equal(photoFollowUp({ turns: [request, { ...answer, ...flags }] }, edit, sent), null);
+    assert.deepEqual(madeFiles([{ ...answer, ...flags }], { budget: 12000 }), []);
+  }
+  assert.equal(photoFollowUp({ turns: [...conv.turns, { role: "user", id: "x" },
+    { role: "assistant", id: "y", files: [] }] }, edit, sent), null);
+});
+
+test("the initial uploaded photo is not duplicated as an earlier file on a concrete edit", async () => {
+  const { madePayload } = await import("../../birds/web/static/made-data.js");
+  const lastUser = { role: "user", content: "ameliore le met le dans un avion" };
+  const images = [{ name: "photo.jpg", url: "data:image/jpeg;base64,QUJD" }];
+  const turn = { role: "assistant" };
+  const conv = { turns: [{ ...turnOf(W.file), role: "assistant" }, lastUser, turn] };
+  const args = { lastUser, images, docs: [], sent: () => images, health: { tools: ["generate_image"] } };
+  assert.deepEqual(madePayload(conv, turn, args), {});
+  lastUser.content = "Insère cette photo dans le document";
+  assert.equal(madePayload(conv, turn, args).made.length, 2);
 });

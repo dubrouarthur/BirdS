@@ -24,6 +24,7 @@ import { DRAW_RENDER, drawText } from "./draw.js"; // Bird's drawings (draw_scen
 import { DIAGRAM_RENDER, diagramText } from "./diagram.js"; // diagrams (make_diagram)
 import { QR_RENDER, qrText } from "./qr.js"; // QR codes (make_qr)
 import { IMAGE_RENDER, imageText } from "./image-card.js"; // generated pictures (generate_image)
+export { imageProgress } from "./image-card.js";
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
