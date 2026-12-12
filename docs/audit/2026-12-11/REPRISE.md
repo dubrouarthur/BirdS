@@ -415,3 +415,13 @@ allumé dès que la mesure avant/après est meilleure (CLAUDE.md) :
    wf_00b07c5b-04d) ; étapes d'infra : migrations Supabase, variables Vercel, image de référence, nettoyage planifié.
 2. Mode Agent et tours de travail (wf_1a92147b-9b2).
 3. Toutes les conversations, quand la matrice de parité outils / contenu riche est au vert.
+
+## 12/12 · 03:00 — redémarrage du conteneur ; moteur en construction, plus de phase de conception
+
+- Le conteneur a redémarré : tous les chantiers ont été relancés depuis leur cache (rien de perdu dans git).
+- Propriétaire : « implémente qwen code, arrête de te poser des questions… maintenant tu avances ». La phase
+  « Design+ » du chantier moteur partout est supprimée ; les décisions sont écrites directement dans les prompts de
+  construction (DECISIONS 1–5 : v1 en production = modes agent/travail/Studio/Atelier pour les comptes connectés,
+  puis v2 = toutes les conversations ; passerelle MCP avec connecteurs et recherche d'outils ; recherche web depuis la
+  machine ; matrice de parité ; service moteur pour le chat). Construction en parallèle : passerelle MCP + identité,
+  puis branchement, puis Studio et toutes les conversations en parallèle, mesures, revue, production.
