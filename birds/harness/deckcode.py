@@ -77,7 +77,7 @@ exact titles. A cover needs a specific title and, only if useful, a distinct pro
 (« Présentation de… », generic objectives, invented milestones, placeholders). Give every requested fact a visible \
 place. Use the supplied material and tools, never an invented figure about the person's own business. No fabricated quotes or sources. \
 For a requested topic without evidence, pose concrete questions for the audience to decide.
-Choose a visual for each idea. Use an editable chart to show a trend, rank or breakdown, a comparison for choices, \
+Choose a visual for each idea. Use a line for a trend, a bar for ranks or small shares, a comparison for choices, \
 a timeline for dates and steps for a process. One standout figure uses big_number, several comparable metrics use \
 kpis. Alternate dense and quiet slides. Avoid three identical layouts in succession. Reserve bullets for brief \
 lists (at most a third of slides). A message adds an implication, never a repetition. Put the explanation, \
@@ -104,7 +104,9 @@ documented detail and why it matters. Vary left/right across photos. Credits are
 d.timeline(title, [("1887", "Construction"), ("1889", "Ouverture")])  # 2-6 dates, or ["Janvier","Juin"] for a range
 d.steps(title, [("Vérifier", "l'adresse de l'expéditeur"), ("Signaler", "…")])  # 2-5 steps
 d.chart(title, "column", ["T1", "T2", "T3"], {"CA (M€)": [2.0, 2.1, 2.4]}, message="", unit="M€")  \
-# kind: column | bar | line | pie | doughnut | stacked; numbers only
+# kind: column | bar | line | pie | doughnut | stacked; numbers only. Single-series bar or column: optional \
+focus=["T2", "T3"] highlights the exact categories behind the title. Keep units consistent. Use circular charts \
+for a few parts of one total, no subtotal. Preserve a requested chart type and source order.
 d.quote("a real quotation", "Author", role="")
 d.closing("Ce qu'il faut retenir", ["…", "…", "…"], call="the next step")  # optional, counts as a slide
 d.save()
@@ -562,24 +564,39 @@ def run(agent, args: dict, run_, ctx) -> str:
     except Exception as e:  # noqa: BLE001 - a render that fails never loses the deck; the other checks still run
         jpegs = []
         ctx._deck_render_error = f"{type(e).__name__}: {str(e)[:160]}"
+    checked = True
     try:
         defects = deckrender.check(data, manifest, jpegs, request, previous=previous)
         if base is None and metas and not manifest.get("images"):
             defects.append("deck: no picture used, while Bird found " + "; ".join(
                 f"{m['id']} ({m['alt'][:50]})" for m in metas) + " — use one on the cover or in image_text")
     except Exception:  # noqa: BLE001 - a check that fails never loses the deck
-        defects = []
+        defects, checked = [], False
     if defects and not getattr(ctx, "_deck_fixed", False):
         ctx._deck_fixed = True  # one fix round, then the deck is delivered as it is
-        raise guard.ToolError("Bird rendered the deck and found these defects (nothing was delivered yet). Fix "
+        raise guard.ToolError("Bird found these defects in the deck (nothing was delivered yet). Fix "
                               "them in the script and call make_deck again now (whole `code`, or `replace` without "
                               "path):\n- " + "\n- ".join(defects[:12]))  # fmt: skip
-    return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0, pics)
+    return _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, time.monotonic() - t0, pics, checked=checked)
 
 
-def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pics=()) -> str:
+def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pics=(), *, checked=True) -> str:
     from birds.harness import deckrender
 
+    # Never associate a partial set of page images or a previous version's preview with this file.
+    rendered = bool(jpegs) and len(jpegs) == len(manifest["slides"])
+    prev = deckrender.preview(manifest, jpegs) if rendered else None
+    changes = {}
+    if prev and len(prev["slides"]) == len(manifest["slides"]):
+        # Reuse the preview's content hashes, so a change of styling or data counts even on a custom slide.
+        keys = [s["shapes"][0]["img"] for s in prev["slides"]]
+        manifest = {**manifest, "preview_keys": keys}
+        prior = base[4] if base else {}
+        old = prior.get("preview_keys") or []
+        if len(old) == len(keys) == len(prior.get("slides") or []):
+            changes["changed_slides"] = [i + 1 for i, key in enumerate(keys) if old[i] != key]
+            changes["changed_notes"] = [i + 1 for i, s in enumerate(manifest["slides"])
+                                        if s.get("notes") != prior["slides"][i].get("notes")]
     used = {str(i.get("id")) for i in manifest.get("images") or [] if isinstance(i, dict)}
     manifest = {**manifest, "defects": defects, "seconds": round(seconds, 1), "fp": fingerprint(data),
                 "pictures": [{**meta, "sha": _sha(pic)} for meta, pic in pics if meta["id"] in used]}  # fmt: skip
@@ -592,15 +609,17 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
     path.write_bytes(data)
     rel = path.relative_to(Path(ctx.workspace).resolve()).as_posix()
     ctx.files.append(rel)
-    prev = deckrender.preview(manifest, jpegs) if jpegs else None
     info = {"deck": {"file": path.name, "version": n, "layouts": len({s.get("layout") for s in manifest["slides"]}),
-                     "slides": len(manifest["slides"]), "defects": len(defects), "rendered": bool(jpegs)}}  # fmt: skip
+                     "slides": len(manifest["slides"]), "defects": len(defects), "rendered": rendered,
+                     "checked": checked, **changes}}  # fmt: skip
     if prev:
         info["preview"] = prev
     ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), **info}
+    if not prev:
+        ctx.step_info.pop("preview", None)
     ctx.deck_built = True
     ctx._deck_runs, ctx._deck_fixed = 0, False
-    lines = [f"File created and shown to the person with its slides as rendered: {path.name}"
+    lines = [f"File created: {path.name}"
              + (f" (version {n} of the same deck; the earlier versions are kept)" if n > 1 else "")
              + ". Do not write its path.",
              "Slides: " + "; ".join(f"{s['n']}. {s['layout']} « {str(s.get('title') or '')[:60]} »"
@@ -611,10 +630,17 @@ def _deliver(ctx, run_, code, data, manifest, jpegs, defects, base, seconds, pic
                                                                 manifest["sources"].items()) + ".")  # fmt: skip
     if defects:
         lines.append("Still seen by Bird's check (say it plainly): " + "; ".join(defects[:6]) + ".")
-    if not jpegs:
-        lines.append("The slides could not be rendered for the preview: the .pptx is the result.")
-    lines.append("Describe the deck from this list only, in two or three sentences, then offer 2-3 concrete next "
-                 "changes (a slide to add, a chart, a style) the person can ask for.")
+    if not prev:
+        lines.append("The .pptx is available. Say that the preview is unavailable and the visual result is unverified.")
+    elif not checked:
+        lines.append("The preview is available but the layout check failed. Say the result is unverified.")
+    else:
+        lines.append(f"The preview shows {len(prev['slides'])} of {len(manifest['slides'])} slides.")
+    if changes:
+        lines.append(f"Compared with the preceding version, changed slide images {changes['changed_slides']}, "
+                     f"changed speaker notes {changes['changed_notes']}. "
+                     "If a requested visible edit is absent, say so plainly.")
+    lines.append("Briefly describe the requested change or the main finding, using only the facts above.")
     return "\n".join(lines)
 
 

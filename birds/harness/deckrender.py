@@ -214,19 +214,26 @@ def _last_title(text, old):
 
 
 _AMOUNT = r"[+−-]?\d+(?: \d{3})*(?:[.,]\d+)?"
+_UNIT = r"(?:[%€$£]|[kmg]?€|(?:[kmgt]?wh?|eur|gbp|usd|km|kg)\b)"
+_SLIDE = re.compile(r"\b(?:diapo(?:sitive)?|slide) (\d{1,2})\b")
 _REPLACE_FIGURE = re.compile(
-    rf"\b(?:(?:remplace[rz]?|replace) (?P<before>{_AMOUNT}) (?:par|with)|"
+    rf"\b(?:(?:remplace[rz]?|replace) (?P<before>{_AMOUNT}) ?(?P<unit>{_UNIT})? (?:par|with)|"
     r"change[rz]? (?:uniquement |only )?(?:le nombre de |the number of )[^\d,.!?]{1,48}? (?:à|to)) "
-    rf"(?P<after>{_AMOUNT}) (?:en|sur|on) (?:la )?(?:diapo(?:sitive)?|slide) (?P<slide>\d{{1,2}})\b"
+    rf"(?P<after>{_AMOUNT}) ?(?P<new_unit>{_UNIT})?(?!\w|[.,]\d)"
 )
 
 
 def _metric_edit(text, old, slides):
     """Verify a simple substitution on its own slide. A note or another page is not the visible edit."""
-    m = _REPLACE_FIGURE.search(text)
-    if not m or re.search(r"\b(?:pas|not|never|garde aussi|keep both)\b", text):
+    edits, targets = list(_REPLACE_FIGURE.finditer(text)), list(_SLIDE.finditer(text))
+    if len(edits) != 1 or len(targets) != 1 or re.search(
+            r"\b(?:pas|not|never|garde aussi|keep both|compare|before and after|avant et après)\b", text):
         return ""
-    n = int(m["slide"])
+    m, target = edits[0], targets[0]
+    gap = text[target.end():m.start()] if target.end() <= m.start() else text[m.end():target.start()]
+    if gap.strip(" ,:") not in ("", "en", "sur la", "on", "in") or m["unit"] != m["new_unit"]:
+        return ""
+    n = int(target[1])
     if not 1 <= n <= min(len(old), len(slides)):
         return ""
     if any(s.get("layout") == "custom" for s in (old[n - 1], slides[n - 1])):
@@ -236,17 +243,40 @@ def _metric_edit(text, old, slides):
     def amount(value):
         return ("-" if value.startswith(("-", "−")) else "") + _core(value)
 
+    def values(strings):
+        found = []
+        for value in strings:
+            s = " ".join(value.lower().split())
+            for x in _FIG.finditer(s):
+                if m["unit"] and not re.match(re.escape(m["unit"]) + r"(?!\w)", s[x.end():].lstrip()):
+                    continue
+                found.append(amount(x[0]))
+        return found
+
     def visible(slide):
         strings = [str(b.get("text") or "") for b in slide.get("boxes") or []
                    if b.get("role") not in META_ROLES and b.get("role") != "step-number"]
-        return {amount(x[0]) for s in strings + (slide.get("data") or []) for x in _FIG.finditer(s)}
+        return set(values(strings + (slide.get("data") or [])))
 
-    before = visible(old[n - 1])
-    if len(before) != 1 or (m["before"] and amount(m["before"]) not in before):
+    prior, revised = old[n - 1], slides[n - 1]
+    before = visible(prior)
+    if not before or (not m["before"] and len(before) != 1):
         return ""
-    after, wanted = visible(slides[n - 1]), amount(m["after"])
-    if wanted not in after or (wanted not in before and before & after):
-        return f"slide {n} must show {m['after']} instead of {next(iter(before))}. Update the visible figure there"
+    was = amount(m["before"]) if m["before"] else next(iter(before))
+    wanted = amount(m["after"])
+    count = values(prior.get("data") or []).count(was)
+    if was not in before or count > 1 or (len(before) > 1 and not count):
+        return ""  # repeated values in a chart or table need more context to identify the right cell
+    after = visible(revised)
+    if wanted not in after or (wanted != was and was in after):
+        return f"slide {n} must show {m['after']} instead of {was}. Update the visible figure there"
+    if count and prior.get("layout") == revised.get("layout") and wanted not in values(revised.get("data") or []):
+        return f"slide {n} needs {m['after']} in the editable data, not just its message"
+    if m["unit"] and wanted != was and not re.search(r"\b(?:garde|keep|conserve|retain)\b[^.!?]*\bnotes?\b", text):
+        # A source title can legitimately keep the original value.
+        original, current = [str(s.get("notes") or "").split("\nSources : ")[0] for s in (prior, revised)]
+        if was in values([original]) and was in values([current]):
+            return f"slide {n} still has {m['before']} in its notes. Update the speaker notes too"
     return ""
 
 

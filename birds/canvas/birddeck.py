@@ -26,6 +26,7 @@ picture credits on the slides and at the end.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 
@@ -278,6 +279,47 @@ def _chart_table(chart, categories: int) -> None:
         '</a:pPr></a:p></c:txPr></c:dTable>'
     )
     chart._chartSpace.xpath(".//c:plotArea")[0].insert_element_before(node, "c:spPr", "c:extLst")
+
+
+def _ring_labels(chart, width: float, height: float, ink: str) -> None:
+    """Keep small amounts live in the centre of a doughnut, keyed to their slices.
+
+    Impress ignores OUTSIDE_END for doughnuts. Move only the crowded labels by an
+    offset from their segment centre. A 50% hole puts the default label 3/4 of
+    the way out. Allow the renderer its outer margin around the plot.
+    """
+    series = chart.plots[0].series[0]
+    values = series.values
+    total = sum(values)
+    small = [i for i, value in enumerate(values) if value < 0.06 * total]
+    if not small or len(values) > 6:
+        return
+    radius = 0.34 * height
+    for row, i in enumerate(small):
+        angle = math.tau * (sum(values[:i]) + values[i] / 2) / total
+        x = -radius * math.sin(angle) / width
+        y = (radius * math.cos(angle) + (row - (len(small) - 1) / 2) * 0.32) / height
+        label = series.points[i].data_label
+        label.font.color.rgb = _rgb(ink)
+        node = label._dLbl
+        node.xpath("./c:showLegendKey")[0].set("val", "1")
+        node.insert(1, parse_xml(
+            f'<c:layout {nsdecls("c")}><c:manualLayout><c:xMode val="factor"/><c:yMode val="factor"/>'
+            f'<c:x val="{x:.6f}"/><c:y val="{y:.6f}"/></c:manualLayout></c:layout>'
+        ))
+    for flag in chart._chartSpace.xpath(".//c:showLeaderLines"):
+        flag.set("val", "0")
+
+
+def _cell_rules(cell, row, palette):
+    """Override the Office table style's heavy white grid, especially visible on dark slides."""
+    props = cell._tc.get_or_add_tcPr()
+    for i, edge in enumerate(("L", "R", "T", "B")):
+        # Two cells share each horizontal edge. Impress uses the lower cell's top rule.
+        color = palette["accent"] if (row, edge) in ((0, "B"), (1, "T")) else palette["hair"]
+        fill = (f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
+                if edge == "B" or edge == "T" and row else "<a:noFill/>")
+        props.insert(i, parse_xml(f'<a:ln{edge} {nsdecls("a")} w="11000">{fill}</a:ln{edge}>'))
 
 
 def _curve(shape, points, width, colour):
@@ -536,7 +578,7 @@ class Deck:
                                  f"{chosen} pt: cut it to about {fit} words, or move details to notes=")  # fmt: skip
         if floor is not None and chosen < floor:
             chosen = floor
-        if role in ("title", "label") and bold and align == "l" and chosen >= 34:
+        if bold and align == "l" and (role == "message" or role in ("title", "label") and chosen >= 34):
             w = _balanced_width(flat[0], w, chosen)
         tb = shape or entry["_slide"].shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
         if shape is not None:
@@ -961,6 +1003,10 @@ class Deck:
             tbl.columns[j].width = Inches(cw)
         for i, rh in enumerate(row_h):
             tbl.rows[i].height = Inches(rh)
+        # Compare amounts by their least significant digits. Keep a mixed text column left aligned.
+        amount = re.compile(r"[+−–-]?\s*(?:[$£€]\s*)?\d[ \u00a0\u202f\d.,]*(?:[%€$£]|[kKMGT]?(?:€|Wh?|g)|EUR|USD|GBP)?")
+        numeric = {j for j in range(1, ncol)
+                   if rows and all(amount.fullmatch(r[j].strip()) for r in rows)}
         for i, r in enumerate([header, *rows]):
             for j, val in enumerate(r):
                 cell = tbl.cell(i, j)
@@ -968,21 +1014,23 @@ class Deck:
                 cell.margin_top = cell.margin_bottom = Inches(pad * 0.7)
                 cell.vertical_anchor = MSO_ANCHOR.MIDDLE
                 cell.fill.solid()
+                _cell_rules(cell, i, self.c)
                 if i == 0:
-                    cell.fill.fore_color.rgb = _rgb(self.c["dark"] if not highlight or j != highlight else
-                                                    self.c["accent"])  # fmt: skip
+                    cell.fill.fore_color.rgb = _rgb(self.c["bg"] if j != highlight else self.c["accent"])
                 else:
-                    cell.fill.fore_color.rgb = _rgb(self.c["tint"] if i % 2 else self.c["bg"])
+                    cell.fill.fore_color.rgb = _rgb(self.c["tint"] if i % 2 == 0 else self.c["bg"])
                 tf = cell.text_frame
                 tf.word_wrap = True
                 p = tf.paragraphs[0]
                 p.text = ""
+                p.alignment = PP_ALIGN.RIGHT if j in numeric else PP_ALIGN.LEFT
                 run = p.add_run()
                 run.text = str(val)
                 f = run.font
                 f.name, f.size = FONT, Pt(size)
                 f.bold = i == 0 or (j == 0 and first_bold)
-                f.color.rgb = _rgb("FFFFFF" if i == 0 else self.c["head"] if j == 0 else self.c["ink"])
+                header_ink = self.accent_ink if j != highlight else _ink_on(self.c["accent"])
+                f.color.rgb = _rgb(header_ink if i == 0 else self.c["head"] if j == 0 else self.c["ink"])
         e["tables"] += 1
         e["data"] = [" · ".join([str(head) + " " + val if head else val
                                   for head, val in zip(header, row, strict=True)]) for row in rows]
@@ -1168,10 +1216,11 @@ class Deck:
         self._footer(e)
 
     def chart(self, title: str, kind: str, categories: list, series: dict, message: str = "", unit: str = "",
-              kicker: str = "", source=None, notes: str | None = None) -> None:  # fmt: skip
+              kicker: str = "", source=None, notes: str | None = None, focus=None) -> None:  # fmt: skip
         """A NATIVE, editable chart: kind column | bar | line | pie | doughnut | stacked; ``categories`` the labels;
         ``series`` {name: [numbers]} (pie and doughnut: one series); ``message``: the takeaway shown large beside it
-        (« +12 % en un an »); ``unit``: shown on the labels (« M€ », « % »)."""
+        (« +12 % en un an »); ``unit``: shown on the labels (« M€ », « % »). On a single bar or column
+        series, ``focus`` gives the exact category name(s) to emphasise, without reordering the source."""
         e = self._new("chart", title, notes, source, kicker)
         where = e["_where"]
         self._kicker(e, kicker)
@@ -1182,6 +1231,14 @@ class Deck:
             ct = XL_CHART_TYPE.COLUMN_CLUSTERED
         cats = [str(c) for c in categories or []]
         ser = dict(series or {})
+        selected = set()
+        if focus:
+            selected = {str(c) for c in (focus if isinstance(focus, (tuple, list)) else [focus])}
+            if kind not in ("bar", "column") or len(ser) != 1:
+                self.problems.append(f"{where}: focus needs a single bar or column series. Remove focus here.")
+            if any(cats.count(name) != 1 for name in selected):
+                self.problems.append(f"{where}: focus must name unique categories exactly as in categories. "
+                                     "Use the same spelling or remove focus.")
         if not cats or not ser:
             self.problems.append(f"{where}: a chart needs categories and at least one series")
         for name, vals in ser.items():
@@ -1207,8 +1264,11 @@ class Deck:
         # Use the chart's own live data table, not a second, soon-out-of-date copy.
         grid = (kind in ("column", "line", "stacked") and len(ser) <= 5
                 and (len(ser) > 1 or len(cats) >= 8))
-        cw = 7.9 if message and not grid else W - 2 * M
-        ch = 3.8 if message and grid else 4.6
+        # Give long category labels room without squeezing the plot or detaching a number from its unit.
+        wide = grid or (kind in ("bar", "pie", "doughnut") and
+                        any(text_width(c, 14) > 2.8 for c in cats))
+        cw = 7.9 if message and not wide else W - 2 * M
+        ch = 3.8 if message and wide else 4.6
         if ok:
             dec = _decimals(ser.values())
             num = "#,##0" + ("." + "0" * dec if dec else "")
@@ -1226,6 +1286,14 @@ class Deck:
                     code.text = fmt
             self._style_chart(gf.chart, str(kind), fmt, len(ser), grid=grid,
                               negative=any(v < 0 for vals in ser.values() for v in vals))
+            if kind == "doughnut":
+                _ring_labels(gf.chart, cw, ch, self.c["ink"])
+            if selected and kind in ("bar", "column") and len(ser) == 1:
+                muted = _legible(self.c["hair"], self.c["bg"], 2.4)
+                for i, point in enumerate(gf.chart.series[0].points):
+                    fill = point.format.fill
+                    fill.solid()
+                    fill.fore_color.rgb = _rgb(self.accent_ink if cats[i] in selected else muted)
             e["charts"] += 1
             e["data"] = [f"{name} " + " · ".join(f"{cat} {v} {unit}".rstrip()
                                                   for cat, v in zip(cats, vals, strict=True))
@@ -1233,7 +1301,7 @@ class Deck:
             e["boxes"].append({"role": "chart", "x": M, "y": CONTENT_TOP, "w": cw, "h": ch})
         if message:
             self._check_text(where, "message", message, MAX_WORDS["message"])
-            if grid:
+            if wide:
                 self._text(e, M, CONTENT_TOP + ch + 0.1, cw, 0.9, message, (24, 22, 20, 18),
                            self.accent_ink, True, anchor="m", role="message")
             else:
@@ -1306,12 +1374,19 @@ class Deck:
             elif kind == "line":
                 dl.position = XL_LABEL_POSITION.ABOVE
         va, ca = chart.value_axis, chart.category_axis
-        va.has_major_gridlines = True
+        direct = kind == "bar" and not negative and nser == 1
+        va.has_major_gridlines = not direct
+        if kind == "bar":
+            # PowerPoint's default plots the first item at the bottom, contradicting a ranked list.
+            ca.reverse_order = True
+            if direct:
+                va.tick_label_position = XL_TICK_LABEL_POSITION.NONE
         if kind != "line" and not negative:
             va.minimum_scale = 0
         if negative:
             ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
-        va.major_gridlines.format.line.color.rgb = _rgb(self.c["hair"])
+        if not direct:
+            va.major_gridlines.format.line.color.rgb = _rgb(self.c["hair"])
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(12)
         va.tick_labels.font.color.rgb = _rgb(self.c["muted"])
