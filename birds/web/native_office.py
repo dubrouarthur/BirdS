@@ -158,8 +158,18 @@ def apply(body: NativeBody, settings) -> dict:
             raise OverflowError
         ids = [e.get("id") for e in body.edits]
         if (any(not isinstance(i, str) or not i or len(i) > 160 for i in ids) or len(set(ids)) != len(ids)
-                or any(isinstance(v, (list, dict)) for e in body.edits for v in e.values())):
+                or any(isinstance(v, (list, dict)) for e in body.edits for k, v in e.items() if k != "inline")):
             raise ValueError
+        inline_count = 0
+        for edit in body.edits:
+            ranges = edit.get("inline", [])
+            if not isinstance(ranges, list) or len(ranges) > 500:
+                raise ValueError
+            inline_count += len(ranges)
+            if inline_count > 2000 or any(not isinstance(span, dict) or set(span) - {
+                "start", "end", "bold", "italic", "color", "size",
+            } or any(isinstance(v, (list, dict)) for v in span.values()) for span in ranges):
+                raise ValueError
         digest = hashlib.sha256(raw).hexdigest()
     except OverflowError:
         raise _too_large(lang) from None

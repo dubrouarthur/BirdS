@@ -1,161 +1,192 @@
-// A Word file opened in Bird and downloaded as the same file (birds/canvas/docx_round.py, canvas.js openDocx):
-//   - a .docx attached to a message: « Modifier dans Bird » under its card opens it in the canvas, sections, lists,
-//     table and picture as in the file, the page plain (no cover, no numbers);
-//   - a section changed by hand in the editor, then one by Bird (the real model, unless ROUTED=1);
-//   - « Word (.docx) »: the export is the person's file with the changes written in (X-Bird-Docx: patched), saved to
-//     SHOTS/docx-roundtrip-<tag>.docx for the checks that follow (tests/test_docx_round.py, LibreOffice).
-// 1280 and 360 px, light and dark; no third-party request, no script error.
-//   DOCX=/path/note.docx BIRD_URL=http://127.0.0.1:9462/ SHOTS=/tmp/shots node tests/e2e/documents_docx.spec.js [desktop|phone] [light|dark]
+// The same rich DOCX fixture as tests/test_docx_round.py. Use a local demo with the real Office API.
+// ROUTED=1 BIRD_URL=http://127.0.0.1:9462/ SHOTS=/tmp/shots node tests/e2e/documents_docx.spec.js [desktop|phone] [light|dark]
+// Optionally pass DOCX=/path/to/note.docx made with _word(). Only ROUTED=0 sends the second question to a live model.
 const { chromium, devices } = require("playwright");
-const fs = require("fs");
-const path = require("path");
-const { chooseDownload } = require("./canvas-ui");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 
-const URL = process.env.BIRD_URL || "http://127.0.0.1:9462/";
-const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
-const DOCX = process.env.DOCX;
-const ROUTED = process.env.ROUTED === "1";
-fs.mkdirSync(SHOTS, { recursive: true });
+const base = new URL(process.env.BIRD_URL || "http://127.0.0.1:9462/");
+assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(base.hostname), "Local server only");
+const shots = process.env.SHOTS, live = process.env.ROUTED === "0";
+const root = path.resolve(__dirname, "../..");
+const digest = data => createHash("sha256").update(data).digest("hex");
+const name = process.env.DOCX ? path.basename(process.env.DOCX) : "ecole.docx";
+const python = (script, input = Buffer.alloc(0)) => execFileSync(path.join(root, ".venv/bin/python"),
+  ["-I", "-c", "import sys, io, json\nsys.path.insert(0,sys.argv[1])\n" + script, root],
+  { input, env: { PATH: process.env.PATH, LANG: "C.UTF-8" } });
+const original = process.env.DOCX ? fs.readFileSync(process.env.DOCX) :
+  python("from tests.test_docx_round import _word\nsys.stdout.buffer.write(_word())");
 
-const sse = (events) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
-const READ = sse([
-  { type: "user", content: "Voici ma note" },
-  { type: "answer", content: "J'ai lu la note : trois sections, un tableau de budget et une photo." },
-  { type: "final" },
-  { type: "done" },
-]);
-
-function check(cond, what) {
-  if (!cond) throw new Error(`FAILED: ${what}`);
-  console.log(`  ok  ${what}`);
+// Reopen exactly what the browser downloaded. A change to one number must leave all unrelated parts alone.
+function checkWord(downloaded, fromModel = false) {
+  python(`
+from docx import Document
+from tests.test_docx_round import _body, _parts_changed
+import zipfile
+before, after, model = json.load(sys.stdin)
+from base64 import b64decode
+before, after = b64decode(before), b64decode(after)
+doc = Document(io.BytesIO(after))
+p = next(p for p in doc.paragraphs if "260 élèves" in p.text)
+assert "240 élèves" not in p.text
+assert "".join(r.text for r in p.runs if r.bold) == "260 élèves", "lost bold formatting"
+assert "".join(r.text for r in p.runs if r.italic and str(r.font.color.rgb) == "C00000") == "100 000 euros"
+assert any(link.url == "https://www.lyon.fr/ecoles" and link.text == "site de la ville" for link in p.hyperlinks)
+assert [p.text for p in doc.paragraphs if p.style.style_id == "Heading1"] == ["Contexte", "Objectifs", "Budget"]
+bullets = [p.text for p in doc.paragraphs if p.style.style_id == "ListBullet"]
+assert len(bullets) == (4 if model else 3)
+assert [p.text for p in doc.paragraphs if p.style.style_id == "ListNumber"] == ["Diagnostic en mars", "Chantier en juillet"]
+assert len(doc.tables) == 1 and [c.text for c in doc.tables[0].rows[2].cells] == ["Fenêtres", "30 000 €", "En étude"]
+assert len(doc.inline_shapes) == 1
+assert doc.sections[0].header.paragraphs[0].text == "Mairie de Lyon — Service des bâtiments"
+assert doc.sections[0].footer.paragraphs[0].text == "Document interne"
+if model:
+    assert any("Former les agents" in text for text in bullets)
+else:
+    assert _parts_changed(before, after) == ["word/document.xml"]
+    with zipfile.ZipFile(io.BytesIO(before)) as a, zipfile.ZipFile(io.BytesIO(after)) as b:
+        assert set(a.namelist()) == set(b.namelist())
+    assert sum(a != b for a,b in zip(_body(before), _body(after), strict=True)) == 1
+`, JSON.stringify([original.toString("base64"), downloaded.toString("base64"), fromModel]));
 }
 
-async function run(name, options, scheme) {
-  console.log(`${name} ${scheme}`);
-  const phone = name === "phone";
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ ...options, deviceScaleFactor: 1, locale: "fr-FR", colorScheme: scheme, acceptDownloads: true });
-  const page = await ctx.newPage();
-  const errors = [];
-  const external = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
-  page.on("request", (r) => {
-    const u = r.url();
-    if (!u.startsWith(URL) && !/^(blob|data|about):/.test(u)) external.push(u);
+// Select only the original bold run and replace it with a real editing action.
+async function replaceStudents(page, field) {
+  const bold = field.locator("span").filter({hasText:/^240 élèves$/});
+  await bold.click();
+  assert.ok(await bold.evaluate(el => Number(getComputedStyle(el).fontWeight) >= 600));
+  const selected = await bold.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection.toString();
   });
-  // the first message (the file sent) is answered here; the edit asked afterwards goes to the model
-  let calls = 0;
-  await page.route("**/api/chat", (r) => {
-    calls += 1;
-    if (calls === 1 || ROUTED) return r.fulfill({ status: 200, contentType: "text/event-stream", body: READ });
-    return r.continue();
-  });
-  const tag = `${name}-${scheme}`;
-  const shot = async (what) => {
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(SHOTS, `${what}-${tag}.png`) });
-  };
-  await page.goto(URL);
-  await page.locator("#welcome-start").click({ timeout: 8000 }).catch(() => {});
-  await page.setInputFiles("#file-input", DOCX);
-  await page.waitForTimeout(600);
-  await page.fill("#composer-input", "Voici ma note");
-  await page.keyboard.press("Control+Enter");
-  await page.waitForSelector("#btn-send:not([hidden])", { timeout: 30000 });
+  assert.equal(selected, "240 élèves");
+  await page.keyboard.insertText("260 élèves");
+  assert.match(await field.textContent(), /accueille 260 élèves\. Le budget/);
+}
 
-  // 1. « Modifier dans Bird » under the file's card
-  const open = page.locator('[data-act="open-docx"]').last();
-  check(await open.isVisible(), "« Modifier dans Bird » under the Word file sent");
+async function run(browser, layout = "desktop", scheme = "light") {
+  const options = layout === "phone" ? { ...devices["Pixel 5"], viewport: { width: 360, height: 780 } } :
+    { viewport: { width: 1280, height: 860 } };
+  const page = await browser.newPage({ ...options, deviceScaleFactor: 1, locale: "fr-FR", colorScheme: scheme,
+    acceptDownloads: true, serviceWorkers: "block" });
+  page.setDefaultTimeout(15000);
+  const errors = [], sent = [], tag = layout + "-" + scheme;
+  const shot = async label => {
+    if (shots) await page.screenshot({path: path.join(shots, label + "-" + tag + ".png")});
+  };
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => {
+    if (m.type() === "error" && !/status of 4\d\d/.test(m.text())) errors.push(m.text());
+  });
+  await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/office" || /^\/api\/canvas\/(import|export)$/.test(url.pathname))
+      errors.push("legacy conversion " + url.pathname);
+    if (url.origin === base.origin || ["blob:", "data:"].includes(url.protocol)) return route.continue();
+    errors.push("unexpected external request");
+    return route.abort();
+  });
+  await page.route("**/api/chat", route => {
+    sent.push(route.request().postDataJSON());
+    if (live && sent.length === 2) return route.continue();
+    const answer = {type: "answer", content: "La note contient trois sections.", stop_reason: "answer"};
+    return route.fulfill({ contentType: "text/event-stream",
+      body: [answer, {type:"done"}].map(e => "data: " + JSON.stringify(e) + "\n\n").join("") });
+  });
+  await page.goto(base.href);
+  await page.waitForSelector("#starters .starter");
+  const input = page.locator("#composer-input");
+  async function send(text, count) {
+    await input.fill(text);
+    await input.press("Control+Enter");
+    await page.waitForFunction(n => document.querySelectorAll(".turn-bird").length === n &&
+      !document.querySelector('.turn-bird[aria-busy="true"]'), count, {timeout: live ? 300000 : 15000});
+    assert.equal(sent.length, count);
+  }
+  await page.setInputFiles("#file-input", { name, buffer: original,
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  await page.locator(".att-tray .att-card").waitFor();
+  await send("Voici ma note", 1);
+  const open = page.locator('.turn-user [data-act="open-docx"]');
+  await open.waitFor();
   await shot("docx-card");
   await open.click();
-  await page.waitForSelector("#canvas:not([hidden]) .cv-doc", { timeout: 20000 });
-  await page.waitForTimeout(800);
-  const heads = await page.locator("#canvas .cv-h1-text").allInnerTexts();
-  check(heads.join("|") === "Contexte|Objectifs|Budget", `its sections: ${heads.join(", ")}`);
-  check((await page.locator("#canvas .cv-num").count()) === 0, "no numbers the file does not have");
-  check((await page.locator("#canvas .cv-doc li").count()) >= 5, "its bullets and numbered steps");
-  check((await page.locator("#canvas .cv-doc table").count()) === 1, "its table");
-  check((await page.locator("#canvas .cv-doc img").count()) >= 1, "its picture");
-  check((await page.locator("#canvas .cv-doc strong").filter({ hasText: "240 élèves" }).count()) === 1, "its bold words");
-  const title = await page.locator("#canvas .cv-doc-title").first().innerText();
-  check(title === "Rénovation de l'école Jules Ferry", `its title on the page (${title})`);
-  const num = await page.locator("#canvas ol.cv-list > li").first().evaluate((li) => parseFloat(getComputedStyle(li, "::before").fontSize) / parseFloat(getComputedStyle(li).fontSize));
-  check(num > 0.85, `a numbered step's number at the text's size (${num.toFixed(2)})`);
-  await page.locator("#canvas .cv-doc-title").first().scrollIntoViewIfNeeded();
+  const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
+  const fields = panel.locator(".ne-text");
+  await fields.first().waitFor();
+  assert.equal(await page.locator("dialog.dr[open]").count(), 1);
+  const texts = await fields.allTextContents();
+  assert.equal(texts[0], "Rénovation de l'école Jules Ferry");
+  assert.deepEqual(texts.filter(t => /^(Contexte|Objectifs|Budget)$/.test(t)), ["Contexte", "Objectifs", "Budget"]);
+  for (const text of ["Réduire de 40 % la consommation", "Diagnostic en mars", "Chantier en juillet",
+    "Fenêtres", "30 000 €", "En étude", "Figure 1 : la façade sud"]) assert.ok(texts.includes(text), text);
+  const cells = panel.getByRole("table").getByRole("cell");
+  assert.equal(await cells.count(), 12);
+  assert.equal(await cells.nth(7).locator(".ne-text").textContent(), "30 000 €");
+  const picture = panel.locator(".ne-thumbnail");
+  await picture.waitFor();
+  assert.ok(await picture.evaluate(img => img.decode().then(() => img.naturalWidth > 0)));
   await shot("docx-opened");
-
-  // 2. a change by hand: « 240 élèves » → « 260 élèves » in the editor
-  await page.locator('#canvas .cv-sec-head[data-bid="b1"]').hover();
-  const more = page.locator('#canvas [data-k="tools-b1"]');
-  if (await more.isVisible()) await more.click();
-  await page.locator('#canvas [data-k="edit-b1"]').click();
-  const pm = page.locator("#canvas .cv-pm");
-  await pm.waitFor({ timeout: 8000 });
-  await pm.locator("strong").first().evaluate((el) => {
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    getSelection().removeAllRanges();
-    getSelection().addRange(r);
+  await picture.scrollIntoViewIfNeeded();
+  await shot("docx-table-picture");
+  const index = texts.findIndex(t => t.includes("240 élèves"));
+  assert.ok(index >= 0);
+  await replaceStudents(page, fields.nth(index));
+  await shot("docx-edited");
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === "/api/office/native" &&
+      r.request().method() === "POST" && !!r.request().postDataJSON().edits?.length),
+    panel.locator(".ne-save").click(),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal(response.request().postDataJSON().sha256, digest(original));
+  const saved = await response.json();
+  await page.waitForFunction(() => {
+    const editor = document.querySelector("#canvas.is-hosted dialog.dr[open]");
+    return editor?.querySelector(".ne-save")?.disabled &&
+      [...editor.querySelectorAll(".ne-text")].some(n => n.textContent.includes("260 élèves"));
   });
-  await page.keyboard.type("260 élèves");
-  await page.waitForTimeout(200);
-  if (await pm.isVisible()) await page.locator('#canvas [data-k="pm-done"]').click();
-  await page.waitForSelector("#canvas .cv-pm", { state: "detached", timeout: 5000 });
-  check((await page.locator("#canvas .cv-doc").innerText()).includes("260 élèves"), "the page shows the change made by hand");
+  assert.equal(sent.length, 1, "manual save must not call the model");
+  const [download] = await Promise.all([page.waitForEvent("download"), panel.locator(".dr-download").click()]);
+  assert.match(download.suggestedFilename(), /-v2\.docx$/i);
+  const data = fs.readFileSync(await download.path());
+  assert.equal(digest(data), saved.sha256);
+  checkWord(data);
+  if (shots) await download.saveAs(path.join(shots, "docx-roundtrip-" + tag + ".docx"));
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await panel.locator(".ne-close").click();
+  await panel.waitFor({state:"hidden"});
 
-  // 3. a change asked of Bird
-  if (!ROUTED) {
-    if (phone) await page.locator('#canvas [data-k="close"]').first().click();
-    await page.fill("#composer-input", "Dans la section Objectifs, ajoute à la liste à puces : Former les agents à la régulation du chauffage");
-    await page.keyboard.press("Control+Enter");
-    // the model may first wake up (« Bird démarre une machine pour vous »): the turn's end, not the button
-    await page.waitForFunction(() => document.querySelectorAll(".cv-card").length > 0 || /Former les agents/.test(document.querySelector("#canvas")?.innerText || ""), null, { timeout: 300000 }).catch(() => {});
-    await page.waitForSelector("#btn-send:not([hidden])", { timeout: 180000 });
-    await page.waitForTimeout(800);
-    if (await page.locator("#canvas").isHidden()) {
-      const card = page.locator('.cv-card [data-act^="cv-open-"]').last();
-      if (await card.count()) await card.click();
-      else await page.locator('.toast button').filter({ hasText: "Ouvrir" }).first().click().catch(() => {});
-    }
-    await page.waitForSelector("#canvas:not([hidden]) .cv-doc", { timeout: 20000 });
-    const text = await page.locator("#canvas .cv-doc").innerText();
-    check(/Former les agents/.test(text), "Bird's change is in the page");
-    check(/260 élèves/.test(text), "the change made by hand is still there");
-    // continuity: the answer offers 2-3 concrete next steps (never a ghost row left behind)
-    await page.waitForSelector(".chips-row:not(.chips-ghost) .mchip", { timeout: 30000 }).catch(() => {});
+  await send("Dans la section Objectifs, ajoute à la liste à puces « Former les agents à la régulation du chauffage ». Renvoie le fichier Word modifié.", 2);
+  assert.equal(sent[1].attachments?.length || 0, 0);
+  assert.equal(sent[1].made?.length, 1);
+  assert.equal(digest(Buffer.from(sent[1].made[0].content, "base64")), saved.sha256);
+  if (live) {
+    const card = page.locator(".turn-bird").last().locator('.file-card[data-file$=".docx" i]').first();
+    const [revised] = await Promise.all([page.waitForEvent("download"), card.locator(".card-dl").click()]);
+    checkWord(fs.readFileSync(await revised.path()), true);
+    if (shots) await revised.saveAs(path.join(shots, "docx-live-" + tag + ".docx"));
+    await page.locator(".chips-row:not(.chips-ghost) .mchip").first().waitFor({timeout:30000});
     const chips = await page.locator(".chips-row:not(.chips-ghost) .mchip-text").allInnerTexts();
-    check(chips.length >= 2 && chips.length <= 3 && (await page.locator(".chips-ghost").count()) === 0, `2-3 next steps under the answer: ${JSON.stringify(chips)}`);
-    const said = await page.locator(".turn-assistant, .turn-bird, [data-role=assistant]").last().innerText().catch(() => "");
-    console.log(`  ..  answer: ${said.split("\n").slice(0, 4).join(" / ").slice(0, 300)}`);
-    await page.locator("#canvas .cv-doc li").filter({ hasText: "Former les agents" }).first().scrollIntoViewIfNeeded();
+    assert.ok(chips.length >= 2 && chips.length <= 3);
+    assert.equal(await page.locator(".chips-ghost").count(), 0);
     await shot("docx-bird-edit");
   }
-
-  // 4. « Word (.docx) »: the person's file, the changes written in
-  const [resp, download] = await Promise.all([
-    page.waitForResponse("**/api/canvas/export"),
-    page.waitForEvent("download"),
-    chooseDownload(page, "docx"), // a menu on a laptop, rows in the phone's ⋯ sheet
-  ]);
-  check(resp.headers()["x-bird-docx"] === "patched", `the download is the person's file, patched (${resp.headers()["x-bird-docx"]})`);
-  check(download.suggestedFilename() === path.basename(DOCX), `under its own name (${download.suggestedFilename()})`);
-  await download.saveAs(path.join(SHOTS, `docx-roundtrip-${tag}.docx`));
-
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  check(overflow <= 0, "no horizontal scroll");
-  check(errors.length === 0, `no page error${errors.length ? `: ${errors.join(" | ")}` : ""}`);
-  check(external.length === 0, `no third-party request${external.length ? `: ${external.join(" ")}` : ""}`);
-  await browser.close();
+  assert.deepEqual(errors, []);
+  console.log("Word", tag, "native edit, formatted text, media, table, lists, links and follow-up", live ? "live" : "routed");
 }
 
 (async () => {
-  const which = process.argv[2] || "desktop";
-  const scheme = process.argv[3] || "light";
-  const opts =
-    which === "phone" ? { ...devices["Pixel 5"], viewport: { width: 360, height: 780 } } : { viewport: { width: 1280, height: 860 } };
-  await run(which, opts, scheme);
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+  if (shots) fs.mkdirSync(shots, {recursive:true});
+  const browser = await chromium.launch();
+  try { await run(browser, process.argv[2], process.argv[3]); } finally { await browser.close(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });

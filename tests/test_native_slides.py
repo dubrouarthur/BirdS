@@ -12,6 +12,9 @@ from pptx.chart.data import ChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls
 from pptx.util import Inches, Pt
 
 from birds.harness import deckcode
@@ -65,7 +68,11 @@ def test_read_only_then_edit_real_part(deck):
     assert data is deck and deckcode.embedded(data)
     a, photo, chart, title, *_ = blocks
     assert a["text"] == "Bonjour Bird\nDeuxième"
-    assert (a["bold"], a["color"], a["size"]) == (True, "#CC1144", 19)
+    assert not {"bold", "color", "size", "italic"}.intersection(a)
+    assert a["runs"] == [
+        {"start": 0, "end": 8, "bold": True, "size": 19, "color": "#CC1144"},
+        {"start": 8, "end": 12, "italic": True},
+    ]
     assert a["x"] == 0.1 and photo["kind"] == "image" and chart["kind"] == "shape"
     assert chart["label"] == "chart"
     assert photo["thumb"].startswith("data:image/jpeg;base64,")
@@ -318,3 +325,244 @@ def test_single_cell_cannot_be_moved_or_edited_behind_merge(table_deck):
     for edit in [dict(id=cell["id"], x=0.35), dict(id=parent["id"] + ":r1c1", text="x")]:
         with pytest.raises(ValueError):
             process(table_deck, [edit])
+
+
+def test_partial_link_formatting_preserves_native_structure_and_other_parts(deck):
+    a = process(deck, [])[1][0]
+    selection = [dict(start=9, end=11, bold=True, color="#77aacc")]
+    out, revised = process(deck, [dict(id=a["id"], inline=selection)])
+    parts = _parts(out)
+    for key, original in _parts(deck).items():
+        if key.startswith(("ppt/media/", "ppt/notesSlides/", "ppt/charts/", "ppt/slides/_rels/")):
+            assert parts[key] == original
+    slide = Presentation(io.BytesIO(out)).slides[0]
+    assert slide.shapes[0].text == a["text"] == revised[0]["text"]
+    first, before, selected, after = slide.shapes[0].text_frame.paragraphs[0].runs
+    assert first.text == "Bonjour " and first.font.name == "Georgia"
+    assert [r.text for r in (before, selected, after)] == ["B", "ir", "d"]
+    for run in (before, selected, after):
+        assert run.hyperlink.address == "https://example.org" and run.font.italic
+    assert selected.font.bold and str(selected.font.color.rgb) == "77AACC"
+    assert before.font.bold is None and after.font.bold is None
+    assert revised == process(out, [])[1]
+    assert revised[0]["runs"][2] == dict(start=9, end=11, italic=True, bold=True, color="#77AACC")
+
+
+def test_utf16_overlaps_apply_to_rewritten_text_after_global_style(deck):
+    text = "A🐦Bc\néZ"
+    a = process(deck, [])[1][0]
+    selection = [
+        dict(start=1, end=4, color="#cc1122", bold=False),
+        dict(start=3, end=7, size=22, italic=True),
+        dict(start=3, end=4, color="#001122"),
+    ]
+    out, blocks = process(deck, [dict(id=a["id"], text=text, size=16, bold=True, color="#112233", inline=selection)])
+    assert blocks[0]["text"] == text
+    assert blocks[0]["runs"] == [
+        dict(start=0, end=1, bold=True, size=16, color="#112233"),
+        dict(start=1, end=3, bold=False, size=16, color="#CC1122"),
+        dict(start=3, end=4, bold=False, italic=True, size=22, color="#001122"),
+        dict(start=4, end=5, bold=True, italic=True, size=22, color="#112233"),
+        dict(start=6, end=7, bold=True, italic=True, size=22, color="#112233"),
+        dict(start=7, end=8, bold=True, size=16, color="#112233"),
+    ]
+    assert not {"size", "bold", "color", "italic"}.intersection(blocks[0])
+    first, second = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs
+    assert [run.text for run in first.runs if run.text] == ["A", "🐦", "B", "c"]
+    assert second.runs[0].font.size.pt == 22 and second.runs[1].font.size.pt == 16
+
+
+def test_inline_new_text_box_and_merged_table_cell(table_deck):
+    _, blocks = process(table_deck, [])
+    merged = blocks[1]
+    assert "runs" not in merged
+    out, changed = process(
+        table_deck,
+        [
+            dict(id=merged["id"], text="Ventes 2026", inline=[dict(start=7, end=11, bold=True, size=19.5)]),
+            dict(NEW, page=1, text="Zone 2026", inline=[dict(start=0, end=4, italic=True)]),
+        ],
+    )
+    table, added = Presentation(io.BytesIO(out)).slides[0].shapes
+    assert table.table.cell(0, 0).is_merge_origin and table.table.cell(1, 1).is_spanned
+    before, selected = table.table.cell(0, 0).text_frame.paragraphs[0].runs
+    assert before.text == "Ventes " and before.font.bold is None and before.font.name == "Georgia"
+    assert selected.text == "2026" and selected.font.bold and selected.font.name == "Georgia"
+    assert changed[1]["runs"] == [dict(start=7, end=11, bold=True, size=19.5)]
+    assert changed[-1]["runs"] == [dict(start=0, end=4, italic=True)]
+    assert added.text_frame.paragraphs[0].runs[0].font.italic
+
+
+def test_soft_line_breaks_keep_their_xml_and_count_one_unit():
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(2)).text = "A🐦\vBC"
+    data = _bytes(p)
+    block = process(data, [])[1][0]
+    assert block["text"] == "A🐦\nBC"
+    out, blocks = process(data, [dict(id=block["id"], text=block["text"], inline=[dict(start=4, end=5, bold=True)])])
+    assert blocks[0]["runs"] == [dict(start=4, end=5, bold=True)]
+    frame = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame
+    assert frame.text == "A🐦\vBC" and len(frame.paragraphs) == 1
+    assert frame.paragraphs[0].runs[1].font.bold
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        None,
+        [],
+        {},
+        ["bold"],
+        [{"start": 0, "end": 1}],
+        [{"start": 0, "end": 1, "color": "blue"}],
+        [dict(start=True, end=2, bold=True)],
+        [dict(start=0, end=3.0, bold=True)],
+        [dict(start=-1, end=1, bold=True)],
+        [dict(start=2, end=3, bold=True)],
+        [dict(start=1, end=2, bold=True)],
+        [dict(start=3, end=3, bold=True)],
+        [dict(start=3, end=4, bold=True)],
+        [dict(start=1, end=20, bold=True)],
+        [dict(start=0, end=1, italic=1)],
+        [dict(start=0, end=1, bold=False, url="https://invalid.invalid")],
+        [dict(start=0, end=1, size=float("inf"))],
+        [dict(start=0, end=1, size=12)] * 501,
+    ],
+)
+def test_inline_rejects_bad_formats_empty_ranges_and_half_surrogates(deck, selection):
+    with pytest.raises(ValueError):
+        process(deck, [dict(NEW, text="A🐦\nB", inline=selection)])
+
+
+def test_exposed_ranges_are_bounded_without_truncating_native_runs():
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    para = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(2)).text_frame.paragraphs[0]
+    for i in range(501):
+        run = para.add_run()
+        run.text = "A"
+        run.font.bold = bool(i % 2)
+    data = _bytes(p)
+    out, blocks = process(data, [])
+    assert data == out and blocks[0]["text"] == "A" * 501 and len(blocks[0]["runs"]) == 500
+
+
+@pytest.mark.parametrize(
+    "align,native",
+    [
+        ("left", PP_ALIGN.LEFT),
+        ("center", PP_ALIGN.CENTER),
+        ("right", PP_ALIGN.RIGHT),
+        ("justify", PP_ALIGN.JUSTIFY),
+    ],
+)
+def test_alignment_roundtrips_all_paragraphs_and_new_box(deck, align, native):
+    a = process(deck, [])[1][0]
+    out, revised = process(deck, [dict(id=a["id"], align=align), dict(NEW, align=align, text="A\nB")])
+    assert revised == process(out, [])[1]
+    assert revised[0]["align"] == revised[-1]["align"] == align
+    assert revised[0]["runs"] == a["runs"]
+    doc = Presentation(io.BytesIO(out))
+    for frame in (doc.slides[0].shapes[0].text_frame, doc.slides[1].shapes[-1].text_frame):
+        assert [p.alignment for p in frame.paragraphs] == [native, native]
+    assert doc.slides[0].shapes[0].text_frame.paragraphs[0].runs[1].hyperlink.address == "https://example.org"
+
+
+def test_mixed_and_inherited_alignment_survive_other_edits():
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    frame = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(3)).text_frame
+    frame.text = "Titre\nSous-titre"
+    frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+    frame.paragraphs[1].alignment = PP_ALIGN.RIGHT
+    frame.paragraphs[1].level = 2
+    other = slide.shapes.add_textbox(Inches(1), Inches(5), Inches(4), Inches(1))
+    other.text = "Liste"
+    styles = other._element.txBody.find("{*}lstStyle")
+    styles.append(parse_xml(f'<a:lvl1pPr {nsdecls("a")} algn="ctr"/>'))
+    data = _bytes(p)
+    mixed, inherited = process(data, [])[1]
+    assert "align" not in mixed and inherited["align"] == "center"
+    out, changed = process(data, [dict(id=mixed["id"], text="Titre\nSous-titre\nConclusion", italic=True)])
+    paras = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs
+    assert [p.alignment for p in paras] == [PP_ALIGN.CENTER, PP_ALIGN.RIGHT, PP_ALIGN.RIGHT]
+    assert "align" not in changed[0] and paras[1].level == 2
+    out, _ = process(out, [dict(id=mixed["id"], align="justify")])
+    changed = Presentation(io.BytesIO(out)).slides[0].shapes[0].text_frame.paragraphs
+    assert all(p.alignment == PP_ALIGN.JUSTIFY for p in changed) and changed[1].level == 2
+
+
+def test_table_alignment_affects_only_selected_cell(table_deck):
+    _, blocks = process(table_deck, [])
+    out, changed = process(
+        table_deck,
+        [
+            dict(id=blocks[1]["id"], text="Ventes\n2026", align="center", inline=[dict(start=7, end=11, bold=True)]),
+            dict(id=blocks[-1]["id"], align="right"),
+        ],
+    )
+    assert changed[1]["align"] == "center" and changed[-1]["align"] == "right"
+    assert "align" not in changed[-2]
+    table = Presentation(io.BytesIO(out)).slides[0].shapes[0].table
+    assert table.cell(0, 0).is_merge_origin and table.cell(1, 1).is_spanned
+    paras = table.cell(0, 0).text_frame.paragraphs
+    assert paras[1].runs[0].font.bold and all(p.alignment == PP_ALIGN.CENTER for p in paras)
+    assert table.cell(2, 2).text_frame.paragraphs[0].alignment == PP_ALIGN.RIGHT
+    assert table.cell(2, 1).text_frame.paragraphs[0].alignment is None
+
+
+def test_simple_fill_changes_background_only_and_respects_shape_z_order():
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    for i, shape_type in enumerate([MSO_SHAPE.OVAL, MSO_SHAPE.RECTANGLE, MSO_SHAPE.ROUNDED_RECTANGLE]):
+        shape = slide.shapes.add_shape(shape_type, Inches(i + 1), Inches(1), Inches(1), Inches(1))
+        shape.line.color.rgb = RGBColor.from_string("9900AA")
+        if i == 0:
+            shape.fill.background()
+        if i == 1:
+            shape.fill.solid()
+            shape.fill.fore_color.rgb = RGBColor.from_string("FFFFFF")
+    data = _bytes(p)
+    blocks = process(data, [])[1]
+    out, revised = process(data, [dict(id=b["id"], fill="#aAaB4C") for b in blocks])
+    assert revised == [dict(b, fill="#aaab4c") for b in blocks] == process(out, [])[1]
+    for shape in Presentation(io.BytesIO(out)).slides[0].shapes:
+        assert str(shape.fill.fore_color.rgb) == "AAAB4C"
+        assert str(shape.line.color.rgb) == "9900AA"
+        tags = [c.tag.rsplit("}", 1)[-1] for c in shape._element.spPr]
+        assert tags == ["xfrm", "prstGeom", "solidFill", "ln"]
+
+
+def test_picture_filled_shapes_cannot_be_overwritten():
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1), Inches(2), Inches(3), Inches(1))
+    shape._element.spPr.append(parse_xml(f'<a:blipFill {nsdecls("a", "r")}><a:blip r:embed="rId3"/></a:blipFill>'))
+    data = _bytes(p)
+    block = process(data, [])[1][0]
+    assert block["kind"] == "shape" and "preset" not in block
+    with pytest.raises(ValueError):
+        process(data, [dict(id=block["id"], fill="#112233")])
+
+
+def test_fill_and_alignment_reject_invalid_values_and_non_targets(deck, table_deck):
+    box, image, chart, *_ = process(deck, [])[1]
+    table, cell, *_ = process(table_deck, [])[1]
+    for data, block in [(deck, box), (deck, image), (deck, chart), (table_deck, table), (table_deck, cell)]:
+        with pytest.raises(ValueError):
+            process(data, [dict(id=block["id"], fill="#112233")])
+        if block["kind"] != "text":
+            with pytest.raises(ValueError):
+                process(data, [dict(id=block["id"], align="left")])
+    for align in (None, {}, "", "Center", "ctr", True):
+        with pytest.raises(ValueError):
+            process(deck, [dict(id=box["id"], align=align)])
+    p = Presentation()
+    slide = p.slides.add_slide(p.slide_layouts[6])
+    slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(1), Inches(2), Inches(3), Inches(1))
+    data = _bytes(p)
+    block = process(data, [])[1][0]
+    for value in (False, None, "white", "#xyz123", "FF0000", "#12345678"):
+        with pytest.raises(ValueError):
+            process(data, [dict(id=block["id"], fill=value)])

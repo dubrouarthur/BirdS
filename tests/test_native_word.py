@@ -6,11 +6,12 @@ import zipfile
 
 import pytest
 from docx import Document
-from docx.enum.text import WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
+from lxml import etree as ET
 from PIL import Image
 
 from birds.harness import doccode
@@ -302,3 +303,285 @@ def test_thumbnail_budget_is_global_and_invalid_media_is_never_passed_through():
     returned, blocks = process(original, [])
     assert returned == original and len(blocks) == 160
     assert all(b["kind"] == "image" and "thumbnail" not in b for b in blocks)
+
+
+def test_runs_expose_explicit_character_formatting_in_javascript_offsets():
+    doc = Document()
+    p = doc.add_paragraph("🌊 ")
+    p.add_run("ab").bold = True
+    p.add_run("c").bold = True
+    end = p.add_run("é")
+    end.italic = False
+    end.font.color.rgb = RGBColor.from_string("8A5302")
+    doc.add_paragraph("Sans style")
+    busy = doc.add_paragraph()
+    for i in range(510):
+        busy.add_run("A").italic = i % 2 == 0
+    raw = saved(doc)
+    _, (styled, plain, clipped) = process(raw, [])
+    assert styled["runs"] == [
+        {"start": 3, "end": 6, "bold": True},
+        {"start": 6, "end": 7, "italic": False, "color": "#8A5302"},
+    ]
+    assert "runs" not in plain and len(clipped["runs"]) == 500
+    # A range already formatted as requested must not split runs or drop source metadata.
+    assert process(raw, [{"id": styled["id"], "inline": [{"start": 4, "end": 6, "bold": True}]}])[0] == raw
+
+
+def test_overlapping_selections_after_replacing_text_survive_the_api_and_reopen():
+    from birds.web import native_office
+    from birds.web.office_edit import NativeBody
+    from birds.web.settings import Settings
+
+    doc = Document()
+    doc.add_paragraph("Old")
+    settings = Settings(rate_limit=0, demo_delay=0)
+    body = NativeBody(name="Exemple.docx", data=base64.b64encode(saved(doc)).decode(), runner_ask=True)
+    source = native_office.apply(body, settings)
+    text = "A😀B\nC\tD"
+    edits = [{"id": source["blocks"][0]["id"], "text": text, "bold": True, "inline": [
+        {"start": 1, "end": 6, "color": "#abcdef"},
+        {"start": 3, "end": 7, "italic": True},
+        {"start": 5, "end": 8, "bold": False, "size": 16.5},
+        {"start": 3, "end": 4, "color": "#345678"},
+    ]}, {"id": "new:footer", "text": "Ajout", "inline": [{"start": 1, "end": 4, "bold": True}]}]
+    request = body.model_copy(update={"edits": edits, "sha256": source["sha256"]})
+    result = native_office.apply(request, settings)
+    out = base64.b64decode(result["data"])
+    first, added = result["blocks"]
+    assert first["text"] == text == Document(io.BytesIO(out)).paragraphs[0].text
+    assert first["runs"] == [
+        {"start": 0, "end": 1, "bold": True},
+        {"start": 1, "end": 3, "bold": True, "color": "#ABCDEF"},
+        {"start": 3, "end": 4, "bold": True, "color": "#345678", "italic": True},
+        {"start": 4, "end": 5, "bold": True, "color": "#ABCDEF", "italic": True},
+        {"start": 5, "end": 6, "bold": False, "color": "#ABCDEF", "italic": True, "size": 16.5},
+        {"start": 6, "end": 7, "bold": False, "italic": True, "size": 16.5},
+        {"start": 7, "end": 8, "bold": False, "size": 16.5},
+    ]
+    assert "bold" not in first
+    assert added["runs"] == [{"start": 1, "end": 4, "bold": True}]
+    assert process(out, [])[1] == result["blocks"]
+
+
+def test_selection_crossing_an_image_and_link_never_duplicates_media_or_notes():
+    doc = Document()
+    p = doc.add_paragraph()
+    r = p.add_run("A B")
+    r.underline = True
+    r.add_picture(picture())
+    r.add_text("CD")
+    note = OxmlElement("w:footnoteReference")
+    note.set(qn("w:id"), "2")
+    r._r.append(note)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), doc.part.relate_to("https://example.org/", RT.HYPERLINK, is_external=True))
+    link.append(p.add_run("EF")._r)
+    p._p.append(link)
+    raw = saved(doc)
+    _, (block,) = process(raw, [])
+    patch = {"start": 1, "end": 6, "bold": True}
+    out, (fresh,) = process(raw, [{"id": block["id"], "inline": [patch]}])
+    assert fresh["runs"] == [patch] and fresh["text"] == "A BCDEF"
+    opened = Document(io.BytesIO(out))
+    assert len(opened.inline_shapes) == 1
+    assert fresh["imageCount"] == 1 and fresh["thumbnail"] == block["thumbnail"]
+    assert all(r.underline for r in opened.paragraphs[0].runs)
+    citation = opened.paragraphs[0].hyperlinks[0]
+    assert citation.address == "https://example.org/"
+    assert [(r.text, r.bold) for r in citation.runs] == [("E", True), ("F", None)]
+    before, after = parts(raw), parts(out)
+    assert [k for k in before if before[k] != after[k]] == ["word/document.xml"]
+    assert after["word/document.xml"].count(b"<w:footnoteReference") == 1
+    assert b'xml:space="preserve"> B</w:t>' in after["word/document.xml"]
+
+
+def test_both_sides_of_a_hard_break_in_one_run_are_independently_styled():
+    doc = Document()
+    r = doc.add_paragraph().add_run("AB")
+    r.add_break(WD_BREAK.PAGE)
+    r.add_text("CD")
+    raw = saved(doc)
+    _, (one, two) = process(raw, [])
+    out, (a, b) = process(raw, [
+        {"id": one["id"], "inline": [{"start": 1, "end": 2, "bold": True}]},
+        {"id": two["id"], "text": "XYZ", "italic": True, "inline": [{"start": 1, "end": 2, "size": 21}]},
+    ])
+    assert (a["page"], a["text"], b["page"], b["text"]) == (1, "AB", 2, "XYZ")
+    assert a["runs"] == [{"start": 1, "end": 2, "bold": True}]
+    assert b["italic"] and not any("bold" in s for s in b["runs"])
+    assert b["runs"][1] == {"start": 1, "end": 2, "italic": True, "size": 21}
+    assert parts(out)["word/document.xml"].count(b'w:type="page"') == 1
+
+
+def test_cell_grid_coordinates_include_horizontal_merges_and_multiple_paragraphs():
+    doc = Document()
+    doc.add_paragraph("Titre")
+    table = doc.add_table(rows=2, cols=3)
+    merged = table.cell(0, 0).merge(table.cell(0, 1))
+    merged.text = "En-tête"
+    merged.add_paragraph("Sous-titre")
+    table.cell(0, 2).text = "Total"
+    table.cell(1, 1).text = "Valeur"
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = "Second tableau"
+    raw = saved(doc)
+    _, blocks = process(raw, [])
+    by_text = {b["text"]: b for b in blocks}
+    assert "cell" not in by_text["Titre"]
+    for text in ("En-tête", "Sous-titre"):
+        assert by_text[text]["cell"] == {"table": 0, "row": 0, "col": 0, "span": 2}
+    assert by_text["Total"]["cell"] == {"table": 0, "row": 0, "col": 2, "span": 1}
+    assert by_text["Valeur"]["cell"] == {"table": 0, "row": 1, "col": 1, "span": 1}
+    assert by_text["Second tableau"]["cell"] == {"table": 1, "row": 0, "col": 0, "span": 1}
+    span = {"start": 0, "end": 2, "bold": True}
+    out, updated = process(raw, [{"id": by_text["Sous-titre"]["id"], "inline": [span]}])
+    assert [b.get("cell") for b in updated] == [b.get("cell") for b in blocks]
+    assert next(b for b in updated if b["text"] == "Sous-titre")["runs"] == [span]
+    assert Document(io.BytesIO(out)).tables[0].cell(0, 1).text == "En-tête\nSous-titre"
+
+
+def test_invalid_or_unbounded_inline_ranges_are_rejected():
+    doc = Document()
+    doc.add_paragraph("😀X")
+    raw = saved(doc)
+    _, (block,) = process(raw, [])
+    patch = {"start": 0, "end": 2, "bold": True}
+    for bad in (None, {}, [None], [patch] * 501, [{"start": 0, "end": 2}],
+                *[[{**patch, **extra}] for extra in (
+                    {"start": -1}, {"start": 1}, {"end": 1}, {"end": 4}, {"start": 2},
+                    {"start": False}, {"end": 2.0}, {"size": 10.25}, {"color": "white"},
+                    {"italic": 1}, {"bold": None}, {"rank": 0}, {"after": "abc"},
+                )]):
+        with pytest.raises(ValueError):
+            process(raw, [{"id": block["id"], "inline": bad}])
+    with pytest.raises(ValueError):
+        process(raw, [{"id": block["id"], "text": "", "inline": [patch]}])
+
+
+def test_native_paragraph_styles_align_and_create_without_overwriting_other_properties():
+    doc = Document()
+    p = doc.add_heading("Rapport", 2)
+    p.paragraph_format.keep_together = True
+    p.paragraph_format.space_after = Pt(19)
+    p.runs[0].italic = True
+    doc.styles["Heading 2"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    doc.add_paragraph("Puces", style="List Bullet")
+    doc.add_paragraph("Numéros", style="List Number")
+    raw = saved(doc)
+    _, (heading, bullet, number) = process(raw, [])
+    assert heading["paragraphStyle"] == "heading2" and heading["align"] == "center"
+    assert bullet["paragraphStyle"] == "bullet" and number["paragraphStyle"] == "number"
+    assert process(raw, [{"id": heading["id"], "paragraphStyle": "heading2", "align": "center"}])[0] == raw
+    out, fresh = process(raw, [
+        {"id": heading["id"], "paragraphStyle": "title", "align": "justify"},
+        {"id": bullet["id"], "paragraphStyle": "heading1", "align": "right"},
+        {"id": number["id"], "paragraphStyle": "normal"},
+        {"id": "new:one", "text": "Suite", "paragraphStyle": "heading3", "align": "center"},
+    ])
+    assert [(b["paragraphStyle"], b["align"]) for b in fresh] == [
+        ("title", "justify"), ("heading1", "right"), ("normal", "left"), ("heading3", "center")]
+    paragraphs = Document(io.BytesIO(out)).paragraphs
+    assert paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.JUSTIFY and paragraphs[0].style.name == "Title"
+    assert paragraphs[0].paragraph_format.keep_together and paragraphs[0].paragraph_format.space_after == Pt(19)
+    assert paragraphs[0].runs[0].italic and paragraphs[1].style.name == "Heading 1"
+    assert paragraphs[2].style.name == "Normal" and paragraphs[3].style.name == "Heading 3"
+    before, after = parts(raw), parts(out)
+    assert [k for k in before if before[k] != after[k]] == ["word/document.xml"]
+    assert process(out, [])[1] == fresh
+
+
+def without_parts(raw, missing):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path, data in parts(raw).items():
+            if path in missing:
+                continue
+            if path in ("word/_rels/document.xml.rels", "[Content_Types].xml"):
+                root = ET.fromstring(data)
+                for item in list(root):
+                    if "word/" + item.get("Target", "") in missing or item.get("PartName", "").lstrip("/") in missing:
+                        root.remove(item)
+                data = ET.tostring(root)
+            archive.writestr(path, data)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("keep_styles", [False, True])
+def test_missing_style_or_numbering_parts_are_added_and_linked_on_demand(keep_styles):
+    from birds.web import native_office
+
+    doc = Document()
+    doc.add_paragraph("Résumé")
+    removed = {"word/numbering.xml"}
+    if not keep_styles:
+        removed.add("word/styles.xml")
+    raw = without_parts(saved(doc), removed)
+    _, (p,) = process(raw, [])
+    assert p["paragraphStyle"] == "normal" and p["align"] == "left"
+    edits = [{"id": p["id"], "paragraphStyle": "heading1"}]
+    for i, kind in enumerate(("bullet", "number", "number", "title", "heading2", "heading3")):
+        edits.append({"id": f"new:{i}", "text": f"Texte {i}", "paragraphStyle": kind})
+    out, fresh = process(raw, edits)
+    native_office._check_package(out, "docx")
+    assert [b["paragraphStyle"] for b in fresh] == [e["paragraphStyle"] for e in edits]
+    assert process(out, [])[1] == fresh
+    package = parts(out)
+    assert all(name in package for name in removed)
+    if keep_styles:
+        assert package["word/styles.xml"] == parts(raw)["word/styles.xml"]
+    num = ET.fromstring(package["word/numbering.xml"])
+    assert {el.get(qn("w:val")) for el in num.iter(qn("w:numFmt"))} == {"bullet", "decimal"}
+    assert len(list(num.iter(qn("w:num")))) == 2
+    reopened = Document(io.BytesIO(out))
+    assert [p.style.style_id for p in reopened.paragraphs] == [
+        "Heading1", "ListBullet", "ListNumber", "ListNumber", "Title", "Heading2", "Heading3"]
+    assert reopened.part.numbering_part is not None
+
+
+def test_direct_numbering_is_read_and_removed_on_paragraph_style_change():
+    doc = Document()
+    p = doc.add_paragraph("Détail")
+    p.paragraph_format.left_indent = Pt(24)
+    num = p._p.get_or_add_pPr().get_or_add_numPr()
+    num.get_or_add_numId().val = 1
+    raw = saved(doc)
+    _, (block,) = process(raw, [])
+    assert block["paragraphStyle"] == "bullet"
+    out, (updated,) = process(raw, [{"id": block["id"], "paragraphStyle": "number"}])
+    assert updated["paragraphStyle"] == "number"
+    p = Document(io.BytesIO(out)).paragraphs[0]
+    assert p.style.style_id == "ListNumber" and p.paragraph_format.left_indent == Pt(24)
+    assert p._p.pPr.numPr is None
+
+
+def test_dangling_style_reference_can_be_repaired_without_rewriting_the_paragraph():
+    doc = Document()
+    doc.add_heading("Titre existant", 1)
+    raw = without_parts(saved(doc), {"word/styles.xml"})
+    _, (heading,) = process(raw, [])
+    out, (fresh,) = process(raw, [{"id": heading["id"], "paragraphStyle": "heading1"}])
+    assert fresh["paragraphStyle"] == "heading1"
+    assert Document(io.BytesIO(out)).paragraphs[0].style.style_id == "Heading1"
+    assert ET.tostring(ET.fromstring(parts(raw)["word/document.xml"])) == ET.tostring(
+        ET.fromstring(parts(out)["word/document.xml"]))
+
+
+def test_conflicting_or_unsafe_paragraph_changes_fail_closed():
+    doc = Document()
+    run = doc.add_paragraph().add_run("A")
+    run.add_break(WD_BREAK.PAGE)
+    run.add_text("B")
+    tracked = doc.add_paragraph("Suivi")
+    tracked._p.get_or_add_pPr().append(OxmlElement("w:pPrChange"))
+    raw = saved(doc)
+    _, (one, two, reviewed) = process(raw, [])
+    for bad in ({"align": "both"}, {"align": False}, {"paragraphStyle": "Other"}, {"paragraphStyle": []}):
+        with pytest.raises(ValueError):
+            process(raw, [{"id": one["id"], **bad}])
+    with pytest.raises(ValueError):
+        process(raw, [{"id": reviewed["id"], "align": "center"}])
+    with pytest.raises(ValueError):
+        process(raw, [{"id": one["id"], "align": "center"}, {"id": two["id"], "align": "right"}])
+    out, changed = process(raw, [{"id": two["id"], "align": "center"}])
+    assert [b["align"] for b in changed] == ["center", "center", "left"]
+    assert b"w:pPrChange" in parts(out)["word/document.xml"]

@@ -130,9 +130,9 @@ async function openEditor(browser, width, ext, data) {
   await panel.waitFor();
   assert.equal(await page.locator("dialog.dr[open]").count(), 1);
   if (file.preview) await panel.locator(".ne-edit").click();
-  const title = panel.locator("textarea.ne-text").first();
+  const title = panel.locator(".ne-text").first();
   await title.waitFor();
-  assert.equal(await title.inputValue(), original);
+  assert.equal(await title.textContent(), original);
   const source = await (await inspected).json();
   return { page, panel, input, title, send, sent, errors, writes, source, file, mobile, lang, width, ext };
 }
@@ -143,6 +143,15 @@ async function check(browser, width, ext, data) {
   const updated = mobile ? "Bilan révisé 2026" : "Updated report 2026";
   const inserted = "New quarterly target";
   await title.fill(updated);
+  await panel.locator('[data-align="center"]').click();
+  assert.equal(await title.evaluate(el=>getComputedStyle(el).textAlign),"center");
+  if (ext==="docx") {
+    await panel.locator(".ne-paragraph").selectOption("heading1");
+    assert.equal(await title.evaluate(el=>el.parentElement.dataset.paragraph),"heading1");
+  } else {
+    await panel.locator(".ne-arrange").selectOption("top");
+    assert.equal(await title.evaluate(el=>el.parentElement.style.top),"0%");
+  }
   await page.evaluate(() => document.fonts.ready);
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "editor should fit its panel");
   if (ext === "pptx" && mobile) {
@@ -159,10 +168,13 @@ async function check(browser, width, ext, data) {
     await panel.locator(".ne-text:focus").fill(inserted);
     await panel.getByRole("button", { name: "Undo", exact: true }).click();
     await panel.getByRole("button", { name: "Redo", exact: true }).click();
-    assert.equal(await panel.locator(".ne-active textarea").inputValue(), inserted);
+    assert.equal(await panel.locator(".ne-active .ne-text").textContent(), inserted);
   }
   const { saved, source } = await saveAndReuse(session);
-  assert.ok(saved.blocks.some(b => b.text === updated));
+  const savedTitle=saved.blocks.find(b=>b.text===updated);
+  assert.equal(savedTitle.align,"center");
+  if (ext==="docx") assert.equal(savedTitle.paragraphStyle,"heading1");
+  else assert.equal(savedTitle.y,0);
   if (!mobile) assert.ok(saved.blocks.some(b => b.text === updated && b.bold === true));
   const expected = mobile ? [updated, untouched] :
     ext === "pptx" ? [updated, untouched, inserted] : [updated, inserted, untouched];
@@ -202,7 +214,7 @@ async function saveAndReuse(session, resume = false) {
   });
   if (!saved.preview) {
     await title.waitFor();
-    assert.equal(await title.inputValue(), saved.blocks[0].text, "saved version must reopen in the same panel");
+    assert.equal(await title.textContent(), saved.blocks[0].text, "saved version must reopen in the same panel");
   }
   await panel.locator(".ne-close").click();
   await panel.waitFor({ state: "hidden" });
@@ -263,7 +275,7 @@ async function checkMovement(browser, ext, data) {
   } else {
     const [a, b, c] = initial.blocks;
     assert.ok(a.moveGroup != null && a.moveGroup === b.moveGroup && b.moveGroup === c.moveGroup);
-    const order = () => panel.locator("textarea.ne-text").evaluateAll(nodes => nodes.map(n => n.value));
+    const order = () => panel.locator(".ne-text").allTextContents();
     await move.press("ArrowDown");
     assert.deepEqual(await order(), [untouched, original, third]);
     await panel.getByRole("button", { name: "Undo", exact: true }).click();
@@ -276,7 +288,7 @@ async function checkMovement(browser, ext, data) {
     assert.deepEqual(await order(), [untouched, original, third]);
     // The last paragraph keeps its original rank but must still be included in the move.
     const corrected = "Avril · 419 commandes";
-    await panel.locator("textarea.ne-text").last().fill(corrected);
+    await panel.locator(".ne-text").last().fill(corrected);
     const { source } = await saveAndReuse(session, true);
     assert.deepEqual(office(ext, source.content), [untouched, original, corrected]);
   }

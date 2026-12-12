@@ -718,8 +718,10 @@ class Viewer {
       this.build({ paint: false }); // select() paints the initial viewport, including a requested cell
       if (this.at?.sheet && this.at.sheet !== this.sheet.name) await this.switchSheet(this.at.sheet);
       const ref = this.at?.ref && K.parseRef(this.at.ref);
-      this.select(ref || this.firstData(), false);
+      // The first data cell is already visible. Focus the empty grid before the
+      // virtual rows are inserted, so focus does not force a second row layout.
       this.grid.focus({ preventScroll: true });
+      this.select(ref || this.firstData(), false, !!ref);
       if (data.quick) this.analyse();
     } catch (err) {
       this.root?.replaceChildren(h("p", { class: "wb-error", role: "alert" }, icon("alert"), h("span", { text: String(err.message || err) })),
@@ -1081,7 +1083,28 @@ class Viewer {
       h("button", { type: "button", class: "btn btn-quiet btn-icon wb-close", "aria-label": w.close, title: w.close, onclick: () => this.close() },
         icon("cross"))); // prettier-ignore
     this.syncMode();
-    this.nameBox = h("output", { class: "wb-namebox", "aria-label": w.nameBox });
+    const hint = this.lang === "en" ? "Go to a cell or range" : "Atteindre une cellule ou une plage";
+    this.addressError = h("span", { class: "wb-addr-error", role: "alert", id: "wb-addr-" + seq });
+    this.address = h("input", { class: "wb-address", hidden: true, "aria-label": hint, maxlength: 256,
+      "aria-errormessage": this.addressError.id,
+      spellcheck: "false", autocomplete: "off", enterkeyhint: "go", placeholder: "A1:B5",
+      onblur: () => { this.address.hidden = true; this.nameBox.hidden = false; },
+      oninput: () => this.address.removeAttribute("aria-invalid"),
+      onkeydown: e => {
+        e.stopPropagation();
+        if (e.isComposing) return;
+        if (e.key === "Escape") { e.preventDefault(); this.grid.focus({ preventScroll: true }); }
+        if (e.key === "Enter") { e.preventDefault(); this.goTo(this.address.value, this.address); }
+      } });
+    this.nameBox = h("button", { type: "button", class: "wb-namebox", "aria-keyshortcuts": "Control+G Meta+G",
+      title: hint + " (Ctrl+G)", onclick: () => {
+        this.address.value = this.ranges().map(x => K.selLabel(x, this.sheet.rows, this.sheet.cols)).join(", ");
+        this.address.removeAttribute("aria-invalid");
+        this.nameBox.hidden = true;
+        this.address.hidden = false;
+        this.address.focus({ preventScroll: true });
+        this.address.select();
+      } });
     this.fbar = h("input", { class: "wb-fbar", type: "text", "aria-label": w.formulaBar, spellcheck: "false", autocomplete: "off",
       onkeydown: (e) => this.fbarKey(e) }); // prettier-ignore
     const names = h("label", { class: "wb-en", title: w.englishNames },
@@ -1100,7 +1123,7 @@ class Viewer {
     const fbar = h("div", { class: `wb-formula${this.fmtOpen ? " is-fmtopen" : ""}` },
       this.importNotice && h("p", { class: "wb-delivered", role: "note" }, icon("info"), h("span", { text: this.importNotice })),
       note || this.fmtBar,
-      h("div", { class: "wb-fline" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.locked ? null : this.fmtBtn, names)); // prettier-ignore
+      h("div", { class: "wb-fline" }, this.address, this.addressError, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, this.locked ? null : this.fmtBtn, names)); // prettier-ignore
     this.fwrap = fbar;
     this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
       onkeydown: (e) => this.key(e), onscroll: () => this.paint(true) }); // prettier-ignore
@@ -1156,7 +1179,7 @@ class Viewer {
       });
       this.ro.observe(this.grid);
     }
-    this.layout(false, paint);
+    this.layout(true, paint); // a newly created grid already starts at 0,0
   }
 
   resized() {
@@ -1401,14 +1424,11 @@ class Viewer {
     this.paint();
   }
 
-  /** Select a reference the panel names (« Ventes!G5 », « F9 »). */
-  async goTo(ref) {
-    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(String(ref || ""));
-    const sheet = m ? (m[1] || m[2]).replace(/''/g, "'") : this.sheet.name;
-    const at = K.parseRef((m ? m[3] : String(ref)).split(/[:,]/)[0]);
-    if (!at) return;
-    if (sheet !== this.sheet.name) await this.switchSheet(sheet);
-    this.select(at, false, true);
+  async goTo(ref, input) {
+    try {
+      const { jump } = await import("./workbook-address.js");
+      await jump(this, ref, input);
+    } catch { toast(this.lang === "en" ? "Could not open this range." : "Impossible d’ouvrir cette plage.", "error"); }
   }
 
   layout(keepScroll = false, paint = true) {
@@ -1905,6 +1925,8 @@ class Viewer {
         if (rows !== this.rows) return;
         for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
         this.take(win);
+        if (this.cur.r >= r0 && this.cur.r <= r1 && document.activeElement !== this.fbar) this.syncFormula();
+        this.stats();
         this.failures = 0;
       })
       .catch((error) => {
@@ -1984,14 +2006,18 @@ class Viewer {
     return this.extra.length ? `${one} +${this.extra.length}` : one;
   }
 
+  syncFormula() {
+    const { r, c } = this.cur;
+    const cell = this.cell(r, c);
+    this.fbar.value = this.editText(cell);
+    this.fbar.classList.toggle("is-f", !!cell && cell[2].includes("f"));
+  }
+
   // Sync the controls to the active selection.
   selected(scroll = true) {
     const { r, c } = this.cur;
-    const cell = this.cell(r, c);
     this.nameBox.textContent = this.selName();
-    this.nameBox.title = this.extra.length ? fill(this.w.selMore, { range: K.rangeName(null, this.sel), n: this.extra.length }) : "";
-    this.fbar.value = this.editText(cell);
-    this.fbar.classList.toggle("is-f", !!cell && cell[2].includes("f"));
+    this.syncFormula();
     if (scroll) this.reveal(r, c);
     this.paint();
     this.stats();
@@ -2035,7 +2061,16 @@ class Viewer {
   stats() {
     const w = this.w;
     const vals = [];
-    K.eachCell(this.ranges(), (r, c) => {
+    const ranges = this.ranges();
+    if (ranges.reduce((n, r) => n + (r.r1 - r.r0 + 1) * (r.c1 - r.c0 + 1), 0) > 50000) {
+      this.status.textContent = this.lang === "en" ? "Selection too large for totals" : "Sélection trop grande pour les totaux";
+      return;
+    }
+    if (!ranges.every(x => this.loaded(x))) {
+      this.status.textContent = this.lang === "en" ? "Some rows are not loaded" : "Certaines lignes ne sont pas chargées";
+      return;
+    }
+    K.eachCell(ranges, (r, c) => {
       const cell = this.cell(r, c);
       if (!cell) return;
       const x = cell[2].includes("n") ? K.cellNumber(cell[1], this.lang) : null;
@@ -2059,6 +2094,11 @@ class Viewer {
     if (e.target !== this.grid) return;
     const s = this.sheet;
     const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "g") {
+      e.preventDefault();
+      e.stopPropagation();
+      return this.nameBox.click();
+    }
     const keyName = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.key;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Tab", "ShiftTab"].includes(keyName)) {
       e.preventDefault();
@@ -2141,11 +2181,18 @@ class Viewer {
     }
   }
 
+  loaded(s) {
+    for (let r = s.r0; r <= s.r1; r++) if (!this.rows.get(r)) return false;
+    return true;
+  }
+
   copy() {
     if (this.extra.length) return toast(this.w.copyMulti, "info"); // as in Excel: one rectangle at a time
     const s = K.normRange(this.sel);
+    if (s.r1 - s.r0 >= 5000 || !this.loaded(s))
+      return toast(this.lang === "en" ? "Copy up to 5,000 loaded rows at a time." : "Copiez au maximum 5 000 lignes déjà chargées à la fois.", "info");
     const rows = [];
-    for (let r = s.r0; r <= s.r1 && rows.length < 5000; r++) {
+    for (let r = s.r0; r <= s.r1; r++) {
       const row = [];
       for (let c = s.c0; c <= s.c1; c++) row.push(this.cell(r, c)?.[1] ?? "");
       rows.push(row);
@@ -2314,7 +2361,7 @@ class Viewer {
     this.switchSheet(next.name).then(() => this.tabs.querySelector('[aria-selected="true"]')?.focus());
   }
 
-  async switchSheet(name) {
+  async switchSheet(name, jumping = false) {
     if (this.staleRead) return toast(this.w.refreshFirst, "info");
     const sh = this.sheets.find((s) => s.name === name);
     if (!sh || sh === this.sheet) return;
@@ -2324,7 +2371,8 @@ class Viewer {
     this.extra = [];
     this.changed = null;
     const rows = this.rows;
-    this.layout(); // paint() requests the first window
+    this.layout(false, !jumping);
+    if (jumping) return; // the address selects and paints the target window directly
     await this.fetching;
     if (rows !== this.rows || !this.root?.isConnected) return;
     this.select(this.firstData(), false);

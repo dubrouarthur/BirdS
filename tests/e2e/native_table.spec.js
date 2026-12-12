@@ -26,6 +26,9 @@ if not encoded:
     table = slide.shapes.add_table(2, 3, Inches(1), Inches(1.5), Inches(7), Inches(3)).table
     table.cell(0,0).merge(table.cell(0,1))
     table.cell(0,0).text, table.cell(0,2).text = 'Ventes', 'Total'
+    heading = table.cell(0,0).text_frame.paragraphs[0]
+    heading.runs[0].font.italic = True
+    heading.add_run().text = ' France'
     table.cell(1,0).text, table.cell(1,1).text, table.cell(1,2).text = 'Janv.', 'Fév.', '405'
     out = io.BytesIO()
     doc.save(out)
@@ -37,6 +40,9 @@ else:
     assert table.cell(0,0).is_merge_origin and table.cell(0,1).is_spanned
     assert sum(c.width for c in table.columns) == frame.width
     assert sum(r.height for r in table.rows) == frame.height
+    runs = table.cell(0,0).text_frame.paragraphs[0].runs
+    assert [(r.text, bool(r.font.bold), bool(r.font.italic)) for r in runs] == [
+        ("Ventes", True, True), (" ", False, False), ("France", False, True)]
     print(json.dumps(dict(
         x=frame.left/doc.slide_width, y=frame.top/doc.slide_height,
         w=frame.width/doc.slide_width, h=frame.height/doc.slide_height,
@@ -57,7 +63,7 @@ function preview() {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.font = "24px sans-serif";
-  for (const [row, col, span, text] of [[0,0,2,"Ventes"],[0,2,1,"Total"],[1,0,1,"Janv."],[1,1,1,"Fév."],[1,2,1,"405"]]) {
+  for (const [row, col, span, text] of [[0,0,2,"Ventes France"],[0,2,1,"Total"],[1,0,1,"Janv."],[1,1,1,"Fév."],[1,2,1,"405"]]) {
     const x = 100 + 700 * col / 3, y = 150 + 150 * row;
     ctx.fillStyle = row ? "#f5f7fc" : "#143853";
     ctx.fillRect(x, y, 700 * span / 3, 150);
@@ -76,6 +82,32 @@ async function shift(page, grip, dx, dy) {
   await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps:5 });
   await page.mouse.up();
+}
+
+async function headingStyles(heading) {
+  const parts = await heading.locator("span").evaluateAll(nodes=>nodes.map(el=>{
+    const style = getComputedStyle(el);
+    return [el.textContent, style.fontWeight, style.fontStyle];
+  }));
+  assert.deepEqual(parts, [["Ventes","700","italic"],[" ","400","normal"],["France","400","italic"]],
+    "font changes apply only to selected words, retaining the original italics");
+}
+
+async function formatHeading(page, panel, heading, mobile) {
+  if (mobile) await heading.tap(); else await heading.click();
+  assert.equal(await heading.textContent(), "Ventes France");
+  assert.equal(await heading.locator("span").first().evaluate(el=>getComputedStyle(el).fontStyle), "italic");
+  await heading.press("Control+End");
+  for (let i=0; i<6; i++) await heading.press("Shift+ArrowLeft");
+  assert.equal(await page.evaluate(()=>window.getSelection().toString()), "France");
+  await heading.press("Control+i");
+  assert.equal(await heading.locator("span").last().evaluate(el=>getComputedStyle(el).fontStyle), "italic");
+  await heading.press("Control+Home");
+  for (let i=0; i<6; i++) await heading.press("Shift+ArrowRight");
+  assert.equal(await page.evaluate(()=>window.getSelection().toString()), "Ventes");
+  const bold = panel.locator(".ne-bold");
+  if (mobile) await bold.tap(); else await bold.click();
+  await headingStyles(heading);
 }
 
 async function check(browser, width, data) {
@@ -112,11 +144,12 @@ async function check(browser, width, data) {
   const panel = page.locator("#canvas.is-hosted dialog.dr[open]");
   if (!mobile) await panel.locator(".ne-edit").click();
   const table = panel.locator(".ne-table");
-  const values = panel.locator(".ne-table > .ne-cell textarea.ne-text");
+  const values = panel.locator(".ne-table > .ne-cell .ne-text");
   const target = values.nth(3);
   await target.waitFor();
   assert.equal(await values.count(), 5, "the covered half of a merged cell should not be editable");
-  assert.equal(await target.inputValue(), "Fév.");
+  await formatHeading(page, panel, values.first(), mobile);
+  assert.equal(await target.textContent(), "Fév.");
   if (mobile) await target.tap(); else await target.click();
   assert.equal(await table.locator(":scope > .ne-cell.ne-active").count(), 1);
   assert.ok(await panel.locator(".ne-bold").isEnabled(), "the active object should be a text cell");
@@ -167,12 +200,16 @@ async function check(browser, width, data) {
   const request = response.request().postDataJSON(), saved = await response.json();
   assert.equal(request.sha256, digest(data));
   assert.equal(saved.sha256, digest(saved.data));
-  assert.equal(request.edits.length, 2, "one text edit and one frame transformation");
+  assert.equal(request.edits.length, 3, "one text edit, one format edit and one frame transformation");
+  const title = source.blocks.find(b=>b.row===0 && b.col===0);
+  assert.deepEqual(request.edits.find(e=>e.id===title.id), {id:title.id, inline:[
+    {start:7, end:13, italic:true}, {start:0, end:6, bold:true},
+  ]});
   const cell = source.blocks.find(b=>b.row===1 && b.col===1);
   assert.deepEqual(request.edits.find(e=>e.id===cell.id), {id:cell.id, text:"Février"});
   assert.deepEqual(saved.blocks.map(b=>b.id), source.blocks.map(b=>b.id), "table and cell IDs survive movement");
   const result = pptx(saved.data);
-  assert.deepEqual(result.cells, ["Ventes","Total","Janv.","Février","405"]);
+  assert.deepEqual(result.cells, ["Ventes France","Total","Janv.","Février","405"]);
   const expected = { x:(after.x-slide.x)/slide.width, y:(after.y-slide.y)/slide.height,
                      w:after.width/slide.width, h:after.height/slide.height };
   for (const key of Object.keys(expected)) {
@@ -180,7 +217,8 @@ async function check(browser, width, data) {
   }
   await page.waitForFunction(()=>document.querySelector("#canvas dialog.dr[open] .ne-close:not(:disabled)"));
   await target.waitFor();
-  assert.equal(await target.inputValue(), "Février");
+  assert.equal(await target.textContent(), "Février");
+  await headingStyles(values.first());
   assert.equal(chats, 1, "manual save must not invoke chat");
   assert.deepEqual(errors, []);
   console.log("native table", width, lang, "cell saved, table transformed, PowerPoint verified");

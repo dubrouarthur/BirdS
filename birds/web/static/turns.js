@@ -1069,7 +1069,7 @@ function filePreview(preview, onDownload, onEdit = null) {
 
 // A card and its shortcut in Livrables must open the same version, including a workbook
 // whose name is reused. Keep download-only files available without promising an editor.
-function fileActions(file, conv) {
+function fileActions(file, conv, upload = null) {
   const suffix = file.name.match(/\.([A-Za-z0-9]{1,5})$/)?.[0] || "";
   const safe = file.name.replace(/[^A-Za-z0-9._-]/g, "-");
   const name = safe.length > 120 ? safe.slice(0, 120 - suffix.length) + suffix : safe || "fichier";
@@ -1087,7 +1087,7 @@ function fileActions(file, conv) {
   const office = ext === "DOCX" || ext === "PPTX";
   const review = (office && file.data) || (p.rendered && (p.pages?.length || p.slides?.length))
     ? () => import("./doc-review.js").then(m => state.conv === conv && m.openReview(file, save, conv, {
-        onChange: turn => handlers.onChange?.(turn), download: next => fileActions(next, conv).save,
+        upload, onChange: turn => handlers.onChange?.(turn), download: next => fileActions(next, conv).save,
       })) : null;
   const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
     (activeMode() !== "server" || file.data.length <= 2800000)
@@ -1200,10 +1200,11 @@ function renderFiles(turn) {
       const { name, ext, save, review, office, sheet } = fileActions(file, state.conv);
       const p = file.preview || {};
       const en = state.prefs.lang === "en";
+      const slideCount = p.v === 2 ? p.total || 0 : (p.slides || []).length;
       const meta =
         p.pages?.length ? (p.total || p.pages.length) + ((p.total || p.pages.length) === 1 ? " page" : " pages") :
         p.kind === "slides"
-          ? t("files.slides", { n: p.v === 2 ? p.total || 0 : (p.slides || []).length })
+          ? (slideCount===1 ? (en ? "1 slide" : "1 diapositive") : t("files.slides", { n:slideCount }))
           : p.kind === "document"
             ? t("files.sections", {
                 n: p.v === 2 ? (p.blocks || []).filter((b) => b && b.k === "h" && b.l === 1).length : (p.sections || []).length,
@@ -2934,6 +2935,7 @@ function photoSourceLabel(name) {
   return version ? "Bird Image · v" + version : state.prefs.lang === "en" ? "Attached photo" : "Photo jointe";
 }
 
+const officeUploads = new WeakMap();
 function renderUser(turn, i) {
   const turns = state.conv?.turns || [];
   const files = (turn.attachments || []).length > 0 || (turn.images || []).length > 0;
@@ -3022,16 +3024,28 @@ function renderUser(turn, i) {
                   button("btn-quiet btn-small att-docx-open", "make_sheet", t("att.sheet.open"), open,
                     { "data-act": "open-sheet", "aria-label": label }));
               }
-              const card = docCard(doc, { compact: true, excerpt });
-              // a Word file: opened in the canvas, edited by hand or by Bird, downloaded as the same file
-              if (!(full?.encoding === "base64" && full.content && /\.docx$/i.test(doc.name))) return card;
+              if (!full?.content || full.lost || full.encoding !== "base64" || !/\.(docx|pptx)$/i.test(doc.name))
+                return docCard(doc, { compact: true, excerpt });
+              const open = () => {
+                const conv = state.conv;
+                if (!conv?.attachments?.includes(full) || !conv.turns.includes(turn)) return;
+                let file = officeUploads.get(full);
+                if (file?.data !== full.content) {
+                  file = {name:full.name, data:full.content, size:full.size, originalUpload:full.name};
+                  officeUploads.set(full,file);
+                }
+                fileActions(file,conv,{att:full, user:turn}).review?.();
+              };
+              const card = docCard(doc, {compact:true,onOpen:open});
+              card.setAttribute("role","button");
+              card.setAttribute("aria-description",t("att.docx.open.label",{name:doc.name}));
               return h(
                 "div",
                 { class: "att-docx" },
                 card,
                 button("btn-quiet btn-small att-docx-open", "edit", t("att.docx.open"),
-                  () => lazy.load().then((m) => m.canvas.openDocx(state.conv, full)),
-                  { "data-act": "open-docx", "aria-label": t("att.docx.open.label", { name: doc.name }) }), // prettier-ignore
+                  open, { "data-act": /\.pptx$/i.test(doc.name) ? "open-pptx" : "open-docx",
+                    "aria-label": t("att.docx.open.label", { name: doc.name }) }),
               );
             }),
           ),

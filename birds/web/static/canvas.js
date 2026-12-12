@@ -1508,50 +1508,7 @@ export function openCode(c, lang, code, title = "") {
 const originals = new Map();
 const ORIGINAL = "docx-src";
 
-/** A Word file attached to a message, opened in the canvas: its sections, lists, tables and pictures as a document
- * the editor and Bird can change; its download is the person's own file with the changes written in. */
-export async function openDocx(c, att) {
-  if (!att?.content || att.encoding !== "base64") return false;
-  toast(t("cv.docx.opening"));
-  let j;
-  try {
-    const r = await fetch("/api/canvas/import", {
-      method: "POST",
-      headers: { ...handlers.headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({ name: att.name, content: att.content, lang: (c?.lang || state.prefs.lang) === "en" ? "en" : "fr" }),
-    });
-    if (!r.ok) {
-      let why = `HTTP ${r.status}`;
-      try {
-        why = (await r.json()).detail?.message || why;
-      } catch {
-        /* not JSON */
-      }
-      toast(t("cv.docx.failed", { why }), "error");
-      return false;
-    }
-    j = await r.json();
-  } catch (e) {
-    toast(t("cv.docx.failed", { why: String(e?.message || e) }), "error");
-    return false;
-  }
-  const sha = j.doc?.source?.sha;
-  if (!sha || typeof j.aid !== "string") return false;
-  originals.set(sha, att.content);
-  kept.keep(c.id, ORIGINAL, sha, { content: att.content, encoding: "base64", name: att.name, size: att.size || 0 });
-  const s = store(c);
-  if (!s.list[j.aid]) {
-    s.list[j.aid] = { aid: j.aid, kind: "doc", versions: [], cur: 0, draft: null };
-    pushVersion(s.list[j.aid], j.doc, t("cv.docx.opened"));
-  }
-  if (Array.isArray(j.media) && j.media.length) keepMedia(c, j.aid, j.media);
-  s.list[j.aid].fresh = true; // the next message carries it: « ajoute une conclusion » is about this file
-  s.active = j.aid;
-  handlers.save(c);
-  if (c === conv) open(j.aid, { focus: true });
-  return true;
-}
-
+// Imported Word files from older conversations still use their original bytes for export.
 /** The Word file a document was opened from (base64), or "" when this browser no longer holds it. */
 async function originalOf(doc) {
   const sha = doc?.source?.kind === "docx" ? doc.source.sha : "";

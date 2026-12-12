@@ -168,7 +168,16 @@
   .wb-formula.is-fmtopen .wb-fsep {display:none}
   .wb-formula.is-fmtopen .wb-fpick:nth-of-type(2) .wb-fpop {inset-inline-start:auto;inset-inline-end:-60px}
 }
-.wb-namebox {min-inline-size:5.5em;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-family:var(--mono);font-size:0.85rem}
+.wb-namebox,
+.wb-address {min-inline-size:5.5em;max-inline-size:33%;min-block-size:34px;padding:6px 8px;border:1px solid var(--control-line);border-radius:6px;background:var(--surface);font:0.85rem var(--mono);color:var(--ink);text-align:start}
+.wb-namebox {cursor:text;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.wb-namebox:hover {border-color:var(--accent)}
+.wb-namebox:focus-visible,
+.wb-address:focus {outline:2px solid var(--accent);outline-offset:1px}
+.wb-address {inline-size:22ch;max-inline-size:43%;font-size:1rem}
+.wb-address[aria-invalid="true"] {outline-color:var(--danger-ink)}
+.wb-addr-error {display:none}
+.wb-address[aria-invalid="true"]:not([hidden]) + .wb-addr-error {display:block;position:absolute;inset:100% 10px auto;max-inline-size:max-content;padding:6px 10px;border:1px solid var(--danger-line);background:var(--danger-bg);color:var(--danger-ink);border-radius:8px;font-size:0.85rem}
 .wb-fx {color:var(--muted);font-style:italic;font-weight:600}
 .wb-fbar {flex:1;min-inline-size:0;min-block-size:34px;padding:6px 10px;border:1px solid var(--control-line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;font-size:0.9rem}
 .wb-fbar.is-f {font-family:var(--mono);font-size:0.85rem}

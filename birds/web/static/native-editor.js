@@ -1,10 +1,12 @@
 // A direct editor on the inspected file, in the same panel as review notes.
 // Send only changed fields. Replacing a whole slide or run tree would lose native components.
-import { h, state, activeMode, toast, button, icon } from "./core.js";
+import { h, state, activeMode, toast, button, icon, b64ToBytes } from "./core.js";
 import { runAskPayload } from "./chatux.js";
 import { nextOfficeName } from "./made-data.js";
 import { keepGenerated } from "./keep.js";
 import { wordOrder, reordered, attachGrip } from "./native-order.js";
+import { selection, highlight, paintText, rebase, slices, cellParent } from "./native-text.js";
+import { layoutTools, paragraph, textLook, navigatorFor } from "./native-layout.js";
 
 export async function inspect({name,data}, edits = [], sha256) {
   const {lang,access} = state.prefs, mode = activeMode();
@@ -33,7 +35,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const current = id => ({...original(id),...edits.get(id)});
   let page = draft.slide || activePage()?.n || 1, selected, editing = false, saving = false;
   const undo = [], redo = [];
-  let typing = null;
+  let typing = null, range = null;
   const aside = box.querySelector("aside"), rail = box.querySelector("nav"), download = box.querySelector(".dr-download");
   const total = Math.max(source.total || 1,...blocks.map(b=>b.page),...pages.map(p=>p.n));
   const btn = (label,fn,cls="",icon) => button("btn-small btn-quiet "+cls,icon,label,fn);
@@ -41,12 +43,13 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   const review = btn(L("Demander à Bird","Ask Bird"),()=>mode(false),"ne-review");
   const save = button("btn-primary btn-small ne-save",null,L("Enregistrer","Save"),persist);
   const add = btn(slides ? L("Zone de texte","Text box") : L("Paragraphe","Paragraph"),insert,"ne-add","plus");
+  add.title=add.textContent;
   const format = (key,short,label) => h("button",{type:"button",class:"ne-"+key,title:label,"aria-label":label,
-    text:short,onclick:()=>change({[key]:!current(selected)[key]})});
+    text:short,onclick:()=>style(key,!selectedStyle()[key])});
   const bold = format("bold",L("G","B"),L("Gras","Bold")), italic = format("italic","I",L("Italique","Italic"));
   const size = h("input",{type:"number",min:1,max:400,step:.5,placeholder:"pt","aria-label":L("Taille en points","Size in points"),
-    onchange:()=>size.checkValidity() && size.value ? change({size:Number(size.value)}) : refresh()});
-  const color = h("input",{type:"color","aria-label":L("Couleur","Color"),onchange:()=>change({color:color.value})});
+    onchange:()=>size.checkValidity() && size.value ? style("size",Number(size.value)) : refresh()});
+  const color = h("input",{type:"color","aria-label":L("Couleur","Color"),onchange:()=>style("color",color.value)});
   const history = (from,to,label,symbol) => h("button",{type:"button",text:symbol,title:label,"aria-label":label,onclick:()=>{
     if (!from.length) return;
     typing = null;
@@ -64,6 +67,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   }});
   const back = history(undo,redo,L("Annuler","Undo"),"↶"), forward = history(redo,undo,L("Rétablir","Redo"),"↷");
   const controls = h("div",{class:"ne-tools"},back,forward,bold,italic,size,color,add);
+  const layout = layoutTools({L,slides,controls,change,selected:()=>selected && current(selected)});
   const selectPage = h("select",{"aria-label":L("Diapositive","Slide"),onchange:()=>{
     page = Number(selectPage.value); draw();
   }},Array.from({length:slides ? total : 0},(_,i)=>h("option",{value:i+1,text:L("Diapo ","Slide ")+(i+1)+" / "+total})));
@@ -73,6 +77,65 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
   box.querySelector("header").after(top);
   box.append(info);
   const nodes = new Map();
+  const outline=navigatorFor({box,L,slides,pages,total,jump:target=>{
+    if (slides) {
+      page=target;
+      draw();
+      stage.focus({preventScroll:true});
+    } else {
+      const title=nodes.get(target)?.querySelector(".ne-text");
+      title?.focus({preventScroll:true});
+      title?.scrollIntoView({block:"center"});
+    }
+  }});
+  let outlineTimer;
+  function updateOutline() {
+    clearTimeout(outlineTimer);
+    const ids=slides ? new Set([...byId.keys(),...edits.keys()]) : nodes.keys();
+    outline(Array.from(ids,current),edits,page);
+  }
+  const pictures = new Map();
+  const field = () => nodes.get(selected)?.querySelector(":scope > .ne-text");
+  function rememberRange(){
+    const r = selection(field());
+    if (r) range = r.start===r.end ? null : r;
+  }
+  function selectedStyle(){
+    if (!selected) return {};
+    const b=current(selected);
+    if (!range || b.kind!=="text") return b;
+    const parts=slices(b,original(selected),edits.get(selected)).filter(p=>p.end>range.start && p.start<range.end);
+    const first = {...b,...parts[0]?.style};
+    for (const k of ["bold","italic","size","color"])
+      if (parts.some(p=>(p.style[k] ?? b[k])!==first[k])) delete first[k];
+    return first;
+  }
+  function style(key,value){
+    if (!field()) return;
+    const b=current(selected);
+    const restoreRange=range;
+    if (range) {
+      if (b.inline?.length>=500) return toast(L("Enregistrez avant de poursuivre.","Save before continuing."));
+      change({inline:[...(b.inline || []),{...range,[key]:value}]});
+      field().focus({preventScroll:true});
+      highlight(field(),restoreRange);
+      range=restoreRange;
+    } else {
+      const keep = (b.inline || []).map(r=>{const span={...r}; delete span[key]; return span;})
+        .filter(r=>Object.keys(r).length>2);
+      change({[key]:value,inline:keep.length?keep:undefined});
+    }
+    refresh();
+  }
+  controls.addEventListener("pointerdown",e=>{
+    rememberRange();
+    if (e.target.closest(".ne-bold,.ne-italic")) e.preventDefault();
+  });
+  function selectionChanged(){
+    if (!editing || !field()?.contains(document.activeElement)) return;
+    rememberRange(); refresh();
+  }
+  document.addEventListener("selectionchange",selectionChanged);
   // A flattened preview still contains the original object. Never leave it
   // behind a moved copy. Undo can restore the rendered preview immediately.
   function geometry(dragging=false) {
@@ -100,6 +163,7 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     nodes.get(id)?.scrollIntoView({block:"nearest"});
   }
   function select(id){
+    if (id!==selected) range=null;
     nodes.get(selected)?.classList.remove("ne-active");
     selected = nodes.has(id) ? id : null;
     nodes.get(selected)?.classList.add("ne-active");
@@ -115,12 +179,15 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     forward.disabled = !redo.length;
     status.textContent = dirty ? L("Modifications en attente","Unsaved edits") :
       (slides ? L("Présentation","Presentation") : L("Document","Document"));
-    const b = selected && current(selected);
-    for (const f of [bold,italic,size,color]) f.disabled = b?.kind !== "text";
+    const b = selected && selectedStyle();
+    layout(b);
+    for (const f of [bold,italic,size,color]) {
+      f.disabled = b?.kind !== "text";
+    }
     bold.setAttribute("aria-pressed",String(!!b?.bold));
     italic.setAttribute("aria-pressed",String(!!b?.italic));
     color.value = b?.color || "#182536";
-    size.value = b?.size || "";
+    size.value = b?.size || (!slides && b?.kind==="text" ? textLook(b).point : "");
     info.textContent = dirty ? L("Enregistrer crée une version et conserve l’original.","Save creates a new version and keeps the original.") :
       slides ? L("Sélectionnez un objet pour le modifier ou le déplacer.","Select an object to edit or move it.") :
         L("Vue simplifiée · Sélectionnez un paragraphe pour le modifier ou le déplacer.",
@@ -138,29 +205,36 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     const next = {...before,...patch};
     for (const key of Object.keys(next)) if (key !== "rank" && next[key] === base[key]) delete next[key];
     if (Object.keys(next).length) edits.set(id,next); else edits.delete(id);
-    paint(nodes.get(id),current(id));
+    paint(nodes.get(id),current(id),typingText);
+    if (!typingText) updateOutline();
+    else if (slides || /^(title|heading)/.test(current(id).paragraphStyle)) {
+      clearTimeout(outlineTimer);
+      outlineTimer=setTimeout(updateOutline,240);
+    }
     if (slides && !typingText) geometry();
     refresh();
   }
-  function paint(node,b){
+  function paint(node,b,typingText=false){
     if (b.table) {
       // Cells live inside their table. Scaling the parent must not edit their XML twice.
       const parent = byId.get(b.table);
       place(node,{x:(b.x-parent.x)/parent.w,y:(b.y-parent.y)/parent.h,w:b.w/parent.w,h:b.h/parent.h});
     } else if (slides) place(node,b);
     node.classList.toggle("ne-changed",edits.has(b.id));
-    const input = node.querySelector(":scope > textarea");
+    if (b.preset) node.querySelector(".ne-object").style.background=b.fill || "";
+    paragraph(node,b);
+    const input = node.querySelector(":scope > .ne-text");
     if (!input) return;
-    const heading = /title|heading|titre/i.test(b.style || "");
-    Object.assign(input.style,{fontWeight:b.bold ?? heading ? "700" : "400",fontStyle:b.italic ? "italic":"normal",
-      color:b.color || "#182536",fontSize:slides ? "clamp(12px,"+((b.size || 18)*100/(source.widthPt || 960))+"cqw,76px)" :
-        fit((b.size || (heading ? 18 : 12))*1.28,14,64)+"px"});
+    const {heading,point}=textLook(b);
+    const pt = n=>slides ? "clamp(12px,"+(n*100/(source.widthPt || 960))+"cqw,76px)" : fit(n*1.28,14,64)+"px";
+    Object.assign(input.style,{fontWeight:(b.bold ?? heading) ? "700" : "400",fontStyle:b.italic ? "italic":"normal",
+      color:b.color || "#182536",textAlign:b.align || "",fontSize:pt(b.size || (slides ? 18 : point))});
     input.style.backgroundColor = "";
     if (b.color) {
       const [r,g,blue] = b.color.slice(1).match(/../g).map(s=>parseInt(s,16));
       input.style.backgroundColor = r*.299 + g*.587 + blue*.114 > 153 ? "#1f2c43" : "";
     }
-    if (!slides) { input.style.height = "auto"; input.style.height = input.scrollHeight+3+"px"; }
+    if (!typingText) paintText(input,b,original(b.id),edits.get(b.id),pt);
   }
   function handle(node,id,resize){
     const label = resize ? L("Redimensionner","Resize") : L("Déplacer","Move");
@@ -195,7 +269,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     node.append(grip);
   }
   function draw(){
-    selected = null; typing = null; nodes.clear();
+    selected = null; typing = null; range = null; nodes.clear();
+    const tables = new Map();
     draft.slide = page;
     selectPage.value = page;
     const shot = slides && pages.find(p=>p.n===page);
@@ -231,18 +306,26 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       if (b.label==="table") node.classList.add("ne-table");
       const thumb = b.thumb || b.thumbnail;
       if (thumb && /^data:image\/(?:png|jpeg);base64,/.test(thumb)) {
-        node.append(h("img",{class:"ne-thumbnail",src:thumb,alt:"Image",tabindex:b.kind==="image"?0:null}));
+        if (!pictures.has(thumb)) {
+          const bytes=b64ToBytes(thumb.split(",")[1]);
+          pictures.set(thumb,URL.createObjectURL(new Blob([bytes],{type:thumb.slice(5,thumb.indexOf(";"))})));
+        }
+        node.append(h("img",{class:"ne-thumbnail",src:pictures.get(thumb),alt:"Image",tabindex:b.kind==="image"?0:null}));
       }
       if (b.kind === "text") {
-        const input = h("textarea",{class:"ne-text",rows:1,maxlength:slides ? 10000 : 20000,
-          "aria-label":L("Texte","Text")+" "+(nodes.size+1),oninput:()=>change({text:input.value},true),onblur:()=>typing=null});
-        input.value = b.text;
+        const input = h("div",{class:"ne-text",contenteditable:"plaintext-only",role:"textbox","aria-multiline":"true",
+          "aria-label":L("Texte","Text")+" "+(nodes.size+1),oninput:()=>{
+            const text=input.textContent;
+            const before=current(id);
+            range=null;
+            const inline=rebase(before.inline,before.text,text);
+            change({text,inline:inline?.length?inline:undefined},true);
+          },onblur:()=>typing=null});
         node.append(input);
       } else if (!node.childElementCount) {
         const label = {chart:L("Graphique","Chart"),table:L("Tableau","Table"),group:L("Groupe","Group")}[b.label];
         const object = h("button",{type:"button",class:"ne-object",text:b.kind==="image"?"Image":label || L("Objet","Object")});
-        if (b.preset && /^#[a-f0-9]{6}$/i.test(b.fill)) {
-          object.style.background = b.fill;
+        if (b.preset) {
           object.style.borderRadius = b.preset==="ellipse" ? "50%" : b.preset==="roundRect" ? "12px" : "0";
           object.setAttribute("aria-label",L("Forme","Shape")); object.textContent = "";
         }
@@ -257,10 +340,12 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
         node.append(grip);
       }
       nodes.set(id,node);
-      (nodes.get(b.table) || surface).append(node);
+      const cell = b.cell || (b.after && byId.get(b.after)?.cell);
+      (cell ? cellParent(surface,tables,cell) : nodes.get(b.table) || surface).append(node);
       paint(node,b);
     }
     geometry();
+    updateOutline();
     stage.scrollTop = 0;
     refresh();
   }
@@ -273,8 +358,8 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     edits.set(id,patch);
     const scroll = stage.scrollTop;
     draw(); stage.scrollTop = scroll;
-    const input = nodes.get(id).querySelector("textarea");
-    input.focus(); input.select();
+    const input = nodes.get(id).querySelector(".ne-text");
+    input.focus(); highlight(input,{start:0,end:text.length});
   }
   function mode(on){
     editing = on;
@@ -286,9 +371,11 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     review.hidden = !on;
     selectPage.hidden = !on;
     if (on) {
+      stage.classList.remove("dr-zoom");
       page = activePage()?.n || page;
       draw();
     } else {
+      stage.classList.toggle("dr-zoom",!!draft.zoom);
       const i = pages.findIndex(p=>p.n===page);
       go(Math.max(i,0));
       nodes.clear();
@@ -312,10 +399,11 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       const result = await inspect(file,Array.from(edits,([id,patch])=>({id,...patch})),sha256);
       if (!valid() || !result.data) throw new Error("changed");
       const next = {name,mime:file.mime,nativeEdit:true,data:result.data,size:Math.floor(result.data.length*3/4)-((result.data.match(/=+$/)||[""])[0].length),
+        ...(file.originalUpload ? {originalUpload:file.originalUpload} : {}),
         ...(result.preview ? {preview:result.preview} : {})};
       const kept = await keepGenerated(conv,turn,next);
       if (!valid()) throw new Error("changed");
-      turn.files.unshift(next);
+      (turn.files ||= []).unshift(next);
       edits.clear();
       onSave(next,result);
       toast(!kept && !conv.temp ? L("Téléchargez cette version avant de quitter la page.","Download this version before leaving.") :
@@ -334,14 +422,26 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
     mode(true);
     if (!slides) return;
     const hit = blocks.findLast(b=>b.page===page && b.x<=x && b.x+b.w>=x && b.y<=y && b.y+b.h>=y);
-    if (hit) nodes.get(hit.id)?.querySelector("textarea,button,[tabindex]")?.focus({preventScroll:true});
+    if (hit) nodes.get(hit.id)?.querySelector(".ne-text,button,[tabindex]")?.focus({preventScroll:true});
   });
   box.classList.add("ne-ready");
   mode(!pages.length || edits.size>0);
   return {
     key(e){
       if (!editing) return false;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="s") { e.preventDefault(); persist(); }
+      if (slides && ["PageUp","PageDown"].includes(e.key) && !e.target.closest("select,input")) {
+        e.preventDefault();
+        page=fit(page+(e.key==="PageUp"?-1:1),1,total);
+        draw(); stage.focus({preventScroll:true});
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k=e.key.toLowerCase();
+        if (k==="s") { e.preventDefault(); persist(); }
+        if ((k==="b" || k==="i") && field()) {
+          e.preventDefault(); rememberRange(); (k==="b"?bold:italic).click();
+        }
+        if (k==="z" || k==="y") { e.preventDefault(); (k==="y" || e.shiftKey ? forward : back).click(); }
+      }
       return true;
     },
     page(pg){ if (pg) page = pg.n; },
@@ -351,6 +451,11 @@ export function mount({ box, stage, conv, turn, source, file, slides, L, status,
       edits.clear();
       return true;
     },
-    dispose(){ nodes.clear(); },
+    dispose(){
+      clearTimeout(outlineTimer);
+      document.removeEventListener("selectionchange",selectionChanged);
+      for (const url of pictures.values()) URL.revokeObjectURL(url);
+      pictures.clear(); nodes.clear();
+    },
   };
 }

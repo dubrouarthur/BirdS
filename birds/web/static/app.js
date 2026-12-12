@@ -4087,6 +4087,13 @@ async function prepareTurn(conv, turn, extra, resend, headers, agent, model) {
   const photo = lastUser?.scope?.kind === "photo";
   const target = photo ? null : MA.reviewFor(lastUser, lastUser?.content);
   let docs = photo ? [] : MA.reviewDocs(conv.attachments, target);
+  if (docs.length && !/\b(?:compar\w*|versions?|original\w*|v1)\b|\b(?:fichier joint|attached file)\b/i.test(lastUser?.content || "")) {
+    const replaced = new Set();
+    for (const t of conv.turns) if (t.role==="assistant" && !t.hidden && !t.shared)
+      for (const f of t.files || []) if (f?.nativeEdit && f.originalUpload && f.data &&
+        (!target || target.file === f)) replaced.add(f.originalUpload);
+    docs = docs.filter(a=>!a.sent || !replaced.has(a.name));
+  }
   if (!photo && !target && conv.turns.some(t => Array.isArray(t.files) && t.files.some(f => /\.xls[xm]?$/i.test(f?.name))))
     docs = (await import("./workbook-core.js")).workbookDocs(conv, docs, lastUser);
   const inProject = !photo && prj ? prj.turnExtras(conv, docs) : { attachments: [], payload: {} };

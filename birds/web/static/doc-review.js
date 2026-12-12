@@ -1,5 +1,5 @@
 // The review stays with this answer in memory. Only the user's notes enter the composer.
-import { h, state, button, t } from "./core.js";
+import { h, state, button, icon, t } from "./core.js";
 import { reviewFor, reviewName, selectForReview } from "./made-data.js";
 import { mediaUrl } from "./previews.js";
 
@@ -48,6 +48,7 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
   const pages = reviewPages(p, slides);
   const total = Math.max(Number(p.total) || 0, pages.at(-1)?.n || 0);
   const native = /\.(docx|pptx)$/i.test(file.name);
+  const upload = hooks.upload;
   const pending = () => reviewFor(conv, document.getElementById("composer-input")?.value)?.file === file;
   const saved = drafts.get(file);
   if (saved?.prepared && !saved.dirty && !pending()) drafts.delete(file);
@@ -86,7 +87,9 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
       warning.textContent = L("La conversation est indisponible.","Conversation unavailable.");
       return;
     }
-    const request = reviewText(native ? reviewName(conv, file) : file.name, notes, slides, en);
+    const request = upload
+      ? [L("Modifie le fichier joint","Edit the attached file")+" « "+file.name+" ».", ...ordered(notes).map(([,v])=>v.trim())].join("\n")
+      : reviewText(native ? reviewName(conv, file) : file.name, notes, slides, en);
     const value = withReview(input.value, request, pending() && draft.prepared);
     if (native && reviewFor(conv, value)?.multiple) {
       warning.textContent = L("Envoyez ou retirez d’abord la demande déjà dans le chat.",
@@ -97,7 +100,7 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
       warning.textContent = L("Raccourcissez les consignes.","Shorten the instructions.");
       return;
     }
-    if (native) selectForReview(conv, file, request);
+    if (native && !upload) selectForReview(conv, file, request);
     // Keep an editable copy until the user actually sends the request in chat.
     if (native && reviewFor(conv, value)?.file === file) {
       draft.prepared = request;
@@ -222,9 +225,38 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
         note.value = value;
         note.oninput(); note.focus();
       },"btn-outline"))),note,list,warning,h("div",{class:"dr-actions"},browse,apply)] : [warning];
+  // Keep the very same dialog, including the native editor's undo stack and selection.
+  const narrow = matchMedia("(max-width: 1000px)");
+  const expand = L("Plein écran","Full screen");
+  const size = button("btn-quiet btn-icon dr-size","expand",expand,()=>resize(!full),
+    {onmousedown:e=>e.preventDefault()});
+  let full = false;
+  function resize(on) {
+    if (full === on || (on && narrow.matches)) return;
+    const active = document.activeElement;
+    const sel = document.getSelection();
+    const range = active?.isContentEditable && active.contains(sel?.anchorNode)
+      ? [sel.anchorNode,sel.anchorOffset,sel.focusNode,sel.focusOffset] : null;
+    const scroll = [stage.scrollLeft,stage.scrollTop];
+    // showModal makes the chat and the divider inert while this dialog occupies the viewport.
+    box.close();
+    if (on) box.showModal();
+    else box.open = true;
+    full = on;
+    size.title = on ? L("Afficher à côté du chat","Show beside the chat") : expand;
+    size.setAttribute("aria-label",size.title);
+    size.replaceChildren(icon(on?"split":"expand"));
+    (box.contains(active) && !(active === size && narrow.matches) ? active : box.querySelector(".ne-close"))
+      .focus({preventScroll:true});
+    if (range) sel.setBaseAndExtent(...range);
+    stage.scrollTo(...scroll);
+    if (active?.isContentEditable) active.scrollIntoView({block:"nearest"});
+  }
+  const fit = () => { if (narrow.matches) resize(false); };
   box.append(h("header",{},h("div",{class:"dr-title"},
       h("strong",{text:title,title}), subtitle && h("small",{text:subtitle,title:subtitle})),
     save && button("btn-quiet btn-icon dr-download","download",L("Télécharger","Download"),save),
+    native && !!file.data && size,
     button("btn-quiet btn-icon ne-close","cross",L("Fermer","Close"),close)));
   if (pages.length) box.append(rail);
   box.append(stage,h("aside",{},
@@ -234,24 +266,30 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
   box.onkeydown = e=>{
     if (e.key === "Escape") {
       e.preventDefault();
-      if (!list.hidden) showList(false);
+      if (full) resize(false);
+      else if (!list.hidden) showList(false);
       else close();
       return;
     }
     if (editor?.key(e) || !pages.length || e.target === note || e.target === count || e.altKey || e.ctrlKey || e.metaKey) return;
     if (["ArrowLeft","ArrowRight"].includes(e.key)) { e.preventDefault(); go(at+(e.key==="ArrowLeft"?-1:1)); }
   };
+  box.oncancel = e=>{ e.preventDefault(); resize(false); };
   // The same resizable panel as the grid. Desktop chat remains usable while editing.
   box.open = true;
   slot = canvas.host({ node:box, label:title, opener,
-    onClose:()=>{ editor?.dispose(); box.open = false; },
+    onClose:()=>{ narrow.removeEventListener("change",fit); editor?.dispose(); box.open = false; },
     onConversation:()=>{ if (state.conv !== conv) slot.close(false); },
   });
   go(pages.findIndex(pg=>pg.n===draft.page));
   box.querySelector(".ne-close").focus({preventScroll:true});
-  const turn = answers[n-1];
-  if (!native || !file.data?.startsWith("UEs") || !turn || turn.shared || turn.hidden || !hooks.onChange) return;
-  const ready = () => slot.here() && state.conv === conv && conv.turns.includes(turn) && turn.files.includes(file);
+  narrow.addEventListener("change",fit);
+  if (native && hooks.full) resize(true);
+  const turn = upload ? conv.turns[conv.turns.indexOf(upload.user)+1] : answers[n-1];
+  if (!native || !file.data?.startsWith("UEs") || turn?.role !== "assistant" || turn.shared || turn.hidden || !hooks.onChange) return;
+  const ready = () => slot.here() && state.conv === conv && conv.turns.includes(turn) &&
+    (upload ? conv.attachments.includes(upload.att) && upload.att.content === file.data &&
+      conv.turns[conv.turns.indexOf(turn)-1] === upload.user : turn.files.includes(file));
   const status = h("small",{class:"ne-status",role:"status",text:L("Ouverture…","Opening…")});
   box.querySelector(".dr-title").append(status);
   try {
@@ -259,13 +297,14 @@ export async function openReview(file, save, conv, hooks = {}, inspected = null)
     if (!ready()) return;
     const source = inspected || await m.inspect(file);
     if (!ready()) return;
+    if (slides) stage.style.setProperty("--dr-aspect",String(source.aspect || 16/9));
     editor = m.mount({ box, stage, file, conv, turn, source, slides, L, status, draft, pages, ready,
       activePage:()=>pages[at], go, onSave:(next, result)=>{
         drafts.set(next,{ notes:new Map(notes), positions:new Map(), page:draft.page, slide:draft.slide });
         drafts.delete(file);
         slot.close(false);
         hooks.onChange(turn);
-        openReview(next, hooks.download(next), conv, hooks, result);
+        openReview(next, hooks.download(next), conv, {...hooks,upload:null,full}, result);
       } });
   } catch {
     if (ready()) status.textContent = L("Édition directe indisponible","Direct editing unavailable");

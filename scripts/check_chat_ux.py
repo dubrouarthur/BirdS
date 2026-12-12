@@ -16,8 +16,8 @@ from urllib.request import ProxyHandler, build_opener
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
     "model_picker", "repo_picker", "session_web", "model_capabilities", "home_quick",
-    "chat_recovery", "native_office_review", "native_coedit", "native_table", "office_keep",
-    "workbook_delivered_edit", "workbook_retry", "image_progress", "chat_image_edit",
+    "chat_recovery", "native_office_review", "native_coedit", "native_upload", "native_table", "native_size", "office_keep",
+    "workbook_delivered_edit", "workbook_retry", "workbook_address", "image_progress", "chat_image_edit",
 )
 
 

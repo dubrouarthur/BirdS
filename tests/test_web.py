@@ -764,7 +764,11 @@ def test_static_payload_budget():
     revisions = {STATIC_DIR / "made-data.js", STATIC_DIR / "workbook-family.js"}
     assert sum(p.stat().st_size for p in revisions) < 17_500
     direct = {STATIC_DIR / name for name in ("doc-review.js", "doc-review.css", "native-editor.js", "native-order.js")}
-    assert sum(p.stat().st_size for p in direct) < 46_000
+    assert sum(p.stat().st_size for p in direct) < 54_000
+    # Text ranges, paragraph controls and object positioning load only inside the editor.
+    layout = {STATIC_DIR / name for name in ("native-text.js", "native-layout.js", "native-layout.css")}
+    assert sum(p.stat().st_size for p in layout) < 12_000
+    revisions |= layout
     revisions |= direct
     # Only imported on the local dev sign-in panel. No dev form is loaded by the public chat.
     dev_form = STATIC_DIR / "account-dev.js"
@@ -776,8 +780,8 @@ def test_static_payload_budget():
     assert sum(p.stat().st_size for p in image_ui if p.stem == "image-edit") < 9_500
     # Workbook I/O is loaded only with a spreadsheet. Move the previous 182,282 bytes
     # from the overall budget. Keep a separate cap on the editor and patch replay.
-    workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js")}
-    assert sum(p.stat().st_size for p in workbook_ui) < 191_000
+    workbook_ui = {STATIC_DIR / name for name in ("workbook.js", "workbook-core.js", "workbook-address.js")}
+    assert sum(p.stat().st_size for p in workbook_ui) < 197_000
     revisions |= workbook_ui
     files = [p for p in files if p != dev_form and p not in image_ui]
     total = sum(p.stat().st_size for p in files if p not in connector_assets | studio_ui | revisions

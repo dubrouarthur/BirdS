@@ -4913,6 +4913,9 @@ button.att-card {
 .att-card.is-compact .att-badge {
   inline-size: 32px;
   block-size: 38px;
+  white-space: nowrap;
+  font-size: .56rem;
+  letter-spacing: 0;
 }
 .drop-hint {
   display: none;

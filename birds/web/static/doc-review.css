@@ -130,12 +130,18 @@
 .ne-block {position:relative; border-radius:2px; min-height:4px}
 .ne-slide .ne-block {position:absolute}
 .ne-paper .ne-block + .ne-block {margin-top:5px}
-.dr .ne-block textarea,.ne-object {
+.dr .ne-block .ne-text,.ne-object {
   display:block; font-family:Arial,sans-serif; line-height:1.26; border:0; padding:3px;
   background:transparent; min-height:0; height:100%; width:100%; border-radius:2px; resize:none; box-shadow:none;
 }
 .ne-object {font-size:11px; color:#546074; border:1px dashed #74809a; background:#f3f5fa; overflow:hidden; padding:0}
-.ne-paper .ne-block textarea {overflow:hidden; min-height:1.6em}
+.ne-text {white-space:pre-wrap; overflow-wrap:anywhere; cursor:text; overflow:auto}
+.ne-paper .ne-block .ne-text {height:auto; min-height:1.6em; overflow:visible}
+.ne-grid {display:grid; grid-auto-columns:minmax(88px,1fr); overflow:auto; margin:12px 0}
+.ne-grid > div {border:1px solid #d6deea; padding:4px; background:white}
+.ne-grid > div[style*="grid-row: 1;"] {background:#f1f5fb}
+.ne-grid .ne-block {min-width:0}
+.ne-grid .ne-block:has(> .ne-move) {margin-inline-start:25px}
 .ne-shot .ne-block:not(.ne-active,.ne-changed) > :is(.ne-object,.ne-text) {opacity:0}
 .ne-slide .ne-block.ne-active,.ne-slide .ne-block.ne-changed {background:white}
 .ne-block:hover {outline:1px dashed #6076c3}
@@ -174,3 +180,10 @@
   .ne-tools .ne-add .btn-label {position:absolute; clip-path:inset(50%); width:1px}
   .dr-side aside {padding-inline:8px}
 }
+
+/* The same canvas dialog fills the viewport. Phones and tablets already have this layout. */
+.dr.dr-side[open]:modal {position:fixed; inset:0; width:100%; height:100dvh}
+.dr-side:modal .ne-paper {max-width:68rem}
+.dr-side:modal .dr-stage {container-type:size}
+.dr-side:modal .ne-slide {max-width:calc(100cqh * var(--dr-aspect,1.7778))}
+@media (max-width:1000px) {.dr-side .dr-size {display:none}}

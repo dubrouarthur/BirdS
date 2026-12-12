@@ -12,10 +12,13 @@ import hashlib
 import io
 import posixpath
 import re
+import unicodedata
 import zipfile
 from copy import copy
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from heapq import heappop, heappush
+from itertools import groupby, pairwise
 from urllib.parse import unquote
 
 from lxml import etree as ET
@@ -33,6 +36,14 @@ _MAIN = "word/document.xml"
 _RELS = "word/_rels/document.xml.rels"
 _SOURCE = "customXml/birdDoc.xml"
 _TYPES = "[Content_Types].xml"
+_CT = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+_PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_PARAGRAPH = {"normal": "Normal", "title": "Title", "heading1": "Heading 1", "heading2": "Heading 2",
+              "heading3": "Heading 3", "bullet": "List Bullet", "number": "List Number"}
+_ALIGN = {"left": "left", "center": "center", "right": "right", "justify": "both"}
+_READ_ALIGN = {**{v: k for k, v in _ALIGN.items()}, "start": "left", "end": "right", "distribute": "justify"}
+_AFTER_JC = {_W + name for name in (
+    "textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange").split()}
 _STYLE = {"bold": "b", "italic": "i", "size": "sz", "color": "color"}
 _ORDER = {(_W + name): i for i, name in enumerate(
     "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof "
@@ -40,6 +51,7 @@ _ORDER = {(_W + name): i for i, name in enumerate(
 _BREAKS = {_W + "tab": "\t", _W + "br": "\n", _W + "cr": "\n"}
 _SKIP = {_W + n for n in ("sdt", "ins", "del", "moveFrom", "moveTo", "txbxContent", "fldSimple")}
 _MAX_TEXT = 20_000
+_MAX_RANGES = 500
 
 
 def _xml(data):
@@ -56,6 +68,197 @@ def _bytes(root):
 
 def _on(node):
     return node is not None and node.get(_VAL, "1").lower() not in ("0", "false", "off")
+
+
+def _val(parent, name):
+    child = parent.find(_W + name) if parent is not None else None
+    return child.get(_VAL) if child is not None else None
+
+
+def _property(parent, name, value):
+    return ET.SubElement(parent, _W + name, {_VAL: str(value)})
+
+
+def _kind(name):
+    token = re.sub("[^a-z0-9]", "", unicodedata.normalize("NFKD", name or "").lower())
+    return {"normal": "normal", "title": "title", "titre": "title",
+            "heading1": "heading1", "heading2": "heading2", "heading3": "heading3",
+            "titre1": "heading1", "titre2": "heading2", "titre3": "heading3",
+            "listbullet": "bullet", "listeapuces": "bullet",
+            "listnumber": "number", "listenumero": "number", "listenumerotee": "number"}.get(token)
+
+
+def _free_id(root, tag, attr, start):
+    used = {el.get(_W + attr) for el in root.iterchildren(_W + tag)}
+    while str(start) in used:
+        start += 1
+    return str(start)
+
+
+class _Styles:
+    """Resolve the document's own styles first. Only add parts on demand."""
+
+    def __init__(self, z, body):
+        self.rels = _xml(z.read(_RELS)) if _RELS in z.NameToInfo else ET.Element(_PKG + "Relationships", nsmap={None: _PKG[1:-1]})
+        self.paths, self.roots, self.dirty = {}, {}, set()
+        for kind in ("styles", "numbering"):
+            target = next((r.get("Target") for r in self.rels if r.get("Type") == _R[1:-1] + "/" + kind), None)
+            path = posixpath.normpath(posixpath.join("word", unquote(target or kind + ".xml"))).lstrip("/")
+            if not path.startswith("word/") or path in (_MAIN, _RELS) or not path.endswith(".xml"):
+                raise ValueError("invalid Word style part")
+            self.paths[kind] = path
+            self.roots[kind] = _xml(z.read(path)) if path in z.NameToInfo else ET.Element(_W + kind, nsmap={"w": _W[1:-1]})
+            if self.roots[kind].tag != _W + kind:
+                raise ValueError("invalid Word style root")
+        self.defs, self.by_kind, self.default = {}, {}, None
+        for style in self.roots["styles"].iterchildren(_W + "style"):
+            key = style.get(_W + "styleId")
+            if not key or style.get(_W + "type", "paragraph") != "paragraph":
+                continue
+            self.defs[key] = style
+            if style.get(_W + "default") in ("1", "true", "on"):
+                self.default = key
+            if kind := _kind(_val(style, "name")) or _kind(key):
+                self.by_kind.setdefault(kind, key)
+        if self.default:
+            self.by_kind.setdefault("normal", self.default)
+        nums = self.roots["numbering"]
+        # A stripped numbering part can leave live references in other styles
+        # and paragraphs. A new list must not silently activate those references.
+        self.reserved = {n.get(_VAL) for part in (body, self.roots["styles"]) for n in part.iter(_W + "numId")}
+        self.reserved.update(n.get(_W + "numId") for n in nums.iterchildren(_W + "num"))
+        abstract = {n.get(_W + "abstractNumId"): n for n in nums.iterchildren(_W + "abstractNum")}
+        self.formats, self.repairs = {}, {}
+        for n in nums.iterchildren(_W + "num"):
+            definition = abstract.get(_val(n, "abstractNumId"))
+            if definition is not None:
+                self.formats[n.get(_W + "numId")] = {lvl.get(_W + "ilvl", "0"): _val(lvl, "numFmt")
+                                                     for lvl in definition.iterchildren(_W + "lvl")}
+
+    def _chain(self, key):
+        seen = set()
+        while key in self.defs and key not in seen and len(seen) < 32:
+            seen.add(key)
+            style = self.defs[key]
+            yield style.find(_W + "pPr")
+            key = _val(style, "basedOn")
+
+    def describe(self, paragraph):
+        direct = paragraph.find(_W + "pPr")
+        key = _val(direct, "pStyle") or self.default
+        kind = _kind(_val(self.defs.get(key), "name")) or _kind(key)
+        align = number = level = None
+        for props in (direct, *self._chain(key)):
+            if props is None:
+                continue
+            align = align or _READ_ALIGN.get(_val(props, "jc"))
+            num = props.find(_W + "numPr")
+            number = number or _val(num, "numId")
+            level = level or _val(num, "ilvl")
+        fmt = self.formats.get(number, {}).get(level or "0")
+        if fmt and fmt != "none":
+            kind = "bullet" if fmt == "bullet" else "number"
+        elif number == "0" and kind in ("bullet", "number"):
+            kind = "normal"
+        return {"paragraphStyle": kind or "normal", "align": align or "left"}
+
+    def _list(self, bullet, key):
+        nums = self.roots["numbering"]
+        aid = _free_id(nums, "abstractNum", "abstractNumId", 0)
+        i = 1
+        while str(i) in self.reserved:
+            i += 1
+        nid = str(i)
+        self.reserved.add(nid)
+        abstract = ET.Element(_W + "abstractNum", {_W + "abstractNumId": aid})
+        _property(abstract, "multiLevelType", "singleLevel")
+        level = ET.SubElement(abstract, _W + "lvl", {_W + "ilvl": "0"})
+        fmt = "bullet" if bullet else "decimal"
+        _property(level, "start", 1)
+        _property(level, "numFmt", fmt)
+        _property(level, "pStyle", key)
+        _property(level, "lvlText", "•" if bullet else "%1.")
+        _property(level, "lvlJc", "left")
+        ET.SubElement(ET.SubElement(level, _W + "pPr"), _W + "ind", {_W + "left": "720", _W + "hanging": "360"})
+        number = ET.Element(_W + "num", {_W + "numId": nid})
+        _property(number, "abstractNumId", aid)
+        cleanup = nums.find(_W + "numIdMacAtCleanup")
+        if cleanup is None:
+            nums.append(number)
+        else:
+            cleanup.addprevious(number)
+        nums.find(_W + "num").addprevious(abstract)
+        self.formats[nid] = {"0": fmt}
+        self.dirty.add("numbering")
+        return nid
+
+    def list_override(self, kind, key):
+        # A document can carry a built-in list style but lack numbering.xml.
+        # Repair only the selected paragraph, not other users of that style.
+        for props in self._chain(key):
+            if props is not None and (nid := _val(props.find(_W + "numPr"), "numId")):
+                fmt = self.formats.get(nid, {}).get("0")
+                if fmt and fmt != "none" and (fmt == "bullet") == (kind == "bullet"):
+                    return None
+                break
+        if kind not in self.repairs:
+            self.repairs[kind] = self._list(kind == "bullet", key)
+        return self.repairs[kind]
+
+    def ensure(self, kind):
+        existing = self.by_kind.get(kind)
+        if existing:
+            return existing
+        base = self.ensure("normal") if kind != "normal" else None
+        root = self.roots["styles"]
+        name = _PARAGRAPH[kind]
+        key = name.replace(" ", "")
+        taken = {s.get(_W + "styleId") for s in root.iterchildren(_W + "style")}
+        while key in taken:
+            key = "Bird" + key
+        style = ET.SubElement(root, _W + "style", {_W + "type": "paragraph", _W + "styleId": key})
+        _property(style, "name", name)
+        if base:
+            _property(style, "basedOn", base)
+            _property(style, "next", base if kind not in ("bullet", "number") else key)
+        ET.SubElement(style, _W + "qFormat")
+        if kind in ("bullet", "number"):
+            num = ET.SubElement(ET.SubElement(style, _W + "pPr"), _W + "numPr")
+            _property(num, "numId", self._list(kind == "bullet", key))
+        elif kind != "normal":
+            props = ET.SubElement(style, _W + "pPr")
+            ET.SubElement(props, _W + "keepNext")
+            ET.SubElement(props, _W + "spacing", {_W + "before": "240", _W + "after": "120"})
+            if kind != "title":
+                _property(props, "outlineLvl", int(kind[-1]) - 1)
+            run = ET.SubElement(style, _W + "rPr")
+            ET.SubElement(run, _W + "b")
+            _property(run, "sz", {"title": 52, "heading1": 40, "heading2": 32, "heading3": 28}[kind])
+        self.dirty.add("styles")
+        self.defs[key] = style
+        self.by_kind[kind] = key
+        return key
+
+    def updates(self, z):
+        if not self.dirty:
+            return {}
+        changes = {}
+        types = _xml(z.read(_TYPES))
+        for kind in sorted(self.dirty):
+            path, reltype = self.paths[kind], _R[1:-1] + "/" + kind
+            changes[path] = _bytes(self.roots[kind])
+            if not any(r.get("Type") == reltype for r in self.rels):
+                used = {r.get("Id") for r in self.rels}
+                rid = "rIdBird" + kind
+                while rid in used:
+                    rid += "X"
+                ET.SubElement(self.rels, _PKG + "Relationship", Id=rid, Type=reltype, Target=posixpath.relpath(path, "word"))
+                changes[_RELS] = _bytes(self.rels)
+            if not any(t.get("PartName") == "/" + path for t in types):
+                content = "application/vnd.openxmlformats-officedocument.wordprocessingml." + kind + "+xml"
+                ET.SubElement(types, _CT + "Override", PartName="/" + path, ContentType=content)
+                changes[_TYPES] = _bytes(types)
+        return changes
 
 
 def _format(run):
@@ -114,6 +317,45 @@ class _Block:
 
     def runs(self):
         return dict.fromkeys(n.getparent() for n in self.nodes)
+
+
+def _read_styles(block):
+    """Direct formatting, in the UTF-16 offsets used by JS selectionStart/End."""
+    offset, common, previous = 0, None, None
+    spans = []
+    for run, nodes in groupby(block.nodes, key=lambda n: n.getparent()):
+        end = offset + sum(len(_content(n).encode("utf-16-le")) // 2 for n in nodes)
+        if end == offset:
+            continue
+        style = _format(run)
+        common = style if common is None else {k: v for k, v in common.items() if style.get(k) == v}
+        if style and style == previous and spans[-1]["end"] == offset:
+            spans[-1]["end"] = end
+        elif style and len(spans) < _MAX_RANGES:
+            spans.append({"start": offset, "end": end, **style})
+        previous, offset = style, end
+    if spans:
+        block.info["runs"] = spans
+    if common:
+        block.info.update(common)
+
+
+def _cells(body):
+    """Map real grid coordinates once. A merged cell advances by its full span."""
+    def count(value, default):
+        return int(value) if value and re.fullmatch(r"[0-9]{1,4}", value) else default
+
+    cells = {}
+    for table_id, table in enumerate(body.iter(_W + "tbl")):
+        for row_id, row in enumerate(table.iterchildren(_W + "tr")):
+            before = row.find(f"{_W}trPr/{_W}gridBefore")
+            col = count(before.get(_VAL), 0) if before is not None else 0
+            for cell in row.iterchildren(_W + "tc"):
+                width = cell.find(f"{_W}tcPr/{_W}gridSpan")
+                span = max(1, count(width.get(_VAL), 1)) if width is not None else 1
+                cells[cell] = {"table": table_id, "row": row_id, "col": col, "span": span}
+                col += span
+    return cells
 
 
 def _movable(block):
@@ -204,8 +446,9 @@ def _thumbnails(z, blocks):
             block.info["thumbnail"] = url
 
 
-def _blocks(body, raw):
+def _blocks(body, raw, styles):
     stamp = hashlib.sha256(raw).hexdigest()[:16]
+    cells = _cells(body)
     blocks, page, fields = {}, 1, 0
     for index, p in enumerate(body.iter(_W + "p")):
         if p.getparent().tag not in (_W + "body", _W + "tc") or any(a.tag in _SKIP for a in p.iterancestors()):
@@ -248,6 +491,8 @@ def _blocks(body, raw):
             text = "".join(map(_content, nodes))
             key = f"w{index}-{part}-{stamp}"
             info = {"id": key, "page": page, "kind": "text", "text": text}
+            if p.getparent() in cells:
+                info["cell"] = cells[p.getparent()]
             if pictures[part]:
                 info["imageCount"] = len(pictures[part])
                 if not text.strip():
@@ -255,15 +500,10 @@ def _blocks(body, raw):
             style = p.find(f"{_W}pPr/{_W}pStyle")
             if style is not None and style.get(_VAL):
                 info["style"] = style.get(_VAL)[:120]
+            if info["kind"] == "text":
+                info.update(styles.describe(p))
             block = _Block(p, nodes, info, pictures[part])
-            # Show only uniform properties. A mixed paragraph keeps its original runs.
-            formats = iter(map(_format, block.runs()))
-            common = next(formats, {})
-            for fmt in formats:
-                common = {k: v for k, v in common.items() if fmt.get(k) == v}
-                if not common:
-                    break
-            info.update(common)
+            _read_styles(block)
             blocks[key] = block
         section = p.find(f"{_W}pPr/{_W}sectPr")
         if section is not None:
@@ -277,6 +517,7 @@ def _blocks(body, raw):
 def _set_text(node, text):
     # Native tabs and line breaks stay distinguishable from hard page breaks.
     before = node
+    updated = []
     for part in re.split(r"([\t\n])", text) if text else [""]:
         if not part and text:
             continue
@@ -289,14 +530,16 @@ def _set_text(node, text):
                 item.set(_SPACE, "preserve")
         before.addnext(item)
         before = item
+        updated.append(item)
     node.getparent().remove(node)
+    return updated
 
 
 def _rewrite(block, text):
     old = block.info["text"]
     parts = [_content(n) for n in block.nodes]
     if len(parts) == 1 or not old:
-        _set_text(block.nodes[0], text)
+        block.nodes[:1] = _set_text(block.nodes[0], text)
         return
     # Keep every matching character on its own run. Bound the quadratic diff on
     # long paragraphs by matching their unchanged prefix and suffix instead.
@@ -319,10 +562,11 @@ def _rewrite(block, text):
         for k in range(length):
             result[owners[start + k]].append(old[start + k])
         i, j = start + length, at + length
+    nodes = []
     for node, previous, chunks in zip(block.nodes, parts, result, strict=True):
         updated = "".join(chunks)
-        if updated != previous:
-            _set_text(node, updated)
+        nodes.extend(_set_text(node, updated) if updated != previous else [node])
+    block.nodes = nodes
 
 
 def _validate(edit):
@@ -331,8 +575,11 @@ def _validate(edit):
     new = edit["id"].startswith("new:")
     if len(edit) == 1:
         raise ValueError("empty Word edit")
-    if set(edit) - _STYLE.keys() - ({"id", "text", "after"} if new else {"id", "text", "rank"}):
+    if set(edit) - _STYLE.keys() - {"id", "text", "inline", "align", "paragraphStyle", "after" if new else "rank"}:
         raise ValueError("unknown Word property")
+    for prop, allowed in (("align", _ALIGN), ("paragraphStyle", _PARAGRAPH)):
+        if prop in edit and (not isinstance(edit[prop], str) or edit[prop] not in allowed):
+            raise ValueError("invalid Word paragraph property")
     if "rank" in edit and type(edit["rank"]) is not int:
         raise ValueError("invalid Word rank")
     text = edit.get("text", "")
@@ -340,6 +587,20 @@ def _validate(edit):
         raise ValueError("invalid Word text")
     if new and (not re.fullmatch(r"new:[\w.-]{1,100}", edit["id"]) or not text.strip()):
         raise ValueError("invalid new paragraph")
+    _validate_style(edit)
+    inline = edit.get("inline", [])
+    if not isinstance(inline, list) or len(inline) > _MAX_RANGES:
+        raise ValueError("invalid Word selections")
+    for patch in inline:
+        if (not isinstance(patch, dict) or not patch.keys() & _STYLE.keys()
+                or set(patch) - _STYLE.keys() - {"start", "end"}
+                or type(patch.get("start")) is not int or type(patch.get("end")) is not int
+                or not 0 <= patch["start"] < patch["end"]):
+            raise ValueError("invalid Word selection")
+        _validate_style(patch)
+
+
+def _validate_style(edit):
     if any(type(edit.get(k, False)) is not bool for k in ("bold", "italic")):
         raise ValueError("invalid Word emphasis")
     size = edit.get("size", 12)
@@ -348,6 +609,129 @@ def _validate(edit):
     color = edit.get("color", "#000000")
     if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
         raise ValueError("invalid Word color")
+
+
+def _ranges(text, base, patches):
+    # Resolve each selection against the *edited* text. There is deliberately no
+    # offset inside a surrogate pair. Later patches win per property, not per run.
+    if not patches:
+        yield len(text), base
+        return
+    positions = {0: 0}
+    units = 0
+    for i, char in enumerate(text, 1):
+        units += 2 if ord(char) > 0xffff else 1
+        positions[units] = i
+    cuts = {0, units}
+    starts = {}
+    for i, patch in enumerate(patches):
+        if patch["start"] not in positions or patch["end"] not in positions:
+            raise ValueError("invalid Word selection boundary")
+        cuts.update((patch["start"], patch["end"]))
+        starts.setdefault(patch["start"], []).append((i, patch))
+    # One heap per property: at most one push and pop per style per selection,
+    # even with hundreds of overlapping ranges applied in arbitrary order.
+    active = {k: [] for k in _STYLE}
+    for start, end in pairwise(sorted(cuts)):
+        for i, patch in starts.get(start, ()):
+            for key in _STYLE:
+                if key in patch:
+                    heappush(active[key], (-i, patch["end"], patch[key]))
+        style = base.copy()
+        for key, heap in active.items():
+            while heap and heap[0][1] <= start:
+                heappop(heap)
+            if heap:
+                style[key] = heap[0][2]
+        yield positions[end], style
+
+
+def _split_run(run, selections, budget):
+    """Split only the textual content. Keep drawings, references, breaks and
+    any unselected content exactly once, in the same hyperlink and order."""
+    groups = []
+    props = run.find(_W + "rPr")
+    for node in run:
+        if node is props:
+            continue
+        parts = selections.get(node, [(None, {})])
+        if len(parts) > 1:
+            budget -= sum(len(k.encode()) + len(v.encode()) for k, v in node.attrib.items()) * (len(parts) - 1)
+            if budget < 0:
+                raise ValueError("Word text attributes too complex")
+        for i, (text, patch) in enumerate(parts):
+            part = node
+            if len(parts) > 1:
+                # Only w:t can contain more than one Unicode character.
+                part = ET.Element(node.tag, attrib=node.attrib)
+                part.text = text
+                if text.strip() != text:
+                    part.set(_SPACE, "preserve")
+                if i == len(parts) - 1:
+                    part.tail = node.tail
+            if not groups or groups[-1][0] != patch:
+                groups.append((patch, []))
+            groups[-1][1].append(part)
+    if len(groups) == 1:
+        _style(run, groups[0][0])
+        return budget
+    # Never clone an entire run: it may hold an inline picture or a footnote.
+    shell = ET.Element(run.tag, attrib=run.attrib)
+    if props is not None:
+        if any(n.tag in _SKIP or n.tag in (_W + "rPrChange", _W + "drawing") for n in props.iter()):
+            raise ValueError("cannot split a revised run")
+        shell.append(copy(props))
+    budget -= len(ET.tostring(shell)) * (len(groups) - 1)
+    if budget < 0:
+        raise ValueError("Word formatting too complex")
+    for child in list(run):
+        if child is not props:
+            run.remove(child)
+    current = run
+    for i, (patch, children) in enumerate(groups):
+        if i:
+            sibling = copy(shell)
+            current.addnext(sibling)
+            current = sibling
+        current.extend(children)
+        if patch:
+            _style(current, patch)
+    current.tail, run.tail = run.tail, None
+    return budget
+
+
+def _inline(block, text, base, patches, budget):
+    if not text:
+        if patches:
+            raise ValueError("cannot select empty text")
+        for run in block.runs():
+            _style(run, base)
+        return budget
+    ranges = _ranges(text, base, patches)
+    stop, style = next(ranges)
+    pos = 0
+    for run, nodes in groupby(block.nodes, key=lambda n: n.getparent()):
+        original = _format(run)
+        selections = {}
+        for node in nodes:
+            remaining = _content(node)
+            parts = []
+            while remaining:
+                if pos == stop:
+                    stop, style = next(ranges)
+                length = min(len(remaining), stop - pos)
+                patch = {k: v for k, v in style.items() if v != original.get(k)}
+                chunk, remaining = remaining[:length], remaining[length:]
+                pos += length
+                if parts and parts[-1][1] == patch:
+                    parts[-1] = (parts[-1][0] + chunk, patch)
+                else:
+                    parts.append((chunk, patch))
+            if any(patch for _, patch in parts):
+                selections[node] = parts
+        if selections:
+            budget = _split_run(run, selections, budget)
+    return budget
 
 
 def _reorder(blocks, edits):
@@ -384,9 +768,43 @@ def _reorder(blocks, edits):
                 following.addprevious(block.paragraph)
 
 
-def _apply(body, blocks, edits):
+def _paragraph(p, updates, styles):
+    if any(n.tag in _SKIP or n.tag in (_W + "pPrChange", _W + "rPrChange", _W + "fldChar", _W + "instrText")
+           for n in p.iter()):
+        raise ValueError("protected Word paragraph")
+    props = p.find(_W + "pPr")
+    if props is None:
+        props = ET.Element(_W + "pPr")
+        p.insert(0, props)
+    if kind := updates.get("paragraphStyle"):
+        style = props.find(_W + "pStyle")
+        if style is None:
+            style = ET.Element(_W + "pStyle")
+            props.insert(0, style)
+        key = styles.ensure(kind)
+        style.set(_VAL, key)
+        # A local list override wins over the requested paragraph style.
+        num = props.find(_W + "numPr")
+        if num is not None:
+            props.remove(num)
+        if kind in ("bullet", "number") and (nid := styles.list_override(kind, key)):
+            num = ET.Element(_W + "numPr")
+            _property(num, "ilvl", 0)
+            _property(num, "numId", nid)
+            preceding = {_W + name for name in ("pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl")}
+            props.insert(next((i for i, child in enumerate(props) if child.tag not in preceding), len(props)), num)
+    if align := updates.get("align"):
+        jc = props.find(_W + "jc")
+        if jc is None:
+            jc = ET.Element(_W + "jc")
+            props.insert(next((i for i, child in enumerate(props) if child.tag in _AFTER_JC), len(props)), jc)
+        jc.set(_VAL, _ALIGN[align])
+
+
+def _apply(body, blocks, edits, styles):
     _reorder(blocks, edits)
-    tails = {}
+    tails, paragraphs = {}, {}
+    budget = 4_000_000  # additional copied run properties across all edits
     for edit in edits:
         key = edit["id"]
         if set(edit) == {"id", "rank"}:
@@ -410,24 +828,38 @@ def _apply(body, blocks, edits):
                 raise ValueError("Word image is not text")
         else:
             raise ValueError("stale Word paragraph")
+        for prop in ("paragraphStyle", "align"):
+            if prop in edit:
+                # The two pieces of a hard page break share a single w:pPr.
+                changes = paragraphs.setdefault(block.paragraph, {})
+                if changes.setdefault(prop, edit[prop]) != edit[prop]:
+                    raise ValueError("conflicting Word paragraph formats")
         text = edit.get("text", block.info["text"]).replace("\r\n", "\n").replace("\r", "\n")
         if len(block.info["text"]) > _MAX_TEXT:
             raise ValueError("paragraph too long")
         changes = {k: edit[k] for k in _STYLE if k in edit and edit[k] != block.info.get(k)}
-        if text == block.info["text"] and not changes:
+        patches = edit.get("inline", [])
+        if text == block.info["text"] and not changes and not patches:
             continue
         if not block.nodes:
             block.nodes.append(ET.SubElement(ET.SubElement(block.paragraph, _W + "r"), _W + "t"))
-        if changes:
-            for run in block.runs():
-                if any(c.tag == _W + "br" and c.get(_W + "type") == "page" for c in run):
-                    raise ValueError("cannot restyle a run spanning a page break")
-                _style(run, changes)
         if text != block.info["text"]:
             _rewrite(block, text)
+        if changes or patches:
+            budget = _inline(block, text, changes, patches, budget)
+    for p, requested in paragraphs.items():
+        old = styles.describe(p)
+        updates = {k: v for k, v in requested.items() if old[k] != v}
+        key = _val(p.find(_W + "pPr"), "pStyle")
+        if "paragraphStyle" in requested and key and key not in styles.defs:
+            updates["paragraphStyle"] = requested["paragraphStyle"]
+        if "paragraphStyle" in updates and "align" in requested:
+            updates["align"] = requested["align"]
+        if updates:
+            _paragraph(p, updates, styles)
 
 
-def _write(z, main):
+def _write(z, main, changes):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as dest:
         dest.comment = z.comment
@@ -435,7 +867,7 @@ def _write(z, main):
             name = item.filename
             if name == _SOURCE:
                 continue
-            raw = main if name == _MAIN else z.read(item)
+            raw = main if name == _MAIN else changes.pop(name) if name in changes else z.read(item)
             # A script built from an earlier version must never regenerate over a manual edit.
             if _SOURCE in z.NameToInfo and name in (_RELS, _TYPES):
                 root = _xml(raw)
@@ -448,6 +880,8 @@ def _write(z, main):
                         root.remove(el)
                 raw = _bytes(root)
             dest.writestr(copy(item), raw)
+        for name, content in changes.items():
+            dest.writestr(name, content, compress_type=zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
 
@@ -464,14 +898,15 @@ def process(data: bytes, edits: list[dict]) -> tuple[bytes, list[dict]]:
             body = root.find(_W + "body")
             if root.tag != _W + "document" or body is None:
                 raise ValueError("unsupported Word document")
-            blocks = _blocks(body, raw)
+            styles = _Styles(z, body)
+            blocks = _blocks(body, raw, styles)
             if edits:
                 before = _bytes(root)
-                _apply(body, blocks, edits)
+                _apply(body, blocks, edits, styles)
                 updated = _bytes(root)
-                if updated != before:
-                    data = _write(z, updated)
-                    blocks = _blocks(body, updated)
+                if updated != before or styles.dirty:
+                    data = _write(z, updated, styles.updates(z))
+                    blocks = _blocks(body, updated, styles)
             _thumbnails(z, blocks)
             return data, [b.info for b in blocks.values()]
     except (zipfile.BadZipFile, ET.XMLSyntaxError, KeyError, TypeError, OverflowError) as exc:

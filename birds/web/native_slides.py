@@ -12,8 +12,9 @@ import io
 import posixpath
 import re
 import zipfile
+from bisect import bisect_left, bisect_right
 from copy import copy, deepcopy
-from itertools import accumulate
+from itertools import accumulate, pairwise
 
 from lxml import etree as ET
 from PIL import Image
@@ -25,6 +26,8 @@ RELS = "ppt/_rels/presentation.xml.rels"
 SOURCE = "customXml/birdDeck.xml"
 GEOMETRY = {"x", "y", "w", "h"}
 STYLE = {"size", "bold", "italic", "color"}
+ALIGNMENT = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
+MAX_RANGES = 500
 FILL = {A + s for s in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")}
 KINDS = {P + s for s in ("sp", "pic", "graphicFrame", "grpSp", "cxnSp")}
 GRAPHIC = f"{A}graphic/{A}graphicData"
@@ -166,12 +169,33 @@ def _shape_style(shape):
             return {"label": "chart"}
     style = {}
     geom = shape.find(f"{P}spPr/{A}prstGeom")
-    if geom is not None and geom.get("prst") in ("rect", "roundRect", "ellipse"):
+    # A picture may be carried by a shape's fill rather than its own p:pic.
+    # Only advertise recolouring for plain shapes without complex paint or fields.
+    if (
+        shape.tag == P + "sp"
+        and geom is not None
+        and geom.get("prst") in ("rect", "roundRect", "ellipse")
+        and shape.find(".//" + A + "fld") is None
+        and all(child.tag not in FILL or child.tag in {A + "solidFill", A + "noFill"} for child in geom.getparent())
+    ):
         style["preset"] = geom.get("prst")
         color = shape.find(f"{P}spPr/{A}solidFill/{A}srgbClr")
         if color is not None and re.fullmatch("[0-9A-Fa-f]{6}", color.get("val", "")):
             style["fill"] = "#" + color.get("val").lower()
     return style
+
+
+def _set_fill(shape, value):
+    if not isinstance(value, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", value):
+        raise ValueError("invalid shape colour")
+    props = shape.find(P + "spPr")
+    for child in list(props):
+        if child.tag in FILL:
+            props.remove(child)
+    paint = ET.Element(A + "solidFill")
+    ET.SubElement(paint, A + "srgbClr", val=value[1:].upper())
+    # In DrawingML fill follows geometry and precedes the line, shadow and other effects.
+    props.insert(props.index(props.find(A + "prstGeom")) + 1, paint)
 
 
 def _layouts(z, name, cache, master=False):
@@ -239,11 +263,8 @@ def _position(shape, transform, dims, coords):
     ext.set("cy", str(round(h * dims[1])))
 
 
-def _read_style(body):
+def _properties(props):
     style = {}
-    props = body.find(f"{A}p/{A}r/{A}rPr")
-    if props is None:
-        props = body.find(f"{A}p/{A}pPr/{A}defRPr")
     if props is None:
         return style
     for key, attr in (("bold", "b"), ("italic", "i")):
@@ -255,6 +276,72 @@ def _read_style(body):
     if color is not None and re.fullmatch("[a-fA-F0-9]{6}", color.get("val", "")):
         style["color"] = "#" + color.get("val").upper()
     return style
+
+
+def _spans(body):
+    """Offsets use the browser's UTF-16 units. Both soft breaks and paragraph boundaries appear as LF."""
+    offset = 0
+    for index, paragraph in enumerate(body.findall(A + "p")):
+        if index:
+            offset += 1
+        for node in paragraph:
+            if node.tag == A + "br":
+                offset += 1
+            elif node.tag == A + "r":
+                text = node.findtext(A + "t", "")
+                if text:
+                    end = offset + len(text.encode("utf-16-le")) // 2
+                    yield node, offset, end
+                    offset = end
+
+
+def _alignment(body):
+    """Only surface a shared alignment; never flatten mixed paragraphs during inspection."""
+    styles = body.find(A + "lstStyle")
+    inherited = {}
+    if styles is not None:
+        inherited = {child.tag: child.get("algn") for child in styles if "algn" in child.attrib}
+    values = set()
+    for paragraph in body.findall(A + "p"):
+        props = paragraph.find(A + "pPr")
+        level = props.get("lvl", "0") if props is not None else "0"
+        default = inherited.get(A + "defPPr")
+        if re.fullmatch("[0-8]", level):
+            default = inherited.get(f"{A}lvl{int(level) + 1}pPr", default)
+        values.add(props.get("algn", default) if props is not None else default)
+    return next((name for name, value in ALIGNMENT.items() if values == {value}), None)
+
+
+def _set_alignment(body, value):
+    if not isinstance(value, str) or value not in ALIGNMENT:
+        raise ValueError("invalid alignment")
+    for paragraph in body.findall(A + "p"):
+        props = paragraph.find(A + "pPr")
+        if props is None:
+            props = ET.Element(A + "pPr")
+            paragraph.insert(0, props)
+        props.set("algn", ALIGNMENT[value])
+
+
+def _read_style(body):
+    # A mixed box must not advertise its first word's format as the style of the entire box.
+    uniform, ranges = None, []
+    previous = None
+    for run, start, end in _spans(body):
+        inherited = _properties(run.getparent().find(f"{A}pPr/{A}defRPr"))
+        style = inherited | _properties(run.find(A + "rPr"))
+        uniform = style if uniform is None else {k: v for k, v in uniform.items() if style.get(k) == v}
+        if style and len(ranges) < MAX_RANGES:
+            if style == previous and ranges[-1]["end"] == start:
+                ranges[-1]["end"] = end
+            else:
+                ranges.append(dict(start=start, end=end, **style))
+        previous = style
+    if uniform is None:
+        uniform = _properties(body.find(f"{A}p/{A}pPr/{A}defRPr"))
+    if align := _alignment(body):
+        uniform["align"] = align
+    return {**uniform, "runs": ranges} if ranges else uniform
 
 
 def _paragraph_text(p):
@@ -296,6 +383,8 @@ def _replace_text(body, text):
     if not isinstance(text, str) or len(text) > 20000 or text.count("\n") > 250 or "\r" in text:
         raise ValueError("invalid text")
     paragraphs = body.findall(A + "p")
+    if text == "\n".join(_paragraph_text(p) for p in paragraphs):
+        return  # preserve explicit line breaks and their run properties in a formatting-only edit
     lines = text.split("\n")
     for p, line in zip(paragraphs, lines, strict=False):
         _replace_runs(p, line)
@@ -303,6 +392,10 @@ def _replace_text(body, text):
         body.remove(p)
     for line in lines[len(paragraphs) :]:
         p = ET.SubElement(body, A + "p")
+        if paragraphs:
+            previous = paragraphs[-1].find(A + "pPr")
+            if previous is not None and previous.get("algn") in ALIGNMENT.values():
+                ET.SubElement(p, A + "pPr", algn=previous.get("algn"))
         r = ET.SubElement(p, A + "r")
         if paragraphs:
             props = paragraphs[-1].find(f"{A}r/{A}rPr")
@@ -318,7 +411,7 @@ def _replace_text(body, text):
         ET.SubElement(r, A + "t").text = line
 
 
-def _style(body, edit):
+def _validate_style(edit):
     attrs = {}
     for key, attr in (("bold", "b"), ("italic", "i")):
         if key in edit:
@@ -330,21 +423,79 @@ def _style(body, edit):
         if type(size) not in (int, float) or not 1 <= size <= 400:
             raise ValueError("invalid font size")
         attrs["sz"] = str(round(size * 100))
-    if "color" in edit and not re.fullmatch(r"#[a-fA-F0-9]{6}", str(edit["color"])):
+    if "color" in edit and not (isinstance(edit["color"], str) and re.fullmatch(r"#[a-fA-F0-9]{6}", edit["color"])):
         raise ValueError("invalid colour")
-    for run in body.findall(f"{A}p/{A}r"):
-        props = run.find(A + "rPr")
-        if props is None:
-            props = ET.Element(A + "rPr")
-            run.insert(0, props)
-        props.attrib.update(attrs)
-        if "color" in edit:
-            for child in list(props):
-                if child.tag in FILL:
-                    props.remove(child)
-            fill = ET.Element(A + "solidFill")
-            ET.SubElement(fill, A + "srgbClr", val=edit["color"][1:].upper())
-            props.insert(1 if props.find(A + "ln") is not None else 0, fill)
+    return attrs
+
+
+def _style_run(run, attrs, color):
+    props = run.find(A + "rPr")
+    if props is None:
+        props = ET.Element(A + "rPr")
+        run.insert(0, props)
+    props.attrib.update(attrs)
+    if color:
+        for child in list(props):
+            if child.tag in FILL:
+                props.remove(child)
+        fill = ET.Element(A + "solidFill")
+        ET.SubElement(fill, A + "srgbClr", val=color[1:].upper())
+        props.insert(1 if props.find(A + "ln") is not None else 0, fill)
+
+
+def _inline(body, edits):
+    """Split only at selection boundaries. Cloned runs keep their own fonts, language and hyperlink IDs."""
+    if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_RANGES:
+        raise ValueError("invalid selections")
+    text = "\n".join(_paragraph_text(p) for p in body.findall(A + "p"))
+    if len(text) > 20000:
+        raise ValueError("text too long")
+    units = text.encode("utf-16-le")
+    ranges = []
+    for part in edits:
+        if not isinstance(part, dict) or set(part) - (STYLE | {"start", "end"}) or not STYLE.intersection(part):
+            raise ValueError("invalid format")
+        start, end = part.get("start"), part.get("end")
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(units) // 2:
+            raise ValueError("invalid selection")
+        # Reject half a surrogate pair, including when a subsequent selection overrides this one.
+        if not units[start * 2 : end * 2].decode("utf-16-le").strip("\n"):
+            raise ValueError("no text selected")
+        ranges.append((start, end, _validate_style(part), part.get("color")))
+
+    # Resolve overlaps once in request order, independently for each property.
+    cuts = sorted({0, len(units) // 2, *(n for a, b, _, _ in ranges for n in (a, b))})
+    styles = []
+    for left, right in pairwise(cuts):
+        attrs, color = {}, None
+        for a, b, values, rgb in ranges:
+            if a <= left and b >= right:
+                attrs.update(values)
+                color = rgb or color
+        styles.append((attrs, color))
+
+    # Materialize before editing: a newly inserted sibling must never be treated as a second original.
+    for run, start, end in list(_spans(body)):
+        first = bisect_right(cuts, start) - 1
+        stop = bisect_left(cuts, end)
+        node = run
+        if stop > first + 1:
+            # Clone only formatting and references, never the large original text or a new format.
+            template = deepcopy(run)
+            template.find(A + "t").text = ""
+            if len(_bytes(template)) > 8192:
+                raise ValueError("run too complex to split")
+        for i in range(first, stop):
+            if i > first:
+                sibling = deepcopy(template)
+                node.addnext(sibling)
+                node = sibling
+            if stop > first + 1:
+                left, right = max(start, cuts[i]), min(end, cuts[i + 1])
+                node.find(A + "t").text = units[2 * left : 2 * right].decode("utf-16-le")
+            attrs, color = styles[i]
+            if attrs or color:
+                _style_run(node, attrs, color)
 
 
 def _new(tree, edit):
@@ -445,22 +596,32 @@ def _cells(table, block):
 
 
 def _patch(shape, edit, tf, dims, coords, kind):
-    if set(edit) - (GEOMETRY | STYLE | {"id", "page", "text"}):
+    if set(edit) - (GEOMETRY | STYLE | {"id", "page", "text", "inline", "align", "fill"}):
         raise ValueError("unsupported operation")
+    if "fill" in edit:
+        if kind != "shape" or not coords.get("preset"):
+            raise ValueError("not a simple shape")
+        _set_fill(shape, edit["fill"])
     if GEOMETRY & edit.keys():
         if shape.tag == A + "tc":
             raise ValueError("move the table, not a single cell")
         _position(shape, tf, dims, coords | edit)
         if coords.get("label") == "table":
             _resize_table(shape.find(TABLE), tf, edit)
-    if (STYLE | {"text"}) & edit.keys():
+    if (STYLE | {"text", "inline", "align"}) & edit.keys():
         if kind != "text":
             raise ValueError("not a text object")
         body = shape.find((A if shape.tag == A + "tc" else P) + "txBody")
         if "text" in edit:
             _replace_text(body, edit["text"])
+        if "align" in edit:
+            _set_alignment(body, edit["align"])
         if STYLE & edit.keys():
-            _style(body, edit)
+            attrs = _validate_style(edit)
+            for run in body.findall(f"{A}p/{A}r"):
+                _style_run(run, attrs, edit.get("color"))
+        if "inline" in edit:
+            _inline(body, edit["inline"])
 
 
 def _objects(tree, layouts, dims, page):
