@@ -11,7 +11,8 @@ metadata (docs/IMAGES.md). The tool is birds/harness/tools/image.py; the owner's
   default: Inference Providers + Qwen/Qwen-Image-2512 with ``HF_TOKEN``. ``BIRD_IMAGE=0`` switches everything off.
 - **One guarded call.** Every request goes through the egress guard (``guard.check_url``: https only here, public
   addresses, the deny list; DNS pinned; no redirect followed; a wall-clock limit; a size cap). One retry on a cold
-  or reset provider (connection reset, 500/502/503/504), never after a read timeout or a 429 (a second billed call).
+  or reset generator (connection reset, 500/502/503/504), never after a read timeout or a 429.
+  Edits use only the configured gateway, re-encoded local input and inline output, without a second upload.
   Failures are typed (``ImageError.code``) and worded for birds/harness/toolerrors.py.
 - **Allowance.** Per person and per day (``Caller``, bound by the web app around a turn; ``Quota``): in this process,
   and in the deployment's shared counter store when there is one. No caller bound (a script, a test): no cap.
@@ -37,7 +38,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote
 
@@ -56,6 +57,15 @@ HF_ROUTER = "https://router.huggingface.co"
 HF_HUB_API = "https://huggingface.co/api/models/"
 DEFAULT_MODEL = "Qwen/Qwen-Image-2512"
 DEFAULT_KEY_ENV = "HF_TOKEN"
+# Public Hub inferenceProviderMapping for Qwen/Qwen-Image-Edit-2511 (task image-to-image).
+# Keep this separate from text-to-image discovery: never submit an edit to a generator.
+EDIT_MODEL = "Qwen/Qwen-Image-Edit-2511"
+EDIT_PROVIDER_ID = "fal-ai/qwen-image-edit-plus"
+MAX_REFERENCES = 3
+MAX_REFERENCE_BYTES = 8 * 1024 * 1024
+MAX_REFERENCES_BYTES = 16 * 1024 * 1024
+MAX_REFERENCE_UPLOAD = 900 * 1024  # three inline JPEGs including base64 stay below 4 MB
+_REFERENCE = re.compile(r"data:image/(jpeg|jpg|png|webp);base64,", re.I)
 # the provider's own id of a model, known in advance (no lookup on the Hub for the default entry); anything else is
 # read once an hour from the Hub's « inferenceProviderMapping »
 KNOWN_MAPPING = {DEFAULT_MODEL: {"fal-ai": "fal-ai/qwen-image-2512"}}
@@ -90,7 +100,7 @@ sleep = time.sleep  # tests replace it
 
 class ImageError(guard.ToolError):
     """A typed failure of an image call. ``code``: not_configured | auth | busy | down | timeout | unreachable |
-    bad_answer | filtered | refused | too_large. The message is the model's (and toolerrors' rules read it)."""
+    bad_answer | filtered | refused | too_large | bad_reference | edit_unsupported."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -120,6 +130,8 @@ class Endpoint:
     @property
     def model_label(self) -> str:
         """What people read: « Qwen-Image-2512 » for « Qwen/Qwen-Image-2512 »."""
+        if self.model == EDIT_MODEL and self.provider == "fal-ai":
+            return "Qwen Image Edit Plus"
         return self.model.rsplit("/", 1)[-1].split(":", 1)[0][:60] or self.label
 
     def kind_label(self, lang: str = "fr") -> str:
@@ -346,17 +358,141 @@ class Made:
     attempts: int = 1
 
 
-def _post(http, cfg, url: str, headers: dict, body: dict, timeout: float) -> tuple[int, str, bytes, dict]:
+def edit_endpoint(ep: Endpoint | None) -> Endpoint | None:
+    """The configured service's image-conditioned route, without a network or credential lookup."""
+    if ep is None or not ep.enabled or not key_host_ok(ep.key_env, ep.base_url):
+        return None
+    if ep.kind == "hf_providers":
+        if (
+            ep.base_url.rstrip("/") == HF_ROUTER
+            and ep.provider in ("", "fal-ai")
+            and ep.model in (DEFAULT_MODEL, EDIT_MODEL)
+        ):
+            return replace(
+                ep,
+                model=EDIT_MODEL,
+                provider="fal-ai",
+                label="Qwen Image Edit Plus (Hugging Face)",
+                license="Apache-2.0",
+            )
+        return None
+    if ep.kind == "openai_images" and ep.model and not ep.model.lower().startswith("dall-e"):
+        try:
+            url = httpx.URL(ep.base_url)
+            if url.scheme == "https" and url.host and not (url.userinfo or url.query or url.fragment):
+                return ep
+        except (ValueError, httpx.InvalidURL):
+            pass
+    return None
+
+
+def _bad_reference() -> ImageError:
+    return ImageError(
+        "bad_reference", "use one to three valid attached JPEG, PNG or WebP images within the size limits"
+    )
+
+
+def _reference_jpeg(image) -> bytes:
+    """Flatten transparency and copy just the visible, oriented pixels onto a new canvas."""
+    from PIL import Image, ImageOps
+
+    image.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
+    rgba = ImageOps.exif_transpose(image).convert("RGBA")
+    rgb = Image.new("RGB", rgba.size, "white")
+    rgb.paste(rgba, mask=rgba.getchannel("A"))
+    for side in (1536, 1280, 1024, 768):
+        rgb.thumbnail((side, side), Image.Resampling.LANCZOS)
+        output = io.BytesIO()
+        rgb.save(output, "JPEG", quality=JPEG_QUALITY)
+        if output.tell() <= MAX_REFERENCE_UPLOAD:
+            return output.getvalue()
+    raise _bad_reference()
+
+
+def _references(values, *, encode: bool) -> tuple[tuple[int, int], list[bytes]]:
+    """Only local data URIs. Check encoded size before decoding and pixel count before loading any raster."""
+    from PIL import Image
+
+    if not isinstance(values, (tuple, list)) or not 1 <= len(values) <= MAX_REFERENCES:
+        raise _bad_reference()
+    total = 0
+    first = (0, 0)
+    pictures = []
+    for index, value in enumerate(values):
+        match = _REFERENCE.match(value) if isinstance(value, str) else None
+        if not match or len(value) - match.end() > 4 * ((MAX_REFERENCE_BYTES + 2) // 3):
+            raise _bad_reference()
+        fmt = match[1].upper()
+        try:
+            raw = base64.b64decode(value[match.end() :], validate=True)
+            total += len(raw)
+            if len(raw) > MAX_REFERENCE_BYTES or total > MAX_REFERENCES_BYTES:
+                raise ValueError
+            # Some PNG readers load the raster on getexif() when the header has no EXIF.
+            # Keep validation cheap and leave the pixel decode to the upload step.
+            with Image.open(io.BytesIO(raw), formats=["JPEG" if fmt == "JPG" else fmt]) as source:
+                w, h = source.size
+                if min(w, h) < 16 or max(w, h) > 8192 or w * h > MAX_PIXELS or getattr(source, "is_animated", False):
+                    raise ValueError
+                if encode:
+                    pictures.append(_reference_jpeg(source))
+                else:
+                    if index == 0:
+                        orientation = source.getexif().get(274) if "exif" in source.info else None
+                        first = (h, w) if orientation in (5, 6, 7, 8) else (w, h)
+                    source.verify()
+        except Exception:  # noqa: BLE001 - malformed image data must not appear in diagnostics
+            raise _bad_reference() from None
+    return first, pictures
+
+
+def validate_references(references) -> tuple[int, int]:
+    """Validate local references before reserving quota. Return the first image's oriented size."""
+    return _references(references, encode=False)[0]
+
+
+def _edit_request(ep: Endpoint, ask: Ask, references) -> tuple[str, dict, str, str, list | None]:
+    images = _references(references, encode=True)[1]
+    if ep.kind == "openai_images":
+        # OpenAI POST /images/edits uses multipart image[] fields. GPT Image returns base64 by default.
+        base = ep.base_url.rstrip("/").removesuffix("/images/generations").removesuffix("/images/edits")
+        size = "1024x1024" if ask.width == ask.height else "1536x1024" if ask.width > ask.height else "1024x1536"
+        body = {"model": ep.model, "prompt": ask.prompt, "n": "1", "size": size}
+        files = [("image[]", (f"image-{i}.jpg", raw, "image/jpeg")) for i, raw in enumerate(images, start=1)]
+        return base + "/images/edits", body, "openai", "openai", files
+    # https://fal.ai/models/fal-ai/qwen-image-edit-plus/api — both directions use inline media.
+    body = {
+        "prompt": ask.prompt,
+        "image_urls": ["data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii") for raw in images],
+        "image_size": {"width": ask.width, "height": ask.height},
+        "sync_mode": True,
+        "enable_safety_checker": True,
+        "output_format": "jpeg",
+        "num_images": 1,
+    }
+    if ask.negative:
+        body["negative_prompt"] = ask.negative
+    if ask.seed is not None:
+        body["seed"] = ask.seed
+    if ask.steps or ep.steps:
+        body["num_inference_steps"] = max(2, min(100, ask.steps or ep.steps))
+    return f"{HF_ROUTER}/fal-ai/{EDIT_PROVIDER_ID}", body, "fal-ai", "fal", None
+
+
+def _post(
+    http, cfg, url: str, headers: dict, body: dict, timeout: float, *, files=None
+) -> tuple[int, str, bytes, dict]:
     """One POST through the egress guard. (status, content type, body, headers); ImageError on a transport failure."""
     if httpx.URL(url).scheme != "https":
         raise guard.Blocked("scheme not allowed: http")
     ips = guard.check_url(url, cfg)
     u = httpx.URL(url)
+    payload = {"data": body, "files": files} if files is not None else {"json": body}
     deadline = guard._Deadline(timeout)
     try:
         with guard.pinned_stream(http, "POST", u, ips, pin=bool(getattr(cfg, "pin_dns", True)), headers=headers,
                                  extensions={"trace": deadline.trace}, timeout=timeout, deadline=deadline,
-                                 json=body) as r:  # fmt: skip
+                                 **payload) as r:  # fmt: skip
             chunks, size = [], 0
             for chunk in r.iter_bytes():
                 size += len(chunk)
@@ -418,14 +554,14 @@ def _b64(text: str) -> bytes:
         raise ImageError("bad_answer", "the image service returned an unreadable picture") from None
 
 
-def _picture_at(http, cfg, value, timeout: float) -> bytes:
+def _picture_at(http, cfg, value, timeout: float, *, inline_only: bool = False) -> bytes:
     """A picture a JSON answer points to: a data URI, or an https address fetched through the guard (no key sent)."""
     if not isinstance(value, str) or not value:
         raise ImageError("bad_answer", "the image service returned no picture (invalid JSON answer)")
     got = _from_data_uri(value)
     if got is not None:
         return got
-    if not value.startswith("https://") or len(value) > 2000:
+    if inline_only or not value.startswith("https://") or len(value) > 2000:
         raise ImageError("bad_answer", "the image service returned an unreadable picture")
     try:
         status, _ctype, body, _ = guard.fetch_bytes(http, cfg, value, accept="image/*",
@@ -519,30 +655,47 @@ def _request(ep: Endpoint, ask: Ask, http, cfg) -> tuple[str, dict, str, str]:
                                        "until the owner changes the image endpoint")  # fmt: skip
 
 
-def _read(shape: str, ctype: str, body: bytes, http, cfg, timeout: float) -> tuple[bytes, int | None]:
+def _read(shape: str, ctype: str, body: bytes, http, cfg, timeout: float, *, inline_only: bool = False) -> tuple[bytes, int | None]:
     if shape == "bytes" and ctype.startswith("image/"):
         return body, None
     data = _json(body)
     seed = data.get("seed") if isinstance(data.get("seed"), int) and not isinstance(data.get("seed"), bool) else None
     if shape == "fal" or isinstance(data.get("images"), list):
         flags = data.get("has_nsfw_concepts")
-        if isinstance(flags, list) and any(f is True for f in flags):
+        if flags is True or (isinstance(flags, list) and any(f is True for f in flags)):
             raise ImageError("filtered", "the picture was withheld by the image service's safety filter")
         images = data.get("images") if isinstance(data.get("images"), list) else []
         first = images[0] if images and isinstance(images[0], dict) else {}
-        return _picture_at(http, cfg, first.get("url"), timeout), seed
+        return _picture_at(http, cfg, first.get("url"), timeout, inline_only=inline_only), seed
     rows = data.get("data") if isinstance(data.get("data"), list) else []
     first = rows[0] if rows and isinstance(rows[0], dict) else {}
     if isinstance(first.get("b64_json"), str) and first["b64_json"]:
         return _b64(first["b64_json"]), seed
-    return _picture_at(http, cfg, first.get("url"), timeout), seed
+    return _picture_at(http, cfg, first.get("url"), timeout, inline_only=inline_only), seed
 
 
 _RETRY_STATUS = (500, 502, 503, 504)
 
 
-def generate(ep: Endpoint, ask: Ask, http, cfg, *, key: str | None = None, timeout: float | None = None) -> Made:
-    """One picture from ``ep``. Raises ImageError (typed) or guard.Blocked (the egress policy said no)."""
+def generate(
+    ep: Endpoint,
+    ask: Ask,
+    http,
+    cfg,
+    *,
+    key: str | None = None,
+    timeout: float | None = None,
+    references: list[str] | tuple[str, ...] | None = None,
+) -> Made:
+    """One picture. A supplied references argument always requires actual image conditioning."""
+    editing = references is not None
+    if editing:
+        editor = edit_endpoint(ep)
+        if editor is None:
+            raise ImageError("edit_unsupported", "the configured image service does not support editing")
+        ep = editor
+    elif ep.kind == "hf_providers" and ep.model == EDIT_MODEL:
+        raise _bad_reference()
     key = key_of(ep) if key is None else key
     if not key:
         raise ImageError("not_configured", "image generation is not configured on this deployment: unavailable")
@@ -551,24 +704,32 @@ def generate(ep: Endpoint, ask: Ask, http, cfg, *, key: str | None = None, timeo
     except ValueError:
         timeout = TIMEOUT_S
     timeout = min(max(timeout, 5.0), 300.0)
-    url, body, provider, shape = _request(ep, ask, http, cfg)
+    files = None
+    if editing:
+        url, body, provider, shape, files = _edit_request(ep, ask, references)
+    else:
+        url, body, provider, shape = _request(ep, ask, http, cfg)
     if not key_host_ok(ep.key_env, url):  # checked again where the key leaves (an Endpoint built by hand, a stored row)
         raise ImageError("not_configured", "the image endpoint's key may not be sent to this address: unavailable "
                                            "until the owner changes the image endpoint")  # fmt: skip
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": guard.USER_AGENT,
                "Accept": "image/png, image/jpeg, application/json" if shape == "bytes" else "application/json"}  # fmt: skip
+    if files is not None:
+        del headers["Content-Type"]  # httpx generates the multipart boundary
+    # Do not silently upload a user's images again after a transport or provider failure.
+    max_attempts = 1 if editing else 2
     t0, attempts, last = time.monotonic(), 0, None
-    while attempts < 2:
+    while attempts < max_attempts:
         attempts += 1
         try:
-            status, ctype, raw, hdrs = _post(http, cfg, url, headers, body, timeout)
+            status, ctype, raw, hdrs = _post(http, cfg, url, headers, body, timeout, files=files)
         except ImageError as e:
             last = e
-            if e.code == "unreachable" and attempts < 2 and "ConnectTimeout" not in str(e):
+            if e.code == "unreachable" and attempts < max_attempts and "ConnectTimeout" not in str(e):
                 sleep(RETRY_WAIT_S)  # a connection reset: the provider was waking, once more
                 continue
             raise
-        if status in _RETRY_STATUS and attempts < 2:
+        if status in _RETRY_STATUS and attempts < max_attempts:
             try:
                 wait = float(hdrs.get("retry-after") or RETRY_WAIT_S)
             except ValueError:
@@ -578,7 +739,7 @@ def generate(ep: Endpoint, ask: Ask, http, cfg, *, key: str | None = None, timeo
             continue
         if status != 200:
             raise _status_error(status, raw)
-        picture, seed = _read(shape, ctype, raw, http, cfg, timeout)
+        picture, seed = _read(shape, ctype, raw, http, cfg, timeout, inline_only=editing)
         if not picture:
             raise ImageError("bad_answer", "the image service returned an unreadable picture")
         return Made(raw=picture, seed=seed if seed is not None else ask.seed, provider=provider,
@@ -711,7 +872,7 @@ def refusal(*texts: str) -> str:
 
 @dataclass(frozen=True)
 class Caller:
-    """Who asks, for the allowance only: ``key`` is already a keyed hash (never an address or an account id),
+    """The allowance and request-local edit sources. ``key`` is already a keyed hash (never an address or an account id),
     ``limit`` the pictures this person may ask today (0 = no cap, unless ``closed``), ``tier`` what the card says
     (anon | free | pro). ``closed``: this tier makes no picture at all (the owner's setting is 0)."""
 
@@ -721,6 +882,8 @@ class Caller:
     day: str = ""
     resets: int = 0  # epoch seconds of the next reset, for the card
     closed: bool = False
+    references: tuple[str, ...] = field(default=(), repr=False, compare=False)
+    edit_requested: bool = False
 
 
 _CALLER: ContextVar[Caller | None] = ContextVar("bird_image_caller", default=None)
