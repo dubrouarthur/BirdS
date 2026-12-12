@@ -67,6 +67,14 @@ viendront sur cette même base.
   remplaçant cette seule clause dans la fonction en production (droits inchangés : `service_role` seulement),
   vérifiée dans une transaction annulée ; conseillers inchangés.
 
+- `migrations/0027_academy_progress.sql` ajoute la reprise de Bird Academy sur le compte du chat
+  (`docs/ACADEMY.md` § 6.4). La table privée `bird.academy_progress` contient au plus une ligne par compte et
+  dépend de `auth.users` par suppression en cascade. Seul `service_role` a accès aux données via la fonction
+  `public.bird_academy_progress` (`security invoker`, RLS activée). Le serveur fournit l'identifiant de la
+  session authentifiée. La remise à zéro efface le contenu et conserve les compteurs de version et d'effacement.
+  Le test `tests/test_academy_progress_sql.py` vérifie les droits, deux écritures concurrentes, la remise à
+  zéro et la suppression du compte sur un PostgreSQL jetable (`BIRD_TEST_PG`).
+
 Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
 
 ## Comptes : réglages du tableau de bord (à faire par le propriétaire)

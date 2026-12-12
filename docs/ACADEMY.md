@@ -16,15 +16,15 @@ vérifiable exige aussi une clé de signature durable. Le § 13 résume l’éta
 | Où vit l'Académie | Route applicative **`/academie`** (FR) et **`/en/academy`** (EN), servie par le serveur FastAPI du chat, **même CSP** (`csp_for`), mêmes jetons de couleur, polices locales `static/type/` | Aucun nouvel hôte, aucun tiers ; « Essayer dans Bird » ouvre le chat sur la même origine |
 | Entrées | Menu latéral du chat (`#side-menu`, entrée « Académie ») ; menu et pied de page du site corporate ; encart « Comprendre en 10 minutes » sur `energie.html` / `empreinte.html` | Les deux publics y arrivent en un clic |
 | Contenu | **Données, pas du code** : un fichier JSON par parcours (FR + EN côte à côte), une table de sources unique, des composants nommés par clé | Un nouveau cours = un fichier de données + des tests ; parité FR/EN vérifiée par test |
-| Interactivité | Modules ES natifs, SVG et CSS maison, **aucune bibliothèque, aucun appel réseau** pendant une leçon (hors notation des quiz de parcours et de l'examen) | CSP stricte (`script-src 'self'`, `connect-src 'self'`) ; fonctionne en Bird local |
+| Interactivité | Modules ES natifs, SVG et CSS maison. La notation et la synchronisation passent uniquement par Bird. | CSP stricte (`script-src 'self'`, `connect-src 'self'`). Les leçons fonctionnent aussi en Bird local. |
 | Identité visuelle | **Les personnages et objets en laine feutrée** du propriétaire (90 images Higgsfield existantes + 13 nouvelles au plus), en WebP détouré servi depuis `/static/academy/wool/` | Une signature visuelle unique, chaleureuse, cohérente avec le message de légèreté (l'oiseau léger face aux robots géants) |
 | Chiffres | Chaque chiffre affiché porte un identifiant de source rendu sous le chiffre (éditeur, année, licence, lien) | « Rien n'est inventé » ; un test refuse un chiffre sans source |
 | Énergie | Les composants énergie **importent `footprint-data.js`** (`GRIDS`, `WATER`, `REFERENCES`, `FLOPS`, `EQUIVALENTS`) | Une seule vérité des chiffres d'énergie dans Bird |
 | UNESCO | Idées **paraphrasées dans nos mots**, citations très courtes avec renvoi, lien vers le texte officiel | La Recommandation est sous **CC BY-NC-SA 3.0 IGO** (et non CC BY-SA) : clause non commerciale, on ne reproduit ni n'adapte le texte |
 | Quiz de leçon | Notés dans le navigateur (formatifs, réponses dans les données) | Retour immédiat, hors ligne |
 | Quiz de parcours + examen | **Notés côté serveur** ; la correction est communiquée après notation ; le serveur rend un **reçu signé** (HMAC) | Le score ne peut pas être forgé dans le navigateur ; anti-triche proportionné |
-| Certificat | **Jeton signé sans état** (HMAC-SHA-256, clé dérivée de `BIRD_SIGNING_SECRET`) ; **aucune donnée personnelle stockée** ; page publique `/academie/certificat/<jeton>` qui vérifie la signature | Vérifiable par un recruteur ou une école ; rien à purger, rien à fuiter ; pas de nouvelle table Supabase |
-| Progression | `localStorage` (`bird.academy.v1`) ; synchronisation au compte **optionnelle, phase 2** (table `academy_progress` par `user.id`) | Confidentialité par défaut ; fonctionne sans compte |
+| Certificat | **Jeton signé sans état** (HMAC-SHA-256, clé dérivée de `BIRD_SIGNING_SECRET`). La page publique `/academie/certificat/<jeton>` vérifie la signature. | L'élève choisit de partager le lien avec un recruteur ou une école. |
+| Progression | En invité, `localStorage` (`bird.academy.v1`). Sur le compte du chat, synchronisation des leçons vues et terminées et des reçus de réussite. | Les réponses, engagements et certificats nominatifs restent sur l'appareil. |
 | « Essayer dans Bird » | Lien `/?academie=<parcours>.<leçon>` : le chat remplit la zone de saisie avec la consigne du catalogue **sans l'envoyer** ; seule une clé est lue, jamais du texte de l'URL | Même garde que `/?qa=<clé>` (`quickFromLink`, `app.js`) : aucune injection par URL |
 
 ### 1.1 Trois façons d'utiliser Bird
@@ -385,10 +385,8 @@ contrôle et bidi refusés, espaces repliés), aucun journal du nom. Erreurs via
   `HMAC(K, "id" + payload)` (ex. `BA-7K2M-Q9XD-4FTP-H3WN`).
 - Si `s.signing == "ephemeral"` (pas de secret configuré) : l'API certificat répond 503
   (« Le certificat n'est pas disponible sur cette instance ») ; les instances publiques configurent `BIRD_SIGNING_SECRET` (déjà requis par les comptes).
-- **Aucune donnée stockée** : le nom ne vit que dans le jeton que l'apprenant détient et choisit de partager. Pas de
-  table Supabase (décision) ; révocation exceptionnelle par liste d'ID dans `BIRD_ACADEMY_REVOKED` (env).
-- Phase 2 facultative : si connecté, la progression (pas le nom) se synchronise dans `academy_progress` (par
-  `user.id`, migration dédiée).
+- **Certificat nominatif**. Le nom figure uniquement dans le jeton que l'apprenant détient et choisit de partager.
+  La liste d'identifiants `BIRD_ACADEMY_REVOKED` permet une révocation exceptionnelle.
 
 Anti-triche proportionné : réponses communiquées après notation pour les quiz de parcours et l'examen ; tickets liant
 questions servies et réponses ; reçus non forgeables sans la clé ; limitation de débit. On n'empêche pas de chercher
@@ -416,6 +414,23 @@ une réponse dans le cours : c'est un certificat de compréhension, pas un exame
 - Page publique : bandeau « Certificat authentique — signé par Bird » (vert, icône + texte) ou « Ce certificat n'est
   pas valide » (raison : signature, révoqué, format) ; `noindex` ; aucune donnée tierce.
 - EN : « Bird Academy Certificate — Understanding and using artificial intelligence ».
+
+### 6.4 Reprise sur le compte du chat
+
+`/api/academy/progress` utilise le cookie de session du chat. Le serveur détermine le propriétaire de la ligne.
+L'identifiant opaque `account` détecte un changement de compte dans un autre onglet. La route exige la même origine,
+refuse les corps de plus de 16 Kio et accepte 120 requêtes par minute par compte, indépendamment des quiz.
+
+| Méthode | Effet |
+| --- | --- |
+| `GET` | En invité, renvoie `signed_in: false` et les modes de connexion disponibles. Pour un compte, renvoie `signed_in: true`, `account`, `rev`, `epoch` et `progress`. La lecture ne crée aucune ligne. |
+| `PUT` | Enregistre `{account, rev, epoch, progress}` si la version correspond encore. Le serveur limite `progress` aux champs `v: 1`, `seen` (dernière ouverture par leçon, en millisecondes), `done` (leçons terminées), `receipts` et `exam`. Il vérifie la signature et la validité des réussites à chaque écriture et lecture. |
+| `DELETE` | Reçoit `{account, rev, epoch}`, efface la progression et avance les compteurs `rev` et `epoch`. La suppression du compte supprime aussi les compteurs. |
+
+En cas de conflit, la réponse **409** contient la version courante. Si `epoch` est inchangé, fusionner les
+marques locales en attente avec cette version avant de réessayer. Si `epoch` a changé, un effacement est intervenu.
+Abandonner la copie antérieure. Une déconnexion (**401**) ou un changement de compte (**403**) suspend les écritures.
+Une indisponibilité du stockage (**503**) laisse intacte la copie locale.
 
 ---
 
@@ -704,8 +719,8 @@ Les probabilités du « mot suivant », les données du jeu de biais, les fiches
 2. Parcours 1, 4, 5 et composants génériques ; génération des 13 illustrations nouvelles.
 3. Parcours 6, 7, 8 (après relecture UNESCO / AI Act) ; quiz de parcours notés serveur ; examen ; certificat et page
    de vérification ; liens du site corporate.
-4. Phase 2 : synchronisation de la progression au compte ; mesures agrégées (taux de complétion) seulement avec
-   accord.
+4. Synchronisation de la progression sur le compte du chat (§ 6.4). Les mesures agrégées de complétion restent
+   soumises à accord.
 
 ---
 

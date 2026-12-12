@@ -3,7 +3,7 @@
 Every token is ``base64url(compact JSON payload) + "." + base64url(HMAC-SHA-256(K, payload)[:16])`` with
 ``K = HMAC-SHA-256(signing_secret, "bird-academy-v1")``: the raw signing secret never signs anything here, and a token
 of another part of Bird (``birds.web.tokens``) is never accepted as an Academy token (different key, different shape).
-Nothing is stored: a certificate is a token its holder keeps and chooses to share; the server only checks it.
+The certificate is a token its holder keeps and chooses to share. Only pass receipts can sync with a Bird account.
 """
 
 from __future__ import annotations

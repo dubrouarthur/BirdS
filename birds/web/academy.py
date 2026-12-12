@@ -3,8 +3,8 @@
 Pages (``/academie/…`` in French, ``/en/academy/…`` in English) all return the one shell ``static/academy/shell.html``
 with the language set by the address, the page's title and a readable ``<noscript>`` copy of its text; the shell's
 modules draw the rest. The API grades the course quizzes and the final exam on the server (answers never reach the
-browser), returns signed receipts, issues certificates as signed tokens and checks them; nothing is stored, the
-learner's name is never logged. Same CSP and headers as every page of the chat (server.py middleware).
+browser), returns signed receipts, issues certificates as signed tokens and checks them. The progress API can
+save lesson marks and pass receipts for an account, never the answers or the learner's name.
 """
 
 from __future__ import annotations
@@ -224,18 +224,24 @@ def register(app: FastAPI, s: Any, *, same_origin: Callable[[Request], None], cl
 
     async def body_of(request: Request) -> dict:
         declared = request.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > MAX_BODY:
+        if declared and declared.isdecimal() and (len(declared) > 10 or int(declared) > MAX_BODY):
             raise api_error(413, "too_large", "request body too large")
-        raw = await request.body()
-        if len(raw) > MAX_BODY:
-            raise api_error(413, "too_large", "request body too large")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAX_BODY:
+                raise api_error(413, "too_large", "request body too large")
+            raw.extend(chunk)
         try:
             data = json.loads(raw or b"{}")
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise api_error(400, "bad_json", "the body is not JSON") from exc
         if not isinstance(data, dict):
             raise api_error(400, "bad_json", "the body is a JSON object")
         return data
+
+    from . import academy_progress
+
+    academy_progress.register(app, s, same_origin=same_origin, api_error=api_error, store=store, body_of=body_of)
 
     def bank_index(c: Content) -> dict[str, dict]:
         return {q["id"]: q for qs in c.banks.values() for q in qs}
