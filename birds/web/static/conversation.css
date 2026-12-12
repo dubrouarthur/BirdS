@@ -380,13 +380,6 @@
   min-inline-size: 0;
 }
 
-/* ------------------------------------------------------------ « Livrables »: mails drafted in the chat */
-.cx-deliv-mail {
-  background: var(--accent-soft);
-  color: var(--link);
-  font-size: 0.9rem;
-}
-
 /* ------------------------------------------------------------ attachment tray: every card in sight */
 /* the tray wraps on every screen (4 documents and 3 images at most): no card hides past the edge */
 .cx-tray {

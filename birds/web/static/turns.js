@@ -10,6 +10,7 @@ import {
   elapsed,
   fmtBytes,
   fmtCo2,
+  fmtDate,
   fmtEnergy,
   fmtInt,
   fmtSeconds,
@@ -41,7 +42,7 @@ import { enhanceAnswer } from "./modules.js";
 import { markFigures, renderFigures, wireFigures } from "./figures.js"; // « Zéro chiffre inventé »
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
-import { versionInfo } from "./conversation-data.js";
+import { outputsOf, versionInfo } from "./conversation-data.js";
 import { redoChoices, redoNote } from "./answer-menu-data.js"; // « Refaire autrement »: the intents, the version's measure
 import { branchBanner, branchNotes, quotedBlocks } from "./answer-menu.js"; // quotes, branches (docs/UX.md)
 import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
@@ -1066,6 +1067,113 @@ function filePreview(preview, onDownload, onEdit = null) {
   return null;
 }
 
+// A card and its shortcut in Livrables must open the same version, including a workbook
+// whose name is reused. Keep download-only files available without promising an editor.
+function fileActions(file, conv) {
+  const name = file.name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 120) || "fichier";
+  const ext = name.match(/\.([A-Za-z0-9]{1,5})$/)?.[1]?.toUpperCase() || "";
+  const p = file.preview || {};
+  const type = file.mime || "application/octet-stream";
+  const save = file.data ? () => download(name, type, new Blob([b64ToBytes(file.data)], { type })) : null;
+  const review = p.rendered && (p.pages?.length || p.slides?.length)
+    ? () => import("./doc-review.js").then(m => state.conv === conv && m.openReview(file, save, conv)) : null;
+  const word = ext === "DOCX" && file.data
+    ? () => lazy.load().then(m => state.conv === conv && m.canvas.openDocx(conv, {
+        name: file.name, size: file.size, encoding: "base64", content: file.data,
+      })) : null;
+  const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
+    (activeMode() !== "server" || file.data.length <= 2800000)
+    ? () => import("./workbook.js").then(m => state.conv === conv && m.openDelivered(file.name, { source: file })) : null;
+  return { name, ext, save, review, word, sheet };
+}
+
+const OUTPUT_ICON = {
+  deck: "make_slides", document: "make_document", sheet: "make_sheet", mail: "draft_email",
+  code: "code", page: "web_search", file: "file",
+};
+const OUTPUT_ALIASES = { deck: "pptx PowerPoint", document: "docx Word", sheet: "Excel", code: "projet project" };
+const outputTerms = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Search is local to this conversation. Render metadata only, never a second file preview. */
+export function openDeliverables(conv, tools) {
+  const dialog = $("deliverables");
+  const body = $("deliverables-body");
+  const list = outputsOf(conv);
+  const turns = new Map();
+  for (const turn of conv.turns) if (turn.role === "assistant") turns.set(turn.id, { turn, n: turns.size + 1 });
+  const go = (action) => () => {
+    dialog.returnTo = null; // focus belongs to the target, not the header button
+    dialog.close();
+    if (state.conv === conv) action();
+  };
+  const rows = list.map((d) => {
+    const { turn, n } = turns.get(d.turn) || {};
+    const file = turn?.files?.[d.index];
+    const f = file && fileActions(file, conv);
+    const kind = d.kind === "file" ? t("deliv.kind.file") : t(`cx.deliv.kind.${d.kind === "document" ? "doc" : d.kind}`);
+    const name = d.name || kind;
+    const to = d.type === "mail" && [].concat(turn?.answer?.draft_email?.to || []).join(", ");
+    const meta = [
+      kind, d.version > 1 && t("cx.deliv.versions", { n: d.version }), to && t("cx.deliv.mail.to", { to }),
+      f && file.name !== name && file.name, d.team && t("deliv.team"),
+      file && t("cx.deliv.answer", { n }),
+      file?.workbook_too_large && t("cx.deliv.download"),
+      file && !file.data && t(file.error === "too_large" ? "files.toolarge" : "deliv.lost"),
+    ].filter(Boolean).join(" · ");
+    const show = () => {
+      drawAll(); // the first exchanges of long chats may not have been drawn yet
+      const el = document.querySelector(`[data-turn="${CSS.escape(String(d.turn))}"]`);
+      const card = el?.querySelector(f ? `.file-card[data-file="${CSS.escape(f.name)}"]` : ".email-card") || el;
+      card?.scrollIntoView({ block: "center", behavior: smooth() });
+      card?.querySelector("button")?.focus({ preventScroll: true });
+    };
+    const open = d.aid ? () => lazy.load().then(m => state.conv === conv && m.canvas.open(d.aid))
+      : f?.sheet || f?.review || f?.word;
+    const action = t(open ? "cx.deliv.open" : "deliv.show");
+    const row = h("li", { class: "deliv-item" },
+      h("button", {
+        class: "deliv-main", type: "button", "data-deliv": open ? "open" : "show",
+        title: d.at > 1e11 ? `${action} · ${fmtDate(d.at)}` : action,
+        "aria-label": `${action} · ${name} · ${meta}`, onclick: go(open || show),
+      },
+        h("span", { class: `deliv-ic is-${d.kind}` }, icon(OUTPUT_ICON[d.kind])),
+        h("span", { class: "deliv-text" },
+          h("span", { class: "deliv-name", text: name }),
+          h("span", { class: "deliv-meta", text: meta })),
+        open && f ? null : icon(open ? "chevron" : "chat")),
+      open && f && button("btn-quiet btn-icon", "chat", `${t("deliv.show")} · ${file.name}`, go(show), { "data-deliv": "show" }),
+      f?.save && button("btn-quiet btn-icon", "download", `${t("files.download")} · ${file.name} · ${t("cx.deliv.answer", { n })}`, f.save, { "data-deliv": "download" }),
+    );
+    return { row, text: outputTerms([name, meta, OUTPUT_ALIASES[d.kind]].join(" ")) };
+  });
+  const ul = h("ul", { class: "deliv-list" }, rows.map(r => r.row));
+  const status = h("p", { class: "hint", role: "status", text: list.length ? "" : t("deliv.empty") });
+  body.replaceChildren();
+  if (list.length > 4) {
+    const label = t("cx.deliv.search");
+    const search = h("input", { type: "search", placeholder: label, "aria-label": label });
+    search.addEventListener("input", () => {
+      const words = outputTerms(search.value.trim()).split(/\s+/);
+      let n = 0;
+      for (const { row, text } of rows) {
+        row.hidden = !words.every(word => text.includes(word));
+        if (!row.hidden) n++;
+      }
+      ul.scrollTop = 0;
+      status.className = n ? "sr-only" : "hint";
+      status.textContent = n ? `${n} / ${list.length}` : t("cx.deliv.none");
+    });
+    body.append(h("label", { class: "deliv-search" }, icon("search"), search));
+  }
+  body.append(ul, status);
+  if (!state.busy && !$("composer-input").value.trim())
+    body.append(button("btn-quiet deliv-more", "plus", t("qa.more"), go(tools), { "data-deliv": "tools" }));
+  if (!dialog.open) {
+    dialog.returnTo = document.activeElement;
+    dialog.showModal();
+  }
+}
+
 function renderFiles(turn) {
   const inCanvas = turn.answer?.canvas?.files || []; // a Word document is one card: the canvas card
   // one spreadsheet (workbook/made.py): a workbook Bird made is one card too, the Classeur's (workbook.js)
@@ -1081,12 +1189,7 @@ function renderFiles(turn) {
     "div",
     { class: "cards" },
     files.map((file, i) => {
-      const name =
-        file.name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 120) || "fichier";
-      const ext = (name.match(/\.([A-Za-z0-9]{1,5})$/) || [
-        "",
-        "",
-      ])[1].toUpperCase();
+      const { name, ext, save, review, word, sheet } = fileActions(file, state.conv);
       const p = file.preview || {};
       const en = state.prefs.lang === "en";
       const meta =
@@ -1111,32 +1214,18 @@ function renderFiles(turn) {
           document: "make_document",
           sheet: "make_sheet",
         }[p.kind] || "file";
-      const save = file.data
-        ? () =>
-            download(
-              name,
-              file.mime || "application/octet-stream",
-              new Blob([b64ToBytes(file.data)], { type: file.mime || "application/octet-stream" }),
-            )
-        : null;
       // a deck or document Bird made carries its plan: it can be edited and rebuilt here (editor.js)
       const edit = p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
       const preview = filePreview(p, save, edit);
-      const review = p.rendered && (p.pages?.length || p.slides?.length);
-      const word = ext === "DOCX" && file.data;
-      // Download-only workbooks can still be present in previously saved conversations.
-      const sheet = /^(XLSX|XLSM|XLS)$/.test(ext) && file.data && !file.workbook_too_large &&
-        (activeMode() !== "server" || file.data.length <= 2800000);
-      const conv = state.conv;
       const actions = (review || word || sheet) && h("div", { class: "file-actions" },
         sheet ? button("btn-outline btn-small", "make_sheet", t("att.sheet.open"),
-          () => import("./workbook.js").then(m => state.conv === conv && m.openDelivered(file.name, { source: file })),
+          sheet,
           { "data-act": "open-workbook", "aria-label": t("att.sheet.label", { name: file.name }) }) : null,
         review ? button("btn-outline btn-small", "expand", p.kind === "slides"
           ? (en ? "Review by slide" : "Réviser par diapositive") : (en ? "Review by page" : "Réviser par page"),
-          () => import("./doc-review.js").then(m => m.openReview(file, save, conv))) : null,
+          review) : null,
         word ? button("btn-outline btn-small", "edit", en ? "Edit in Bird" : "Modifier dans Bird",
-          () => lazy.load().then(m => m.canvas.openDocx(conv, {name: file.name, size: file.size, encoding: "base64", content: file.data}))) : null);
+          word) : null);
       return h(
         "section",
         { class: `card file-card${p.v === 2 ? ` file-${p.kind}` : ""}`, "data-file": name },

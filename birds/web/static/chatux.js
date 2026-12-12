@@ -248,6 +248,25 @@ export function runAskRow() {
 }
 
 /** Keep the catalogue separate from slash commands so opening it never changes the draft. */
+// A compact visual order for the picker. Keep typed slash commands, attached files and
+// the rotating home suggestions independent of this order. A new action stays discoverable.
+const toolGroups = [
+  ["deck", "doc", "sheet", "site", "code", "chart"],
+  ["mail", "cr", "brief"],
+  ["search", "map", "weather", "recipe"],
+];
+export function browseTools(actions) {
+  const left = new Map(actions.map(a => [a.key, a]));
+  const rows = [];
+  toolGroups.forEach((keys, i) => {
+    for (const key of keys) {
+      if (left.has(key)) rows.push({ ...left.get(key), section: `ss.group.${i}` });
+      left.delete(key);
+    }
+  });
+  return [...rows, ...left.values()];
+}
+
 export function toolsHeader(title, onOpen, onLeave) {
   const browse = button("btn-quiet ss-connect", "connect_mcp", t("nav.connectors"), onOpen, {
     "data-act": "cn-catalog", "aria-haspopup": "dialog",

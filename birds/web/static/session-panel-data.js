@@ -2,6 +2,8 @@
 
 import { bgOf } from "./terminal-data.js";
 import { tr } from "./session-panel-i18n.js";
+import { outputsOf } from "./conversation-data.js";
+export { outputsOf };
 
 export const ORDER = ["environment", "context", "connectors", "outputs", "changes", "tasks"];
 // Where the panel stands. Beside an open canvas it never covers the preview: with room for three columns (the chat
@@ -115,37 +117,6 @@ export function contextOf(conv, health) {
     documents,
     summarised: int(u.history?.dropped_turns) > 0,
   };
-}
-
-const KIND = { deck: "deck", doc: "document", sheet: "sheet", code: "code", page: "page", slides: "deck", document: "document" };
-
-/** Block 4: what the conversation made, newest first — the canvas's artefacts (with their version), the drafted
- *  mails, the other files. A file shown by a canvas card is listed once, as the canvas (as « Livrables » did). */
-export function outputsOf(conv) {
-  if (!conv) return [];
-  const turns = Array.isArray(conv.turns) ? conv.turns : [];
-  const inCanvas = new Set(turns.flatMap((x) => x?.answer?.canvas?.files || []));
-  const out = [];
-  for (const a of Object.values(conv.canvas?.list || {})) {
-    const last = a?.versions?.at?.(-1);
-    if (!last) continue;
-    const doc = a.versions[a.cur]?.doc || last.doc;
-    out.push({ id: `c:${a.aid}`, type: "canvas", aid: String(a.aid), kind: KIND[a.kind] || "file", name: str(doc?.title, 120),
-      version: a.versions.length, at: Number(last.at) || 0 }); // prettier-ignore
-  }
-  turns.forEach((turn, i) => {
-    if (turn?.role !== "assistant") return;
-    const mail = turn.answer?.draft_email;
-    if (mail?.subject) out.push({ id: `m:${turn.id}`, type: "mail", kind: "mail", name: str(String(mail.subject), 120), turn: turn.id, at: Number(turn.ts) || i });
-    for (const f of turn.files || []) {
-      const name = str(f?.name, 160);
-      if (!name || inCanvas.has(name)) continue;
-      const kind = f.preview?.kind || (/\.pptx$/i.test(name) ? "deck" : /\.docx$/i.test(name) ? "document" : /\.(xlsx|xlsm|xls|csv)$/i.test(name) ? "sheet" : "file");
-      out.push({ id: `f:${turn.id}:${name}`, type: "file", kind: KIND[kind] || "file", name: str(f.preview?.title, 120) || name,
-        size: int(f.size) || null, turn: turn.id, at: Number(turn.ts) || i }); // prettier-ignore
-    }
-  });
-  return out.sort((x, y) => (y.at || 0) - (x.at || 0));
 }
 
 const cardsOf = (turn) => [
@@ -397,9 +368,9 @@ export function view(snapshot, page) {
     outputs: outputsBlock(page), changes: changesBlock(snapshot?.changes, page), tasks: tasksBlock(page) }; // prettier-ignore
   const blocks = show ? ORDER.map((id) => made[id]).filter(Boolean) : [];
   const running = page.tasks.filter(isRunning).length;
-  // at most one live fact, in this order: the tasks, the changes, the outputs
-  const fact = running ? tr(L, "chip.tasks", { n: running }) : made.changes?.stat ? made.changes.stat.text : page.outputs.length ? tr(L, "chip.outputs", { n: page.outputs.length }) : "";
-  const short = running ? String(running) : made.changes?.stat ? made.changes.stat.text : page.outputs.length ? String(page.outputs.length) : "";
+  // The folder next to Session already has the output count.
+  const fact = running ? tr(L, "chip.tasks", { n: running }) : made.changes?.stat?.text || "";
+  const short = running ? String(running) : fact;
   const env = made.environment;
   const dot = running || page.run ? "running" : env?.tone === "warn" ? "warn" : "idle";
   return { show, blocks, chip: { label: tr(L, "chip"), fact, short, dot, name: [tr(L, "chip.open"), fact, env?.summary].filter(Boolean).join(" · ") } };

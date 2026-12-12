@@ -76,6 +76,7 @@ import {
   convLangToSend,
   convText,
   deliverableTitle,
+  outputsOf,
   findIn,
   fork,
   keepConvLang,
@@ -1716,9 +1717,14 @@ function updateTop() {
   if (ms === "off" && activeMode() === "server") betaPause(); // « Bird est en bêta », once per page by itself
   // « Bird API »: only where the deployment opens the API and its accounts (the console holds a person's keys)
   $("nav-api-item").hidden = !(state.health?.api?.enabled && state.health?.accounts);
-  const deliv = allDeliverables(state.conv);
-  $("btn-deliverables").hidden = !deliv.length || state.view !== "chat";
-  $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
+  const count = state.view === "chat" ? outputsOf(state.conv, true) : 0;
+  const outputs = $("btn-deliverables");
+  outputs.hidden = !count;
+  $("deliverables-n").textContent = count ? String(count) : "";
+  if (count) {
+    outputs.title = t("deliv.open");
+    outputs.setAttribute("aria-label", `${outputs.title} · ${count}`);
+  }
   if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   MP?.updateModelPicker(); // the hosted models offered here, the one chosen (model-picker.js)
@@ -2555,7 +2561,8 @@ function slashMatches() {
   const row = (r) => ({ key: `req-${r.id}`, req: r });
   // with no word typed (« + Outils », « / » alone) the list opens on five kept requests, « Tout voir » for the rest
   const shown = !q && !slashAllMine && top.length > SLASH_MINE ? [...top.slice(0, SLASH_MINE).map(row), { key: "req-all", more: top.length - SLASH_MINE }] : top.map(row);
-  return [...shown, ...qa.slashList(q, t, docOpts()), ...after.map(row)];
+  const actions = qa.slashList(q, t, docOpts());
+  return [...shown, ...(slashBrowse && CU && !withDoc() ? CU.browseTools(actions) : actions), ...after.map(row)];
 }
 const SLASH_MINE = 5;
 let slashAllMine = false;
@@ -2614,8 +2621,8 @@ function updateSlash() {
   const runs = [];
   matches.forEach((a, i) => {
     const last = runs[runs.length - 1];
-    if (last && last.mine === isMine(a)) last.list.push(a);
-    else runs.push({ mine: isMine(a), from: i, list: [a] });
+    if (last && last.mine === isMine(a) && last.section === a.section) last.list.push(a);
+    else runs.push({ mine: isMine(a), section: a.section, from: i, list: [a] });
   });
   const group = (id, label, list, from) =>
     h(
@@ -2625,7 +2632,8 @@ function updateSlash() {
       h("ul", { role: "none" }, list.map((a, k) => row(a, from + k))),
     );
   const title = t(withDoc() ? "qa.withdoc" : "qa.title");
-  const header = slashBrowse && CU ? CU.toolsHeader(mine ? "" : title, () => openChatConnectors(input()), closeTools)
+  const grouped = mine || runs.some(r => r.section);
+  const header = slashBrowse && CU ? CU.toolsHeader(grouped ? "" : title, () => openChatConnectors(input()), closeTools)
     : mine ? null : h("p", { class: "eyebrow", text: title });
   menu.replaceChildren(
     ...(header ? [header] : []),
@@ -2633,10 +2641,12 @@ function updateSlash() {
       "ul",
       // Arrow navigation stays on the combobox. A scrollable list must not introduce a dead Tab stop.
       { role: "listbox", id: "slash-list", tabindex: "-1", "aria-label": t("qa.title") },
-      mine
-        ? runs.map((r, k) =>
-            group(r.mine ? (k ? "slash-g-mine-more" : "slash-g-mine") : "slash-g-bird", r.mine ? t("am.slash.mine") : t(withDoc() ? "qa.withdoc" : "am.slash.bird"), r.list, r.from),
-          )
+      grouped
+        ? runs.map((r, k) => {
+            const label = r.mine ? "am.slash.mine" : r.section || (withDoc() ? "qa.withdoc" : "am.slash.bird");
+            const id = r.mine ? (k ? "mine-more" : "mine") : r.section ? `tools-${k}` : "bird";
+            return group(`slash-g-${id}`, t(label), r.list, r.from);
+          })
         : matches.map(row),
     ),
   );
@@ -5067,181 +5077,6 @@ function askNotify() {
   }
 }
 
-/** « Livrables »: every file of the conversation, newest first, with its turn and a download. */
-/** What the conversation made, newest first: the canvas's decks, documents, pages and sheets (with their versions),
- * the mails drafted in the chat, and the other files. A file shown by a canvas card is listed once, as the canvas. */
-function allDeliverables(conv) {
-  if (!conv) return [];
-  const turns = conv.turns || [];
-  const inCanvas = new Set(turns.flatMap((x) => x.answer?.canvas?.files || []));
-  const out = [];
-  for (const a of Object.values(conv.canvas?.list || {})) {
-    const last = a?.versions?.at(-1);
-    if (!last) continue;
-    const doc = a.versions[a.cur]?.doc || last.doc;
-    out.push({
-      type: "canvas",
-      aid: a.aid,
-      kind: a.kind,
-      title: doc?.title || t(`cv.kind.${a.kind}`),
-      n: a.versions.length,
-      at: last.at || 0,
-    });
-  }
-  turns.forEach((turn, i) => {
-    const mail = turn.role === "assistant" && turn.answer?.draft_email;
-    if (mail?.subject)
-      out.push({
-        type: "mail",
-        turn: turn.id,
-        title: String(mail.subject),
-        to: [].concat(mail.to || []).join(", "),
-        at: turn.ts || i,
-      });
-  });
-  for (const d of AG?.deliverablesOf(conv) || []) // agents.js is here whenever a conversation is drawn
-    if (!inCanvas.has(d.name)) out.push({ type: "file", ...d, at: 0 });
-  return out.sort((x, y) => (y.at || 0) - (x.at || 0));
-}
-
-function openDeliverables() {
-  const dialog = $("deliverables");
-  const body = $("deliverables-body");
-  body.replaceChildren();
-  const list = allDeliverables(state.conv);
-  if (!list.length)
-    body.append(h("p", { class: "hint", text: t("deliv.empty") }));
-  const showTurn = (turnId, sel) => {
-    dialog.close();
-    T?.drawAll?.(); // an old exchange of a long conversation may still be waiting to be drawn (turns.js)
-    const el =
-      (sel && document.querySelector(`[data-turn="${turnId}"] ${sel}`)) ||
-      document.querySelector(`[data-turn="${turnId}"]`);
-    el?.scrollIntoView({ block: "center", behavior: smooth() });
-    el?.querySelector("button")?.focus({ preventScroll: true });
-  };
-  const item = (badge, cls, title, meta, ...acts) =>
-    h(
-      "li",
-      { class: "deliv-item" },
-      h("span", {
-        class: `deliv-ic ${cls}`,
-        "aria-hidden": "true",
-        text: badge,
-      }),
-      h(
-        "div",
-        { class: "deliv-text" },
-        h("p", { class: "deliv-name", text: title }),
-        h("p", { class: "deliv-meta", text: meta }),
-      ),
-      h("div", { class: "deliv-acts" }, ...acts),
-    );
-  const ul = h("ul", { class: "deliv-list" });
-  for (const d of list) {
-    if (d.type === "canvas") {
-      const kind =
-        t(`cx.deliv.kind.${d.kind}`) === `cx.deliv.kind.${d.kind}`
-          ? t("deliv.kind.file")
-          : t(`cx.deliv.kind.${d.kind}`);
-      const badge =
-        { deck: "PPT", doc: "DOC", code: "</>", sheet: "XLS", page: "WEB" }[
-          d.kind
-        ] || "•";
-      const cls =
-        { deck: "is-slides", doc: "is-document", sheet: "is-sheet" }[d.kind] ||
-        "is-file";
-      ul.append(
-        item(
-          badge,
-          cls,
-          d.title,
-          [kind, d.n > 1 ? t("cx.deliv.versions", { n: d.n }) : "v1"].join(
-            " · ",
-          ),
-          h("button", {
-            class: "btn btn-primary btn-small",
-            type: "button",
-            "data-deliv": "open",
-            text: t("cx.deliv.open"),
-            onclick: () => (
-              dialog.close(),
-              lazy.load().then((m) => m.canvas.open(d.aid))
-            ),
-          }),
-        ),
-      );
-    } else if (d.type === "mail") {
-      ul.append(
-        item(
-          "@",
-          "cx-deliv-mail",
-          d.title,
-          [t("cx.deliv.kind.mail"), d.to && t("cx.deliv.mail.to", { to: d.to })]
-            .filter(Boolean)
-            .join(" · "),
-          h("button", {
-            class: "btn btn-outline btn-small",
-            type: "button",
-            "data-deliv": "show",
-            text: t("deliv.show"),
-            onclick: () => showTurn(d.turn, ".email-card"),
-          }),
-        ),
-      );
-    } else {
-      const acts = [
-        h("button", {
-          class: "btn btn-outline btn-small",
-          type: "button",
-          text: t("deliv.show"),
-          onclick: () =>
-            showTurn(
-              d.turn,
-              `.file-card[data-file="${CSS.escape(d.name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 120))}"]`,
-            ),
-        }),
-      ];
-      if (d.file.data)
-        acts.push(
-          h("button", {
-            class: "btn btn-primary btn-small",
-            type: "button",
-            text: t("files.download"),
-            onclick: () =>
-              download(
-                d.name,
-                d.file.mime || "application/octet-stream",
-                new Blob([b64ToBytes(d.file.data)], {
-                  type: d.file.mime || "application/octet-stream",
-                }),
-              ),
-          }),
-        );
-      ul.append(
-        item(
-          (d.name.match(/\.([a-z0-9]{1,5})$/i) || ["", "?"])[1].toUpperCase(),
-          `is-${d.kind}`,
-          d.title,
-          [
-            t(`deliv.kind.${d.kind}`),
-            d.team && t("deliv.team"),
-            !d.file.data && t("deliv.lost"),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          ...acts,
-        ),
-      );
-    }
-  }
-  if (list.length) body.append(ul);
-  if (!dialog.open) {
-    dialog.returnTo = document.activeElement;
-    dialog.showModal();
-  }
-}
-
 function stop() {
   syncBusy();
   if (!state.abort) return;
@@ -5632,7 +5467,12 @@ function bind() {
     },
     { passive: true },
   );
-  $("btn-deliverables").addEventListener("click", openDeliverables);
+  $("btn-deliverables").addEventListener("click", () => {
+    const conv = state.conv;
+    engine().then(() => {
+      if (state.view === "chat" && state.conv === conv) T.openDeliverables(conv, openTools);
+    }, needEngine);
+  });
   $("deliverables").addEventListener("close", () => {
     const back = $("deliverables").returnTo;
     $("deliverables").returnTo = null;

@@ -211,6 +211,21 @@
 }
 .ss-head + #slash-list .slash-group {
   grid-column: 1 / -1;
+  border-radius: 0;
+}
+.ss-head + #slash-list .slash-group .eyebrow {
+  margin: 0;
+  padding: 6px 8px 2px;
+  font-weight: 600;
+}
+.ss-head + #slash-list :is(#slash-doc, #slash-site, #slash-code) .chip-icon {
+  color: var(--link);
+}
+.ss-head + #slash-list :is(#slash-sheet, #slash-chart) .chip-icon {
+  color: var(--eco);
+}
+.ss-head + #slash-list #slash-deck .chip-icon {
+  color: var(--warn-ink);
 }
 .ss-head + #slash-list .slash-name {
   display: none;

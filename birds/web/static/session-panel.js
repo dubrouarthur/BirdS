@@ -290,6 +290,7 @@ function draw() {
   chip.hidden = !show;
   chip.dataset.dot = v.chip.dot;
   chip.setAttribute("aria-label", v.chip.name);
+  chip.title = v.chip.name;
   chip.setAttribute("aria-expanded", String(ui.open));
   chip.querySelector(".sp-chip-fact").textContent = v.chip.fact;
   chip.querySelector(".sp-chip-short").textContent = v.chip.short;
@@ -469,7 +470,7 @@ export function mountSessionPanel({ headers } = {}) {
   if (!document.querySelector(`link[href="${sheet}"]`)) document.head.append(h("link", { rel: "stylesheet", href: sheet }));
   chip = h("button", { id: "btn-session", class: "btn btn-chip sp-chip", type: "button", hidden: true, "aria-haspopup": "true", "aria-expanded": "false", "aria-controls": "session-panel",
     onclick: () => (ui.open ? close({ byPerson: true }) : open()) },
-    h("span", { class: "sp-dot", "aria-hidden": "true" }), h("span", { class: "sp-chip-label", text: T("chip") }), h("span", { class: "sp-chip-fact num" }), h("span", { class: "sp-chip-short num", "aria-hidden": "true" })); // prettier-ignore
+    ic("environment"), h("span", { class: "sp-dot", "aria-hidden": "true" }), h("span", { class: "sp-chip-label", text: T("chip") }), h("span", { class: "sp-chip-fact num" }), h("span", { class: "sp-chip-short num", "aria-hidden": "true" })); // prettier-ignore
   const before = $("btn-deliverables") || $("btn-footprint") || $("btn-new-top");
   before ? before.before(chip) : document.querySelector("header.top").append(chip);
   body = h("div", { class: "sp-scroll" });

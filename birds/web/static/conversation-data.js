@@ -225,3 +225,51 @@ export function deliverableTitle(conv, turn) {
   const kind = doc?.kind || a?.kind;
   return doc && (kind === "deck" || kind === "doc") ? String(doc.title || "").trim() : "";
 }
+
+// The header, the Session panel and the picker share this inventory. Keep file bytes and mail
+// recipients out of the panel snapshot. A file belongs to its own turn, including when a later
+// answer uses the same filename for another version.
+const OUTPUT_KIND = new Map([
+  ["doc", "document"], ["document", "document"], ["slides", "deck"], ["deck", "deck"],
+  ["sheet", "sheet"], ["code", "code"], ["page", "page"],
+]);
+export function outputsOf(conv, countOnly = false) {
+  const out = [];
+  let count = 0;
+  for (const a of Object.values(conv?.canvas?.list || {})) {
+    const last = a?.versions?.at?.(-1);
+    if (!last) continue;
+    count++;
+    if (countOnly) continue;
+    const doc = a.versions[a.cur]?.doc || last.doc;
+    out.push({
+      id: `c:${a.aid}`, type: "canvas", aid: String(a.aid), kind: OUTPUT_KIND.get(a.kind) || "file",
+      name: String(doc?.title || "").trim(), version: a.versions.length, at: Number(last.at) || 0,
+    });
+  }
+  const turns = conv?.turns || [];
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i];
+    if (turn?.role !== "assistant") continue;
+    const at = Number(turn.ts) || i;
+    const mail = turn.answer?.draft_email;
+    if (mail?.subject) {
+      count++;
+      if (!countOnly) out.push({ id: `m:${turn.id}`, type: "mail", kind: "mail", name: String(mail.subject), turn: turn.id, at });
+    }
+    if (!turn.files?.length) continue;
+    const inCanvas = turn.answer?.canvas?.files || [];
+    turn.files.forEach((f, index) => {
+      if (typeof f?.name !== "string" || !f.name || inCanvas.includes(f.name)) return;
+      count++;
+      if (countOnly) return;
+      const kind = /\.(xlsx|xlsm|xls|csv|tsv)$/i.test(f.name) ? "sheet" : /\.pptx$/i.test(f.name) ? "deck"
+        : /\.docx$/i.test(f.name) ? "document" : OUTPUT_KIND.get(f.preview?.kind) || "file";
+      out.push({
+        id: `f:${turn.id}:${index}`, type: "file", kind, name: String(f.preview?.title || f.name),
+        turn: turn.id, index, at, size: Number(f.size) || null, team: !!turn.crew,
+      });
+    });
+  }
+  return countOnly ? count : out.sort((a, b) => b.at - a.at);
+}

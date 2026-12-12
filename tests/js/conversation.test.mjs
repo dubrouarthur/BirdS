@@ -172,3 +172,44 @@ test("deliverableTitle: a deck or document made by the answer names the conversa
   assert.equal(C.deliverableTitle(conv, { answer: { content: "texte" } }), "");
   assert.equal(C.deliverableTitle(conv, { answer: { canvas: { aid: "missing" } } }), "");
 });
+
+test("« Livrables »: every file of the conversation, newest first", () => {
+  const conv = {
+    turns: [
+      { role: "user" },
+      { role: "assistant", id: "a1", files: [{ name: "deck.pptx", preview: { kind: "slides", title: "Deck" } }], crew: {} },
+      { role: "assistant", id: "a2", files: [{ name: "note.docx" }] },
+    ],
+  };
+  assert.deepEqual(
+    C.outputsOf(conv).map((d) => [d.name, d.kind, d.team]),
+    [
+      ["note.docx", "document", false],
+      ["Deck", "deck", true],
+    ],
+  );
+});
+
+test("Livrables hides duplicates in their own turn only and shares a chronological count with Session", () => {
+  const conv = {
+    canvas: { list: { d: { aid: "d", kind: "doc", versions: [{ at: 20, doc: { title: "Résumé" } }] } } },
+    turns: [
+      a("old", { ts: 10, files: [{ name: "rapport.docx" }] }),
+      a("canvas", { ts: 20, answer: { canvas: { aid: "d", files: ["rapport.docx"] } }, files: [{ name: "rapport.docx" }] }),
+      a("draft", { ts: 30, answer: { draft_email: { subject: "Invitation", to: ["mail@example.org"] } } }),
+      a("sheet", { ts: 40, files: [null, { name: "data.xlsm", preview: { kind: "document" }, data: "bytes" }] }),
+      a("new", { ts: 50, files: [{ name: "rapport.docx" }] }),
+    ],
+  };
+  const out = C.outputsOf(conv);
+  assert.equal(C.outputsOf(conv, true), out.length);
+  assert.deepEqual(out.map(r => [r.kind, r.name, r.turn]), [
+    ["document", "rapport.docx", "a-new"],
+    ["sheet", "data.xlsm", "a-sheet"],
+    ["mail", "Invitation", "a-draft"],
+    ["document", "Résumé", undefined],
+    ["document", "rapport.docx", "a-old"],
+  ]);
+  assert.equal(out[1].index, 1);
+  assert.doesNotMatch(JSON.stringify(out), /mail@example.org|bytes/);
+});

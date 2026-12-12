@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { activity, addNote, applyAgentEvent, deliverablesOf, noteText, offersSimple, tn } from "../../birds/web/static/agents.js";
+import { activity, addNote, applyAgentEvent, noteText, offersSimple, tn } from "../../birds/web/static/agents.js";
 import { state } from "../../birds/web/static/core.js";
 
 state.prefs.lang = "fr";
@@ -186,21 +186,4 @@ test("a finished task forgets its signed state; a stopped or dropped one keeps i
   applyAgentEvent(ok, { type: "agent_done", ok: true, caveats: [] });
   assert.equal(ok.crew.checkpoint, "");
   assert.equal(ok.crew.next, "");
-});
-
-test("« Livrables »: every file of the conversation, newest first", () => {
-  const conv = {
-    turns: [
-      { role: "user" },
-      { role: "assistant", id: "a1", files: [{ name: "deck.pptx", preview: { kind: "slides", title: "Deck" } }], crew: {} },
-      { role: "assistant", id: "a2", files: [{ name: "note.docx" }] },
-    ],
-  };
-  assert.deepEqual(
-    deliverablesOf(conv).map((d) => [d.name, d.kind, d.team]),
-    [
-      ["note.docx", "document", false],
-      ["deck.pptx", "slides", true],
-    ],
-  );
 });

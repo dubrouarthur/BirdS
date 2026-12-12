@@ -77,14 +77,16 @@ test("the six blocks, in order, each with a one-line summary", () => {
   assert.equal(by.tasks.summary, "1 en cours");
 });
 
-test("the chip shows at most one live fact: tasks, then changes, then outputs", () => {
+test("the chip shows tasks or changes, without repeating the separate folder count", () => {
   const live = D.view(SNAP, D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW }));
   assert.deepEqual([live.chip.fact, live.chip.short, live.chip.dot], ["1 tâche", "1", "running"]);
   assert.match(live.chip.name, /^Ouvrir le panneau Session · 1 tâche · Calcul · Prêt$/);
   const done = D.view(SNAP, D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW }));
   assert.deepEqual([done.chip.fact, done.chip.short, done.chip.dot], ["+40 −2", "+40 −2", "idle"]);
   const noChanges = D.view({ environment: SNAP.environment }, D.pageOf(fix(codeConv({ running: false })), { health: HEALTH, now: NOW }));
-  assert.equal(noChanges.chip.fact, "3 livrables");
+  assert.equal(noChanges.chip.fact, "");
+  assert.equal(noChanges.chip.short, "");
+  assert.equal(noChanges.blocks.find(b => b.id === "outputs").summary, "3 fichiers");
   const en = D.view(SNAP, D.pageOf(fix(codeConv()), { health: HEALTH, now: NOW, lang: "en" }));
   assert.equal(en.chip.fact, "1 task");
 });

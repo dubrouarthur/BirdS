@@ -1432,34 +1432,3 @@ export function renderChecks(turn) {
   });
   return box;
 }
-
-// ------------------------------------------------------------------ « Livrables » of the conversation
-
-/** Every file the conversation produced, newest first: {name, title, kind, turn, file}. From the turns' files. */
-export function deliverablesOf(conv) {
-  const out = [];
-  for (const turn of conv?.turns || []) {
-    if (turn.role !== "assistant") continue;
-    for (const f of turn.files || []) {
-      if (!f || typeof f.name !== "string") continue;
-      const kind =
-        f.preview?.kind ||
-        (/\.pptx$/i.test(f.name)
-          ? "slides"
-          : /\.docx$/i.test(f.name)
-            ? "document"
-            : /\.xlsx$/i.test(f.name)
-              ? "sheet"
-              : "file");
-      out.push({
-        name: f.name,
-        title: f.preview?.title || f.name,
-        kind,
-        turn: turn.id,
-        file: f,
-        team: !!turn.crew,
-      });
-    }
-  }
-  return out.reverse();
-}
